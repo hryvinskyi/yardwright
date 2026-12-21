@@ -13,12 +13,12 @@ use super::{Lab, PROGRAM, text};
 const TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
 const LABEL_ROUTE: &str = "/v1/tracker/labels";
 const VERIFIER: &str = r#"#!/bin/sh
-here=$(cd "$(dirname "$0")" && pwd)
-facts=$(cat)
-echo called >> "$here/verifier-calls"
-proof=$(cat "$here/proof" 2>/dev/null) || exit 1
+IFS= read -r facts || [ -n "$facts" ] || exit 1
+echo called >> verifier-calls
+[ -f proof ] || exit 1
+IFS= read -r proof < proof || [ -n "$proof" ] || exit 1
 case "$proof" in
-    stalled) sleep 5; exit 1 ;;
+    stalled) sleep 20; exit 1 ;;
 esac
 printf '{"facts":%s,"event_ref":"event-7","proof":"%s"}\n' "$facts" "$proof"
 "#;
@@ -66,7 +66,7 @@ fn tracking_lab(event: &str, enabled: bool) -> Lab {
         policy.push_str(&format!("{event} = \"factory: {event}\"\n"));
     }
     policy.push_str(&format!(
-        "[run.labels.{event}_verifier]\nprogram = {:?}\nsha256 = \"{digest}\"\ntimeout = \"1s\"\n",
+        "[run.labels.{event}_verifier]\nprogram = {:?}\nsha256 = \"{digest}\"\ntimeout = \"3s\"\n",
         verifier.canonicalize().unwrap()
     ));
     fs::write(path, policy).unwrap();
@@ -92,11 +92,16 @@ fn a_verified_release_queues_a_label_for_each_linked_issue_once_without_a_merge(
     let key = Lab::key(&ran);
     let queued = counts(&lab);
     fs::write(lab.bin.join("proof"), "release_inclusion").unwrap();
-    for _ in 0..2 {
+    for attempt in 1..=2 {
         let reconciled = lab.yw(&["run", "reconcile", &key]);
         assert!(reconciled.status.success(), "{}", text(&reconciled.stderr));
+        assert_eq!(
+            lab.server.requests_to(LABEL_ROUTE),
+            2,
+            "attempt {attempt}: {}",
+            text(&reconciled.stdout)
+        );
     }
-    assert_eq!(lab.server.requests_to(LABEL_ROUTE), 2);
     assert_eq!(counts(&lab), queued + 2);
     assert_eq!(
         lab.item_json(&first)["claim"]["review"]["prs"][0],
@@ -139,7 +144,14 @@ fn a_terminal_run_needs_factory_closure_proof_before_filing_its_opted_in_label()
             "{}",
             text(&pending.stdout)
         );
-        assert!(started.elapsed() < Duration::from_secs(4));
+        if proof == Some("stalled") {
+            assert!(
+                text(&pending.stdout).contains("verifier timed out"),
+                "{}",
+                text(&pending.stdout)
+            );
+        }
+        assert!(started.elapsed() < Duration::from_secs(10));
         assert_eq!(lab.server.requests_to(LABEL_ROUTE), 0);
     }
     fs::write(lab.bin.join("proof"), "factory_closure").unwrap();
@@ -156,7 +168,12 @@ fn a_terminal_run_needs_factory_closure_proof_before_filing_its_opted_in_label()
     fs::write(verifier, VERIFIER).unwrap();
     let filed = lab.yw(&["run", "reconcile", &key]);
     assert!(filed.status.success(), "{}", text(&filed.stderr));
-    assert_eq!(lab.server.requests_to(LABEL_ROUTE), 1);
+    assert_eq!(
+        lab.server.requests_to(LABEL_ROUTE),
+        1,
+        "{}",
+        text(&filed.stdout)
+    );
 }
 
 #[test]
@@ -197,5 +214,10 @@ fn an_issue_opened_after_the_claim_is_pinned_before_verification() {
     fs::write(lab.bin.join("proof"), "release_inclusion").unwrap();
     let sent = lab.yw(&["run", "reconcile", &key]);
     assert!(sent.status.success(), "{}", text(&sent.stderr));
-    assert_eq!(lab.server.requests_to(LABEL_ROUTE), 1);
+    assert_eq!(
+        lab.server.requests_to(LABEL_ROUTE),
+        1,
+        "{}",
+        text(&sent.stdout)
+    );
 }
