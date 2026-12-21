@@ -267,7 +267,14 @@ impl Lab {
         let remote = self.remote();
         git(
             self.root.path(),
-            &["init", "-q", "--bare", &remote.to_string_lossy()],
+            &[
+                "init",
+                "-q",
+                "--bare",
+                "-b",
+                "main",
+                &remote.to_string_lossy(),
+            ],
         );
         git(&self.api, &["config", &self.push_rewrite(), API_REMOTE]);
         git(&self.api, &["push", remote.to_str().unwrap(), "main:main"]);
