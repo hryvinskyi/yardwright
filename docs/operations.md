@@ -1872,7 +1872,9 @@ and going back to 0.4.0 needs no snapshot. On deploy:
 The plugin's `min_binary` stays 0.3.0. Its text for agents names `yw secret`, which an older binary answers as a command
 it does not know.
 
-**Upgrading from 0.4.2 to runs with verified publication.** Upgrade the server first.
+**0.5.0, runs with verified publication, from a pool, up to the checks on their pull request.** A server of 0.5.0
+migrates the database (migration 30, `0030_issue_labels.sql`: a write to GitHub may add a label to an issue; migration
+31, `0031_run_claims.sql`: a claim names the run that holds it). Upgrade the server first.
 Older servers lack the review handoff, settlement and run claim calls. A standalone run can
 otherwise publish a pull request and fail to hand it off. The upgrade is also the cure when
 `yw run log <run>` shows `review_handoff_refused run_review_changed` for an item you still hold. Then
@@ -1882,7 +1884,8 @@ use `yw run resume <run>`.
    current image can [restore](#restoring) the snapshot into a separate empty directory.
 2. Upgrade the server and verify its health. For pools check the run capabilities endpoint
    with a signed-in client. Retain the previous image and snapshot together.
-3. Install the matching client and hook executable on each machine that will run agents.
+3. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.5.0 (see [Client versions](#client-versions)).
+   Install the matching client and hook executable on each machine that will run agents.
    Check `yw run preflight` from the checkout. The settings in `.git/yw/run.toml` stay local.
 4. If rollback is needed, stop the new server and preserve its database before restoring the
    snapshot with the previous image. Account for newer writes before resuming service.

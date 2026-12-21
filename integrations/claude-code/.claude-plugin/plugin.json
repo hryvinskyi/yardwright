@@ -1,7 +1,7 @@
 {
   "name": "yw",
   "displayName": "yw",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Coordinates your edits with your team through yw: a brief when a session starts, a check before each file edit, heartbeats while you work, and the yw tools for claims and messages.",
   "author": {
     "name": "The Yardwright authors",
