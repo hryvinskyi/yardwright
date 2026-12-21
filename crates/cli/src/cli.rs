@@ -715,8 +715,8 @@ pub enum RunAction {
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
     },
-    /// Stop a run: its agent or check is ended, its work is kept on its branch, and its claim is
-    /// released.
+    /// Stop an agent or check. Save edits before stopping if the tree is still being assigned.
+    /// Only claims the run can prove it acquired are released. Check the item afterward.
     Stop {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]

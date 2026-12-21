@@ -113,6 +113,9 @@ pub struct WorktreeHoldRecord {
     /// server let go of is taken again with an item a later edit may still replace.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub item_learned: bool,
+    /// A run verifies and keeps this lease with its own heartbeat.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub managed_run: bool,
     /// When it was taken.
     #[serde(with = "time::serde::rfc3339")]
     pub taken_at: OffsetDateTime,
@@ -1382,6 +1385,7 @@ mod tests {
             purpose: None,
             item: None,
             item_learned: false,
+            managed_run: false,
             taken_at: OffsetDateTime::UNIX_EPOCH,
             reset_done: true,
         };
@@ -1402,6 +1406,7 @@ mod tests {
             purpose: None,
             item: item.map(ItemId),
             item_learned,
+            managed_run: false,
             taken_at: OffsetDateTime::UNIX_EPOCH,
             reset_done: true,
         };
@@ -1454,6 +1459,7 @@ mod tests {
             purpose: Some(Purpose::parse("fix the totals").unwrap()),
             item: Some(ItemId(7)),
             item_learned: false,
+            managed_run: false,
             taken_at: at,
             reset_done: false,
         };

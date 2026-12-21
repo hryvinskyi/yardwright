@@ -64,6 +64,9 @@ pub enum ForgeError {
     /// It did not answer in time.
     #[error("{0} did not answer in time")]
     OutOfTime(String),
+    /// The client did not start the process that would send a forge write.
+    #[error("the forge request was not dispatched: {0}")]
+    NotDispatched(Box<ForgeError>),
     /// A temporary read failure exhausted the current retry budget.
     #[error("temporary GitHub failure, please retry after at least {seconds} seconds")]
     RetryAfter {

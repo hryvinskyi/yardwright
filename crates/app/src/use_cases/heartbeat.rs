@@ -16,6 +16,7 @@ use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::use_cases::common::own_session;
 use crate::use_cases::radar::{FromCheckout, Radar, fed_by_checkout, report_checkout};
+use crate::use_cases::run_claim::edit_claims;
 use crate::work::Work;
 
 /// What a heartbeat did.
@@ -126,7 +127,7 @@ impl Heartbeat {
         let stale_after = settings.stale_after();
         session.seen(now);
         work.save_session(actor.project, &session).await?;
-        let claims = work.claims(actor.project).await?;
+        let claims = edit_claims(&mut work, &session, now).await?;
         let shown = edits
             .map(|edits| claims_shown_by(edits, actor.member, &claims, now, stale_after))
             .unwrap_or_default();

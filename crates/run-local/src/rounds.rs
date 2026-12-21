@@ -305,7 +305,7 @@ impl Rounds<'_> {
                 self.implementer,
                 &order,
                 self.place(run, place, &records),
-                time_left(run),
+                self.trees.time_left(time_left(run)),
             ),
             Err(why) => return (broken(why), Spent::default()),
         };
@@ -374,7 +374,7 @@ impl Rounds<'_> {
         let checked = self.checker.run_stage(
             &self.settings.checks,
             self.place(run, place, &records),
-            time_left(run),
+            self.trees.time_left(time_left(run)),
             None,
             || self.trees.require_at(place, &head),
         );
@@ -431,7 +431,7 @@ impl Rounds<'_> {
             self.reviewer,
             &order,
             self.place(run, place, &records),
-            time_left(run),
+            self.trees.time_left(time_left(run)),
         );
         let (answer, spent) = agent_outcome(launched, metric);
         if let Err(error) = self.trees.require_branch(place) {
@@ -527,34 +527,90 @@ impl Rounds<'_> {
         (step, Spent::time(elapsed(started.elapsed())))
     }
 
-    /// Runs the required pre-push commands on the approved object.
-    ///
-    /// # Errors
-    /// A failed run step and its elapsed time when the required evidence is absent.
-    pub fn before_publication(
+    fn required(
         &self,
-        run: &Run,
+        commands: &[CheckCommand],
         place: &Workplace,
+        run: &Run,
         head: &CommitSha,
-    ) -> Result<Spent, (Step, Spent)> {
-        let (failure, spent) = self.required(
-            &self.settings.before_push,
-            place,
-            run,
-            head,
-            Some(head),
-            "before push",
-        );
-        if let Some(failure) = failure {
-            return Err((failure, spent));
+        evidence_head: Option<&CommitSha>,
+        stage: &str,
+    ) -> (Option<Step>, Spent) {
+        RequiredChecks {
+            checker: self.checker,
+            trees: self.trees,
+            records: self.records,
         }
-        if self.stop.load(Ordering::Relaxed) {
-            return Err((Step::Stopped, spent));
-        }
-        Ok(spent)
+        .run(commands, place, run, head, evidence_head, stage)
     }
 
-    fn required(
+    fn records_of(&self, run: &Run) -> Result<PathBuf, String> {
+        records_of(self.records, run)
+    }
+
+    fn place<'p>(&self, run: &'p Run, place: &'p Workplace, records: &'p Path) -> Place<'p> {
+        step_place(run, place, records)
+    }
+}
+
+/// Runs the required pre-push commands on the approved object.
+///
+/// # Errors
+/// The run step and elapsed time when stopped or when required evidence is absent.
+pub fn before_publication(
+    checker: &Checker<'_>,
+    trees: &Trees,
+    settings: &RunSettings,
+    records: &Path,
+    run: &Run,
+    stop: &AtomicBool,
+) -> Result<Spent, (Step, Spent)> {
+    if stop.load(Ordering::Relaxed) {
+        return Err((Step::Stopped, Spent::default()));
+    }
+    let (Some(place), Some(head)) = (run.workplace(), run.checked_head()) else {
+        return Err((
+            broken("the approved commit is unavailable".to_owned()),
+            Spent::default(),
+        ));
+    };
+    // A resumed attempt may have waited while its tree changed. Check the
+    // recorded commit before asking for evidence as well as after each command.
+    if !settings.before_push.is_empty()
+        && let Err(error) = trees.require_at(place, head)
+    {
+        return Err((tree_failure(error), Spent::default()));
+    }
+    let (failure, spent) = RequiredChecks {
+        checker,
+        trees,
+        records,
+    }
+    .run(
+        &settings.before_push,
+        place,
+        run,
+        head,
+        Some(head),
+        "before push",
+    );
+    if let Some(failure) = failure {
+        return Err((failure, spent));
+    }
+    if stop.load(Ordering::Relaxed) {
+        return Err((Step::Stopped, spent));
+    }
+    Ok(spent)
+}
+
+struct RequiredChecks<'a> {
+    checker: &'a Checker<'a>,
+    trees: &'a Trees,
+    records: &'a Path,
+}
+
+impl RequiredChecks<'_> {
+    fn run(
         &self,
         commands: &[CheckCommand],
         place: &Workplace,
@@ -566,14 +622,14 @@ impl Rounds<'_> {
         if commands.is_empty() {
             return (None, Spent::default());
         }
-        let records = match self.records_of(run) {
+        let records = match records_of(self.records, run) {
             Ok(records) => records,
             Err(why) => return (Some(broken(why)), Spent::default()),
         };
         let checked = self.checker.run_stage(
             commands,
-            self.place(run, place, &records),
-            time_left(run),
+            step_place(run, place, &records),
+            self.trees.time_left(time_left(run)),
             evidence_head,
             || self.trees.require_at(place, head),
         );
@@ -595,29 +651,28 @@ impl Rounds<'_> {
         };
         (failure, Spent::time(elapsed(checked.took)))
     }
+}
 
-    /// Where the work of the run's state keeps its records: a directory of its own for each state
-    /// and fix round.
-    fn records_of(&self, run: &Run) -> Result<PathBuf, String> {
-        let mut name = format!("{}-{}", run.fixes(), run.state().name());
-        if run.asked() > 0 {
-            let _ = write!(name, "-after-{}-answers", run.asked());
-        }
-        let records = self.records.join(name);
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&records)
-            .map_err(|error| format!("{} could not be made: {error}", records.display()))?;
-        Ok(records)
+/// Each state and fix round keeps its records in its own directory.
+fn records_of(root: &Path, run: &Run) -> Result<PathBuf, String> {
+    let mut name = format!("{}-{}", run.fixes(), run.state().name());
+    if run.asked() > 0 {
+        let _ = write!(name, "-after-{}-answers", run.asked());
     }
+    let records = root.join(name);
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&records)
+        .map_err(|error| format!("{} could not be made: {error}", records.display()))?;
+    Ok(records)
+}
 
-    fn place<'p>(&self, run: &'p Run, place: &'p Workplace, records: &'p Path) -> Place<'p> {
-        Place {
-            run: run.key(),
-            tree: &place.tree,
-            records,
-        }
+fn step_place<'p>(run: &'p Run, place: &'p Workplace, records: &'p Path) -> Place<'p> {
+    Place {
+        run: run.key(),
+        tree: &place.tree,
+        records,
     }
 }
 

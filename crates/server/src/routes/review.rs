@@ -101,6 +101,7 @@ pub struct RunReviewBody {
     pr: PrRef,
     #[serde(with = "time::serde::rfc3339")]
     claimed_at: OffsetDateTime,
+    run: Option<String>,
     head: BranchName,
 }
 
@@ -124,6 +125,7 @@ pub async fn start_run(
                     claimed_at: body.claimed_at,
                     pr: body.pr,
                 },
+                run: body.run,
                 head: body.head,
             },
         )

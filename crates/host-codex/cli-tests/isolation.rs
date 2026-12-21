@@ -162,7 +162,9 @@ impl Sandbox {
             "told": hold.is_some(),
             "hold": hold,
         });
-        fs::write(path.join("run.json"), record.to_string()).unwrap();
+        let journal = path.join("run.json");
+        fs::write(&journal, record.to_string()).unwrap();
+        fs::set_permissions(journal, fs::Permissions::from_mode(0o600)).unwrap();
         fs::write(path.join("log"), "waiting before interruption\n").unwrap();
         path
     }

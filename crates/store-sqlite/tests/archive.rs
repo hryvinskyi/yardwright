@@ -650,12 +650,15 @@ mod archive {
             &file,
             "ALTER TABLE projects DROP COLUMN moved_to; \
              ALTER TABLE projects DROP COLUMN moved_at; \
+             ALTER TABLE claims DROP COLUMN run; \
              DELETE FROM _sqlx_migrations WHERE version >= 28;",
         )
         .await;
         import(&destination, &file).await;
         let members = "SELECT count(*) FROM members WHERE project_id = 30";
         assert_eq!(number(&destination.database(), members).await, 2);
+        let legacy_claims = "SELECT count(*) FROM claims WHERE project_id = 30 AND run IS NULL";
+        assert_eq!(number(&destination.database(), legacy_claims).await, 1);
     }
 
     #[tokio::test]

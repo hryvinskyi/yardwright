@@ -25,7 +25,7 @@ use yw_domain::slot::split_commands;
 use yw_domain::worktree::WorktreeName;
 
 use crate::adapter::{HostAdapter, WorktreeTerms};
-use crate::event::{AgentKey, HostEvent, WorktreeLabel};
+use crate::event::{AgentKey, HostEvent, ToolCall, WorktreeLabel};
 use crate::outcome::GuardOutcome;
 use crate::ports::{
     Afterwards, Removal, Retaken, SessionRef, WorktreeHolder, WorktreePool, WorktreeRecord,
@@ -35,6 +35,8 @@ use crate::text::Text;
 use crate::wording;
 
 use super::{Guard, Problem, Run};
+
+pub(super) const RUN_HOLD_LOST: &str = "The active run's driver no longer holds this worktree.";
 
 impl Guard<'_> {
     /// The answer to a worktree wanted or given back, which the guard gives switched off or not
@@ -322,6 +324,14 @@ fn program_name(word: &str) -> &str {
     word.rsplit(['/', '\\']).next().unwrap_or(word)
 }
 
+pub(super) fn tool_paths(call: &ToolCall) -> Vec<PathBuf> {
+    match call {
+        ToolCall::Edit { paths } => paths.clone(),
+        ToolCall::Shell { command } => dirs_named(command).into_iter().map(PathBuf::from).collect(),
+        ToolCall::Other => Vec::new(),
+    }
+}
+
 impl Run<'_> {
     /// The pool of the checkout this run is in, and the worktree of it `path` lies in.
     fn pool_worktree(&self, cwd: &Path, path: &Path) -> Option<(&dyn WorktreePool, WorktreeName)> {
@@ -347,22 +357,10 @@ impl Run<'_> {
     /// Leaves a sign of life in each pool worktree a tool about to run works in by name: the files
     /// an edit writes, the directories a command line changes to or runs git in. Left only for a
     /// call the guard lets through.
-    pub(super) fn leave_beats(
-        &self,
-        cwd: &Path,
-        call: &crate::event::ToolCall,
-        agent: Option<&AgentKey>,
-    ) {
-        let paths: Vec<PathBuf> = match call {
-            crate::event::ToolCall::Edit { paths } => paths.clone(),
-            crate::event::ToolCall::Shell { command } => {
-                dirs_named(command).into_iter().map(PathBuf::from).collect()
-            }
-            crate::event::ToolCall::Other => Vec::new(),
-        };
+    pub(super) fn leave_beats(&self, cwd: &Path, paths: &[PathBuf], agent: Option<&AgentKey>) {
         let mut touched: Vec<WorktreeName> = Vec::new();
         for path in paths {
-            if let Some((pool, name)) = self.pool_worktree(cwd, &path)
+            if let Some((pool, name)) = self.pool_worktree(cwd, path)
                 && !touched.contains(&name)
             {
                 pool.touch(&name, &self.session, agent, self.now);
@@ -400,6 +398,9 @@ impl Run<'_> {
     /// were at work in it already. The refusal when another holder took it in the meantime, or the
     /// holder holds another; `None` when they may go on, also when the server could not say.
     pub(super) fn retake(&self, name: &WorktreeName, agent: Option<&AgentKey>) -> Option<String> {
+        if self.workspace.managed_run() {
+            return Some(RUN_HOLD_LOST.to_owned());
+        }
         let pool = self.workspace.worktree_pool()?;
         let holder = WorktreeHolder {
             session: self.session.clone(),

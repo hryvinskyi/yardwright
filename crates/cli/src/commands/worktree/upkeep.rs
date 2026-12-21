@@ -393,6 +393,7 @@ mod tests {
             purpose: None,
             item: None,
             item_learned: false,
+            managed_run: false,
             taken_at,
             reset_done: true,
         }

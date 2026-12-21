@@ -164,6 +164,8 @@ cause of an internal failure and answers `internal`.
 | `DELETE /v1/items/{id}/dependencies` | people | Remove that the item is blocked by another. |
 | `GET /v1/ready` | any | A page of the work the caller can pick up now, and why the other open items among it wait. |
 | `POST /v1/items/{id}/claim` | people | Claim an item, or renew your claim; with `wide`, a wide claim over many areas; with `kind: "debt"`, debt work a feature may take areas from. |
+| `GET /v1/runs/capabilities` | people | Check whether the server supports managed run claims before taking a worktree. |
+| `POST /v1/items/{id}/claim-for-run` | people | Claim an item under a managed run's session and worktree hold. |
 | `POST /v1/items/{id}/claim/narrow` | people | Give areas of your claim up; one another claim waits for is handed over to it. |
 | `POST /v1/items/{id}/takeover` | people | Take over another member's stale claim. |
 | `POST /v1/items/{id}/release` | people | Release your claim. |
@@ -716,6 +718,11 @@ that far — dropped, or, for `merged`, done or with a pull request merged — w
 `DELETE /v1/items/{id}/holds/{hold}?reason=Finance%20answered` lifts a hold of any kind and answers `{ "item": 42,
 "hold": 3 }`; a hold the item does not hold is `hold_not_found` (`404`).
 
+`POST /v1/items/{id}/run-question-hold` takes `{ "run": "r-example", "turn": 1 }` and creates a needs-person hold
+for that member's question turn. It uses the same answer as the item hold route. Repeating the request returns the
+existing active hold with `200` and `existing: true`. `GET /v1/items/{id}/run-question-hold?run=r-example&turn=1`
+answers `{ "hold": 3 }` or `{ "hold": null }` without paging the item's holds. Use the returned ID to lift the hold.
+
 `POST /v1/items/{id}/notes`, body `{ "text": "Reproduced with two lines of 0.005.", "publish": false }`, adds a note and
 answers `201 { "note": { "id": 9, "at": "…", "text": "…", "published": false }, "existing": false }`. `publish: true`
 means the note for the item's issue in the tracker too. An admin may give `source_key`, as for a hold.
@@ -724,6 +731,8 @@ A person can add an unpublished run note with `"run_note": {"run": "r-example", 
 Use a positive turn number and a kind of `question` or `answer`. The item, signed-in member, run, turn, and kind
 identify the note. Repeating the same note returns `200` with `existing: true`, and changing the text returns
 `409 run_note_changed`. This field cannot be combined with `source_key` or `publish: true`.
+On retry after an upgrade, the server can reuse a note written by an older client. It identifies the turn from the
+stored sequence of that member's questions and answers for the run, then saves the run note identity on the original note.
 
 `POST /v1/items/{id}/stage`, body `{ "stage": "ready_for_qa", "reason": "merged and deployed" }`, moves a claimed item's
 work to `ready_for_qa` or back to `claimed`; another stage, `in_review` included, is `invalid_stage_move` (`409`): an
@@ -1075,6 +1084,15 @@ item has no tracker to say so and stays done; a dropped item stays dropped. An a
 is often started in parallel — and `blocked_by` lists, as item refs, the items it waits for that are neither done nor
 closed, for the client to warn about. `item` is the claimed item as an item ref, so a client names it by its reference.
 
+A managed run first calls `GET /v1/runs/capabilities` and requires `{ "pool": true }` before taking a worktree.
+It then calls `POST /v1/items/{id}/claim-for-run` with the ordinary claim fields and a `run` such as
+`"r-000000000001"`. The session must belong to the caller, have a label like `laptop/r-000000000001`,
+and hold a live managed worktree for that item. The response includes `claim.run` while the managed run owns it.
+`run_session_mismatch` and `run_worktree_required` are `409` refusals for an invalid session identity or hold.
+`run_claim_conflict` (`409`) means the request would change a claim's run ownership or move it to another session.
+Use the same run endpoint and session to renew the claim. Two runs of the same member can declare the same areas.
+The overlap radar still compares their branches, and edits from a run session update only its own live claim.
+
 **Taking an area from debt work.** A claim is of a `kind`: `feature` (the default) or `debt`, for work that only pays
 off debt — refactoring, clean-up. The body's `kind` applies to a new claim. A renewal keeps the kind the claim has; one
 that names another kind is refused with `kind_fixed` (`409`, `details.kind` the kind the claim has): "The claim was
@@ -1313,18 +1331,22 @@ first), `pr_recorded` (`409`: another member's claim recorded it; `details` name
 `unlisted_repository` (`422`, `details.pr`), `invalid_request` (a missing or malformed `pr`, a malformed `head`).
 
 `POST /v1/items/{id}/review/run` accepts `pr`, `claimed_at` from the original claim, and the checked `head` branch.
+For a managed claim, include `run` with the exact key from the claim. Omit `run` for an ordinary claim.
+For a live managed claim, a missing or mismatched key returns `run_review_changed` (`409`).
+An authoritative end for the original claim and pull request takes precedence over that key check.
 It preserves the claim's current `more` setting and answers `{ "acknowledged": true }` if it records the pull request,
 already records it, or has an authoritative end for that claim and pull request. Renewals preserve the original claim
 identity. A replacement claim or a dropped pull request answers `run_review_changed` (`409`).
 
 `POST /v1/items/{id}/review/run/settle` accepts `pr`, `claimed_at`, and `state` (`merged` or `closed`). A merge also
 requires the checked target `base` branch and the run's `evidence` text. One transaction verifies the original claim
-and pull request and applies the project's protected-branch and review rules. The answer's `completed` flag says
-whether that merge completed the item. A merge's `merged_at` timestamp is used to find and announce overlaps with
-older branch bases before the original footprint is removed. Older callers may omit it and use server observation
-time. If the tracker already applied that merge, the same request records the checked evidence once. Run check
-reports are displayed as item evidence. Projects that close issues on evidence still require
-their ordinary QA evidence. A caller connected to an older server that lacks these routes leaves settlement pending.
+and pull request and applies the project's protected-branch and review rules. When a merge delivers the work, the
+project tracker or an authorized `POST /v1/prs/merged` report must record it first. Until then, settlement answers
+`run_merge_pending` (`409`) and leaves the claim in review. Radar uses the authoritative merge timestamp to find
+older branch bases before the original footprint is removed. Callers may still include `merged_at` in the settlement
+request for compatibility. The answer's `completed` flag says whether the merge completed the item. Settlement after
+a recorded completion adds the checked evidence once. Projects that close issues on evidence still require their
+ordinary QA evidence. A caller connected to an older server that lacks these routes leaves settlement pending.
 
 `POST /v1/items/{id}/review/drop`, body `{ "pr": "acme/api#12" }`, removes a pull request the holder recorded by mistake
 (`pr_dropped`). With others left the claim stays in review as it was; with none left it is worked on again, seen now

@@ -63,17 +63,25 @@ impl GhForge {
         let Some(url) = urls.next() else {
             return Err(forge.target_error());
         };
-        // Git interprets unqualified paths as local files, even when they start with a host name.
-        if urls.next().is_some()
-            || !url
-                .split_once(':')
-                .is_some_and(|(host, _)| !host.contains('/'))
-        {
+        if urls.next().is_some() {
             return Err(forge.target_error());
         }
-        let repository = RemoteUrl::parse(url).map_err(|_| forge.target_error())?;
+        let repository = Self::push_repository(url).ok_or_else(|| forge.target_error())?;
         let base = trees.forge_branch(base).map_err(|_| forge.target_error())?;
         Self::for_repository(program, &forge.checkout, &repository, base)
+    }
+
+    pub(crate) fn push_repository(url: &str) -> Option<RemoteUrl> {
+        // Git interprets unqualified paths as local files, even when they start with a host name.
+        if !url
+            .split_once(':')
+            .is_some_and(|(host, _)| !host.contains('/'))
+        {
+            return None;
+        }
+        RemoteUrl::parse(url)
+            .ok()
+            .filter(|repo| repo.host() == HOST && repo.path().split('/').count() == 2)
     }
 
     /// Binds an explicit GitHub repository and base, for a caller with a known push destination.
@@ -178,13 +186,19 @@ impl GhForge {
         if json.is_some() {
             command.args(["--input", "-"]);
         }
-        let output =
-            capture(command, json, budget.deadline, budget.stop).map_err(|error| match error {
+        let output = capture(command, json, budget.deadline, budget.stop).map_err(|failure| {
+            let error = match failure.error {
                 CaptureError::Io(error) => self.not_run(error),
                 CaptureError::OutOfTime => ForgeError::OutOfTime("gh".to_owned()),
                 CaptureError::Stopped => self.refused("forge request stopped"),
                 CaptureError::TooLarge => self.unreadable("response exceeded its size limit"),
-            })?;
+            };
+            if method == "POST" && !failure.started {
+                ForgeError::NotDispatched(Box::new(error))
+            } else {
+                error
+            }
+        })?;
         Ok(Output {
             success: output.status.success(),
             stdout: output.stdout,

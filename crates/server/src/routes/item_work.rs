@@ -15,7 +15,7 @@ use yw_app::records::SourceKey;
 use yw_app::use_cases::{
     AddNoteInput, DependencyChange, DropItemInput, EditItemInput, EditedItem, GiveEvidenceInput,
     HoldAsk, HoldItemInput, HoldMade, LiftHoldInput, LinkItemsInput, MoveItemInput, MoveTo,
-    PublishOutcome, RunNote, RunNoteKind, SetStageInput,
+    PublishOutcome, RunNote, RunNoteKind, RunQuestionHold, SetStageInput,
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId, NoteId};
@@ -343,7 +343,13 @@ pub async fn hold(
         text: parse_required("text", body.text.as_deref(), HoldText::parse)?,
         source_key: source_key(body.source_key.as_deref())?,
     };
-    Ok(match state.app.hold_item.execute(&actor, input).await? {
+    Ok(hold_reply(
+        state.app.hold_item.execute(&actor, input).await?,
+    ))
+}
+
+fn hold_reply(made: HoldMade) -> Response {
+    match made {
         HoldMade::Held { hold, existing } => reply(
             if existing {
                 StatusCode::OK
@@ -361,7 +367,67 @@ pub async fn hold(
                 dependency: Box::new(DependencyView::of(*change)),
             },
         ),
-    })
+    }
+}
+
+/// Identifies a question turn on the item named in the route.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunQuestionHoldBody {
+    run: String,
+    turn: u32,
+}
+
+impl RunQuestionHoldBody {
+    fn question(&self) -> Result<RunQuestionHold, ApiError> {
+        RunQuestionHold::parse(&self.run, self.turn)
+            .map_err(|error| ApiError::invalid_field("run_question", &error))
+    }
+}
+
+/// Records the person hold for one run question turn, or answers its replay.
+///
+/// # Errors
+/// An invalid turn or an item, role or store error.
+pub async fn hold_run_question(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<RunQuestionHoldBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let item = path_item(path)?;
+    let Json(body) = body?;
+    let made = state
+        .app
+        .hold_item
+        .run_question(&actor, item, &body.question()?)
+        .await?;
+    Ok(hold_reply(made))
+}
+
+#[derive(Serialize)]
+struct FoundQuestionHold {
+    hold: Option<HoldId>,
+}
+
+/// Finds an active question hold without taking a page from the item view.
+///
+/// # Errors
+/// An invalid turn or an item, role or store error.
+pub async fn find_run_question_hold(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    query: Result<Query<RunQuestionHoldBody>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let item = path_item(path)?;
+    let Query(query) = query?;
+    let hold = state
+        .app
+        .hold_item
+        .find_run_question(&actor, item, &query.question()?)
+        .await?;
+    Ok(reply(StatusCode::OK, &FoundQuestionHold { hold }))
 }
 
 /// The query of `DELETE /v1/items/{id}/holds/{hold}`.

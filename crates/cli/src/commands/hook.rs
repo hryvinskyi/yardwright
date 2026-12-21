@@ -17,10 +17,11 @@ use std::time::Instant;
 
 use time::{Duration, OffsetDateTime};
 
-use yw_agent_host::{Guard, HookRequest};
+use yw_agent_host::{Guard, GuardOutcome, HookAnswer, HookRequest, HostEvent, HostRegistry};
 use yw_client::host_process::HostProcesses;
 use yw_client::locations::Locations;
 
+use crate::commands::run::binding::Binding;
 use crate::guard::workspace::ClientWorkspaces;
 use crate::guard::{OFF_VAR, SystemClock, switched_off, timing};
 use crate::hosts;
@@ -43,20 +44,30 @@ pub fn hook(
     }
     let off = switched_off(env.get(OFF_VAR).map(String::as_str));
     let registry = hosts::registry();
-    let workspaces = ClientWorkspaces::new(env.clone());
-    let clock = SystemClock;
-    let guard = Guard::new(&workspaces, &clock);
-    let answer = guard.answer(
-        &registry,
-        &HookRequest {
-            host,
-            event,
-            input: &input,
-            switched_off: off,
-            pushes: crate::mcp::opted_in(env.get(crate::mcp::PUSH_VAR).map(String::as_str)),
-            by_older_name,
-        },
-    );
+    let mut request = HookRequest {
+        host,
+        event,
+        input: &input,
+        switched_off: off,
+        pushes: crate::mcp::opted_in(env.get(crate::mcp::PUSH_VAR).map(String::as_str)),
+        by_older_name,
+    };
+    let answer = match run_binding(&registry, &request, env) {
+        Ok(binding) => {
+            let session = binding.as_ref().and_then(|binding| binding.session);
+            request.switched_off &= session.is_none();
+            request.pushes &= session.is_none();
+            let workspaces = ClientWorkspaces::new(env.clone()).for_run(session);
+            let answer = Guard::new(&workspaces, &SystemClock).answer(&registry, &request);
+            if let Some(binding) =
+                binding.filter(|_| answer.session.is_some() && !request.switched_off)
+            {
+                binding.hook_ran();
+            }
+            answer
+        }
+        Err(answer) => answer,
+    };
     let mut stdout = std::io::stdout().lock();
     if let Err(error) = stdout
         .write_all(&answer.reply.stdout)
@@ -76,14 +87,74 @@ pub fn hook(
     if let Some(diagnostic) = &answer.diagnostic {
         eprintln!("{}", diagnostic.one_line());
     }
-    if let (Some(session), false) = (&answer.session, off) {
+    if let (Some(session), false) = (&answer.session, off)
+        && !Binding::requested(env)
+    {
         remember_host_process(env, &registry, host, session);
-        crate::commands::run::hooks_ran(env);
     }
     if let Some(kind) = answer.kind.filter(|kind| !off && kind.timed()) {
         record(env, host, kind, started);
     }
     ExitCode::from(exit_status(answer.reply.exit))
+}
+
+fn run_binding(
+    registry: &HostRegistry,
+    request: &HookRequest<'_>,
+    env: &HashMap<String, String>,
+) -> Result<Option<Binding>, HookAnswer> {
+    if !Binding::requested(env) {
+        return Ok(None);
+    }
+    let Some(adapter) = registry.get(request.host) else {
+        return Ok(None);
+    };
+    let Ok(event) = adapter.parse(request.event, request.input) else {
+        return Ok(None);
+    };
+    let reply = |outcome| HookAnswer {
+        reply: adapter.render(request.event, &outcome),
+        diagnostic: None,
+        kind: Some(event.kind()),
+        session: None,
+    };
+    let binding = Binding::find(env, event.cwd())
+        .and_then(|binding| {
+            if let Some(binding) = &binding {
+                binding.check_hook_directory()?;
+            }
+            Ok(binding)
+        })
+        .map_err(|failure| {
+            reply(match event {
+                HostEvent::BeforeTool { .. } => GuardOutcome::Deny {
+                    reason: failure.message.into(),
+                },
+                HostEvent::WorktreeWanted { .. } => GuardOutcome::NoWorktree {
+                    reason: failure.message.into(),
+                },
+                _ => GuardOutcome::notice(failure.message),
+            })
+        })?;
+    if binding
+        .as_ref()
+        .is_some_and(|binding| binding.session.is_some())
+    {
+        match event {
+            HostEvent::SessionEnded { .. }
+            | HostEvent::AgentEnded { .. }
+            | HostEvent::WorktreeReturned { .. } => {
+                return Err(reply(GuardOutcome::silent()));
+            }
+            HostEvent::WorktreeWanted { .. } => {
+                return Err(reply(GuardOutcome::NoWorktree {
+                    reason: "The active run already has its assigned worktree.".into(),
+                }));
+            }
+            _ => {}
+        }
+    }
+    Ok(binding)
 }
 
 /// Writes down, on this machine, that the host process the environment names runs `session`, when

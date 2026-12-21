@@ -5,7 +5,7 @@ use thiserror::Error;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
-use yw_run::{Forge, ForgeError, NewPullRequest, Workplace};
+use yw_run::{Forge, ForgeError, NewPullRequest, PublicationTarget, Workplace};
 
 use crate::trees::{TreeError, Trees};
 
@@ -82,10 +82,33 @@ impl<'a> Publisher<'a> {
         base: &str,
         head: &CommitSha,
     ) -> Result<Option<CommitSha>, PublishError> {
+        self.prepare_for(place, base, head, None)
+    }
+
+    /// Rechecks the recorded repository before reading a base that could move the branch.
+    ///
+    /// # Errors
+    /// The repository, checked commit or policy changed, or Git could not prepare the branch.
+    pub fn prepare_checked(
+        &self,
+        place: &Workplace,
+        base: &str,
+        target: &PublicationTarget,
+    ) -> Result<Option<CommitSha>, PublishError> {
+        self.prepare_for(place, base, &target.head, Some(target))
+    }
+
+    fn prepare_for(
+        &self,
+        place: &Workplace,
+        base: &str,
+        head: &CommitSha,
+        target: Option<&PublicationTarget>,
+    ) -> Result<Option<CommitSha>, PublishError> {
         self.check_policy()?;
         self.trees.require_at(place, head)?;
         self.trees.verify_messages(place, head)?;
-        Ok(self.trees.rebase_for_push(place, head, base)?)
+        Ok(self.trees.rebase_for_push(place, head, base, target)?)
     }
 
     /// Pushes the recorded object onto a branch that does not exist or returns its updated base.
@@ -96,13 +119,14 @@ impl<'a> Publisher<'a> {
         &self,
         place: &Workplace,
         base: &str,
-        head: &CommitSha,
+        target: &PublicationTarget,
     ) -> Result<Option<CommitSha>, PublishError> {
-        if let Some(base) = self.prepare(place, base, head)? {
+        if let Some(base) = self.prepare_checked(place, base, target)? {
             return Ok(Some(base));
         }
         self.check_policy()?;
-        self.trees.push(place, head, base, None)?;
+        self.trees
+            .push(place, &target.head, base, None, Some(target))?;
         Ok(None)
     }
 
@@ -134,7 +158,7 @@ impl<'a> Publisher<'a> {
         }
         self.check_policy()?;
         self.trees
-            .push(place, evidence.head, base, evidence.expected_remote)?;
+            .push(place, evidence.head, base, evidence.expected_remote, None)?;
         if let Some(open) = self.forge.open_pull_request(&place.branch)? {
             return Ok(Publication::Opened(open));
         }

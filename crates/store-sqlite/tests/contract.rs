@@ -299,6 +299,7 @@ mod contract {
             item,
             member,
             session,
+            run: None,
             host: HostName::parse("laptop").unwrap(),
             areas: ClaimAreas::declared(areas(names), at(10)),
             wide: None,

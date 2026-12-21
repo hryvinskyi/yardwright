@@ -13,8 +13,8 @@ use rand::RngExt as _;
 use serde::Serialize;
 
 use yw_client::api::{
-    ClaimOutcome, ClaimRequest, Claimed, HoldRecorded, HoldRequest, HoldUntil, Issue, ItemContext,
-    OwnedClaim, ReasonRequest, ReviewRequest, RunNoteKind,
+    ClaimOutcome, ClaimRequest, Claimed, HoldRecorded, Issue, OwnedClaim, ReasonRequest,
+    RunNoteKind,
 };
 use yw_client::credentials::CredentialKey;
 use yw_client::git_dirs::GitDirs;
@@ -22,22 +22,25 @@ use yw_client::paths::same_dir;
 use yw_client::private_file::Principal;
 use yw_client::state::StateDir;
 use yw_client::worktree_pool::{marker_file, read_settings};
-use yw_domain::ids::HoldId;
-use yw_domain::item::{HoldKind, ItemKey, NoteText};
+use yw_domain::ids::SessionId;
+use yw_domain::item::{ItemKey, NoteText};
 use yw_domain::radar::BranchName;
+use yw_domain::review::PrRef;
 use yw_run::{
     Failure as RunFailure, ItemBrief, Limit, Questions, Run, RunKey, Spent, State, Step,
     commit_message,
 };
 use yw_run_local::{
     Agents, CheckedPrStatus, Checker, Environment, GhForge, Programs, Progress, Publisher, Rounds,
-    RunSettings, Stage, StageEvent, StageMetric, StageResult, Trees, branch_for,
+    RunSettings, Stage, StageEvent, StageMetric, StageResult, Trees, WorktreeMode, branch_for,
 };
 
-use super::diagnostics::{require_standalone, select, settings};
+use super::diagnostics::{require_pool, select, settings};
 use super::journal::{
-    Driving, Journal, LinkedClaim, PendingCode, PendingNotice, Policy, PublicationPending, Record,
+    Destination, Driving, Journal, LinkedClaim, PendingCode, PendingNotice, Policy,
+    PublicationPending, Record,
 };
+use super::lease::Lease;
 use crate::commands::check::push::{PushedTo, check_push};
 use crate::commands::work::branch::{self, NamedBranch};
 use crate::context::{Connection, Context};
@@ -46,6 +49,8 @@ use crate::failure::{Failure, sentence};
 /// The program a run reaches GitHub through, as the person signed in to it.
 const GH: &str = "gh";
 
+#[path = "legacy_review.rs"]
+mod legacy_review;
 #[path = "publication.rs"]
 mod publication;
 
@@ -69,8 +74,12 @@ pub async fn start(
         .main_work_tree()
         .unwrap_or_else(|| dirs.work_tree().to_path_buf());
     let settings = settings(&dirs)?;
-    require_standalone(&settings)?;
+    require_pool(&dirs, settings.worktree)?;
     let programs = programs(&settings, ctx)?;
+    let trees = Trees::new(&checkout, &runs_root(&checkout));
+    let forge = checkout_forge(&trees, &settings)?;
+    let (repository, base) = forge.target().map_err(publication::forge_failure)?;
+    let destination = Destination::new(repository, base);
     let connection = ctx.connect().await?;
     let item = connection.resolve(key).await?;
     let detail = connection
@@ -104,6 +113,12 @@ pub async fn start(
                     format!("Claim related work item #{item} before adding it to a run."),
                 )
             })?;
+        if held.claim.run.is_some() {
+            return Err(Failure::refused(
+                "related_claim_managed",
+                format!("Work item #{item} belongs to another managed run."),
+            ));
+        }
         linked.push(LinkedClaim {
             item,
             issue: held.item.external_ref.clone(),
@@ -122,7 +137,7 @@ pub async fn start(
         rand::rng().random::<u64>() & 0xffff_ffff_ffff
     ))
     .map_err(|error| Failure::config("no_run_key", sentence(&error.to_string())))?;
-    let record = Record {
+    let initial = InitialRun {
         title: detail.item.title.to_string(),
         text: detail
             .context
@@ -131,34 +146,15 @@ pub async fn start(
             .unwrap_or_default(),
         checkout,
         areas: declared.into_iter().collect(),
-        progress: Progress {
-            run: Run::new(key.clone(), item, settings.limits),
-            session: None,
-            summary: String::new(),
-            assumptions: Vec::new(),
-        },
-        preparing_tree: None,
-        policy: Some(policy(&settings, &programs)),
-        told: false,
-        hold: None,
+        run: Run::new(key.clone(), item, settings.limits),
+        policy: policy(&settings, &programs),
         related: linked,
-        primary: None,
-        claim_session: None,
-        primary_ownership: None,
-        publication: None,
-        acknowledged: BTreeSet::new(),
-        settled: BTreeSet::new(),
-        labeled: false,
-        pending: None,
-        status_read_failure: None,
-        stages: Vec::new(),
-        safe_diagnostics: true,
-        cleanup_pending: false,
+        destination,
     };
     let journal = Journal::of(connection.state.runs(), &key, principal(ctx));
     let _driving = lock_run(&journal, &key)?;
-    journal
-        .write(&record)
+    let record = initial
+        .persist(|record| journal.write(record))
         .map_err(|error| unwritable(&key, &error))?;
     journal.note(&format!("started for #{item}"));
     println!("Run {key} of #{item} started; yw run log {key} shows what it does.");
@@ -173,6 +169,60 @@ pub async fn start(
     .await
 }
 
+// A new run always has a destination. Only a journal from an older client can lack one.
+struct InitialRun {
+    title: String,
+    text: String,
+    checkout: PathBuf,
+    areas: Vec<String>,
+    run: Run,
+    policy: Policy,
+    related: Vec<LinkedClaim>,
+    destination: Destination,
+}
+
+impl InitialRun {
+    fn persist(
+        self,
+        write: impl FnOnce(&Record) -> std::io::Result<()>,
+    ) -> std::io::Result<Record> {
+        let record = Record {
+            title: self.title,
+            text: self.text,
+            checkout: self.checkout,
+            areas: self.areas,
+            progress: Progress {
+                run: self.run,
+                session: None,
+                summary: String::new(),
+                assumptions: Vec::new(),
+            },
+            preparing_tree: None,
+            lease: None,
+            policy: Some(self.policy),
+            told: false,
+            hold: None,
+            related: self.related,
+            primary: None,
+            claim_session: None,
+            claim_in_flight: false,
+            primary_ownership: None,
+            destination: Some(self.destination),
+            publication: None,
+            acknowledged: BTreeSet::new(),
+            settled: BTreeSet::new(),
+            labeled: false,
+            pending: None,
+            status_read_failure: None,
+            stages: Vec::new(),
+            safe_diagnostics: true,
+            cleanup_pending: false,
+        };
+        write(&record)?;
+        Ok(record)
+    }
+}
+
 /// Goes on with the run `key` where it stopped.
 ///
 /// # Errors
@@ -185,11 +235,18 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     let mut record = read(&journal, key)?;
     require_recorded_worktree(&record)?;
     if record.publication.is_some() {
-        let tree_remains = record
-            .progress
-            .run
-            .workplace()
-            .is_some_and(|place| place.tree.exists());
+        if publication::clear_handoff_pending(&mut record) {
+            checkpoint(&journal, &record)?;
+        }
+        let tree_remains = if pooled(&record) {
+            record.lease.is_some()
+        } else {
+            record
+                .progress
+                .run
+                .workplace()
+                .is_some_and(|place| place.tree.exists())
+        };
         if !record.cleanup_pending
             && !tree_remains
             && !publication::label_pending(&record)
@@ -216,6 +273,11 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
             })?;
         journal.note("resumed");
         return drive(&connection, &journal, record, &settings, None, ctx).await;
+    }
+    if let State::WaitingForPerson(pull) = record.progress.run.state().clone() {
+        reconcile_review(&connection, &journal, &mut record, &pull).await?;
+        println!("{}", line(&record));
+        return Ok(());
     }
     let state = record.progress.run.state();
     if !state.is_open() && record.told && !record.cleanup_pending {
@@ -278,7 +340,7 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         if journal.driver().is_none() {
             current.interrupt_stage();
         }
-        let can_settle = current.publication.is_some() && publication::handoffs_complete(&current);
+        let can_settle = current.publication.is_none() || publication::handoffs_complete(&current);
         if !matches!(current.progress.run.state(), State::WaitingForPerson(_)) || !can_settle {
             records.push(current);
             continue;
@@ -313,35 +375,7 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
                     }
                 },
             };
-            let forge = GhForge::new(Path::new(GH), &record.checkout);
-            if let Some(attempt) = &record.publication {
-                if publication::handoffs_complete(&record) {
-                    match forge.checked_status(&attempt.target, &pull_request) {
-                        Ok(CheckedPrStatus::Open) => {
-                            clear_status_read_failure(&journal, &mut record)?
-                        }
-                        Ok(state) => {
-                            clear_status_read_failure(&journal, &mut record)?;
-                            publication::settle_claims(
-                                connection,
-                                &journal,
-                                &mut record,
-                                &pull_request,
-                                state,
-                            )
-                            .await?
-                        }
-                        Err(error) => {
-                            record.status_read_failure =
-                                Some(PendingNotice::forge(&error, PendingCode::StatusRead));
-                            journal.note("pull_request_status_unavailable");
-                            checkpoint(&journal, &record)?;
-                        }
-                    }
-                }
-                records.push(record);
-                continue;
-            }
+            reconcile_review(connection, &journal, &mut record, &pull_request).await?;
         }
         records.push(record);
     }
@@ -361,6 +395,50 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
             .collect::<Vec<_>>()
             .join("\n")
     });
+    Ok(())
+}
+
+async fn reconcile_review(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+    pull: &PrRef,
+) -> Result<(), Failure> {
+    let observed = match &record.publication {
+        Some(attempt) if publication::handoffs_complete(record) => {
+            GhForge::new(Path::new(GH), &record.checkout)
+                .checked_status(&attempt.target, pull)
+                .map_err(|error| PendingNotice::forge(&error, PendingCode::StatusRead))
+        }
+        Some(_) => return Ok(()),
+        None => match legacy_review::observe(record, pull) {
+            Ok((attempt, observed)) => {
+                record.publication = Some(attempt);
+                record.acknowledged.insert(record.item());
+                checkpoint(journal, record)?;
+                Ok(observed)
+            }
+            Err(notice) => Err(notice),
+        },
+    };
+    match observed {
+        Ok(state) => {
+            clear_status_read_failure(journal, record)?;
+            if state != CheckedPrStatus::Open {
+                publication::settle_claims(connection, journal, record, pull, state).await?;
+            }
+        }
+        Err(notice) if record.status_read_failure != Some(notice) => {
+            record.status_read_failure = Some(notice);
+            journal.note(if notice.code == PendingCode::LegacyEvidenceMissing {
+                "legacy_publication_evidence_missing"
+            } else {
+                "pull_request_status_unavailable"
+            });
+            checkpoint(journal, record)?;
+        }
+        Err(_) => {}
+    }
     Ok(())
 }
 
@@ -426,7 +504,7 @@ pub async fn stop(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         checkpoint(&journal, &record)?;
     }
     let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
-    tell(&connection, &trees, &journal, &mut record).await?;
+    tell(&connection, &trees, &journal, &mut record, ctx).await?;
     checkpoint(&journal, &record)?;
     println!("{}", line(&record));
     Ok(())
@@ -479,6 +557,42 @@ fn stop_on_signals() -> Arc<AtomicBool> {
     stop
 }
 
+fn checkout_forge(trees: &Trees, settings: &RunSettings) -> Result<GhForge, Failure> {
+    GhForge::for_base(Path::new(GH), trees, &settings.base)
+        .map_err(|error| Failure::config("forge_target", sentence(&error.to_string())))
+}
+
+fn checked_work_forge(
+    trees: &Trees,
+    settings: &RunSettings,
+    record: &Record,
+) -> Result<GhForge, Failure> {
+    let key = record.progress.run.key();
+    let saved = record.destination.as_ref().ok_or_else(|| {
+        Failure::refused(
+            "run_destination_missing",
+            format!(
+                "Run {key} has no recorded publication destination. Save any changes in a still-preparing worktree before stopping this run. Then start a new run."
+            ),
+        )
+    })?;
+    let forge = checkout_forge(trees, settings)?;
+    let (repository, base) = forge.target().map_err(publication::forge_failure)?;
+    if !saved.matches(repository, base) {
+        return Err(changed_destination(key));
+    }
+    Ok(forge)
+}
+
+fn changed_destination(key: &RunKey) -> Failure {
+    Failure::refused(
+        "run_destination_changed",
+        format!(
+            "Run {key}'s publication destination changed. Restore its original repository and base to resume."
+        ),
+    )
+}
+
 /// Does the locked run's work from its state on and tells the server how it ended.
 async fn drive(
     connection: &Connection,
@@ -506,24 +620,53 @@ async fn drive(
             .time_left(record.progress.run.spent()),
     )
     .unwrap_or_default();
-    let budget = if record.publication.is_some() {
+    let started_work = Instant::now();
+    // Give reconciliation time to observe an earlier write. An exhausted
+    // run stops at the publication guard before initiating any new one.
+    let budget = if record.publication.as_ref().is_some_and(|attempt| {
+        remaining.is_zero()
+            || matches!(
+                attempt.phase,
+                yw_run::PublicationPhase::Create | yw_run::PublicationPhase::Found { .. }
+            )
+    }) {
         remaining.max(Duration::from_secs(120))
     } else {
         remaining
     };
-    let deadline = Instant::now()
+    let deadline = started_work
         .checked_add(budget)
         .ok_or_else(|| Failure::config("invalid_run_time", "The run time is too large."))?;
     let trees = Trees::new(&record.checkout, &runs_root(&record.checkout))
         .with_budget(deadline, Arc::clone(&stop));
-    if let Some(programs) = programs
-        && record.progress.run.state().is_working()
+    let working_forge = if programs.is_some() && record.progress.run.state().is_working() {
+        Some(
+            checked_work_forge(&trees, settings, &record)?.with_budget(deadline, Arc::clone(&stop)),
+        )
+    } else {
+        None
+    };
+    if settings.worktree == WorktreeMode::Pool
+        && *record.progress.run.state() == State::Preparing
+        && record.progress.run.workplace().is_none()
+        && record.lease.is_none()
+        && programs.is_some()
     {
+        take_slot(connection, ctx, journal, &mut record, deadline).await?;
+    }
+    let watch = if let Some(lease) = record
+        .lease
+        .as_ref()
+        .filter(|_| record.progress.run.state().is_working())
+    {
+        confirm_slot(connection, ctx, &record).await?;
+        Some(lease.watch(connection, ctx, Arc::clone(&stop))?)
+    } else {
+        None
+    };
+    if let (Some(programs), Some(forge)) = (programs, working_forge) {
         check_selected_isolations(&programs)?;
         let (implementer, reviewer) = (programs.implementer, programs.reviewer);
-        let forge = GhForge::for_base(Path::new(GH), &trees, &settings.base)
-            .map_err(|error| Failure::config("forge_target", sentence(&error.to_string())))?
-            .with_budget(deadline, Arc::clone(&stop));
         if *record.progress.run.state() == State::Preparing
             && record.progress.run.workplace().is_none()
         {
@@ -536,14 +679,16 @@ async fn drive(
             record.stage(StageEvent::Finished(
                 stage.finished(started.elapsed(), StageResult::step(&step)),
             ));
-            record.progress.run = settle(&record.progress.run, step);
+            let elapsed =
+                time::Duration::try_from(started_work.elapsed()).unwrap_or(time::Duration::MAX);
+            record.progress.run = stepped(&record.progress.run, step, Spent::time(elapsed));
             if record.progress.run.workplace().is_some() {
                 record.preparing_tree = None;
             }
             checkpoint(journal, &record)?;
         }
         if let Some(place) = record.progress.run.workplace() {
-            standalone_tree(&record, &place.tree)?;
+            owned_tree(&record, &place.tree, ctx)?;
         }
         if record.progress.run.state().is_working() && record.primary.is_none() {
             let detail = connection
@@ -636,53 +781,62 @@ async fn drive(
             if *record.progress.run.state() != State::Publishing {
                 break;
             }
-            if let Err(failure) = publication::verify_claims(connection, &record).await {
-                publication::pending(journal, &mut record, failure.message)?;
-                break;
-            }
-            publication::intent(journal, &mut record, &rounds, &forge, &issues)?;
+            confirm_slot(connection, ctx, &record).await?;
+            publication::intent(connection, journal, &mut record, &rounds, &forge, &issues).await?;
             if record.publication.is_some() || *record.progress.run.state() == State::Publishing {
                 break;
             }
         }
     }
-    if record.publication.is_some() {
-        if *record.progress.run.state() == State::Publishing {
-            let forge = GhForge::for_base(Path::new(GH), &trees, &settings.base)
-                .map_err(publication::forge_failure)?
-                .with_budget(deadline, Arc::clone(&stop));
-            let checkout = record.checkout.clone();
-            let pinned = record.policy.clone();
-            let policy_check = || {
-                let pinned = pinned
-                    .as_ref()
-                    .ok_or_else(|| "the recorded publication policy is missing".to_owned())?;
-                verify_active_policy(&checkout, pinned, ctx)
-            };
-            let publisher = Publisher::new(&trees, &forge).with_policy_check(&policy_check);
-            let (stage, started) = begin_stage(journal, &mut record, Stage::Publishing)?;
-            publication::advance(
-                connection,
-                journal,
-                &mut record,
-                &trees,
-                &forge,
-                &publisher,
-                settings,
-            )
-            .await?;
-            let result = if *record.progress.run.state() == State::Rechecking {
-                StageResult::RecheckRequired
-            } else if record.pending.is_some() {
-                StageResult::Pending
-            } else {
-                StageResult::Passed
-            };
-            record.stage(StageEvent::Finished(
-                stage.finished(started.elapsed(), result),
-            ));
+    if *record.progress.run.state() == State::Publishing
+        && let Some(attempt) = &record.publication
+    {
+        let target = &attempt.target;
+        if let Some(saved) = &record.destination {
+            if !saved.matches(&target.repository, target.base.as_str()) {
+                return Err(changed_destination(&key));
+            }
+        } else {
+            // The old attempt identifies where publication began, even if a rebase clears it.
+            record.destination = Some(Destination::new(&target.repository, target.base.as_str()));
             checkpoint(journal, &record)?;
         }
+        confirm_slot(connection, ctx, &record).await?;
+        let forge = GhForge::for_base(Path::new(GH), &trees, &settings.base)
+            .map_err(publication::forge_failure)?
+            .with_budget(deadline, Arc::clone(&stop));
+        let checkout = record.checkout.clone();
+        let pinned = record.policy.clone();
+        let policy_check = || {
+            let pinned = pinned
+                .as_ref()
+                .ok_or_else(|| "the recorded publication policy is missing".to_owned())?;
+            verify_active_policy(&checkout, pinned, ctx)
+        };
+        let publisher = Publisher::new(&trees, &forge).with_policy_check(&policy_check);
+        let locations = ctx.locations().ok();
+        let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
+        let checker = Checker::new(
+            Environment::new(&own, &settings.variables),
+            Agents::GRACE,
+            Arc::clone(&stop),
+        );
+        publication::advance(
+            connection,
+            journal,
+            &mut record,
+            &publication::Advance {
+                trees: &trees,
+                forge: &forge,
+                publisher: &publisher,
+                settings,
+                checker: &checker,
+                stop: &stop,
+            },
+        )
+        .await?;
+    }
+    if record.publication.is_some() {
         let forge =
             GhForge::new(Path::new(GH), &record.checkout).with_budget(deadline, Arc::clone(&stop));
         if stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
@@ -698,10 +852,12 @@ async fn drive(
             publication::handoff(connection, journal, &mut record, &forge).await?;
         }
         if publication::handoffs_complete(&record) {
-            remove_tree(&trees, journal, &mut record)?;
+            drop(watch);
+            release_tree(connection, &trees, journal, &mut record, ctx).await?;
         }
     } else if !record.told || record.cleanup_pending {
-        tell(connection, &trees, journal, &mut record).await?;
+        drop(watch);
+        tell(connection, &trees, journal, &mut record, ctx).await?;
         checkpoint(journal, &record)?;
     }
     println!("{}", line(&record));
@@ -783,6 +939,9 @@ pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), F
         checkpoint(&journal, &record)?;
         return drive(&connection, &journal, record, &settings, None, ctx).await;
     }
+    let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
+    checked_work_forge(&trees, &settings, &record)?;
+    confirm_slot(&connection, ctx, &record).await?;
     let item = record.item();
     connection
         .client
@@ -796,7 +955,8 @@ pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), F
         .await
         .map_err(|error| connection.failed(error))?;
     lift_question(&connection, &journal, &mut record, "was answered").await?;
-    let step = match claim(&connection, &record).await {
+    let session = begin_claim(&connection, &journal, &mut record).await?;
+    let step = match claim(&connection, &record, session).await {
         Ok(claimed) => {
             remember_claim(&connection, &mut record, claimed).await?;
             Step::Answered(answer)
@@ -843,13 +1003,13 @@ async fn prepare(
     let run = &record.progress.run;
     let path = runs_root(&record.checkout).join(run.key().as_str());
     let place = if let Some(place) = record.preparing_tree.clone() {
-        standalone_tree(record, &place.tree)?;
-        if !place.tree.is_dir() {
+        owned_tree(record, &place.tree, ctx)?;
+        if record.lease.is_some() && !place.tree.is_dir() {
             return Ok(broken("the run's prepared worktree is missing".to_owned()));
         }
         place
     } else {
-        if standalone_tree(record, &path).is_err() || path.exists() {
+        if record.lease.is_none() && (standalone_tree(record, &path).is_err() || path.exists()) {
             return Ok(broken(
                 "the run's worktree location is unavailable".to_owned(),
             ));
@@ -859,7 +1019,10 @@ async fn prepare(
             &run.item().to_string(),
             "work",
         )
-        .and_then(|branch| trees.make(run.key(), &branch, &settings.base));
+        .and_then(|branch| match &record.lease {
+            Some(lease) => trees.use_prepared(&lease.path, &branch, &settings.base),
+            None => trees.reserve(run.key(), &branch, &settings.base),
+        });
         let place = match made {
             Ok(place) => place,
             Err(error) => {
@@ -868,12 +1031,18 @@ async fn prepare(
             }
         };
         record.preparing_tree = Some(place.clone());
-        if let Err(error) = journal.write(record) {
-            let _ = trees.remove(&place.tree);
-            return Err(unwritable(run.key(), &error));
-        }
+        checkpoint(journal, record)?;
         place
     };
+    if record.lease.is_none() {
+        standalone_tree(record, &place.tree)?;
+        if let Err(error) = trees.materialize(&place) {
+            tracing::debug!(%error, "the planned worktree could not be verified");
+            return Ok(Step::Failed(RunFailure::WorkChanged(
+                "the reserved tree could not be created or verified".to_owned(),
+            )));
+        }
+    }
     // The push of a run runs no hook among its tree's files, so yw's own check of the push is
     // made here, before anything is claimed.
     let push = format!(
@@ -896,14 +1065,8 @@ async fn prepare(
         tracing::debug!(code = refusal.code, "the branch cannot be pushed");
         return Ok(broken("its branch cannot be pushed".to_owned()));
     }
-    if record.claim_session.is_none() {
-        let session = connection
-            .register("cli", record.progress.run.key().as_str(), false)
-            .await?;
-        record.claim_session = Some(session.session_id);
-        checkpoint(journal, record)?;
-    }
-    let step = match claim_on(connection, record, &place.branch).await {
+    let session = begin_claim(connection, journal, record).await?;
+    let step = match claim_on(connection, record, &place.branch, session).await {
         Ok(claimed) => match remember_claim(connection, record, claimed).await {
             Ok(()) => Step::Assigned(place),
             Err(failure) => {
@@ -919,26 +1082,12 @@ async fn prepare(
     Ok(step)
 }
 
-/// Claims the run's item, or claims it again, with its areas and the branch of its tree.
-async fn claim(connection: &Connection, record: &Record) -> Result<Claimed, Failure> {
-    let Some(place) = record.progress.run.workplace() else {
-        return Err(Failure::config(
-            "no_workplace",
-            "the run has no tree to claim the item for",
-        ));
-    };
-    claim_on(connection, record, &place.branch).await
-}
-
-/// Claims the run's item with its areas and `branch`.
-async fn claim_on(
+/// Saves the session before a request can open a claim whose response might be lost.
+async fn begin_claim(
     connection: &Connection,
-    record: &Record,
-    branch: &BranchName,
-) -> Result<Claimed, Failure> {
-    let named = NamedBranch::parse(branch.as_str())
-        .map_err(|error| Failure::config("invalid_branch", error.to_string()))?;
-    let branches = branch::branches(&[named], connection, &connection.me)?;
+    journal: &Journal,
+    record: &mut Record,
+) -> Result<SessionId, Failure> {
     let session = match record.claim_session {
         Some(session) => session,
         None => {
@@ -948,20 +1097,53 @@ async fn claim_on(
                 .session_id
         }
     };
-    connection
-        .client
-        .claim(
-            record.item(),
-            &ClaimRequest {
-                session_id: session,
-                areas: record.areas.clone(),
-                wide: None,
-                kind: None,
-                branches,
-            },
-        )
-        .await
-        .map_err(|error| connection.failed(error))
+    record.claim_session = Some(session);
+    record.claim_in_flight = true;
+    checkpoint(journal, record)?;
+    Ok(session)
+}
+
+/// Claims the run's item, or claims it again, with its areas and the branch of its tree.
+async fn claim(
+    connection: &Connection,
+    record: &Record,
+    session: SessionId,
+) -> Result<Claimed, Failure> {
+    let Some(place) = record.progress.run.workplace() else {
+        return Err(Failure::config(
+            "no_workplace",
+            "the run has no tree to claim the item for",
+        ));
+    };
+    claim_on(connection, record, &place.branch, session).await
+}
+
+/// Claims the run's item with its areas and `branch`.
+async fn claim_on(
+    connection: &Connection,
+    record: &Record,
+    branch: &BranchName,
+    session: SessionId,
+) -> Result<Claimed, Failure> {
+    let named = NamedBranch::parse(branch.as_str())
+        .map_err(|error| Failure::config("invalid_branch", error.to_string()))?;
+    let branches = branch::branches(&[named], connection, &connection.me)?;
+    let request = ClaimRequest {
+        session_id: session,
+        areas: record.areas.clone(),
+        wide: None,
+        kind: None,
+        branches,
+    };
+    if pooled(record) {
+        connection
+            .client
+            .claim_for_run(record.item(), &request, record.progress.run.key().as_str())
+            .await
+    } else {
+        connection.client.claim(record.item(), &request).await
+    }
+    .map_err(|error| connection.failed(error))
 }
 
 async fn remember_claim(
@@ -978,6 +1160,7 @@ async fn remember_claim(
     record.primary_ownership = (claimed.outcome == ClaimOutcome::New
         || record.primary_ownership == Some(ownership))
     .then_some(ownership);
+    record.claim_in_flight = false;
     record.primary = Some(LinkedClaim {
         item,
         issue: old_issue,
@@ -1021,32 +1204,20 @@ async fn ask(
         "Run {key} asks:\n{}\nAnswer with: yw run answer {key} \"<your answer>\"\n\nQuestion turn {turn}.",
         numbered(questions)
     );
-    let context = question_context(connection, item).await?;
-    let existing_hold = find_question_hold(run, &context)?;
     connection
         .client
         .note_run_turn(item, key.as_str(), turn, RunNoteKind::Question, &note)
         .await
         .map_err(|error| connection.failed(error))?;
-    let hold = match existing_hold {
-        Some(hold) => hold,
-        None => {
-            let request = HoldRequest {
-                until: HoldUntil::NeedsPerson {},
-                text: question_hold_text(run),
-            };
-            let result = connection
-                .client
-                .hold(item, &request)
-                .await
-                .map_err(|error| connection.failed(error))?;
-            let HoldRecorded::Hold { hold, .. } = result else {
-                return Err(question_unconfirmed());
-            };
-            hold.id
-        }
+    let result = connection
+        .client
+        .hold_run_question(item, key.as_str(), turn)
+        .await
+        .map_err(|error| connection.failed(error))?;
+    let HoldRecorded::Hold { hold, .. } = result else {
+        return Err(question_unconfirmed());
     };
-    record.hold = Some(hold);
+    record.hold = Some(hold.id);
     checkpoint(journal, record)
 }
 
@@ -1062,8 +1233,11 @@ async fn lift_question(
         reason: format!("Run {} {action}", run.key()),
     };
     if record.hold.is_none() && run.asked() > 0 {
-        let context = question_context(connection, item).await?;
-        record.hold = find_question_hold(run, &context)?;
+        record.hold = connection
+            .client
+            .find_run_question_hold(item, run.key().as_str(), run.asked())
+            .await
+            .map_err(|error| connection.failed(error))?;
         if record.hold.is_some() {
             checkpoint(journal, record)?;
         }
@@ -1081,44 +1255,6 @@ async fn lift_question(
     Ok(())
 }
 
-async fn question_context(
-    connection: &Connection,
-    item: yw_domain::ids::ItemId,
-) -> Result<ItemContext, Failure> {
-    connection
-        .client
-        .item(item)
-        .await
-        .map_err(|error| connection.failed(error))?
-        .context
-        .ok_or_else(question_unconfirmed)
-}
-
-fn legacy_question_hold_text(run: &Run) -> String {
-    format!(
-        "Run {} waits for the answers to its questions in a note",
-        run.key()
-    )
-}
-
-fn question_hold_text(run: &Run) -> String {
-    format!("{} (turn {})", legacy_question_hold_text(run), run.asked())
-}
-
-fn find_question_hold(run: &Run, context: &ItemContext) -> Result<Option<HoldId>, Failure> {
-    let text = question_hold_text(run);
-    let legacy = legacy_question_hold_text(run);
-    let mut matching = context.holds.iter().filter(|hold| {
-        matches!(hold.kind, HoldKind::NeedsPerson(_))
-            && (hold.text == text || (run.asked() == 1 && hold.text == legacy))
-    });
-    let found = matching.next().map(|hold| hold.id);
-    if matching.next().is_some() || (found.is_none() && context.holds_left_out > 0) {
-        return Err(question_unconfirmed());
-    }
-    Ok(found)
-}
-
 fn question_unconfirmed() -> Failure {
     Failure::refused(
         "question_handoff_unconfirmed",
@@ -1132,10 +1268,9 @@ async fn tell(
     trees: &Trees,
     journal: &Journal,
     record: &mut Record,
+    ctx: &Context,
 ) -> Result<(), Failure> {
-    let run = &record.progress.run;
-    let item = run.item();
-    let told = match run.state().clone() {
+    match record.progress.run.state().clone() {
         State::WaitingForAnswer(questions) => {
             match ask(connection, journal, record, &questions).await {
                 Ok(()) => record.told = true,
@@ -1147,46 +1282,16 @@ async fn tell(
                     journal.note("question_handoff_pending");
                 }
             }
-            return Ok(());
+            Ok(())
         }
         State::WaitingForPerson(pull_request) => {
-            let detail = connection
-                .client
-                .item(item)
-                .await
-                .map_err(|error| connection.failed(error))?;
-            let request = ReviewRequest {
-                pr: pull_request.clone(),
-                more: detail
-                    .claim
-                    .and_then(|claim| claim.review)
-                    .is_some_and(|review| review.more),
-                head: run.workplace().map(|place| place.branch.clone()),
-            };
-            connection.client.review(item, &request).await.map(|_| ())
+            reconcile_review(connection, journal, record, &pull_request).await
         }
         State::Failed(_) | State::Stopped => {
-            return tell_end(connection, trees, journal, record).await;
+            tell_end(connection, trees, journal, record, ctx).await
         }
-        _ => return Ok(()),
-    };
-    match told {
-        Ok(()) => record.told = true,
-        Err(error) => {
-            let failure = connection.failed(error);
-            if run.workplace().is_none() {
-                record.told = true;
-            }
-            tracing::debug!(
-                code = failure.code,
-                "the run's outcome could not be recorded on the server"
-            );
-            journal.note("server_handoff_pending");
-            return Ok(());
-        }
+        _ => Ok(()),
     }
-    checkpoint(journal, record)?;
-    remove_tree(trees, journal, record)
 }
 
 async fn tell_end(
@@ -1194,8 +1299,12 @@ async fn tell_end(
     trees: &Trees,
     journal: &Journal,
     record: &mut Record,
+    ctx: &Context,
 ) -> Result<(), Failure> {
-    if record.preparing_tree.is_some() && !record.cleanup_pending {
+    if (record.preparing_tree.is_some() || record.lease.is_some())
+        && !keep_worktree(record.progress.run.state())
+        && !record.cleanup_pending
+    {
         record.cleanup_pending = true;
         checkpoint(journal, record)?;
     }
@@ -1204,21 +1313,16 @@ async fn tell_end(
         .workplace()
         .filter(|place| !record.told && !keep_worktree(run.state()) && place.tree.exists())
         .cloned()
+        && can_rescue_ending_tree(connection, ctx, record).await?
     {
         record.cleanup_pending = true;
         checkpoint(journal, record)?;
-        standalone_tree(record, &place.tree)?;
+        owned_tree(record, &place.tree, ctx)?;
         let issues = if let Some(policy) = &record.policy
             && policy.settings.refs
             && !trees.is_at(&place.tree, &place.base).unwrap_or_default()
         {
-            let forge = GhForge::for_base(Path::new(GH), trees, &policy.settings.base)
-                .map_err(publication::forge_failure)?;
-            publication::issue_numbers(
-                record,
-                true,
-                forge.target().map_err(publication::forge_failure)?.0,
-            )?
+            rescue_issues(record)
         } else {
             Vec::new()
         };
@@ -1242,27 +1346,228 @@ async fn tell_end(
             ));
         }
     }
+    // A crash can land after the server granted the hold but before we saved its receipt.
+    if pooled(record)
+        && record.lease.is_none()
+        && record.progress.run.workplace().is_none()
+        && let Some(session) = record.claim_session
+    {
+        Lease::release_unrecorded(
+            connection,
+            ctx,
+            &record.checkout,
+            session,
+            record.item(),
+            record.progress.run.key(),
+        )
+        .await?;
+    }
     if !record.told {
         lift_question(connection, journal, record, "ended").await?;
-        let release = match (&record.primary_ownership, record.claim_session) {
-            (Some(owner), _) => Some(connection.client.release_owned(record.item(), owner).await),
-            (None, Some(session)) => Some(
-                connection
-                    .client
-                    .release_acquired(record.item(), session)
-                    .await,
-            ),
-            (None, None) => None,
-        };
-        if let Some(Err(error)) = release
-            && error.code() != "no_claim"
-        {
-            return Err(connection.failed(error));
-        }
+        release_primary(connection, record).await?;
+        record.claim_in_flight = false;
         record.told = true;
         checkpoint(journal, record)?;
     }
-    remove_tree(trees, journal, record)
+    release_tree(connection, trees, journal, record, ctx).await
+}
+
+fn rescue_issues(record: &Record) -> Vec<u64> {
+    if let Some(destination) = &record.destination {
+        return publication::issue_numbers(record, false, &destination.repository)
+            .unwrap_or_default();
+    }
+
+    // Work that reached implementation with references enabled was checked against its
+    // recorded primary issue. Without that proof, rescue the files without issue trailers.
+    if record
+        .stages
+        .iter()
+        .any(|metric| metric.stage == Stage::Implementing)
+        && let Some(reference) = record.primary.as_ref().and_then(|link| link.issue.as_ref())
+        && reference.scheme() == "gh"
+        && let Ok(issue) = PrRef::parse(reference.value())
+    {
+        return publication::issue_numbers(record, false, issue.repo_path()).unwrap_or_default();
+    }
+    Vec::new()
+}
+
+async fn can_rescue_ending_tree(
+    connection: &Connection,
+    ctx: &Context,
+    record: &Record,
+) -> Result<bool, Failure> {
+    if !pooled(record) {
+        return Ok(true);
+    }
+    let lease = record.lease.as_ref().ok_or_else(missing_lease)?;
+    if record.claim_session != Some(lease.session) {
+        return Err(missing_lease());
+    }
+    lease.confirm_if_present(connection, ctx).await
+}
+
+async fn release_primary(connection: &Connection, record: &Record) -> Result<(), Failure> {
+    let item = record.item();
+    if let Some(owner) = &record.primary_ownership {
+        match connection.client.release_owned(item, owner).await {
+            Ok(_) => return Ok(()),
+            Err(error) if error.code() == "no_claim" => {}
+            Err(error) => return Err(connection.failed(error)),
+        }
+    }
+    // The server checks acquisition history before releasing a claim using its session alone.
+    if let Some(session) = record.claim_session
+        && (record.claim_in_flight || record.primary_ownership.is_none())
+        && let Err(error) = connection.client.release_acquired(item, session).await
+        && error.code() != "no_claim"
+    {
+        return Err(connection.failed(error));
+    }
+    Ok(())
+}
+
+fn pooled(record: &Record) -> bool {
+    record
+        .policy
+        .as_ref()
+        .is_some_and(|policy| policy.settings.worktree == WorktreeMode::Pool)
+}
+
+fn missing_lease() -> Failure {
+    Failure::refused(
+        "run_lease_missing",
+        "The original pool hold cannot be verified. No worktree was changed. Check yw worktree list.",
+    )
+}
+
+async fn take_slot(
+    connection: &Connection,
+    ctx: &Context,
+    journal: &Journal,
+    record: &mut Record,
+    deadline: Instant,
+) -> Result<(), Failure> {
+    if !connection
+        .client
+        .run_pool_supported()
+        .await
+        .map_err(|error| connection.failed(error))?
+    {
+        return Err(Failure::refused(
+            "run_pool_unsupported",
+            "Upgrade the yw server to one that supports run claims before taking a worktree.",
+        ));
+    }
+    let key = record.progress.run.key();
+    let session = connection.register("cli", key.as_str(), false).await?;
+    if record
+        .claim_session
+        .is_some_and(|original| original != session.session_id)
+    {
+        return Err(missing_lease());
+    }
+    connection.state.remember_session(&session).map_err(|_| {
+        Failure::config(
+            "run_session_unwritable",
+            "The run's session could not be saved.",
+        )
+    })?;
+    record.claim_session = Some(session.session_id);
+    checkpoint(journal, record)?;
+    let lease = Lease::take(
+        connection,
+        ctx,
+        &record.checkout,
+        session.session_id,
+        record.item(),
+        key,
+        deadline,
+    )
+    .await?;
+    record.lease = Some(lease);
+    if let Err(error) = checkpoint(journal, record) {
+        if let Some(lease) = &record.lease {
+            lease.release(connection, ctx).await?;
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+async fn confirm_slot(
+    connection: &Connection,
+    ctx: &Context,
+    record: &Record,
+) -> Result<(), Failure> {
+    if pooled(record) {
+        let lease = record.lease.as_ref().ok_or_else(missing_lease)?;
+        if Some(lease.session) != record.claim_session {
+            return Err(missing_lease());
+        }
+        if let Some(place) = record
+            .progress
+            .run
+            .workplace()
+            .or(record.preparing_tree.as_ref())
+        {
+            owned_tree(record, &place.tree, ctx)?;
+        }
+        lease.confirm(connection, ctx).await?;
+    }
+    Ok(())
+}
+
+fn owned_tree(record: &Record, path: &Path, ctx: &Context) -> Result<(), Failure> {
+    if !pooled(record) && record.lease.is_none() {
+        return standalone_tree(record, path);
+    }
+    let lease = record.lease.as_ref().ok_or_else(missing_lease)?;
+    if !pooled(record) || lease.path != path || Some(lease.session) != record.claim_session {
+        return Err(missing_lease());
+    }
+    lease.check_local(&record.checkout, ctx)
+}
+
+async fn release_tree(
+    connection: &Connection,
+    trees: &Trees,
+    journal: &Journal,
+    record: &mut Record,
+    ctx: &Context,
+) -> Result<(), Failure> {
+    if !pooled(record) {
+        if record.lease.is_some() {
+            return Err(missing_lease());
+        }
+        return remove_tree(trees, journal, record);
+    }
+    if keep_worktree(record.progress.run.state()) || record.lease.is_none() {
+        return Ok(());
+    }
+    record.cleanup_pending = true;
+    let (stage, started) = begin_stage(journal, record, Stage::Cleanup)?;
+    let lease = record.lease.as_ref().ok_or_else(missing_lease)?;
+    if record.claim_session != Some(lease.session) {
+        return Err(missing_lease());
+    }
+    let released = lease.release(connection, ctx).await;
+    let result = if released.is_ok() {
+        StageResult::Passed
+    } else {
+        StageResult::Pending
+    };
+    record.stage(StageEvent::Finished(
+        stage.finished(started.elapsed(), result),
+    ));
+    if released.is_ok() {
+        record.lease = None;
+        record.preparing_tree = None;
+        record.cleanup_pending = false;
+    }
+    checkpoint(journal, record)?;
+    released
 }
 
 fn remove_tree(trees: &Trees, journal: &Journal, record: &mut Record) -> Result<(), Failure> {
@@ -1307,8 +1612,8 @@ fn remove_tree(trees: &Trees, journal: &Journal, record: &mut Record) -> Result<
 
 /// A separate run only changes or removes a linked tree at its own reserved path.
 fn standalone_tree(record: &Record, path: &Path) -> Result<(), Failure> {
-    if let Some(policy) = &record.policy {
-        require_standalone(&policy.settings)?;
+    if pooled(record) {
+        return Err(missing_lease());
     }
     let invalid = || {
         Failure::refused(
@@ -1411,20 +1716,20 @@ fn check_recorded_worktree(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
 }
 
 fn require_recorded_worktree(record: &Record) -> Result<(), Failure> {
-    if let Some(policy) = &record.policy {
-        require_standalone(&policy.settings)?;
-    }
     if let Some(dirs) = GitDirs::at(&record.checkout)
         && let Ok(current) = settings(&dirs)
     {
-        require_standalone(&current)?;
+        require_pool(&dirs, current.worktree)?;
+        if (current.worktree == WorktreeMode::Pool) != pooled(record) {
+            return Err(changed_policy(record.progress.run.key()));
+        }
     }
     Ok(())
 }
 
 fn saved_settings(record: &Record, dirs: &GitDirs) -> Result<RunSettings, Failure> {
     let mut current = settings(dirs)?;
-    require_standalone(&current)?;
+    require_pool(dirs, current.worktree)?;
     // Work already underway keeps the allowances with which it started.
     current.limits = record.progress.run.limits();
     if record
@@ -1510,7 +1815,6 @@ fn verify_active_policy(checkout: &Path, pinned: &Policy, ctx: &Context) -> Resu
 
 /// The programs a run of the repository works with, among those installed on the path.
 fn programs(settings: &RunSettings, ctx: &Context) -> Result<Programs<'static>, Failure> {
-    require_standalone(settings)?;
     let mut programs = select(
         settings.implementer.as_deref(),
         settings.reviewer.as_deref(),
@@ -1677,6 +1981,13 @@ fn line(record: &Record) -> String {
                     " (publication pending, confirm creation on the forge)"
                 }
                 PendingCode::HandoffInterrupted => " (publication pending, handoff interrupted)",
+                PendingCode::MergeReportPending => {
+                    " (settlement pending, waiting for the project tracker or an authorized merge report)"
+                }
+                PendingCode::SettlementIncomplete => " (settlement pending, the claim could not be settled)",
+                PendingCode::LegacyEvidenceMissing => {
+                    " (settlement needs the original claim and checked commit evidence; review the pull request and work item manually)"
+                }
                 _ => " (publication pending)",
             }
             .to_owned()
@@ -1808,4 +2119,46 @@ fn unwritable(key: &RunKey, error: &std::io::Error) -> Failure {
 
 fn principal(ctx: &Context) -> Principal {
     Principal::from_env(&|name| ctx.var(name))
+}
+
+#[cfg(test)]
+mod initial_journal {
+    use super::*;
+
+    #[test]
+    fn the_first_write_includes_the_destination_even_if_startup_ends_there() {
+        let key = RunKey::parse("r-0123456789ab").unwrap();
+        let settings = RunSettings::parse(
+            "[run]\nbase='origin/release'\n[[run.checks]]\nname='build'\ncommand='true'",
+        )
+        .unwrap();
+        let initial = InitialRun {
+            title: "Adjust totals".into(),
+            text: String::new(),
+            checkout: PathBuf::from("widgets"),
+            areas: Vec::new(),
+            run: Run::new(key, yw_domain::ids::ItemId(1), settings.limits),
+            policy: Policy {
+                settings,
+                implementer: "worker".into(),
+                reviewer: "reviewer".into(),
+                isolations: Default::default(),
+            },
+            related: Vec::new(),
+            destination: Destination::new("acme/api", "release"),
+        };
+        let mut first = Vec::new();
+        let result = initial.persist(|record| {
+            first = serde_json::to_vec(record).unwrap();
+            Err(std::io::ErrorKind::Interrupted.into())
+        });
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+        let saved: Record = serde_json::from_slice(&first).unwrap();
+        assert_eq!(
+            saved.destination,
+            Some(Destination::new("acme/api", "release"))
+        );
+        assert!(saved.stages.is_empty());
+        assert!(saved.primary.is_none());
+    }
 }

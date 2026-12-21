@@ -52,6 +52,7 @@ pub struct Remote {
     pub state: StateDir,
     credentials_file: std::path::PathBuf,
     env: HashMap<String, String>,
+    run_session: Option<SessionId>,
 }
 
 impl Remote {
@@ -66,7 +67,25 @@ impl Remote {
             credentials_file: locations.credentials_file(),
             key,
             env: env.clone(),
+            run_session: None,
         }
+    }
+
+    /// Uses the session of a run whose local worktree binding was verified by the caller.
+    pub(crate) fn for_run(mut self, session: Option<SessionId>) -> Self {
+        self.run_session = session;
+        self
+    }
+
+    pub(crate) const fn run_session(&self) -> Option<SessionId> {
+        self.run_session
+    }
+
+    pub(crate) fn known_session(&self, session: &SessionRef) -> Option<SessionId> {
+        self.run_session.or_else(|| {
+            let label = session_label(session).ok()?;
+            self.state.session(&label)
+        })
     }
 
     /// The user this machine's private files are made private to, as the environment names them.
@@ -148,6 +167,9 @@ impl Remote {
         client: &Client,
         session: &SessionRef,
     ) -> Result<SessionId, RemoteError> {
+        if let Some(id) = self.run_session {
+            return Ok(id);
+        }
         let label = session_label(session)?;
         if let Some(id) = self.state.session(&label) {
             return Ok(id);

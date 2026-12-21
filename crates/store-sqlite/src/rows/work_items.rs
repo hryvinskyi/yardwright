@@ -8,7 +8,9 @@ use sqlx::sqlite::SqliteRow;
 
 use yw_app::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, pull_requests};
 use yw_app::ports::{ItemAggregateRows, ItemFacts, StoreError, StoreResult};
-use yw_app::records::{GivenEvidence, QueueFilter, QueuePosition, QueuedItem, SourceKey};
+use yw_app::records::{
+    GivenEvidence, QueueFilter, QueuePosition, QueuedItem, SourceKey, StoredNote,
+};
 use yw_domain::event::Event;
 use yw_domain::ids::{EventId, HoldId, ItemId, MemberId, NoteId, ProjectId};
 use yw_domain::item::{
@@ -297,6 +299,22 @@ impl ItemAggregateRows for SqliteTx {
         Ok(())
     }
 
+    async fn unkeyed_holds_by_member(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        member: MemberId,
+    ) -> StoreResult<Vec<Hold>> {
+        let statement = sqlx::query(
+            "SELECT id, kind, text, set_by, set_at FROM item_holds \
+             WHERE project_id = ?1 AND item_id = ?2 AND set_by = ?3 AND source_key IS NULL",
+        )
+        .bind(int(project.get())?)
+        .bind(int(item.get())?)
+        .bind(int(member.get())?);
+        self.all(statement).await?.iter().map(hold).collect()
+    }
+
     async fn insert_note(
         &mut self,
         project: ProjectId,
@@ -343,6 +361,59 @@ impl ItemAggregateRows for SqliteTx {
             .as_ref()
             .map(note)
             .transpose()
+    }
+
+    async fn private_notes_by_member(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        member: MemberId,
+    ) -> StoreResult<Vec<StoredNote>> {
+        let statement = sqlx::query(concat!(
+            "SELECT ",
+            note_columns!(),
+            ", source_key FROM item_notes WHERE project_id = ?1 AND item_id = ?2 AND author = ?3 ",
+            "AND published = 0 AND tracker_author IS NULL ORDER BY id"
+        ))
+        .bind(int(project.get())?)
+        .bind(int(item.get())?)
+        .bind(int(member.get())?);
+        self.all(statement)
+            .await?
+            .iter()
+            .map(|row| {
+                Ok(StoredNote {
+                    note: note(row)?,
+                    source_key: Fields::of(row, "item_notes")
+                        .opt_parse("source_key", SourceKey::parse)?,
+                })
+            })
+            .collect()
+    }
+
+    async fn bind_note_source_key(
+        &mut self,
+        project: ProjectId,
+        note: NoteId,
+        key: &SourceKey,
+    ) -> StoreResult<()> {
+        let updated = self
+            .run(
+                sqlx::query(
+                    "UPDATE item_notes SET source_key = ?3 \
+                     WHERE project_id = ?1 AND id = ?2 AND source_key IS NULL",
+                )
+                .bind(int(project.get())?)
+                .bind(int(note.get())?)
+                .bind(key.as_str().to_owned()),
+            )
+            .await?;
+        if updated != 1 {
+            return Err(StoreError::Corrupt {
+                what: "the unkeyed note could not be found".to_owned(),
+            });
+        }
+        Ok(())
     }
 
     async fn notes_of(&mut self, project: ProjectId, item: ItemId) -> StoreResult<Vec<Note>> {

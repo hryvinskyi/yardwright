@@ -52,7 +52,7 @@ use crate::commands::worktree::take::{Ask, TakeError, Taken, Taker};
 use crate::failure::sentence;
 use crate::guard::SystemClock;
 use crate::guard::machine::machine_id;
-use crate::guard::remote::{Remote, RemoteError, session_label};
+use crate::guard::remote::{Remote, RemoteError};
 use crate::guard::views;
 
 /// How often a take for a host asks again while every worktree is held.
@@ -123,8 +123,7 @@ impl ClientWorktreePool {
 
     /// The id this machine registered `session` under, read without the server.
     fn known_session(&self, session: &SessionRef) -> Option<SessionId> {
-        let label = session_label(session).ok()?;
-        self.pool.state().session(&label)
+        self.remote.known_session(session)
     }
 
     /// The pool's directory as the file system resolves it.
@@ -279,6 +278,7 @@ impl WorktreePool for ClientWorktreePool {
                 purpose: Some(purpose),
                 item: None,
                 item_learned: false,
+                managed_run: false,
                 taken_at: SystemClock.now(),
                 reset_done: true,
             };
@@ -363,7 +363,9 @@ impl WorktreePool for ClientWorktreePool {
     ) {
         let by = self.known_session(session).map(|session_id| BeatBy {
             session_id,
-            agent: agent.cloned(),
+            agent: agent
+                .filter(|_| self.remote.run_session().is_none())
+                .cloned(),
         });
         if let Err(error) = self.pool.files().touch_beat(name, at, by.as_ref()) {
             tracing::debug!(error = %error, "a sign of life could not be left");

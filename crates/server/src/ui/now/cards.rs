@@ -806,6 +806,7 @@ mod tests {
                     item: ItemId(id),
                     member: MemberId(1),
                     session: SessionId(1),
+                    run: None,
                     host: HostName::parse("laptop").unwrap(),
                     areas: ClaimAreas::declared(areas.iter().map(|text| area(text)), NOW - held),
                     wide: None,

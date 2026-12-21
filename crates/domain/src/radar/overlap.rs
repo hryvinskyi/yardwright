@@ -395,7 +395,7 @@ impl RadarScene<'_> {
             .is_none_or(|repo| repo.merged_by_hand(&path.path))
     }
 
-    /// The same-file overlaps of the claim on `subject`: every claim of another member whose
+    /// The same-file overlaps of the claim on `subject`: every colliding claim whose
     /// footprint shares a path with `paths`, the subject's own footprints. `others` are footprint
     /// paths of other claims; those not among `paths` are ignored, so a store may hand over only
     /// the ones that could match. A path of a repository where both claims' footprints are of one
@@ -419,7 +419,7 @@ impl RadarScene<'_> {
         for entry in others {
             let theirs = claims
                 .get(&entry.item)
-                .filter(|claim| claim.item != subject && claim.member != mine.member);
+                .filter(|claim| mine.can_overlap(claim));
             if theirs.is_some()
                 && paths.contains(&entry.path)
                 && self.merged_by_hand(&entry.path)
@@ -440,7 +440,7 @@ impl RadarScene<'_> {
     }
 
     /// Every contract overlap of the project. A claim's footprint changes a path a contract of its
-    /// repository covers; a claim of another member has a footprint that touches a path of another
+    /// repository covers; a colliding claim has a footprint that touches a path of another
     /// area that consumes it — an area declared as depending on the contract path's area, or a
     /// consumer the contract names (a whole repository, whose paths in no area count too). Each
     /// pair of claims is one overlap, on the contract paths either changes that the other consumes.
@@ -462,8 +462,7 @@ impl RadarScene<'_> {
             for (scope, paths) in self.contract_scopes(producer) {
                 for consumer in self.footprints {
                     let other = claims.get(&consumer.item).filter(|claim| {
-                        claim.item != producer.item
-                            && claim.member != made_by.member
+                        made_by.can_overlap(claim)
                             && !branches.shared(producer.item, claim.item, &producer.repo)
                     });
                     if other.is_some() && self.consumes(consumer, &scope) {

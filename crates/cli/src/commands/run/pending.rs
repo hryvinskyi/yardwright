@@ -32,6 +32,9 @@ pub(in crate::commands::run) enum PendingCode {
     ForgeRefused,
     CreateUncertain,
     HandoffInterrupted,
+    MergeReportPending,
+    SettlementIncomplete,
+    LegacyEvidenceMissing,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -100,13 +100,16 @@ pub enum SessionLabelError {
 }
 
 impl SessionLabel {
+    /// The longest label, in characters.
+    pub const MAX_CHARS: usize = 64;
+
     /// Parses a label, trimming whitespace at both ends.
     ///
     /// # Errors
     /// [`SessionLabelError::Malformed`] when the trimmed text breaks the rules above.
     pub fn parse(value: &str) -> Result<Self, SessionLabelError> {
         let value = value.trim();
-        if value.is_empty() || value.chars().count() > 64 || has_control(value) {
+        if value.is_empty() || value.chars().count() > Self::MAX_CHARS || has_control(value) {
             return Err(SessionLabelError::Malformed);
         }
         Ok(Self(value.to_owned()))

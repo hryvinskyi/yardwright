@@ -65,6 +65,7 @@ use yw_domain::report::{DayReport, MachineId};
 use yw_domain::session::CheckoutToken;
 
 use crate::cli::SyncArgs;
+use crate::commands::run::binding::Binding;
 use crate::commands::self_update;
 use crate::commands::worktree::beats::Beats;
 use crate::context::{AGENT, Context};
@@ -127,13 +128,15 @@ pub async fn sync(args: SyncArgs, ctx: &Context) -> Result<(), Failure> {
 }
 
 async fn sync_now(args: SyncArgs, ctx: &Context) -> Result<(), Failure> {
+    let binding = Binding::find(ctx.env(), &ctx.cwd)?;
+    let run_session = binding.as_ref().and_then(|binding| binding.session);
     let Some(checkout) = ctx.checkout()? else {
         return Err(Failure::config(
             "no_checkout",
             "No .yw.toml was found here or above in this repository (nor the older .dibs.toml); run yw sync inside a checkout.",
         ));
     };
-    let remote = Remote::new(&checkout, &ctx.locations()?, ctx.env());
+    let remote = Remote::new(&checkout, &ctx.locations()?, ctx.env()).for_run(run_session);
     let lock = take_lock(&remote.state, patience(&args)).map_err(|error| {
         tracing::debug!(error = %error, "the sync lock could not be taken");
         Failure::config(
@@ -152,8 +155,9 @@ async fn sync_now(args: SyncArgs, ctx: &Context) -> Result<(), Failure> {
     let now = OffsetDateTime::now_utc();
     let cache = StateCache::new(remote.state.clone(), checkout.root());
     let session = session(&args);
-    let update_due =
-        args.update && (args.force || Due::at(now, &freshness(&cache, session.as_ref())).update);
+    let update_due = binding.is_none()
+        && args.update
+        && (args.force || Due::at(now, &freshness(&cache, session.as_ref())).update);
     if circuit_open(cache.unreachable_since(), now) {
         let recommended = if update_due {
             recommended(&remote, now).await
@@ -194,11 +198,16 @@ async fn sync_now(args: SyncArgs, ctx: &Context) -> Result<(), Failure> {
             due
         }
     };
+    let due = if run_session.is_some() {
+        due.heartbeat_only()
+    } else {
+        due
+    };
     let client = remote.client().map_err(config)?;
     let locations = ctx.locations()?;
     let timings = timing::load(locations.state_dir());
     let machine = machine_id(locations.state_dir());
-    let (token, on) = if reports_only(&args) || !due.heartbeat {
+    let (token, on) = if (run_session.is_none() && reports_only(&args)) || !due.heartbeat {
         (None, None)
     } else {
         let key = checkout_key(locations.state_dir(), &remote.principal());
@@ -354,7 +363,11 @@ async fn run(
         report::fold(&remote.state, now);
         let reports = report::pending(&remote.state, checked.timings, now);
         let carried = checked.machine.map_or(&[][..], |_| &reports[..]);
-        let recorded = edits::recorded(&remote.state);
+        let recorded = if remote.run_session().is_some() {
+            edits::Recorded::default()
+        } else {
+            edits::recorded(&remote.state)
+        };
         let answer = client
             .heartbeat(
                 id,

@@ -4,8 +4,14 @@ use std::process::Output;
 use super::*;
 use lab::write;
 
+#[path = "claim_recovery.rs"]
+mod claim_recovery;
+#[path = "legacy_review_resume.rs"]
+mod legacy_review_resume;
 #[path = "question_delivery.rs"]
 mod question_delivery;
+#[path = "workspace_recovery.rs"]
+mod workspace_recovery;
 
 fn succeeded(output: Output) -> Output {
     assert!(output.status.success(), "{}", text(&output.stderr));

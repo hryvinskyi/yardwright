@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use yw_test_server::two_repositories;
+use yw_test_server::{START, two_repositories};
 
 #[path = "../../cli/tests/runs/lab.rs"]
 mod lab;
@@ -17,12 +17,18 @@ use lab::{Lab, Program, git, text};
 mod checks;
 #[path = "diagnostics.rs"]
 mod diagnostics;
+#[path = "managed_guest.rs"]
+mod managed_guest;
+#[path = "managed_hooks.rs"]
+mod managed_hooks;
 #[path = "profiles.rs"]
 mod profiles;
 #[path = "publication.rs"]
 mod publication;
 #[path = "reconciliation.rs"]
 mod reconciliation;
+#[path = "review_claim_recovery.rs"]
+mod review_claim_recovery;
 #[path = "work_recovery.rs"]
 mod work_recovery;
 
@@ -71,6 +77,12 @@ const CODEX: Program<'static> = Program {
 
 fn lab(checked: bool) -> Lab {
     Lab::new(&[PROGRAM], checked)
+}
+
+fn report_merge(lab: &Lab) {
+    lab.server
+        .report_merge(&lab.alice, "acme/api#7", "main", START)
+        .unwrap();
 }
 
 /// The tree of run `key`.
@@ -135,6 +147,20 @@ fn a_run_takes_an_item_to_a_pull_request_and_its_merge_completes_the_item() {
     assert!(!tree(&lab, &key).exists());
 
     fs::write(lab.bin.join("state"), "MERGED").unwrap();
+    let pending = lab.yw(&["run", "status"]);
+    assert!(pending.status.success(), "{}", text(&pending.stderr));
+    assert!(
+        text(&pending.stdout)
+            .contains("waiting for the project tracker or an authorized merge report"),
+        "{}",
+        text(&pending.stdout)
+    );
+    assert_eq!(
+        lab.item_json(&item)["claim"]["review"]["prs"][0],
+        "acme/api#7"
+    );
+
+    report_merge(&lab);
     let settled = lab.yw(&["run", "status"]);
     assert!(settled.status.success(), "{}", text(&settled.stderr));
     assert!(text(&settled.stdout).contains("merged as acme/api#7"));

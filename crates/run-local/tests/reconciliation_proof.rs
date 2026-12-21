@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use serde_json::{Value, json};
 use yw_run_local::{LabelFacts, VerificationError, verify_label_proof};
 

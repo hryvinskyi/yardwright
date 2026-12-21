@@ -190,6 +190,11 @@ pub fn router(
         .route("/v1/items/{id}/move", post(routes::item_work::move_item))
         .route("/v1/items/{id}/holds", post(routes::item_work::hold))
         .route(
+            "/v1/items/{id}/run-question-hold",
+            get(routes::item_work::find_run_question_hold)
+                .post(routes::item_work::hold_run_question),
+        )
+        .route(
             "/v1/items/{id}/holds/{hold}",
             delete(routes::item_work::lift),
         )
@@ -205,6 +210,14 @@ pub fn router(
             post(routes::dependencies::add).delete(routes::dependencies::remove),
         )
         .route("/v1/items/{id}/claim", post(routes::claims::claim))
+        .route(
+            "/v1/items/{id}/claim-for-run",
+            post(routes::claims::claim_for_run),
+        )
+        .route(
+            "/v1/runs/capabilities",
+            get(routes::claims::run_capabilities),
+        )
         .route("/v1/items/{id}/claim/narrow", post(routes::claims::narrow))
         .route("/v1/items/{id}/takeover", post(routes::claims::take_over))
         .route("/v1/items/{id}/release", post(routes::claims::release))

@@ -75,8 +75,9 @@ impl GiveEvidence {
     }
 }
 
-/// Takes evidence on an item inside the work unit: kept in its own record and recorded as given,
-/// unless the item already holds the same evidence. Answers whether it was taken.
+/// Takes evidence on an item inside the work unit and answers whether it was recorded as given.
+/// The first human attestation is recorded even when the item already holds the same text from a
+/// run. Evidence already attested by a person is skipped.
 pub(crate) async fn take_evidence(
     work: &mut Work,
     id: ItemId,

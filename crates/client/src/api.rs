@@ -633,6 +633,9 @@ pub struct Claim {
     pub holder: Handle,
     /// The session that took or last renewed it.
     pub session_id: SessionId,
+    /// The run that owns the claim, if it uses a managed worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
     /// That session's machine.
     pub host: HostName,
     /// The areas it declared.
@@ -817,6 +820,9 @@ pub struct RunReviewRequest {
     /// The claim and pull request.
     #[serde(flatten)]
     pub identity: RunReviewIdentity,
+    /// The expected managed owner of the primary claim. A borrowed claim has no managed owner.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
     /// Its verified head branch.
     pub head: BranchName,
 }

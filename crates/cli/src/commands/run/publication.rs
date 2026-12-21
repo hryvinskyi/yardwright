@@ -1,6 +1,8 @@
 use yw_client::api::{RunReviewEnd, RunReviewIdentity, RunReviewRequest, RunSettlementRequest};
+use yw_domain::ids::ItemId;
 use yw_domain::review::PrRef;
-use yw_run::{PrState, PublicationAttempt, PublicationPhase, PublicationTarget, Step};
+use yw_run::{PrState, PublicationAttempt, PublicationPhase, PublicationTarget, Step, Workplace};
+use yw_run_local::before_publication;
 
 use super::super::journal::{PendingCode, PendingNotice, PublicationPending};
 use super::*;
@@ -65,10 +67,20 @@ pub(super) fn issues_for_run(
     Ok(issues)
 }
 
-fn belongs_to(claim: &Claim, link: &LinkedClaim, connection: &Connection) -> bool {
+fn managed_owner(record: &Record, item: ItemId) -> Option<&str> {
+    (item == record.item() && pooled(record)).then(|| record.progress.run.key().as_str())
+}
+
+fn belongs_to(
+    claim: &Claim,
+    link: &LinkedClaim,
+    connection: &Connection,
+    run: Option<&str>,
+) -> bool {
     claim.item == link.item
         && claim.holder == connection.me.member.handle
         && claim.claimed_at == link.claimed_at
+        && claim.run.as_deref() == run
 }
 
 pub(super) async fn verify_claims(connection: &Connection, record: &Record) -> Result<(), Failure> {
@@ -84,10 +96,11 @@ pub(super) async fn verify_claims(connection: &Connection, record: &Record) -> R
         .await
         .map_err(|error| connection.failed(error))?;
     for link in record.primary.iter().chain(&record.related) {
+        let run = managed_owner(record, link.item);
         if !status
             .live
             .iter()
-            .any(|held| belongs_to(&held.claim, link, connection))
+            .any(|held| belongs_to(&held.claim, link, connection, run))
         {
             return Err(Failure::refused(
                 "run_claim_changed",
@@ -124,13 +137,18 @@ pub(super) fn pending_forge(
     checkpoint(journal, record)
 }
 
-pub(super) fn intent(
+pub(super) async fn intent(
+    connection: &Connection,
     journal: &Journal,
     record: &mut Record,
     rounds: &Rounds<'_>,
     forge: &GhForge,
     issues: &[u64],
 ) -> Result<(), Failure> {
+    let clock = PublicationClock::start(record);
+    if let Err(failure) = clock.account(verify_claims(connection, record).await, record) {
+        return pending(journal, record, failure.message);
+    }
     let run = &record.progress.run.clone();
     let (Some(place), Some(head), Some(checks)) =
         (run.workplace(), run.checked_head(), run.checks())
@@ -140,51 +158,71 @@ pub(super) fn intent(
             "The checked commit and required evidence are unavailable.",
         ));
     };
-    let (repository, base) = forge.target().map_err(forge_failure)?;
-    let (stage, started) = begin_stage(journal, record, Stage::BeforePush)?;
-    let spent = match rounds.before_publication(run, place, head) {
-        Ok(spent) => {
-            record.stage(StageEvent::Finished(
-                stage.finished(started.elapsed(), StageResult::Passed),
-            ));
-            journal
-                .write(record)
-                .map_err(|error| unwritable(run.key(), &error))?;
-            spent
-        }
-        Err((step, spent)) => {
-            record.stage(StageEvent::Finished(
-                stage.finished(started.elapsed(), StageResult::step(&step)),
-            ));
-            record.progress.run = stepped(run, step, spent);
-            return checkpoint(journal, record);
-        }
-    };
-    if run.limits().time_left(run.spent().plus(spent)).is_zero() {
-        record.progress.run = stepped(run, limit_reached(Limit::Time), spent);
+    let (repository, base) = clock
+        .account(forge.target(), record)
+        .map_err(forge_failure)?;
+    if let Some(limit) = record.progress.run.limit_before_work() {
+        record.progress.run = settle(&record.progress.run, limit_reached(limit));
         return checkpoint(journal, record);
     }
-    match rounds.publisher.prepare(place, &rounds.settings.base, head) {
+    let base = BranchName::parse(base)
+        .map_err(|error| Failure::config("forge_target", sentence(&error.to_string())))?;
+    let target = PublicationTarget {
+        run: run.key().clone(),
+        repository: repository.to_owned(),
+        base,
+        branch: place.branch.clone(),
+        head: head.clone(),
+        items: std::iter::once(record.item())
+            .chain(record.related.iter().map(|link| link.item))
+            .collect(),
+        issues: issues.to_vec(),
+        checks: checks.all().len(),
+    };
+    let prepared = clock.account(
+        rounds
+            .publisher
+            .prepare_checked(place, &rounds.settings.base, &target),
+        record,
+    );
+    match prepared {
         Ok(Some(onto)) => {
-            record.progress.run = stepped(run, Step::Rebased(onto), spent);
+            record.progress.run = settle(&record.progress.run, Step::Rebased(onto));
         }
         Ok(None) => {
-            let base = BranchName::parse(base)
-                .map_err(|error| Failure::config("forge_target", sentence(&error.to_string())))?;
-            let phase = match rounds
-                .trees
-                .remote_head(&rounds.settings.base, &place.branch)
-            {
+            let phase = match clock.account(
+                rounds
+                    .trees
+                    .publication_head(&rounds.settings.base, &target),
+                record,
+            ) {
                 Ok(None) => PublicationPhase::Push,
-                // A branch present before the first checkpoint may already have a PR from
-                // a prior process. Only reconcile its identity.
-                Ok(Some(_)) => PublicationPhase::Create,
+                // No write has started. A branch that appeared since reservation may
+                // have a matching PR, but it does not prove a create was attempted.
+                Ok(Some(remote)) => {
+                    let matched = if remote == target.head {
+                        match clock.account(forge.find_checked(&target), record) {
+                            Ok(pull) => pull.is_some(),
+                            Err(error) => return pending_forge(journal, record, error),
+                        }
+                    } else {
+                        false
+                    };
+                    if !matched {
+                        record.progress.run = settle(
+                            &record.progress.run,
+                            broken("the destination branch was taken during the run".to_owned()),
+                        );
+                        return checkpoint(journal, record);
+                    }
+                    PublicationPhase::Create
+                }
                 Err(yw_run_local::TreeError::RemoteStopped) => {
-                    record.progress.run = stepped(run, Step::Stopped, spent);
+                    record.progress.run = settle(&record.progress.run, Step::Stopped);
                     return checkpoint(journal, record);
                 }
                 Err(yw_run_local::TreeError::RemoteOutOfTime) => {
-                    record.progress.run = stepped(run, limit_reached(Limit::Time), spent);
+                    record.progress.run = settle(&record.progress.run, limit_reached(Limit::Time));
                     return checkpoint(journal, record);
                 }
                 Err(_) => {
@@ -195,28 +233,13 @@ pub(super) fn intent(
                     );
                 }
             };
-            record.publication = Some(PublicationAttempt {
-                target: PublicationTarget {
-                    run: run.key().clone(),
-                    repository: repository.to_owned(),
-                    base,
-                    branch: place.branch.clone(),
-                    head: head.clone(),
-                    items: std::iter::once(record.item())
-                        .chain(record.related.iter().map(|link| link.item))
-                        .collect(),
-                    issues: issues.to_vec(),
-                    checks: checks.all().len(),
-                },
-                phase,
-            });
-            record.progress.run.record_stage_spent(spent);
+            record.publication = Some(PublicationAttempt { target, phase });
         }
         Err(yw_run_local::PublishError::Tree(yw_run_local::TreeError::RemoteStopped)) => {
-            record.progress.run = stepped(run, Step::Stopped, spent);
+            record.progress.run = settle(&record.progress.run, Step::Stopped);
         }
         Err(yw_run_local::PublishError::Tree(yw_run_local::TreeError::RemoteOutOfTime)) => {
-            record.progress.run = stepped(run, limit_reached(Limit::Time), spent);
+            record.progress.run = settle(&record.progress.run, limit_reached(Limit::Time));
         }
         Err(error) => {
             let reason = match error {
@@ -229,21 +252,77 @@ pub(super) fn intent(
                 }
             };
             let step = Step::Failed(RunFailure::WorkChanged(reason.to_owned()));
-            record.progress.run = stepped(run, step, spent);
+            record.progress.run = settle(&record.progress.run, step);
         }
     }
     checkpoint(journal, record)
+}
+
+pub(super) struct Advance<'a> {
+    pub(super) trees: &'a Trees,
+    pub(super) forge: &'a GhForge,
+    pub(super) publisher: &'a Publisher<'a>,
+    pub(super) settings: &'a RunSettings,
+    pub(super) checker: &'a Checker<'a>,
+    pub(super) stop: &'a AtomicBool,
 }
 
 pub(super) async fn advance(
     connection: &Connection,
     journal: &Journal,
     record: &mut Record,
-    trees: &Trees,
-    forge: &GhForge,
-    publisher: &Publisher<'_>,
-    settings: &RunSettings,
+    work: &Advance<'_>,
 ) -> Result<(), Failure> {
+    // A resumed attempt uses the same allowance. Count lookup and dispatch time,
+    // including a pending result, without charging the evidence commands twice.
+    let clock = PublicationClock::start(record);
+    advance_once(connection, journal, record, work, &clock).await?;
+    clock.account((), record);
+    checkpoint(journal, record)
+}
+
+struct PublicationClock {
+    started: Instant,
+    before: time::Duration,
+}
+
+impl PublicationClock {
+    fn start(record: &Record) -> Self {
+        Self {
+            started: Instant::now(),
+            before: record.progress.run.spent().worked(),
+        }
+    }
+
+    // Account for blocking operations before their outcomes can be checkpointed.
+    fn account<T>(&self, outcome: T, record: &mut Record) -> T {
+        let elapsed =
+            time::Duration::try_from(self.started.elapsed()).unwrap_or(time::Duration::MAX);
+        self.charge(&mut record.progress.run, elapsed);
+        outcome
+    }
+
+    fn charge(&self, run: &mut Run, elapsed: time::Duration) {
+        let charged = run.spent().worked().saturating_sub(self.before);
+        if elapsed > charged {
+            run.record_stage_spent(Spent::time(elapsed - charged));
+        }
+    }
+}
+
+async fn advance_once(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+    work: &Advance<'_>,
+    clock: &PublicationClock,
+) -> Result<(), Failure> {
+    let Advance {
+        settings,
+        trees,
+        forge,
+        ..
+    } = work;
     let (Some(attempt), Some(place)) = (
         record.publication.clone(),
         record.progress.run.workplace().cloned(),
@@ -263,7 +342,7 @@ pub(super) async fn advance(
             "The publication intent no longer matches the checked run.",
         ));
     }
-    let remote = match trees.remote_head(&settings.base, &target.branch) {
+    let remote = match clock.account(trees.publication_head(&settings.base, target), record) {
         Ok(remote) => remote,
         Err(_) => {
             return pending(
@@ -280,11 +359,11 @@ pub(super) async fn advance(
             "the destination branch has a different commit".to_owned(),
         );
     }
-    match forge.find_checked(target) {
+    match clock.account(forge.find_checked(target), record) {
         Ok(Some(pull)) => {
             if remote.is_none()
                 && !matches!(
-                    forge.checked_state(target, &pull),
+                    clock.account(forge.checked_state(target, &pull), record),
                     Ok(PrState::Closed | PrState::Merged)
                 )
             {
@@ -302,18 +381,114 @@ pub(super) async fn advance(
     if attempt.phase == PublicationPhase::Create {
         return pending(journal, record, "creation is uncertain and no matching pull request is visible; check the forge and resume".to_owned());
     }
-    if let Err(failure) = verify_claims(connection, record).await {
+    if let Some(limit) = record.progress.run.limit_before_work() {
+        return stop_publication(journal, record, limit_reached(limit), Spent::default());
+    }
+    if let Err(failure) = clock.account(verify_claims(connection, record).await, record) {
         return pending(journal, record, failure.message);
     }
-    if remote.is_none() {
-        if attempt.phase == PublicationPhase::RetryCreate {
-            return pending(
-                journal,
-                record,
-                "the pushed branch disappeared before creation could be retried".to_owned(),
-            );
+    let needs_push = remote.is_none();
+    if needs_push && attempt.phase == PublicationPhase::RetryCreate {
+        return pending(
+            journal,
+            record,
+            "the pushed branch disappeared before creation could be retried".to_owned(),
+        );
+    }
+    // A matching remote head can have arrived independently of this run.
+    // Only an already identified PR takes the reconciliation path above.
+    if !verify_before_push(journal, record, work, clock)? {
+        return Ok(());
+    }
+    if let Err(failure) = clock.account(verify_claims(connection, record).await, record) {
+        return pending(journal, record, failure.message);
+    }
+    if let Some(limit) = record.progress.run.limit_before_work() {
+        return stop_publication(journal, record, limit_reached(limit), Spent::default());
+    }
+    let (stage, started) = begin_stage(journal, record, Stage::Publishing)?;
+    dispatch(journal, record, work, &place, target, needs_push, clock)?;
+    let result = match record.progress.run.state() {
+        State::Rechecking => StageResult::RecheckRequired,
+        State::Failed(failure) => StageResult::failure(failure),
+        State::Stopped => StageResult::step(&Step::Stopped),
+        _ if record.pending.is_some() => StageResult::Pending,
+        _ => StageResult::Passed,
+    };
+    record.stage(StageEvent::Finished(
+        stage.finished(started.elapsed(), result),
+    ));
+    checkpoint(journal, record)
+}
+
+fn verify_before_push(
+    journal: &Journal,
+    record: &mut Record,
+    work: &Advance<'_>,
+    clock: &PublicationClock,
+) -> Result<bool, Failure> {
+    let (stage, started) = begin_stage(journal, record, Stage::BeforePush)?;
+    let result = before_publication(
+        work.checker,
+        work.trees,
+        work.settings,
+        &journal.records(),
+        &record.progress.run,
+        work.stop,
+    );
+    let outcome = match &result {
+        Ok(_) => StageResult::Passed,
+        Err((step, _)) => StageResult::step(step),
+    };
+    record.stage(StageEvent::Finished(
+        stage.finished(started.elapsed(), outcome),
+    ));
+    let spent = match &result {
+        Ok(spent) | Err((_, spent)) => *spent,
+    };
+    record.progress.run.record_stage_spent(spent);
+    clock.account((), record);
+    match result {
+        Ok(_) => {
+            if let Some(limit) = record.progress.run.limit_before_work() {
+                stop_publication(journal, record, limit_reached(limit), Spent::default())?;
+                return Ok(false);
+            }
+            checkpoint(journal, record)?;
+            Ok(true)
         }
-        match publisher.push_checked(&place, &settings.base, &target.head) {
+        Err((step, _)) => {
+            stop_publication(journal, record, step, Spent::default())?;
+            Ok(false)
+        }
+    }
+}
+
+fn dispatch(
+    journal: &Journal,
+    record: &mut Record,
+    work: &Advance<'_>,
+    place: &Workplace,
+    target: &PublicationTarget,
+    needs_push: bool,
+    clock: &PublicationClock,
+) -> Result<(), Failure> {
+    let Advance {
+        publisher,
+        settings,
+        trees,
+        forge,
+        ..
+    } = work;
+    if needs_push {
+        if let Some(limit) = record.progress.run.limit_before_work() {
+            return stop_publication(journal, record, limit_reached(limit), Spent::default());
+        }
+
+        match clock.account(
+            publisher.push_checked(place, &settings.base, target),
+            record,
+        ) {
             Ok(Some(base)) => {
                 record.progress.run = settle(&record.progress.run, Step::Rebased(base));
                 record.publication = None;
@@ -322,26 +497,26 @@ pub(super) async fn advance(
                 return checkpoint(journal, record);
             }
             Ok(None) => {}
+            Err(yw_run_local::PublishError::Policy(why)) => {
+                return stop_publication(
+                    journal,
+                    record,
+                    Step::Failed(RunFailure::WorkChanged(why)),
+                    Spent::default(),
+                );
+            }
             Err(error) => {
                 tracing::debug!(error = %error, "the publication push could not be confirmed");
-                let why = match error {
-                    yw_run_local::PublishError::Policy(why) => why,
-                    _ => "the push could not be confirmed; check the remote branch and resume"
+                return pending(
+                    journal,
+                    record,
+                    "the push could not be confirmed; check the remote branch and resume"
                         .to_owned(),
-                };
-                return pending(journal, record, why);
+                );
             }
         }
-        if !matches!(trees.remote_head(&settings.base, &target.branch), Ok(Some(head)) if head == target.head)
-        {
-            return pending(
-                journal,
-                record,
-                "the pushed commit could not be confirmed".to_owned(),
-            );
-        }
     }
-    if let Err(error) = publisher.require_current(&place, &target.head) {
+    if let Err(error) = clock.account(publisher.require_current(place, &target.head), record) {
         tracing::debug!(error = %error, "the current run policy or tree differs from the publication");
         return pending(
             journal,
@@ -349,19 +524,54 @@ pub(super) async fn advance(
             "the local policy or tree changed after publication started".to_owned(),
         );
     }
+    // Confirm both refs in the same advertisement after push or evidence collection.
+    match clock.account(trees.publication_heads(&settings.base, target), record) {
+        Ok((Some(base), Some(head))) if base == place.base && head == target.head => {}
+        Ok((Some(base), _)) if base != place.base => {
+            return stop_publication(
+                journal,
+                record,
+                Step::Failed(RunFailure::WorkChanged(
+                    "the remote base changed after the push; start a new run for fresh checks and review"
+                        .to_owned(),
+                )),
+                Spent::default(),
+            );
+        }
+        Ok((Some(_), _)) => {
+            return pending(
+                journal,
+                record,
+                "the pushed commit could not be confirmed".to_owned(),
+            );
+        }
+        _ => {
+            return pending(
+                journal,
+                record,
+                "the current remote base could not be confirmed".to_owned(),
+            );
+        }
+    }
+    if let Some(limit) = record.progress.run.limit_before_work() {
+        return stop_publication(journal, record, limit_reached(limit), Spent::default());
+    }
     if let Some(attempt) = &mut record.publication {
         attempt.phase = PublicationPhase::Create;
     }
     checkpoint(journal, record)?;
-    match forge.open_checked(target) {
+    match clock.account(forge.open_checked(target), record) {
         Ok(pull) => found(journal, record, pull, true),
-        Err(error @ yw_run::ForgeError::CreateRefused { .. }) => {
+        Err(
+            error @ (yw_run::ForgeError::CreateRefused { .. }
+            | yw_run::ForgeError::NotDispatched(_)),
+        ) => {
             if let Some(attempt) = &mut record.publication {
                 attempt.phase = PublicationPhase::RetryCreate;
             }
             pending_forge(journal, record, error)
         }
-        Err(error) => match forge.find_checked(target) {
+        Err(error) => match clock.account(forge.find_checked(target), record) {
             Ok(Some(pull)) => found(journal, record, pull, false),
             Err(reconcile @ yw_run::ForgeError::RetryAfter { .. }) => {
                 pending_forge(journal, record, reconcile)
@@ -369,6 +579,18 @@ pub(super) async fn advance(
             _ => pending(journal, record, format!("creation is uncertain: {error}")),
         },
     }
+}
+
+fn stop_publication(
+    journal: &Journal,
+    record: &mut Record,
+    step: Step,
+    spent: Spent,
+) -> Result<(), Failure> {
+    record.progress.run = stepped(&record.progress.run, step, spent);
+    record.publication = None;
+    record.pending = None;
+    checkpoint(journal, record)
 }
 
 fn found(
@@ -418,6 +640,24 @@ fn label(record: &Record) -> Option<&str> {
     record.policy.as_ref()?.settings.labels.pr.as_deref()
 }
 
+pub(super) fn clear_handoff_pending(record: &mut Record) -> bool {
+    if handoffs_complete(record)
+        && !label_pending(record)
+        && record.pending.as_ref().is_some_and(|pending| {
+            !matches!(
+                pending.notice().code,
+                PendingCode::MergeReportPending
+                    | PendingCode::SettlementIncomplete
+                    | PendingCode::StatusRead
+            )
+        })
+    {
+        record.pending = None;
+        return true;
+    }
+    false
+}
+
 pub(super) async fn handoff(
     connection: &Connection,
     journal: &Journal,
@@ -431,12 +671,14 @@ pub(super) async fn handoff(
         return Ok(());
     };
     if handoffs_complete(record) && !label_pending(record) {
+        if clear_handoff_pending(record) {
+            checkpoint(journal, record)?;
+        }
         return Ok(());
     }
     if let Err(error) = forge.checked_state(&attempt.target, &pull) {
         return pending_forge(journal, record, error);
     }
-    let mut failure = false;
     for link in record
         .primary
         .clone()
@@ -446,13 +688,14 @@ pub(super) async fn handoff(
         if record.acknowledged.contains(&link.item) {
             continue;
         }
-        match review_claim(connection, &link, &pull, &attempt.target.branch).await {
+        let run = managed_owner(record, link.item);
+        match review_claim(connection, &link, &pull, &attempt.target.branch, run).await {
             Ok(()) => {
                 record.acknowledged.insert(link.item);
+                clear_handoff_pending(record);
                 checkpoint(journal, record)?;
             }
             Err(error) => {
-                failure = true;
                 pending(
                     journal,
                     record,
@@ -470,16 +713,13 @@ pub(super) async fn handoff(
         match forge.add_pr_label(&pull, label) {
             Ok(()) => {
                 record.labeled = true;
+                clear_handoff_pending(record);
                 checkpoint(journal, record)?;
             }
             Err(error) => {
-                failure = true;
                 pending_forge(journal, record, error)?;
             }
         }
-    }
-    if !failure && record.pending.take().is_some() {
-        checkpoint(journal, record)?;
     }
     Ok(())
 }
@@ -489,9 +729,11 @@ async fn review_claim(
     link: &LinkedClaim,
     pull: &PrRef,
     branch: &BranchName,
+    run: Option<&str>,
 ) -> Result<(), Failure> {
     let request = RunReviewRequest {
         identity: review_identity(link, pull),
+        run: run.map(str::to_owned),
         head: branch.clone(),
     };
     let answer = connection
@@ -564,14 +806,34 @@ pub(super) async fn settle_claims(
             }
             Err(error) => {
                 unfinished = true;
-                pending(journal, record, connection.failed(error).message)?;
+                let failure = connection.failed(error);
+                if failure.code == "run_merge_pending" {
+                    journal.note("merge_report_pending");
+                    record.pending = Some(PublicationPending::Notice(PendingNotice::new(
+                        PendingCode::MergeReportPending,
+                    )));
+                    checkpoint(journal, record)?;
+                } else {
+                    tracing::debug!(code = failure.code, "a run's claim settlement is pending");
+                    journal.note("settlement_pending");
+                    record.pending = Some(PublicationPending::Notice(PendingNotice::new(
+                        PendingCode::SettlementIncomplete,
+                    )));
+                    checkpoint(journal, record)?;
+                }
             }
         }
     }
     if unfinished {
         return Ok(());
     }
-    if !label_pending(record) {
+    let settlement_resolved = record.pending.as_ref().is_some_and(|pending| {
+        matches!(
+            pending.notice().code,
+            PendingCode::MergeReportPending | PendingCode::SettlementIncomplete
+        )
+    });
+    if settlement_resolved || !label_pending(record) {
         record.pending = None;
     }
     record.progress.run = settle(
@@ -583,4 +845,31 @@ pub(super) async fn settle_claims(
         },
     );
     checkpoint(journal, record)
+}
+
+#[cfg(test)]
+mod accounting {
+    use super::*;
+    use time::Duration;
+    use yw_run::Limits;
+
+    #[test]
+    fn completed_evidence_counts_once_across_publication_checkpoints() {
+        let mut run = Run::new(
+            RunKey::parse("r-1").unwrap(),
+            ItemId(42),
+            Limits::new(Duration::MINUTE, 1, None).unwrap(),
+        );
+        run.record_stage_spent(Spent::time(Duration::seconds(11)));
+        let clock = PublicationClock {
+            started: Instant::now(),
+            before: run.spent().worked(),
+        };
+        clock.charge(&mut run, Duration::seconds(2));
+        run.record_stage_spent(Spent::time(Duration::seconds(5)));
+        clock.charge(&mut run, Duration::seconds(8));
+        assert_eq!(run.spent().worked(), Duration::seconds(19));
+        clock.charge(&mut run, Duration::seconds(8));
+        assert_eq!(run.spent().worked(), Duration::seconds(19));
+    }
 }

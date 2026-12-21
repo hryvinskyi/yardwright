@@ -10,7 +10,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
-use crate::records::SourceKey;
+use crate::records::{SourceKey, StoredNote};
 use crate::source_key::SourceKeyError;
 use crate::work::Work;
 
@@ -67,28 +67,84 @@ impl RunNote {
             RunNoteKind::Question => "question",
             RunNoteKind::Answer => "answer",
         };
-        SourceKey::parse(&format!(
-            "{RUN_NOTE_PREFIX}{member}:{item}:{}:{}:{kind}",
-            self.run, self.turn,
-        ))
+        let scope = self.source_scope(member, item);
+        SourceKey::parse(&format!("{scope}{}:{kind}", self.turn))
     }
 
-    /// Accepts the same text and the first question's earlier spelling.
+    fn source_scope(&self, member: MemberId, item: ItemId) -> String {
+        format!("{RUN_NOTE_PREFIX}{member}:{item}:{}:", self.run)
+    }
+
+    /// Accepts the same text and a question's earlier spelling without its turn number.
     pub fn matches_text(&self, requested: &str, recorded: &str) -> bool {
         requested == recorded
             || (self.kind == RunNoteKind::Question
-                && self.turn == 1
-                && requested.strip_suffix("\n\nQuestion turn 1.") == Some(recorded))
+                && requested
+                    .strip_prefix(recorded)
+                    .is_some_and(|suffix| suffix == format!("\n\nQuestion turn {}.", self.turn))
+                && self.matches_legacy_question(recorded))
     }
 
-    fn matches_legacy(&self, requested: &str, recorded: &str) -> bool {
-        match self.kind {
-            RunNoteKind::Question => self.matches_text(requested, recorded),
-            RunNoteKind::Answer => {
-                self.turn == 1 && recorded.starts_with(&format!("Answer to run {}:\n", self.run))
+    fn matches_legacy_question(&self, text: &str) -> bool {
+        text.strip_prefix("Run ")
+            .and_then(|text| text.strip_prefix(&self.run))
+            .and_then(|text| text.strip_prefix(" asks:\n"))
+            .and_then(|body| body.rsplit_once("\nAnswer with: yw run answer "))
+            .and_then(|(_, instruction)| instruction.strip_prefix(&self.run))
+            == Some(" \"<your answer>\"")
+    }
+
+    fn legacy_note<'a>(
+        &self,
+        notes: &'a [StoredNote],
+        member: MemberId,
+        item: ItemId,
+    ) -> Option<&'a Note> {
+        let scope = self.source_scope(member, item);
+        let answer_header = format!("Answer to run {}:\n", self.run);
+        let mut current = 0_u32;
+        let mut answered = false;
+        let mut candidate = None;
+        for StoredNote { note, source_key } in notes {
+            let text = note.text.as_str();
+            if let Some(key) = source_key {
+                let Some((turn, kind)) = key.as_str().strip_prefix(&scope).and_then(key_turn)
+                else {
+                    continue;
+                };
+                if kind == "question" && turn > current {
+                    current = turn;
+                    answered = false;
+                } else if kind == "answer" && turn == current {
+                    answered = true;
+                }
+            } else if self.matches_legacy_question(text) {
+                // Older clients left the turn out of the text. Repeated questions before an
+                // answer belong to the same turn.
+                if current == 0 || answered {
+                    current = current.saturating_add(1);
+                    answered = false;
+                }
+                if current == self.turn && self.kind == RunNoteKind::Question {
+                    candidate = Some(note);
+                }
+            } else if current > 0 && text.starts_with(&answer_header) {
+                answered = true;
+                if current == self.turn && self.kind == RunNoteKind::Answer {
+                    candidate = Some(note);
+                }
+            }
+            if current > self.turn {
+                break;
             }
         }
+        candidate
     }
+}
+
+fn key_turn(suffix: &str) -> Option<(u32, &str)> {
+    let (turn, kind) = suffix.split_once(':')?;
+    Some((turn.parse().ok()?, kind))
 }
 
 /// The note a member writes.
@@ -196,21 +252,19 @@ impl AddNote {
         }
         let item = work.aggregate(input.item).await?;
         if let Some(turn) = turn
-            && (turn.kind == RunNoteKind::Question || turn.turn == 1)
-            && let Some(note) = work
-                .notes_of(project, input.item)
-                .await?
-                .into_iter()
-                .find(|note| {
-                    note.by == actor.member
-                        && !note.publish
-                        && turn.matches_legacy(input.text.as_str(), note.text.as_str())
-                })
+            && let Some(key) = &input.source_key
         {
-            return Ok(NoteMade {
-                note,
-                existing: true,
-            });
+            let notes = work
+                .private_notes_by_member(project, input.item, actor.member)
+                .await?;
+            if let Some(note) = turn.legacy_note(&notes, actor.member, input.item) {
+                work.bind_note_source_key(project, note.id, key).await?;
+                work.commit_quietly().await?;
+                return Ok(NoteMade {
+                    note: note.clone(),
+                    existing: true,
+                });
+            }
         }
         let id = NoteId(self.ids.next());
         let (note, events) = item.add_note(id, input.text, input.publish, actor.member, now);

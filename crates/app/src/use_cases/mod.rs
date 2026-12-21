@@ -76,6 +76,7 @@ mod review;
 mod revoke_grant;
 mod revoke_token;
 mod rotate_token;
+mod run_claim;
 mod sent_status;
 mod set_stage;
 mod slots;
@@ -142,6 +143,7 @@ pub use handover::{
 pub use heartbeat::{Heartbeat, HeartbeatOutcome};
 pub use hold_item::{
     HoldAsk, HoldItem, HoldItemInput, HoldMade, LiftHold, LiftHoldInput, LiftedHold,
+    RunQuestionHold,
 };
 pub use import_project::{ImportError, ImportProject, Imported, TokensDropped};
 pub use inbox::{

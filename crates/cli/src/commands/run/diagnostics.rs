@@ -21,13 +21,24 @@ use crate::commands::worktree::pool::Pool;
 use crate::failure::Failure;
 use crate::hosts;
 
-const POOL_BLOCKER: &str = "Required run pool ownership is unsupported. This repository's run requires run-scoped ownership.";
-
-pub(super) fn require_standalone(settings: &RunSettings) -> Result<(), Failure> {
-    if settings.worktree == WorktreeMode::Pool {
-        return Err(Failure::refused("run_pool_unsupported", POOL_BLOCKER));
+pub(super) fn require_pool(dirs: &GitDirs, mode: WorktreeMode) -> Result<(), Failure> {
+    if mode == WorktreeMode::Pool {
+        let main = dirs.main_work_tree().ok_or_else(missing_pool)?;
+        if read_settings(dirs, &main)
+            .map_err(|_| missing_pool())?
+            .is_none()
+        {
+            return Err(missing_pool());
+        }
     }
     Ok(())
+}
+
+fn missing_pool() -> Failure {
+    Failure::refused(
+        "run_pool_unavailable",
+        "This run requires a configured worktree pool. Check yw worktree list and the pool settings.",
+    )
 }
 
 pub(super) fn settings(dirs: &GitDirs) -> Result<RunSettings, Failure> {
@@ -46,12 +57,19 @@ pub(super) fn settings(dirs: &GitDirs) -> Result<RunSettings, Failure> {
             Failure::config("unreadable_run_settings", "The run settings could not be read.")
         }
     })?;
-    RunSettings::parse(&text).map_err(|error| {
+    let mut settings = RunSettings::parse(&text).map_err(|error| {
         Failure::config(
             "invalid_run_settings",
             format!("{} is not valid: {error}", path.display()),
         )
-    })
+    })?;
+    if read_settings(dirs, &dirs.main_work_tree().ok_or_else(missing_pool)?)
+        .map_err(|_| missing_pool())?
+        .is_some()
+    {
+        settings.worktree = WorktreeMode::Pool;
+    }
+    Ok(settings)
 }
 
 pub(super) fn select(
@@ -244,10 +262,7 @@ fn observe_pool(
         {
             return PoolLocal::Stale;
         }
-        if pool.is_prepared(&name)
-            && files.stopped_at(&name).is_none()
-            && files.broken(&name).is_none()
-        {
+        if pool.is_prepared(&name) && files.broken(&name).is_none() {
             PoolLocal::Ready
         } else {
             PoolLocal::Unprepared
@@ -414,7 +429,10 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
     };
     let use_for_run = match mode {
         Some(WorktreeMode::Standalone) => Finding::new(Status::Verified, "standalone"),
-        Some(WorktreeMode::Pool) => Finding::new(Status::Blocked, "run_pool_unsupported"),
+        Some(WorktreeMode::Pool) => match local {
+            PoolLocal::Ready => Finding::new(Status::LiveOnly, "requires_run_lease"),
+            _ => Finding::new(Status::Blocked, "run_pool_unavailable"),
+        },
         None => Finding::new(Status::Blocked, "run_settings_unavailable"),
     };
     Report {

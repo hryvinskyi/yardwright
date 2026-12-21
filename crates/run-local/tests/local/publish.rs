@@ -485,3 +485,20 @@ fn any_outgoing_commit_can_refuse_publication_even_under_a_safe_tip() {
         .is_empty()
     );
 }
+
+#[test]
+fn a_remote_rewind_does_not_republish_removed_upstream_work() {
+    let publishing = Publishing::new();
+    let original = git(&publishing.bench.remote, &["rev-parse", "HEAD"]);
+    publishing.base_moves("withdrawn", "Old upstream content");
+    assert!(matches!(
+        publishing.publish().unwrap(),
+        Publication::Rebased(_)
+    ));
+    git(&publishing.bench.remote, &["reset", "--hard", &original]);
+    assert!(matches!(
+        publishing.publish(),
+        Err(PublishError::Tree(TreeError::WorkChanged(_)))
+    ));
+    assert_eq!(publishing.creates(), 0);
+}

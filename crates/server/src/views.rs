@@ -357,6 +357,9 @@ pub struct ClaimView {
     pub holder: Handle,
     /// The session that took or last renewed it.
     pub session_id: SessionId,
+    /// The run that owns the claim, if it uses a managed worktree.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
     /// That session's machine.
     pub host: HostName,
     /// The areas it holds: those it declared and those an edit added to it.
@@ -431,6 +434,7 @@ impl ClaimView {
             item: claim.item,
             holder: named.holder,
             session_id: claim.session,
+            run: claim.run,
             host: claim.host,
             areas: claim.areas.iter().cloned().collect(),
             wide: claim.wide.map(|scope| WideScopeView {
@@ -1235,6 +1239,7 @@ mod tests {
             item: ItemId(5),
             member: MemberId(1),
             session: SessionId(9),
+            run: None,
             host: HostName::parse("laptop").unwrap(),
             areas: ClaimAreas::declared(
                 [QualifiedArea::parse("api:billing").unwrap()],
