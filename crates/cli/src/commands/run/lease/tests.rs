@@ -145,7 +145,15 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
             );
             again.confirm(&connection, &ctx).await.unwrap();
             let stop = Arc::new(AtomicBool::new(false));
-            let watch = again.watch(&connection, &ctx, stop.clone()).unwrap();
+            let journal = super::journal::Journal::of(
+                root.path(),
+                &first_key,
+                yw_client::private_file::Principal::from_env(&|name| ctx.var(name)),
+            );
+            let _driver = journal.drive().unwrap().unwrap();
+            let watch = again
+                .watch(&connection, &ctx, stop.clone(), &journal)
+                .unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
             while server.requests_to("/v1/worktrees/beat") == 0 && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(10));
@@ -156,6 +164,36 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
             );
             drop(watch);
             assert!(!stop.load(Ordering::Acquire));
+            assert!(journal.log().unwrap_or_default().is_empty());
+
+            let expect_stop = |reason: &str| {
+                let stop = Arc::new(AtomicBool::new(false));
+                let watcher = again
+                    .watch(&connection, &ctx, stop.clone(), &journal)
+                    .unwrap();
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !stop.load(Ordering::Acquire) && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                drop(watcher);
+                assert!(stop.load(Ordering::Acquire), "expected stop for {reason}");
+                let log = journal.log().unwrap();
+                assert!(
+                    log.lines()
+                        .last()
+                        .unwrap()
+                        .ends_with(&format!("stop_lease {reason}")),
+                    "{log}"
+                );
+            };
+            server.refuse_once("GET", "/v1/worktrees");
+            expect_stop("hold_lookup_failed");
+            server.refuse_once("POST", "/v1/worktrees/beat");
+            expect_stop("heartbeat_request_failed");
+            server.delay_answers(Duration::from_secs(8));
+            expect_stop("heartbeat_timeout");
+            server.delay_answers(Duration::ZERO);
+            assert!(!journal.log().unwrap().contains("remote_hold_missing"));
 
             connection
                 .client
@@ -184,16 +222,8 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
                 synced.beats, 0,
                 "ordinary sync cannot retake a lost run lease"
             );
-            let lost = again.watch(&connection, &ctx, stop.clone()).unwrap();
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while !stop.load(Ordering::Acquire) && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            assert!(
-                stop.load(Ordering::Acquire),
-                "the watcher stops work after lease loss"
-            );
-            drop(lost);
+            expect_stop("remote_hold_missing");
+            assert_eq!(journal.log().unwrap().lines().count(), 4);
             pool.files()
                 .mark_free(&name, time::OffsetDateTime::now_utc())
                 .unwrap();

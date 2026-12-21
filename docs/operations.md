@@ -943,6 +943,12 @@ ownership evidence can remain. Check who holds it before starting a new run.
 
 1. Read `yw run log <run>`. Inspect the saved branch or retained tree before changing it. Keep the
    journal private. It can contain the item text, tool output and answers.
+   For a stopped run, check the activity lines or the `events` array from `yw run log <run> --json`.
+   `stop_signal` records the last observed SIGTERM, SIGINT or SIGHUP. An explicit `yw run stop`
+   also records a request to stop the driver. `stop_lease heartbeat_timeout` means the driver
+   could not confirm the lease in time. `stop_lease remote_hold_missing` means the server
+   returned no matching hold. Check the current holder before starting again. Older journals
+   may contain only `stopped`, which does not identify the cause.
 2. For an interrupted run, restore the original settings and selected programs. Use `yw run resume <run>`
    from that checkout. Saved limits remain in force. A changed commit requires new checks and review.
    If a capped turn lost its usage, further agent work stops. Inspect what survived before starting over.

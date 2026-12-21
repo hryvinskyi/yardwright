@@ -649,6 +649,15 @@ fn two_runs_by_one_member_can_work_and_stop_independently() {
     running.wait().unwrap();
     assert!(stopped.status.success(), "{}", text(&stopped.stderr));
     assert!(asked.status.success(), "{}", text(&asked.stderr));
+    let log = json(&lab.yw(&["run", "log", &key, "--json"]));
+    assert!(
+        log["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| { event.as_str().unwrap().ends_with("stop_signal SIGTERM") }),
+        "{log}"
+    );
     assert_eq!(owner["run"], key);
     assert_eq!(sibling["run"], other);
     assert_ne!(owner["session_id"], sibling["session_id"]);
