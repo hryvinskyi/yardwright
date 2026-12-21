@@ -345,7 +345,7 @@ fn stage_metrics_keep_reported_model_and_measured_work_across_wait_and_resume() 
     );
 }
 
-fn prepared_slot(lab: &Lab) -> std::path::PathBuf {
+pub(super) fn prepared_slot(lab: &Lab) -> std::path::PathBuf {
     let tree = lab.root.path().join("api-worktrees/worktree1");
     git(
         &lab.api,

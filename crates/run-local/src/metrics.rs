@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use yw_run::{AgentProfile, Answer, Decision, Failure, Limit, State, Step};
+use yw_run::{AgentProfile, Answer, Decision, Failure, Limit, Run, State, Step, Unfinished};
 
 /// A unit of work measured independently of other stages and any pauses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +25,8 @@ pub enum Stage {
     BeforePush,
     /// Publishes an approved commit.
     Publishing,
+    /// Waits for the forge's checks on the published commit.
+    Ci,
     /// Commits work left when the run ended.
     Rescuing,
     /// Removes a standalone tree after its branch is safe.
@@ -160,6 +162,16 @@ impl StageResult {
             Step::Failed(failure) => Self::failure(failure),
             Step::Stopped => Self::Stopped,
             _ => Self::Passed,
+        }
+    }
+
+    /// How the work of `run` ended, also where its pull request stays open; none while it goes on.
+    pub fn ended(run: &Run) -> Option<Self> {
+        match (run.failure(), run.unfinished(), run.state()) {
+            (Some(failure), _, _) => Some(Self::failure(failure)),
+            (None, Some(Unfinished::Stopped), State::WaitingForPerson(_))
+            | (None, _, State::Stopped) => Some(Self::Stopped),
+            _ => None,
         }
     }
 

@@ -13,7 +13,7 @@ use yw_domain::commit::CommitSha;
 use yw_run::{
     AgentProgram, AgentSession, Answer, Assignment, Decision, Failure, ItemBrief, Limit, Order,
     Run, Said, Spent, State, Step, Work, Workplace, commit_message, implementer_prompt,
-    publication_text, reviewer_prompt,
+    publication_text, reviewer_prompt, work_subject,
 };
 
 use crate::checks::{CheckedOutcome, Checker};
@@ -229,10 +229,7 @@ impl Rounds<'_> {
         if let Some(head) = checked_head {
             progress.run.record_checked_head(head);
         }
-        let result = match progress.run.state() {
-            State::Failed(failure) => StageResult::failure(failure),
-            _ => result,
-        };
+        let result = StageResult::ended(&progress.run).unwrap_or(result);
         (progress, result)
     }
 
@@ -334,14 +331,25 @@ impl Rounds<'_> {
             }
             Said::Done(report) => {
                 let message = match assignment {
-                    Assignment::Item | Assignment::Answers => format!("Work item {}", item.id),
-                    Assignment::FailedChecks => "Address check results".to_owned(),
+                    Assignment::Item | Assignment::Answers => {
+                        work_subject(item.id, self.settings.describe.then_some(item.title))
+                    }
+                    Assignment::FailedChecks | Assignment::RefusedOnForge => {
+                        "Address check results".to_owned()
+                    }
                     Assignment::Findings => "Address review findings".to_owned(),
                 };
                 match self.trees.commit(
                     &place.tree,
                     &commit_message(&message, issues.unwrap_or_default()),
                 ) {
+                    // The same commit would only be refused again.
+                    Ok(head)
+                        if assignment == Assignment::RefusedOnForge
+                            && run.agent_head() == Some(&head) =>
+                    {
+                        broken("the agent found nothing to change for the checks that refuse the pull request".to_owned())
+                    }
                     Ok(_) => {
                         progress.summary = report.summary;
                         progress.assumptions = report.assumptions;

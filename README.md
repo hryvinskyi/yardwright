@@ -604,6 +604,7 @@ budget_usd = 10.0                  # what the agents may spend, where the progra
 base = "origin/main"               # what the branch starts from and the pull request goes into (default origin/main)
 commands = ["cargo fmt"]           # commands the implementer may run beside the checks' own
 variables = ["DATABASE_URL"]       # environment variables those commands get beside the ones every run passes on
+describe = false                   # put the item's title and the implementer's account of the work into the pull request (default false)
 
 [[run.checks]]                     # one at least, run in this order by sh at the top of the tree
 name = "tests"
@@ -645,6 +646,9 @@ the next agent starts. A turn can cross it. Missing usage with a cap stops furth
 after an interrupted turn. Checks and publication can still finish within the time left. Codex reports
 tokens and leaves the dollar cost unknown. See [running checks and recovering work](docs/operations.md#local-runs).
 
+To have the run wait for the checks on its open pull request, fix what they refuse and comment on the commit they
+accept, add `[run.ci]`. See [Follow the checks on the pull request](docs/operations.md#follow-the-checks-on-the-pull-request).
+
 ### Start a run
 
 In the checkout, as yourself:
@@ -668,7 +672,8 @@ Run r-3f9c0a1b2d4e of #12 started; yw run log r-3f9c0a1b2d4e shows what it does.
 r-3f9c0a1b2d4e  #12  waits for you on acme/widgets#7  14 min, cost unknown, 0 fix rounds, 82587 tokens, reason "waiting_for_person", cleanup none_pending
 ```
 
-`yw run` stays in the foreground until the run ends, up to its `time`. `--area <area>` adds an area to the ones the
+`yw run` stays in the foreground until the run ends, up to its `time`. The wait for the checks on the pull request
+does not count towards `time`; it has a limit of its own. `--area <area>` adds an area to the ones the
 item names. Repeat it for several. Use `--related <item>` for each additional item you already hold that
 the same pull request delivers. Set `refs = true` under `[run]` to include `Refs #N` for every linked
 issue in each generated commit. This requires issue references in the target repository.
@@ -687,13 +692,16 @@ issue in each generated commit. This requires issue references in the target rep
    answers `approve` or `revise` with findings. `revise` sends the work back for a fix round.
 5. **Publishing.** After a rebase, yw repeats checks and review. It pushes the approved commit and uses
    GitHub REST through `gh api` to open a pull request. The public text names the run, items, issues,
-   checked commit, passing check count and verdict. Agent text and command output stay out of it.
-6. **Waiting for you.** The claim is in review on the pull request. The branch stays.
+   checked commit, passing check count and verdict. Command output stays out of it, and so does agent text unless
+   `describe` is on.
+6. **Waiting for the checks on the pull request**, with `[run.ci]` only. A refusal goes back to the implementer as a
+   fix round, and the fix goes into the same pull request.
+7. **Waiting for you.** The claim is in review on the pull request. The branch stays.
    yw releases the pool hold or removes the standalone tree.
 
-The run fails, opens no pull request and keeps its branch, when its time is up, its budget is spent before an agent's
-work, the work is still sent back when the fix rounds are spent, the reviewer changed the tree, or a step could not be
-done. Check the last line and the log. When safe, yw saves unfinished work on the local branch before releasing
+The run fails and keeps its branch when its time is up, its budget is spent before an agent's work, the work is still
+sent back when the fix rounds are spent, the reviewer changed the tree, or a step could not be done. It then opens no
+pull request. One that is open already stays as it was last published, and waits for you. Check the last line and the log. When safe, yw saves unfinished work on the local branch before releasing
 the pool hold or removing the standalone tree. If it cannot safely save or verify the changes, inspect the retained tree before starting again.
 
 ### When the agent asks

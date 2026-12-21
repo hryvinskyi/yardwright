@@ -1,0 +1,603 @@
+//! The forge's checks on a run's open pull request.
+
+use std::fs;
+use std::process::{Child, Stdio};
+use std::time::{Duration, Instant};
+
+use super::diagnostics::prepared_slot;
+use super::{Lab, git, lab, report_merge, text, tree};
+
+/// The lab with `[run.ci]` as `options` say, asking the forge every second.
+fn watched(run: &str, options: &str) -> Lab {
+    let lab = lab(true);
+    let path = lab.api.join(".git/yw/run.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    let ci = format!(
+        "{run}\n[run.ci]\nevery = \"1s\"\ncomment = \"/deploy {{commit}}\"\n{options}\n[[run.checks]]"
+    );
+    fs::write(&path, settings.replacen("[[run.checks]]", &ci, 1)).unwrap();
+    lab
+}
+
+fn said(lab: &Lab) -> Vec<String> {
+    fs::read_to_string(lab.bin.join("comments"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn published(lab: &Lab, item: &str) -> String {
+    git(&lab.remote(), &["rev-parse", &lab.branch(item)])
+        .trim()
+        .to_owned()
+}
+
+/// A run of `item` in a process of its own, once it waits for the check on its pull request.
+fn waiting(lab: &Lab, item: &str) -> Child {
+    fs::write(lab.bin.join("ci-slow"), "").unwrap();
+    let run = lab
+        .process(&["run", item])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while !lab.bin.join("ci-asked").exists() {
+        assert!(started.elapsed() < Duration::from_secs(60), "never asked");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    run
+}
+
+#[test]
+fn work_the_forges_checks_refuse_is_fixed_on_the_same_pull_request_and_then_approved_once() {
+    let lab = watched("", "required = [\"tests\"]");
+    fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+    fs::write(
+        lab.bin.join("writes-2"),
+        "fn refund() { skip_zero(); receipt() }\n",
+    )
+    .unwrap();
+    let item = lab.item(51, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let out = text(&ran.stdout);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert!(out.contains("waits for you on acme/api#7"), "{out}");
+    assert!(out.contains("the comment was posted"), "{out}");
+    let told = fs::read_to_string(lab.bin.join("implement-prompt-2")).unwrap();
+    assert!(told.contains("the refund leaves no receipt"), "{told}");
+    assert_eq!(
+        (lab.creates(), lab.calls("implement"), lab.calls("review")),
+        (1, 2, 2),
+        "the fix is checked and reviewed as the first work was"
+    );
+    let head = published(&lab, &item);
+    assert_eq!(said(&lab), [format!("/deploy {head}")]);
+    assert!(git(&lab.remote(), &["show", &format!("{head}:refund.rs")]).contains("receipt"));
+    let body = fs::read_to_string(lab.bin.join("body")).unwrap();
+    assert!(body.contains(&format!("Checked commit `{head}`")), "{body}");
+    let key = Lab::key(&ran);
+    assert!(!tree(&lab, &key).exists());
+
+    let again = lab.yw(&["run", "resume", &key]);
+    assert!(text(&again.stdout).contains("nothing to go on with"));
+    assert_eq!(said(&lab).len(), 1);
+}
+
+#[test]
+fn a_refusal_that_a_second_run_of_the_job_takes_back_never_reaches_the_agent() {
+    let lab = watched("", "reruns = 1");
+    fs::write(lab.bin.join("ci-flaky"), "").unwrap();
+    let item = lab.item(52, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert_eq!(lab.calls("implement"), 1);
+    assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+}
+
+#[test]
+fn a_pull_request_refused_with_no_round_left_stays_open_for_the_person_without_a_comment() {
+    let lab = watched("rounds = 0", "");
+    fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+    let item = lab.item(53, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let out = text(&ran.stdout);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert!(
+        out.contains("waits for you on acme/api#7: its checks refuse the commit"),
+        "{out}"
+    );
+    assert!(out.contains("fix rounds were spent"), "{out}");
+    assert_eq!(said(&lab), [""; 0]);
+    assert_eq!(
+        lab.item_json(&item)["claim"]["review"]["prs"][0],
+        "acme/api#7"
+    );
+    let key = Lab::key(&ran);
+    assert!(!tree(&lab, &key).exists());
+
+    // The person mends the environment the check runs in, and lets the run look again.
+    fs::remove_file(lab.bin.join("ci-wants")).unwrap();
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+    assert_eq!(lab.calls("implement"), 1);
+}
+
+#[test]
+fn a_refusal_the_agent_cannot_answer_is_not_sent_round_again() {
+    let lab = watched("", "");
+    fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+    let item = lab.item(59, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let out = text(&ran.stdout);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert!(
+        out.contains("waits for you on acme/api#7") && out.contains("found nothing to change"),
+        "{out}"
+    );
+    assert_eq!((lab.calls("implement"), lab.calls("review")), (2, 1));
+    assert_eq!(said(&lab), [""; 0]);
+}
+
+#[test]
+fn a_check_that_is_a_persons_to_settle_never_reaches_the_agent() {
+    let lab = watched("", "person = [\"tests\"]");
+    fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+    let item = lab.item(60, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let out = text(&ran.stdout);
+    assert!(out.contains("its checks refuse the commit"), "{out}");
+    assert_eq!(lab.calls("implement"), 1);
+
+    fs::remove_file(lab.bin.join("ci-wants")).unwrap();
+    lab.yw(&["run", "resume", &Lab::key(&ran)]);
+    assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+}
+
+#[test]
+fn a_fix_that_fails_leaves_the_pull_request_as_it_was_published() {
+    let lab = watched("rounds = 1", "");
+    fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+    fs::write(lab.bin.join("writes-2"), "fn refund() { receipt() }\n").unwrap();
+    let item = lab.item(54, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let out = text(&ran.stdout);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert!(out.contains("waits for you on acme/api#7"), "{out}");
+    let head = published(&lab, &item);
+    assert!(!git(&lab.remote(), &["show", &format!("{head}:refund.rs")]).contains("receipt"));
+    let kept = git(
+        &lab.api,
+        &["show", &format!("{}:refund.rs", lab.branch(&item))],
+    );
+    assert!(
+        kept.contains("receipt"),
+        "the unpublished fix is kept: {kept}"
+    );
+    assert_eq!(said(&lab), [""; 0]);
+}
+
+#[test]
+fn a_refused_comment_is_retried_alone() {
+    let lab = watched("", "");
+    fs::write(lab.bin.join("refuse-comment"), "").unwrap();
+    let item = lab.item(55, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let out = text(&ran.stdout);
+    assert!(out.contains("the comment is not posted"), "{out}");
+    fs::remove_file(lab.bin.join("refuse-comment")).unwrap();
+    let resumed = lab.yw(&["run", "resume", &Lab::key(&ran)]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+    assert_eq!((lab.calls("implement"), lab.calls("review")), (1, 1));
+}
+
+#[test]
+fn somebody_elses_commit_is_never_commented_and_its_merge_still_completes_the_item() {
+    let lab = watched("", "");
+    let item = lab.item(56, "Skip refunds of zero");
+    let run = waiting(&lab, &item);
+    let checked = published(&lab, &item);
+    let branch = lab.branch(&item);
+    let desk = lab.root.path().join("desk");
+    git(
+        lab.root.path(),
+        &[
+            "clone",
+            "-q",
+            "-b",
+            &branch,
+            lab.remote().to_str().unwrap(),
+            "desk",
+        ],
+    );
+    for args in [
+        &["config", "user.name", "Bob"][..],
+        &["config", "user.email", "bob@example.com"],
+        &["config", "commit.gpgsign", "false"],
+        &["commit", "-q", "--allow-empty", "-m", "By hand"],
+        &["push", "-q", "origin", "HEAD"],
+    ] {
+        git(&desk, args);
+    }
+    fs::remove_file(lab.bin.join("ci-slow")).unwrap();
+    let out = run.wait_with_output().unwrap();
+    assert!(
+        text(&out.stdout).contains("somebody pushed another commit"),
+        "{}",
+        text(&out.stdout)
+    );
+    assert_eq!(said(&lab), [""; 0]);
+    assert_eq!(lab.calls("implement"), 1);
+
+    fs::write(lab.bin.join("state"), "MERGED").unwrap();
+    report_merge(&lab);
+    let settled = lab.yw(&["run", "status"]);
+    assert!(
+        text(&settled.stdout).contains("merged as acme/api#7"),
+        "{}",
+        text(&settled.stdout)
+    );
+    let done = lab.item_json(&item).to_string();
+    let added = published(&lab, &item);
+    assert_ne!(checked, added);
+    assert!(
+        done.contains(&format!("Commits added after it, up to {added}")),
+        "{done}"
+    );
+}
+
+#[test]
+fn a_run_stopped_while_the_check_runs_leaves_its_pull_request_to_the_person() {
+    let lab = watched("", "");
+    let item = lab.item(57, "Skip refunds of zero");
+    let run = waiting(&lab, &item);
+    let status = text(&lab.yw(&["run", "status"]).stdout);
+    assert!(
+        status.contains("waits for the checks on acme/api#7"),
+        "{status}"
+    );
+    let key = status.split_whitespace().next().unwrap().to_owned();
+    let stopped = lab.yw(&["run", "stop", &key]);
+    assert!(stopped.status.success(), "{}", text(&stopped.stderr));
+    let out = text(&run.wait_with_output().unwrap().stdout);
+    assert!(out.contains("waits for you on acme/api#7"), "{out}");
+    assert!(out.contains("its work was stopped"), "{out}");
+    assert!(!tree(&lab, &key).exists());
+    assert_eq!(said(&lab), [""; 0]);
+}
+
+#[test]
+fn a_pool_worktree_is_held_until_the_check_has_accepted_the_fix() {
+    let lab = watched("describe = true\nworktree = \"pool\"", "");
+    let slot = prepared_slot(&lab);
+    fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+    fs::write(
+        lab.bin.join("writes-2"),
+        "fn refund() { skip_zero(); receipt() }\n",
+    )
+    .unwrap();
+    let item = lab.item(58, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let head = published(&lab, &item);
+    assert_eq!(said(&lab), [format!("/deploy {head}")]);
+    assert!(
+        fs::read_to_string(slot.join("refund.rs"))
+            .unwrap()
+            .contains("receipt"),
+        "the fix was made in the worktree the run had"
+    );
+    assert_eq!(lab.server.requests_to("/v1/worktrees/release"), 1);
+    assert_eq!(
+        fs::read_to_string(lab.bin.join("title")).unwrap(),
+        "Skip refunds of zero"
+    );
+    let body = fs::read_to_string(lab.bin.join("body")).unwrap();
+    assert!(body.starts_with("Skipped refunds of zero."), "{body}");
+    let first = git(
+        &lab.remote(),
+        &["log", "--reverse", "--format=%s", &format!("main..{head}")],
+    );
+    assert!(first.starts_with("Skip refunds of zero\n"), "{first}");
+}
+
+/// The lab with `[run.ci]` whose check refuses the first work and accepts the second, and `command`
+/// run before each push. `$round` in it is how often the implementer was called, and `$here` the
+/// directory of the stand-in programs.
+fn meddled(options: &str, command: &str) -> Lab {
+    let lab = watched("", options);
+    let path = lab.api.join(".git/yw/run.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    let script = lab.bin.join("before-push");
+    let here = lab.bin.display();
+    fs::write(
+        &script,
+        format!("here='{here}'\nround=$(cat \"$here/implement-count\")\n{command}\n"),
+    )
+    .unwrap();
+    let stage = format!(
+        "{settings}[[run.before_push]]\nname = \"meddler\"\ncommand = \". '{}'\"\n",
+        script.display()
+    );
+    fs::write(&path, stage).unwrap();
+    fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+    fs::write(
+        lab.bin.join("writes-2"),
+        "fn refund() { skip_zero(); receipt() }\n",
+    )
+    .unwrap();
+    lab
+}
+
+#[test]
+fn a_refusal_read_after_the_worktree_was_given_back_is_left_to_the_person() {
+    for run in ["", "worktree = \"pool\""] {
+        let lab = watched(run, "timeout = \"1s\"");
+        if !run.is_empty() {
+            prepared_slot(&lab);
+        }
+        fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+        fs::write(lab.bin.join("ci-slow"), "").unwrap();
+        let item = lab.item(61, "Skip refunds of zero");
+        let ran = lab.yw(&["run", &item]);
+        let out = text(&ran.stdout);
+        assert!(out.contains("gave no answer in time"), "{run}: {out}");
+
+        fs::remove_file(lab.bin.join("ci-slow")).unwrap();
+        let resumed = lab.yw(&["run", "resume", &Lab::key(&ran)]);
+        let out = text(&resumed.stdout);
+        assert!(resumed.status.success(), "{run}: {}", text(&resumed.stderr));
+        assert!(
+            out.contains("waits for you on acme/api#7: its checks refuse the commit"),
+            "{run}: {out}"
+        );
+        assert_eq!(lab.calls("implement"), 1, "{run}");
+
+        fs::write(lab.bin.join("state"), "MERGED").unwrap();
+        report_merge(&lab);
+        let settled = text(&lab.yw(&["run", "status"]).stdout);
+        assert!(settled.contains("merged as acme/api#7"), "{run}: {settled}");
+    }
+}
+
+#[test]
+fn a_fix_never_replaces_what_somebody_else_did_to_the_pull_request_meanwhile() {
+    for (command, why) in [
+        (
+            "[ $round = 1 ] || git --git-dir=\"$here/../remote.git\" update-ref \
+             \"refs/heads/$(cat \"$here/branch\")\" refs/heads/main",
+            "somebody else changed the pull request's branch",
+        ),
+        (
+            "[ $round = 1 ] || echo CLOSED > \"$here/state\"",
+            "the pull request was merged or closed before the fix reached it",
+        ),
+        (
+            "[ $round = 1 ] || echo release > \"$here/retargeted\"",
+            "the pull request no longer joins the branches it was opened with",
+        ),
+    ] {
+        let lab = meddled("", command);
+        let item = lab.item(62, "Skip refunds of zero");
+        fs::write(lab.bin.join("branch"), lab.branch(&item)).unwrap();
+        let ran = lab.yw(&["run", &item]);
+        let out = text(&ran.stdout);
+        assert!(ran.status.success(), "{}", text(&ran.stderr));
+        assert!(
+            out.contains("waits for you on acme/api#7") && out.contains(why),
+            "{out}"
+        );
+        let head = published(&lab, &item);
+        let pushed = git(&lab.remote(), &["show", &format!("{head}:refund.rs")]);
+        assert!(!pushed.contains("receipt"), "{pushed}");
+        let kept = git(
+            &lab.api,
+            &["show", &format!("{}:refund.rs", lab.branch(&item))],
+        );
+        assert!(kept.contains("receipt"), "the fix is kept: {kept}");
+        assert_eq!(said(&lab), [""; 0]);
+    }
+}
+
+#[test]
+fn a_run_resumed_over_somebody_elses_commit_leaves_the_pull_request_to_the_person() {
+    let lab = meddled("", "[ $round = 1 ] || kill -9 $PPID");
+    let item = lab.item(68, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(!ran.status.success(), "{}", text(&ran.stdout));
+    let branch = format!("refs/heads/{}", lab.branch(&item));
+    git(&lab.remote(), &["update-ref", &branch, "refs/heads/main"]);
+    let resumed = lab.yw(&["run", "resume", &Lab::key(&ran)]);
+    let out = text(&resumed.stdout);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert!(
+        out.contains("waits for you on acme/api#7")
+            && out.contains("somebody else changed the pull request's branch"),
+        "{out}"
+    );
+    assert_eq!(
+        git(&lab.remote(), &["rev-parse", &branch]),
+        git(&lab.remote(), &["rev-parse", "main"])
+    );
+    assert_eq!(said(&lab), [""; 0]);
+}
+
+#[test]
+fn work_left_as_it_was_on_the_persons_answer_is_not_published_again() {
+    let lab = meddled("", "touch \"$here/ask-implement\"");
+    fs::remove_file(lab.bin.join("writes-2")).unwrap();
+    let item = lab.item(69, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let out = text(&ran.stdout);
+    assert!(out.contains("waits for your answer"), "{out}");
+    let head = published(&lab, &item);
+    let answered = lab.yw(&["run", "answer", &Lab::key(&ran), "Leave it."]);
+    let out = text(&answered.stdout);
+    assert!(answered.status.success(), "{}", text(&answered.stderr));
+    assert!(
+        out.contains("waits for you on acme/api#7") && out.contains("still the commit"),
+        "{out}"
+    );
+    assert_eq!((lab.calls("implement"), published(&lab, &item)), (3, head));
+}
+
+#[test]
+fn an_agent_is_told_only_of_the_refusals_that_are_not_a_persons() {
+    let lab = meddled("person = [\"advisories\"]", "");
+    fs::write(lab.bin.join("ci-advisories"), "").unwrap();
+    let item = lab.item(70, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let told = fs::read_to_string(lab.bin.join("implement-prompt-2")).unwrap();
+    assert!(
+        told.contains("the refund leaves no receipt") && !told.contains("advisories"),
+        "{told}"
+    );
+    let out = text(&ran.stdout);
+    assert!(out.contains("its checks refuse the commit"), "{out}");
+    assert_eq!(lab.calls("implement"), 2);
+    assert_eq!(said(&lab), [""; 0]);
+}
+
+#[test]
+fn a_text_whose_answer_was_lost_is_still_the_runs_to_change() {
+    let lab = meddled("", "[ $round != 3 ] || rm -f \"$here/lose-text\"");
+    fs::write(lab.bin.join("lose-text"), "").unwrap();
+    fs::rename(lab.bin.join("writes-2"), lab.bin.join("writes-3")).unwrap();
+    fs::write(
+        lab.bin.join("writes-2"),
+        "fn refund() { skip_zero(); log() }\n",
+    )
+    .unwrap();
+    let item = lab.item(71, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert_eq!(lab.calls("implement"), 3);
+    let body = fs::read_to_string(lab.bin.join("body")).unwrap();
+    let head = published(&lab, &item);
+    assert!(body.contains(&format!("Checked commit `{head}`")), "{body}");
+}
+
+#[test]
+fn a_fix_stays_published_when_the_base_moves_right_after_its_push() {
+    let lab = meddled("", "");
+    let hook = lab.remote().join("hooks/post-receive");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\n[ \"$(cat '{}')\" = 2 ] || exit 0\nexport GIT_AUTHOR_NAME=Bob GIT_AUTHOR_EMAIL=bob@example.com\n\
+             export GIT_COMMITTER_NAME=Bob GIT_COMMITTER_EMAIL=bob@example.com\n\
+             git update-ref refs/heads/main \"$(git commit-tree -p main -m Later 'main^{{tree}}')\"\n",
+            lab.bin.join("implement-count").display()
+        ),
+    )
+    .unwrap();
+    let made = std::process::Command::new("chmod")
+        .arg("+x")
+        .arg(&hook)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let base = git(&lab.remote(), &["rev-parse", "main"]);
+    let item = lab.item(63, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert_ne!(base, git(&lab.remote(), &["rev-parse", "main"]));
+    let head = published(&lab, &item);
+    assert_eq!(said(&lab), [format!("/deploy {head}")]);
+    assert!(git(&lab.remote(), &["show", &format!("{head}:refund.rs")]).contains("receipt"));
+}
+
+#[test]
+fn an_owed_comment_is_not_said_once_the_checks_refuse_the_commit() {
+    let lab = watched("", "");
+    fs::write(lab.bin.join("refuse-comment"), "").unwrap();
+    let item = lab.item(64, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    fs::remove_file(lab.bin.join("refuse-comment")).unwrap();
+    fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+    let resumed = lab.yw(&["run", "resume", &Lab::key(&ran)]);
+    let out = text(&resumed.stdout);
+    assert!(out.contains("its checks refuse the commit"), "{out}");
+    assert_eq!(said(&lab), [""; 0]);
+}
+
+#[test]
+fn a_stop_while_the_refusal_is_read_starts_no_agent() {
+    let lab = watched("", "");
+    fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+    fs::write(lab.bin.join("stop-in-log"), "").unwrap();
+    let item = lab.item(65, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let out = text(&ran.stdout);
+    assert!(out.contains("its work was stopped"), "{out}");
+    assert_eq!(lab.calls("implement"), 1);
+}
+
+#[test]
+fn a_label_and_a_text_the_forge_refused_are_made_up_for_later() {
+    let lab = meddled(
+        "[run.labels]\npr = \"factory\"",
+        "[ $round = 1 ] || rm -f \"$here/refuse-label\"",
+    );
+    for refused in ["refuse-label", "refuse-text"] {
+        fs::write(lab.bin.join(refused), "").unwrap();
+    }
+    let item = lab.item(66, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let head = published(&lab, &item);
+    assert_eq!(said(&lab), [format!("/deploy {head}")]);
+    assert_eq!(
+        fs::read_to_string(lab.bin.join("labels-added")).unwrap(),
+        "factory\n",
+        "the pull request of the first round still gets its label"
+    );
+    let out = text(&ran.stdout);
+    assert!(
+        out.contains("its text still tells of an earlier commit"),
+        "{out}"
+    );
+
+    fs::remove_file(lab.bin.join("refuse-text")).unwrap();
+    let key = Lab::key(&ran);
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    let body = fs::read_to_string(lab.bin.join("body")).unwrap();
+    assert!(body.contains(&head), "{body}");
+    let again = lab.yw(&["run", "resume", &key]);
+    assert!(text(&again.stdout).contains("nothing to go on with"));
+}
+
+#[test]
+fn a_tree_that_changed_under_a_fix_is_kept_when_the_checks_accept_the_commit_later() {
+    let lab = watched("", "");
+    let path = lab.api.join(".git/yw/run.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    let count = lab.bin.join("implement-count");
+    let stray = format!(
+        "[ \\\"$(cat '{}')\\\" = 1 ] || touch stray; grep -q skip_zero",
+        count.display()
+    );
+    fs::write(&path, settings.replacen("grep -q skip_zero", &stray, 1)).unwrap();
+    fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+    fs::write(
+        lab.bin.join("writes-2"),
+        "fn refund() { skip_zero(); receipt() }\n",
+    )
+    .unwrap();
+    let item = lab.item(67, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let out = text(&ran.stdout);
+    assert!(out.contains("the worktree was kept"), "{out}");
+
+    fs::remove_file(lab.bin.join("ci-wants")).unwrap();
+    let key = Lab::key(&ran);
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+    assert!(tree(&lab, &key).join("stray").exists());
+}

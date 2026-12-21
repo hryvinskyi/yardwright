@@ -91,11 +91,16 @@ pub fn implementer_prompt(
             );
             prompt.push_str(CLOSING);
         }
-        Assignment::FailedChecks => {
-            prompt.push_str(
+        Assignment::FailedChecks | Assignment::RefusedOnForge => {
+            prompt.push_str(if assignment == Assignment::FailedChecks {
                 "The project's checks failed on your work. Fix the work so that they pass; do not \
-                 change a check to make it pass. The end of what each failed check printed:\n",
-            );
+                 change a check to make it pass. The end of what each failed check printed:\n"
+            } else {
+                "Your work is on a pull request, and checks there refuse it, though the same work \
+                 passed the checks here. Fix the work so that they pass; do not change a check to \
+                 make it pass. Where the cause is not in your work, leave the files as they are \
+                 and say so in your summary. The end of what each refusing check printed:\n"
+            });
             for check in checks.into_iter().flat_map(Checks::all) {
                 if !check.passed {
                     let _ = write!(

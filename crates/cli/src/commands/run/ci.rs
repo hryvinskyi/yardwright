@@ -1,0 +1,365 @@
+//! The forge's checks on a run's open pull request: waited for, returned to the agent when they
+//! refuse the commit, and answered with the repository's comment when they accept it.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use yw_domain::review::PrRef;
+use yw_run::{
+    Check, Checks, CiStanding, PublicationAttempt, PublicationPhase, PublicationTarget, State,
+    Step, judge_ci,
+};
+use yw_run_local::{
+    CheckedPrStatus, CiJob, CiSettings, GhForge, Stage, StageEvent, StageResult, Trees,
+};
+
+use super::super::journal::{CiOutcome, CiRecord, Journal, Record};
+use super::{begin_stage, checkpoint, reconcile_review, settle};
+use crate::context::Connection;
+use crate::failure::Failure;
+
+/// What reads the forge's checks and the published branch.
+pub(super) struct Watch<'a> {
+    pub(super) forge: &'a GhForge,
+    pub(super) trees: &'a Trees,
+    pub(super) base: &'a str,
+    pub(super) settings: &'a CiSettings,
+    pub(super) stop: &'a AtomicBool,
+    /// Whether the run still has the tree a fix is made in. Without it a refusal is a person's.
+    pub(super) fixable: bool,
+}
+
+/// Whether the run's pull request still has the forge's checks, or the comment that follows them,
+/// ahead of it.
+pub(super) fn due(record: &Record) -> bool {
+    let Some(settings) = settings_of(record) else {
+        return false;
+    };
+    let Some((target, _)) = published(record) else {
+        return false;
+    };
+    matches!(
+        record.progress.run.state(),
+        State::WaitingForCi(_) | State::WaitingForPerson(_)
+    ) && record.ci.as_ref().is_none_or(|ci| {
+        ci.head != target.head
+            || ci.outcome != Some(CiOutcome::Accepted)
+            || (settings.comment.is_some() && !ci.commented)
+    })
+}
+
+pub(super) fn settings_of(record: &Record) -> Option<&CiSettings> {
+    record.policy.as_ref()?.settings.ci.as_ref()
+}
+
+fn published(record: &Record) -> Option<(PublicationTarget, PrRef)> {
+    match &record.publication {
+        Some(PublicationAttempt {
+            target,
+            phase: PublicationPhase::Found { pull, .. },
+        }) => Some((target.clone(), pull.clone())),
+        _ => None,
+    }
+}
+
+/// Follows the forge's checks on the published commit until they answer, the time for them is up,
+/// or the pull request is no longer the run's to follow. Work they refuse is with the agent again
+/// when this returns. An earlier acceptance whose comment is still owed is not relied on: the checks
+/// can have run again since.
+///
+/// # Errors
+/// A [`Failure`] when the journal cannot be written.
+pub(super) async fn follow(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+    watch: &Watch<'_>,
+) -> Result<(), Failure> {
+    let Some((target, pull)) = published(record) else {
+        return Ok(());
+    };
+    match record.ci.as_mut().filter(|ci| ci.head == target.head) {
+        Some(ci) => ci.outcome = None,
+        None => record.ci = Some(CiRecord::of(target.head.clone())),
+    }
+    if !matches!(record.progress.run.state(), State::WaitingForCi(_)) {
+        record.progress.run = settle(&record.progress.run, Step::AwaitsCi);
+    }
+    let (stage, started) = begin_stage(journal, record, Stage::Ci)?;
+    checkpoint(journal, record)?;
+    let answer = answer(journal, record, watch, &target, &pull).await?;
+    let ended = matches!(answer, Answer::Ended);
+    let (outcome, step, result) = match answer {
+        Answer::Judged(checks) if checks.passed() => (
+            Some(CiOutcome::Accepted),
+            Step::Checked(checks),
+            StageResult::Passed,
+        ),
+        Answer::Judged(checks) => (
+            Some(CiOutcome::Refused),
+            Step::Checked(checks),
+            StageResult::ChangesRequested,
+        ),
+        Answer::Left(outcome) => (Some(outcome), Step::Unanswered, StageResult::Pending),
+        Answer::Ended => (None, Step::Unanswered, StageResult::Passed),
+        Answer::Stopped => (None, Step::Stopped, StageResult::Stopped),
+    };
+    if let Some(ci) = &mut record.ci {
+        ci.outcome = outcome;
+    }
+    record.stage(StageEvent::Finished(
+        stage.finished(started.elapsed(), result),
+    ));
+    record.progress.run = settle(&record.progress.run, step);
+    if matches!(record.progress.run.state(), State::Implementing(_)) {
+        record.standing = record.publication.take();
+    }
+    checkpoint(journal, record)?;
+    if ended {
+        return reconcile_review(connection, journal, record, &pull).await;
+    }
+    comment(journal, record, watch, &target, &pull)
+}
+
+enum Answer {
+    /// Every check answered.
+    Judged(Checks),
+    /// A person has to take it from here.
+    Left(CiOutcome),
+    /// The pull request was merged or closed meanwhile.
+    Ended,
+    /// A person stopped the run.
+    Stopped,
+}
+
+async fn answer(
+    journal: &Journal,
+    record: &mut Record,
+    watch: &Watch<'_>,
+    target: &PublicationTarget,
+    pull: &PrRef,
+) -> Result<Answer, Failure> {
+    let every = Duration::try_from(watch.settings.every).unwrap_or(Duration::from_secs(30));
+    let timeout = Duration::try_from(watch.settings.timeout).unwrap_or_default();
+    let started = Instant::now();
+    let mut accepted_before = false;
+    let mut unread = false;
+    loop {
+        if watch.stop.load(Ordering::Relaxed) {
+            return Ok(Answer::Stopped);
+        }
+        match look(watch, target, pull) {
+            Ok(Look::Ended) => return Ok(Answer::Ended),
+            Ok(Look::Moved) => return Ok(Answer::Left(CiOutcome::OtherCommit)),
+            Ok(Look::Catching) => accepted_before = false,
+            Ok(Look::Jobs(mut jobs)) => {
+                unread = false;
+                let ci = record
+                    .ci
+                    .get_or_insert_with(|| CiRecord::of(target.head.clone()));
+                for job in &mut jobs {
+                    // The forge can still list the refused run for a moment after it was started again.
+                    if job.job.is_some_and(|id| ci.restarted.contains(&id)) {
+                        job.check.standing = CiStanding::Running;
+                    }
+                }
+                let checks: Vec<_> = jobs.iter().map(|job| job.check.clone()).collect();
+                let standing = judge_ci(&checks, &watch.settings.required);
+                match standing {
+                    CiStanding::Running | CiStanding::Skipped => {}
+                    // A workflow that starts after another has ended appears a moment later.
+                    CiStanding::Passed if !accepted_before => {}
+                    CiStanding::Passed => return Ok(judged(watch, target, &jobs)),
+                    CiStanding::Interrupted => {
+                        return Ok(Answer::Left(CiOutcome::Interrupted));
+                    }
+                    CiStanding::Refused => {
+                        if ci.reruns >= watch.settings.reruns || !restart(watch, target, &jobs, ci)
+                        {
+                            return Ok(judged(watch, target, &jobs));
+                        }
+                        journal.note("ci_refused_jobs_started_again");
+                        checkpoint(journal, record)?;
+                    }
+                }
+                accepted_before = standing == CiStanding::Passed;
+            }
+            Err(error) => {
+                tracing::debug!(%error, "the forge's checks could not be read");
+                accepted_before = false;
+                if !std::mem::replace(&mut unread, true) {
+                    journal.note("ci_unread");
+                }
+            }
+        }
+        if started.elapsed() >= timeout {
+            return Ok(Answer::Left(CiOutcome::TimedOut));
+        }
+        pause(every, watch.stop).await;
+    }
+}
+
+enum Look {
+    Jobs(Vec<CiJob>),
+    /// The pull request does not show the pushed commit yet.
+    Catching,
+    /// Somebody else pushed to the branch.
+    Moved,
+    Ended,
+}
+
+fn look(
+    watch: &Watch<'_>,
+    target: &PublicationTarget,
+    pull: &PrRef,
+) -> Result<Look, yw_run::ForgeError> {
+    let observed = watch.forge.observe(target, pull)?;
+    if observed.status != CheckedPrStatus::Open {
+        return Ok(Look::Ended);
+    }
+    if observed.head != target.head {
+        let pushed = watch.trees.publication_head(watch.base, target);
+        return Ok(match pushed {
+            Ok(Some(head)) if head != target.head => Look::Moved,
+            _ => Look::Catching,
+        });
+    }
+    watch.forge.ci(target).map(Look::Jobs)
+}
+
+/// Starts the refused jobs again; whether every one of them could be.
+fn restart(
+    watch: &Watch<'_>,
+    target: &PublicationTarget,
+    jobs: &[CiJob],
+    ci: &mut CiRecord,
+) -> bool {
+    let refused = || {
+        jobs.iter()
+            .filter(|job| job.check.standing == CiStanding::Refused)
+    };
+    let Some(workflows) = refused()
+        .map(|job| job.workflow)
+        .collect::<Option<std::collections::BTreeSet<_>>>()
+    else {
+        return false;
+    };
+    ci.reruns += 1;
+    for workflow in workflows {
+        if let Err(error) = watch.forge.rerun_failed(target, workflow) {
+            tracing::debug!(%error, "refused jobs could not be started again");
+            return false;
+        }
+        ci.restarted.extend(
+            refused()
+                .filter(|job| job.workflow == Some(workflow))
+                .filter_map(|job| job.job),
+        );
+    }
+    true
+}
+
+fn judged(watch: &Watch<'_>, target: &PublicationTarget, jobs: &[CiJob]) -> Answer {
+    let refused = |job: &CiJob| job.check.standing == CiStanding::Refused;
+    if !watch.fixable && jobs.iter().any(refused) {
+        return Answer::Left(CiOutcome::Refused);
+    }
+    let for_a_person =
+        |job: &CiJob| refused(job) && watch.settings.person.contains(&job.check.name);
+    if jobs.iter().any(for_a_person) && jobs.iter().filter(|job| refused(job)).all(for_a_person) {
+        return Answer::Left(CiOutcome::Refused);
+    }
+    let checks = jobs
+        .iter()
+        .filter(|job| job.check.standing == CiStanding::Passed || refused(job))
+        .filter(|job| !for_a_person(job))
+        .map(|job| {
+            let passed = job.check.standing == CiStanding::Passed;
+            Check {
+                name: format!("{} (on the pull request)", job.check.name),
+                passed,
+                output: if passed {
+                    String::new()
+                } else {
+                    job.job
+                        .and_then(|id| watch.forge.ci_log(target, id))
+                        .unwrap_or_else(|| "Its log could not be read.".to_owned())
+                },
+            }
+        })
+        .collect();
+    // Reading the logs takes a while, and a stop meanwhile must start no agent and say nothing.
+    if watch.stop.load(Ordering::Relaxed) {
+        return Answer::Stopped;
+    }
+    Checks::new(checks).map_or(Answer::Left(CiOutcome::Interrupted), Answer::Judged)
+}
+
+/// Says the repository's comment for the accepted commit, once.
+fn comment(
+    journal: &Journal,
+    record: &mut Record,
+    watch: &Watch<'_>,
+    target: &PublicationTarget,
+    pull: &PrRef,
+) -> Result<(), Failure> {
+    let Some(comment) = &watch.settings.comment else {
+        return Ok(());
+    };
+    let Some(ci) = record.ci.as_mut().filter(|ci| {
+        ci.head == target.head && ci.outcome == Some(CiOutcome::Accepted) && !ci.commented
+    }) else {
+        return Ok(());
+    };
+    match watch
+        .forge
+        .comment_once(target, pull, &comment.on(&target.head))
+    {
+        Ok(()) => {
+            ci.commented = true;
+            journal.note("ci_comment_posted");
+        }
+        Err(error) => {
+            tracing::debug!(%error, "the comment for the accepted commit is pending");
+            journal.note("ci_comment_pending");
+        }
+    }
+    checkpoint(journal, record)
+}
+
+async fn pause(time: Duration, stop: &AtomicBool) {
+    let until = Instant::now() + time;
+    while Instant::now() < until && !stop.load(Ordering::Relaxed) {
+        tokio::time::sleep(Duration::from_millis(100).min(time)).await;
+    }
+}
+
+/// What the run's line adds about the forge's checks.
+pub(super) fn describe(record: &Record) -> &'static str {
+    let Some(ci) = record.ci.as_ref().filter(|ci| {
+        published(record).is_some_and(|(target, _)| target.head == ci.head)
+            && matches!(record.progress.run.state(), State::WaitingForPerson(_))
+    }) else {
+        return "";
+    };
+    match ci.outcome {
+        Some(CiOutcome::Accepted) if ci.commented => {
+            ": its checks accepted the commit and the comment was posted"
+        }
+        Some(CiOutcome::Accepted)
+            if settings_of(record).is_some_and(|settings| settings.comment.is_some()) =>
+        {
+            ": its checks accepted the commit, but the comment is not posted; resume to retry"
+        }
+        Some(CiOutcome::Accepted) => ": its checks accepted the commit",
+        Some(CiOutcome::Refused) => ": its checks refuse the commit",
+        Some(CiOutcome::Interrupted) => {
+            ": a check on it was cancelled or needs a person; resume once it has run"
+        }
+        Some(CiOutcome::TimedOut) => ": its checks gave no answer in time; resume to wait again",
+        Some(CiOutcome::OtherCommit) => {
+            ": somebody pushed another commit, which the run left alone"
+        }
+        None => "",
+    }
+}

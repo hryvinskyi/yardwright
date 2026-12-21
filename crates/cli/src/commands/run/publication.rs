@@ -1,7 +1,9 @@
 use yw_client::api::{RunReviewEnd, RunReviewIdentity, RunReviewRequest, RunSettlementRequest};
 use yw_domain::ids::ItemId;
 use yw_domain::review::PrRef;
-use yw_run::{PrState, PublicationAttempt, PublicationPhase, PublicationTarget, Step, Workplace};
+use yw_run::{
+    Account, PrState, PublicationAttempt, PublicationPhase, PublicationTarget, Step, Workplace,
+};
 use yw_run_local::before_publication;
 
 use super::super::journal::{PendingCode, PendingNotice, PublicationPending};
@@ -178,7 +180,25 @@ pub(super) async fn intent(
             .collect(),
         issues: issues.to_vec(),
         checks: checks.all().len(),
+        account: rounds.settings.describe.then(|| {
+            Account::new(
+                &record.title,
+                &record.progress.summary,
+                &record.progress.assumptions,
+                checks
+                    .all()
+                    .iter()
+                    .map(|check| check.name.clone())
+                    .collect(),
+                &[
+                    &place.tree.to_string_lossy(),
+                    &record.checkout.to_string_lossy(),
+                    &std::env::home_dir().unwrap_or_default().to_string_lossy(),
+                ],
+            )
+        }),
     };
+    let replaces = replaced(record);
     let prepared = clock.account(
         rounds
             .publisher
@@ -189,6 +209,10 @@ pub(super) async fn intent(
         Ok(Some(onto)) => {
             record.progress.run = settle(&record.progress.run, Step::Rebased(onto));
         }
+        Ok(None) if replaces.as_ref() == Some(&target.head) => {
+            let step = broken("the work is still the commit the pull request has".to_owned());
+            record.progress.run = settle(&record.progress.run, step);
+        }
         Ok(None) => {
             let phase = match clock.account(
                 rounds
@@ -196,7 +220,15 @@ pub(super) async fn intent(
                     .publication_head(&rounds.settings.base, &target),
                 record,
             ) {
+                Ok(None) if replaces.is_some() => {
+                    record.progress.run = settle(
+                        &record.progress.run,
+                        broken("the pull request's branch is gone from the forge".to_owned()),
+                    );
+                    return checkpoint(journal, record);
+                }
                 Ok(None) => PublicationPhase::Push,
+                Ok(Some(remote)) if replaces.as_ref() == Some(&remote) => PublicationPhase::Push,
                 // No write has started. A branch that appeared since reservation may
                 // have a matching PR, but it does not prove a create was attempted.
                 Ok(Some(remote)) => {
@@ -256,6 +288,26 @@ pub(super) async fn intent(
         }
     }
     checkpoint(journal, record)
+}
+
+/// The commit an earlier push of this run left on its pull request's branch, which new work
+/// replaces.
+fn replaced(record: &Record) -> Option<CommitSha> {
+    record
+        .standing
+        .as_ref()
+        .map(|standing| standing.target.head.clone())
+}
+
+/// The open pull request that new work updates.
+fn updated(record: &Record) -> Option<(PublicationTarget, PrRef)> {
+    match &record.standing {
+        Some(PublicationAttempt {
+            target,
+            phase: PublicationPhase::Found { pull, .. },
+        }) => Some((target.clone(), pull.clone())),
+        _ => None,
+    }
 }
 
 pub(super) struct Advance<'a> {
@@ -352,14 +404,31 @@ async fn advance_once(
             );
         }
     };
-    if remote.as_ref().is_some_and(|head| head != &target.head) {
+    let replaces = replaced(record);
+    // Until the push lands, the pull request it updates still shows the replaced commit.
+    let unpushed_update = replaces.is_some() && remote == replaces;
+    if remote.as_ref() != Some(&target.head)
+        && !unpushed_update
+        && let Some((_, pull)) = updated(record)
+    {
+        return taken_over(journal, record, forge, target, pull, clock);
+    }
+    if remote.as_ref().is_some_and(|head| *head != target.head) && !unpushed_update {
         return pending(
             journal,
             record,
             "the destination branch has a different commit".to_owned(),
         );
     }
-    match clock.account(forge.find_checked(target), record) {
+    if unpushed_update && !takes_update(journal, record, forge, clock)? {
+        return Ok(());
+    }
+    let known = if unpushed_update {
+        Ok(None)
+    } else {
+        clock.account(forge.find_checked(target), record)
+    };
+    match known {
         Ok(Some(pull)) => {
             if remote.is_none()
                 && !matches!(
@@ -387,7 +456,7 @@ async fn advance_once(
     if let Err(failure) = clock.account(verify_claims(connection, record).await, record) {
         return pending(journal, record, failure.message);
     }
-    let needs_push = remote.is_none();
+    let needs_push = remote.is_none() || unpushed_update;
     if needs_push && attempt.phase == PublicationPhase::RetryCreate {
         return pending(
             journal,
@@ -408,17 +477,70 @@ async fn advance_once(
     }
     let (stage, started) = begin_stage(journal, record, Stage::Publishing)?;
     dispatch(journal, record, work, &place, target, needs_push, clock)?;
-    let result = match record.progress.run.state() {
-        State::Rechecking => StageResult::RecheckRequired,
-        State::Failed(failure) => StageResult::failure(failure),
-        State::Stopped => StageResult::step(&Step::Stopped),
-        _ if record.pending.is_some() => StageResult::Pending,
-        _ => StageResult::Passed,
+    let result = match StageResult::ended(&record.progress.run) {
+        Some(ended) => ended,
+        None if *record.progress.run.state() == State::Rechecking => StageResult::RecheckRequired,
+        None if record.pending.is_some() => StageResult::Pending,
+        None => StageResult::Passed,
     };
     record.stage(StageEvent::Finished(
         stage.finished(started.elapsed(), result),
     ));
     checkpoint(journal, record)
+}
+
+/// Whether the pull request that new work updates still shows what the run published there. The
+/// work ends when it does not: a finished pull request takes no fix, and somebody else's commit is
+/// never replaced.
+fn takes_update(
+    journal: &Journal,
+    record: &mut Record,
+    forge: &GhForge,
+    clock: &PublicationClock,
+) -> Result<bool, Failure> {
+    let Some((before, pull)) = updated(record) else {
+        return Ok(true);
+    };
+    let why = match clock.account(forge.observe(&before, &pull), record) {
+        Ok(now) if now.status != CheckedPrStatus::Open => {
+            "the pull request was merged or closed before the fix reached it"
+        }
+        Ok(now) if now.head != before.head => OTHERS_COMMIT,
+        Ok(_) => return Ok(true),
+        Err(yw_run::ForgeError::Retargeted(_)) => OTHER_BRANCHES,
+        Err(error) => {
+            pending_forge(journal, record, error)?;
+            return Ok(false);
+        }
+    };
+    stop_publication(journal, record, broken(why.to_owned()), Spent::default())?;
+    Ok(false)
+}
+
+const OTHERS_COMMIT: &str = "somebody else changed the pull request's branch";
+const OTHER_BRANCHES: &str = "the pull request no longer joins the branches it was opened with";
+
+/// The branch of the updated pull request is at neither the replaced commit nor the new one. The
+/// push can still have landed before that; without it the work ends and the pull request is left
+/// as it is.
+fn taken_over(
+    journal: &Journal,
+    record: &mut Record,
+    forge: &GhForge,
+    target: &PublicationTarget,
+    pull: PrRef,
+    clock: &PublicationClock,
+) -> Result<(), Failure> {
+    let held = forge
+        .observe(target, &pull)
+        .and_then(|now| forge.holds(target, &now));
+    let why = match clock.account(held, record) {
+        Ok(true) => return found(journal, record, pull, false),
+        Ok(false) => OTHERS_COMMIT,
+        Err(yw_run::ForgeError::Retargeted(_)) => OTHER_BRANCHES,
+        Err(error) => return pending_forge(journal, record, error),
+    };
+    stop_publication(journal, record, broken(why.to_owned()), Spent::default())
 }
 
 fn verify_before_push(
@@ -484,9 +606,11 @@ fn dispatch(
         if let Some(limit) = record.progress.run.limit_before_work() {
             return stop_publication(journal, record, limit_reached(limit), Spent::default());
         }
-
+        if !takes_update(journal, record, forge, clock)? {
+            return Ok(());
+        }
         match clock.account(
-            publisher.push_checked(place, &settings.base, target),
+            publisher.push_checked(place, &settings.base, target, replaced(record).as_ref()),
             record,
         ) {
             Ok(Some(base)) => {
@@ -526,8 +650,10 @@ fn dispatch(
     }
     // Confirm both refs in the same advertisement after push or evidence collection.
     match clock.account(trees.publication_heads(&settings.base, target), record) {
-        Ok((Some(base), Some(head))) if base == place.base && head == target.head => {}
-        Ok((Some(base), _)) if base != place.base => {
+        // The base of an open pull request moves on without it.
+        Ok((Some(base), Some(head)))
+            if head == target.head && (base == place.base || updated(record).is_some()) => {}
+        Ok((Some(base), _)) if base != place.base && updated(record).is_none() => {
             return stop_publication(
                 journal,
                 record,
@@ -552,6 +678,9 @@ fn dispatch(
                 "the current remote base could not be confirmed".to_owned(),
             );
         }
+    }
+    if let Some((_, pull)) = updated(record) {
+        return found(journal, record, pull, false);
     }
     if let Some(limit) = record.progress.run.limit_before_work() {
         return stop_publication(journal, record, limit_reached(limit), Spent::default());
@@ -599,11 +728,22 @@ fn found(
     pull: PrRef,
     created: bool,
 ) -> Result<(), Failure> {
+    let before = record.standing.take();
+    let created = created
+        || before.as_ref().is_some_and(|standing| {
+            matches!(
+                standing.phase,
+                PublicationPhase::Found { created: true, .. }
+            )
+        });
     if let Some(attempt) = &mut record.publication {
         attempt.phase = PublicationPhase::Found {
             pull: pull.clone(),
             created,
         };
+    }
+    if let Some(before) = before {
+        record.text_of.push(before.target);
     }
     record.pending = None;
     record.progress.run = settle(&record.progress.run, Step::Published(pull));
@@ -670,6 +810,7 @@ pub(super) async fn handoff(
     let PublicationPhase::Found { pull, .. } = attempt.phase else {
         return Ok(());
     };
+    renew_text(journal, record, forge, &attempt.target, &pull)?;
     if handoffs_complete(record) && !label_pending(record) {
         if clear_handoff_pending(record) {
             checkpoint(journal, record)?;
@@ -696,6 +837,7 @@ pub(super) async fn handoff(
                 checkpoint(journal, record)?;
             }
             Err(error) => {
+                journal.note(&format!("review_handoff_refused {}", error.code));
                 pending(
                     journal,
                     record,
@@ -722,6 +864,27 @@ pub(super) async fn handoff(
         }
     }
     Ok(())
+}
+
+/// Gives the pull request the text of the commit it holds now, where it still has the text of an
+/// earlier one.
+fn renew_text(
+    journal: &Journal,
+    record: &mut Record,
+    forge: &GhForge,
+    target: &PublicationTarget,
+    pull: &PrRef,
+) -> Result<(), Failure> {
+    if record.text_of.is_empty() {
+        return Ok(());
+    }
+    if let Err(error) = forge.renew_text(pull, &record.text_of, target) {
+        tracing::debug!(%error, "the pull request keeps the text of an earlier commit");
+        journal.note("pull_request_text_unchanged");
+        return Ok(());
+    }
+    record.text_of.clear();
+    checkpoint(journal, record)
 }
 
 async fn review_claim(
@@ -762,8 +925,9 @@ pub(super) async fn settle_claims(
     journal: &Journal,
     record: &mut Record,
     pull: &PrRef,
-    state: CheckedPrStatus,
+    observed: &ObservedPull,
 ) -> Result<(), Failure> {
+    let state = observed.status;
     let Some(attempt) = &record.publication else {
         return Ok(());
     };
@@ -772,10 +936,18 @@ pub(super) async fn settle_claims(
             base: attempt.target.base.clone(),
             merged_at,
             evidence: format!(
-                "Pull request {pull} merged. Run {} checked commit {}. {} required checks passed and independent review approved it.",
+                "Pull request {pull} merged. Run {} checked commit {}. {} required checks passed and independent review approved it.{}",
                 attempt.target.run.as_str(),
                 attempt.target.head,
                 attempt.target.checks,
+                if observed.head == attempt.target.head {
+                    String::new()
+                } else {
+                    format!(
+                        " Commits added after it, up to {}, were not checked by the run.",
+                        observed.head
+                    )
+                },
             ),
         },
         CheckedPrStatus::Closed => RunReviewEnd::Closed,

@@ -23,7 +23,47 @@ impl CheckedPrStatus {
     }
 }
 
+/// The run's pull request as it stands now, which may be at a later commit than the run published.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObservedPull {
+    /// Whether it is open, merged or closed.
+    pub status: CheckedPrStatus,
+    /// The commit its branch is at.
+    pub head: CommitSha,
+    /// Whether it is a draft.
+    pub draft: bool,
+}
+
 impl GhForge {
+    /// Reads the run's own pull request, whatever commit it is at now.
+    ///
+    /// # Errors
+    /// A forge error when it cannot be read or is not between the publication's branches.
+    pub fn observe(
+        &self,
+        target: &PublicationTarget,
+        reference: &PrRef,
+    ) -> Result<ObservedPull, ForgeError> {
+        if reference.repo_path() != target.repository {
+            return Err(self.target_error());
+        }
+        let pull = self.pull(reference)?;
+        self.require_branches(&pull, target)?;
+        let status = pull
+            .checked_status()
+            .ok_or_else(|| self.unreadable("unrecognized pull request state"))?;
+        let draft = pull.draft;
+        let head = pull
+            .head
+            .sha
+            .ok_or_else(|| self.unreadable("the pull request names no commit"))?;
+        Ok(ObservedPull {
+            status,
+            head,
+            draft,
+        })
+    }
+
     /// Confirms that the number belongs to an issue in the selected repository.
     ///
     /// # Errors
@@ -92,14 +132,19 @@ impl GhForge {
         Err(self.unreadable("pull request search exceeded its page limit"))
     }
 
-    fn require_checked(&self, pull: &Pull, target: &PublicationTarget) -> Result<(), ForgeError> {
+    fn require_branches(&self, pull: &Pull, target: &PublicationTarget) -> Result<(), ForgeError> {
         if !pull.matches(
             &target.repository,
             target.base.as_str(),
             target.branch.as_str(),
         ) {
-            return Err(self.refused("the pull request does not match the publication branches"));
+            return Err(ForgeError::Retargeted("gh".to_owned()));
         }
+        Ok(())
+    }
+
+    fn require_checked(&self, pull: &Pull, target: &PublicationTarget) -> Result<(), ForgeError> {
+        self.require_branches(pull, target)?;
         if pull.head.sha.as_ref() != Some(&target.head) || pull.state().is_none() {
             return Err(self.refused("the pull request does not match the checked commit or state"));
         }
@@ -123,6 +168,43 @@ impl GhForge {
         self.reference(&target.repository, pull.number)
     }
 
+    /// Gives the pull request the text of `target` where it still has the text of one of `earlier`,
+    /// so words a person put there stay.
+    ///
+    /// # Errors
+    /// A forge error when the text cannot be read or changed.
+    pub fn renew_text(
+        &self,
+        reference: &PrRef,
+        earlier: &[PublicationTarget],
+        target: &PublicationTarget,
+    ) -> Result<(), ForgeError> {
+        #[derive(Deserialize)]
+        struct Text {
+            title: String,
+            body: Option<String>,
+        }
+        let endpoint = format!("repos/{}/pulls/{}", target.repository, reference.number());
+        let budget = self.budget();
+        let (now, _): (Text, _) = self.get(budget, &endpoint)?;
+        let plain = |text: &str| text.replace("\r\n", "\n").trim().to_owned();
+        let body = plain(now.body.as_deref().unwrap_or(""));
+        let ours = earlier.iter().any(|publication| {
+            let (old_title, old_body) = publication.text();
+            now.title == old_title && body == plain(&old_body)
+        });
+        if !ours {
+            return Ok(());
+        }
+        let (title, body) = target.text();
+        let fields = [format!("title={title}"), format!("body={body}")];
+        let output = self.answer(budget, "PATCH", &endpoint, &fields, None)?;
+        match Response::parse(&output.stdout) {
+            Some(reply) if output.success && reply.status == 200 => Ok(()),
+            reply => Err(self.failed(reply.as_ref())),
+        }
+    }
+
     /// Reads a recorded pull request only if its identity still matches the publication.
     ///
     /// # Errors
@@ -132,26 +214,50 @@ impl GhForge {
         target: &PublicationTarget,
         reference: &PrRef,
     ) -> Result<PrState, ForgeError> {
-        self.checked_status(target, reference)
-            .map(CheckedPrStatus::state)
+        Ok(self.checked_pull(target, reference)?.status.state())
     }
 
-    /// Reads the exact checked pull request, including the latest reported time of merge.
+    /// Reads the run's pull request, including the latest reported time of merge, while it holds
+    /// the checked commit: as its head, or below commits somebody added since.
     ///
     /// # Errors
     /// A forge error when the recorded PR or checked commit cannot be confirmed.
-    pub fn checked_status(
+    pub fn checked_pull(
         &self,
         target: &PublicationTarget,
         reference: &PrRef,
-    ) -> Result<CheckedPrStatus, ForgeError> {
-        if reference.repo_path() != target.repository {
-            return Err(self.target_error());
+    ) -> Result<ObservedPull, ForgeError> {
+        let observed = self.observe(target, reference)?;
+        if !self.holds(target, &observed)? {
+            return Err(self.refused("the pull request no longer holds the checked commit"));
         }
-        let pull = self.pull(reference)?;
-        self.require_checked(&pull, target)?;
-        pull.checked_status()
-            .ok_or_else(|| self.unreadable("unrecognized pull request state"))
+        Ok(observed)
+    }
+
+    /// Whether the observed pull request holds the checked commit: as its head, or below commits
+    /// somebody added since. A commit GitHub does not know never reached it.
+    ///
+    /// # Errors
+    /// A forge error when the two commits cannot be compared.
+    pub fn holds(
+        &self,
+        target: &PublicationTarget,
+        observed: &ObservedPull,
+    ) -> Result<bool, ForgeError> {
+        #[derive(Deserialize)]
+        struct Comparison {
+            status: String,
+        }
+        if observed.head == target.head {
+            return Ok(true);
+        }
+        // The second page of a comparison leaves the changed files out.
+        let endpoint = format!(
+            "repos/{}/compare/{}...{}?per_page=1&page=2",
+            target.repository, target.head, observed.head
+        );
+        let compared: Option<(Comparison, _)> = self.get_known(self.budget(), &endpoint)?;
+        Ok(compared.is_some_and(|(comparison, _)| comparison.status == "ahead"))
     }
 
     /// Adds an existing label to the pull request while preserving every other label.

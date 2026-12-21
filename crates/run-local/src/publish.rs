@@ -111,7 +111,8 @@ impl<'a> Publisher<'a> {
         Ok(self.trees.rebase_for_push(place, head, base, target)?)
     }
 
-    /// Pushes the recorded object onto a branch that does not exist or returns its updated base.
+    /// Pushes the recorded object onto a branch that does not exist, or that is still at `replaces`,
+    /// the commit an earlier push of the run left there; or returns its updated base.
     ///
     /// # Errors
     /// Git or local policy refused to push the approved commit.
@@ -120,13 +121,14 @@ impl<'a> Publisher<'a> {
         place: &Workplace,
         base: &str,
         target: &PublicationTarget,
+        replaces: Option<&CommitSha>,
     ) -> Result<Option<CommitSha>, PublishError> {
         if let Some(base) = self.prepare_checked(place, base, target)? {
             return Ok(Some(base));
         }
         self.check_policy()?;
         self.trees
-            .push(place, &target.head, base, None, Some(target))?;
+            .push(place, &target.head, base, replaces, Some(target))?;
         Ok(None)
     }
 

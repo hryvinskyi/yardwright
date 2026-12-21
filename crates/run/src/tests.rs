@@ -120,6 +120,10 @@ fn to_waiting() -> Vec<Step> {
     [to_publishing(), vec![Step::Published(pr())]].concat()
 }
 
+fn to_ci() -> Vec<Step> {
+    [to_waiting(), vec![Step::AwaitsCi]].concat()
+}
+
 #[test]
 fn each_state_takes_its_own_steps_and_refuses_every_other() {
     let broken = || Failure::Broken("the disk is full".to_owned());
@@ -134,6 +138,8 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
         Step::Recheck,
         rebased(),
         Step::Published(pr()),
+        Step::AwaitsCi,
+        Step::Unanswered,
         Step::Merged,
         Step::Closed,
         Step::Failed(broken()),
@@ -191,8 +197,20 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
         (
             to_waiting(),
             vec![
+                ("awaits_ci", State::WaitingForCi(pr())),
                 ("merged", State::Merged(pr())),
                 ("closed", State::Rejected(pr())),
+            ],
+        ),
+        (
+            to_ci(),
+            vec![
+                ("checked", State::WaitingForPerson(pr())),
+                ("unanswered", State::WaitingForPerson(pr())),
+                ("merged", State::Merged(pr())),
+                ("closed", State::Rejected(pr())),
+                ("failed", State::WaitingForPerson(pr())),
+                ("stopped", State::WaitingForPerson(pr())),
             ],
         ),
         ([to_waiting(), vec![Step::Merged]].concat(), vec![]),
@@ -382,6 +400,68 @@ fn a_pull_request_opened_at_the_limit_still_waits_for_the_person() {
         .after(Step::Published(pr()), Spent::time(Duration::HOUR))
         .unwrap();
     assert_eq!(*late.state(), State::WaitingForPerson(pr()));
+}
+
+#[test]
+fn an_open_pull_request_outlives_the_work_its_checks_sent_back() {
+    let sent_back = |rounds| {
+        walk(
+            new_run(limits(Duration::HOUR, rounds, None)),
+            [to_ci(), vec![checked(&[true, false])]].concat(),
+        )
+    };
+    let fixing = sent_back(1);
+    assert_eq!(
+        *fixing.state(),
+        State::Implementing(Assignment::RefusedOnForge)
+    );
+    assert!(fixing.checks().is_some_and(|checks| !checks.passed()));
+    assert_eq!(fixing.published(), Some(&pr()));
+
+    let broken = Failure::Broken("the disk is full".to_owned());
+    for (run, why) in [
+        (sent_back(0), Unfinished::Failed(Failure::NoRoundsLeft)),
+        (
+            walk(fixing.clone(), [Step::Failed(broken.clone())]),
+            Unfinished::Failed(broken),
+        ),
+        (
+            fixing
+                .after(Step::Implemented, Spent::time(Duration::HOUR))
+                .unwrap(),
+            Unfinished::Failed(Failure::Limit(Limit::Time)),
+        ),
+        (walk(fixing.clone(), [Step::Stopped]), Unfinished::Stopped),
+    ] {
+        assert_eq!(*run.state(), State::WaitingForPerson(pr()), "{why:?}");
+        assert_eq!(run.unfinished(), Some(&why));
+        let again = walk(run, [Step::AwaitsCi]);
+        assert_eq!(again.unfinished(), None, "a new wait starts clean");
+    }
+    let spoiled = Failure::WorkChanged("a check left a file".to_owned());
+    let merged = walk(
+        walk(fixing.clone(), [Step::Failed(spoiled)]),
+        [Step::AwaitsCi, checked(&[true]), Step::Merged],
+    );
+    assert!(
+        merged.tree_changed(),
+        "a person has yet to look at the tree"
+    );
+    assert_eq!(merged.failure(), None, "the merge ends the run well");
+
+    let updated = walk(
+        fixing,
+        [
+            Step::Implemented,
+            checked(&[true]),
+            approved(),
+            Step::Published(pr()),
+            Step::AwaitsCi,
+            checked(&[true]),
+        ],
+    );
+    assert_eq!(*updated.state(), State::WaitingForPerson(pr()));
+    assert_eq!(updated.unfinished(), None);
 }
 
 #[test]

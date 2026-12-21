@@ -91,6 +91,9 @@ pub enum ForgeError {
         /// What it said.
         said: String,
     },
+    /// The pull request no longer joins the branches it was published with.
+    #[error("{0} refused: the pull request does not match the publication branches")]
+    Retargeted(String),
     /// Its answer could not be read.
     #[error("{program} gave an answer that cannot be read: {answer}")]
     Unreadable {

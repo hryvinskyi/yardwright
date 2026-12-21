@@ -15,9 +15,10 @@ use time::format_description::well_known::Rfc3339;
 
 use yw_client::api::OwnedClaim;
 use yw_client::private_file::{self, Principal};
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId, SessionId};
 use yw_domain::item::ExternalRef;
-use yw_run::{PublicationAttempt, RunKey, Workplace};
+use yw_run::{PublicationAttempt, PublicationTarget, RunKey, Workplace};
 use yw_run_local::{HOOKS_SEEN, Progress, RunSettings, StageEvent, StageMetric, StageResult};
 
 #[path = "pending.rs"]
@@ -73,6 +74,15 @@ pub struct Record {
     /// The last durable mutation boundary and immutable checked target.
     #[serde(default)]
     pub publication: Option<PublicationAttempt>,
+    /// The pull request as it was last published, while the agent works on what its checks refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing: Option<PublicationAttempt>,
+    /// The earlier publications whose text the pull request can still have.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub text_of: Vec<PublicationTarget>,
+    /// What the forge's checks said of the published commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci: Option<CiRecord>,
     /// Claims that have acknowledged the pull request.
     #[serde(default)]
     pub acknowledged: BTreeSet<ItemId>,
@@ -97,6 +107,49 @@ pub struct Record {
     /// Whether a terminal run still has a standalone tree to save or remove.
     #[serde(default)]
     pub cleanup_pending: bool,
+}
+
+/// The wait for the forge's checks on one published commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CiRecord {
+    /// The commit they judge.
+    pub head: CommitSha,
+    /// How the last wait ended; none while one goes on.
+    pub outcome: Option<CiOutcome>,
+    /// How many times refused jobs were started again on this commit.
+    pub reruns: u32,
+    /// The refused jobs that were, so their old answer no longer counts.
+    pub restarted: BTreeSet<u64>,
+    /// Whether the repository's comment for this commit is on the pull request.
+    pub commented: bool,
+}
+
+impl CiRecord {
+    pub fn of(head: CommitSha) -> Self {
+        Self {
+            head,
+            outcome: None,
+            reruns: 0,
+            restarted: BTreeSet::new(),
+            commented: false,
+        }
+    }
+}
+
+/// How a wait for the forge's checks ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CiOutcome {
+    /// Every check accepted the commit.
+    Accepted,
+    /// One refused it.
+    Refused,
+    /// One ended without judging it.
+    Interrupted,
+    /// They did not all answer in time.
+    TimedOut,
+    /// The branch is at a commit the run did not publish.
+    OtherCommit,
 }
 
 /// The forge destination retained across rebases and retries.

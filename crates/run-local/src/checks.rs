@@ -167,9 +167,13 @@ impl<'a> Checker<'a> {
 
 /// The last lines of what a check printed.
 fn end_of(log: &Path) -> io::Result<String> {
-    let bytes = fs::read(log)?;
+    Ok(last_lines(&fs::read(log)?))
+}
+
+/// The end of an output, as much of it as an agent is told.
+pub(crate) fn last_lines(bytes: &[u8]) -> String {
     let tail = &bytes[bytes.len().saturating_sub(KEPT_BYTES)..];
     let text = String::from_utf8_lossy(tail);
     let lines: Vec<&str> = text.lines().collect();
-    Ok(lines[lines.len().saturating_sub(KEPT_LINES)..].join("\n"))
+    lines[lines.len().saturating_sub(KEPT_LINES)..].join("\n")
 }

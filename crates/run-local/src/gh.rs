@@ -20,8 +20,10 @@ use yw_run::{Forge, ForgeError, NewPullRequest, PrState};
 use crate::supervise::{CaptureError, NEVER, capture};
 use crate::trees::Trees;
 
+mod ci;
 mod publication;
-pub use publication::CheckedPrStatus;
+pub use ci::CiJob;
+pub use publication::{CheckedPrStatus, ObservedPull};
 #[cfg(test)]
 mod tests;
 
@@ -163,6 +165,17 @@ impl GhForge {
         fields: &[String],
         json: Option<&[u8]>,
     ) -> Result<Output, ForgeError> {
+        let mut command = self.request(method, endpoint);
+        for field in fields {
+            command.args(["--raw-field", field]);
+        }
+        if json.is_some() {
+            command.args(["--input", "-"]);
+        }
+        self.sent(command, budget, method, json)
+    }
+
+    fn request(&self, method: &str, endpoint: &str) -> Command {
         let mut command = Command::new(&self.program);
         command
             .args([
@@ -180,12 +193,16 @@ impl GhForge {
             .env("NO_COLOR", "1")
             .env_remove("GH_DEBUG")
             .env_remove("GH_FORCE_TTY");
-        for field in fields {
-            command.args(["--raw-field", field]);
-        }
-        if json.is_some() {
-            command.args(["--input", "-"]);
-        }
+        command
+    }
+
+    fn sent(
+        &self,
+        command: Command,
+        budget: Budget<'_>,
+        method: &str,
+        json: Option<&[u8]>,
+    ) -> Result<Output, ForgeError> {
         let output = capture(command, json, budget.deadline, budget.stop).map_err(|failure| {
             let error = match failure.error {
                 CaptureError::Io(error) => self.not_run(error),
@@ -211,13 +228,26 @@ impl GhForge {
         budget: Budget<'_>,
         endpoint: &str,
     ) -> Result<(T, bool), ForgeError> {
+        self.get_known(budget, endpoint)?
+            .ok_or_else(|| self.no_access(404))
+    }
+
+    /// Reads as [`Self::get`] does; none where GitHub answers that there is no such thing.
+    fn get_known<T: serde::de::DeserializeOwned>(
+        &self,
+        budget: Budget<'_>,
+        endpoint: &str,
+    ) -> Result<Option<(T, bool)>, ForgeError> {
         for attempt in 1..=MAX_READ_ATTEMPTS {
             let output = self.answer(budget, "GET", endpoint, &[], None)?;
             let response = Response::parse(&output.stdout);
             if output.success
                 && let Some(reply) = response.as_ref().filter(|r| r.status == 200)
             {
-                return Ok((self.decode(reply)?, reply.has_next()));
+                return Ok(Some((self.decode(reply)?, reply.has_next())));
+            }
+            if response.as_ref().is_some_and(|reply| reply.status == 404) {
+                return Ok(None);
             }
             if let Some(delay) = output.retry_delay(response.as_ref(), attempt) {
                 if attempt == MAX_READ_ATTEMPTS || delay >= budget.remaining()? {
@@ -234,12 +264,15 @@ impl GhForge {
         Err(self.refused("temporary GitHub failure, please retry the read"))
     }
 
+    fn no_access(&self, status: u16) -> ForgeError {
+        self.refused(format!(
+            "GitHub returned HTTP {status}. Check gh authentication and repository access"
+        ))
+    }
+
     fn failed(&self, response: Option<&Response<'_>>) -> ForgeError {
         match response {
-            Some(r) if matches!(r.status, 401 | 403 | 404) => self.refused(format!(
-                "GitHub returned HTTP {}. Check gh authentication and repository access",
-                r.status
-            )),
+            Some(r) if matches!(r.status, 401 | 403 | 404) => self.no_access(r.status),
             Some(r) if r.status >= 300 => {
                 self.refused(format!("GitHub returned HTTP {}", r.status))
             }
@@ -521,6 +554,8 @@ struct Pull {
     merged_at: Option<String>,
     base: PullBranch,
     head: PullBranch,
+    #[serde(default)]
+    draft: bool,
 }
 
 impl Pull {

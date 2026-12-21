@@ -13,7 +13,7 @@ use yw_domain::review::PrRef;
 use crate::limits::{Limit, Limits, Spent};
 use crate::outcome::{Checks, Decision, Review};
 use crate::report::Questions;
-use crate::state::{Assignment, Failure, State};
+use crate::state::{Assignment, Failure, State, Unfinished};
 
 /// A run's key: made on the machine it runs on, given to its agents in their environment, and the
 /// name of its directory there.
@@ -91,6 +91,10 @@ pub enum Step {
     Rebased(CommitSha),
     /// The pull request is open.
     Published(PrRef),
+    /// The forge's checks judge the published commit before a person does.
+    AwaitsCi,
+    /// The wait for the forge's checks ended without an answer the run can act on.
+    Unanswered,
     /// The pull request was merged.
     Merged,
     /// The pull request was closed without a merge.
@@ -115,6 +119,8 @@ impl Step {
             Self::Recheck => "recheck",
             Self::Rebased(_) => "rebased",
             Self::Published(_) => "published",
+            Self::AwaitsCi => "awaits_ci",
+            Self::Unanswered => "unanswered",
             Self::Merged => "merged",
             Self::Closed => "closed",
             Self::Failed(_) => "failed",
@@ -168,6 +174,11 @@ pub struct Run {
     agent_in_flight: bool,
     #[serde(default)]
     agent_head: Option<CommitSha>,
+    /// Its pull request, once one is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    published: Option<PrRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unfinished: Option<Unfinished>,
     state: State,
 }
 
@@ -189,6 +200,8 @@ impl Run {
             clarifications: Vec::new(),
             agent_in_flight: false,
             agent_head: None,
+            published: None,
+            unfinished: None,
             state: State::Preparing,
         }
     }
@@ -202,6 +215,10 @@ impl Run {
     /// and its next work is an agent's: checking and publishing cost none, so work already paid for
     /// is still checked, and approved work published. A step that ends the work stands, whatever it
     /// took, so an open pull request is never lost to a limit.
+    ///
+    /// The forge's checks on an open pull request send work back as the project's own do, out of the
+    /// same fix rounds. Once a pull request is open the run never ends without it: work that cannot
+    /// go on leaves it to a person, with [`Run::unfinished`] saying why.
     ///
     /// # Errors
     /// [`StepRefused`] when a run in this state cannot take the step; the run is as it was.
@@ -267,9 +284,31 @@ impl Run {
                 next.review = None;
                 State::Rechecking
             }
-            (State::Publishing, Step::Published(pr)) => State::WaitingForPerson(pr),
-            (State::WaitingForPerson(pr), Step::Merged) => State::Merged(pr.clone()),
-            (State::WaitingForPerson(pr), Step::Closed) => State::Rejected(pr.clone()),
+            (State::Publishing, Step::Published(pr)) => {
+                next.published = Some(pr.clone());
+                State::WaitingForPerson(pr)
+            }
+            (State::WaitingForPerson(pr), Step::AwaitsCi) => {
+                if !self.tree_changed() {
+                    next.unfinished = None;
+                }
+                State::WaitingForCi(pr.clone())
+            }
+            (State::WaitingForCi(pr), Step::Checked(checks)) => {
+                if checks.passed() {
+                    State::WaitingForPerson(pr.clone())
+                } else {
+                    next.checks = Some(checks);
+                    next.back_to_the_agent(Assignment::RefusedOnForge)
+                }
+            }
+            (State::WaitingForCi(pr), Step::Unanswered) => State::WaitingForPerson(pr.clone()),
+            (State::WaitingForCi(pr) | State::WaitingForPerson(pr), Step::Merged) => {
+                State::Merged(pr.clone())
+            }
+            (State::WaitingForCi(pr) | State::WaitingForPerson(pr), Step::Closed) => {
+                State::Rejected(pr.clone())
+            }
             (state, Step::Failed(failure)) if state.is_open() => State::Failed(failure),
             (state, Step::Stopped) if state.is_open() => State::Stopped,
             (state, step) => {
@@ -283,6 +322,19 @@ impl Run {
         next.agent_in_flight = false;
         if let Some(limit) = next.limit_before_work() {
             next.state = State::Failed(Failure::Limit(limit));
+        }
+        if let Some(pr) = &next.published {
+            let unfinished = match &next.state {
+                State::Failed(failure) => Some(Unfinished::Failed(failure.clone())),
+                State::Stopped => Some(Unfinished::Stopped),
+                _ => None,
+            };
+            if unfinished.is_some() {
+                next.state = State::WaitingForPerson(pr.clone());
+                if !next.tree_changed() {
+                    next.unfinished = unfinished;
+                }
+            }
         }
         Ok(next)
     }
@@ -406,6 +458,40 @@ impl Run {
     /// What the reviewer said of the work as checked.
     pub const fn review(&self) -> Option<&Review> {
         self.review.as_ref()
+    }
+
+    /// Its pull request, once one is open. A later round updates it.
+    pub const fn published(&self) -> Option<&PrRef> {
+        self.published.as_ref()
+    }
+
+    /// Why work on its open pull request ended before the forge's checks accepted it; none while it
+    /// goes on or when they did, except that a tree which changed under the run stays told.
+    pub const fn unfinished(&self) -> Option<&Unfinished> {
+        self.unfinished.as_ref()
+    }
+
+    /// Why its work could not go on, whether or not a pull request is open; none once that is
+    /// merged or closed.
+    pub const fn failure(&self) -> Option<&Failure> {
+        match (&self.state, &self.unfinished) {
+            (State::Failed(failure), _)
+            | (
+                State::WaitingForPerson(_) | State::WaitingForCi(_),
+                Some(Unfinished::Failed(failure)),
+            ) => Some(failure),
+            _ => None,
+        }
+    }
+
+    /// Whether its tree changed under it: a person has to look at that tree before it goes,
+    /// whatever becomes of the pull request.
+    pub const fn tree_changed(&self) -> bool {
+        matches!(&self.state, State::Failed(Failure::WorkChanged(_)))
+            || matches!(
+                &self.unfinished,
+                Some(Unfinished::Failed(Failure::WorkChanged(_)))
+            )
     }
 
     /// How many times the agent asked the person who runs it.

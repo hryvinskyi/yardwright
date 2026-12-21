@@ -8,7 +8,7 @@ use super::*;
 pub(super) fn observe(
     record: &Record,
     pull: &PrRef,
-) -> Result<(PublicationAttempt, CheckedPrStatus), PendingNotice> {
+) -> Result<(PublicationAttempt, ObservedPull), PendingNotice> {
     let incomplete = PendingNotice::new(PendingCode::LegacyEvidenceMissing);
     let run = &record.progress.run;
     let (Some(place), Some(policy), Some(head), Some(checks), Some(review), Some(primary)) = (
@@ -53,8 +53,9 @@ pub(super) fn observe(
             .collect(),
         issues: Vec::new(),
         checks: checks.all().len(),
+        account: None,
     };
-    let observed = forge.checked_status(&target, pull).map_err(forge_failure)?;
+    let observed = forge.checked_pull(&target, pull).map_err(forge_failure)?;
     let attempt = PublicationAttempt {
         target,
         phase: PublicationPhase::Found {

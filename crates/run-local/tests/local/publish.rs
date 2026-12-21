@@ -62,6 +62,13 @@ case "$method $endpoint" in
   else
     printf '\r\n[]'
   fi ;;
+"GET repos/acme/widgets/commits/"*"/check-runs?"*)
+  printf 'HTTP/2 200 OK\r\n\r\n{"check_runs":[]}' ;;
+"GET repos/acme/widgets/commits/"*"/status?"*"&page=1")
+  printf 'HTTP/2 200 OK\r\nLink: <https://api.github.com/x?page=2>; rel="next"\r\n\r\n'
+  printf '{"statuses":[{"context":"lint","state":"success"}]}' ;;
+"GET repos/acme/widgets/commits/"*"/status?"*)
+  printf 'HTTP/2 200 OK\r\n\r\n{"statuses":[{"context":"tests","state":"failure"}]}' ;;
 "POST repos/acme/widgets/pulls")
   if [ -f "$here/refuse" ]; then
     printf 'HTTP/2 503 Service Unavailable\r\n\r\n{"message":"private response"}'
@@ -183,21 +190,34 @@ fn opened() -> Publication {
     Publication::Opened(PrRef::parse("acme/widgets#7").unwrap())
 }
 
+fn target_at(head: &str) -> yw_run::PublicationTarget {
+    yw_run::PublicationTarget {
+        run: key("r-1"),
+        repository: "acme/widgets".to_owned(),
+        base: yw_domain::radar::BranchName::parse("main").unwrap(),
+        branch: branch(),
+        head: CommitSha::parse(head).unwrap(),
+        items: Vec::new(),
+        issues: Vec::new(),
+        checks: 1,
+        account: None,
+    }
+}
+
+#[test]
+fn a_check_listed_on_a_later_page_still_refuses_the_commit() {
+    let publishing = Publishing::new();
+    let jobs = publishing.forge().ci(&target_at(&"a".repeat(40))).unwrap();
+    let checks: Vec<_> = jobs.into_iter().map(|job| job.check).collect();
+    assert_eq!(yw_run::judge_ci(&checks, &[]), yw_run::CiStanding::Refused);
+}
+
 #[test]
 fn checked_search_ignores_historical_commits_and_refuses_a_competing_open_pull() {
     let publishing = Publishing::new();
     let checked = "a".repeat(40);
     let old = "b".repeat(40);
-    let target = yw_run::PublicationTarget {
-        run: key("r-1"),
-        repository: "acme/widgets".to_owned(),
-        base: yw_domain::radar::BranchName::parse("main").unwrap(),
-        branch: branch(),
-        head: CommitSha::parse(&checked).unwrap(),
-        items: Vec::new(),
-        issues: Vec::new(),
-        checks: 1,
-    };
+    let target = target_at(&checked);
     let pull = |number, state, sha: &str| {
         serde_json::json!({
             "number": number,

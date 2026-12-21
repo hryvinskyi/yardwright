@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::Duration;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::item::EvidenceDigest;
 use yw_domain::settings::parse_duration;
 use yw_domain::tracker::IssueLabel;
@@ -49,6 +50,70 @@ pub struct RunSettings {
     /// Optional pull request and verified issue labels.
     #[serde(default)]
     pub labels: RunLabels,
+    /// Whether the item's title and the implementer's own account of the work go into the pull
+    /// request and its commits, for everybody who can read the repository.
+    #[serde(default)]
+    pub describe: bool,
+    /// How the run waits for the forge's checks on its open pull request; it does not when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci: Option<CiSettings>,
+}
+
+/// How a run waits for the forge's checks, and what it does once they accept the commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CiSettings {
+    /// How long one published commit is waited for.
+    pub timeout: Duration,
+    /// How often the forge is asked.
+    pub every: Duration,
+    /// The checks that must have accepted the commit, beside every other that started.
+    pub required: Vec<String>,
+    /// The checks whose refusal is a person's to settle, because its cause lies outside the work.
+    #[serde(default)]
+    pub person: Vec<String>,
+    /// How many times refused checks run again on a commit before the refusal goes to the agent.
+    pub reruns: u32,
+    /// What is said on the pull request, once for each accepted commit.
+    pub comment: Option<CiComment>,
+}
+
+/// A comment for an accepted commit, one line, naming the commit where it says `{commit}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct CiComment(String);
+
+impl CiComment {
+    const COMMIT: &str = "{commit}";
+
+    /// The comment as `head` gets it.
+    pub fn on(&self, head: &CommitSha) -> String {
+        self.0.replace(Self::COMMIT, head.as_str())
+    }
+}
+
+impl TryFrom<String> for CiComment {
+    type Error = SettingsError;
+
+    fn try_from(text: String) -> Result<Self, SettingsError> {
+        let named = text.contains(Self::COMMIT);
+        let braces = text.replace(Self::COMMIT, "");
+        if !named
+            || text.trim() != text
+            || text.chars().any(char::is_control)
+            || braces.contains(['{', '}'])
+        {
+            return Err(SettingsError::Ci(
+                "comment is one line that names the commit as {commit}",
+            ));
+        }
+        Ok(Self(text))
+    }
+}
+
+impl From<CiComment> for String {
+    fn from(comment: CiComment) -> Self {
+        comment.0
+    }
 }
 
 /// Which kind of worktree a run requires.
@@ -150,6 +215,9 @@ pub enum SettingsError {
         "a run label verifier needs an absolute program path and a timeout from above zero through 60s"
     )]
     LabelVerifier,
+    /// The wait for the forge's checks is set in a way it cannot follow.
+    #[error("run.ci: {0}")]
+    Ci(&'static str),
     /// No run could start under the limits.
     #[error("run: {0}")]
     Limits(#[from] LimitsError),
@@ -199,6 +267,58 @@ struct Table {
     refs: bool,
     #[serde(default)]
     labels: RunLabels,
+    #[serde(default)]
+    describe: bool,
+    ci: Option<CiTable>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CiTable {
+    timeout: Option<String>,
+    every: Option<String>,
+    #[serde(default)]
+    required: Vec<String>,
+    #[serde(default)]
+    person: Vec<String>,
+    #[serde(default)]
+    reruns: u32,
+    comment: Option<String>,
+}
+
+impl CiTable {
+    fn parse(self) -> Result<CiSettings, SettingsError> {
+        let positive = |text: Option<String>, otherwise, why| {
+            text.map_or(Ok(otherwise), |text| {
+                parse_duration(&text)
+                    .ok()
+                    .filter(|time| *time > Duration::ZERO)
+                    .ok_or(SettingsError::Ci(why))
+            })
+        };
+        let mut named = self.required.iter().chain(&self.person);
+        if named.any(|name| name.trim().is_empty()) {
+            return Err(SettingsError::Ci(
+                "every check in required and person has a name",
+            ));
+        }
+        Ok(CiSettings {
+            timeout: positive(
+                self.timeout,
+                Duration::hours(2),
+                "timeout is a duration like '90m'",
+            )?,
+            every: positive(
+                self.every,
+                Duration::seconds(30),
+                "every is a duration like '30s'",
+            )?,
+            required: self.required,
+            person: self.person,
+            reruns: self.reruns,
+            comment: self.comment.map(CiComment::try_from).transpose()?,
+        })
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -289,6 +409,8 @@ impl RunSettings {
             before_push: table.before_push,
             refs: table.refs,
             labels: table.labels,
+            describe: table.describe,
+            ci: table.ci.map(CiTable::parse).transpose()?,
         })
     }
 }
@@ -340,6 +462,33 @@ mod tests {
             Limits::new(Duration::minutes(90), 0, Some(Money::from_dollars(2.5))).unwrap()
         );
         assert_eq!(settings.base, "main");
+    }
+
+    #[test]
+    fn a_comment_for_an_accepted_commit_names_that_commit() {
+        let settings = |ci: &str| RunSettings::parse(&format!("[run.ci]\n{ci}\n{CHECK}"));
+        let ci = settings("comment = \"/deploy {commit}\"\ntimeout = \"20m\"")
+            .unwrap()
+            .ci
+            .unwrap();
+        assert_eq!(ci.timeout, Duration::minutes(20));
+        let head = CommitSha::parse("0123456789abcdef0123456789abcdef01234567").unwrap();
+        assert_eq!(
+            ci.comment.unwrap().on(&head),
+            "/deploy 0123456789abcdef0123456789abcdef01234567"
+        );
+        for refused in [
+            "comment = \"/deploy\"",
+            "comment = \"/deploy {commit}\\nnow\"",
+            "comment = \"/deploy {commit} {branch}\"",
+            "timeout = \"0m\"",
+            "required = [\" \"]",
+        ] {
+            assert!(
+                matches!(settings(refused), Err(SettingsError::Ci(_))),
+                "{refused}"
+            );
+        }
     }
 
     #[test]

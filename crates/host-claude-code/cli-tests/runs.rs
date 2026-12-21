@@ -15,6 +15,8 @@ use lab::{Lab, Program, git, text};
 
 #[path = "checks.rs"]
 mod checks;
+#[path = "ci.rs"]
+mod ci;
 #[path = "diagnostics.rs"]
 mod diagnostics;
 #[path = "managed_guest.rs"]
@@ -37,7 +39,8 @@ mod work_recovery;
 /// and its arguments beside it, as `<implement|review>-prompt-<n>` and `-args-<n>`. A file
 /// `crash-implement` or `crash-review` beside it ends the run's process instead, once; a file
 /// `ask-implement` has the implementer ask a question instead, once; a file `hang-implement` has
-/// the implementer write the fix and then work on until it is ended.
+/// the implementer write the fix and then work on until it is ended. The implementer writes the
+/// text of a file `writes-<n>` on its n-th call where there is one.
 const CLAUDE: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 case " $* " in *" --tools "*) what=review ;; *) what=implement ;; esac
@@ -54,7 +57,7 @@ if [ $what = implement ]; then
     echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"","assumptions":[],"questions":["Is a refund of zero charged a fee?"]},"terminal_reason":"completed"}'
     exit 0
   fi
-  echo 'fn refund() { skip_zero() }' > refund.rs
+  if [ -f "$here/writes-$n" ]; then cat "$here/writes-$n" > refund.rs; else echo 'fn refund() { skip_zero() }' > refund.rs; fi
   if [ -f "$here/hang-implement" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"Skipped refunds of zero.","assumptions":["A refund of exactly zero only."],"questions":[]},"terminal_reason":"completed"}'
 else

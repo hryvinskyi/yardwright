@@ -930,6 +930,63 @@ a required result is absent, stale or unsuccessful. A successful command is only
 verifier. An independent process review, a documentation check and a journal entry each need their
 own evidence if required by the project.
 
+### Follow the checks on the pull request
+
+By default a run ends its work when the pull request is open. With `[run.ci]` in `.git/yw/run.toml` it also waits
+for GitHub's checks on the commit it published:
+
+```toml
+[run.ci]
+timeout = "2h"                     # how long one commit is waited for (default 2h)
+every = "30s"                      # how often GitHub is asked (default 30s)
+required = ["tests"]               # checks that must have accepted the commit, beside every other that started
+person = ["advisories"]            # checks whose refusal is yours to settle, never the agent's (default: none)
+reruns = 1                         # how often refused GitHub Actions jobs run again before the agent gets them (default 0)
+comment = "/deploy {commit}"       # said on the pull request once for each accepted commit (default: nothing)
+```
+
+The run reads check runs and commit statuses. A commit is accepted when at least one check has accepted it, none is
+against it, each name in `required` has accepted it, and two reads in a row say so. Name in `required` each check that
+starts late or only after another workflow. A check GitHub reports as skipped or neutral has not accepted the commit.
+Leave the checks your workflow may skip out of `required`, or the run waits for them until `timeout`. It waits as long
+when the commit has no check, or only skipped ones.
+
+| What the checks say | What the run does |
+|---|---|
+| All accept the commit | Says `comment` on the pull request and waits for you. |
+| One refuses it | Starts the refused jobs again up to `reruns` times. Then it gives the end of each job's log to the implementer as a fix round. The fix passes your own checks and the review again and goes into the same pull request. |
+| Only checks named in `person` refuse it | Leaves the pull request to you, after the same `reruns`. Settle the cause, let the check run, then use `yw run resume <run>`. |
+| One refuses it and the agent finds nothing to change | Leaves the pull request to you. The commit is not sent round again. |
+| One refuses it after the run gave its worktree back | Leaves the pull request to you. This happens when you resume after a stop, a timeout or a cancelled check. |
+| Somebody changes the branch or the base, or merges or closes the pull request, while the agent works on a fix | Leaves the pull request as it is. The fix stays on the run's local branch. |
+| One was cancelled or needs a person | Leaves the pull request to you. Let the check run, then use `yw run resume <run>`. |
+| No answer within `timeout` | Leaves the pull request to you. Resume to wait again. |
+| The branch holds a commit the run did not push | Leaves the pull request to you, without a comment. |
+
+`rounds`, `time`, `budget_usd` and `tokens` cover these fix rounds too. When one of them is spent, the pull request
+stays open as it was last published. The run says why it stopped, and keeps an unpublished fix on the run's local
+branch. A run stopped while it waits leaves the pull request to you as well.
+
+`comment` is posted from the account `gh` is signed in with. It is one line and must hold `{commit}`, which becomes the
+full commit SHA. Before the run posts it, it checks that the pull request is open at that commit and is not a draft,
+and that your account has not said it there already. If GitHub refuses the comment, `yw run resume <run>` reads the checks
+again and then retries it, without the agents. A comment can start a deployment or a release where a workflow of the repository listens for one. Set it only
+when passing checks are all your project asks for that step.
+
+The log text of a refused job goes to the agent. GitHub masks only the secrets it knows, so keep others out of the
+logs. To start jobs again and to comment, the account `gh` uses needs write access to the repository.
+
+A run keeps its pool worktree while it waits. Count that when you size the pool.
+
+### Describe the work in the pull request
+
+`describe = true` under `[run]` puts the item's title into the pull request's title and the first line of its commits. The
+body starts with the implementer's summary, the choices it made and the names of the checks that passed. It is off by
+default, because an item can hold what the repository's readers should not see. yw cuts the paths of the worktree and the
+checkout out of the text, changes phrases that would close an issue, and notifies nobody the text names.
+After a fix round the run rewrites the text only if nobody has edited it. If GitHub refuses that, the run's line says so
+and `yw run resume <run>` tries again.
+
 ### Recover a run
 
 A run records its GitHub repository and base branch when it is created. If either changes, restore
@@ -1817,7 +1874,9 @@ it does not know.
 
 **Upgrading from 0.4.2 to runs with verified publication.** Upgrade the server first.
 Older servers lack the review handoff, settlement and run claim calls. A standalone run can
-otherwise publish a pull request and fail to hand it off.
+otherwise publish a pull request and fail to hand it off. The upgrade is also the cure when
+`yw run log <run>` shows `review_handoff_refused run_review_changed` for an item you still hold. Then
+use `yw run resume <run>`.
 
 1. Save the current server image digest and take a [snapshot](#snapshots). Verify that the
    current image can [restore](#restoring) the snapshot into a separate empty directory.

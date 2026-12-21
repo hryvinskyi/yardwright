@@ -1,13 +1,15 @@
 //! A run: one attempt to take one work item to a pull request that a person decides on.
 //!
 //! An agent implements the item in a tree of its own, the project's checks judge the result, another
-//! agent reviews it, and the work is published. A failed check or a review that asks for changes
-//! sends the work back to the agent while fix rounds remain. This crate holds the rules: the states,
+//! agent reviews it, and the work is published. A failed check, a review that asks for changes, or a
+//! refusal by the forge's checks on the open pull request sends the work back to the agent while fix
+//! rounds remain. This crate holds the rules: the states,
 //! the steps between them, the limits, and what an agent's program is asked and answers. It starts nothing and reads no clock; whoever drives a
 //! run tells it what happened and what that took, and it answers where the run stands.
 
 mod agent;
 mod answer;
+mod ci;
 mod forge;
 mod limits;
 mod outcome;
@@ -22,19 +24,20 @@ pub use agent::{
     Argument, Exit, Invocation, Order, ProfileError, Said, Work,
 };
 pub use answer::{REVIEW_SCHEMA, ReviewUnreadable, read_review};
+pub use ci::{CiCheck, CiStanding, judge_ci};
 pub use forge::{Forge, ForgeError, NewPullRequest, PrState};
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
 pub use prompts::{ItemBrief, implementer_prompt, reviewer_prompt};
 pub use publication::{
-    PublicationAttempt, PublicationPhase, PublicationTarget, commit_message,
-    has_disallowed_commit_text, publication_text,
+    Account, PublicationAttempt, PublicationPhase, PublicationTarget, commit_message,
+    has_disallowed_commit_text, publication_text, work_subject,
 };
 pub use report::{
     IMPLEMENT_SCHEMA, Questions, QuestionsError, Report, ReportUnreadable, read_report,
 };
 pub use run::{Exchange, Run, RunKey, RunKeyError, Step, StepRefused, Workplace};
-pub use state::{Assignment, Failure, State};
+pub use state::{Assignment, Failure, State, Unfinished};
 
 #[cfg(test)]
 mod tests;
