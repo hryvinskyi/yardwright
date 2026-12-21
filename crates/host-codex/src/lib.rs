@@ -34,10 +34,16 @@
 
 mod event;
 mod input;
+#[cfg(unix)]
+mod isolation;
 mod patch;
 mod reply;
 mod unattended;
 
+#[cfg(all(test, unix))]
+mod isolation_identity_tests;
+#[cfg(all(test, unix))]
+mod isolation_tests;
 #[cfg(test)]
 mod tests;
 
@@ -55,6 +61,17 @@ pub struct Codex;
 impl Codex {
     /// The host's id.
     pub const ID: HostId = HostId::new("codex");
+
+    /// Opt in to unattended selection by naming the private root of an isolated profile.
+    pub const ISOLATED_ROOT: &'static str = "YW_CODEX_ROOT";
+
+    /// What remains unverified before the unattended program can be selected.
+    pub const UNATTENDED_BLOCKER: &'static str = "Codex requires a separate ChatGPT sign-in in \
+        an isolated home and proof of sandbox restrictions and no network access for agent tools. \
+        Personal and project MCP servers, plugins and arbitrary hooks must be excluded. Required \
+        yw hooks need persisted operator approval and fresh proof on each invocation, including \
+        questions, fixes and independent read-only review. Set YW_CODEX_ROOT to the verified isolated \
+        root to opt in.";
 
     /// The variable through which Codex names the session to the shell commands it runs.
     pub const SESSION_VAR: &'static str = "CODEX_SESSION_ID";

@@ -14,11 +14,14 @@ use yw_run::{
     Run, Said, Spent, State, Step, Work, read_report, read_review,
 };
 use yw_run_local::{
-    Agents, Checker, Environment, GhForge, HOOKS_SEEN, Progress, Publisher, Rounds, RunSettings,
+    Agents, Checker, Environment, HOOKS_SEEN, Progress, Publisher, Rounds, RunSettings,
 };
 
-use crate::publish::GH;
+use crate::publish::{GH, fixture_forge};
 use crate::trees::{Bench, branch, git, key};
+
+#[path = "round_evidence.rs"]
+mod round_evidence;
 
 /// An agent that runs a script, numbering its calls and keeping each prompt and the session it
 /// was told to go on with in `log`. It answers what the script printed: as a review when it was
@@ -32,10 +35,18 @@ impl Scripted {
     /// An agent whose call number `n` runs the branch of `cases` for `n` in a shell `case`.
     fn new(log: PathBuf, cases: &str) -> Self {
         fs::create_dir_all(&log).unwrap();
+        let proof = log
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("records")
+            .join(HOOKS_SEEN);
         let script = format!(
-            "log='{}'\nn=$(( $(cat \"$log/count\" 2>/dev/null || echo 0) + 1 ))\necho $n > \"$log/count\"\n\
+            "log='{}'\nif [ -f \"$log/hooks\" ]; then touch '{}'; fi\nn=$(( $(cat \"$log/count\" 2>/dev/null || echo 0) + 1 ))\necho $n > \"$log/count\"\n\
              cat > \"$log/prompt-$n\"\necho \"$1\" > \"$log/session-$n\"\ncase $n in\n{cases}\nesac\n",
-            log.display()
+            log.display(),
+            proof.display()
         );
         Self { log, script }
     }
@@ -108,6 +119,7 @@ impl AgentProgram for Scripted {
                 cost: None,
             }),
             cost: Some(Money::from_micros(1000)),
+            tokens: None,
             said,
         }
     }
@@ -158,17 +170,22 @@ impl Factory {
 
     /// The run's work, from its tree to where it stops.
     fn work(&self) -> Progress {
+        self.work_with(|_| {})
+    }
+
+    fn work_with(&self, mut checkpoint: impl FnMut(&Progress)) -> Progress {
         let own = |name: &str| std::env::var_os(name);
         let grace = Duration::from_secs(1);
         let stop = Arc::new(AtomicBool::new(false));
         let agents = Agents::new(Environment::new(&own, &[]), grace, Arc::clone(&stop));
         let checker = Checker::new(Environment::new(&own, &[]), grace, Arc::clone(&stop));
-        let forge = GhForge::new(&self.gh, &self.bench.checkout);
+        let base = self.bench.trees.forge_branch(&self.settings.base).unwrap();
+        let forge = fixture_forge(&self.gh, &self.bench.checkout, base);
         let publisher = Publisher::new(&self.bench.trees, &forge);
         let records = self.bench.dir.path().join("records");
         if self.hooks {
             fs::create_dir_all(&records).unwrap();
-            fs::write(records.join(HOOKS_SEEN), "").unwrap();
+            fs::write(self.implementer.log.join("hooks"), "").unwrap();
         }
         let rounds = Rounds {
             agents: &agents,
@@ -194,20 +211,24 @@ impl Factory {
             title: "Skip refunds of zero",
             text: "Refunds of zero are charged.",
         };
-        rounds.work(
-            &item,
-            Progress {
-                run,
-                session: None,
-                summary: String::new(),
-                assumptions: Vec::new(),
-            },
-            &mut |progress| {
-                if Some(progress.run.state()) == self.stop_at.as_ref() {
-                    stop.store(true, Ordering::Relaxed);
-                }
-            },
-        )
+        rounds
+            .work(
+                &item,
+                Progress {
+                    run,
+                    session: None,
+                    summary: String::new(),
+                    assumptions: Vec::new(),
+                },
+                &mut |progress| {
+                    checkpoint(progress);
+                    if Some(progress.run.state()) == self.stop_at.as_ref() {
+                        stop.store(true, Ordering::Relaxed);
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap()
     }
 
     fn body(&self) -> Option<String> {
@@ -250,14 +271,14 @@ fn approved_work_is_published_with_what_was_done_and_how_it_was_checked() {
         factory.reviewer.prompt(1)
     );
     let body = factory.body().unwrap();
-    assert!(body.starts_with("Skipped refunds of zero.\n"), "{body}");
-    assert!(body.contains("- tests: passed"), "{body}");
+    assert!(body.contains("Checked commit"), "{body}");
+    assert!(body.contains("1 required checks passed"), "{body}");
     assert_eq!(
         git(
             &factory.bench.remote,
             &["log", "-1", "--format=%s", "alice/42-refund"]
         ),
-        "Skip refunds of zero"
+        "Work item 42"
     );
 }
 
@@ -305,7 +326,7 @@ fn work_still_sent_back_when_the_rounds_are_spent_opens_nothing_and_keeps_its_br
             &factory.bench.checkout,
             &["log", "-1", "--format=%s", "alice/42-refund"]
         ),
-        "Fix what the review found"
+        "Address review findings"
     );
 }
 
@@ -313,11 +334,7 @@ fn work_still_sent_back_when_the_rounds_are_spent_opens_nothing_and_keeps_its_br
 fn a_review_in_the_wrong_shape_is_no_approval() {
     let factory = Factory::new(RIGHT, "*) echo 'Looks good to me.' ;;", 2);
     let progress = factory.work();
-    assert!(
-        matches!(progress.run.state(), State::Failed(Failure::Broken(why)) if why.contains("not in the form")),
-        "{:?}",
-        progress.run.state()
-    );
+    assert_eq!(*progress.run.state(), State::Failed(Failure::AgentFailed));
     assert_eq!(factory.body(), None);
 }
 

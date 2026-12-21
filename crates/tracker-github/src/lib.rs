@@ -14,6 +14,7 @@ mod classify;
 mod forge;
 mod identity;
 mod issues;
+mod labels;
 mod reads;
 mod transport;
 mod wire;

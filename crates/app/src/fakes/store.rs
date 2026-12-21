@@ -1508,6 +1508,26 @@ impl ItemAggregateRows for MemoryTx {
         Ok(())
     }
 
+    async fn attest_evidence(
+        &mut self,
+        project: ProjectId,
+        evidence: &GivenEvidence,
+    ) -> StoreResult<()> {
+        let (_, kept) = self
+            .work
+            .evidence
+            .iter_mut()
+            .find(|(p, kept)| {
+                *p == project && kept.item == evidence.item && kept.digest == evidence.digest
+            })
+            .ok_or_else(|| StoreError::Corrupt {
+                what: "the evidence being attested is missing".to_owned(),
+            })?;
+        kept.by = evidence.by;
+        kept.at = evidence.at;
+        Ok(())
+    }
+
     async fn evidence_given(
         &mut self,
         project: ProjectId,

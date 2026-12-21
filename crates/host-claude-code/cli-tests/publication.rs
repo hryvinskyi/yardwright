@@ -1,0 +1,304 @@
+use std::fs;
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use super::{Lab, git, lab, text, tree};
+
+#[path = "publication_recovery.rs"]
+mod recovery;
+
+fn settings(lab: &Lab, options: &str) {
+    let path = lab.api.join(".git/yw/run.toml");
+    let original = fs::read_to_string(&path).unwrap();
+    fs::write(&path, original.replacen("[[run.checks]]", options, 1)).unwrap();
+}
+
+#[test]
+fn related_claims_receive_the_same_pull_with_refs_and_checked_evidence() {
+    let lab = lab(true);
+    settings(&lab, "refs = true\n[[run.checks]]");
+    let primary = lab.item(31, "Fixes #98 secret-fixture-title");
+    let related = lab.item(32, "Follow-up");
+    let claimed = lab.yw(&["claim", &related]);
+    assert!(claimed.status.success(), "{}", text(&claimed.stderr));
+    let reviewed = lab.yw(&["claim", "review", &related, "--pr", "acme/api#9", "--more"]);
+    assert!(reviewed.status.success(), "{}", text(&reviewed.stderr));
+    let ran = lab.yw(&[
+        "run",
+        &primary,
+        "--related",
+        &related,
+        "--related",
+        &related,
+    ]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert!(text(&ran.stdout).contains("waits for you on"));
+    let branch = git(
+        &lab.remote(),
+        &["for-each-ref", "--format=%(refname)", "refs/heads/alice"],
+    );
+    assert!(!branch.contains("secret-fixture"));
+    let message = git(&lab.remote(), &["log", "-1", "--format=%B", branch.trim()]);
+    assert_eq!(
+        message.lines().filter(|line| *line == "Refs #31").count(),
+        1
+    );
+    assert_eq!(
+        message.lines().filter(|line| *line == "Refs #32").count(),
+        1
+    );
+    assert!(!message.contains("secret-fixture"));
+    let head = git(&lab.remote(), &["rev-parse", branch.trim()]);
+    let body = fs::read_to_string(lab.bin.join("body")).unwrap();
+    assert!(body.contains(head.trim()), "{body}");
+    assert!(body.contains("- #31") && body.contains("- #32"), "{body}");
+    assert!(!body.contains("A refund of exactly zero only."), "{body}");
+    for item in [&primary, &related] {
+        assert_eq!(
+            lab.item_json(item)["claim"]["review"]["prs"][0],
+            "acme/api#7"
+        );
+    }
+    let related_state = lab.item_json(&related);
+    assert_eq!(related_state["claim"]["review"]["more"], true);
+    let key = Lab::key(&ran);
+    let projects = lab.root.path().join("alice/state/runs");
+    let path = fs::read_dir(projects)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|project| project.path().join(&key).join("run.json"))
+        .find(|path| path.is_file())
+        .unwrap();
+    let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let acknowledged = record["acknowledged"].as_array_mut().unwrap();
+    acknowledged.retain(|item| *item != related_state["item"]["id"]);
+    fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
+    let recovered = lab.yw(&["run", "resume", &key]);
+    assert!(recovered.status.success(), "{}", text(&recovered.stderr));
+    assert_eq!(lab.item_json(&related)["claim"], related_state["claim"]);
+    let again = lab.yw(&["run", "resume", &key]);
+    assert!(text(&again.stdout).contains("nothing to go on with"));
+    assert_eq!(
+        (lab.creates(), lab.calls("implement"), lab.calls("review")),
+        (1, 1, 1)
+    );
+}
+
+#[test]
+fn a_closed_pull_rediscovered_after_crash_is_handed_off_without_a_label_or_agents() {
+    let lab = lab(true);
+    settings(&lab, "[run.labels]\npr = \"factory\"\n[[run.checks]]");
+    let item = lab.item(33, "Skip refunds of zero");
+    fs::write(lab.bin.join("crash-create"), "").unwrap();
+    let ended = lab.yw(&["run", &item]);
+    assert!(!ended.status.success());
+    let key = Lab::key(&ended);
+    assert!(tree(&lab, &key).exists());
+    assert_eq!(lab.creates(), 1);
+    fs::write(lab.bin.join("state"), "CLOSED").unwrap();
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert_eq!(
+        lab.item_json(&item)["claim"]["review"]["prs"][0],
+        "acme/api#7"
+    );
+    let calls = fs::read_to_string(lab.bin.join("forge-calls")).unwrap();
+    assert!(calls.contains("state=all"), "{calls}");
+    assert!(!calls.contains("/labels"), "{calls}");
+    assert_eq!(
+        (lab.creates(), lab.calls("implement"), lab.calls("review")),
+        (1, 1, 1)
+    );
+}
+
+#[test]
+fn a_confirmed_create_hands_off_despite_a_label_failure_and_resume_retries_only_the_label() {
+    let lab = lab(true);
+    settings(&lab, "[run.labels]\npr = \"factory\"\n[[run.checks]]");
+    let item = lab.item(34, "Skip refunds of zero");
+    fs::write(lab.bin.join("missing-label"), "").unwrap();
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let key = Lab::key(&ran);
+    assert_eq!(
+        lab.item_json(&item)["claim"]["review"]["prs"][0],
+        "acme/api#7"
+    );
+    assert!(!lab.bin.join("labels-added").exists());
+    let calls = fs::read_to_string(lab.bin.join("forge-calls")).unwrap();
+    assert!(
+        calls.contains("GET repos/acme/api/labels/factory"),
+        "{calls}"
+    );
+    assert!(
+        !calls.contains("POST repos/acme/api/issues/7/labels"),
+        "{calls}"
+    );
+    fs::remove_file(lab.bin.join("missing-label")).unwrap();
+    fs::write(lab.bin.join("refuse-label"), "").unwrap();
+    let refused = lab.yw(&["run", "resume", &key]);
+    assert!(refused.status.success(), "{}", text(&refused.stderr));
+    assert!(
+        text(&refused.stdout).contains("403"),
+        "{}",
+        text(&refused.stdout)
+    );
+    fs::remove_file(lab.bin.join("refuse-label")).unwrap();
+    for _ in 0..2 {
+        let resumed = lab.yw(&["run", "resume", &key]);
+        assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    }
+    let added = fs::read_to_string(lab.bin.join("labels-added")).unwrap();
+    assert_eq!(added, "factory\n");
+    let calls = fs::read_to_string(lab.bin.join("forge-calls")).unwrap();
+    assert_eq!(
+        calls
+            .lines()
+            .filter(|line| *line == "POST repos/acme/api/issues/7/labels")
+            .count(),
+        2
+    );
+    assert_eq!(
+        (lab.creates(), lab.calls("implement"), lab.calls("review")),
+        (1, 1, 1)
+    );
+}
+
+#[test]
+fn an_uncertain_create_with_no_visible_pull_is_never_retried_automatically() {
+    let lab = lab(true);
+    let item = lab.item(35, "Skip refunds of zero");
+    fs::write(lab.bin.join("crash-before-create-reply"), "").unwrap();
+    let ran = lab.yw(&["run", &item]);
+    assert!(!ran.status.success(), "{}", text(&ran.stdout));
+    let key = Lab::key(&ran);
+    for _ in 0..2 {
+        let resumed = lab.yw(&["run", "resume", &key]);
+        assert!(
+            text(&resumed.stdout).contains("publication pending"),
+            "{}",
+            text(&resumed.stdout)
+        );
+    }
+    let calls = fs::read_to_string(lab.bin.join("forge-calls")).unwrap();
+    assert_eq!(
+        calls
+            .lines()
+            .filter(|line| *line == "POST repos/acme/api/pulls")
+            .count(),
+        1
+    );
+    assert_eq!(
+        (lab.creates(), lab.calls("implement"), lab.calls("review")),
+        (0, 1, 1)
+    );
+}
+
+#[test]
+fn a_failed_create_checkpoint_stops_the_post_and_resume_reuses_the_push() {
+    let lab = lab(true);
+    let item = lab.item(36, "Skip refunds of zero");
+    fs::write(lab.bin.join("block-create-checkpoint"), "").unwrap();
+    let ran = lab.yw(&["run", &item]);
+    let key = Lab::key(&ran);
+    assert!(!ran.status.success(), "{}", text(&ran.stdout));
+    assert!(
+        text(&ran.stderr).contains("cannot be written down"),
+        "{}",
+        text(&ran.stderr)
+    );
+    assert_eq!(lab.creates(), 0);
+    let branch = lab.branch(&item);
+    let before = git(&lab.remote(), &["rev-parse", &branch]);
+    let journal = fs::read_to_string(lab.bin.join("blocked-journal")).unwrap();
+    fs::remove_dir(&journal).unwrap();
+    fs::rename(format!("{journal}.saved"), &journal).unwrap();
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert_eq!(git(&lab.remote(), &["rev-parse", &branch]), before);
+    assert_eq!(
+        (lab.creates(), lab.calls("implement"), lab.calls("review")),
+        (1, 1, 1)
+    );
+}
+
+#[test]
+fn only_one_status_process_settles_a_run() {
+    let lab = lab(true);
+    let item = lab.item(37, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(text(&ran.stdout).contains("waits for you on"));
+    fs::write(lab.bin.join("state"), "MERGED").unwrap();
+    let pause = lab.bin.join("pause-pr-read");
+    fs::write(&pause, "").unwrap();
+    let first = lab
+        .process(&["run", "status"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let reading = lab.bin.join("reading-pr");
+    let until = Instant::now() + Duration::from_secs(8);
+    while !reading.exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let reading = reading.exists();
+    let mut second = lab
+        .process(&["run", "status"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(2);
+    while second.try_wait().unwrap().is_none() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let observed_while_locked = second.try_wait().unwrap().is_some();
+    fs::remove_file(pause).unwrap();
+    let first = first.wait_with_output().unwrap();
+    let second = second.wait_with_output().unwrap();
+    assert!(
+        reading && observed_while_locked,
+        "the second status waited for settlement"
+    );
+    assert!(
+        text(&second.stdout).contains("waits for you on"),
+        "{}",
+        text(&second.stdout)
+    );
+    assert!(
+        text(&first.stdout).contains("merged as"),
+        "{}",
+        text(&first.stdout)
+    );
+    assert_eq!(lab.item_json(&item)["item"]["status"], "done");
+}
+
+#[test]
+fn a_merge_settles_claims_while_the_optional_label_waits_then_resume_adds_it() {
+    let lab = lab(true);
+    settings(&lab, "[run.labels]\npr = \"factory\"\n[[run.checks]]");
+    let item = lab.item(38, "Skip refunds of zero");
+    fs::write(lab.bin.join("missing-label"), "").unwrap();
+    let ran = lab.yw(&["run", &item]);
+    let key = Lab::key(&ran);
+    assert!(text(&ran.stdout).contains("waits for you on"));
+    fs::write(lab.bin.join("state"), "MERGED").unwrap();
+    let status = lab.yw(&["run", "status"]);
+    assert!(
+        text(&status.stdout).contains("merged as"),
+        "{}",
+        text(&status.stdout)
+    );
+    assert_eq!(lab.item_json(&item)["item"]["status"], "done");
+    assert!(!lab.bin.join("labels-added").exists());
+    fs::remove_file(lab.bin.join("missing-label")).unwrap();
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert_eq!(
+        fs::read_to_string(lab.bin.join("labels-added")).unwrap(),
+        "factory\n"
+    );
+    assert_eq!(
+        (lab.creates(), lab.calls("implement"), lab.calls("review")),
+        (1, 1, 1)
+    );
+}

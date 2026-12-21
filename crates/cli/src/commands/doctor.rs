@@ -30,6 +30,8 @@ struct Report {
     checkout: Option<CheckoutReport>,
     hosts: Vec<HostReport>,
     hook_p95_ms_today: BTreeMap<String, Option<u64>>,
+    #[cfg(unix)]
+    run: super::run::diagnostics::Report,
 }
 
 #[derive(Serialize)]
@@ -90,6 +92,8 @@ pub fn doctor(env: &HashMap<String, String>, printer: Printer) -> Result<(), Fai
     let registry = hosts::registry();
     let today = OffsetDateTime::now_utc().date();
     let report = Report {
+        #[cfg(unix)]
+        run: super::run::diagnostics::inspect(&cwd, env),
         version: env!("CARGO_PKG_VERSION"),
         state_dir: locations.as_ref().map(|l| l.state_dir().to_path_buf()),
         switched_off: switched_off(env.get(OFF_VAR).map(String::as_str)),
@@ -286,6 +290,8 @@ fn text(report: &Report) -> String {
             let _ = writeln!(out, "  {key}: {bound}");
         }
     }
+    #[cfg(unix)]
+    out.push_str(&report.run.text());
     out
 }
 

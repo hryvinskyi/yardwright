@@ -56,9 +56,10 @@ use crate::api::{
     MemberRemoved, ReleaseSlotRequest, SlotAnswer, SlotForced, SlotReleased, SlotTakenOver, Slots,
     TakeOverSlotRequest, TakeSlotRequest, ThreadDeleted, Took,
 };
+use crate::api::{RunReviewAcknowledged, RunReviewRequest, RunSettled, RunSettlementRequest};
 use crate::api::{
-    TrackerActionAnswer, TrackerCommentRequest, TrackerSecret, TrackerStatusAnswer,
-    TrackerTokenAnswer, TrackerTokenCleared, TrackerTokens,
+    TrackerActionAnswer, TrackerCommentRequest, TrackerLabelRequest, TrackerSecret,
+    TrackerStatusAnswer, TrackerTokenAnswer, TrackerTokenCleared, TrackerTokens,
 };
 use crate::error::{ClientError, Response, decode};
 use crate::server_url::ServerUrl;
@@ -440,6 +441,38 @@ impl Client {
             .await
     }
 
+    /// Releases only the working claim of the named session and claim start time.
+    ///
+    /// # Errors
+    /// `no_claim` when the expected claim no longer exists, or a request failure.
+    pub async fn release_owned(
+        &self,
+        id: ItemId,
+        owner: &crate::api::OwnedClaim,
+    ) -> Result<Ended, ClientError> {
+        self.send(
+            self.request(Method::POST, &format!("/v1/items/{id}/release-owned"))
+                .json(owner),
+        )
+        .await
+    }
+
+    /// Releases a working claim only if the session first acquired it.
+    ///
+    /// # Errors
+    /// `no_claim` when the expected acquisition cannot be confirmed, or a request failure.
+    pub async fn release_acquired(
+        &self,
+        id: ItemId,
+        session: SessionId,
+    ) -> Result<Ended, ClientError> {
+        self.send(
+            self.request(Method::POST, &format!("/v1/items/{id}/release-owned"))
+                .json(&serde_json::json!({"session_id": session})),
+        )
+        .await
+    }
+
     /// `POST /v1/items/{id}/done`: completes the caller's claim, with the evidence when given.
     ///
     /// # Errors
@@ -563,6 +596,25 @@ impl Client {
         .await
     }
 
+    /// Records or replays one unpublished note for a run's question turn.
+    ///
+    /// # Errors
+    /// A client error if the server refuses the note or cannot confirm it.
+    pub async fn note_run_turn(
+        &self,
+        id: ItemId,
+        run: &str,
+        turn: u32,
+        kind: crate::api::RunNoteKind,
+        text: &str,
+    ) -> Result<Noted, ClientError> {
+        self.send(
+            self.request(Method::POST, &format!("/v1/items/{id}/notes"))
+                .json(&serde_json::json!({"text": text, "run_note": {"run": run, "turn": turn, "kind": kind}})),
+        )
+        .await
+    }
+
     /// `POST /v1/items/{id}/stage`: moves a claimed item's work to another stage, for a reason.
     ///
     /// # Errors
@@ -637,6 +689,38 @@ impl Client {
         self.send(
             self.request(Method::POST, &format!("/v1/items/{id}/review"))
                 .json(review),
+        )
+        .await
+    }
+
+    /// Records a run's pull request only on its original claim or confirms an earlier end.
+    ///
+    /// # Errors
+    /// A client error when the association cannot be confirmed.
+    pub async fn record_run_review(
+        &self,
+        id: ItemId,
+        review: &RunReviewRequest,
+    ) -> Result<RunReviewAcknowledged, ClientError> {
+        self.send_repeatable(
+            self.request(Method::POST, &format!("/v1/items/{id}/review/run"))
+                .json(review),
+        )
+        .await
+    }
+
+    /// Settles only the original claim against the exact pull request.
+    ///
+    /// # Errors
+    /// A client error when the original association or observed end cannot be confirmed.
+    pub async fn settle_run_review(
+        &self,
+        id: ItemId,
+        settlement: &RunSettlementRequest,
+    ) -> Result<RunSettled, ClientError> {
+        self.send_repeatable(
+            self.request(Method::POST, &format!("/v1/items/{id}/review/run/settle"))
+                .json(settlement),
         )
         .await
     }
@@ -1111,6 +1195,19 @@ impl Client {
         let request = self
             .request(Method::POST, "/v1/tracker/comments")
             .json(comment);
+        self.newer_route(self.send_repeatable(request).await)
+    }
+
+    /// `POST /v1/tracker/labels`: queues a verified event's issue label once per item and run.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server without a label queue route; [`ClientError`]
+    /// when the request could not be accepted.
+    pub async fn file_tracker_label(
+        &self,
+        label: &TrackerLabelRequest,
+    ) -> Result<TrackerActionAnswer, ClientError> {
+        let request = self.request(Method::POST, "/v1/tracker/labels").json(label);
         self.newer_route(self.send_repeatable(request).await)
     }
 

@@ -33,6 +33,11 @@ pub trait KindRules: Send + Sync {
     /// The kind these rules are for.
     fn kind(&self) -> ActionKind;
 
+    /// Whether a different member can take over a departed author's write.
+    fn transferable(&self) -> bool {
+        true
+    }
+
     /// What an action of this kind needs to run.
     fn needs(&self) -> Needs;
 
@@ -182,6 +187,32 @@ impl KindRules for CloseRules {
             || (other.payload.kind() == ActionKind::Comment
                 && other.id < me.id
                 && other.author == me.author)
+    }
+
+    fn arrival(&self, _on_item: &[Action]) -> Arrival {
+        Arrival::Insert { cancel: Vec::new() }
+    }
+}
+
+/// Each label waits for its issue to open. Other label writes can proceed while it waits.
+#[derive(Debug, Clone, Copy)]
+pub struct AddIssueLabelRules;
+
+impl KindRules for AddIssueLabelRules {
+    fn transferable(&self) -> bool {
+        false
+    }
+
+    fn kind(&self) -> ActionKind {
+        ActionKind::AddIssueLabel
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::Issue
+    }
+
+    fn waits_for(&self, _me: &Action, other: &Action) -> bool {
+        opens_the_issue(other)
     }
 
     fn arrival(&self, _on_item: &[Action]) -> Arrival {

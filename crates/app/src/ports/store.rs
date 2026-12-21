@@ -477,6 +477,12 @@ pub trait ItemAggregateRows: Send {
         project: ProjectId,
         evidence: &GivenEvidence,
     ) -> StoreResult<()>;
+    /// Records a person's attestation of evidence already held under the same text digest.
+    async fn attest_evidence(
+        &mut self,
+        project: ProjectId,
+        evidence: &GivenEvidence,
+    ) -> StoreResult<()>;
     /// The evidence given on an item, in the order it was given (by time, then as it was kept).
     async fn evidence_given(
         &mut self,

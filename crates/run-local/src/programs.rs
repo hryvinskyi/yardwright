@@ -1,11 +1,12 @@
 //! The programs a run works with: the ones its settings name, else installed ones, with a reviewer
 //! other than the implementer whenever another is installed, so the work is read with other eyes.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 
 use thiserror::Error;
 
-use yw_run::AgentProgram;
+use yw_run::{AgentIsolation, AgentProgram};
 
 /// The implementer and the reviewer of a run.
 pub struct Programs<'a> {
@@ -13,6 +14,8 @@ pub struct Programs<'a> {
     pub implementer: &'a dyn AgentProgram,
     /// The program that reviews it.
     pub reviewer: &'a dyn AgentProgram,
+    /// The checked profiles of programs that need an isolated environment, by command.
+    pub isolations: BTreeMap<&'static str, AgentIsolation>,
 }
 
 /// Why a run has no program to work with.
@@ -55,8 +58,8 @@ pub enum ProgramError {
 
 /// The programs of a run, among `known` by their names: `implementer` and `reviewer` where named,
 /// else the first installed one to implement and the first other installed one to review, or the
-/// implementer again when no other is. A program `refused` names, with why, is never chosen, and
-/// a named one must be installed.
+/// implementer again when no other is. A program `refused` names, with why, is never chosen.
+/// A named refusal takes precedence over installation checks in either role.
 ///
 /// # Errors
 /// [`ProgramError`].
@@ -67,6 +70,30 @@ pub fn choose<'a>(
     reviewer: Option<&str>,
     installed: &dyn Fn(&str) -> bool,
 ) -> Result<Programs<'a>, ProgramError> {
+    choose_explicit(known, &[], refused, implementer, reviewer, installed)
+}
+
+/// Selects from the automatic registry and from a registry available only by explicitly naming
+/// a program in a role.
+///
+/// # Errors
+/// [`ProgramError`].
+pub fn choose_explicit<'a>(
+    known: &[(&str, &'a dyn AgentProgram)],
+    explicit: &[(&str, &'a dyn AgentProgram)],
+    refused: &[(&str, &str)],
+    implementer: Option<&str>,
+    reviewer: Option<&str>,
+    installed: &dyn Fn(&str) -> bool,
+) -> Result<Programs<'a>, ProgramError> {
+    for name in implementer.into_iter().chain(reviewer) {
+        if let Some((_, why)) = refused.iter().find(|(refused, _)| *refused == name) {
+            return Err(ProgramError::Refused {
+                name: name.to_owned(),
+                why: (*why).to_owned(),
+            });
+        }
+    }
     let names = || {
         known
             .iter()
@@ -75,14 +102,9 @@ pub fn choose<'a>(
             .join(", ")
     };
     let named = |name: &str| {
-        if let Some((_, why)) = refused.iter().find(|(refused, _)| *refused == name) {
-            return Err(ProgramError::Refused {
-                name: name.to_owned(),
-                why: (*why).to_owned(),
-            });
-        }
         let program = known
             .iter()
+            .chain(explicit)
             .find(|(known, _)| *known == name)
             .map(|(_, program)| *program)
             .ok_or_else(|| ProgramError::Unknown {
@@ -113,11 +135,13 @@ pub fn choose<'a>(
         Some(name) => named(name)?,
         None => present()
             .find(|program| program.command() != implementer.command())
-            .unwrap_or(implementer),
+            .or_else(|| present().next())
+            .ok_or_else(|| ProgramError::NoneInstalled { known: names() })?,
     };
     Ok(Programs {
         implementer,
         reviewer,
+        isolations: BTreeMap::new(),
     })
 }
 
@@ -159,6 +183,7 @@ mod tests {
             Answer {
                 session: None,
                 cost: None,
+                tokens: None,
                 said: Said::Done(yw_run::Report::default()),
             }
         }

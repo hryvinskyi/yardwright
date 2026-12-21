@@ -42,6 +42,7 @@ pub struct Limits {
     time: Duration,
     fix_rounds: u32,
     budget: Option<Money>,
+    tokens: Option<u64>,
 }
 
 /// Why limits cannot be used.
@@ -53,6 +54,9 @@ pub enum LimitsError {
     /// The budget is zero.
     #[error("a run needs a budget above zero, or none")]
     NoBudget,
+    /// The token allowance is zero.
+    #[error("a run needs a token budget above zero, or none")]
+    NoTokens,
 }
 
 impl Limits {
@@ -76,7 +80,37 @@ impl Limits {
             time,
             fix_rounds,
             budget,
+            tokens: None,
         })
+    }
+
+    /// Bounds the total number of tokens the run's agents may use.
+    ///
+    /// # Errors
+    /// The token allowance is zero.
+    pub fn with_tokens(mut self, tokens: Option<u64>) -> Result<Self, LimitsError> {
+        if tokens == Some(0) {
+            return Err(LimitsError::NoTokens);
+        }
+        self.tokens = tokens;
+        Ok(self)
+    }
+
+    /// The allowance for input and output tokens across all agents, if configured.
+    pub const fn tokens(self) -> Option<u64> {
+        self.tokens
+    }
+
+    /// Whether a token allowance has been reached or cannot be checked.
+    pub(crate) fn token_limit(self, spent: Spent) -> Option<Limit> {
+        let tokens = self.tokens?;
+        if spent.known_tokens >= tokens {
+            Some(Limit::Tokens)
+        } else if spent.tokens_unknown {
+            Some(Limit::UnknownTokens)
+        } else {
+            None
+        }
     }
 
     /// How many times the work may go back to the agent.
@@ -111,8 +145,14 @@ impl Limits {
 pub enum Limit {
     /// The time is used up.
     Time,
+    /// The current agent exceeded its role's time allowance.
+    RoleTime,
     /// The money is used up.
     Budget,
+    /// The token allowance is used up.
+    Tokens,
+    /// There is a token allowance and part of the usage is unknown.
+    UnknownTokens,
 }
 
 /// What a run took so far. The time is the time its work took, so a run picked up again after its
@@ -122,6 +162,10 @@ pub struct Spent {
     time: Duration,
     known: Money,
     unpriced: bool,
+    #[serde(default)]
+    known_tokens: u64,
+    #[serde(default)]
+    tokens_unknown: bool,
 }
 
 impl Spent {
@@ -131,16 +175,20 @@ impl Spent {
             time,
             known: Money(0),
             unpriced: false,
+            known_tokens: 0,
+            tokens_unknown: false,
         }
     }
 
     /// One piece of an agent's work that took `time` and cost `cost`, or a cost its program did not
-    /// report.
-    pub fn agent(time: Duration, cost: Option<Money>) -> Self {
+    /// report. Its command usage can also be known independently of its cost.
+    pub fn agent(time: Duration, cost: Option<Money>, tokens: Option<u64>) -> Self {
         Self {
             time,
             known: cost.unwrap_or_default(),
             unpriced: cost.is_none(),
+            known_tokens: tokens.unwrap_or_default(),
+            tokens_unknown: tokens.is_none(),
         }
     }
 
@@ -151,12 +199,24 @@ impl Spent {
             time: self.time.saturating_add(more.time),
             known: Money(self.known.0.saturating_add(more.known.0)),
             unpriced: self.unpriced || more.unpriced,
+            known_tokens: self.known_tokens.saturating_add(more.known_tokens),
+            tokens_unknown: self.tokens_unknown || more.tokens_unknown,
         }
     }
 
     /// The time the work took.
     pub const fn worked(self) -> Duration {
         self.time
+    }
+
+    /// The known subtotal of input and output tokens.
+    pub const fn known_tokens(self) -> u64 {
+        self.known_tokens
+    }
+
+    /// Whether any command's input or output usage is unknown.
+    pub const fn tokens_unknown(self) -> bool {
+        self.tokens_unknown
     }
 
     /// What the work cost; none when any part of it has a cost nobody reported, since the sum of
@@ -176,6 +236,8 @@ struct LimitsRecord {
     time: Duration,
     fix_rounds: u32,
     budget: Option<Money>,
+    #[serde(default)]
+    tokens: Option<u64>,
 }
 
 impl From<Limits> for LimitsRecord {
@@ -184,6 +246,7 @@ impl From<Limits> for LimitsRecord {
             time: limits.time,
             fix_rounds: limits.fix_rounds,
             budget: limits.budget,
+            tokens: limits.tokens,
         }
     }
 }
@@ -192,6 +255,6 @@ impl TryFrom<LimitsRecord> for Limits {
     type Error = LimitsError;
 
     fn try_from(record: LimitsRecord) -> Result<Self, Self::Error> {
-        Self::new(record.time, record.fix_rounds, record.budget)
+        Self::new(record.time, record.fix_rounds, record.budget)?.with_tokens(record.tokens)
     }
 }

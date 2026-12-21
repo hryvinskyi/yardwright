@@ -4,16 +4,25 @@
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+use yw_client::api::OwnedClaim;
 use yw_client::private_file::{self, Principal};
-use yw_domain::ids::{HoldId, ItemId};
-use yw_run::RunKey;
-use yw_run_local::{HOOKS_SEEN, Progress};
+use yw_domain::ids::{HoldId, ItemId, SessionId};
+use yw_domain::item::ExternalRef;
+use yw_run::{PublicationAttempt, RunKey, Workplace};
+use yw_run_local::{HOOKS_SEEN, Progress, RunSettings, StageEvent, StageMetric, StageResult};
+
+#[path = "pending.rs"]
+mod pending;
+pub(super) use pending::{PendingCode, PendingNotice, PublicationPending};
 
 /// A run, and what its work needs from the item and the checkout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,12 +37,65 @@ pub struct Record {
     pub areas: Vec<String>,
     /// The run.
     pub progress: Progress,
+    /// The tree successfully created before the run received its claim.
+    #[serde(default)]
+    pub preparing_tree: Option<Workplace>,
+    /// The effective local settings and resolved hosts saved before preparation.
+    #[serde(default)]
+    pub policy: Option<Policy>,
     /// Whether the server was told where the run's work stands: its pull request recorded on the
     /// claim, the claim released, or the agent's questions put on the item.
     pub told: bool,
     /// The hold that keeps the item from others while the run waits for an answer.
     #[serde(default)]
     pub hold: Option<HoldId>,
+    /// The related items' existing claims, in order of selection.
+    #[serde(default)]
+    pub related: Vec<LinkedClaim>,
+    /// The original claim on the primary item, after claiming.
+    #[serde(default)]
+    pub primary: Option<LinkedClaim>,
+    /// The run's session, recorded before requesting its initial claim.
+    #[serde(default)]
+    pub claim_session: Option<SessionId>,
+    /// Proof that this run took the claim rather than borrowing a member's existing one.
+    #[serde(default)]
+    pub primary_ownership: Option<OwnedClaim>,
+    /// The last durable mutation boundary and immutable checked target.
+    #[serde(default)]
+    pub publication: Option<PublicationAttempt>,
+    /// Claims that have acknowledged the pull request.
+    #[serde(default)]
+    pub acknowledged: BTreeSet<ItemId>,
+    /// Claims that have been settled after merge or closure.
+    #[serde(default)]
+    pub settled: BTreeSet<ItemId>,
+    /// Whether a confirmed creation's optional label was added.
+    #[serde(default)]
+    pub labeled: bool,
+    /// A recoverable publication or handoff failure.
+    #[serde(default)]
+    pub pending: Option<PublicationPending>,
+    /// A failed poll, tracked independently of unfinished publication work.
+    #[serde(default)]
+    pub status_read_failure: Option<PendingNotice>,
+    /// Stage attempts, saved with their state transitions.
+    #[serde(default)]
+    pub stages: Vec<StageMetric>,
+    /// Marks records whose failure descriptions exclude child process output.
+    #[serde(default)]
+    pub safe_diagnostics: bool,
+    /// Whether a terminal run still has a standalone tree to save or remove.
+    #[serde(default)]
+    pub cleanup_pending: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkedClaim {
+    pub item: ItemId,
+    pub issue: Option<ExternalRef>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub claimed_at: OffsetDateTime,
 }
 
 impl Record {
@@ -41,6 +103,47 @@ impl Record {
     pub const fn item(&self) -> ItemId {
         self.progress.run.item()
     }
+
+    pub fn stage(&mut self, event: StageEvent) {
+        match event {
+            StageEvent::Started(metric) => {
+                self.interrupt_stage();
+                self.stages.push(metric);
+            }
+            StageEvent::Finished(metric) => {
+                if let Some(last) = self.stages.last_mut()
+                    && last.result == StageResult::Running
+                    && last.stage == metric.stage
+                {
+                    *last = metric;
+                } else {
+                    self.stages.push(metric);
+                }
+            }
+        }
+    }
+
+    pub fn interrupt_stage(&mut self) {
+        if let Some(stage) = self.stages.last_mut()
+            && stage.result == StageResult::Running
+        {
+            stage.result = StageResult::Interrupted;
+        }
+    }
+}
+
+/// The trusted settings for an attempt, including the hosts actually selected.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Policy {
+    /// The parsed settings, with the run's persisted limits.
+    pub settings: RunSettings,
+    /// The host chosen to implement.
+    pub implementer: String,
+    /// The host chosen to review.
+    pub reviewer: String,
+    /// Opaque identities of the isolated profiles used by the selected programs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub isolations: BTreeMap<String, String>,
 }
 
 /// The directory of one run.
@@ -51,13 +154,19 @@ pub struct Journal {
 }
 
 const RUN: &str = "run.json";
-const LOG: &str = "log";
+const LOG: &str = "activity";
 const DRIVER: &str = "driver";
 
 /// The hold of the one process that does a run's work, kept until it is dropped.
 #[derive(Debug)]
 pub struct Driving {
-    _file: File,
+    file: File,
+}
+
+impl Drop for Driving {
+    fn drop(&mut self) {
+        let _ = self.file.set_len(0);
+    }
 }
 
 impl Journal {
@@ -67,6 +176,15 @@ impl Journal {
     /// # Errors
     /// When the hold's file cannot be opened or written.
     pub fn drive(&self) -> io::Result<Option<Driving>> {
+        self.lock(Some(std::process::id()))
+    }
+
+    /// Locks settlement without advertising a driver that can receive a stop signal.
+    pub fn settle(&self) -> io::Result<Option<Driving>> {
+        self.lock(None)
+    }
+
+    fn lock(&self, driver: Option<u32>) -> io::Result<Option<Driving>> {
         let mut file = self.driver_file()?;
         match file.try_lock() {
             Ok(()) => {}
@@ -74,13 +192,19 @@ impl Journal {
             Err(TryLockError::Error(error)) => return Err(error),
         }
         file.set_len(0)?;
-        writeln!(file, "{}", std::process::id())?;
-        Ok(Some(Driving { _file: file }))
+        if let Some(pid) = driver {
+            writeln!(file, "{pid}")?;
+        }
+        Ok(Some(Driving { file }))
     }
 
     /// The id of the process doing the run's work now; none when no process is.
     pub fn driver(&self) -> Option<u32> {
-        let file = self.driver_file().ok()?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(self.dir.join(DRIVER))
+            .ok()?;
         match file.try_lock() {
             Err(TryLockError::WouldBlock) => fs::read_to_string(self.dir.join(DRIVER))
                 .ok()
@@ -90,11 +214,16 @@ impl Journal {
     }
 
     fn driver_file(&self) -> io::Result<File> {
-        fs::create_dir_all(&self.dir)?;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.dir)?;
+        fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700))?;
         OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
+            .mode(0o600)
             .truncate(false)
             .open(self.dir.join(DRIVER))
     }
@@ -143,7 +272,9 @@ impl Journal {
     /// # Errors
     /// An [`io::Error`] when it cannot be read, or is not a run.
     pub fn read(&self) -> io::Result<Record> {
-        let text = fs::read_to_string(self.dir.join(RUN))?;
+        let text = private_file::read(&self.dir.join(RUN), &self.principal)
+            .map_err(io::Error::other)?
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
         serde_json::from_str(&text)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
@@ -154,7 +285,9 @@ impl Journal {
     /// An [`io::Error`] when it cannot be written.
     pub fn write(&self, record: &Record) -> io::Result<()> {
         let text = serde_json::to_string_pretty(record).map_err(io::Error::other)?;
-        private_file::write(&self.dir.join(RUN), &text, &self.principal).map_err(io::Error::other)
+        private_file::write(&self.dir.join(RUN), &text, &self.principal)
+            .map_err(io::Error::other)?;
+        File::open(&self.dir)?.sync_all()
     }
 
     /// Adds a line to the run's log, with the time; a log that cannot be written loses the line.
@@ -165,6 +298,7 @@ impl Journal {
         let written = OpenOptions::new()
             .create(true)
             .append(true)
+            .mode(0o600)
             .open(self.dir.join(LOG))
             .and_then(|mut log| writeln!(log, "{at} {line}"));
         if let Err(error) = written {
@@ -185,13 +319,13 @@ impl Journal {
         self.dir.join("records")
     }
 
-    /// Leaves the sign that yw's hooks ran for the run.
+    /// Records that a hook ran at some point in the run.
     ///
     /// # Errors
     /// When it cannot be written.
     pub fn hooks_ran(&self) -> io::Result<()> {
-        let records = self.records();
-        fs::create_dir_all(&records)?;
-        fs::write(records.join(HOOKS_SEEN), "")
+        private_file::create(&self.records().join(HOOKS_SEEN), &self.principal)
+            .map(|_| ())
+            .map_err(io::Error::other)
     }
 }

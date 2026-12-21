@@ -5213,8 +5213,11 @@ dependencies = [
 name = "yw-host-codex"
 version = "0.4.2"
 dependencies = [
+ "nix 0.32.0",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
+ "toml",
  "yw-agent-host",
  "yw-run",
 ]
@@ -5252,6 +5255,7 @@ dependencies = [
 name = "yw-run-local"
 version = "0.4.2"
 dependencies = [
+ "httpdate",
  "nix 0.31.3",
  "serde",
  "serde_json",

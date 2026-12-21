@@ -3,20 +3,32 @@
 //! The file names commands that run as the person. It lies where no branch can carry it, so those
 //! commands are only ever the person's own.
 
-use serde::Deserialize;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::Duration;
 
+use yw_domain::item::EvidenceDigest;
 use yw_domain::settings::parse_duration;
-use yw_run::{Limits, LimitsError, Money};
+use yw_domain::tracker::IssueLabel;
+use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError};
 
 /// How runs work in one repository.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunSettings {
     /// The host that implements; whichever is installed when none is named.
     pub implementer: Option<String>,
     /// The host that reviews; another than the implementer when one is installed and none is named.
     pub reviewer: Option<String>,
+    /// Overrides given only to the implementer.
+    pub implementer_profile: AgentProfile,
+    /// Overrides given only to the independent reviewer.
+    pub reviewer_profile: AgentProfile,
+    /// Where this run must get its worktree.
+    #[serde(default)]
+    pub worktree: WorktreeMode,
     /// What one run may take.
     pub limits: Limits,
     /// The ref a run's branch starts from and is published against.
@@ -25,17 +37,82 @@ pub struct RunSettings {
     pub commands: Vec<String>,
     /// The environment variables its commands get beside the ones every run passes on.
     pub variables: Vec<String>,
+    /// Trusted setup commands, run in the assigned tree before starting an agent.
+    pub prepare: Vec<CheckCommand>,
     /// What judges the work, in the order it runs: one check at least.
     pub checks: Vec<CheckCommand>,
+    /// Trusted external evidence checks, run outside the assigned tree before a push.
+    pub before_push: Vec<CheckCommand>,
+    /// Add a non-closing GitHub issue reference for every linked item to generated commits.
+    #[serde(default)]
+    pub refs: bool,
+    /// Optional pull request and verified issue labels.
+    #[serde(default)]
+    pub labels: RunLabels,
+}
+
+/// Which kind of worktree a run requires.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorktreeMode {
+    /// A separate branch and worktree for this run.
+    #[default]
+    Standalone,
+    /// A worktree owned by this run through the pool.
+    Pool,
+}
+
+/// Labels a repository opts in to adding.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunLabels {
+    /// The name of an existing pull request label.
+    pub pr: Option<String>,
+    /// The existing issue label added on verified release inclusion.
+    pub delivered: Option<IssueLabel>,
+    /// The existing issue label added on verified factory closure.
+    pub closed: Option<IssueLabel>,
+    /// The trusted program that verifies release inclusion.
+    pub delivered_verifier: Option<LabelVerifier>,
+    /// The trusted program that verifies factory closure.
+    pub closed_verifier: Option<LabelVerifier>,
+}
+
+/// A verifier whose absolute path and file digest are pinned in the run's policy.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LabelVerifier {
+    /// The verifier executable outside the checkouts.
+    pub program: PathBuf,
+    /// The verifier file's SHA-256 digest.
+    pub sha256: EvidenceDigest,
+    /// The time allowed to verify one issue.
+    pub timeout: String,
+}
+
+impl LabelVerifier {
+    /// The verifier's positive deadline, capped at one minute.
+    ///
+    /// # Errors
+    /// [`SettingsError::LabelVerifier`] if the path or deadline cannot be used.
+    pub fn deadline(&self) -> Result<std::time::Duration, SettingsError> {
+        parse_duration(&self.timeout)
+            .ok()
+            .filter(|time| {
+                self.program.is_absolute() && *time > Duration::ZERO && *time <= Duration::MINUTE
+            })
+            .and_then(|time| std::time::Duration::try_from(time).ok())
+            .ok_or(SettingsError::LabelVerifier)
+    }
 }
 
 /// One check: a command that succeeds when the work holds.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckCommand {
     /// What a person calls it.
     pub name: String,
-    /// The command, run by `sh` at the top of the tree.
+    /// The command, run by `sh` in the stage's working directory.
     pub command: String,
 }
 
@@ -63,9 +140,27 @@ pub enum SettingsError {
     /// The base is no ref.
     #[error("run: base '{0}' is no ref a branch can start from")]
     Base(String),
+    /// A pull request label is empty or contains control characters.
+    #[error(
+        "run.labels.pr must name a label without leading or trailing whitespace or control characters"
+    )]
+    Label,
+    /// A label verifier has an invalid path or deadline.
+    #[error(
+        "a run label verifier needs an absolute program path and a timeout from above zero through 60s"
+    )]
+    LabelVerifier,
     /// No run could start under the limits.
     #[error("run: {0}")]
     Limits(#[from] LimitsError),
+    /// An option of a role's profile is invalid.
+    #[error("run.{role}_profile: {error}")]
+    Profile {
+        /// The role the profile belongs to.
+        role: &'static str,
+        /// Which option was invalid.
+        error: ProfileError,
+    },
 }
 
 #[derive(Deserialize)]
@@ -79,16 +174,58 @@ struct File {
 struct Table {
     implementer: Option<String>,
     reviewer: Option<String>,
+    #[serde(default)]
+    implementer_profile: ProfileTable,
+    #[serde(default)]
+    reviewer_profile: ProfileTable,
+    #[serde(default)]
+    worktree: WorktreeMode,
     time: Option<String>,
     rounds: Option<u32>,
     budget_usd: Option<f64>,
+    tokens: Option<u64>,
     base: Option<String>,
     #[serde(default)]
     commands: Vec<String>,
     #[serde(default)]
     variables: Vec<String>,
     #[serde(default)]
+    prepare: Vec<CheckCommand>,
+    #[serde(default)]
     checks: Vec<CheckCommand>,
+    #[serde(default)]
+    before_push: Vec<CheckCommand>,
+    #[serde(default)]
+    refs: bool,
+    #[serde(default)]
+    labels: RunLabels,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProfileTable {
+    model: Option<String>,
+    reasoning_effort: Option<String>,
+    timeout: Option<String>,
+}
+
+impl ProfileTable {
+    fn parse(self, role: &'static str) -> Result<AgentProfile, SettingsError> {
+        let invalid = |error| SettingsError::Profile { role, error };
+        let timeout = self
+            .timeout
+            .as_deref()
+            .map(parse_duration)
+            .transpose()
+            .map_err(|_| invalid(ProfileError::Timeout))?;
+        let profile = AgentProfile {
+            model: self.model,
+            reasoning_effort: self.reasoning_effort,
+            timeout,
+        };
+        profile.validate().map_err(invalid)?;
+        Ok(profile)
+    }
 }
 
 impl RunSettings {
@@ -112,33 +249,58 @@ impl RunSettings {
         if base.is_empty() || base.starts_with('-') || base.chars().any(char::is_whitespace) {
             return Err(SettingsError::Base(base));
         }
-        check_names(&table.checks)?;
+        if table.checks.is_empty() {
+            return Err(SettingsError::NoChecks);
+        }
+        for stage in [&table.prepare, &table.checks, &table.before_push] {
+            check_names(stage)?;
+        }
+        if table.labels.pr.as_deref().is_some_and(|label| {
+            label.is_empty() || label.trim() != label || label.chars().any(char::is_control)
+        }) {
+            return Err(SettingsError::Label);
+        }
+        for verifier in [
+            &table.labels.delivered_verifier,
+            &table.labels.closed_verifier,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            verifier.deadline()?;
+        }
         Ok(Self {
             implementer: table.implementer,
             reviewer: table.reviewer,
+            implementer_profile: table.implementer_profile.parse("implementer")?,
+            reviewer_profile: table.reviewer_profile.parse("reviewer")?,
+            worktree: table.worktree,
             limits: Limits::new(
                 time,
                 table.rounds.unwrap_or(2),
                 Some(Money::from_dollars(table.budget_usd.unwrap_or(10.0))),
-            )?,
+            )?
+            .with_tokens(table.tokens)?,
             base,
             commands: table.commands,
             variables: table.variables,
+            prepare: table.prepare,
             checks: table.checks,
+            before_push: table.before_push,
+            refs: table.refs,
+            labels: table.labels,
         })
     }
 }
 
 /// Whether the checks can be run and told apart.
 fn check_names(checks: &[CheckCommand]) -> Result<(), SettingsError> {
-    if checks.is_empty() {
-        return Err(SettingsError::NoChecks);
-    }
-    for (at, check) in checks.iter().enumerate() {
+    let mut names = BTreeSet::new();
+    for check in checks {
         if check.name.trim().is_empty() || check.command.trim().is_empty() {
             return Err(SettingsError::EmptyCheck);
         }
-        if checks.iter().take(at).any(|other| other.name == check.name) {
+        if !names.insert(&check.name) {
             return Err(SettingsError::SameName(check.name.clone()));
         }
     }
@@ -148,6 +310,11 @@ fn check_names(checks: &[CheckCommand]) -> Result<(), SettingsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[path = "profile_tests.rs"]
+    mod profile_tests;
+    #[path = "stage_tests.rs"]
+    mod stage_tests;
 
     const CHECK: &str = "[[run.checks]]\nname = \"tests\"\ncommand = \"cargo test\"\n";
 

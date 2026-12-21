@@ -24,6 +24,9 @@ use yw_fake_endpoints::FakeGitHub;
 
 use crate::support::{Person, World, assert_error, checkout_of};
 
+#[path = "tracker_label_filing.rs"]
+mod labels;
+
 const ALICE_TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
 const BOB_TOKEN: &str = "ghp_madeUpBobToken000000000000000000002";
 const REPO: &str = "acme/widgets";

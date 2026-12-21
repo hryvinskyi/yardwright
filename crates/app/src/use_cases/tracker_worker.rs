@@ -638,7 +638,11 @@ impl TrackerWorker {
                 .await?;
                 moved.succeed(now, &landed.result()).map_err(corrupt)?;
             }
-            Landed::Posted | Landed::Found | Landed::Closed => {
+            Landed::Posted
+            | Landed::Found
+            | Landed::Closed
+            | Landed::Labeled
+            | Landed::LabelPresent => {
                 moved.succeed(now, &landed.result()).map_err(corrupt)?;
             }
         }

@@ -28,23 +28,95 @@ pub enum PublishError {
     /// The forge did not.
     #[error(transparent)]
     Forge(#[from] ForgeError),
+    /// The local policy no longer authorizes publishing.
+    #[error("{0}")]
+    Policy(String),
 }
 
 /// Publishes runs' work.
 pub struct Publisher<'a> {
     trees: &'a Trees,
     forge: &'a dyn Forge,
+    verify_policy: Option<&'a dyn Fn() -> Result<(), String>>,
+}
+
+/// The object approved for publication and the previously recorded push, if any.
+pub struct PushEvidence<'a> {
+    /// The full object ID that passed checks and review.
+    pub head: &'a CommitSha,
+    /// The known prior object on the destination branch. Otherwise it must be absent.
+    pub expected_remote: Option<&'a CommitSha>,
 }
 
 impl<'a> Publisher<'a> {
     /// Publishes with git through `trees` and pull requests on `forge`.
     pub fn new(trees: &'a Trees, forge: &'a dyn Forge) -> Self {
-        Self { trees, forge }
+        Self {
+            trees,
+            forge,
+            verify_policy: None,
+        }
     }
 
-    /// Commits what is left in the run's tree, puts it on top of `base`, pushes it, and opens its
-    /// pull request with `title` and `body`, unless one is open for its branch already. So a run that
-    /// publishes again, after a crash or an answer that never came, never opens a second one.
+    /// Verifies the pinned local policy again at the time of publication.
+    #[must_use]
+    pub fn with_policy_check(mut self, check: &'a dyn Fn() -> Result<(), String>) -> Self {
+        self.verify_policy = Some(check);
+        self
+    }
+
+    fn check_policy(&self) -> Result<(), PublishError> {
+        if let Some(check) = self.verify_policy {
+            check().map_err(PublishError::Policy)?;
+        }
+        Ok(())
+    }
+
+    /// Checks the outgoing messages and updates the base before publication intent is saved.
+    ///
+    /// # Errors
+    /// Git or local policy refused to prepare the approved commit.
+    pub fn prepare(
+        &self,
+        place: &Workplace,
+        base: &str,
+        head: &CommitSha,
+    ) -> Result<Option<CommitSha>, PublishError> {
+        self.check_policy()?;
+        self.trees.require_at(place, head)?;
+        self.trees.verify_messages(place, head)?;
+        Ok(self.trees.rebase_for_push(place, head, base)?)
+    }
+
+    /// Pushes the recorded object onto a branch that does not exist or returns its updated base.
+    ///
+    /// # Errors
+    /// Git or local policy refused to push the approved commit.
+    pub fn push_checked(
+        &self,
+        place: &Workplace,
+        base: &str,
+        head: &CommitSha,
+    ) -> Result<Option<CommitSha>, PublishError> {
+        if let Some(base) = self.prepare(place, base, head)? {
+            return Ok(Some(base));
+        }
+        self.check_policy()?;
+        self.trees.push(place, head, base, None)?;
+        Ok(None)
+    }
+
+    /// Validates the pinned policy and checked tree immediately before opening a pull request.
+    ///
+    /// # Errors
+    /// The current local policy or tree differs from the recorded publication.
+    pub fn require_current(&self, place: &Workplace, head: &CommitSha) -> Result<(), PublishError> {
+        self.check_policy()?;
+        Ok(self.trees.require_at(place, head)?)
+    }
+
+    /// Makes sure the approved work still stands on `base`, then pushes that object and opens its
+    /// pull request. Moved work goes back for checks and review. An already open request is reused.
     ///
     /// # Errors
     /// [`PublishError`] when git or the forge does not do its part.
@@ -52,14 +124,17 @@ impl<'a> Publisher<'a> {
         &self,
         place: &Workplace,
         base: &str,
+        evidence: PushEvidence<'_>,
         title: &str,
         body: &str,
     ) -> Result<Publication, PublishError> {
-        self.trees.commit(&place.tree, title)?;
-        if let Some(onto) = self.trees.rebase(&place.tree, base)? {
+        self.check_policy()?;
+        if let Some(onto) = self.trees.rebase(place, evidence.head, base)? {
             return Ok(Publication::Rebased(onto));
         }
-        self.trees.push(&place.tree, &place.branch, base)?;
+        self.check_policy()?;
+        self.trees
+            .push(place, evidence.head, base, evidence.expected_remote)?;
         if let Some(open) = self.forge.open_pull_request(&place.branch)? {
             return Ok(Publication::Opened(open));
         }

@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use yw_domain::ids::{ItemId, NoteId};
+use thiserror::Error;
+use yw_domain::ids::{ItemId, MemberId, NoteId};
 use yw_domain::item::{Note, NoteText};
 
 use crate::actor::Actor;
@@ -10,7 +11,85 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::records::SourceKey;
+use crate::source_key::SourceKeyError;
 use crate::work::Work;
+
+#[cfg(test)]
+#[path = "run_note_tests.rs"]
+mod run_note_tests;
+
+const RUN_NOTE_PREFIX: &str = "run-note:";
+
+/// The role of a note in one question turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunNoteKind {
+    /// What the run asked.
+    Question,
+    /// The member's response.
+    Answer,
+}
+
+/// Identifies one note in a run's question turn.
+pub struct RunNote {
+    run: String,
+    turn: u32,
+    kind: RunNoteKind,
+}
+
+/// The run or turn does not identify a question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a run note requires a run key and a positive turn number")]
+pub struct InvalidRunNote;
+
+impl RunNote {
+    /// Parses the run key and requires a positive turn.
+    ///
+    /// # Errors
+    /// An invalid run key or a turn of zero.
+    pub fn parse(run: &str, turn: u32, kind: RunNoteKind) -> Result<Self, InvalidRunNote> {
+        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+        if turn == 0
+            || run.len() > 32
+            || !run.starts_with(plain)
+            || !run.chars().all(|c| plain(c) || c == '-')
+        {
+            return Err(InvalidRunNote);
+        }
+        Ok(Self {
+            run: run.to_owned(),
+            turn,
+            kind,
+        })
+    }
+
+    fn source_key(&self, member: MemberId, item: ItemId) -> Result<SourceKey, SourceKeyError> {
+        let kind = match self.kind {
+            RunNoteKind::Question => "question",
+            RunNoteKind::Answer => "answer",
+        };
+        SourceKey::parse(&format!(
+            "{RUN_NOTE_PREFIX}{member}:{item}:{}:{}:{kind}",
+            self.run, self.turn,
+        ))
+    }
+
+    /// Accepts the same text and the first question's earlier spelling.
+    pub fn matches_text(&self, requested: &str, recorded: &str) -> bool {
+        requested == recorded
+            || (self.kind == RunNoteKind::Question
+                && self.turn == 1
+                && requested.strip_suffix("\n\nQuestion turn 1.") == Some(recorded))
+    }
+
+    fn matches_legacy(&self, requested: &str, recorded: &str) -> bool {
+        match self.kind {
+            RunNoteKind::Question => self.matches_text(requested, recorded),
+            RunNoteKind::Answer => {
+                self.turn == 1 && recorded.starts_with(&format!("Answer to run {}:\n", self.run))
+            }
+        }
+    }
+}
 
 /// The note a member writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,7 +110,7 @@ pub struct AddNoteInput {
 pub struct NoteMade {
     /// The note.
     pub note: Note,
-    /// Whether it was stored before, under the key the request gave.
+    /// Whether the note was already stored.
     pub existing: bool,
 }
 
@@ -59,25 +138,80 @@ impl AddNote {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration, or for a key given by a member who is not an
-    /// admin; [`AppError::NotFound`] for an unknown item; [`AppError::Store`] when the store
-    /// fails.
+    /// admin or uses the reserved run-note prefix. [`AppError::NotFound`] for an unknown item.
+    /// [`AppError::Store`] when the store fails.
     pub async fn execute(&self, actor: &Actor, input: AddNoteInput) -> Result<NoteMade, AppError> {
         actor.require_person()?;
-        if input.source_key.is_some() {
+        if let Some(key) = &input.source_key {
             actor.require_admin()?;
+            if key.as_str().starts_with(RUN_NOTE_PREFIX) {
+                return Err(AppError::Forbidden);
+            }
         }
+        self.write(actor, input, None).await
+    }
+
+    /// Adds an unpublished run note or finds its prior write in the same transaction.
+    ///
+    /// # Errors
+    /// A role, item, or store error, or incompatible publication or source-key options.
+    pub async fn execute_run_turn(
+        &self,
+        actor: &Actor,
+        mut input: AddNoteInput,
+        turn: &RunNote,
+    ) -> Result<NoteMade, AppError> {
+        actor.require_person()?;
+        if input.publish || input.source_key.is_some() {
+            return Err(AppError::Forbidden);
+        }
+        input.source_key = Some(
+            turn.source_key(actor.member, input.item)
+                .map_err(|_| AppError::Forbidden)?,
+        );
+        self.write(actor, input, Some(turn)).await
+    }
+
+    async fn write(
+        &self,
+        actor: &Actor,
+        input: AddNoteInput,
+        turn: Option<&RunNote>,
+    ) -> Result<NoteMade, AppError> {
         let now = self.clock.now();
         let project = actor.project;
         let mut work = Work::begin_for(&*self.store, actor).await?;
         if let Some(key) = &input.source_key
             && let Some(note) = work.note_by_source_key(project, key).await?
         {
+            if turn.is_some()
+                && (note.by != actor.member || note.item != input.item || note.publish)
+            {
+                return Err(AppError::Forbidden);
+            }
             return Ok(NoteMade {
                 note,
                 existing: true,
             });
         }
         let item = work.aggregate(input.item).await?;
+        if let Some(turn) = turn
+            && (turn.kind == RunNoteKind::Question || turn.turn == 1)
+            && let Some(note) = work
+                .notes_of(project, input.item)
+                .await?
+                .into_iter()
+                .find(|note| {
+                    note.by == actor.member
+                        && !note.publish
+                        && turn.matches_legacy(input.text.as_str(), note.text.as_str())
+                })
+        {
+            return Ok(NoteMade {
+                note,
+                existing: true,
+            });
+        }
         let id = NoteId(self.ids.next());
         let (note, events) = item.add_note(id, input.text, input.publish, actor.member, now);
         work.insert_note(project, &note, input.source_key.as_ref())

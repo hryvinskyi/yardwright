@@ -45,6 +45,21 @@ pub enum TrackerValueError {
         "a comment's key is 1 to 100 letters, digits or the signs '.', '_', ':', '/', '#' and '-'"
     )]
     CommentKey,
+    /// An issue label breaks its shape.
+    #[error(
+        "an issue label is 1 to 100 characters with no control characters and no spaces at either end"
+    )]
+    IssueLabel,
+    /// A run identifier breaks its shape.
+    #[error(
+        "a run identifier is 1 to 32 lowercase letters, digits and hyphens, starting with a letter or digit"
+    )]
+    LabelRun,
+    /// A release or closure event reference breaks its shape.
+    #[error(
+        "an event reference is 1 to 256 bytes with no control characters and no spaces at either end"
+    )]
+    LabelEventRef,
 }
 
 /// The most characters an owner's name has on GitHub.
@@ -165,6 +180,71 @@ fn is_board_name(text: &str) -> bool {
         && !has_control(text)
         && text.trim() == text
 }
+
+/// A label that can be named on an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct IssueLabel(String);
+
+impl IssueLabel {
+    /// Parses the label, preserving its spelling.
+    ///
+    /// # Errors
+    /// [`TrackerValueError::IssueLabel`] when the display name is empty, oversized, padded
+    /// or contains a control character.
+    pub fn parse(text: &str) -> Result<Self, TrackerValueError> {
+        if !is_board_name(text) {
+            return Err(TrackerValueError::IssueLabel);
+        }
+        Ok(Self(text.to_owned()))
+    }
+}
+
+string_value!(IssueLabel, TrackerValueError);
+
+/// The run whose event the label records.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct LabelRun(String);
+
+impl LabelRun {
+    /// Parses a run identifier, preserving its spelling.
+    ///
+    /// # Errors
+    /// [`TrackerValueError::LabelRun`] when the identifier is not a valid run key.
+    pub fn parse(text: &str) -> Result<Self, TrackerValueError> {
+        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+        if text.len() <= 32 && text.starts_with(plain) && text.chars().all(|c| plain(c) || c == '-')
+        {
+            Ok(Self(text.to_owned()))
+        } else {
+            Err(TrackerValueError::LabelRun)
+        }
+    }
+}
+
+string_value!(LabelRun, TrackerValueError);
+
+/// The external reference of the verified event that justifies the label.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct LabelEventRef(String);
+
+impl LabelEventRef {
+    /// Parses the external reference, preserving its spelling.
+    ///
+    /// # Errors
+    /// [`TrackerValueError::LabelEventRef`] when it is empty, oversized, padded or contains a
+    /// control character.
+    pub fn parse(text: &str) -> Result<Self, TrackerValueError> {
+        if text.is_empty() || text.len() > 256 || text.trim() != text || has_control(text) {
+            return Err(TrackerValueError::LabelEventRef);
+        }
+        Ok(Self(text.to_owned()))
+    }
+}
+
+string_value!(LabelEventRef, TrackerValueError);
 
 /// The name of a column of the board an item's row is moved to: 1 to 100 characters with no
 /// control characters and no spaces at either end, and never `Done` in any case.

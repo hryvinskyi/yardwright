@@ -5,7 +5,8 @@
 //!
 //! `GET /v1/tracker/status`: where the project's writes to GitHub stand;
 //! `POST /v1/tracker/comments`: a comment a member files on an issue or a pull request under a
-//! key, posted once however often it is filed; and
+//! key, posted once however often it is filed;
+//! `POST /v1/tracker/labels`: an additive label for a verified event on an item's issue; and
 //! `POST /v1/admin/tracker/actions/{id}/retry` and `…/cancel`: trying one of them again or dropping
 //! it, for its author and for an admin.
 
@@ -18,8 +19,14 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
 use yw_app::tracker_token::TrackerToken;
-use yw_app::use_cases::TrackerCommentInput;
-use yw_domain::tracker::{CommentBody, CommentKey, IssueNumber, TrackerRepo};
+use yw_app::use_cases::{TrackerCommentInput, TrackerLabelInput};
+use yw_domain::commit::CommitSha;
+use yw_domain::ids::ItemId;
+use yw_domain::review::PrRef;
+use yw_domain::tracker::{
+    ActionTarget, AddIssueLabel, CommentBody, CommentKey, IssueLabel, IssueNumber, LabelEvent,
+    LabelEventRef, LabelRun, TrackerRepo,
+};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
@@ -213,6 +220,75 @@ pub async fn comment(
         .file_tracker_comment
         .execute(&actor, input)
         .await?;
+    let status = if filed.created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok(reply(
+        status,
+        &ActionAnswer {
+            action: ActionView::of(filed.line),
+        },
+    ))
+}
+
+/// An issue label a member files for a verified event.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LabelBodyFields {
+    item: Option<u64>,
+    repo: Option<String>,
+    number: Option<u64>,
+    pr: Option<String>,
+    checked_sha: Option<String>,
+    run: Option<String>,
+    event: Option<LabelEvent>,
+    event_ref: Option<String>,
+    label: Option<String>,
+}
+
+/// Queues an additive issue label for the caller's recorded pull request.
+///
+/// # Errors
+/// Refuses a missing or malformed field, a project with tracking disabled, an issue that is
+/// unrelated to the item, a pull request the caller did not record, or conflicting replay.
+pub async fn label(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    body: Result<Json<LabelBodyFields>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Json(body) = body?;
+    let item = required("item", body.item)?;
+    if item == 0 || i64::try_from(item).is_err() {
+        return Err(ApiError::invalid_field("item", &"name a positive item id"));
+    }
+    let input = TrackerLabelInput {
+        item: ItemId(item),
+        label: AddIssueLabel {
+            target: ActionTarget {
+                repo: parse_required("repo", body.repo.as_deref(), TrackerRepo::parse)?,
+                number: IssueNumber::new(required("number", body.number)?)
+                    .map_err(|reason| ApiError::invalid_field("number", &reason))?,
+            },
+            pr: parse_required("pr", body.pr.as_deref(), PrRef::parse)?,
+            checked_sha: parse_required(
+                "checked_sha",
+                body.checked_sha.as_deref(),
+                CommitSha::parse,
+            )?,
+            run: parse_required("run", body.run.as_deref(), LabelRun::parse)?,
+            event: required("event", body.event)?,
+            event_ref: parse_required(
+                "event_ref",
+                body.event_ref.as_deref(),
+                LabelEventRef::parse,
+            )?,
+            label: parse_required("label", body.label.as_deref(), IssueLabel::parse)?,
+        },
+    };
+    let filed = state.app.file_tracker_label.execute(&actor, input).await?;
     let status = if filed.created {
         StatusCode::CREATED
     } else {

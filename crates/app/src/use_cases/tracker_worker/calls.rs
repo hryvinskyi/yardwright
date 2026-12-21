@@ -1,6 +1,6 @@
 //! What each kind of action asks the tracker, one entry per kind: the call runs outside any
 //! transaction, under the token the pass chose, and answers what landed. A write that may already
-//! have landed is looked for by its marker before it is made again.
+//! have landed is looked for before it is made again.
 
 use async_trait::async_trait;
 use time::Duration;
@@ -140,6 +140,10 @@ pub(super) enum Landed {
     Found,
     /// It closed the issue, or found it closed.
     Closed,
+    /// It added the requested label.
+    Labeled,
+    /// The issue already carries the requested label.
+    LabelPresent,
     /// Nothing is left to write, for this reason.
     Withdrawn(&'static str),
     /// Nothing landed, and only its author's token can write it.
@@ -150,8 +154,12 @@ impl Landed {
     /// Whether the call wrote to the tracker, rather than only reading it.
     pub(super) const fn wrote(&self) -> bool {
         match self {
-            Self::Opened(_) | Self::Row(_) | Self::Posted | Self::Closed => true,
-            Self::Adopted(_) | Self::Found | Self::Withdrawn(_) | Self::NeedsToken => false,
+            Self::Opened(_) | Self::Row(_) | Self::Posted | Self::Closed | Self::Labeled => true,
+            Self::Adopted(_)
+            | Self::Found
+            | Self::LabelPresent
+            | Self::Withdrawn(_)
+            | Self::NeedsToken => false,
         }
     }
 
@@ -163,6 +171,8 @@ impl Landed {
             Self::Posted => "posted".to_owned(),
             Self::Found => "found".to_owned(),
             Self::Closed => "closed".to_owned(),
+            Self::Labeled => "labeled".to_owned(),
+            Self::LabelPresent => "label already present".to_owned(),
             Self::Withdrawn(reason) => (*reason).to_owned(),
             Self::NeedsToken => "waiting for a token".to_owned(),
         }
@@ -201,6 +211,7 @@ pub(super) fn call_of(kind: ActionKind) -> &'static dyn KindCall {
         ActionKind::SetFields => &WriteRow,
         ActionKind::Comment => &PostComment,
         ActionKind::Close => &CloseIssue,
+        ActionKind::AddIssueLabel => &LabelIssue,
     }
 }
 
@@ -345,6 +356,40 @@ impl KindCall for CloseIssue {
         Ok(Read {
             value: Landed::Closed,
             allowance: closed.allowance,
+        })
+    }
+}
+
+/// Adds a label to the issue established when the action was filed.
+struct LabelIssue;
+
+#[async_trait]
+impl KindCall for LabelIssue {
+    async fn make(&self, call: &CallFor<'_>) -> Result<Read<Landed>, TrackerError> {
+        let ActionPayload::AddIssueLabel(label) = &call.action.payload else {
+            return Err(foreign());
+        };
+        call.item()?;
+        let issue = call.issue()?;
+        if issue.repo != label.target.repo || issue.number != label.target.number {
+            return Err(TrackerError::Refused {
+                reason: "the item no longer names the issue this label was filed for".to_owned(),
+            });
+        }
+        let Some(writer) = call.writer else {
+            return Ok(read_only(Landed::NeedsToken));
+        };
+        let added = call
+            .tracker
+            .add_issue_label(writer, &issue, &label.label)
+            .await?;
+        Ok(Read {
+            value: if added.value {
+                Landed::Labeled
+            } else {
+                Landed::LabelPresent
+            },
+            allowance: added.allowance,
         })
     }
 }

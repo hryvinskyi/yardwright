@@ -21,9 +21,16 @@ pub struct Report {
 }
 
 /// What an implementer asks the person who runs it: one to five questions of one to 300 characters.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<String>", into = "Vec<String>")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(into = "Vec<String>")]
 pub struct Questions(Vec<String>);
+
+impl<'de> Deserialize<'de> for Questions {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // Older journals can contain line breaks. Keep the text used in the original item note.
+        Self::from_journal(Vec::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
+}
 
 /// Why questions cannot be put to a person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -34,6 +41,9 @@ pub enum QuestionsError {
     /// One is empty or longer than [`Questions::LONGEST`] characters.
     #[error("a question is 1 to {} characters", Questions::LONGEST)]
     Length,
+    /// Questions must fit on a single line of the note.
+    #[error("a question must be one line without control characters")]
+    InvalidLine,
 }
 
 impl Questions {
@@ -48,6 +58,16 @@ impl Questions {
     /// # Errors
     /// [`QuestionsError`] when they break the rules above.
     pub fn new(questions: Vec<String>) -> Result<Self, QuestionsError> {
+        if questions.iter().any(|q| {
+            q.chars()
+                .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+        }) {
+            return Err(QuestionsError::InvalidLine);
+        }
+        Self::from_journal(questions)
+    }
+
+    fn from_journal(questions: Vec<String>) -> Result<Self, QuestionsError> {
         if questions.is_empty() || questions.len() > Self::MOST {
             return Err(QuestionsError::Count);
         }

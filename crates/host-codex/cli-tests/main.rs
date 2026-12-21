@@ -5,6 +5,12 @@
 //! source lives beside the adapter, so that only the adapter's directory names the host.
 
 #[cfg(test)]
+#[cfg(unix)]
+mod isolation;
+#[cfg(test)]
+#[cfg(unix)]
+mod live_isolation;
+#[cfg(test)]
 mod sessions;
 #[cfg(test)]
 mod support;

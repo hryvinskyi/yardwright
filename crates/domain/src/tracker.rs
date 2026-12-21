@@ -16,7 +16,7 @@ mod values;
 
 pub use action::{
     Action, ActionKind, ActionOn, ActionPayload, ActionState, ActionTarget, ActionTransitionError,
-    Close, Comment, CreateIssue, MEMBER_REMOVED, NewAction,
+    AddIssueLabel, Close, Comment, CreateIssue, LabelEvent, MEMBER_REMOVED, NewAction,
 };
 pub use allowance::{AllowanceLeft, TokenAllowance};
 pub use board::{
@@ -33,7 +33,8 @@ pub use ingest::{
     marked_item, resume_order, row_verdict, shown_severity, written_by_yw,
 };
 pub use kinds::{
-    Arrival, CloseRules, CommentRules, CreateIssueRules, KindRules, Needs, SetFieldsRules, blockers,
+    AddIssueLabelRules, Arrival, CloseRules, CommentRules, CreateIssueRules, KindRules, Needs,
+    SetFieldsRules, blockers,
 };
 pub use pacing::{
     LEDGER_WINDOW, LOWEST_GRAPH_POINTS, LOWEST_READING_ALLOWANCE, MOST_ACTIONS_A_PASS,
@@ -46,7 +47,8 @@ pub use publish::{Publication, PublishCase, PublishDecision, decide_publish, iss
 pub(crate) use values::is_github_account;
 pub use values::{
     BoardFieldName, CloseReason, ColumnName, CommentBody, CommentKey, CommentMarker, IssueBody,
-    IssueNumber, TrackerRepo, TrackerValueError, issue_marker, issue_number,
+    IssueLabel, IssueNumber, LabelEventRef, LabelRun, TrackerRepo, TrackerValueError, issue_marker,
+    issue_number,
 };
 
 #[cfg(test)]
@@ -61,6 +63,8 @@ mod forge_tests;
 mod ingest_tests;
 #[cfg(test)]
 mod kinds_tests;
+#[cfg(test)]
+mod label_tests;
 #[cfg(test)]
 mod pacing_tests;
 #[cfg(test)]

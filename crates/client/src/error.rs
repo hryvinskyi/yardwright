@@ -140,7 +140,9 @@ impl ClientError {
                 code,
                 message,
                 ..
-            } if code == "not_found" && message.trim_end_matches('.') == NO_ROUTE => {
+            } if code == "not_found"
+                && message.trim_end_matches('.').eq_ignore_ascii_case(NO_ROUTE) =>
+            {
                 Self::ServerTooOld {
                     server: server.to_owned(),
                 }

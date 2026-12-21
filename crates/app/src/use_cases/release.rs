@@ -2,12 +2,13 @@
 
 use std::sync::Arc;
 
+use time::OffsetDateTime;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
-use yw_domain::claim::decide_release;
+use yw_domain::claim::{Claim, HolderOnly, decide_release};
 use yw_domain::event::{self, EventKind};
-use yw_domain::ids::ItemId;
+use yw_domain::ids::{ItemId, SessionId};
 use yw_domain::item::ItemStatus;
 
 use crate::actor::Actor;
@@ -50,11 +51,63 @@ impl Release {
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for an unknown item; [`AppError::HolderOnly`] when nobody or another
     /// member holds it; [`AppError::Store`] when the store fails.
     pub async fn execute(&self, actor: &Actor, item: ItemId) -> Result<EndedClaim, AppError> {
+        self.release(actor, item, None).await
+    }
+
+    /// Releases the member's working claim only if it still belongs to the expected session and
+    /// was taken at the expected time.
+    ///
+    /// # Errors
+    /// The release errors, including `no_claim` if the expected working claim is no longer held.
+    pub async fn execute_owned(
+        &self,
+        actor: &Actor,
+        item: ItemId,
+        session: SessionId,
+        claimed_at: OffsetDateTime,
+    ) -> Result<EndedClaim, AppError> {
+        self.release(actor, item, Some((session, Some(claimed_at))))
+            .await
+    }
+
+    /// Releases the working claim the session itself first took, after a lost acquisition answer.
+    ///
+    /// # Errors
+    /// The release errors, including `no_claim` if claim history cannot establish ownership.
+    pub async fn execute_acquired(
+        &self,
+        actor: &Actor,
+        item: ItemId,
+        session: SessionId,
+    ) -> Result<EndedClaim, AppError> {
+        self.release(actor, item, Some((session, None))).await
+    }
+
+    async fn release(
+        &self,
+        actor: &Actor,
+        item: ItemId,
+        expected: Option<(SessionId, Option<OffsetDateTime>)>,
+    ) -> Result<EndedClaim, AppError> {
         actor.require_person()?;
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let item = existing_item(&mut work, item).await?;
         let current = work.claim(actor.project, item.id).await?;
+        if let Some((session, claimed_at)) = expected {
+            let Some(claim) = current.as_ref().filter(|claim| {
+                claim.member == actor.member && claim.session == session && claim.is_working()
+            }) else {
+                return Err(refuse(&mut work, HolderOnly::NoClaim).await);
+            };
+            let confirmed = match claimed_at {
+                Some(at) => claim.claimed_at == at,
+                None => session_acquired_claim(&mut work, claim).await?,
+            };
+            if !confirmed {
+                return Err(refuse(&mut work, HolderOnly::NoClaim).await);
+            }
+        }
         let released = match decide_release(current.as_ref(), actor.member) {
             Ok(released) => released,
             Err(reason) => return Err(refuse(&mut work, reason).await),
@@ -83,8 +136,38 @@ impl Release {
     }
 }
 
+/// Resolves the latest opening by event order, including claims opened at the same clock time.
+async fn session_acquired_claim(work: &mut Work, claim: &Claim) -> Result<bool, AppError> {
+    const PAGE: usize = 100;
+    let project = work.project_id();
+    let mut before = None;
+    loop {
+        let events = work.item_events(project, claim.item, before, PAGE).await?;
+        for event in &events {
+            match &event.kind {
+                EventKind::Claimed(origin) => {
+                    return Ok(origin.member == claim.member
+                        && origin.session == claim.session
+                        && event.at == claim.claimed_at);
+                }
+                EventKind::TakenOver(_) => return Ok(false),
+                _ => {}
+            }
+        }
+        if events.len() < PAGE {
+            return Ok(false);
+        }
+        before = events.last().map(|event| event.id);
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[path = "acquired_tests.rs"]
+    mod acquired_tests;
+    #[path = "owned_tests.rs"]
+    mod owned_tests;
+
     use time::Duration;
 
     use yw_domain::area::QualifiedArea;

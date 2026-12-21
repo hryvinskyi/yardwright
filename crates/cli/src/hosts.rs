@@ -26,13 +26,20 @@ pub fn registry() -> HostRegistry {
 pub const AGENT_PROGRAMS: [(&str, &dyn AgentProgram); 1] = [("claude-code", &ClaudeCode)];
 
 #[cfg(unix)]
+/// The programs that must be explicitly named after the operator opts in.
+pub const EXPLICIT_AGENT_PROGRAMS: [(&str, &dyn AgentProgram); 1] = [(Codex::ID.as_str(), &Codex)];
+
+#[cfg(unix)]
+/// The operator's environment opts in to checking the isolated host.
+pub fn opted_in(lookup: impl Fn(&str) -> Option<String>) -> bool {
+    lookup(Codex::ISOLATED_ROOT).is_some()
+}
+
+#[cfg(unix)]
 /// The hosts whose program can work with no person at it that `yw run` does not start yet, each
 /// with why.
-pub const REFUSED_AGENT_PROGRAMS: [(&str, &str); 1] = [(
-    "codex",
-    "Codex gives the agent every tool server of the person, which it calls outside its sandbox \
-     without asking anybody, and it cannot be started without them while its hooks still run",
-)];
+pub const REFUSED_AGENT_PROGRAMS: [(&str, &str); 1] =
+    [(Codex::ID.as_str(), Codex::UNATTENDED_BLOCKER)];
 
 /// The agent host session a process runs in, as the host names it in the process's environment:
 /// the session its hooks report, so that what the process does is that session's.

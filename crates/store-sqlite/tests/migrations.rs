@@ -3,6 +3,9 @@
 
 #[cfg(test)]
 mod migrations {
+    #[path = "issue_labels.rs"]
+    mod issue_labels;
+
     use std::path::{Path, PathBuf};
 
     use sqlx::migrate::Migrator;
@@ -2486,6 +2489,7 @@ mod migrations {
                 "tracker_actions_by_author",
                 "tracker_actions_by_item",
                 "tracker_actions_by_key",
+                "tracker_actions_by_label_event",
                 "tracker_actions_by_state",
                 "tracker_actions_by_target"
             ],

@@ -12,18 +12,24 @@ mod forge;
 mod limits;
 mod outcome;
 mod prompts;
+mod publication;
 mod report;
 mod run;
 mod state;
 
 pub use agent::{
-    AgentProgram, AgentSession, Answer, Argument, Exit, Invocation, Order, Said, Work,
+    AgentIsolation, AgentIsolationError, AgentProfile, AgentProgram, AgentSession, Answer,
+    Argument, Exit, Invocation, Order, ProfileError, Said, Work,
 };
 pub use answer::{REVIEW_SCHEMA, ReviewUnreadable, read_review};
-pub use forge::{Forge, ForgeError, NewPullRequest, PrState, pull_request_text};
+pub use forge::{Forge, ForgeError, NewPullRequest, PrState};
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
 pub use prompts::{ItemBrief, implementer_prompt, reviewer_prompt};
+pub use publication::{
+    PublicationAttempt, PublicationPhase, PublicationTarget, commit_message,
+    has_disallowed_commit_text, publication_text,
+};
 pub use report::{
     IMPLEMENT_SCHEMA, Questions, QuestionsError, Report, ReportUnreadable, read_report,
 };
