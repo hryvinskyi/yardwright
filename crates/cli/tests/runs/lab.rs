@@ -55,12 +55,6 @@ case "$method $endpoint" in
   if [ -f "$here/crash-before-push" ]; then
     rm "$here/crash-before-push"; kill -9 $PPID; exit 1
   fi
-  if [ -f "$here/block-create-checkpoint" ]; then
-    rm "$here/block-create-checkpoint"
-    journal=$(find "$(dirname "$here")/alice/state/runs" -name run.json -type f | head -n1)
-    mv "$journal" "$journal.saved" && mkdir "$journal" || exit 2
-    printf '%s' "$journal" > "$here/blocked-journal"
-  fi
   qualified=${endpoint#*head=}
   head=$(printf '%s' "${qualified%%&*}" | sed -e 's/^acme%3A//' -e 's/%2F/\//g')
   base=${endpoint#*base=}
@@ -127,15 +121,28 @@ if [ "$1" = -C ] && [ "$3 $4 $5 $6" = 'remote get-url --push --all' ]; then
   else
     printf '%s\n' "$target"
   fi
-elif [ "$1" = -C ] && [ "$3" = ls-remote ]; then
+elif [ "$1" = -C ] && [ "$3" = ls-remote ] && [ "$4" != --get-url ]; then
   here=$(cd "$(dirname "$0")" && pwd)
   if [ -f "$here/pause-remote-git" ]; then
     touch "$here/remote-git-started"
     sleep 4
   fi
   checkout=$2
+  shift 6
   for ref do :; done
-  exec /usr/bin/git -C "$checkout" ls-remote --refs "$(dirname "$here")/remote.git" "$ref"
+  if [ "$#" = 2 ]; then
+    printf '%s %s\n' "$1" "$2" >> "$here/paired-refs"
+  fi
+  result=$(/usr/bin/git -C "$checkout" ls-remote --refs "$(dirname "$here")/remote.git" "$@") || exit "$?"
+  case "$ref" in refs/heads/alice/*)
+    if [ -n "$result" ] && [ -f "$here/block-create-checkpoint" ]; then
+      rm "$here/block-create-checkpoint"
+      journal=$(find "$(dirname "$here")/alice/state/runs" -name run.json -type f | head -n1)
+      mv "$journal" "$journal.saved" && mkdir "$journal" || exit 2
+      printf '%s' "$journal" > "$here/blocked-journal"
+    fi ;;
+  esac
+  printf '%s' "$result"
 elif [ "$1" = -C ] && [ "$3" = fetch ] && [ "$6" = --no-write-fetch-head ]; then
   here=$(cd "$(dirname "$0")" && pwd)
   exec /usr/bin/git -C "$2" fetch --quiet --no-tags --no-write-fetch-head -- "$(dirname "$here")/remote.git" "$9"

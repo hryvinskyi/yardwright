@@ -18,7 +18,9 @@ use yw_agent_host::upkeep::is_fresh;
 use yw_client::branch::{current_branch, head};
 use yw_client::checkout::Checkout;
 use yw_client::locations::Locations;
+use yw_client::paths::{canonical, resolve_existing};
 use yw_client::state::{StateDir, read_json, write_json};
+use yw_domain::ids::SessionId;
 use yw_domain::paths::RelPath;
 use yw_domain::push::GitFacts;
 use yw_domain::radar::BranchName;
@@ -46,6 +48,7 @@ pub const ORIGIN_FRESH: Duration = Duration::minutes(10);
 pub struct ClientWorkspaces {
     env: HashMap<String, String>,
     git: OwnWorktreeGit,
+    run_session: Option<SessionId>,
 }
 
 impl ClientWorkspaces {
@@ -54,7 +57,13 @@ impl ClientWorkspaces {
         Self {
             env,
             git: OwnWorktreeGit::new(ProcessDirectory),
+            run_session: None,
         }
+    }
+
+    pub(crate) fn for_run(mut self, session: Option<SessionId>) -> Self {
+        self.run_session = session;
+        self
     }
 }
 
@@ -70,7 +79,7 @@ impl Workspaces for ClientWorkspaces {
         };
         let locations = Locations::from_env(&|name| self.env.get(name).cloned())
             .map_err(|error| PortError::Refused(sentence(&error.to_string())))?;
-        let remote = Remote::new(&checkout, &locations, &self.env);
+        let remote = Remote::new(&checkout, &locations, &self.env).for_run(self.run_session);
         let git_dir = self.env.get(GIT_DIR).map(PathBuf::from);
         Ok(Some(Box::new(ClientWorkspace::new(
             checkout,
@@ -171,6 +180,16 @@ struct OriginFile {
 impl Workspace for ClientWorkspace {
     fn relative(&self, cwd: &Path, path: &Path) -> Option<RelPath> {
         self.checkout.relative_path(cwd, path).ok()
+    }
+
+    fn managed_run(&self) -> bool {
+        self.remote.run_session().is_some()
+    }
+
+    fn run_path_allowed(&self, cwd: &Path, path: &Path) -> bool {
+        !self.managed_run()
+            || matches!((canonical(self.checkout.root()), resolve_existing(&cwd.join(path))),
+                (Ok(root), Some(target)) if target.starts_with(&root))
     }
 
     fn repo(&self, settings: &ProjectSettings) -> Result<RepoId, PortError> {

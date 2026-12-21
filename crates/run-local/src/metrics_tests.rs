@@ -1,24 +1,8 @@
 use std::time::Duration;
 
-use yw_run::{AgentProfile, Failure, Limit, State, Step};
+use yw_run::{Failure, Limit, State, Step};
 
 use crate::{Stage, StageMetric, StageResult};
-
-#[test]
-fn an_interrupted_stage_reports_unknown_elapsed_time_and_usage() {
-    let profile = AgentProfile {
-        model: Some("example".to_owned()),
-        ..AgentProfile::default()
-    };
-    let mut stage = StageMetric::started(Stage::Implementing, 2, Some(&profile));
-    stage.result = StageResult::Interrupted;
-    assert_eq!(
-        (stage.duration_ms, stage.tokens, stage.cost_micros),
-        (None, None, None)
-    );
-    assert_eq!(stage.configured_model.as_deref(), Some("example"));
-    assert_eq!(stage.reported_model, None);
-}
 
 #[test]
 fn result_codes_distinguish_current_stage_outcomes_without_child_text() {

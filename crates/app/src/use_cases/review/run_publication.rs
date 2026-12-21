@@ -15,9 +15,11 @@ use crate::use_cases::common::existing_item;
 use crate::use_cases::give_evidence::take_run_checks;
 use crate::use_cases::grant_endings::end_orphaned_grants;
 use crate::use_cases::handover::Handovers;
-use crate::use_cases::radar::{MergedInto, Radar};
 use crate::use_cases::wide_asks::Announcer;
 use crate::work::Work;
+
+#[cfg(test)]
+mod tests;
 
 /// The immutable claim and pull request associated with a local run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +47,8 @@ impl RunReview {
 pub struct RecordRunReview {
     /// The claim and pull request.
     pub review: RunReview,
+    /// The expected managed owner, or none for an ordinary claim.
+    pub run: Option<String>,
     /// The head branch verified by the run.
     pub head: BranchName,
 }
@@ -56,7 +60,7 @@ pub enum VerifiedEnd {
     Merged {
         /// The branch the pull request merged into.
         base: BranchName,
-        /// When the forge observed the merge, if the caller reported a timestamp.
+        /// When the run observed the merge. Radar uses the authoritative report's timestamp.
         merged_at: Option<OffsetDateTime>,
         /// The evidence from the checked run.
         evidence: Evidence,
@@ -96,6 +100,9 @@ impl StartReview {
         }
         let current = work.claim(actor.project, input.review.item).await?;
         let claim = original_claim(&current, expected)?;
+        if claim.run != input.run {
+            return Err(AppError::RunReviewChanged);
+        }
         if claim.state.records(&input.review.pr) {
             return Ok(());
         }
@@ -118,11 +125,12 @@ impl StartReview {
 }
 
 impl ReportPr {
-    /// Applies a run's verified PR end to exactly the original claim, using the project's
-    /// delivery policy. An earlier authoritative end is reconciled in the same transaction.
+    /// Applies a run's PR end to exactly the original claim. A delivering merge must already
+    /// have been applied by the tracker or an authorized import.
     ///
     /// # Errors
-    /// A refusal if the original claim or its association cannot be verified.
+    /// A refusal if the original claim or its association cannot be verified, or if a
+    /// delivering merge is awaiting the project's report.
     pub async fn execute_run(
         &self,
         actor: &Actor,
@@ -160,57 +168,15 @@ impl ReportPr {
                 let claim = original_claim(&current, expected)?;
                 let settled =
                     decide_pr_end(claim, pr, end, now).ok_or(AppError::RunReviewChanged)?;
-                let radar = Radar {
-                    ids: &*self.ids,
-                    schemes: &self.ref_schemes,
-                    settings: &settings,
-                    now,
-                };
-                let merged_branch = if end.delivers()
-                    && let VerifiedEnd::Merged {
-                        base, merged_at, ..
-                    } = &input.end
-                {
-                    let authors: Vec<_> = work
-                        .claims(actor.project)
-                        .await?
-                        .into_iter()
-                        .filter(|claim| claim.state.records(pr))
-                        .collect();
-                    let ends = authors
-                        .iter()
-                        .filter_map(|claim| decide_pr_end(claim, pr, end, now))
-                        .filter(|left| matches!(left, PrSettled::Completed { .. }))
-                        .map(|left| left.claim().item)
-                        .collect();
-                    radar
-                        .merged(
-                            &mut work,
-                            &MergedInto {
-                                pr,
-                                base: base.as_str(),
-                                merged_at: merged_at.unwrap_or(now),
-                                files: None,
-                                head: None,
-                                authors: &authors,
-                                ends: &ends,
-                            },
-                        )
-                        .await?
-                } else {
-                    None
-                };
+                if end.delivers() {
+                    return Err(AppError::RunMergePending);
+                }
                 let handovers = Handovers {
                     ids: &*self.ids,
                     schemes: &self.ref_schemes,
                     settings: &settings,
                     now,
                 };
-                if matches!(settled, PrSettled::Completed { .. })
-                    && let Some(evidence) = evidence
-                {
-                    take_run_checks(&mut work, item.id, evidence, actor.member, now).await?;
-                }
                 Departure {
                     pr,
                     merged_base: base,
@@ -231,17 +197,8 @@ impl ReportPr {
                     .await?;
                 }
                 handovers.settle(&mut work).await?;
-                let completed = matches!(settled, PrSettled::Completed { .. });
-                if !completed
-                    && let Some(branch) = merged_branch
-                    && branch.items.contains(&item.id)
-                {
-                    radar
-                        .drop_footprint(&mut work, item.id, &branch.repo)
-                        .await?;
-                }
                 work.commit(&*self.notifier).await?;
-                return Ok(completed);
+                return Ok(false);
             }
             _ => return Err(AppError::RunReviewChanged),
         };

@@ -46,6 +46,8 @@ mod review;
 #[cfg(test)]
 mod roles;
 #[cfg(test)]
+mod run_claims;
+#[cfg(test)]
 mod search;
 #[cfg(test)]
 mod sessions;

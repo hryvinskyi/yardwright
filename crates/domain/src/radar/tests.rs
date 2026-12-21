@@ -13,6 +13,9 @@ use crate::review::{ClaimState, PrRef, Review};
 use crate::settings::ProjectSettings;
 use crate::testing::{ALICE, BOB, CAROL, area, at, claim, settings};
 
+#[path = "run_overlap.rs"]
+mod run_overlap;
+
 /// Two repositories: `api` with `billing` and `search` (search depends on billing), a contract
 /// over every package's `src/Api/` and one over `schema/` consumed by all of `web`; `web` with
 /// `checkout`, which depends on nothing.

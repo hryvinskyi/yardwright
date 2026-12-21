@@ -3,16 +3,21 @@
 //! `yw-run-local`; this command reads the item and the settings, tells the server what the run
 //! holds and how it ended, and keeps the run's journal.
 
+pub(crate) mod binding;
 #[cfg(unix)]
 pub(super) mod diagnostics;
 #[cfg(unix)]
 mod journal;
 #[cfg(unix)]
+mod lease;
+#[cfg(test)]
+#[cfg(unix)]
+#[path = "run/lease/tests.rs"]
+mod lease_tests;
+#[cfg(unix)]
 mod reconcile;
 #[cfg(unix)]
 mod work;
-
-use std::collections::HashMap;
 
 use crate::cli::RunArgs;
 use crate::context::Context;
@@ -48,34 +53,6 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
         }
     }
 }
-
-/// Leaves the sign that yw's hooks ran, for the run the hook's environment names, when it names
-/// one: a run whose agent worked without it ends, since nothing kept the agent out of the areas
-/// others hold.
-#[cfg(unix)]
-pub fn hooks_ran(env: &HashMap<String, String>) {
-    use yw_client::locations::Locations;
-    use yw_client::private_file::Principal;
-    use yw_run::RunKey;
-    use yw_run_local::RUN_VAR;
-    let Some(key) = env.get(RUN_VAR).and_then(|key| RunKey::parse(key).ok()) else {
-        return;
-    };
-    let lookup = |name: &str| env.get(name).cloned();
-    let Ok(locations) = Locations::from_env(&lookup) else {
-        return;
-    };
-    let principal = Principal::from_env(&lookup);
-    for journal in journal::Journal::all_under(locations.state_dir(), &key, principal) {
-        if let Err(error) = journal.hooks_ran() {
-            tracing::debug!(error = %error, "the sign that the hooks ran could not be left");
-        }
-    }
-}
-
-/// Runs no run: on this system there is none.
-#[cfg(not(unix))]
-pub fn hooks_ran(_env: &HashMap<String, String>) {}
 
 /// Runs `yw run`: on this system there is none.
 ///

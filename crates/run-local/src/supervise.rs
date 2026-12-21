@@ -47,27 +47,24 @@ impl From<io::Error> for CaptureError {
     }
 }
 
+pub(crate) struct CaptureFailure {
+    pub(crate) error: CaptureError,
+    pub(crate) started: bool,
+}
+
 /// Runs a command with bounded concurrent output capture under a shared deadline.
 pub(crate) fn capture(
-    mut command: Command,
+    command: Command,
     input: Option<&[u8]>,
     deadline: Instant,
     stop: &AtomicBool,
-) -> Result<Output, CaptureError> {
-    time_left(deadline, stop)?;
-    let (stdout, to_stdout) = stream()?;
-    let (stderr, to_stderr) = stream()?;
-    command
-        .stdout(to_stdout)
-        .stderr(to_stderr)
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        });
-    let mut child = command.spawn()?;
+) -> Result<Output, CaptureFailure> {
+    let (mut child, stdout, stderr) = spawn_capture(command, input.is_some(), deadline, stop)
+        .map_err(|error| CaptureFailure {
+            error,
+            started: false,
+        })?;
     let input = child.stdin.take().zip(input);
-    drop(command);
     std::thread::scope(|scope| {
         let input = input.map(|(mut stdin, bytes)| scope.spawn(move || stdin.write_all(bytes)));
         let stdout = scope.spawn(move || drain(stdout, deadline, stop, MAX_OUTPUT));
@@ -90,6 +87,28 @@ pub(crate) fn capture(
             stderr: joined(stderr)??,
         })
     })
+    .map_err(|error| CaptureFailure {
+        error,
+        started: true,
+    })
+}
+
+fn spawn_capture(
+    mut command: Command,
+    input: bool,
+    deadline: Instant,
+    stop: &AtomicBool,
+) -> Result<(Child, UnixStream, UnixStream), CaptureError> {
+    time_left(deadline, stop)?;
+    let (stdout, to_stdout) = stream()?;
+    let (stderr, to_stderr) = stream()?;
+    command.stdout(to_stdout).stderr(to_stderr).stdin(if input {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
+    time_left(deadline, stop)?;
+    Ok((command.spawn()?, stdout, stderr))
 }
 
 fn joined<T>(result: std::thread::Result<T>) -> Result<T, CaptureError> {

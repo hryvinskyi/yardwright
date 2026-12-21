@@ -281,7 +281,10 @@ impl NamesMember for ClaimRefused {
             | Self::AreaHeld { member, .. }
             | Self::WideOverlap { member, .. } => Some(*member),
             Self::AreaWaited { member, own, .. } => (!own).then_some(*member),
-            Self::UnknownArea { .. } | Self::WideAndHeld { .. } | Self::KindFixed { .. } => None,
+            Self::UnknownArea { .. }
+            | Self::WideAndHeld { .. }
+            | Self::KindFixed { .. }
+            | Self::RunConflict => None,
         }
     }
 
@@ -294,7 +297,8 @@ impl NamesMember for ClaimRefused {
             | Self::Stale { .. }
             | Self::UnknownArea { .. }
             | Self::WideAndHeld { .. }
-            | Self::KindFixed { .. } => None,
+            | Self::KindFixed { .. }
+            | Self::RunConflict => None,
         }
     }
 }

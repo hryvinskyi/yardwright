@@ -26,7 +26,7 @@ pub use launch::{Agents, Launched, Outcome, Place};
 pub use metrics::{Stage, StageEvent, StageMetric, StageResult};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, on_path};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
-pub use rounds::{HOOKS_SEEN, Progress, Rounds};
+pub use rounds::{HOOKS_SEEN, Progress, Rounds, before_publication};
 pub use settings::{CheckCommand, LabelVerifier, RunSettings, SettingsError, WorktreeMode};
 pub use trees::{TreeError, Trees, branch_for};
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};

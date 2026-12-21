@@ -1,5 +1,7 @@
 //! The client's answers as the guard reads them.
 
+use std::collections::BTreeSet;
+
 use yw_agent_host::SessionKey;
 use yw_agent_host::ports::{
     ClaimLine, ClaimedDelivery as GuardClaim, GrantAskLine, HeldWay, HoldLine, InboxView,
@@ -18,6 +20,12 @@ use crate::failure::sentence;
 
 /// The status as the guard reads it.
 pub fn status(status: &Status) -> StatusView {
+    let managed = status
+        .live
+        .iter()
+        .filter(|held| held.claim.run.is_some())
+        .map(|held| held.item.id)
+        .collect::<BTreeSet<_>>();
     let line = |held: &HeldItem| ClaimLine {
         item: held.item.id,
         reference: held.item.external_ref.clone(),
@@ -42,6 +50,7 @@ pub fn status(status: &Status) -> StatusView {
                 area: hold.area.clone(),
                 holder: hold.holder.clone(),
                 item: hold.item,
+                managed_run: managed.contains(&hold.item),
             })
             .collect(),
         wide: status

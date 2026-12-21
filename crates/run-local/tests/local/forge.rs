@@ -3,10 +3,14 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
+use yw_domain::radar::BranchName;
+use yw_domain::repo::RemoteUrl;
 use yw_domain::review::PrRef;
-use yw_run::{Forge, ForgeError, PrState};
+use yw_run::{Forge, ForgeError, NewPullRequest, PrState};
 use yw_run_local::GhForge;
 
 struct Fake {
@@ -99,4 +103,38 @@ fn invalid_or_oversized_replies_keep_both_streams_out_of_errors() {
         assert!(!format!("{error:?}").contains("private-"), "{error:?}");
         assert_eq!(fake.calls().len(), 1);
     }
+}
+
+#[test]
+fn creation_reports_when_the_request_never_left_the_client() {
+    let fake = Fake::new("exit 86");
+    let repository = RemoteUrl::parse("https://github.com/acme/widgets.git").unwrap();
+    let forge = || {
+        GhForge::for_repository(&fake.program, fake.directory.path(), &repository, "main").unwrap()
+    };
+    let branch = BranchName::parse("work").unwrap();
+    let request = NewPullRequest {
+        head: &branch,
+        base: "main",
+        title: "Work",
+        body: "Checked.",
+    };
+    let errors = [
+        (Instant::now(), false),
+        (Instant::now() + Duration::from_secs(5), true),
+    ]
+    .map(|(deadline, stopped)| {
+        forge()
+            .with_budget(deadline, Arc::new(AtomicBool::new(stopped)))
+            .open(&request)
+            .unwrap_err()
+    });
+    assert_eq!(
+        errors
+            .each_ref()
+            .map(|error| error.to_string().contains("was not dispatched")),
+        [true, true],
+        "{errors:?}"
+    );
+    assert!(!fake.directory.path().join("calls").exists());
 }

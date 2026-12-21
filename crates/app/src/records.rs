@@ -17,7 +17,7 @@ use yw_domain::ids::{
 use yw_domain::import::KnownItem;
 use yw_domain::item::{
     ClaimOpening, Evidence, EvidenceDigest, ExternalRef, Hold, ItemMeta, ItemRepository, ItemShut,
-    ItemStatus, ModuleName, Priority, Rank, Severity, SourceId, SourceStatus, Stage, Title,
+    ItemStatus, ModuleName, Note, Priority, Rank, Severity, SourceId, SourceStatus, Stage, Title,
     claim_opening,
 };
 use yw_domain::member::Role;
@@ -36,6 +36,14 @@ use yw_domain::project::ProjectSlug;
 use yw_domain::session::AgentLabel;
 
 pub use crate::source_key::{SourceKey, SourceKeyError};
+
+/// A stored note and the key of the write it belongs to, if any.
+pub struct StoredNote {
+    /// What was written.
+    pub note: Note,
+    /// The note's idempotence key.
+    pub source_key: Option<SourceKey>,
+}
 
 /// A place in a project's queue: items are read by rank, then by id, so an item sharing a rank
 /// with another still has a place of its own.

@@ -10,6 +10,11 @@ use yw_domain::member::Role;
 
 use crate::support::{Answer, Person, World, assert_error};
 
+#[path = "run_note_recovery.rs"]
+mod run_note_recovery;
+#[path = "run_question_namespace.rs"]
+mod run_question_namespace;
+
 /// The most bytes the answer about one item holds.
 const ITEM_LIMIT: usize = 8 * 1024;
 

@@ -902,6 +902,11 @@ reject a handoff after the agent has worked. Keep the journal and resume after u
 answer was recorded but the hold could not be lifted, retry the same answer with `yw run answer`.
 A different answer for the same turn is refused.
 
+After a delivering merge, `yw run status` waits for the project tracker to record it before finishing the run's
+settlement. For a project without a tracker, an authorized importer or admin reports the verified merge via
+`POST /v1/prs/merged` with the forge's merge timestamp. Run `yw run status` again to record the checked evidence
+and finish settlement.
+
 ### Require evidence before a push
 
 In addition to the required `[[run.checks]]` entries, the following optional stages accept named shell
@@ -926,6 +931,15 @@ verifier. An independent process review, a documentation check and a journal ent
 own evidence if required by the project.
 
 ### Recover a run
+
+A run records its GitHub repository and base branch when it is created. If either changes, restore
+the original destination before resuming. Equivalent GitHub URLs with and without the `.git` suffix
+refer to the same repository. An older journal can recover the destination from a saved publication
+attempt. If an unfinished run has neither record, inspect its worktree. Save any edits in a
+still-preparing worktree yourself before stopping. The run can create a rescue commit only after
+the journal records the assignment. Use `yw run stop <run>`, then check `yw item <key>`.
+Stopping releases only a claim the run can prove it acquired. A renewed claim or one without
+ownership evidence can remain. Check who holds it before starting a new run.
 
 1. Read `yw run log <run>`. Inspect the saved branch or retained tree before changing it. Keep the
    journal private. It can contain the item text, tool output and answers.
@@ -986,9 +1000,21 @@ snapshot with the matching server version. Account for writes since the snapshot
 
 ### Repositories requiring a pool
 
-Set `worktree = "pool"` under `[run]` when standalone trees are forbidden. This mode currently refuses
-a run before claiming work. A pool hold belongs to a session or agent. The launcher and its agents
-cannot yet share a hold by run identity. Keep this setting in place while support is unavailable.
+Set `worktree = "pool"` under `[run]` to require a pool even before one has been configured.
+A checkout with a configured pool always uses it. Run `yw worktree list` to check preparation.
+Preflight only reads local state. At launch yw checks server support for run claims and takes
+a prepared worktree under a session named for the run. If no prepared tree is available,
+the run cannot start work. No standalone tree is created.
+
+Run the agents with the same version of `yw` for their hooks as the driver uses. The launcher
+sets `YW_RUN` for each agent. When a hook or sync sees it, yw checks the active driver, its saved
+session and the exact worktree before using the holder's session for edits and heartbeats.
+Guest session and worktree events leave the holder in place. The driver releases the hold.
+
+The driver renews its hold while working. A question leaves the tree reserved. Answer or
+resume from the same machine and account. If ownership cannot be confirmed, inspect the
+hold and recover any work before reusing the tree. After handoff or a successful stop,
+yw releases the hold and leaves the directory in the pool. The next borrower resets it.
 
 Before enabling pooled runs, test two concurrent runs by one member in different trees. Verify that
 each agent can use only its own tree. Exhaust the pool and check that no standalone tree appears.
@@ -1783,17 +1809,18 @@ and going back to 0.4.0 needs no snapshot. On deploy:
 The plugin's `min_binary` stays 0.3.0. Its text for agents names `yw secret`, which an older binary answers as a command
 it does not know.
 
-**0.4.2, runs.** The release adds `yw run`, which takes a work item to a pull request with agents on a member's own
-machine (see [Runs](../README.md#runs-a-work-item-taken-to-a-pull-request)). There is no migration and nothing to
-configure on the server, and going back to 0.4.1 needs no snapshot. A run uses the calls a member's client already
-makes (claim, review, release, done), so the server may stay on 0.4.0 or 0.4.1. On deploy:
+**Upgrading from 0.4.2 to runs with verified publication.** Upgrade the server first.
+Older servers lack the review handoff, settlement and run claim calls. A standalone run can
+otherwise publish a pull request and fail to hand it off.
 
-1. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.4.2 (see [Client versions](#client-versions)).
-2. Each member who wants runs writes `.git/yw/run.toml` in their own checkout. The file is theirs and is never
-   committed.
-
-The plugin's `min_binary` stays 0.3.0. The hooks an agent of a run calls must find a 0.4.2 binary as well: an older one
-leaves no sign of having run, and the run fails, saying how to give the program yw's hooks.
+1. Save the current server image digest and take a [snapshot](#snapshots). Verify that the
+   current image can [restore](#restoring) the snapshot into a separate empty directory.
+2. Upgrade the server and verify its health. For pools check the run capabilities endpoint
+   with a signed-in client. Retain the previous image and snapshot together.
+3. Install the matching client and hook executable on each machine that will run agents.
+   Check `yw run preflight` from the checkout. The settings in `.git/yw/run.toml` stay local.
+4. If rollback is needed, stop the new server and preserve its database before restoring the
+   snapshot with the previous image. Account for newer writes before resuming service.
 
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release

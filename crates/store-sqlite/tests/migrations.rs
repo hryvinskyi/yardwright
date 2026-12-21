@@ -5,6 +5,8 @@
 mod migrations {
     #[path = "issue_labels.rs"]
     mod issue_labels;
+    #[path = "run_claims.rs"]
+    mod run_claims;
 
     use std::path::{Path, PathBuf};
 

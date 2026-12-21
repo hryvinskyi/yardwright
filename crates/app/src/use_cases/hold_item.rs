@@ -17,6 +17,10 @@ use crate::use_cases::add_dependency::record_dependency;
 use crate::use_cases::common::existing_item;
 use crate::work::Work;
 
+#[path = "run_question_hold.rs"]
+mod run_question_hold;
+pub use run_question_hold::RunQuestionHold;
+
 /// What a member asks an item to wait for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HoldAsk {
@@ -97,16 +101,71 @@ impl HoldItem {
         if input.source_key.is_some() {
             actor.require_admin()?;
         }
+        self.record(actor, input, None).await
+    }
+
+    /// Creates or recovers the member's run question hold.
+    ///
+    /// # Errors
+    /// A role, item or store error.
+    pub async fn run_question(
+        &self,
+        actor: &Actor,
+        item: ItemId,
+        question: &RunQuestionHold,
+    ) -> Result<HoldMade, AppError> {
+        actor.require_person()?;
+        self.record(actor, question.input(actor, item)?, Some(question))
+            .await
+    }
+
+    /// Resolves an active run question hold independently of the item view.
+    ///
+    /// # Errors
+    /// A role, item or store error.
+    pub async fn find_run_question(
+        &self,
+        actor: &Actor,
+        item: ItemId,
+        question: &RunQuestionHold,
+    ) -> Result<Option<HoldId>, AppError> {
+        actor.require_person()?;
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        existing_item(&mut work, item).await?;
+        let key = question.key(actor, item);
+        Ok(question
+            .find(&mut work, actor, item, &key)
+            .await?
+            .map(|(hold, _)| hold.id))
+    }
+
+    async fn record(
+        &self,
+        actor: &Actor,
+        input: HoldItemInput,
+        question: Option<&RunQuestionHold>,
+    ) -> Result<HoldMade, AppError> {
         let now = self.clock.now();
         let project = actor.project;
         let mut work = Work::begin_for(&*self.store, actor).await?;
-        if let Some(key) = &input.source_key
-            && let Some((_, hold)) = work.hold_by_source_key(project, key).await?
-        {
-            return Ok(HoldMade::Held {
-                hold,
-                existing: true,
-            });
+        if let Some(key) = &input.source_key {
+            let found = if let Some(question) = question {
+                question.find(&mut work, actor, input.item, key).await?
+            } else {
+                work.hold_by_source_key(project, key)
+                    .await?
+                    .map(|(_, hold)| (hold, false))
+            };
+            if let Some((hold, legacy)) = found {
+                if legacy {
+                    work.set_hold_source_key(project, hold.id, key).await?;
+                    work.commit_quietly().await?;
+                }
+                return Ok(HoldMade::Held {
+                    hold,
+                    existing: true,
+                });
+            }
         }
         let kind = match input.wait {
             HoldAsk::UntilItem {

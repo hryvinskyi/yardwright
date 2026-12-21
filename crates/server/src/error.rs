@@ -350,6 +350,7 @@ fn status_of(error: &AppError) -> StatusCode {
                 | ClaimRefused::Stale { .. }
                 | ClaimRefused::AreaHeld { .. }
                 | ClaimRefused::AreaWaited { .. }
+                | ClaimRefused::RunConflict
                 | ClaimRefused::KindFixed { .. }
                 | ClaimRefused::WideOverlap { .. },
             ..
@@ -369,7 +370,10 @@ fn status_of(error: &AppError) -> StatusCode {
             ..
         })
         | AppError::ForceRelease(ForceReleaseRefused::NoClaim)
+        | AppError::RunSessionMismatch
+        | AppError::RunWorktreeRequired
         | AppError::RunReviewChanged
+        | AppError::RunMergePending
         | AppError::Review(Refusal {
             reason:
                 ReviewRefused::HolderOnly(HolderOnly::NoClaim)

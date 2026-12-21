@@ -657,8 +657,9 @@ yw run 12
 
 Replace `12` with the item number or its external key, for example `yw run gh:acme/widgets#42`.
 An offline preflight reads local settings and available programs. It does not claim work. Check
-the selected mode before starting. A project that requires a [pool](docs/operations.md#repositories-requiring-a-pool)
-cannot use standalone runs.
+the selected mode before starting. A checkout with a configured [pool](docs/operations.md#repositories-requiring-a-pool)
+needs a prepared tree and a server that supports run claims. Each run borrows its own tree
+and returns it after handoff or stop.
 
 Example of a successful run with Codex
 
@@ -672,8 +673,9 @@ item names. Repeat it for several. Use `--related <item>` for each additional it
 the same pull request delivers. Set `refs = true` under `[run]` to include `Refs #N` for every linked
 issue in each generated commit. This requires issue references in the target repository.
 
-1. **Preparing.** yw makes a worktree at `<checkout>-runs/<run>` on a new branch `<handle>/<item>-work` from
-   `base`, and claims the item with its areas and that branch. A branch yw's push check refuses (a protected branch, a
+1. **Preparing.** yw borrows a prepared pool worktree or creates a standalone one at `<checkout>-runs/<run>`.
+   It starts a branch from `base` named `<handle>/<item>-work`, adding a number if the name is taken
+   locally or at the push destination. It claims the item with its areas and the branch. A branch yw's push check refuses (a protected branch, a
    frozen one) ends the run before anything is claimed.
 2. **Implementing.** The implementer gets the item, the checks and the commands it may run, and yw commits its work. The
    item's title and text are given to it as data, since anyone who can write an issue can write them. Where the item
@@ -686,12 +688,13 @@ issue in each generated commit. This requires issue references in the target rep
 5. **Publishing.** After a rebase, yw repeats checks and review. It pushes the approved commit and uses
    GitHub REST through `gh api` to open a pull request. The public text names the run, items, issues,
    checked commit, passing check count and verdict. Agent text and command output stay out of it.
-6. **Waiting for you.** The claim is in review on the pull request and the tree is removed; the branch stays.
+6. **Waiting for you.** The claim is in review on the pull request. The branch stays.
+   yw releases the pool hold or removes the standalone tree.
 
 The run fails, opens no pull request and keeps its branch, when its time is up, its budget is spent before an agent's
 work, the work is still sent back when the fix rounds are spent, the reviewer changed the tree, or a step could not be
-done. Check the last line and the log. When safe, yw saves unfinished work on the local branch before removing
-the tree. If it cannot safely save or verify the changes, inspect the retained tree before starting again.
+done. Check the last line and the log. When safe, yw saves unfinished work on the local branch before releasing
+the pool hold or removing the standalone tree. If it cannot safely save or verify the changes, inspect the retained tree before starting again.
 
 ### When the agent asks
 
@@ -716,7 +719,7 @@ Answer with yw run answer r-3f9c0a1b2d4e "<your answer>", or stop the run with y
   The answer is added to the item as a note and the hold is lifted. The run claims the item again and goes on in the
   agent's same session, with the questions and your answer, in the foreground as `yw run` does. The agent may ask
   again. Each independent reviewer receives all the questions and answers for this run. Keep secrets out of both.
-- **Stop it** instead with `yw run stop <run>`: the hold is lifted and the claim released, as for any stopped run.
+- **Stop it** instead with `yw run stop <run>`: the hold is lifted. Check the item afterward to see whether a claim remains.
 
 ### Follow, stop and pick up runs
 
@@ -725,12 +728,15 @@ In a checkout of the run's project:
 ```sh
 yw run status                                   # one line per run of this project on this machine; settles merged and closed pull requests
 yw run log r-3f9c0a1b2d4e                       # what the run did, step by step
-yw run stop r-3f9c0a1b2d4e                      # end its agent or check; its work stays on its branch, its claim is released
+yw run stop r-3f9c0a1b2d4e                      # end its agent or check
 yw run resume r-3f9c0a1b2d4e                    # go on with a run that stopped before it was done, where it stopped
 yw run answer r-3f9c0a1b2d4e "No fee."          # answer what its agent asked, and go on
 yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label evidence
 ```
 
+- **Before stopping**, save edits yourself if the worktree is still being assigned. A rescue commit
+  requires an assignment in the journal. Stopping releases only a claim the run can prove it acquired.
+  If the run renewed an existing claim or lacks proof, check the remaining claim with `yw item <key>`.
 - **Checking a merge.** `yw run status` reads each waiting run's pull request. The project’s delivery rules determine
   which merges count. Closing a PR without delivery can return its claim to work. A project that requires
   separate QA evidence still needs that evidence before its tracker closes an issue.

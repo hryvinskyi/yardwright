@@ -241,6 +241,14 @@ impl Client {
         })
     }
 
+    /// Connects as the same member through independent HTTP pools, for use on another runtime.
+    ///
+    /// # Errors
+    /// [ClientError::Network] when the TLS stack cannot be set up on this machine.
+    pub fn separate(&self, options: ClientOptions) -> Result<Self, ClientError> {
+        Self::new(self.server.clone(), self.token.clone(), options)
+    }
+
     /// The server this client talks to.
     pub fn server(&self) -> &ServerUrl {
         &self.server
@@ -395,6 +403,51 @@ impl Client {
                 .json(claim),
         )
         .await
+    }
+
+    /// Whether this server supports claiming with a managed run's worktree hold.
+    /// # Errors
+    /// [`ClientError`] when the server could not answer the capability check.
+    pub async fn run_pool_supported(&self) -> Result<bool, ClientError> {
+        #[derive(Deserialize)]
+        struct Capabilities {
+            pool: bool,
+        }
+        let answer = self
+            .send::<Capabilities>(self.request(Method::GET, "/v1/runs/capabilities"))
+            .await;
+        match self.newer_route(answer) {
+            Ok(capabilities) => Ok(capabilities.pool),
+            Err(ClientError::ServerTooOld { .. }) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Claims the item with the session and worktree hold of a managed run.
+    /// # Errors
+    /// [`ClientError`] when ownership cannot be verified or the request fails.
+    pub async fn claim_for_run(
+        &self,
+        id: ItemId,
+        request: &ClaimRequest,
+        run: &str,
+    ) -> Result<Claimed, ClientError> {
+        #[derive(Serialize)]
+        struct RunClaim<'a> {
+            #[serde(flatten)]
+            claim: &'a ClaimRequest,
+            run: &'a str,
+        }
+        let answer = self
+            .send(
+                self.request(Method::POST, &format!("/v1/items/{id}/claim-for-run"))
+                    .json(&RunClaim {
+                        claim: request,
+                        run,
+                    }),
+            )
+            .await;
+        self.newer_route(answer)
     }
 
     /// `POST /v1/items/{id}/claim/narrow`: gives areas of the caller's claim up; an area another
@@ -565,6 +618,48 @@ impl Client {
                 .json(hold),
         )
         .await
+    }
+
+    /// Records or replays the needs-person hold for one run question turn.
+    ///
+    /// # Errors
+    /// A client error if the server refuses or cannot confirm the hold.
+    pub async fn hold_run_question(
+        &self,
+        id: ItemId,
+        run: &str,
+        turn: u32,
+    ) -> Result<HoldRecorded, ClientError> {
+        let answer = self
+            .send_repeatable(
+                self.request(Method::POST, &format!("/v1/items/{id}/run-question-hold"))
+                    .json(&serde_json::json!({"run": run, "turn": turn})),
+            )
+            .await;
+        self.newer_route(answer)
+    }
+
+    /// Finds the current hold for this member's run question without paging the item.
+    ///
+    /// # Errors
+    /// A client error if the server refuses or cannot confirm the lookup.
+    pub async fn find_run_question_hold(
+        &self,
+        id: ItemId,
+        run: &str,
+        turn: u32,
+    ) -> Result<Option<HoldId>, ClientError> {
+        #[derive(Deserialize)]
+        struct Found {
+            hold: Option<HoldId>,
+        }
+        let answer = self
+            .send::<Found>(
+                self.request(Method::GET, &format!("/v1/items/{id}/run-question-hold"))
+                    .query(&serde_json::json!({"run": run, "turn": turn})),
+            )
+            .await;
+        self.newer_route(answer).map(|answer| answer.hold)
     }
 
     /// `DELETE /v1/items/{id}/holds/{hold}`: lifts one of the item's holds, for a reason.

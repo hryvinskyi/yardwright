@@ -2,7 +2,7 @@ use std::fs;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use super::{Lab, git, lab, text, tree};
+use super::{Lab, git, lab, report_merge, text, tree};
 
 #[path = "publication_recovery.rs"]
 mod recovery;
@@ -229,6 +229,7 @@ fn only_one_status_process_settles_a_run() {
     let ran = lab.yw(&["run", &item]);
     assert!(text(&ran.stdout).contains("waits for you on"));
     fs::write(lab.bin.join("state"), "MERGED").unwrap();
+    report_merge(&lab);
     let pause = lab.bin.join("pause-pr-read");
     fs::write(&pause, "").unwrap();
     let first = lab
@@ -282,6 +283,7 @@ fn a_merge_settles_claims_while_the_optional_label_waits_then_resume_adds_it() {
     let key = Lab::key(&ran);
     assert!(text(&ran.stdout).contains("waits for you on"));
     fs::write(lab.bin.join("state"), "MERGED").unwrap();
+    report_merge(&lab);
     let status = lab.yw(&["run", "status"]);
     assert!(
         text(&status.stdout).contains("merged as"),

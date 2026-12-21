@@ -78,7 +78,7 @@ macro_rules! claim_columns {
     () => {
         "item_id, member_id, session_id, host, areas, gained_areas, area_clocks, wide_areas, \
          wide_reason, claimed_at, renewed_at, last_seen, review_prs, review_since, review_more, \
-         branches, kind"
+         branches, kind, run"
     };
 }
 
@@ -142,6 +142,7 @@ fn claim(row: &SqliteRow, pending: BTreeMap<QualifiedArea, PendingArea>) -> Stor
         item: ItemId(f.number("item_id")?),
         member: MemberId(f.number("member_id")?),
         session: SessionId(f.number("session_id")?),
+        run: f.opt_text("run")?,
         host: f.parse("host", HostName::parse)?,
         areas,
         wide,
@@ -261,9 +262,9 @@ impl ClaimRows for SqliteTx {
         let statement = sqlx::query(
             "INSERT INTO claims (project_id, item_id, member_id, session_id, host, areas, \
              gained_areas, wide_areas, wide_reason, claimed_at, renewed_at, last_seen, review_prs, \
-             review_since, review_more, branches, kind, area_clocks) \
+             review_since, review_more, branches, kind, area_clocks, run) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-             ?18) \
+             ?18, ?19) \
              ON CONFLICT (project_id, item_id) DO UPDATE SET member_id = excluded.member_id, \
              session_id = excluded.session_id, host = excluded.host, areas = excluded.areas, \
              gained_areas = excluded.gained_areas, area_clocks = excluded.area_clocks, \
@@ -271,7 +272,7 @@ impl ClaimRows for SqliteTx {
              claimed_at = excluded.claimed_at, renewed_at = excluded.renewed_at, \
              last_seen = excluded.last_seen, review_prs = excluded.review_prs, \
              review_since = excluded.review_since, review_more = excluded.review_more, \
-             branches = excluded.branches, kind = excluded.kind",
+             branches = excluded.branches, kind = excluded.kind, run = excluded.run",
         )
         .bind(int(project.get())?)
         .bind(int(record.item.get())?)
@@ -307,7 +308,8 @@ impl ClaimRows for SqliteTx {
                 .collect::<BTreeMap<_, _>>(),
         )?)
         .bind(record.kind.code())
-        .bind(times_by(record.areas.clocks())?);
+        .bind(times_by(record.areas.clocks())?)
+        .bind(record.run.as_deref());
         self.run(statement).await?;
         self.delete_pending(project, record.item).await?;
         for (area, waits) in &record.pending {

@@ -40,6 +40,9 @@ pub struct Record {
     /// The tree successfully created before the run received its claim.
     #[serde(default)]
     pub preparing_tree: Option<Workplace>,
+    /// The original registered pool slot, retained while waiting for an answer.
+    #[serde(default)]
+    pub lease: Option<super::lease::Lease>,
     /// The effective local settings and resolved hosts saved before preparation.
     #[serde(default)]
     pub policy: Option<Policy>,
@@ -55,12 +58,18 @@ pub struct Record {
     /// The original claim on the primary item, after claiming.
     #[serde(default)]
     pub primary: Option<LinkedClaim>,
-    /// The run's session, recorded before requesting its initial claim.
+    /// The run's session, recorded before requesting a claim.
     #[serde(default)]
     pub claim_session: Option<SessionId>,
+    /// A claim request was started and its outcome has yet to be recorded.
+    #[serde(default)]
+    pub claim_in_flight: bool,
     /// Proof that this run took the claim rather than borrowing a member's existing one.
     #[serde(default)]
     pub primary_ownership: Option<OwnedClaim>,
+    /// The normalized repository and base selected before the run began work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<Destination>,
     /// The last durable mutation boundary and immutable checked target.
     #[serde(default)]
     pub publication: Option<PublicationAttempt>,
@@ -88,6 +97,26 @@ pub struct Record {
     /// Whether a terminal run still has a standalone tree to save or remove.
     #[serde(default)]
     pub cleanup_pending: bool,
+}
+
+/// The forge destination retained across rebases and retries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Destination {
+    pub repository: String,
+    pub base: String,
+}
+
+impl Destination {
+    pub fn new(repository: &str, base: &str) -> Self {
+        Self {
+            repository: repository.to_owned(),
+            base: base.to_owned(),
+        }
+    }
+
+    pub fn matches(&self, repository: &str, base: &str) -> bool {
+        self.repository == repository && self.base == base
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

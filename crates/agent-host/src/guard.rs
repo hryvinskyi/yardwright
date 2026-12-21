@@ -390,6 +390,21 @@ impl Run<'_> {
                 reason: Text::new(refusal),
             }));
         }
+        let managed = self.workspace.managed_run();
+        if managed && matches!(holding, worktrees::Holding::Free(_)) {
+            return Ok(Judged::plain(GuardOutcome::Deny {
+                reason: Text::new(worktrees::RUN_HOLD_LOST),
+            }));
+        }
+        let paths = worktrees::tool_paths(call);
+        if paths
+            .iter()
+            .any(|path| !self.workspace.run_path_allowed(cwd, path))
+        {
+            return Ok(Judged::plain(GuardOutcome::Deny {
+                reason: Text::new("This tool addresses a path outside the active run's worktree."),
+            }));
+        }
         let judged = match call {
             ToolCall::Edit { paths } if self.capabilities.deny_edit => self.edits(cwd, paths),
             ToolCall::Shell { command } if self.capabilities.deny_shell => {
@@ -399,6 +414,11 @@ impl Run<'_> {
                 Ok(Judged::plain(GuardOutcome::silent()))
             }
         };
+        if managed && judged.is_err() {
+            return Ok(Judged::plain(GuardOutcome::Deny {
+                reason: Text::new("The active run could not confirm permission for this tool."),
+            }));
+        }
         let denied = matches!(
             judged,
             Ok(Judged {
@@ -416,12 +436,12 @@ impl Run<'_> {
                 reason: Text::new(refusal),
             }));
         }
-        self.leave_beats(cwd, call, agent);
+        self.leave_beats(cwd, &paths, agent);
         let unchecked = match &judged {
             Ok(judged) => judged.unchecked.as_ref(),
             Err(undecided) => undecided.unchecked.as_ref(),
         };
-        if let Some(unchecked) = unchecked {
+        if let Some(unchecked) = unchecked.filter(|_| !managed) {
             unchecked.record(self.workspace);
         }
         judged.map_err(|undecided| undecided.problem)
@@ -732,7 +752,10 @@ impl Run<'_> {
                 }
             }
         }
-        if settings.edit_policy() == EditPolicy::RequireClaim && !now_held.is_empty() {
+        if !self.workspace.managed_run()
+            && settings.edit_policy() == EditPolicy::RequireClaim
+            && !now_held.is_empty()
+        {
             self.workspace.cache().note_holds(&now_held, self.now);
         }
         if !refusals.is_empty() {
@@ -753,6 +776,9 @@ impl Run<'_> {
 
     /// The areas the member is known to hold, from a fresh status or a recent edit check.
     fn held_by_me(&self, known: &KnownSettings) -> BTreeSet<QualifiedArea> {
+        if self.workspace.managed_run() {
+            return BTreeSet::new();
+        }
         let cache = self.workspace.cache();
         let mut held: BTreeSet<QualifiedArea> = cache
             .noted_holds()
@@ -768,7 +794,7 @@ impl Run<'_> {
                     .value
                     .holds
                     .into_iter()
-                    .filter(|hold| hold.holder == known.member)
+                    .filter(|hold| !hold.managed_run && hold.holder == known.member)
                     .map(|hold| hold.area),
             );
         }

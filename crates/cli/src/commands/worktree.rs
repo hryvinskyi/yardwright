@@ -299,6 +299,16 @@ pub async fn release_hold(
         Ok(released) => {
             beats::served(pool.state(), SystemClock.now());
             let name = &released.released.worktree;
+            if let WorktreeRelease::Holder {
+                holder_session,
+                agent,
+            } = &request.release
+                && files
+                    .hold(name)
+                    .is_some_and(|record| !record.is_of(*holder_session, agent.as_ref()))
+            {
+                return Ok(released);
+            }
             if let Err(error) = files.forget_hold(name) {
                 tracing::debug!(error = %error, "a worktree's holder could not be forgotten");
             }

@@ -4,8 +4,12 @@ use std::time::{Duration, Instant};
 
 use super::{Lab, git, lab, text};
 
-#[test]
-fn a_resumed_first_push_rechecks_and_reviews_when_its_base_changed() {
+#[path = "publication_destination.rs"]
+mod publication_destination;
+#[path = "publication_safety.rs"]
+mod publication_safety;
+
+fn interrupted_push_with_new_base() -> (Lab, String, String, String, String) {
     let lab = lab(true);
     git(&lab.api, &["push", "origin", "main"]);
     git(
@@ -53,6 +57,74 @@ fn a_resumed_first_push_rechecks_and_reviews_when_its_base_changed() {
     );
     git(&upstream, &["push", "origin", "main"]);
     let new_base = git(&upstream, &["rev-parse", "HEAD"]);
+    (lab, key, branch, old_head, new_base)
+}
+
+#[test]
+fn a_linked_tree_must_not_fetch_the_new_base_from_a_rewritten_repository() {
+    let (lab, key, branch, old_head, new_base) = interrupted_push_with_new_base();
+    let tree = lab.root.path().join("api-runs").join(&key);
+    git(&lab.api, &["config", "extensions.worktreeConfig", "true"]);
+    let rule = "url.https://github.com/acme/mirror.git.insteadOf";
+    git(
+        &tree,
+        &[
+            "config",
+            "--worktree",
+            rule,
+            "https://github.com/acme/api.git",
+        ],
+    );
+    let git_script = lab.bin.join("git");
+    let script = fs::read_to_string(&git_script).unwrap();
+    let fetch = "  exec /usr/bin/git -C \"$2\" fetch";
+    assert!(script.contains(fetch));
+    fs::write(
+        &git_script,
+        script.replace(fetch, &format!("  touch \"$here/started-fetch\"\n{fetch}")),
+    )
+    .unwrap();
+    let have_base = || {
+        Command::new("git")
+            .current_dir(&tree)
+            .args(["cat-file", "-e", new_base.trim()])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    assert!(!have_base());
+    let refused = lab.yw(&["run", "resume", &key]);
+    assert!(
+        text(&refused.stdout).contains("publication pending"),
+        "{}",
+        text(&refused.stdout)
+    );
+    assert!(!lab.bin.join("started-fetch").exists());
+    assert!(!have_base());
+    assert_eq!(git(&lab.api, &["rev-parse", &branch]), old_head);
+    assert_eq!(lab.creates(), 0);
+    git(&tree, &["config", "--worktree", "--unset", rule]);
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert!(lab.bin.join("started-fetch").exists());
+    assert!(have_base());
+}
+
+#[test]
+fn a_resumed_first_push_rechecks_and_reviews_when_its_base_changed() {
+    let (lab, key, branch, old_head, new_base) = interrupted_push_with_new_base();
+    let path = publication_safety::journal_path(&lab, &key);
+    let read =
+        || -> serde_json::Value { serde_json::from_slice(&fs::read(&path).unwrap()).unwrap() };
+    let mut legacy = read();
+    assert!(legacy["publication"].is_object());
+    let destination = legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("destination")
+        .unwrap();
+    fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
     let resumed = lab.yw(&["run", "resume", &key]);
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));
     assert!(
@@ -61,6 +133,9 @@ fn a_resumed_first_push_rechecks_and_reviews_when_its_base_changed() {
         text(&resumed.stdout)
     );
     assert_eq!((lab.creates(), lab.calls("review")), (0, 1));
+    let rebased = read();
+    assert!(rebased["publication"].is_null());
+    assert_eq!(rebased["destination"], destination);
     let checked = lab.yw(&["run", "resume", &key]);
     assert!(
         text(&checked.stdout).contains("waits for you on"),

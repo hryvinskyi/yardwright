@@ -27,7 +27,7 @@ use yw_domain::slot::SlotName;
 use crate::failure::sentence;
 use crate::guard::checkout_key::checkout_key;
 use crate::guard::machine::machine_id;
-use crate::guard::remote::{Remote, RemoteError, session_label};
+use crate::guard::remote::{Remote, RemoteError};
 use crate::guard::views;
 
 /// The server of one checkout's project. Nothing is read or built until the first call.
@@ -140,10 +140,10 @@ fn port_error(error: &RemoteError) -> PortError {
 
 impl CoordinationGateway for HookGateway {
     fn end_session(&self, session: &SessionRef) -> Result<(), PortError> {
-        let Some(id) = session_label(session)
-            .ok()
-            .and_then(|label| self.remote.state.session(&label))
-        else {
+        if self.remote.run_session().is_some() {
+            return Ok(());
+        }
+        let Some(id) = self.remote.known_session(session) else {
             return Ok(());
         };
         let client = self.client()?;

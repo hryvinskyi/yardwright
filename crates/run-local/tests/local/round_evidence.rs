@@ -67,3 +67,58 @@ fn a_new_remote_base_causes_a_second_review_before_the_first_push() {
         moved.unwrap()
     );
 }
+
+#[test]
+fn a_stop_at_evidence_collection_takes_precedence_over_a_changed_tree() {
+    use yw_run::{Check, Checks, Decision, Review};
+    use yw_run_local::before_publication;
+
+    let bench = Bench::new();
+    let settings = RunSettings::parse(
+        "[[run.checks]]\nname = 'check'\ncommand = 'true'\n\
+         [[run.before_push]]\nname = 'proof'\ncommand = 'true'\n",
+    )
+    .unwrap();
+    let place = bench
+        .trees
+        .make(&key("r-1"), &branch(), &settings.base)
+        .unwrap();
+    let checks = Checks::new(vec![Check {
+        name: "check".to_owned(),
+        passed: true,
+        output: String::new(),
+    }])
+    .unwrap();
+    let mut run = Run::new(key("r-1"), ItemId(42), settings.limits)
+        .after(Step::Prepared(place.clone()), Spent::default())
+        .unwrap()
+        .after(Step::Implemented, Spent::default())
+        .unwrap()
+        .after(Step::Checked(checks), Spent::default())
+        .unwrap();
+    run.record_checked_head(place.base.clone());
+    let run = run
+        .after(
+            Step::Reviewed(Review::new(Decision::Approve, Vec::new()).unwrap()),
+            Spent::default(),
+        )
+        .unwrap();
+    fs::write(place.tree.join("refund.rs"), "fn unfinished() {}\n").unwrap();
+
+    let stop = Arc::new(AtomicBool::new(true));
+    let checker = Checker::new(
+        Environment::new(&|_| None, &[]),
+        Duration::from_secs(1),
+        Arc::clone(&stop),
+    );
+    let (step, _) = before_publication(
+        &checker,
+        &bench.trees,
+        &settings,
+        &bench.dir.path().join("records"),
+        &run,
+        &stop,
+    )
+    .unwrap_err();
+    assert_eq!(step, Step::Stopped);
+}

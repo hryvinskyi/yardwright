@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use yw_domain::area::QualifiedArea;
-use yw_domain::claim::{Claim, ClaimOutcome, ClaimRequest, decide_claim};
+use yw_domain::claim::{Claim, ClaimOutcome, ClaimRefused, ClaimRequest, decide_claim};
 use yw_domain::dependency::blockers;
 use yw_domain::event::{Claimed, EventKind, ItemReopened, Renewed, WideClaimed};
 use yw_domain::handle::Handle;
@@ -30,6 +30,7 @@ use crate::use_cases::common::{existing_item, own_session, resolve_areas};
 use crate::use_cases::grant_endings::end_orphaned_grants;
 use crate::use_cases::handover::{Handovers, save_claimed};
 use crate::use_cases::radar::Radar;
+use crate::use_cases::run_claim::{holds_item, session_run};
 use crate::use_cases::wide_asks::{Announced, Announcer};
 use crate::work::Work;
 
@@ -266,9 +267,30 @@ impl ClaimItem {
         actor: &Actor,
         input: ClaimItemInput,
     ) -> Result<ClaimMade, AppError> {
+        self.execute_with_run(actor, input, None).await
+    }
+
+    /// Makes a claim owned by the session of a managed run with a live hold for the item.
+    /// # Errors
+    /// As [`Self::execute`], or the session or hold cannot prove the run's identity.
+    pub async fn execute_for_run(
+        &self,
+        actor: &Actor,
+        input: ClaimItemInput,
+        run: &str,
+    ) -> Result<ClaimMade, AppError> {
+        self.execute_with_run(actor, input, Some(run)).await
+    }
+
+    async fn execute_with_run(
+        &self,
+        actor: &Actor,
+        input: ClaimItemInput,
+        run: Option<&str>,
+    ) -> Result<ClaimMade, AppError> {
         actor.require_person()?;
         let similar_closed = self.similar_closed(actor, input.item).await?;
-        let (issue, opened) = match self.publish_first(actor, &input).await? {
+        let (issue, opened) = match self.publish_first(actor, &input, run).await? {
             Published::Nothing => (None, None),
             Published::Pending => (Some(IssueState::Pending), None),
             Published::Opened(both) => {
@@ -284,7 +306,7 @@ impl ClaimItem {
             }
         };
         let mut work = Work::begin_for(&*self.store, actor).await?;
-        let made = match self.claim_in(&mut work, actor, &input).await {
+        let made = match self.claim_in(&mut work, actor, &input, run).await {
             Ok(made) => work.commit(&*self.notifier).await.map(|()| made),
             Err(refusal) => Err(refusal),
         };
@@ -313,13 +335,14 @@ impl ClaimItem {
         &self,
         actor: &Actor,
         input: &ClaimItemInput,
+        run: Option<&str>,
     ) -> Result<Published, AppError> {
         let mut read = Work::begin_reading_for(&*self.store, actor).await?;
         let settings = self.publisher.settings(&mut read).await?;
         if settings.tracker().is_none() {
             return Ok(Published::Nothing);
         }
-        self.decide(&mut read, actor, input).await?;
+        self.decide(&mut read, actor, input, run).await?;
         let Some(state) = read.item_state(actor.project, input.item).await? else {
             return Ok(Published::Nothing);
         };
@@ -357,11 +380,20 @@ impl ClaimItem {
         work: &mut Work,
         actor: &Actor,
         input: &ClaimItemInput,
+        run: Option<&str>,
     ) -> Result<Decided, AppError> {
         let now = self.clock.now();
         let project = actor.project;
         let session = own_session(work, actor, input.session).await?;
         let item = existing_item(work, input.item).await?;
+        if let Some(run) = run {
+            if session_run(&session) != Some(run) {
+                return Err(AppError::RunSessionMismatch);
+            }
+            if !holds_item(work, &session, item.id, now).await? {
+                return Err(AppError::RunWorktreeRequired);
+            }
+        }
         let settings = work.project_settings(&self.hot_rules).await?;
         let opening =
             item.claim_opening(settings.tracker())
@@ -373,6 +405,7 @@ impl ClaimItem {
             item: item.id,
             by: actor.member,
             session: session.id,
+            run: run.map(str::to_owned),
             host: session.host,
             areas: resolve_areas(&settings, &input.areas)?,
             wide: wide_scope(&settings, input.wide.clone())?,
@@ -380,6 +413,16 @@ impl ClaimItem {
         };
         let current = work.claim(project, item.id).await?;
         let others = work.claims(project).await?;
+        if run.is_some()
+            && others.iter().any(|claim| {
+                claim.item != item.id
+                    && claim.member == actor.member
+                    && claim.session == session.id
+                    && claim.run.as_deref() == run
+            })
+        {
+            return Err(refuse(work, ClaimRefused::RunConflict).await);
+        }
         let outcome = match decide_claim(current.as_ref(), &others, &request, now, &settings) {
             Ok(outcome) => outcome,
             Err(reason) => return Err(refuse(work, reason).await),
@@ -403,6 +446,7 @@ impl ClaimItem {
         work: &mut Work,
         actor: &Actor,
         input: &ClaimItemInput,
+        run: Option<&str>,
     ) -> Result<ClaimMade, AppError> {
         let now = self.clock.now();
         let project = actor.project;
@@ -413,7 +457,7 @@ impl ClaimItem {
             named,
             current,
             outcome,
-        } = self.decide(work, actor, input).await?;
+        } = self.decide(work, actor, input, run).await?;
         let claim = outcome.claim();
         save_claimed(work, claim).await?;
         let event = match &outcome {

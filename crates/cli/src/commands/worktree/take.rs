@@ -173,6 +173,19 @@ impl<P: ProjectCommands> Taker<'_, P> {
     /// [`TakeError::Server`] for the server's refusal or silence; [`TakeError::Unusable`] when
     /// every worktree handed over failed to become ready.
     pub async fn take(&self, ask: &Ask) -> Result<Taken, TakeError> {
+        self.take_with_policy(ask, false).await
+    }
+
+    /// Takes and resets only a prepared worktree.
+    ///
+    /// # Errors
+    /// As for [Self::take], including when no prepared worktree can be offered.
+    #[cfg(unix)]
+    pub async fn take_prepared(&self, ask: &Ask) -> Result<Taken, TakeError> {
+        self.take_with_policy(ask, true).await
+    }
+
+    async fn take_with_policy(&self, ask: &Ask, prepared_only: bool) -> Result<Taken, TakeError> {
         let started = Instant::now();
         let deadline = ask.deadline.map(|deadline| started + deadline);
         let mut wait_until = started + ask.wait;
@@ -198,19 +211,29 @@ impl<P: ProjectCommands> Taker<'_, P> {
                 )));
             }
             let facts = self.facts(ask, &tried);
-            let names = select::candidates(&facts, deadline.is_none());
+            let names = select::candidates(&facts, !prepared_only && deadline.is_none());
             let offered = !names.is_empty();
             let mut held = Vec::new();
             if offered {
+                let request = self.request(ask, names);
                 let took = self
                     .client
-                    .take_worktree(&self.request(ask, names))
+                    .take_worktree(&request)
                     .await
                     .map_err(TakeError::Server)?;
                 beats::served(self.pool.state(), self.clock.now());
                 match (took.outcome, took.worktree) {
                     (WorktreeOutcome::Took, Some(name)) => {
-                        match self.ready(ask, &name, took.again, deadline).await {
+                        if prepared_only && !request.names.contains(&name) {
+                            return Err(TakeError::Unusable(
+                                "The session's existing worktree is no longer available for this run."
+                                    .to_owned(),
+                            ));
+                        }
+                        match self
+                            .ready(ask, &name, took.again, deadline, prepared_only)
+                            .await
+                        {
                             Ok(taken) => return Ok(Taken::Took(taken)),
                             Err(not_ready) => {
                                 self.set_aside(ask, &name, &not_ready).await;
@@ -232,7 +255,13 @@ impl<P: ProjectCommands> Taker<'_, P> {
                     failures.join("; ")
                 )));
             }
-            if deadline.is_some() {
+            if prepared_only && !offered {
+                return Err(TakeError::Unusable(
+                    "No prepared worktree of this pool is available. Prepare one with yw worktree prepare or wait for its current holder."
+                        .to_owned(),
+                ));
+            }
+            if !prepared_only && deadline.is_some() {
                 let unprepared = select::unprepared(&facts);
                 if !unprepared.is_empty() {
                     let preparing = self.prepare_in_background(&facts);
@@ -288,6 +317,7 @@ impl<P: ProjectCommands> Taker<'_, P> {
         name: &WorktreeName,
         again: bool,
         deadline: Option<Instant>,
+        prepared_only: bool,
     ) -> Result<TakenWorktree, NotReady> {
         let files = self.pool.files();
         let path = self.pool.path(name);
@@ -304,26 +334,19 @@ impl<P: ProjectCommands> Taker<'_, P> {
             prepared: prepared_now,
             rescued,
         };
-        if again && prepared && record.as_ref().is_none_or(|record| record.reset_done) {
-            if record.is_none() {
-                self.remember(name, ask, self.clock.now(), true);
-            }
+        let reset_done = record.as_ref().map_or(!prepared_only, |record| {
+            record.reset_done && (!prepared_only || record.managed_run)
+        });
+        if again && prepared && reset_done && record.is_some() {
             return Ok(taken(false, None));
         }
-        if deadline.is_some() && !prepared {
+        if (deadline.is_some() || prepared_only) && !prepared {
             return Err(NotReady {
                 reason: "it is not prepared yet, and a preparation does not fit in the time left"
                     .to_owned(),
                 broken: false,
                 prepare: true,
             });
-        }
-        let taken_at = record
-            .as_ref()
-            .map_or_else(|| self.clock.now(), |record| record.taken_at);
-        self.remember(name, ask, taken_at, false);
-        if let Err(error) = files.mark_taken(name) {
-            tracing::debug!(error = %error, "the free and stopped marks could not be cleared");
         }
         let patience = deadline.map_or(LOCK_PATIENCE, |deadline| {
             deadline.saturating_duration_since(Instant::now())
@@ -341,6 +364,17 @@ impl<P: ProjectCommands> Taker<'_, P> {
                 false,
             ));
         };
+        if again && prepared && reset_done {
+            self.remember(name, ask, self.clock.now(), true, prepared_only);
+            return Ok(taken(false, None));
+        }
+        let taken_at = record
+            .as_ref()
+            .map_or_else(|| self.clock.now(), |record| record.taken_at);
+        self.remember(name, ask, taken_at, false, prepared_only);
+        if let Err(error) = files.mark_taken(name) {
+            tracing::debug!(error = %error, "the free and stopped marks could not be cleared");
+        }
         let rescued = self.rescue(name)?;
         let step = if prepared { Step::Reset } else { Step::Prepare };
         let settings = self.pool.settings();
@@ -382,7 +416,7 @@ impl<P: ProjectCommands> Taker<'_, P> {
             tracing::debug!(error = %error, "a worktree could not be marked prepared");
             NotReady::failed(error.reason(), true)
         })?;
-        self.remember(name, ask, taken_at, true);
+        self.remember(name, ask, taken_at, true, prepared_only);
         Ok(taken(!prepared, rescued))
     }
 
@@ -421,13 +455,21 @@ impl<P: ProjectCommands> Taker<'_, P> {
         Ok(Some(rescue.branch))
     }
 
-    fn remember(&self, name: &WorktreeName, ask: &Ask, taken_at: OffsetDateTime, done: bool) {
+    fn remember(
+        &self,
+        name: &WorktreeName,
+        ask: &Ask,
+        taken_at: OffsetDateTime,
+        done: bool,
+        managed_run: bool,
+    ) {
         let record = WorktreeHoldRecord {
             session_id: ask.session,
             agent: ask.agent.clone(),
             purpose: Some(ask.purpose.clone()),
             item: ask.item,
             item_learned: false,
+            managed_run,
             taken_at,
             reset_done: done,
         };
@@ -464,12 +506,17 @@ impl<P: ProjectCommands> Taker<'_, P> {
                 "a worktree that did not become ready kept its hold"
             );
         }
-        if let Err(error) = files.forget_hold(name) {
-            tracing::debug!(error = %error, "a worktree's holder could not be forgotten");
-        }
-        let now = self.clock.now();
-        if let Err(error) = files.mark_free(name, now) {
-            tracing::debug!(error = %error, "a worktree's release could not be recorded");
+        if let Ok(Some(_lock)) = self.pool.lock(name, Duration::ZERO).await
+            && files
+                .hold(name)
+                .is_some_and(|record| record.is_of(ask.session, ask.agent.as_ref()))
+        {
+            if let Err(error) = files.forget_hold(name) {
+                tracing::debug!(error = %error, "a worktree's holder could not be forgotten");
+            }
+            if let Err(error) = files.mark_free(name, self.clock.now()) {
+                tracing::debug!(error = %error, "a worktree's release could not be recorded");
+            }
         }
         let aside = if not_ready.broken {
             format!(" It is set aside until yw worktree prepare {name} succeeds.")

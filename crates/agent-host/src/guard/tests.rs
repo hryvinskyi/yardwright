@@ -106,6 +106,8 @@ struct State {
     unchecked_unwritable: bool,
     /// Whether the checkout lends a pool of worktrees, all under `/pool/`.
     pool: bool,
+    /// The worktree a managed run is limited to.
+    run_root: Option<&'static str>,
     /// Why the pool the checkout declares cannot be used, when it cannot.
     pool_refused: Option<String>,
     /// What the person should change in the checkout's configuration file.
@@ -198,6 +200,7 @@ impl State {
             unchecked: Vec::new(),
             unchecked_unwritable: false,
             pool: true,
+            run_root: None,
             pool_refused: None,
             config_advice: None,
             records: Vec::new(),
@@ -393,6 +396,17 @@ impl Workspace for World {
         let full = cwd.join(path);
         let inside = full.strip_prefix("/work").ok()?;
         RelPath::parse(&inside.to_string_lossy()).ok()
+    }
+
+    fn managed_run(&self) -> bool {
+        self.0.borrow().run_root.is_some()
+    }
+
+    fn run_path_allowed(&self, cwd: &Path, path: &Path) -> bool {
+        self.0
+            .borrow()
+            .run_root
+            .is_none_or(|root| cwd.join(path).starts_with(root))
     }
 
     fn repo(&self, _settings: &ProjectSettings) -> Result<RepoId, PortError> {
@@ -1241,6 +1255,7 @@ fn bob_holds_billing(state: &mut State) {
                 area: area("api:billing"),
                 holder: handle("bob"),
                 item: ItemId(3),
+                managed_run: false,
             }],
             ..StatusView::default()
         },
@@ -1532,6 +1547,7 @@ fn a_fresh_status_answers_for_my_own_holds_but_not_for_hot_files() {
                     area: area("api:billing"),
                     holder: handle("bob"),
                     item: ItemId(3),
+                    managed_run: false,
                 }],
                 ..StatusView::default()
             },
@@ -1577,6 +1593,7 @@ fn another_members_hold_in_the_status_does_not_answer_for_me() {
                     area: area("api:billing"),
                     holder: handle("alice"),
                     item: ItemId(4),
+                    managed_run: false,
                 }],
                 ..StatusView::default()
             },
@@ -4170,6 +4187,81 @@ fn a_refused_tool_call_leaves_no_sign_of_life() {
     let allowed = reply(&run(&world, "neutral", "before-tool", &shell));
     assert_eq!(allowed["decision"], "no_objection", "{allowed}");
     assert_eq!(world.0.borrow().touched, ["worktree2"]);
+}
+
+#[test]
+fn a_shell_command_addressing_a_sibling_tree_cannot_use_the_run_hold() {
+    let world = World::new().with(|state| {
+        state.run_root = Some("/pool/worktree1");
+        state.records = vec![record("s-1", "worktree1", None)];
+    });
+    let command = |directory: &str| {
+        worktree_input(json!({
+            "cwd": "/pool/worktree1",
+            "tool": {"kind": "shell", "command": format!("git -C {directory} status")}
+        }))
+    };
+    let sibling = reply(&run(
+        &world,
+        "neutral",
+        "before-tool",
+        &command("/pool/worktree2"),
+    ));
+    assert_eq!(sibling["decision"], "deny", "{sibling}");
+    let own = reply(&run(
+        &world,
+        "neutral",
+        "before-tool",
+        &command("/pool/worktree1"),
+    ));
+    assert_eq!(own["decision"], "no_objection", "{own}");
+}
+
+#[test]
+fn a_managed_edit_cannot_rely_on_a_cached_member_hold() {
+    let world = World::new().with(|state| {
+        state.run_root = Some("/work");
+        state.noted = vec![Cached {
+            value: area("api:billing"),
+            at: at(0),
+        }];
+        state.answers = Ok(vec![PathAnswer::NeedsClaim]);
+    });
+    let value = reply(&run(
+        &world,
+        "neutral",
+        "before-tool",
+        &edit(&["src/billing/totals.rs"]),
+    ));
+    assert_eq!(value["decision"], "deny", "{value}");
+}
+
+#[test]
+fn a_managed_edit_requires_an_answer_from_the_server() {
+    let world = World::new().with(|state| {
+        state.run_root = Some("/work");
+        state.answers = Err(PortError::Unavailable(
+            "The server is unavailable.".to_owned(),
+        ));
+    });
+    let value = reply(&run(
+        &world,
+        "neutral",
+        "before-tool",
+        &edit(&["src/billing/totals.rs"]),
+    ));
+    assert_eq!(value["decision"], "deny", "{value}");
+}
+
+#[test]
+fn a_managed_guest_cannot_retake_a_worktree_its_driver_no_longer_holds() {
+    let world = World::new().with(|state| state.run_root = Some("/pool/worktree1"));
+    let input = worktree_input(json!({
+        "cwd": "/pool/worktree1",
+        "tool": {"kind": "shell", "command": "pwd"}
+    }));
+    let value = reply(&run(&world, "neutral", "before-tool", &input));
+    assert_eq!(value["decision"], "deny", "{value}");
 }
 
 #[test]

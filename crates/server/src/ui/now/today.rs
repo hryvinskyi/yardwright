@@ -153,6 +153,7 @@ mod tests {
                     item: ItemId(id),
                     member: MemberId(1),
                     session: SessionId(1),
+                    run: None,
                     host: HostName::parse("laptop").unwrap(),
                     areas: Default::default(),
                     wide: None,

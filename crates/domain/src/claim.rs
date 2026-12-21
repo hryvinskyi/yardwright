@@ -38,6 +38,8 @@ pub struct Claim {
     pub member: MemberId,
     /// The session that took or last renewed it.
     pub session: SessionId,
+    /// The run that owns this claim, when it is tied to a managed worktree.
+    pub run: Option<String>,
     /// The host of that session.
     pub host: HostName,
     /// The areas the claim holds while it is live, each declared or gained by an edit, each with
@@ -65,6 +67,12 @@ pub struct Claim {
 }
 
 impl Claim {
+    /// Whether this claim can collide with another claim in the branch radar.
+    pub(crate) fn can_overlap(&self, other: &Self) -> bool {
+        self.item != other.item
+            && (self.member != other.member || self.run.is_some() || other.run.is_some())
+    }
+
     /// Whether the claim is live: in review, or seen within `stale_after` of `now`. A claim in
     /// review never goes stale, since its open pull requests are its sign of life; a claim seen in
     /// the future (another machine's clock running ahead) is live.
@@ -198,6 +206,8 @@ pub struct ClaimRequest {
     pub by: MemberId,
     /// The session asking.
     pub session: SessionId,
+    /// The managed run asking, or none for an ordinary claim.
+    pub run: Option<String>,
     /// That session's host.
     pub host: HostName,
     /// The areas to declare.
@@ -256,6 +266,9 @@ impl ClaimOutcome {
 /// Why a claim is refused.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ClaimRefused {
+    /// The claim cannot change its run identity or its run's session through renewal.
+    #[error("the claim belongs to a different session or run")]
+    RunConflict,
     /// Another member's live claim holds the item.
     #[error("another member holds this item")]
     HeldBy {
@@ -362,6 +375,11 @@ pub fn decide_claim(
     let stale_after = settings.stale_after();
     match current {
         Some(existing) if existing.member == request.by => {
+            if (existing.run.is_some() || request.run.is_some())
+                && (existing.session != request.session || existing.run != request.run)
+            {
+                return Err(ClaimRefused::RunConflict);
+            }
             if request.kind.is_some_and(|kind| kind != existing.kind) {
                 return Err(ClaimRefused::KindFixed {
                     kind: existing.kind,
@@ -801,6 +819,7 @@ fn new_claim(
         item: request.item,
         member: request.by,
         session: request.session,
+        run: request.run.clone(),
         host: request.host.clone(),
         areas,
         wide,
