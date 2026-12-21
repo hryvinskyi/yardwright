@@ -24,6 +24,7 @@ use yw_domain::slot::Purpose;
 use yw_domain::worktree::{PoolId, WorktreeName};
 use yw_run::RunKey;
 
+use super::journal::Journal;
 use crate::commands::worktree::pool::Pool;
 use crate::commands::worktree::project::ShellCommands;
 use crate::commands::worktree::rescue::Author;
@@ -270,6 +271,7 @@ impl Lease {
         connection: &Connection,
         ctx: &Context,
         stop: Arc<AtomicBool>,
+        journal: &Journal,
     ) -> Result<Watch, Failure> {
         let pool = self.connected_pool(connection, ctx)?;
         self.check_pool(&pool)?;
@@ -279,9 +281,16 @@ impl Lease {
             .separate(ClientOptions::default())
             .map_err(|error| connection.failed(error))?;
         let (done, done_rx) = mpsc::channel();
+        let journal = journal.clone();
         let thread = thread::Builder::new()
             .name("yw-pool-heartbeat".to_owned())
-            .spawn(move || lease.watch_until_done(&client, &pool, &stop, &done_rx))
+            .spawn(move || {
+                if let Err(reason) = lease.watch_until_done(&client, &pool, &stop, &done_rx)
+                    && !stop.swap(true, Ordering::AcqRel)
+                {
+                    journal.note(&format!("stop_lease {reason}"));
+                }
+            })
             .map_err(local_state)?;
         Ok(Watch {
             done,
@@ -295,35 +304,29 @@ impl Lease {
         pool: &Pool,
         stop: &AtomicBool,
         done: &Receiver<()>,
-    ) {
-        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+    ) -> Result<(), &'static str> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-        else {
-            stop.store(true, Ordering::Release);
-            return;
-        };
+            .map_err(|_| "heartbeat_runtime_failed")?;
         while !stop.load(Ordering::Acquire) && done.try_recv().is_err() {
-            let result = runtime.block_on(async {
-                tokio::time::timeout(BEAT_LIMIT, self.beat(client, pool)).await
-            });
-            if !matches!(result, Ok(Ok(()))) {
-                stop.store(true, Ordering::Release);
-                break;
-            }
+            runtime
+                .block_on(async { tokio::time::timeout(BEAT_LIMIT, self.beat(client, pool)).await })
+                .map_err(|_| "heartbeat_timeout")??;
             if done.recv_timeout(BEAT_EVERY) != Err(RecvTimeoutError::Timeout) {
                 break;
             }
         }
+        Ok(())
     }
 
-    async fn beat(&self, client: &Client, pool: &Pool) -> Result<(), Failure> {
-        self.check_pool(pool)?;
+    async fn beat(&self, client: &Client, pool: &Pool) -> Result<(), &'static str> {
+        self.check_pool(pool).map_err(|_| "local_hold_invalid")?;
         let held = holds(client, &self.machine, &self.pool)
             .await
-            .map_err(|_| lease_lost())?;
+            .map_err(|error| heartbeat_error(&error, "hold_lookup_failed"))?;
         if !held.iter().any(|hold| self.remote_hold(hold)) {
-            return Err(lease_lost());
+            return Err("remote_hold_missing");
         }
         let seen_at = SystemClock.now();
         let request = BeatWorktreesRequest {
@@ -342,23 +345,23 @@ impl Lease {
         let answer = client
             .beat_worktrees(&request)
             .await
-            .map_err(|_| lease_lost())?;
+            .map_err(|error| heartbeat_error(&error, "heartbeat_request_failed"))?;
         if !answer.kept.iter().any(|hold| {
             hold.worktree == self.worktree
                 && hold.holder_session == self.session
                 && hold.agent.is_none()
                 && hold.item == Some(self.item)
         }) {
-            return Err(lease_lost());
+            return Err("heartbeat_not_kept");
         }
-        self.check_pool(pool)?;
+        self.check_pool(pool).map_err(|_| "local_hold_changed")?;
         let holder = BeatBy {
             session_id: self.session,
             agent: None,
         };
         pool.files()
             .touch_beat(&self.worktree, seen_at, Some(&holder))
-            .map_err(local_state)
+            .map_err(|_| "local_beat_write_failed")
     }
 
     fn local_pool(&self, ctx: &Context) -> Result<Pool, Failure> {
@@ -389,6 +392,16 @@ impl Lease {
             && hold.item == Some(self.item)
             && hold.purpose == self.purpose
             && hold.taken_at == self.taken_at
+    }
+}
+
+// Do not put remote messages, URLs or local paths into the activity log.
+fn heartbeat_error(error: &ClientError, fallback: &'static str) -> &'static str {
+    match error {
+        ClientError::Timeout { .. } => "heartbeat_timeout",
+        ClientError::Network { .. } => "heartbeat_network",
+        ClientError::Unauthorized { .. } => "heartbeat_unauthorized",
+        _ => fallback,
     }
 }
 

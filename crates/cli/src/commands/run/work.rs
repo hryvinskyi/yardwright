@@ -543,18 +543,54 @@ async fn ask_to_stop(key: &RunKey, journal: &Journal, process: u32) -> Result<()
     Ok(())
 }
 
-/// A flag raised by the signals that would end the process. Another of them changes nothing: the
-/// run still ends its agent or check before the process ends, so none is left at work in its tree.
-fn stop_on_signals() -> Arc<AtomicBool> {
+// Signal handlers only set atomics. Write the activity entry on the driver thread,
+// including on early returns, and remove both registrations when the driver exits.
+struct SignalLog<'a> {
+    journal: &'a Journal,
+    received: Arc<std::sync::atomic::AtomicUsize>,
+    registrations: Vec<signal_hook::SigId>,
+}
+
+impl Drop for SignalLog<'_> {
+    fn drop(&mut self) {
+        use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+        for id in self.registrations.drain(..) {
+            signal_hook::low_level::unregister(id);
+        }
+        let name = match i32::try_from(self.received.load(Ordering::SeqCst)) {
+            Ok(SIGTERM) => "SIGTERM",
+            Ok(SIGINT) => "SIGINT",
+            Ok(SIGHUP) => "SIGHUP",
+            _ => return,
+        };
+        self.journal.note(&format!("stop_signal {name}"));
+    }
+}
+
+fn stop_on_signals(journal: &Journal) -> (Arc<AtomicBool>, SignalLog<'_>) {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
     use signal_hook::flag;
     let stop = Arc::new(AtomicBool::new(false));
+    let mut log = SignalLog {
+        journal,
+        received: Arc::default(),
+        registrations: Vec::new(),
+    };
     for signal in [SIGTERM, SIGINT, SIGHUP] {
-        if let Err(error) = flag::register(signal, Arc::clone(&stop)) {
-            tracing::debug!(error = %error, "a signal that stops a run could not be caught");
+        let value = usize::try_from(signal).unwrap_or_default();
+        for registration in [
+            flag::register(signal, Arc::clone(&stop)),
+            flag::register_usize(signal, Arc::clone(&log.received), value),
+        ] {
+            match registration {
+                Ok(id) => log.registrations.push(id),
+                Err(error) => {
+                    tracing::debug!(error = %error, "could not register run signal handler")
+                }
+            }
         }
     }
-    stop
+    (stop, log)
 }
 
 fn checkout_forge(trees: &Trees, settings: &RunSettings) -> Result<GhForge, Failure> {
@@ -604,7 +640,7 @@ async fn drive(
 ) -> Result<(), Failure> {
     let key = record.progress.run.key().clone();
     record.interrupt_stage();
-    let stop = stop_on_signals();
+    let (stop, _signals) = stop_on_signals(journal);
     if record.publication.is_none()
         && let Some(limit) = record.progress.run.limit_before_work()
     {
@@ -660,7 +696,7 @@ async fn drive(
         .filter(|_| record.progress.run.state().is_working())
     {
         confirm_slot(connection, ctx, &record).await?;
-        Some(lease.watch(connection, ctx, Arc::clone(&stop))?)
+        Some(lease.watch(connection, ctx, Arc::clone(&stop), journal)?)
     } else {
         None
     };

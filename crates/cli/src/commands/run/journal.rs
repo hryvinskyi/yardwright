@@ -329,7 +329,8 @@ impl Journal {
             .append(true)
             .mode(0o600)
             .open(self.dir.join(LOG))
-            .and_then(|mut log| writeln!(log, "{at} {line}"));
+            // The lease monitor may append concurrently with the driver.
+            .and_then(|mut log| log.write_all(format!("{at} {line}\n").as_bytes()));
         if let Err(error) = written {
             tracing::debug!(error = %error, "a run's log could not be written");
         }
