@@ -6,14 +6,19 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::OffsetDateTime;
 
-use super::kinds::{CloseRules, CommentRules, CreateIssueRules, KindRules, SetFieldsRules};
+use super::kinds::{
+    AddIssueLabelRules, CloseRules, CommentRules, CreateIssueRules, KindRules, SetFieldsRules,
+};
 use super::pacing::{MOST_ATTEMPTS, retry_wait};
 use super::values::{
-    CloseReason, CommentBody, CommentKey, CommentMarker, IssueBody, IssueNumber, TrackerRepo,
+    CloseReason, CommentBody, CommentKey, CommentMarker, IssueBody, IssueLabel, IssueNumber,
+    LabelEventRef, LabelRun, TrackerRepo,
 };
+use crate::commit::CommitSha;
 use crate::ids::{ActionId, ItemId, MemberId};
 use crate::item::Title;
 use crate::member::{ExternalLogin, Role};
+use crate::review::PrRef;
 
 /// What blocks a member's unfinished actions once the member is removed from the project.
 pub const MEMBER_REMOVED: &str = "member_removed";
@@ -44,7 +49,7 @@ impl ActionOn {
 }
 
 /// An issue or pull request of the tracker, named by its repository and number.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ActionTarget {
     /// Its repository.
     pub repo: TrackerRepo,
@@ -130,15 +135,18 @@ pub enum ActionKind {
     Comment,
     /// Closes an item's issue.
     Close,
+    /// Adds an existing label to an item's issue.
+    AddIssueLabel,
 }
 
 impl ActionKind {
     /// Every kind.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::CreateIssue,
         Self::SetFields,
         Self::Comment,
         Self::Close,
+        Self::AddIssueLabel,
     ];
 
     /// The name the kind is stored by.
@@ -148,6 +156,7 @@ impl ActionKind {
             Self::SetFields => "set_fields",
             Self::Comment => "comment",
             Self::Close => "close",
+            Self::AddIssueLabel => "add_issue_label",
         }
     }
 
@@ -163,6 +172,7 @@ impl ActionKind {
             Self::SetFields => &SetFieldsRules,
             Self::Comment => &CommentRules,
             Self::Close => &CloseRules,
+            Self::AddIssueLabel => &AddIssueLabelRules,
         }
     }
 }
@@ -196,6 +206,45 @@ pub struct Close {
     pub comment: Option<CommentBody>,
 }
 
+/// The verified event for which an issue gets a label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LabelEvent {
+    /// A release that includes the item's pull request.
+    Delivered,
+    /// Closure attributed to the item's run.
+    Closed,
+}
+
+impl LabelEvent {
+    /// The stored event name.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Delivered => "delivered",
+            Self::Closed => "closed",
+        }
+    }
+}
+
+/// One verified event's additive label write for an item's issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddIssueLabel {
+    /// The issue named by the proof when the action was filed.
+    pub target: ActionTarget,
+    /// The existing repository label to add.
+    pub label: IssueLabel,
+    /// The run the proof covers.
+    pub run: LabelRun,
+    /// What happened to the work.
+    pub event: LabelEvent,
+    /// The release or closure event named by the proof.
+    pub event_ref: LabelEventRef,
+    /// The pull request of the work.
+    pub pr: PrRef,
+    /// The checked commit of the pull request.
+    pub checked_sha: CommitSha,
+}
+
 /// What an action writes. A board update carries nothing: it writes the row as the item is when
 /// it runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,6 +258,8 @@ pub enum ActionPayload {
     Comment(Comment),
     /// Closes the issue.
     Close(Close),
+    /// Adds an existing label to the issue.
+    AddIssueLabel(AddIssueLabel),
 }
 
 impl ActionPayload {
@@ -219,6 +270,7 @@ impl ActionPayload {
             Self::SetFields => ActionKind::SetFields,
             Self::Comment(_) => ActionKind::Comment,
             Self::Close(_) => ActionKind::Close,
+            Self::AddIssueLabel(_) => ActionKind::AddIssueLabel,
         }
     }
 }
@@ -415,11 +467,11 @@ impl Action {
     }
 
     /// `by` tries a blocked or failed action again, with every attempt back. One blocked because
-    /// its author left the project is written with the token of `by` from now on; answers whether
+    /// its author left the project uses the token of `by` only if transferable. Returns whether
     /// it is.
     ///
     /// # Errors
-    /// [`ActionTransitionError`] unless it is blocked or failed.
+    /// [`ActionTransitionError`] unless it is blocked or failed and any required transfer is allowed.
     pub fn retry(
         &mut self,
         at: OffsetDateTime,
@@ -431,6 +483,12 @@ impl Action {
         )?;
         let taken_over = self.state == ActionState::Blocked
             && self.last_error.as_deref() == Some(MEMBER_REMOVED);
+        if taken_over && !self.payload.kind().rules().transferable() {
+            return Err(ActionTransitionError {
+                from: self.state,
+                to: ActionState::Queued,
+            });
+        }
         if taken_over {
             self.author = Some(by);
         }

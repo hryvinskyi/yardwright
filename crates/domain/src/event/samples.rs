@@ -416,6 +416,7 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             item: ITEM,
             by: BOB,
             digest: EvidenceDigest::parse(&"e".repeat(64)).unwrap(),
+            run_checks: false,
         }),
         EventKind::ItemPublished(ItemPublished {
             item: ITEM,

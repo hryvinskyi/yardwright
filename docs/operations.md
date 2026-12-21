@@ -274,7 +274,7 @@ step of the reader's passes. What has already begun ends under the old token: th
 the step being run. The writes left wait for a token, or are made under the new one at the next pass.
 
 Removing a member deletes their token; their writes still waiting end `blocked` (`member_removed`), and an admin's
-`yw tracker retry` makes one under the admin's own token.
+`yw tracker retry` makes one under the admin's own token. An issue label attestation stays with its author.
 
 ### The key file
 
@@ -500,7 +500,7 @@ yw tracker retry 17    # queue it again, every attempt back
 yw tracker cancel 17   # drop it; it is never made
 ```
 
-A write blocked because its member left the project is made under the admin's own token once retried. A write
+An admin can retry a departed member's writes under the admin's own token except for issue label attestations. A write
 `waiting_for_token` needs no admin: it is made at the first pass after its member stores a token GitHub takes
 (`yw tracker token set`). Agents see the same through the `yw_tracker` tool.
 
@@ -887,6 +887,114 @@ next waiter — for every project served here with a hold, a waiter or an offer 
 [waiting areas](#feature-work-over-debt-work)). The sweep stops when the server is told to stop,
 after the requests in flight, and finishes a sweep it is running before the write-ahead log is checkpointed. An admin
 ends any hold with `yw admin slot force-release <slot> --reason …`; the holder is sent the reason.
+
+## Local runs
+
+The client owns the branch, agent processes and private journal. Start with the [run settings](../README.md#runs-a-work-item-taken-to-a-pull-request)
+in the common Git directory. Keep that file and the programs it invokes under the operator's control.
+Checks execute repository code as the local user. Give them only the permissions and environment they need.
+Run `yw doctor` and `yw run preflight` before your first item. An offline check cannot establish a live
+sign-in, prove that hooks fired, reserve a worktree or confirm remote write permissions.
+
+Upgrade the server before using the new run client. The client needs support for run notes,
+conditional release and pull request settlement even when labels are off. An older server may
+reject a handoff after the agent has worked. Keep the journal and resume after upgrading. If an
+answer was recorded but the hold could not be lifted, retry the same answer with `yw run answer`.
+A different answer for the same turn is refused.
+
+### Require evidence before a push
+
+In addition to the required `[[run.checks]]` entries, the following optional stages accept named shell
+commands. Replace the example paths with trusted programs installed outside the checkout.
+
+```toml
+[[run.prepare]]
+name = "Prepare the test environment"
+command = "/opt/widgets/bin/prepare"
+
+[[run.before_push]]
+name = "Verify review and documentation"
+command = "/opt/widgets/bin/check-evidence"
+```
+
+Preparation runs after the claim in the assigned tree. It can repeat after interruption. Make it safe to
+run twice and leave the Git tree clean. The regular checks run there after the implementation commit.
+The last stage runs outside that tree in a private records directory. The verifier receives `YW_RUN`
+and `YW_CHECKED_SHA`. Have it consult trusted records for that exact run and commit and exit nonzero if
+a required result is absent, stale or unsuccessful. A successful command is only as reliable as its
+verifier. An independent process review, a documentation check and a journal entry each need their
+own evidence if required by the project.
+
+### Recover a run
+
+1. Read `yw run log <run>`. Inspect the saved branch or retained tree before changing it. Keep the
+   journal private. It can contain the item text, tool output and answers.
+2. For an interrupted run, restore the original settings and selected programs. Use `yw run resume <run>`
+   from that checkout. Saved limits remain in force. A changed commit requires new checks and review.
+   If a capped turn lost its usage, further agent work stops. Inspect what survived before starting over.
+3. If publication is pending, check the exact repository, base, head branch and SHA. A recorded create
+   request may already have reached GitHub. When the result is uncertain, resume checks for the PR
+   without resending the request. If GitHub explicitly refused creation, correct the reported problem
+   and resume to retry. A push that would replace an unexpected remote commit is refused.
+4. If only a claim handoff or a PR label is pending, restore the missing permission or label and resume.
+   Completed handoffs are retained. The agents do not run again for these retries. A pending label
+   does not prevent `yw run status` from settling a recorded pull request.
+5. To stop active work, use `yw run stop <run>`. For a waiting question use `yw run answer <run> -`
+   and supply the answer on standard input, or stop to release the hold.
+
+### Optional labels
+
+Labels are off by default. Create the required labels separately before enabling them. To add an existing
+label only after a confirmed creation response, set `pr = "factory:pr"` in `[run.labels]`. A pull request
+found during recovery cannot establish who opened it. The client adds the label through REST and keeps
+other labels intact. Labels carry no permission to merge, release or close an issue.
+
+For issue labels, enable the tracker and install a trusted verifier outside the checkout. Use its
+canonical absolute path and replace the example digest with the first field of
+`shasum -a 256 /opt/widgets/bin/verify-release`. Keep the verifier and its inputs under operator
+control. Leave delivery disabled if you cannot establish which commits a release includes.
+
+```toml
+[run.labels]
+pr = "factory:pr"
+delivered = "factory:delivered"
+
+[run.labels.delivered_verifier]
+program = "/opt/widgets/bin/verify-release"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+timeout = "10s"
+```
+
+After a release, run `yw run reconcile <run>`. For each issue the verifier reads one JSON object
+on standard input with `item`, `repo`, `number`, `pr`, `checked_sha`, `run` and `event`. Check those facts
+against the release record. A release can include a PR that the forge never marked merged. A merged
+or closed PR alone proves no release. Exit nonzero when proof is missing. On success return a JSON
+object of at most 8192 bytes with the original object in `facts`, a stable event identifier in
+`event_ref` and `"proof": "release_inclusion"`. The tracker queues the addition and deduplicates
+repeat submissions. Check `yw tracker status` for pending writes. A permission refusal on one
+repository blocks its action. Restore access before retrying. An administrator cannot take over a
+departed member's issue label attestation. A newly authorized filing needs its own proof.
+
+Only sites with an independent record of closure by the factory should set `closed = "factory:closed"`
+and supply a separate `[run.labels.closed_verifier]` with the same fields. It must attest
+`factory_closure`. Human and QA closures do not qualify. Reconciliation never closes an issue.
+
+The issue label queue needs the server migration that adds `add_issue_label` to `tracker_actions`.
+Take a [snapshot](#snapshots) before upgrading. Verify pending actions and the next action number on a
+restored copy. To roll back, stop the upgraded server, preserve its database and restore the pre-upgrade
+snapshot with the matching server version. Account for writes since the snapshot before resuming the worker.
+
+### Repositories requiring a pool
+
+Set `worktree = "pool"` under `[run]` when standalone trees are forbidden. This mode currently refuses
+a run before claiming work. A pool hold belongs to a session or agent. The launcher and its agents
+cannot yet share a hold by run identity. Keep this setting in place while support is unavailable.
+
+Before enabling pooled runs, test two concurrent runs by one member in different trees. Verify that
+each agent can use only its own tree. Exhaust the pool and check that no standalone tree appears.
+Interrupt preparation, lose a heartbeat, time out a check, stop and resume the driver. In each case
+verify that unsaved work survives before reset, preparation can repeat, and a released tree can be
+taken again. Never remove a pool tree through Git.
 
 ## Worktrees
 

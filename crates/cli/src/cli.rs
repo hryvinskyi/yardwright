@@ -194,6 +194,14 @@ impl Command {
     pub fn reports_after(&self, switched_off: bool) -> bool {
         match self {
             Self::Sync(_) | Self::Mcp(_) | Self::SelfUpdate(_) => false,
+            Self::Run(args)
+                if matches!(
+                    args.action,
+                    Some(RunAction::Preflight | RunAction::Log { .. })
+                ) =>
+            {
+                false
+            }
             Self::Check(args) => !(args.push && switched_off),
             _ => true,
         }
@@ -683,13 +691,24 @@ pub struct RunArgs {
     /// repository declares. Repeat it for several.
     #[arg(long = "area")]
     pub areas: Vec<String>,
+    /// Another item you already hold that this pull request will deliver. Repeat for several.
+    #[arg(long = "related", value_parser = ItemKey::parse)]
+    pub related: Vec<ItemKey>,
 }
 
 /// What `yw run` does with runs on this machine.
 #[derive(Debug, Subcommand)]
 pub enum RunAction {
+    /// Inspect local run settings and prerequisites without starting a run.
+    Preflight,
     /// List the runs, and settle the ones whose pull request was merged or closed.
     Status,
+    /// Verify and queue opted-in issue labels for a run's recorded pull request.
+    Reconcile {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+    },
     /// Go on with a run that stopped before it was done, where it stopped.
     Resume {
         /// The run's key.
@@ -1274,7 +1293,7 @@ pub enum TrackerCommand {
     Comment(TrackerCommentArgs),
     /// Queue a blocked or failed write again, with every attempt back: one of your own, or, as an
     /// admin, anyone's. One blocked because its author left the project is written with your
-    /// token from then on.
+    /// token from then on. Issue label attestations cannot be transferred.
     Retry(TrackerActionArgs),
     /// Drop a write that has not been made, so it never is: one of your own, or, as an admin,
     /// anyone's.

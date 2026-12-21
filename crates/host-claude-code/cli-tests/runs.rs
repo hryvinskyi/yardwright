@@ -13,6 +13,19 @@ mod lab;
 
 use lab::{Lab, Program, git, text};
 
+#[path = "checks.rs"]
+mod checks;
+#[path = "diagnostics.rs"]
+mod diagnostics;
+#[path = "profiles.rs"]
+mod profiles;
+#[path = "publication.rs"]
+mod publication;
+#[path = "reconciliation.rs"]
+mod reconciliation;
+#[path = "work_recovery.rs"]
+mod work_recovery;
+
 /// Claude Code as far as a run uses it: its session start runs yw's hook unless a file `no-hooks`
 /// is beside it, the implementer writes the fix, the reviewer approves. Each call keeps its prompt
 /// and its arguments beside it, as `<implement|review>-prompt-<n>` and `-args-<n>`. A file
@@ -78,6 +91,25 @@ fn agent_runs(lab: &Lab) -> bool {
 #[test]
 fn a_run_takes_an_item_to_a_pull_request_and_its_merge_completes_the_item() {
     let lab = lab(true);
+    git(&lab.api, &["push", "origin", "main"]);
+    let other = lab.root.path().join("other.git");
+    git(
+        &lab.api,
+        &[
+            "remote",
+            "set-url",
+            "--push",
+            "origin",
+            other.to_str().unwrap(),
+        ],
+    );
+    git(
+        &lab.api,
+        &["remote", "add", "delivery", lab.remote().to_str().unwrap()],
+    );
+    let settings = lab.api.join(".git/yw/run.toml");
+    let original = fs::read_to_string(&settings).unwrap();
+    fs::write(&settings, original.replace("\"main\"", "\"delivery/main\"")).unwrap();
     let item = lab.item(7, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
     assert!(ran.status.success(), "{}", text(&ran.stderr));
@@ -87,11 +119,16 @@ fn a_run_takes_an_item_to_a_pull_request_and_its_merge_completes_the_item() {
 
     let pushed = git(
         &lab.remote(),
-        &["for-each-ref", "--format=%(refname:short) %(subject)"],
+        &[
+            "for-each-ref",
+            "--format=%(refname:short) %(subject)",
+            "refs/heads/alice",
+        ],
     );
+    let id = lab.item_json(&item)["item"]["id"].to_string();
     assert_eq!(
         pushed.trim(),
-        format!("{} Skip refunds of zero", lab.branch(&item))
+        format!("{} Work item {id}", lab.branch(&item))
     );
     let claim = &lab.item_json(&item)["claim"];
     assert_eq!(claim["review"]["prs"][0], "acme/api#7", "{claim}");
@@ -112,6 +149,10 @@ fn a_run_takes_an_item_to_a_pull_request_and_its_merge_completes_the_item() {
         text(&lab.yw(&["run", "log", &key]).stdout).contains("merged; #"),
         "the log says nothing of the merge"
     );
+    let calls = lab.calls_of("forge");
+    assert!(calls.contains("GET repos/acme/api/pulls?"), "{calls}");
+    assert!(calls.contains("POST repos/acme/api/pulls\n"), "{calls}");
+    assert!(calls.contains("GET repos/acme/api/pulls/7\n"), "{calls}");
 }
 
 #[test]
@@ -253,6 +294,9 @@ fn an_agent_that_asks_waits_on_the_item_for_the_answer_and_goes_on_with_it() {
         "{told}"
     );
     assert!(told.contains("No fee: skip it."), "{told}");
+    let review = fs::read_to_string(lab.bin.join("review-prompt-1")).unwrap();
+    assert!(review.contains("Is a refund of zero charged a fee?"));
+    assert!(review.contains("No fee: skip it."));
     let args = fs::read_to_string(lab.bin.join("implement-args-2")).unwrap();
     assert!(args.contains("--resume s-1"), "{args}");
     let done = lab.item_json(&item);
@@ -264,7 +308,7 @@ fn an_agent_that_asks_waits_on_the_item_for_the_answer_and_goes_on_with_it() {
     assert!(done.to_string().contains("Answer to run"), "{done}");
     let body = fs::read_to_string(lab.bin.join("body")).unwrap();
     assert!(
-        body.contains("## Assumptions") && body.contains("- A refund of exactly zero only."),
+        body.contains("Checked commit") && !body.contains("A refund of exactly zero only."),
         "{body}"
     );
 }
@@ -421,4 +465,18 @@ fn a_run_named_for_a_program_yw_does_not_run_yet_is_refused_before_it_claims_any
     );
     assert_eq!(lab.item_json(&item)["claim"], Value::Null);
     assert_eq!(lab.calls_of("codex"), "");
+}
+
+#[test]
+fn a_question_turn_cannot_supply_the_hooks_of_the_answer_turn() {
+    let lab = lab(true);
+    fs::write(lab.bin.join("ask-implement"), "").unwrap();
+    let item = lab.item(21, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    fs::write(lab.bin.join("no-hooks"), "").unwrap();
+    let answer = lab.yw(&["run", "answer", &key, "No fee."]);
+    assert!(answer.status.success(), "{}", text(&answer.stderr));
+    assert_eq!(lab.calls("implement"), 2);
+    assert_eq!(lab.calls("review"), 0);
+    assert_eq!(lab.creates(), 0);
 }

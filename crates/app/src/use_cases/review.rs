@@ -38,6 +38,9 @@ use crate::use_cases::tracker_forge::outside_forge_refused;
 use crate::use_cases::wide_asks::Announcer;
 use crate::work::Work;
 
+mod run_publication;
+pub use run_publication::{RecordRunReview, RunReview, SettleRunReview, VerifiedEnd};
+
 /// What a holder asks: record this pull request on their claim of `item`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartReviewInput {
@@ -120,7 +123,20 @@ impl StartReview {
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let settings = work.project_settings(&self.hot_rules).await?;
-        let item = existing_item(&mut work, input.item).await?;
+        let reviewed = self.record(&mut work, actor, input, now, &settings).await?;
+        work.commit(&*self.notifier).await?;
+        Ok(reviewed)
+    }
+
+    async fn record(
+        &self,
+        work: &mut Work,
+        actor: &Actor,
+        input: StartReviewInput,
+        now: OffsetDateTime,
+        settings: &ProjectSettings,
+    ) -> Result<ReviewedClaim, AppError> {
+        let item = existing_item(work, input.item).await?;
         let current = work.claim(actor.project, item.id).await?;
         let claims = work.claims(actor.project).await?;
         let request = ReviewRequest {
@@ -129,9 +145,9 @@ impl StartReview {
             pr: input.pr,
             more: input.more,
         };
-        let started = match decide_review(current.as_ref(), &claims, &request, now, &settings) {
+        let started = match decide_review(current.as_ref(), &claims, &request, now, settings) {
             Ok(started) => started,
-            Err(reason) => return Err(refuse(&mut work, reason).await),
+            Err(reason) => return Err(refuse(work, reason).await),
         };
         work.save_claim(actor.project, &started.claim).await?;
         if started.added {
@@ -155,7 +171,7 @@ impl StartReview {
         let known = input.head.or_else(|| {
             learned_head(current.iter().chain(&claims), &repo?.id, &request.pr).cloned()
         });
-        let seen = pull_seen(&mut work, &request.pr).await?;
+        let seen = pull_seen(work, &request.pr).await?;
         let ended = seen.as_ref().is_some_and(|pull| pull.end.is_some());
         let head = known.or_else(|| seen.filter(|_| !ended).and_then(|pull| pull.own_branch()));
         let claim = match (head, repo) {
@@ -163,11 +179,11 @@ impl StartReview {
                 Radar {
                     ids: &*self.ids,
                     schemes: &self.ref_schemes,
-                    settings: &settings,
+                    settings,
                     now,
                 }
                 .record_branch(
-                    &mut work,
+                    work,
                     &started.claim,
                     &repo.id,
                     &head,
@@ -186,23 +202,21 @@ impl StartReview {
                 schemes: &self.ref_schemes,
                 now,
             }
-            .tell(&mut work, &started.claim, &request.pr, repo)
+            .tell(work, &started.claim, &request.pr, repo)
             .await?;
         }
         Handovers {
             ids: &*self.ids,
             schemes: &self.ref_schemes,
-            settings: &settings,
+            settings,
             now,
         }
-        .settle(&mut work)
+        .settle(work)
         .await?;
-        let reviewed = ReviewedClaim {
-            claim: Names::load(&mut work).await?.claim(claim)?,
+        Ok(ReviewedClaim {
+            claim: Names::load(work).await?.claim(claim)?,
             item: ItemName::of(&item, &self.ref_schemes),
-        };
-        work.commit(&*self.notifier).await?;
-        Ok(reviewed)
+        })
     }
 }
 
@@ -402,7 +416,11 @@ impl ReportPr {
             now,
         };
         let departure = Departure {
-            report: &report,
+            pr: &report.pr,
+            merged_base: match &report.end {
+                ReportedEnd::Merged { base, .. } => Some(base),
+                ReportedEnd::Closed => None,
+            },
             end,
             handovers: &handovers,
         };
@@ -441,7 +459,8 @@ impl ReportPr {
 
 /// A reported pull request as it leaves each claim that recorded it.
 struct Departure<'a> {
-    report: &'a PrReport,
+    pr: &'a PrRef,
+    merged_base: Option<&'a str>,
     end: PrEnd,
     handovers: &'a Handovers<'a>,
 }
@@ -460,7 +479,7 @@ impl Departure<'_> {
         let reported = PrReported {
             item,
             member,
-            pr: self.report.pr.clone(),
+            pr: self.pr.clone(),
         };
         let left = match self.end {
             PrEnd::Merged | PrEnd::MergedElsewhere => EventKind::PrMerged(reported),
@@ -523,11 +542,11 @@ impl Departure<'_> {
 
     /// How the pull request ended without delivering the work.
     fn undelivered(&self) -> String {
-        match &self.report.end {
-            ReportedEnd::Merged { base, .. } => format!(
+        match self.merged_base {
+            Some(base) => format!(
                 "was merged into {base}, which is not a branch the project protects, so its work is not delivered yet"
             ),
-            ReportedEnd::Closed => "was closed without being merged".to_owned(),
+            None => "was closed without being merged".to_owned(),
         }
     }
 
@@ -546,7 +565,7 @@ impl Departure<'_> {
             .unwrap_or_default();
         format!(
             "pull request {pr} {how}. Your claim on work item {item} \"{title}\" stays in review on {waiting}, but their merges no longer complete it: record the pull request that brings this work in (yw claim review {item} --pr <owner>/<repo>#<number>), or mark the item done yourself once it is in.",
-            pr = self.report.pr,
+            pr = self.pr,
             how = self.undelivered(),
         )
     }
@@ -554,7 +573,7 @@ impl Departure<'_> {
     fn back_from_review(&self, item: &str, title: &str) -> String {
         format!(
             "pull request {pr} {how}, so your claim on work item {item} \"{title}\" is no longer in review. You still hold it and its areas; work on it again, record the pull request that brings the work in, or release it.",
-            pr = self.report.pr,
+            pr = self.pr,
             how = self.undelivered(),
         )
     }
@@ -563,7 +582,7 @@ impl Departure<'_> {
     fn done_by_merge(&self, item: &str, title: &str) -> String {
         format!(
             "pull request {pr} merged; the claim on work item {item} \"{title}\" is done. It holds no areas any more and the item is done.",
-            pr = self.report.pr,
+            pr = self.pr,
         )
     }
 }

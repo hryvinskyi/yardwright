@@ -9,6 +9,9 @@ use yw_domain::member::Role;
 
 use crate::support::{Person, World, assert_error};
 
+#[path = "run_settlement.rs"]
+mod run_settlement;
+
 /// Two repositories, a protected main branch and a slot that freezes it; the status of `api`'s
 /// pull requests is on and does not name the holder.
 fn settings() -> Value {

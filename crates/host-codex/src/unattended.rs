@@ -1,10 +1,8 @@
 //! Codex started by a program, with no person at it: an order as `codex exec`, and the JSON events
 //! it prints a line each as an answer.
 //!
-//! The person's own configuration stays in force, since it holds the model and the provider. What it
-//! allows is narrowed on the command line: nothing is asked of a person, and the agent's commands
-//! run in Codex's sandbox, which writes only in the tree and reaches no network, so an agent can
-//! neither push nor call GitHub. A reviewer's sandbox writes nothing.
+//! This invocation shape requests workspace-write for implementation and read-only for review.
+//! An isolated profile is checked by the adapter before selecting or starting the program.
 //!
 //! Codex asks for a review's form only from a file, and reports no cost.
 
@@ -12,8 +10,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use yw_run::{
-    AgentProgram, AgentSession, Answer, Argument, Exit, Invocation, Order, REVIEW_SCHEMA, Report,
-    Said, Work, read_review,
+    AgentProfile, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
+    Order, ProfileError, REVIEW_SCHEMA, Said, Work, read_report, read_review,
 };
 
 use crate::Codex;
@@ -30,9 +28,12 @@ enum Event {
     #[serde(rename = "item.completed")]
     ItemCompleted { item: Item },
     #[serde(rename = "turn.completed")]
-    TurnCompleted {},
+    TurnCompleted { usage: Option<Value> },
     #[serde(rename = "turn.failed")]
-    TurnFailed { error: Message },
+    TurnFailed {
+        error: Message,
+        usage: Option<Value>,
+    },
     #[serde(rename = "error")]
     Error { message: String },
     #[serde(other)]
@@ -51,6 +52,12 @@ struct Message {
     message: String,
 }
 
+#[derive(Deserialize)]
+struct Usage {
+    input_tokens: u64,
+    output_tokens: u64,
+}
+
 /// What the events of one command say, read in order.
 #[derive(Default)]
 struct Told {
@@ -61,6 +68,8 @@ struct Told {
     ended: Option<Result<(), String>>,
     /// The last error Codex printed outside a turn's end.
     error: Option<String>,
+    // The total for this command. Cached input and reasoning output are already included.
+    tokens: Option<u64>,
 }
 
 impl Told {
@@ -75,13 +84,20 @@ impl Told {
                 Event::ItemCompleted { item } if item.kind == "agent_message" => {
                     told.last = item.text;
                 }
-                Event::TurnCompleted {} => told.ended = Some(Ok(())),
-                Event::TurnFailed { error } => told.ended = Some(Err(inner(&error.message))),
+                Event::TurnCompleted { usage } => told.end(Ok(()), usage),
+                Event::TurnFailed { error, usage } => told.end(Err(inner(&error.message)), usage),
                 Event::Error { message } => told.error = Some(inner(&message)),
                 Event::ItemCompleted { .. } | Event::Other => {}
             }
         }
         told
+    }
+
+    fn end(&mut self, ended: Result<(), String>, usage: Option<Value>) {
+        self.ended = Some(ended);
+        self.tokens = usage
+            .and_then(|usage| serde_json::from_value::<Usage>(usage).ok())
+            .and_then(|usage| usage.input_tokens.checked_add(usage.output_tokens));
     }
 }
 
@@ -95,30 +111,81 @@ impl AgentProgram for Codex {
     }
 
     fn variables(&self) -> &'static [&'static str] {
-        &["CODEX_HOME", "CODEX_API_KEY", "OPENAI_API_KEY"]
+        &[]
+    }
+
+    #[cfg(unix)]
+    fn isolation(
+        &self,
+        directory: &std::path::Path,
+        lookup: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+        timeout: std::time::Duration,
+    ) -> Result<Option<yw_run::AgentIsolation>, yw_run::AgentIsolationError> {
+        crate::isolation::verified(directory, lookup, timeout).map(Some)
+    }
+
+    fn validate_profile(&self, profile: &AgentProfile) -> Result<(), ProfileError> {
+        profile.validate_effort(&["none", "minimal", "low", "medium", "high", "xhigh"])
     }
 
     fn invocation(&self, order: &Order<'_>) -> Invocation {
         let mut arguments: Vec<Argument> = vec!["exec".into()];
-        let sandbox = match order.work {
-            Work::Implement { session, .. } => {
-                if let Some(session) = session {
-                    arguments.extend(["resume".into(), session.id.clone().into()]);
-                }
-                "sandbox_mode=\"workspace-write\""
+        if let Some(session) = order.work.session() {
+            arguments.extend(["resume".into(), session.id.clone().into()]);
+        }
+        arguments.extend(
+            [
+                "--json",
+                "--strict-config",
+                "--ignore-rules",
+                "-c",
+                NEVER_ASK,
+                "-c",
+                "sandbox_workspace_write.network_access=false",
+                "-c",
+                "sandbox_workspace_write.exclude_slash_tmp=true",
+                "-c",
+                "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+                "-c",
+                "allow_login_shell=false",
+                "-c",
+                "shell_environment_policy.exclude=[\"YW_*\",\"CODEX_HOME\"]",
+            ]
+            .map(Argument::from),
+        );
+        match order.work {
+            Work::Implement {
+                session: Some(_), ..
+            } => {
+                arguments.extend(["-c", "sandbox_mode=\"workspace-write\""].map(Argument::from));
             }
-            Work::Review => "sandbox_mode=\"read-only\"",
-        };
-        arguments.extend(["--json", "-c", NEVER_ASK, "-c", sandbox].map(Argument::from));
-        if matches!(order.work, Work::Review) {
+            Work::Implement { session: None, .. } => {
+                arguments.extend(["--sandbox", "workspace-write"].map(Argument::from));
+            }
+            Work::Review => {
+                arguments.extend(["--sandbox", "read-only"].map(Argument::from));
+            }
+        }
+        if let Some(model) = &order.profile.model {
+            arguments.extend(["--model".into(), model.clone().into()]);
+        }
+        if let Some(effort) = &order.profile.reasoning_effort {
             arguments.extend([
-                "--output-schema".into(),
-                Argument::File {
-                    name: "review-schema.json",
-                    content: REVIEW_SCHEMA.to_owned(),
-                },
+                "-c".into(),
+                format!("model_reasoning_effort={effort:?}").into(),
             ]);
         }
+        let (name, schema) = match order.work {
+            Work::Implement { .. } => ("implement-schema.json", IMPLEMENT_SCHEMA),
+            Work::Review => ("review-schema.json", REVIEW_SCHEMA),
+        };
+        arguments.extend([
+            "--output-schema".into(),
+            Argument::File {
+                name,
+                content: schema.to_owned(),
+            },
+        ]);
         arguments.push("-".into());
         Invocation {
             program: self.command().to_owned(),
@@ -135,6 +202,7 @@ impl AgentProgram for Codex {
                 .clone()
                 .map(|id| AgentSession { id, cost: None }),
             cost: None,
+            tokens: told.tokens,
             said: said(order, exit, told),
         }
     }
@@ -161,10 +229,8 @@ fn said(order: &Order<'_>, exit: &Exit, told: Told) -> Said {
         }
     }
     match order.work {
-        Work::Implement { .. } => Said::Done(Report {
-            summary: told.last.unwrap_or_default(),
-            assumptions: Vec::new(),
-        }),
+        Work::Implement { .. } => read_report(told.last.as_deref().unwrap_or_default())
+            .unwrap_or_else(|error| Said::Broken(error.to_string())),
         Work::Review => match told.last {
             None => Said::Broken("Codex ended its review without a verdict".to_owned()),
             Some(text) => match read_review(&text) {
@@ -199,6 +265,9 @@ mod tests {
 
     use super::*;
 
+    #[path = "profile_tests.rs"]
+    mod profile_tests;
+
     const IMPLEMENT: Work<'_> = Work::Implement {
         session: None,
         commands: &[],
@@ -209,6 +278,7 @@ mod tests {
             prompt: "Fix the refund",
             work,
             budget: None,
+            profile: &AgentProfile::DEFAULT,
         }
     }
 
@@ -223,9 +293,32 @@ mod tests {
         )
     }
 
+    fn with_report(events: &str) -> String {
+        events
+            .lines()
+            .map(|line| {
+                let mut event: Value = serde_json::from_str(line).unwrap();
+                if event["item"]["type"] == "agent_message" {
+                    let report = serde_json::json!({
+                        "summary": event["item"]["text"],
+                        "questions": [],
+                        "assumptions": ["No fee"]
+                    });
+                    event["item"]["text"] = Value::String(report.to_string());
+                }
+                event.to_string()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     #[test]
     fn finished_work_is_its_last_words_with_its_thread_and_no_cost() {
-        let answer = read(IMPLEMENT, true, include_str!("../unattended/success.jsonl"));
+        let answer = read(
+            IMPLEMENT,
+            true,
+            &with_report(include_str!("../unattended/success.jsonl")),
+        );
         assert!(
             matches!(answer.said, Said::Done(report) if report.summary.starts_with("Fixed `add()`"))
         );
@@ -241,7 +334,11 @@ mod tests {
 
     #[test]
     fn a_refused_command_does_not_end_the_work() {
-        let answer = read(IMPLEMENT, true, include_str!("../unattended/refused.jsonl"));
+        let answer = read(
+            IMPLEMENT,
+            true,
+            &with_report(include_str!("../unattended/refused.jsonl")),
+        );
         assert!(matches!(answer.said, Said::Done(_)));
     }
 
@@ -337,27 +434,22 @@ mod tests {
             session: Some(&session),
             commands: &[],
         }));
-        assert_eq!(
-            texts(&invocation),
-            [
-                "exec",
-                "resume",
-                "t-1",
-                "--json",
-                "-c",
-                "approval_policy=\"never\"",
-                "-c",
-                "sandbox_mode=\"workspace-write\"",
-                "-"
-            ]
-        );
+        let args = texts(&invocation);
+        assert!(args.starts_with(&["exec", "resume", "t-1"]));
+        assert!(args.contains(&"approval_policy=\"never\""));
+        assert!(args.contains(&"sandbox_mode=\"workspace-write\""));
+        assert_eq!(args.last(), Some(&"-"));
         assert_eq!(invocation.input, "Fix the refund");
     }
 
     #[test]
     fn a_reviewer_writes_nothing_and_answers_in_the_reviews_form() {
         let invocation = Codex.invocation(&order(Work::Review));
-        assert!(texts(&invocation).contains(&"sandbox_mode=\"read-only\""));
+        assert!(
+            texts(&invocation)
+                .windows(2)
+                .any(|args| args == ["--sandbox", "read-only"])
+        );
         assert!(invocation.arguments.contains(&Argument::File {
             name: "review-schema.json",
             content: REVIEW_SCHEMA.to_owned(),

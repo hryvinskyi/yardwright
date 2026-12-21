@@ -271,13 +271,13 @@ impl World {
     /// adapter checks stored tokens, writes to the tracker and reads its boards there, and the
     /// tokens are kept under a key of its own.
     pub async fn on_github(github: &FakeGitHub) -> Self {
+        Self::on_github_url(&github.url()).await
+    }
+
+    pub async fn on_github_url(url: &str) -> Self {
         let mut world = Self::new().await;
         let adapter = Arc::new(
-            GitHubTracker::new(
-                GitHubSettings::new(&github.url()),
-                world.fakes.clock.clone(),
-            )
-            .unwrap(),
+            GitHubTracker::new(GitHubSettings::new(url), world.fakes.clock.clone()).unwrap(),
         );
         let tracker = TrackerTokens::On(TokenTools {
             sealer: Arc::new(XChaChaSealer::new(

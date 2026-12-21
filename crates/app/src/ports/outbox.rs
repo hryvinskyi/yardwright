@@ -8,8 +8,8 @@ use time::OffsetDateTime;
 
 use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
 use yw_domain::tracker::{
-    Action, ActionState, ActionTarget, CommentKey, NewAction, PassStop, TokenAllowance,
-    TrackerPass, WrittenRow,
+    Action, ActionState, ActionTarget, CommentKey, LabelEvent, LabelRun, NewAction, PassStop,
+    TokenAllowance, TrackerPass, WrittenRow,
 };
 
 use super::store::StoreResult;
@@ -73,6 +73,14 @@ pub trait TrackerActionRows: Send {
         &mut self,
         project: ProjectId,
         key: &CommentKey,
+    ) -> StoreResult<Option<Action>>;
+    /// The label action filed for an item by this run and event in the project.
+    async fn tracker_issue_label(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        run: &LabelRun,
+        event: LabelEvent,
     ) -> StoreResult<Option<Action>>;
     /// The member's unfinished actions, in the order filed.
     async fn unfinished_tracker_actions_by(

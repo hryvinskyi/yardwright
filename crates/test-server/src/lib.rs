@@ -22,8 +22,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration as StdDuration;
 
 use axum::extract::{Request, State};
+use axum::http::StatusCode;
 use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -158,6 +159,13 @@ struct Traffic {
     paths: Mutex<Vec<String>>,
     whole: Mutex<Vec<String>>,
     delay_ms: AtomicU64,
+    refusal: Mutex<Option<Refusal>>,
+}
+
+struct Refusal {
+    method: String,
+    path: String,
+    after_apply: bool,
 }
 
 impl Traffic {
@@ -197,12 +205,39 @@ async fn record(State(traffic): State<Arc<Traffic>>, request: Request, next: Nex
         headers.join("\n"),
         String::from_utf8_lossy(&bytes)
     ));
+    let refuse = {
+        let mut refusal = traffic
+            .refusal
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let matches = refusal.as_ref().is_some_and(|fault| {
+            parts.method.as_str() == fault.method && parts.uri.path() == fault.path
+        });
+        if matches { refusal.take() } else { None }
+    };
+    if refuse.as_ref().is_some_and(|fault| !fault.after_apply) {
+        return temporary_refusal();
+    }
     let request = Request::from_parts(parts, axum::body::Body::from(bytes));
     let delay = traffic.delay_ms.load(Ordering::SeqCst);
     if delay > 0 {
         tokio::time::sleep(StdDuration::from_millis(delay)).await;
     }
-    next.run(request).await
+    let answer = next.run(request).await;
+    if refuse.is_some() && answer.status().is_success() {
+        return temporary_refusal();
+    }
+    answer
+}
+
+fn temporary_refusal() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        axum::Json(
+            serde_json::json!({"error":{"code":"fixture_unavailable","message":"Try again."}}),
+        ),
+    )
+        .into_response()
 }
 
 /// A running server.
@@ -552,6 +587,29 @@ impl TestServer {
     pub fn delay_answers(&self, delay: StdDuration) {
         let millis = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
         self.traffic.delay_ms.store(millis, Ordering::SeqCst);
+    }
+
+    /// Returns one temporary failure for the named method and path, without applying the request.
+    pub fn refuse_once(&self, method: &str, path: &str) {
+        self.fail_once(method, path, false);
+    }
+
+    /// Applies the named request once but replaces its successful answer with a temporary error.
+    pub fn refuse_response_once(&self, method: &str, path: &str) {
+        self.fail_once(method, path, true);
+    }
+
+    fn fail_once(&self, method: &str, path: &str, after_apply: bool) {
+        let mut refusal = self
+            .traffic
+            .refusal
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *refusal = Some(Refusal {
+            method: method.to_owned(),
+            path: path.to_owned(),
+            after_apply,
+        });
     }
 
     /// Stops serving: from now on the server cannot be reached, its event streams closed.

@@ -369,6 +369,7 @@ fn status_of(error: &AppError) -> StatusCode {
             ..
         })
         | AppError::ForceRelease(ForceReleaseRefused::NoClaim)
+        | AppError::RunReviewChanged
         | AppError::Review(Refusal {
             reason:
                 ReviewRefused::HolderOnly(HolderOnly::NoClaim)
@@ -501,11 +502,14 @@ const fn tracker_status(refused: &TrackerRefused) -> StatusCode {
         | TrackerRefused::Off
         | TrackerRefused::NotRetryable { .. }
         | TrackerRefused::NotCancellable { .. }
-        | TrackerRefused::KeyTaken { .. } => StatusCode::CONFLICT,
+        | TrackerRefused::KeyTaken { .. }
+        | TrackerRefused::LabelConflict => StatusCode::CONFLICT,
         TrackerRefused::UnknownOption(_)
         | TrackerRefused::ReaderUnknown { .. }
         | TrackerRefused::UnknownRepo { .. }
-        | TrackerRefused::RepoUnreadable { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+        | TrackerRefused::RepoUnreadable { .. }
+        | TrackerRefused::LabelTarget
+        | TrackerRefused::LabelProof => StatusCode::UNPROCESSABLE_ENTITY,
         TrackerRefused::Paused { .. }
         | TrackerRefused::CallFailed
         | TrackerRefused::NoConnection
@@ -558,7 +562,10 @@ fn tracker_details(refused: &TrackerRefused, details: &mut Details) {
         | TrackerRefused::NoConnection
         | TrackerRefused::BoardUnreachable
         | TrackerRefused::NoTracker
-        | TrackerRefused::ItemClosed => {}
+        | TrackerRefused::ItemClosed
+        | TrackerRefused::LabelTarget
+        | TrackerRefused::LabelProof
+        | TrackerRefused::LabelConflict => {}
     }
 }
 

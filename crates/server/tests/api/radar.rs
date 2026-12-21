@@ -426,6 +426,53 @@ async fn share_a_file(team: &Team) {
     }
 }
 
+#[tokio::test]
+async fn a_local_run_settlement_warns_the_other_holder_before_discarding_its_footprint() {
+    let team = Team::new().await;
+    on_branches(&team).await;
+    share_a_file(&team).await;
+    let review = team
+        .world
+        .post(
+            &team.bob,
+            &format!("/v1/items/{}/review", team.bobs),
+            json!({"pr": "acme/api#9", "head": BRANCHES[1]}),
+        )
+        .await;
+    assert_eq!(review.status, StatusCode::OK, "{}", review.body);
+    let settled = team
+        .world
+        .post(
+            &team.bob,
+            &format!("/v1/items/{}/review/run/settle", team.bobs),
+            json!({"pr":"acme/api#9", "claimed_at":review.body["claim"]["claimed_at"],
+               "state":"merged", "base":"main", "merged_at":"2026-03-02T09:00:00Z",
+               "evidence":"Checked commit 1111111111111111111111111111111111111111."}),
+        )
+        .await;
+    assert_eq!(settled.body, json!({"completed":true}));
+    let status = team.world.get(&team.alice, "/v1/status").await;
+    assert!(
+        status.body["overlaps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|overlap| overlap["kind"] == "main_moved"
+                && overlap["pr"] == "acme/api#9"
+                && overlap["items"][0]["id"] == team.alices),
+        "{}",
+        status.body
+    );
+    assert_eq!(
+        team.told(&team.alice)
+            .await
+            .iter()
+            .filter(|(_, body)| body.starts_with("Base moved:"))
+            .count(),
+        1
+    );
+}
+
 /// The first line of the last message `who` was told about an overlap or its order.
 async fn last_told(team: &Team, who: &Person) -> String {
     let told = team.told(who).await;

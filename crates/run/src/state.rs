@@ -22,7 +22,7 @@ pub enum State {
     Reviewing,
     /// Approved work is rebased, pushed and opened as a pull request.
     Publishing,
-    /// The checks run again on approved work that a rebase changed.
+    /// Checks and review must run again because the prior evidence is stale.
     Rechecking,
     /// The implementer asked these, and the run waits for the answer of the person who runs it.
     WaitingForAnswer(Questions),
@@ -111,6 +111,10 @@ pub enum Failure {
     NoRoundsLeft,
     /// The reviewer changed the work, so nobody reviewed what is there.
     ReviewerChangedTheWork,
+    /// The worktree or trusted execution context changed, so the work is kept for inspection.
+    WorkChanged(String),
+    /// The agent did not return a usable result; its output is stored privately.
+    AgentFailed,
     /// A piece of its work could not be done; the sentence says why.
     Broken(String),
 }

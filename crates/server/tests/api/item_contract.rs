@@ -524,6 +524,40 @@ async fn a_note_is_kept_and_only_an_admin_may_give_it_a_source_key() {
 }
 
 #[tokio::test]
+async fn people_can_replay_their_run_note_without_replacing_or_adopting_another_members_note() {
+    let team = Team::new().await;
+    let item = team
+        .world
+        .item(&team.alice, None, "Decide a refund rate")
+        .await;
+    let path = format!("/v1/items/{item}/notes");
+    let note =
+        |text| json!({"text": text, "run_note": {"run": "r-demo", "turn": 1, "kind": "answer"}});
+    let first = team
+        .world
+        .post(&team.bob, &path, note("Use a zero rate."))
+        .await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+    let again = team
+        .world
+        .post(&team.bob, &path, note("Use a zero rate."))
+        .await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(again.body["note"]["id"], first.body["note"]["id"]);
+    let replaced = team
+        .world
+        .post(&team.bob, &path, note("Use a nonzero rate."))
+        .await;
+    assert_error(&replaced, StatusCode::CONFLICT, "run_note_changed");
+    let other = team
+        .world
+        .post(&team.alice, &path, note("Use a zero rate."))
+        .await;
+    assert_eq!(other.status, StatusCode::CREATED, "{}", other.body);
+    assert_ne!(other.body["note"]["id"], first.body["note"]["id"]);
+}
+
+#[tokio::test]
 async fn a_claimed_items_stage_moves_with_a_reason_and_a_move_out_of_the_claim_is_refused() {
     let team = Team::new().await;
     let item = team.world.item(&team.alice, None, "Refund rounding").await;

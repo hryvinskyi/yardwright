@@ -419,6 +419,65 @@ The README has the [installation](../README.md#codex). The hook configuration, `
 
 This was observed on Codex 0.177.4, run with hooks and a tool server that logged what they were given.
 
+## Prepare Codex for runs
+
+Use Codex CLI 0.179.0 on macOS or Linux. The adapter checks this version and inspects the active
+configuration, hook approvals, MCP list and ChatGPT login before claiming work. A personal configuration
+can run tools outside the sandbox. Keep that configuration separate from unattended work.
+
+From the yw source checkout, with the installed `yw` and `codex` on your path, create a private directory
+outside any checkout. Keep its absolute path for later shells. Run these setup commands once.
+
+```sh
+umask 077
+mkdir -p "$HOME/.local/share"
+export YW_CODEX_ROOT="$(mktemp -d "$HOME/.local/share/yw-codex.XXXXXX")"
+printf 'Keep this directory: %s\n' "$YW_CODEX_ROOT"
+mkdir "$YW_CODEX_ROOT/home" "$YW_CODEX_ROOT/profile" "$YW_CODEX_ROOT/setup"
+cat > "$YW_CODEX_ROOT/profile/config.toml" <<'TOML'
+sandbox_mode = "read-only"
+web_search = "disabled"
+
+[features]
+apps = false
+plugins = false
+hooks = true
+TOML
+jq --arg binary "$(command -v yw)" \
+  '.hooks[][] .hooks[].command |= sub("^yw "; $binary + " ")' \
+  integrations/codex/hooks/hooks.json > "$YW_CODEX_ROOT/profile/hooks.json"
+```
+
+Check that every command in the new file starts with the absolute path of your installed `yw`,
+followed by `hook codex`. The path must contain only letters, digits, slashes, dots, underscores and
+hyphens. The three private directories and the configuration files must belong to you. Keep the two
+executables outside the checkout and the isolated root.
+
+```sh
+(
+  cd "$YW_CODEX_ROOT/setup" || exit 1
+  export HOME="$YW_CODEX_ROOT/home" CODEX_HOME="$YW_CODEX_ROOT/profile"
+  unset OPENAI_API_KEY CODEX_API_KEY CODEX_ACCESS_TOKEN
+  codex login && codex --sandbox read-only
+)
+```
+
+Choose ChatGPT in the browser. In the new session, open `/hooks` and approve just the seven yw
+commands in the private profile. Exit with `/exit`. Keep project configuration untrusted. Never copy
+login files between profiles. A fresh shell needs only `YW_CODEX_ROOT` pointing to the same directory.
+Keep your usual `HOME` and `CODEX_HOME` in the shell that starts yw.
+
+Use the [two-role example](../README.md#runs-a-work-item-taken-to-a-pull-request). Run `yw run preflight`
+in the target checkout. The live checks happen when starting the run and before launching each agent.
+If the profile changes, restore the original settings and review the hooks again. A new profile or
+changed executable can require a new run. Do not approve hooks from the worktree to fix a refusal.
+
+The implementer uses a writable workspace and a structured report with questions, assumptions and a summary.
+A fix or an answer continues its session. Every review starts separately
+with a read-only sandbox and a JSON verdict schema. A prior invocation's hook marker cannot satisfy
+the next invocation. An isolation failure leaves unverified edits for inspection. Sandbox policies
+limit writes and tool network use. Use a separate machine account when other files must stay unreadable.
+
 ## Running a host unattended
 
 A program can start a host with a prompt and no person at it. This is what the two hosts do then, observed on Claude
@@ -458,7 +517,8 @@ the command that made it.
   has no option that starts it without them, as Claude Code's `--strict-mcp-config` does.
   `-c mcp_servers.<name>.enabled=false` switches off only a server that `config.toml` declares; for a server a
   plugin brings it makes the configuration invalid. `--ignore-user-config` leaves them all out, but the approval of
-  hooks is kept in `config.toml` too, so no hook runs either. `yw run` does not start Codex for this reason.
+  hooks is kept in `config.toml` too, so no hook runs either. The isolated profile above keeps the
+  approvals while excluding those servers.
 - **`permission_mode` of a Codex hook is no measure of its limits.** It says `bypassPermissions` under
   `approval_policy="never"` while the sandbox holds.
 - **A linked worktree cannot be committed to from Codex's `workspace-write` sandbox**: git keeps the worktree's index in

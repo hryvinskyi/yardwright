@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 
 use yw_app::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, pull_requests};
-use yw_app::ports::{ItemAggregateRows, ItemFacts, StoreResult};
+use yw_app::ports::{ItemAggregateRows, ItemFacts, StoreError, StoreResult};
 use yw_app::records::{GivenEvidence, QueueFilter, QueuePosition, QueuedItem, SourceKey};
 use yw_domain::event::Event;
 use yw_domain::ids::{EventId, HoldId, ItemId, MemberId, NoteId, ProjectId};
@@ -536,6 +536,32 @@ impl ItemAggregateRows for SqliteTx {
             .bind(evidence.digest.as_str().to_owned()),
         )
         .await?;
+        Ok(())
+    }
+
+    async fn attest_evidence(
+        &mut self,
+        project: ProjectId,
+        evidence: &GivenEvidence,
+    ) -> StoreResult<()> {
+        let changed = self
+            .run(
+                sqlx::query(
+                    "UPDATE item_evidence SET author = ?4, at = ?5 \
+                 WHERE project_id = ?1 AND item_id = ?2 AND hash = ?3",
+                )
+                .bind(int(project.get())?)
+                .bind(int(evidence.item.get())?)
+                .bind(evidence.digest.as_str().to_owned())
+                .bind(int(evidence.by.get())?)
+                .bind(nanos(evidence.at)?),
+            )
+            .await?;
+        if changed != 1 {
+            return Err(StoreError::Corrupt {
+                what: "the evidence being attested is missing".to_owned(),
+            });
+        }
         Ok(())
     }
 

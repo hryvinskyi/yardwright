@@ -15,7 +15,7 @@ use yw_app::records::SourceKey;
 use yw_app::use_cases::{
     AddNoteInput, DependencyChange, DropItemInput, EditItemInput, EditedItem, GiveEvidenceInput,
     HoldAsk, HoldItemInput, HoldMade, LiftHoldInput, LinkItemsInput, MoveItemInput, MoveTo,
-    PublishOutcome, SetStageInput,
+    PublishOutcome, RunNote, RunNoteKind, SetStageInput,
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId, NoteId};
@@ -411,6 +411,15 @@ pub struct NoteBody {
     text: Option<String>,
     publish: Option<bool>,
     source_key: Option<String>,
+    run_note: Option<RunNoteBody>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunNoteBody {
+    run: String,
+    turn: u32,
+    kind: String,
 }
 
 #[derive(Serialize)]
@@ -448,7 +457,36 @@ pub async fn note(
         publish: body.publish.unwrap_or(false),
         source_key: source_key(body.source_key.as_deref())?,
     };
-    let made = state.app.add_note.execute(&actor, input).await?;
+    let made = if let Some(id) = body.run_note {
+        let kind = match id.kind.as_str() {
+            "question" => RunNoteKind::Question,
+            "answer" => RunNoteKind::Answer,
+            _ => {
+                return Err(ApiError::invalid_field(
+                    "run_note.kind",
+                    &"use question or answer",
+                ));
+            }
+        };
+        let turn = RunNote::parse(&id.run, id.turn, kind)
+            .map_err(|error| ApiError::invalid_field("run_note", &error))?;
+        let requested = input.text.clone();
+        let made = state
+            .app
+            .add_note
+            .execute_run_turn(&actor, input, &turn)
+            .await?;
+        if !turn.matches_text(requested.as_str(), made.note.text.as_str()) {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "run_note_changed",
+                "This run turn already has a different note. Retry with the original text.",
+            ));
+        }
+        made
+    } else {
+        state.app.add_note.execute(&actor, input).await?
+    };
     let status = if made.existing {
         StatusCode::OK
     } else {

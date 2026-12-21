@@ -1,0 +1,111 @@
+use super::*;
+
+#[path = "live_policy.rs"]
+mod live_policy;
+
+fn append(lab: &Lab, options: &str) {
+    let path = lab.api.join(".git/yw/run.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    fs::write(path, format!("{settings}\n{options}")).unwrap();
+}
+
+#[test]
+fn interrupted_preparation_is_retried_in_the_claimed_tree_before_launch() {
+    let lab = lab(true);
+    let script = lab.bin.join("prepare");
+    let marker = lab.bin.join("prepared");
+    fs::write(
+        &script,
+        format!(
+            "set -eu\ntest -f refund.rs\ntest ! -f '{0}/implement-count'\n\
+             if [ ! -f '{1}' ]; then touch '{1}'; kill -9 \"$PPID\"; exit 1; fi\n\
+             printf '%s' \"$YW_RUN\" > '{1}'\n",
+            lab.bin.display(),
+            marker.display()
+        ),
+    )
+    .unwrap();
+    append(
+        &lab,
+        &format!(
+            "[[run.prepare]]\nname = 'dependencies'\ncommand = '. \"{}\"'\n",
+            script.display()
+        ),
+    );
+    let item = lab.item(55, "Skip refunds of zero");
+    let crashed = lab.yw(&["run", &item]);
+    let key = Lab::key(&crashed);
+    assert!(marker.exists(), "{}", text(&crashed.stderr));
+    assert!(!crashed.status.success());
+    assert_eq!(lab.calls("implement"), 0);
+    assert!(tree(&lab, &key).exists());
+    assert_ne!(lab.item_json(&item)["claim"], Value::Null);
+
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert_eq!(fs::read_to_string(marker).unwrap(), key);
+    assert_eq!(lab.calls("implement"), 1);
+    assert_eq!(lab.creates(), 1);
+}
+
+#[test]
+fn missing_external_evidence_blocks_push_for_the_checked_commit() {
+    let lab = lab(true);
+    let observed = lab.bin.join("observed");
+    append(
+        &lab,
+        &format!(
+            "[[run.before_push]]\nname = 'process evidence'\n\
+             command = '''test ! -e refund.rs && printf '%s %s' \"$YW_RUN\" \"$YW_CHECKED_SHA\" > '{}' && test -f \"$YW_RUN-$YW_CHECKED_SHA.approved\"'''\n",
+            observed.display()
+        ),
+    );
+    let item = lab.item(56, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let key = Lab::key(&ran);
+    let branch = lab.branch(&item);
+    let head = git(&lab.api, &["rev-parse", &branch]);
+    assert_eq!(
+        fs::read_to_string(observed).unwrap(),
+        format!("{key} {}", head.trim())
+    );
+    assert!(text(&ran.stdout).contains("process evidence"));
+    assert_eq!(lab.calls("review"), 1);
+    assert_eq!(lab.creates(), 0);
+    assert!(!git(&lab.remote(), &["branch", "--list", &branch]).contains(&branch));
+}
+
+#[test]
+fn a_different_policy_is_refused_before_resumed_work() {
+    let lab = lab(true);
+    fs::write(lab.bin.join("crash-check"), "").unwrap();
+    let item = lab.item(57, "Skip refunds of zero");
+    let crashed = lab.yw(&["run", &item]);
+    let key = Lab::key(&crashed);
+    assert!(!crashed.status.success());
+    assert_eq!(lab.calls("implement"), 1);
+    append(&lab, "[[run.checks]]\nname = 'changed'\ncommand = 'true'\n");
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(!resumed.status.success(), "{}", text(&resumed.stdout));
+    assert!(text(&resumed.stderr).contains("policy changed"));
+    assert_eq!(lab.calls("review"), 0);
+    assert_eq!(lab.creates(), 0);
+}
+
+#[test]
+fn answering_under_a_changed_policy_leaves_the_question_and_hold_in_place() {
+    let lab = lab(true);
+    fs::write(lab.bin.join("ask-implement"), "").unwrap();
+    let item = lab.item(58, "Skip refunds of zero");
+    let questioned = lab.yw(&["run", &item]);
+    assert!(text(&questioned.stdout).contains("waits for your answer"));
+    let key = Lab::key(&questioned);
+    let before = lab.item_json(&item);
+    append(&lab, "[[run.checks]]\nname = 'changed'\ncommand = 'true'\n");
+    let answered = lab.yw(&["run", "answer", &key, "Skip it."]);
+    assert!(!answered.status.success(), "{}", text(&answered.stdout));
+    assert!(text(&answered.stderr).contains("policy changed"));
+    assert_eq!(lab.item_json(&item), before);
+    assert_eq!(lab.calls("implement"), 1);
+}

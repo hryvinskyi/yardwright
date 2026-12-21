@@ -5,6 +5,7 @@
 
 use yw_domain::commit::CommitSha;
 use yw_domain::event::{EventKind, PrReported, ReviewStarted};
+use yw_domain::ids::MemberId;
 use yw_domain::item::Environment;
 use yw_domain::radar::Footprint;
 use yw_domain::review::PrRef;
@@ -104,5 +105,29 @@ fn set(known: &mut Vec<ReportedPr>, pr: &PrRef, state: PrState) {
     }
 }
 
+/// Who last recorded a pull request on the item, or whether the holder dropped it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LabelAssociation {
+    Member(MemberId),
+    Dropped,
+}
+
+/// What an item event says about who can file labels for this pull request.
+pub(crate) fn label_association(event: &EventKind, pr: &PrRef) -> Option<LabelAssociation> {
+    match event {
+        EventKind::ReviewStarted(review) if review.prs.contains(pr) => {
+            Some(LabelAssociation::Member(review.member))
+        }
+        EventKind::PrMerged(report) | EventKind::PrClosed(report) if report.pr == *pr => {
+            Some(LabelAssociation::Member(report.member))
+        }
+        EventKind::PrDropped(report) if report.pr == *pr => Some(LabelAssociation::Dropped),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "item_facts/label_association.rs"]
+mod label_association;
 #[cfg(test)]
 mod tests;

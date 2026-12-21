@@ -13,6 +13,9 @@ use tempfile::TempDir;
 use yw_run::{AgentProgram, Answer, Exit, Invocation, Order, Report, RunKey, Said, Work};
 use yw_run_local::{Agents, Environment, Launched, Outcome, Place};
 
+#[path = "profile_timeout.rs"]
+mod profile_timeout;
+
 /// A program that runs a script and answers with what it printed.
 struct Script(&'static str);
 
@@ -45,6 +48,7 @@ impl AgentProgram for Script {
         Answer {
             session: None,
             cost: None,
+            tokens: None,
             said: if exit.success {
                 Said::Done(Report {
                     summary: exit.stdout.clone(),
@@ -94,6 +98,7 @@ impl Bench {
                 prompt: "Fix the refund",
                 work: Work::Review,
                 budget: None,
+                profile: &yw_run::AgentProfile::DEFAULT,
             },
             Place {
                 run: &run,

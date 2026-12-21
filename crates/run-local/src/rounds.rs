@@ -2,22 +2,26 @@
 //! what came of it handed to the run, whose rules say what comes next.
 
 use std::fmt::Write as _;
-use std::fs;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 
+use yw_domain::commit::CommitSha;
 use yw_run::{
-    AgentProgram, AgentSession, Assignment, Failure, ItemBrief, Limit, Order, Report, Run, Said,
-    Spent, State, Step, Work, Workplace, implementer_prompt, pull_request_text, reviewer_prompt,
+    AgentProgram, AgentSession, Answer, Assignment, Decision, Failure, ItemBrief, Limit, Order,
+    Run, Said, Spent, State, Step, Work, Workplace, commit_message, implementer_prompt,
+    publication_text, reviewer_prompt,
 };
 
 use crate::checks::{CheckedOutcome, Checker};
-use crate::launch::{Agents, Outcome, Place};
-use crate::publish::{Publication, Publisher};
-use crate::settings::RunSettings;
-use crate::trees::Trees;
+use crate::launch::{Agents, Launched, Outcome, Place};
+use crate::metrics::{Stage, StageEvent, StageMetric, StageResult};
+use crate::publish::{Publication, PublishError, Publisher, PushEvidence};
+use crate::settings::{CheckCommand, RunSettings};
+use crate::trees::{TreeError, Trees};
 
 /// The file yw's hooks leave in a run's records once they ran for it: a program that skips them
 /// says nothing of it, so a run looks for the sign.
@@ -61,44 +65,193 @@ pub struct Rounds<'a> {
 }
 
 impl Rounds<'_> {
-    /// Does the run's work until it waits for a person or ends, handing the run to `after_each`
-    /// after each piece of work. A run that is still being prepared is answered as it is.
+    /// Does the run's work until it waits for a person or ends. Checkpoints record each stage's
+    /// outcome and the intent to launch an agent under a token cap.
+    ///
+    /// # Errors
+    /// A checkpoint could not be saved. No further work happens.
     pub fn work(
         &self,
         item: &ItemBrief<'_>,
+        progress: Progress,
+        checkpoint: &mut dyn FnMut(&Progress) -> io::Result<()>,
+    ) -> io::Result<Progress> {
+        self.drive(item, progress, None, &mut |progress, _| {
+            checkpoint(progress)
+        })
+    }
+
+    /// Runs every stage up to publication, leaving external mutations to the journal owner.
+    ///
+    /// # Errors
+    /// A checkpoint could not be saved.
+    pub fn work_for_publication(
+        &self,
+        item: &ItemBrief<'_>,
+        progress: Progress,
+        issues: &[u64],
+        checkpoint: &mut dyn FnMut(&Progress, Option<StageEvent>) -> io::Result<()>,
+    ) -> io::Result<Progress> {
+        self.drive(item, progress, Some(issues), checkpoint)
+    }
+
+    fn drive(
+        &self,
+        item: &ItemBrief<'_>,
         mut progress: Progress,
-        after_each: &mut dyn FnMut(&Progress),
-    ) -> Progress {
-        while progress.run.state().is_working() && *progress.run.state() != State::Preparing {
+        issues: Option<&[u64]>,
+        checkpoint: &mut dyn FnMut(&Progress, Option<StageEvent>) -> io::Result<()>,
+    ) -> io::Result<Progress> {
+        while progress.run.state().is_working() && progress.run.workplace().is_some() {
             progress = if self.stop.load(Ordering::Relaxed) {
                 Progress {
                     run: apply(&progress.run, Step::Stopped, Spent::default()),
                     ..progress
                 }
+            } else if let Some(reached) = progress.run.limit_before_work() {
+                Progress {
+                    run: apply(&progress.run, limit(reached), Spent::default()),
+                    ..progress
+                }
+            } else if let Some(step) = self.refresh_evidence(&progress.run) {
+                Progress {
+                    run: apply(&progress.run, step, Spent::default()),
+                    ..progress
+                }
             } else {
-                self.step(item, progress)
+                if issues.is_some() && *progress.run.state() == State::Publishing {
+                    break;
+                }
+                if let State::Implementing(_) = progress.run.state()
+                    && let Some(place) = progress.run.workplace()
+                {
+                    match self.trees.head(place) {
+                        Ok(head)
+                            if progress.run.agent_head().is_none_or(|saved| *saved == head) =>
+                        {
+                            progress.run.record_agent_head(head);
+                        }
+                        Ok(_) => {
+                            progress.run = apply(&progress.run, agent_commit(), Spent::default());
+                            checkpoint(&progress, None)?;
+                            break;
+                        }
+                        Err(error) => {
+                            progress.run =
+                                apply(&progress.run, tree_failure(error), Spent::default());
+                            checkpoint(&progress, None)?;
+                            break;
+                        }
+                    }
+                }
+                let Some(stage) = Stage::of(progress.run.state()) else {
+                    break;
+                };
+                let mut metric = StageMetric::started(
+                    stage,
+                    progress.run.fixes(),
+                    match stage {
+                        Stage::Implementing => Some(&self.settings.implementer_profile),
+                        Stage::Reviewing => Some(&self.settings.reviewer_profile),
+                        _ => None,
+                    },
+                );
+                if progress.run.state().is_an_agents() {
+                    progress.run.mark_agent_in_flight();
+                }
+                if issues.is_some() {
+                    checkpoint(&progress, Some(StageEvent::Started(metric.clone())))?;
+                } else if progress.run.state().is_an_agents() {
+                    checkpoint(&progress, None)?;
+                }
+                let started = std::time::Instant::now();
+                let (next, result) = self.step(item, progress, issues, &mut metric);
+                let metric = metric.finished(started.elapsed(), result);
+                progress = next;
+                checkpoint(&progress, Some(StageEvent::Finished(metric)))?;
+                continue;
             };
-            after_each(&progress);
+            checkpoint(&progress, None)?;
         }
-        progress
+        Ok(progress)
+    }
+
+    fn refresh_evidence(&self, run: &Run) -> Option<Step> {
+        if !matches!(run.state(), State::Reviewing | State::Publishing) {
+            return None;
+        }
+        let place = run.workplace()?;
+        match self.trees.clean_head(place) {
+            Ok(head) if run.checked_head() == Some(&head) && self.has_required_checks(run) => None,
+            Ok(_) => Some(Step::Recheck),
+            Err(error) => Some(tree_failure(error)),
+        }
+    }
+
+    fn has_required_checks(&self, run: &Run) -> bool {
+        run.checks().is_some_and(|checks| {
+            checks.passed()
+                && checks.all().iter().map(|check| &check.name).eq(self
+                    .settings
+                    .checks
+                    .iter()
+                    .map(|command| &command.name))
+        })
     }
 
     /// Does the work of the run's state once.
-    pub fn step(&self, item: &ItemBrief<'_>, mut progress: Progress) -> Progress {
+    fn step(
+        &self,
+        item: &ItemBrief<'_>,
+        mut progress: Progress,
+        issues: Option<&[u64]>,
+        metric: &mut StageMetric,
+    ) -> (Progress, StageResult) {
         let Some(place) = progress.run.workplace().cloned() else {
-            return progress;
+            return (progress, StageResult::Failed);
         };
+        let mut checked_head = None;
         let (step, spent) = match progress.run.state().clone() {
+            State::Preparing => self.prepare(&place, &progress.run),
             State::Implementing(assignment) => {
-                self.implement(item, assignment, &place, &mut progress)
+                self.implement(item, assignment, &place, &mut progress, issues, metric)
             }
-            State::Checking | State::Rechecking => self.check(&place, &progress.run),
-            State::Reviewing => self.review(item, &place, &progress.run),
+            State::Checking | State::Rechecking => {
+                self.check(&place, &progress.run, &mut checked_head)
+            }
+            State::Reviewing => self.review(item, &place, &progress.run, metric),
             State::Publishing => self.publish(item, &place, &progress),
-            _ => return progress,
+            _ => return (progress, StageResult::Failed),
         };
+        let result = StageResult::step(&step);
+        progress.run.mark_agent_returned();
         progress.run = apply(&progress.run, step, spent);
-        progress
+        if let Some(head) = checked_head {
+            progress.run.record_checked_head(head);
+        }
+        let result = match progress.run.state() {
+            State::Failed(failure) => StageResult::failure(failure),
+            _ => result,
+        };
+        (progress, result)
+    }
+
+    fn prepare(&self, place: &Workplace, run: &Run) -> (Step, Spent) {
+        if let Err(error) = self.trees.require_at(place, &place.base) {
+            return (tree_failure(error), Spent::default());
+        }
+        let (failure, spent) = self.required(
+            &self.settings.prepare,
+            place,
+            run,
+            &place.base,
+            None,
+            "preparation",
+        );
+        (
+            failure.unwrap_or_else(|| Step::Prepared(place.clone())),
+            spent,
+        )
     }
 
     /// The agent's work on `assignment`, committed.
@@ -108,8 +261,13 @@ impl Rounds<'_> {
         assignment: Assignment,
         place: &Workplace,
         progress: &mut Progress,
+        issues: Option<&[u64]>,
+        metric: &mut StageMetric,
     ) -> (Step, Spent) {
         let run = &progress.run;
+        if let Err(error) = self.trees.require_branch(place) {
+            return (tree_failure(error), Spent::default());
+        }
         let commands: Vec<String> = self
             .settings
             .checks
@@ -132,7 +290,16 @@ impl Rounds<'_> {
                 commands: &commands,
             },
             budget: run.limits().budget_left(run.spent()),
+            profile: &self.settings.implementer_profile,
         };
+        if let Err(error) = fs::remove_file(self.records.join(HOOKS_SEEN))
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            return (
+                broken("could not reset the implementation hook evidence".into()),
+                Spent::default(),
+            );
+        }
         let launched = match self.records_of(run) {
             Ok(records) => self.agents.launch(
                 self.implementer,
@@ -142,36 +309,45 @@ impl Rounds<'_> {
             ),
             Err(why) => return (broken(why), Spent::default()),
         };
-        let took = elapsed(launched.took);
-        let answer = match launched.outcome {
-            Outcome::Answered(answer) => answer,
-            Outcome::OutOfTime => return (limit(Limit::Time), Spent::time(took)),
-            Outcome::Stopped => return (Step::Stopped, Spent::time(took)),
-            Outcome::NotRun(why) => return (broken(why), Spent::time(took)),
+        let (answer, spent) = agent_outcome(launched, metric);
+        match self.trees.head(place) {
+            Ok(head) if run.agent_head() == Some(&head) => {}
+            Ok(_) => return (agent_commit(), spent),
+            Err(error) => return (tree_failure(error), spent),
+        }
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(step) => return (step, spent),
         };
-        let spent = Spent::agent(took, answer.cost);
         if let Some(session) = answer.session {
             progress.session = Some(session);
         }
         let step = match answer.said {
-            Said::Done(_) if !self.records.join(HOOKS_SEEN).exists() => broken(format!(
-                "{} worked without yw's hooks, so nothing kept it out of the areas others hold. {}",
-                self.implementer.name(),
-                self.implementer.without_hooks()
-            )),
+            Said::Done(_) | Said::Asked(_)
+                if !crate::launch::fresh_hook_proof(&self.records.join(HOOKS_SEEN)) =>
+            {
+                broken(format!(
+                    "{} worked without yw's hooks, so nothing kept it out of the areas others hold. {}",
+                    self.implementer.name(),
+                    self.implementer.without_hooks()
+                ))
+            }
             Said::Done(report) => {
                 let message = match assignment {
-                    Assignment::Item | Assignment::Answers => item.title.trim().to_owned(),
-                    Assignment::FailedChecks => "Fix what the checks found".to_owned(),
-                    Assignment::Findings => "Fix what the review found".to_owned(),
+                    Assignment::Item | Assignment::Answers => format!("Work item {}", item.id),
+                    Assignment::FailedChecks => "Address check results".to_owned(),
+                    Assignment::Findings => "Address review findings".to_owned(),
                 };
-                match self.trees.commit(&place.tree, &message) {
+                match self.trees.commit(
+                    &place.tree,
+                    &commit_message(&message, issues.unwrap_or_default()),
+                ) {
                     Ok(_) => {
                         progress.summary = report.summary;
                         progress.assumptions = report.assumptions;
                         Step::Implemented
                     }
-                    Err(error) => broken(error.to_string()),
+                    Err(error) => broken(error.diagnostic().to_owned()),
                 }
             }
             Said::Asked(questions) => Step::Asked(questions),
@@ -180,60 +356,76 @@ impl Rounds<'_> {
                 "{} answered with a review where it was asked for work",
                 self.implementer.name()
             )),
-            Said::Broken(why) => broken(why),
+            Said::Broken(_) => Step::Failed(Failure::AgentFailed),
         };
         (step, spent)
     }
 
     /// The project's checks on the work.
-    fn check(&self, place: &Workplace, run: &Run) -> (Step, Spent) {
+    fn check(&self, place: &Workplace, run: &Run, proof: &mut Option<CommitSha>) -> (Step, Spent) {
+        let head = match self.trees.clean_head(place) {
+            Ok(head) => head,
+            Err(error) => return (tree_failure(error), Spent::default()),
+        };
         let records = match self.records_of(run) {
             Ok(records) => records,
             Err(why) => return (broken(why), Spent::default()),
         };
-        let checked = self.checker.run(
+        let checked = self.checker.run_stage(
             &self.settings.checks,
             self.place(run, place, &records),
             time_left(run),
+            None,
+            || self.trees.require_at(place, &head),
         );
         let spent = Spent::time(elapsed(checked.took));
         let step = match checked.outcome {
-            CheckedOutcome::Ran(checks) => Step::Checked(checks),
-            CheckedOutcome::OutOfTime => limit(Limit::Time),
-            CheckedOutcome::Stopped => Step::Stopped,
-            CheckedOutcome::NotRun(why) => broken(why),
+            CheckedOutcome::Ran(checks) => {
+                *proof = Some(head);
+                Step::Checked(checks)
+            }
+            other => check_failure(other),
         };
         (step, spent)
     }
 
     /// Another agent's review of the work, which must leave the tree as it found it.
-    fn review(&self, item: &ItemBrief<'_>, place: &Workplace, run: &Run) -> (Step, Spent) {
+    fn review(
+        &self,
+        item: &ItemBrief<'_>,
+        place: &Workplace,
+        run: &Run,
+        metric: &mut StageMetric,
+    ) -> (Step, Spent) {
         let Some(checks) = run.checks() else {
             return (
                 broken("there are no checks to review by".to_owned()),
                 Spent::default(),
             );
         };
+        let Some(at) = run.checked_head() else {
+            return (Step::Recheck, Spent::default());
+        };
+        if let Err(error) = self.trees.require_at(place, at) {
+            return (tree_failure(error), Spent::default());
+        }
         let prepared = self.records_of(run).and_then(|records| {
-            let at = self
-                .trees
-                .commit(&place.tree, "Work before its review")
-                .map_err(|error| error.to_string())?;
             let diff = self
                 .trees
-                .diff(&place.tree, &place.base)
-                .map_err(|error| error.to_string())?;
-            Ok((records, at, diff))
+                .diff(&place.tree, &place.base, at)
+                .map_err(|error| error.diagnostic().to_owned())?;
+            Ok((records, diff))
         });
-        let (records, at, diff) = match prepared {
+        let (records, diff) = match prepared {
             Ok(prepared) => prepared,
             Err(why) => return (broken(why), Spent::default()),
         };
-        let prompt = reviewer_prompt(item, &diff, checks);
+        let prompt = reviewer_prompt(item, &diff, checks, run.clarifications());
         let order = Order {
             prompt: &prompt,
             work: Work::Review,
             budget: run.limits().budget_left(run.spent()),
+            profile: &self.settings.reviewer_profile,
         };
         let launched = self.agents.launch(
             self.reviewer,
@@ -241,25 +433,27 @@ impl Rounds<'_> {
             self.place(run, place, &records),
             time_left(run),
         );
-        let took = elapsed(launched.took);
-        match self.trees.is_at(&place.tree, &at) {
+        let (answer, spent) = agent_outcome(launched, metric);
+        if let Err(error) = self.trees.require_branch(place) {
+            return (tree_failure(error), spent);
+        }
+        match self.trees.is_at(&place.tree, at) {
             Ok(true) => {}
             Ok(false) => {
-                let step = match self.trees.restore(&place.tree, &at) {
+                let step = match self.trees.restore(&place.tree, at) {
                     Ok(()) => Step::Failed(Failure::ReviewerChangedTheWork),
                     Err(error) => broken(format!(
-                        "the reviewer changed the work, and it could not be taken back: {error}"
+                        "the reviewer changed the work and git could not restore it: {}",
+                        error.diagnostic()
                     )),
                 };
-                return (step, Spent::time(took));
+                return (step, spent);
             }
-            Err(error) => return (broken(error.to_string()), Spent::time(took)),
+            Err(error) => return (broken(error.diagnostic().to_owned()), spent),
         }
-        let answer = match launched.outcome {
-            Outcome::Answered(answer) => answer,
-            Outcome::OutOfTime => return (limit(Limit::Time), Spent::time(took)),
-            Outcome::Stopped => return (Step::Stopped, Spent::time(took)),
-            Outcome::NotRun(why) => return (broken(why), Spent::time(took)),
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(step) => return (step, spent),
         };
         let step = match answer.said {
             Said::Reviewed(review) => Step::Reviewed(review),
@@ -268,9 +462,9 @@ impl Rounds<'_> {
                 "{} ended its review without a verdict",
                 self.reviewer.name()
             )),
-            Said::Broken(why) => broken(why),
+            Said::Broken(_) => Step::Failed(Failure::AgentFailed),
         };
-        (step, Spent::agent(took, answer.cost))
+        (step, spent)
     }
 
     /// The approved work published.
@@ -281,27 +475,125 @@ impl Rounds<'_> {
         progress: &Progress,
     ) -> (Step, Spent) {
         let run = &progress.run;
-        let (Some(checks), Some(review)) = (run.checks(), run.review()) else {
+        let (Some(checks), Some(review), Some(head)) =
+            (run.checks(), run.review(), run.checked_head())
+        else {
+            return (Step::Recheck, Spent::default());
+        };
+        if review.decision() != Decision::Approve {
             return (
                 broken("there is no checked and approved work to publish".to_owned()),
                 Spent::default(),
             );
-        };
-        let report = Report {
-            summary: progress.summary.clone(),
-            assumptions: progress.assumptions.clone(),
-        };
-        let (title, body) = pull_request_text(item.id, item.title, &report, checks, review);
+        }
+        if let Err(error) = self.trees.require_at(place, head) {
+            return (tree_failure(error), Spent::default());
+        }
         let started = std::time::Instant::now();
+        let (failure, spent) = self.required(
+            &self.settings.before_push,
+            place,
+            run,
+            head,
+            Some(head),
+            "before push",
+        );
+        if let Some(failure) = failure {
+            return (failure, spent);
+        }
+        if self.stop.load(Ordering::Relaxed) {
+            return (Step::Stopped, spent);
+        }
+        if started.elapsed() >= time_left(run) {
+            return (limit(Limit::Time), spent);
+        }
+        let (title, body) = publication_text(run.key(), head, &[item.id], &[], checks.all().len());
+        let evidence = PushEvidence {
+            head,
+            expected_remote: None,
+        };
         let step = match self
             .publisher
-            .publish(place, &self.settings.base, &title, &body)
+            .publish(place, &self.settings.base, evidence, &title, &body)
         {
             Ok(Publication::Rebased(onto)) => Step::Rebased(onto),
             Ok(Publication::Opened(pull_request)) => Step::Published(pull_request),
-            Err(error) => broken(error.to_string()),
+            Err(PublishError::Tree(error)) => tree_failure(error),
+            Err(PublishError::Policy(why)) => Step::Failed(Failure::WorkChanged(why)),
+            Err(PublishError::Forge(_)) => {
+                broken("the forge could not open the pull request".to_owned())
+            }
         };
         (step, Spent::time(elapsed(started.elapsed())))
+    }
+
+    /// Runs the required pre-push commands on the approved object.
+    ///
+    /// # Errors
+    /// A failed run step and its elapsed time when the required evidence is absent.
+    pub fn before_publication(
+        &self,
+        run: &Run,
+        place: &Workplace,
+        head: &CommitSha,
+    ) -> Result<Spent, (Step, Spent)> {
+        let (failure, spent) = self.required(
+            &self.settings.before_push,
+            place,
+            run,
+            head,
+            Some(head),
+            "before push",
+        );
+        if let Some(failure) = failure {
+            return Err((failure, spent));
+        }
+        if self.stop.load(Ordering::Relaxed) {
+            return Err((Step::Stopped, spent));
+        }
+        Ok(spent)
+    }
+
+    fn required(
+        &self,
+        commands: &[CheckCommand],
+        place: &Workplace,
+        run: &Run,
+        head: &CommitSha,
+        evidence_head: Option<&CommitSha>,
+        stage: &str,
+    ) -> (Option<Step>, Spent) {
+        if commands.is_empty() {
+            return (None, Spent::default());
+        }
+        let records = match self.records_of(run) {
+            Ok(records) => records,
+            Err(why) => return (Some(broken(why)), Spent::default()),
+        };
+        let checked = self.checker.run_stage(
+            commands,
+            self.place(run, place, &records),
+            time_left(run),
+            evidence_head,
+            || self.trees.require_at(place, head),
+        );
+        let failure = match checked.outcome {
+            CheckedOutcome::Ran(checks) if checks.passed() => None,
+            CheckedOutcome::Ran(checks) => {
+                let failed: Vec<_> = checks
+                    .all()
+                    .iter()
+                    .filter(|check| !check.passed)
+                    .map(|check| check.name.as_str())
+                    .collect();
+                Some(broken(format!(
+                    "required commands failed {stage}: {}",
+                    failed.join(", ")
+                )))
+            }
+            other => Some(check_failure(other)),
+        };
+        (failure, Spent::time(elapsed(checked.took)))
     }
 
     /// Where the work of the run's state keeps its records: a directory of its own for each state
@@ -312,7 +604,10 @@ impl Rounds<'_> {
             let _ = write!(name, "-after-{}-answers", run.asked());
         }
         let records = self.records.join(name);
-        fs::create_dir_all(&records)
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&records)
             .map_err(|error| format!("{} could not be made: {error}", records.display()))?;
         Ok(records)
     }
@@ -324,6 +619,33 @@ impl Rounds<'_> {
             records,
         }
     }
+}
+
+/// The accounting is independent of the command's verdict and later tree checks.
+fn agent_outcome(launched: Launched, metric: &mut StageMetric) -> (Result<Answer, Step>, Spent) {
+    let took = elapsed(launched.took);
+    let result = match launched.outcome {
+        Outcome::Answered(answer) => {
+            metric.agent_answer(launched.reported_model, &answer);
+            let spent = Spent::agent(took, answer.cost, answer.tokens);
+            return (Ok(answer), spent);
+        }
+        Outcome::IsolationRefused { reason, answer } => {
+            if let Some(answer) = &answer {
+                metric.agent_answer(launched.reported_model, answer);
+            }
+            let spent = answer.map_or_else(
+                || Spent::time(took),
+                |answer| Spent::agent(took, answer.cost, answer.tokens),
+            );
+            return (Err(Step::Failed(Failure::WorkChanged(reason))), spent);
+        }
+        Outcome::OutOfTime => limit(Limit::Time),
+        Outcome::RoleTimedOut => limit(Limit::RoleTime),
+        Outcome::Stopped => Step::Stopped,
+        Outcome::NotRun(why) => broken(why),
+    };
+    (Err(result), Spent::agent(took, None, None))
 }
 
 /// The run after `step`. A step its state cannot take, which this module never makes, ends it.
@@ -338,6 +660,26 @@ fn apply(run: &Run, step: Step, spent: Spent) -> Run {
 
 fn broken(why: String) -> Step {
     Step::Failed(Failure::Broken(why))
+}
+
+fn check_failure(outcome: CheckedOutcome) -> Step {
+    match outcome {
+        CheckedOutcome::OutOfTime => limit(Limit::Time),
+        CheckedOutcome::Stopped => Step::Stopped,
+        CheckedOutcome::WorkChanged(why) => Step::Failed(Failure::WorkChanged(why)),
+        CheckedOutcome::NotRun(why) => broken(why),
+        CheckedOutcome::Ran(_) => broken("required commands did not prove the work".to_owned()),
+    }
+}
+
+fn tree_failure(error: TreeError) -> Step {
+    Step::Failed(Failure::WorkChanged(error.diagnostic().to_owned()))
+}
+
+fn agent_commit() -> Step {
+    Step::Failed(Failure::WorkChanged(
+        "the implementer changed the branch commit".to_owned(),
+    ))
 }
 
 fn limit(limit: Limit) -> Step {

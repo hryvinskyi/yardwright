@@ -10,7 +10,9 @@ use time::{Duration, OffsetDateTime};
 use yw_domain::item::Title;
 use yw_domain::member::ExternalLogin;
 use yw_domain::settings::Board;
-use yw_domain::tracker::{CloseReason, CommentMarker, IssueNumber, RowProjection, TrackerRepo};
+use yw_domain::tracker::{
+    CloseReason, CommentMarker, IssueLabel, IssueNumber, RowProjection, TrackerRepo,
+};
 
 use super::tracker::RefusedReason;
 use super::tracker_reads::Read;
@@ -148,6 +150,22 @@ pub trait Tracker: Send + Sync {
         issue: &IssueAt,
         reason: CloseReason,
     ) -> Result<Read<()>, TrackerError>;
+
+    /// Ensures a repository label is on the issue without changing its other labels.
+    /// Answers true when it wrote the label and false when the label was already present.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the tracker cannot confirm the label.
+    async fn add_issue_label(
+        &self,
+        _token: &TrackerToken,
+        _issue: &IssueAt,
+        _label: &IssueLabel,
+    ) -> Result<Read<bool>, TrackerError> {
+        Err(TrackerError::Refused {
+            reason: "this tracker does not add issue labels".to_owned(),
+        })
+    }
 }
 
 /// Waits between two writes under one token, so the tracker is not sent them faster than it

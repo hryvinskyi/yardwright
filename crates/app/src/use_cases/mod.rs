@@ -89,6 +89,7 @@ mod tracker_actions;
 mod tracker_comment;
 mod tracker_forge;
 mod tracker_ingest;
+mod tracker_label;
 mod tracker_tokens;
 mod tracker_worker;
 mod unacked;
@@ -105,7 +106,7 @@ pub(crate) mod testing;
 pub use crate::publishing::IssueState;
 pub use ack::{AckMessage, Acknowledged};
 pub use add_dependency::{AddDependency, DependencyChange, DependencyInput};
-pub use add_note::{AddNote, AddNoteInput, NoteMade};
+pub use add_note::{AddNote, AddNoteInput, InvalidRunNote, NoteMade, RunNote, RunNoteKind};
 pub use apply_fact::{ApplyFact, DeploymentFact, FactApplied};
 pub use apply_settings::{AppliedSettings, ApplySettings};
 pub use ask_grant::{AskGrant, AskGrantInput, AskGrantResult, GrantAsked, GrantedByDibs};
@@ -189,9 +190,9 @@ pub use reopen_project::{ReopenError, ReopenProject};
 pub use report_pr_state::{PrStateReport, ReportPrState};
 pub use resolve_ui_session::ResolveUiSession;
 pub use review::{
-    AfterPr, DropPr, DropPrInput, PrReport, PrStatusQuery, PrStatusView, ReadPrStatus, ReportPr,
-    ReportedEnd, ReviewClaim, ReviewClaims, ReviewedClaim, SettledClaim, StartReview,
-    StartReviewInput,
+    AfterPr, DropPr, DropPrInput, PrReport, PrStatusQuery, PrStatusView, ReadPrStatus,
+    RecordRunReview, ReportPr, ReportedEnd, ReviewClaim, ReviewClaims, ReviewedClaim, RunReview,
+    SettleRunReview, SettledClaim, StartReview, StartReviewInput, VerifiedEnd,
 };
 pub use revoke_grant::RevokeGrant;
 pub use revoke_token::RevokeToken;
@@ -211,12 +212,13 @@ pub use tick_claims::{ClaimSweep, TickClaims};
 pub use tick_grants::{GrantSweep, TickGrants};
 pub use tick_overlaps::{OverlapSweep, TickOverlaps};
 pub use tracker_actions::{
-    ActionLine, CancelTrackerAction, PassEnded, RetryTrackerAction, TrackerStatus,
-    TrackerStatusReport,
+    ActionLine, CancelTrackerAction, LabelFiling, PassEnded, RetryTrackerAction, TrackerStatus,
+    TrackerStatusReport, queue_issue_label,
 };
 pub use tracker_comment::{FileTrackerComment, FiledComment, TrackerCommentInput};
 pub use tracker_forge::TrackerForgePass;
 pub use tracker_ingest::TrackerIngestPass;
+pub use tracker_label::{FileTrackerLabel, FiledLabel, TrackerLabelInput};
 pub use tracker_tokens::{
     ClearTrackerToken, ListTrackerTokens, ReadTrackerToken, SetTrackerToken, StoredCredentials,
     TokenLine, TokenState, TokenStatus,
@@ -436,6 +438,8 @@ pub struct UseCases {
     pub tracker_forge: TrackerForgePass,
     /// See [`FileTrackerComment`].
     pub file_tracker_comment: FileTrackerComment,
+    /// See [`FileTrackerLabel`].
+    pub file_tracker_label: FileTrackerLabel,
     /// See [`TrackerStatus`].
     pub tracker_status: TrackerStatus,
     /// See [`RetryTrackerAction`].
@@ -559,6 +563,7 @@ impl UseCases {
             tracker_ingest: TrackerIngestPass::new(deps),
             tracker_forge: TrackerForgePass::new(deps),
             file_tracker_comment: FileTrackerComment::new(deps),
+            file_tracker_label: FileTrackerLabel::new(deps),
             tracker_status: TrackerStatus::new(deps),
             retry_tracker_action: RetryTrackerAction::new(deps),
             cancel_tracker_action: CancelTrackerAction::new(deps),

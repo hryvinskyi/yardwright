@@ -450,6 +450,43 @@ pub async fn release(
     Ok(answer_ended(ended))
 }
 
+/// Identity expected by a caller that owns a working claim.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnedReleaseBody {
+    session_id: yw_domain::ids::SessionId,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    claimed_at: Option<time::OffsetDateTime>,
+}
+
+/// Releases a working claim only if its ownership still matches.
+///
+/// # Errors
+/// `no_claim` when the expected claim no longer exists, or a validation or storage error.
+pub async fn release_owned(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<OwnedReleaseBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let Json(expected) = body?;
+    let item = path_item(path)?;
+    let release = &state.app.release;
+    let ended = match expected.claimed_at {
+        Some(at) => {
+            release
+                .execute_owned(&actor, item, expected.session_id, at)
+                .await?
+        }
+        None => {
+            release
+                .execute_acquired(&actor, item, expected.session_id)
+                .await?
+        }
+    };
+    Ok(answer_ended(ended))
+}
+
 /// The body of `POST /v1/items/{id}/done`, which may be left out. `session_id`, which callers
 /// send with every claim action, is accepted and ignored: a completion ends the claim whichever
 /// session sends it. Any other field is refused.

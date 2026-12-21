@@ -170,6 +170,7 @@ pub fn router(
         .route("/v1/tracker/tokens", get(routes::tracker::list))
         .route("/v1/tracker/status", get(routes::tracker::tracker_status))
         .route("/v1/tracker/comments", post(routes::tracker::comment))
+        .route("/v1/tracker/labels", post(routes::tracker::label))
         .route("/v1/members", get(routes::members::list))
         .route("/v1/sessions", post(routes::sessions::register))
         .route("/v1/sessions/{id}/end", post(routes::sessions::end))
@@ -207,8 +208,17 @@ pub fn router(
         .route("/v1/items/{id}/claim/narrow", post(routes::claims::narrow))
         .route("/v1/items/{id}/takeover", post(routes::claims::take_over))
         .route("/v1/items/{id}/release", post(routes::claims::release))
+        .route(
+            "/v1/items/{id}/release-owned",
+            post(routes::claims::release_owned),
+        )
         .route("/v1/items/{id}/done", post(routes::claims::done))
         .route("/v1/items/{id}/review", post(routes::review::start))
+        .route("/v1/items/{id}/review/run", post(routes::review::start_run))
+        .route(
+            "/v1/items/{id}/review/run/settle",
+            post(routes::review::settle_run),
+        )
         .route("/v1/items/{id}/review/drop", post(routes::review::drop))
         .route(
             "/v1/items/{id}/footprint",
