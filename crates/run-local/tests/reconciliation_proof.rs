@@ -106,3 +106,26 @@ fn proof_must_name_an_event_and_fit_in_the_bounded_reply() {
         Err(VerificationError::TooLong)
     ));
 }
+
+#[test]
+fn a_fast_verifier_can_exit_with_more_than_one_buffer_of_unread_output() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("verify");
+    // Leading JSON whitespace forces a second read even when the reply arrives in one write.
+    let response = proof(facts(), "release_inclusion");
+    fs::write(
+        &script,
+        format!("#!/bin/sh\nprintf '%1500s%s' '' '{response}'\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let expected = serde_json::from_value(facts()).unwrap();
+    let event =
+        yw_run_local::run_label_verifier(&script, &expected, Duration::from_secs(3)).unwrap();
+    assert_eq!(event.as_str(), "event-7");
+}

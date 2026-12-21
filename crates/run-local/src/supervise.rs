@@ -125,7 +125,9 @@ fn time_left(deadline: Instant, stop: &AtomicBool) -> Result<Duration, CaptureEr
         .ok_or(CaptureError::OutOfTime)
 }
 
-fn stream() -> io::Result<(UnixStream, Stdio)> {
+/// Configure the reader before spawn. On macOS setting a timeout after the writer
+/// exits can fail even when the socket still holds unread output.
+pub(crate) fn stream() -> io::Result<(UnixStream, Stdio)> {
     let (reader, writer) = UnixStream::pair()?;
     reader.set_read_timeout(Some(READ_POLL))?;
     Ok((reader, Stdio::from(OwnedFd::from(writer))))

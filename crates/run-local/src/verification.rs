@@ -19,10 +19,9 @@ use yw_domain::ids::ItemId;
 use yw_domain::review::PrRef;
 use yw_domain::tracker::{IssueNumber, LabelEvent, LabelEventRef, LabelRun, TrackerRepo};
 
-use crate::supervise::{Ended, NEVER, follow};
+use crate::supervise::{Ended, NEVER, follow, stream};
 
 const RESPONSE_LIMIT: usize = 8192;
-const POLL: Duration = Duration::from_millis(50);
 
 /// The immutable run and issue facts supplied to a verifier.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,7 +128,7 @@ pub fn run_label_verifier(
         .map_err(|_| VerificationError::NotRun)?;
     send.shutdown(Shutdown::Write)
         .map_err(|_| VerificationError::NotRun)?;
-    let (stdout, reply) = UnixStream::pair().map_err(|_| VerificationError::NotRun)?;
+    let (stdout, reply) = stream().map_err(|_| VerificationError::NotRun)?;
     let cwd = program.parent().ok_or(VerificationError::NotRun)?;
     let mut child = Command::new(program)
         .process_group(0)
@@ -137,7 +136,7 @@ pub fn run_label_verifier(
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .stdin(Stdio::from(OwnedFd::from(stdin)))
-        .stdout(Stdio::from(OwnedFd::from(reply)))
+        .stdout(reply)
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| VerificationError::NotRun)?;
@@ -169,14 +168,11 @@ fn capture(mut output: UnixStream, deadline: Instant) -> Result<Vec<u8>, Verific
     let mut reply = Vec::new();
     let mut bytes = [0; 1024];
     loop {
-        let time = deadline.saturating_duration_since(Instant::now());
-        if time.is_zero() {
+        if Instant::now() >= deadline {
             return Err(VerificationError::TimedOut);
         }
-        output
-            .set_read_timeout(Some(time.min(POLL)))
-            .map_err(|_| VerificationError::NotRun)?;
         match output.read(&mut bytes) {
+            Ok(0) if Instant::now() >= deadline => return Err(VerificationError::TimedOut),
             Ok(0) => return Ok(reply),
             Ok(count) if reply.len() + count <= RESPONSE_LIMIT => {
                 reply.extend_from_slice(&bytes[..count])
