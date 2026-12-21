@@ -9,6 +9,7 @@ use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 
 use crate::outcome::{Checks, Review};
+use crate::report::Report;
 
 /// The longest title a pull request is given, in characters.
 const MOST_TITLE: usize = 200;
@@ -91,20 +92,28 @@ pub enum ForgeError {
 }
 
 /// The title and the text of the pull request of `item`: the item's title, what the agent said
-/// it did, each check with how it ended, and the review that let it through.
+/// it did and the choices it made, each check with how it ended, and the review that let it
+/// through.
 pub fn pull_request_text(
     item: ItemId,
     title: &str,
-    summary: &str,
+    report: &Report,
     checks: &Checks,
     review: &Review,
 ) -> (String, String) {
     let title: String = title.trim().chars().take(MOST_TITLE).collect();
     let mut body = String::new();
-    let summary = summary.trim();
+    let summary = report.summary.trim();
     if !summary.is_empty() {
         body.push_str(summary);
         body.push_str("\n\n");
+    }
+    if !report.assumptions.is_empty() {
+        body.push_str("## Assumptions\n\nWhere the item left a choice open, the agent chose:\n\n");
+        for assumption in &report.assumptions {
+            let _ = writeln!(body, "- {}", assumption.trim());
+        }
+        body.push('\n');
     }
     body.push_str("## Checks\n\n");
     for check in checks.all() {

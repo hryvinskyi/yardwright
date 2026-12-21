@@ -709,6 +709,14 @@ pub enum RunAction {
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
     },
+    /// Answer what a run's agent asked, and go on with the run.
+    Answer {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// The answer, in your own words; `-` reads it from standard input.
+        answer: String,
+    },
 }
 
 /// `yw claim`.

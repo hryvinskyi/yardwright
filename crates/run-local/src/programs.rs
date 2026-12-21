@@ -159,7 +159,7 @@ mod tests {
             Answer {
                 session: None,
                 cost: None,
-                said: Said::Done(String::new()),
+                said: Said::Done(yw_run::Report::default()),
             }
         }
 

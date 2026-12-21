@@ -13,8 +13,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use yw_run::{
-    AgentProgram, AgentSession, Answer, Argument, Exit, Invocation, Money, Order, REVIEW_SCHEMA,
-    Said, Work, read_review,
+    AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation, Money, Order,
+    REVIEW_SCHEMA, Said, Work, read_report, read_review,
 };
 
 use crate::ClaudeCode;
@@ -79,7 +79,12 @@ impl AgentProgram for ClaudeCode {
                 if let Some(session) = session {
                     add(&["--resume", &session.id]);
                 }
-                add(&["--permission-mode", "acceptEdits"]);
+                add(&[
+                    "--permission-mode",
+                    "acceptEdits",
+                    "--json-schema",
+                    IMPLEMENT_SCHEMA,
+                ]);
                 if !commands.is_empty() {
                     add(&["--allowedTools"]);
                     for command in commands {
@@ -150,7 +155,15 @@ fn said(order: &Order<'_>, exit: &Exit, printed: Printed) -> Said {
         return Said::Broken(format!("Claude Code stopped with an error: {why}"));
     }
     match order.work {
-        Work::Implement { .. } => Said::Done(printed.result.unwrap_or_default()),
+        Work::Implement { .. } => match printed.structured_output {
+            None => {
+                Said::Broken("Claude Code ended its work without the closing answer".to_owned())
+            }
+            Some(answer) => match read_report(&answer.to_string()) {
+                Ok(said) => said,
+                Err(error) => Said::Broken(error.to_string()),
+            },
+        },
         Work::Review => match printed.structured_output {
             None => Said::Broken("Claude Code ended its review without a verdict".to_owned()),
             Some(answer) => match read_review(&answer.to_string()) {
@@ -206,11 +219,35 @@ mod tests {
     }
 
     #[test]
-    fn finished_work_is_its_closing_words_with_its_session_and_cost() {
-        let answer = read(IMPLEMENT, true, include_str!("../unattended/success.json"));
-        assert!(matches!(answer.said, Said::Done(words) if words.starts_with("Changed `add`")));
-        assert_eq!(answer.cost, Some(Money::from_micros(3298)));
+    fn finished_work_is_its_closing_answer_with_its_session_and_cost() {
+        let answer = read(IMPLEMENT, true, include_str!("../unattended/report.json"));
+        let Said::Done(report) = answer.said else {
+            panic!("{:?}", answer.said)
+        };
+        assert!(
+            report.summary.starts_with("Fixed add()"),
+            "{}",
+            report.summary
+        );
+        assert_eq!(report.assumptions.len(), 2);
+        assert_eq!(answer.cost, Some(Money::from_micros(5327)));
         assert_eq!(answer.session.unwrap().cost, answer.cost);
+    }
+
+    #[test]
+    fn work_that_asks_is_its_questions() {
+        let answer = read(IMPLEMENT, true, include_str!("../unattended/asked.json"));
+        let Said::Asked(questions) = answer.said else {
+            panic!("{:?}", answer.said)
+        };
+        assert_eq!(questions.all().len(), 5);
+        assert!(questions.all()[0].starts_with("Which rounding mode"));
+    }
+
+    #[test]
+    fn work_without_its_closing_answer_is_not_done() {
+        let answer = read(IMPLEMENT, true, include_str!("../unattended/success.json"));
+        assert!(matches!(answer.said, Said::Broken(why) if why.contains("closing answer")));
     }
 
     #[test]
@@ -318,6 +355,7 @@ mod tests {
         );
         assert!(values(&invocation, "--disallowedTools").contains(&"Bash(git push *)"));
         assert_eq!(values(&invocation, "--permission-mode"), ["acceptEdits"]);
+        assert_eq!(values(&invocation, "--json-schema"), [IMPLEMENT_SCHEMA]);
         assert_eq!(values(&invocation, "--resume"), ["s-1"]);
         assert_eq!(values(&invocation, "--max-budget-usd"), ["1.500000"]);
         assert_eq!(invocation.input, "Fix the refund");

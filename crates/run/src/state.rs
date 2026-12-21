@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use yw_domain::review::PrRef;
 
 use crate::limits::Limit;
+use crate::report::Questions;
 
 /// Where a run stands. Each state before [`State::WaitingForPerson`] names the work to do next, so
 /// a run picked up after a crash does the work of its state again.
@@ -23,6 +24,8 @@ pub enum State {
     Publishing,
     /// The checks run again on approved work that a rebase changed.
     Rechecking,
+    /// The implementer asked these, and the run waits for the answer of the person who runs it.
+    WaitingForAnswer(Questions),
     /// Its pull request is open, and a person decides.
     WaitingForPerson(PrRef),
     /// Its pull request was merged.
@@ -45,12 +48,19 @@ impl State {
             | Self::Reviewing
             | Self::Publishing
             | Self::Rechecking => true,
-            Self::WaitingForPerson(_)
+            Self::WaitingForAnswer(_)
+            | Self::WaitingForPerson(_)
             | Self::Merged(_)
             | Self::Rejected(_)
             | Self::Failed(_)
             | Self::Stopped => false,
         }
+    }
+
+    /// Whether the run can still go on: it works, or it waits for an answer and keeps its tree and
+    /// its claim meanwhile.
+    pub const fn is_open(&self) -> bool {
+        self.is_working() || matches!(self, Self::WaitingForAnswer(_))
     }
 
     /// Whether the work of this state is an agent's, the only work that costs money.
@@ -67,6 +77,7 @@ impl State {
             Self::Reviewing => "reviewing",
             Self::Publishing => "publishing",
             Self::Rechecking => "rechecking",
+            Self::WaitingForAnswer(_) => "waiting_for_answer",
             Self::WaitingForPerson(_) => "waiting_for_person",
             Self::Merged(_) => "merged",
             Self::Rejected(_) => "rejected",
@@ -86,6 +97,8 @@ pub enum Assignment {
     FailedChecks,
     /// Answer the review's findings.
     Findings,
+    /// Go on with the answer to its questions.
+    Answers,
 }
 
 /// Why a run ended without a pull request.

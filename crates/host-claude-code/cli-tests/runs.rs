@@ -14,22 +14,30 @@ mod lab;
 use lab::{Lab, Program, git, text};
 
 /// Claude Code as far as a run uses it: its session start runs yw's hook unless a file `no-hooks`
-/// is beside it, the implementer writes the fix, the reviewer approves. A file `crash-implement` or `crash-review` beside it ends the
-/// run's process instead, once; a file `hang-implement` has the implementer write the fix and then
-/// work on until it is ended.
+/// is beside it, the implementer writes the fix, the reviewer approves. Each call keeps its prompt
+/// and its arguments beside it, as `<implement|review>-prompt-<n>` and `-args-<n>`. A file
+/// `crash-implement` or `crash-review` beside it ends the run's process instead, once; a file
+/// `ask-implement` has the implementer ask a question instead, once; a file `hang-implement` has
+/// the implementer write the fix and then work on until it is ended.
 const CLAUDE: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
-cat > /dev/null
-case " $* " in *" --json-schema "*) what=review ;; *) what=implement ;; esac
+case " $* " in *" --tools "*) what=review ;; *) what=implement ;; esac
 n=$(( $(cat "$here/$what-count" 2>/dev/null || echo 0) + 1 ))
 echo $n > "$here/$what-count"
+cat > "$here/$what-prompt-$n"
+echo "$*" > "$here/$what-args-$n"
 echo $what >> "$here/$(basename "$0")-calls"
 if [ -f "$here/crash-$what" ]; then rm "$here/crash-$what"; kill -9 $PPID; exit 1; fi
 [ -f "$here/no-hooks" ] || printf '{"session_id":"s-%s","transcript_path":"/home/alice/s.jsonl","cwd":"%s","permission_mode":"default","hook_event_name":"SessionStart","source":"startup"}' $what "$PWD" | "@YW@" hook claude-code session-start > /dev/null 2>&1
 if [ $what = implement ]; then
+  if [ -f "$here/ask-implement" ]; then
+    rm "$here/ask-implement"
+    echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"","assumptions":[],"questions":["Is a refund of zero charged a fee?"]},"terminal_reason":"completed"}'
+    exit 0
+  fi
   echo 'fn refund() { skip_zero() }' > refund.rs
   if [ -f "$here/hang-implement" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi
-  echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"Skipped refunds of zero.","terminal_reason":"completed"}'
+  echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"Skipped refunds of zero.","assumptions":["A refund of exactly zero only."],"questions":[]},"terminal_reason":"completed"}'
 else
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-2","total_cost_usd":0.005,"result":"","structured_output":{"verdict":"approve","findings":[]},"terminal_reason":"completed"}'
 fi
@@ -194,6 +202,99 @@ fn signals_sent_twice_still_end_the_runs_agent_before_yw_ends() {
     assert!(last.contains("stopped"), "{last}");
     assert!(!agent_runs(&lab));
     assert_eq!(lab.item_json(&item)["claim"], Value::Null);
+}
+
+#[test]
+fn an_agent_that_asks_waits_on_the_item_for_the_answer_and_goes_on_with_it() {
+    let lab = lab(true);
+    fs::write(lab.bin.join("ask-implement"), "").unwrap();
+    let item = lab.item(21, "Skip refunds of zero");
+    let asked = lab.yw(&["run", &item]);
+    assert!(asked.status.success(), "{}", text(&asked.stderr));
+    let out = text(&asked.stdout);
+    assert!(
+        out.contains("waits for your answer to its question "),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "
+1. Is a refund of zero charged a fee?
+"
+        ),
+        "{out}"
+    );
+    let key = Lab::key(&asked);
+    assert!(out.contains(&format!("yw run answer {key}")), "{out}");
+    let waiting = lab.item_json(&item);
+    assert_ne!(waiting["claim"], Value::Null, "the run keeps its claim");
+    let holds = &waiting["context"]["holds"];
+    assert_eq!(holds.as_array().map(Vec::len), Some(1), "{waiting}");
+    assert_eq!(holds[0]["kind"], "needs_person", "{waiting}");
+    assert!(
+        waiting.to_string().contains(&format!(
+            "Run {key} asks:\\n1. Is a refund of zero charged a fee?"
+        )),
+        "{waiting}"
+    );
+    assert_eq!(lab.calls("review"), 0);
+    assert!(tree(&lab, &key).exists());
+
+    let answered = lab.yw(&["run", "answer", &key, "No fee: skip it."]);
+    assert!(answered.status.success(), "{}", text(&answered.stderr));
+    assert!(
+        text(&answered.stdout).contains("waits for you on acme/api#"),
+        "{}",
+        text(&answered.stdout)
+    );
+    let told = fs::read_to_string(lab.bin.join("implement-prompt-2")).unwrap();
+    assert!(
+        told.contains("1. Is a refund of zero charged a fee?"),
+        "{told}"
+    );
+    assert!(told.contains("No fee: skip it."), "{told}");
+    let args = fs::read_to_string(lab.bin.join("implement-args-2")).unwrap();
+    assert!(args.contains("--resume s-1"), "{args}");
+    let done = lab.item_json(&item);
+    assert_eq!(
+        done["context"]["holds"].as_array().map(Vec::len),
+        Some(0),
+        "{done}"
+    );
+    assert!(done.to_string().contains("Answer to run"), "{done}");
+    let body = fs::read_to_string(lab.bin.join("body")).unwrap();
+    assert!(
+        body.contains("## Assumptions") && body.contains("- A refund of exactly zero only."),
+        "{body}"
+    );
+}
+
+#[test]
+fn a_run_waiting_for_an_answer_is_stopped_with_its_hold_lifted() {
+    let lab = lab(true);
+    fs::write(lab.bin.join("ask-implement"), "").unwrap();
+    let item = lab.item(22, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    let stopped = lab.yw(&["run", "stop", &key]);
+    assert!(
+        text(&stopped.stdout).contains("stopped"),
+        "{}",
+        text(&stopped.stdout)
+    );
+    let after = lab.item_json(&item);
+    assert_eq!(after["claim"], Value::Null);
+    assert_eq!(
+        after["context"]["holds"].as_array().map(Vec::len),
+        Some(0),
+        "{after}"
+    );
+    assert!(!tree(&lab, &key).exists());
+    let refused = lab.yw(&["run", "answer", &key, "Too late."]);
+    assert!(
+        text(&refused.stderr).contains("asks nothing"),
+        "{}",
+        text(&refused.stderr)
+    );
 }
 
 #[test]

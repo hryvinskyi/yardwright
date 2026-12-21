@@ -10,8 +10,8 @@ use std::time::Duration;
 use yw_domain::ids::ItemId;
 use yw_domain::review::PrRef;
 use yw_run::{
-    AgentProgram, AgentSession, Answer, Exit, Failure, Invocation, ItemBrief, Money, Order, Run,
-    Said, Spent, State, Step, Work, read_review,
+    AgentProgram, AgentSession, Answer, Exit, Failure, Invocation, ItemBrief, Money, Order, Report,
+    Run, Said, Spent, State, Step, Work, read_report, read_review,
 };
 use yw_run_local::{
     Agents, Checker, Environment, GhForge, HOOKS_SEEN, Progress, Publisher, Rounds, RunSettings,
@@ -95,7 +95,12 @@ impl AgentProgram for Scripted {
                 Ok(review) => Said::Reviewed(review),
                 Err(error) => Said::Broken(error.to_string()),
             },
-            Work::Implement { .. } => Said::Done(exit.stdout.clone()),
+            Work::Implement { .. } => read_report(exit.stdout.trim()).unwrap_or_else(|_| {
+                Said::Done(Report {
+                    summary: exit.stdout.clone(),
+                    assumptions: Vec::new(),
+                })
+            }),
         };
         Answer {
             session: Some(AgentSession {
@@ -195,6 +200,7 @@ impl Factory {
                 run,
                 session: None,
                 summary: String::new(),
+                assumptions: Vec::new(),
             },
             &mut |progress| {
                 if Some(progress.run.state()) == self.stop_at.as_ref() {
@@ -333,6 +339,24 @@ fn a_reviewer_that_changes_the_work_ends_the_run_and_its_change_is_undone() {
         "fn refund() { skip_zero() }\n"
     );
     assert!(!factory.tree().join("planted.rs").exists());
+}
+
+#[test]
+fn work_that_asks_waits_for_the_answer_with_nothing_checked() {
+    let asking = r#"*) echo '{"summary":"","assumptions":[],"questions":["Is a refund of zero charged a fee?"]}' ;;"#;
+    let factory = Factory::new(asking, APPROVE, 2);
+    let progress = factory.work();
+    let State::WaitingForAnswer(questions) = progress.run.state() else {
+        panic!("{:?}", progress.run.state())
+    };
+    assert_eq!(questions.all(), ["Is a refund of zero charged a fee?"]);
+    assert_eq!(progress.run.checks(), None);
+    assert_eq!(progress.run.fixes(), 0);
+    assert_eq!(
+        progress.session.map(|session| session.id),
+        Some("s-1".to_owned())
+    );
+    assert_eq!(factory.reviewer.calls(), 0);
 }
 
 #[test]

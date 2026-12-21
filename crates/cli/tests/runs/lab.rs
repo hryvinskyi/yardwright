@@ -34,6 +34,10 @@ case "$what" in
 "pr list")
   if [ -f "$file" ]; then echo "[{\"url\":\"https://github.com/acme/api/pull/$(cat "$file")\"}]"; else echo '[]'; fi ;;
 "pr create")
+  for argument in "$@"; do
+    [ "$previous" = --body ] && printf '%s' "$argument" > "$here/body"
+    previous=$argument
+  done
   n=$(( $(ls "$here/prs" | wc -l) + 7 ))
   echo $n > "$file"
   echo create >> "$here/creates"

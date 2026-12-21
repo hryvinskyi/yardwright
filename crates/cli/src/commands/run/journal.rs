@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use yw_client::private_file::{self, Principal};
-use yw_domain::ids::ItemId;
+use yw_domain::ids::{HoldId, ItemId};
 use yw_run::RunKey;
 use yw_run_local::{HOOKS_SEEN, Progress};
 
@@ -28,9 +28,12 @@ pub struct Record {
     pub areas: Vec<String>,
     /// The run.
     pub progress: Progress,
-    /// Whether the server was told how the run's work ended: its pull request recorded on the
-    /// claim, or the claim released.
+    /// Whether the server was told where the run's work stands: its pull request recorded on the
+    /// claim, the claim released, or the agent's questions put on the item.
     pub told: bool,
+    /// The hold that keeps the item from others while the run waits for an answer.
+    #[serde(default)]
+    pub hold: Option<HoldId>,
 }
 
 impl Record {

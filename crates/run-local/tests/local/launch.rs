@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-use yw_run::{AgentProgram, Answer, Exit, Invocation, Order, RunKey, Said, Work};
+use yw_run::{AgentProgram, Answer, Exit, Invocation, Order, Report, RunKey, Said, Work};
 use yw_run_local::{Agents, Environment, Launched, Outcome, Place};
 
 /// A program that runs a script and answers with what it printed.
@@ -46,7 +46,10 @@ impl AgentProgram for Script {
             session: None,
             cost: None,
             said: if exit.success {
-                Said::Done(exit.stdout.clone())
+                Said::Done(Report {
+                    summary: exit.stdout.clone(),
+                    assumptions: Vec::new(),
+                })
             } else {
                 Said::Broken(exit.stderr.clone())
             },
@@ -108,7 +111,7 @@ impl Bench {
             Outcome::Answered(Answer {
                 said: Said::Done(printed),
                 ..
-            }) => printed,
+            }) => printed.summary,
             other => panic!("the script did not finish: {other:?}"),
         }
     }

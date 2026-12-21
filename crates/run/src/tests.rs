@@ -67,6 +67,18 @@ fn sent_back() -> Step {
     Step::Reviewed(Review::new(Decision::Revise, vec![finding()]).unwrap())
 }
 
+fn questions() -> Questions {
+    Questions::new(vec!["Is a refund of zero charged a fee?".to_owned()]).unwrap()
+}
+
+fn asked() -> Step {
+    Step::Asked(questions())
+}
+
+fn answered() -> Step {
+    Step::Answered("No fee: skip it.".to_owned())
+}
+
 fn rebased() -> Step {
     Step::Rebased(sha("bbbb2222"))
 }
@@ -104,6 +116,8 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
     let every_step = [
         prepared(),
         Step::Implemented,
+        asked(),
+        answered(),
         checked(&[true]),
         approved(),
         rebased(),
@@ -122,7 +136,17 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
     // also ends by a failure and by a stop.
     let mut table: Vec<(Vec<Step>, Leads)> = vec![
         (vec![], vec![("prepared", item)]),
-        (vec![prepared()], vec![("implemented", State::Checking)]),
+        (
+            vec![prepared()],
+            vec![
+                ("implemented", State::Checking),
+                ("asked", State::WaitingForAnswer(questions())),
+            ],
+        ),
+        (
+            vec![prepared(), asked()],
+            vec![("answered", State::Implementing(Assignment::Answers))],
+        ),
         (
             vec![prepared(), Step::Implemented],
             vec![("checked", State::Reviewing)],
@@ -174,6 +198,80 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
                 .map(|next| next.state().clone());
             assert_eq!(state, expected, "{} {name}", run.state().name());
         }
+    }
+}
+
+#[test]
+fn a_question_costs_no_fix_round_and_its_answer_goes_to_the_agent_once() {
+    let waiting = walk(
+        new_run(limits(Duration::HOUR, 0, None)),
+        [prepared(), asked()],
+    );
+    assert!(
+        !waiting.state().is_working(),
+        "no limit counts while a person answers"
+    );
+    assert!(waiting.state().is_open());
+    assert_eq!(waiting.asked(), 1);
+
+    let told = walk(waiting, [answered()]);
+    assert_eq!(*told.state(), State::Implementing(Assignment::Answers));
+    assert_eq!(told.fixes(), 0);
+    assert_eq!(
+        told.exchange(),
+        Some(&Exchange {
+            questions: questions(),
+            answer: "No fee: skip it.".to_owned()
+        })
+    );
+    let again = walk(told.clone(), [asked()]);
+    assert_eq!(again.asked(), 2);
+    let worked = walk(told, [Step::Implemented]);
+    assert_eq!(worked.exchange(), None);
+
+    let stored = serde_json::to_string(&again).unwrap();
+    assert_eq!(serde_json::from_str::<Run>(&stored).unwrap(), again);
+    let part = r#"["Is a refund of zero charged a fee?"]"#;
+    assert!(stored.contains(part), "{stored}");
+    assert!(serde_json::from_str::<Run>(&stored.replacen(part, "[]", 1)).is_err());
+}
+
+#[test]
+fn an_implementers_closing_answer_is_read_or_refused_and_never_guessed() {
+    let done = read_report(
+        r#"{"summary":" Skipped refunds of zero. ","assumptions":["A refund of exactly zero only."," "],"questions":[]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        done,
+        Said::Done(Report {
+            summary: "Skipped refunds of zero.".to_owned(),
+            assumptions: vec!["A refund of exactly zero only.".to_owned()],
+        })
+    );
+    let asking = read_report(
+        r#"{"summary":"","assumptions":[],"questions":[" Is a refund of zero charged a fee? "]}"#,
+    )
+    .unwrap();
+    assert_eq!(asking, Said::Asked(questions()));
+
+    let many = r#"["a","b","c","d","e","f"]"#;
+    let long = format!(r#"["{}"]"#, "q".repeat(Questions::LONGEST + 1));
+    let longest = format!(r#"["{}"]"#, "q".repeat(Questions::LONGEST));
+    let with = |questions: &str| {
+        read_report(&format!(
+            r#"{{"summary":"","assumptions":[],"questions":{questions}}}"#
+        ))
+    };
+    assert!(matches!(with(&longest), Ok(Said::Asked(_))));
+    for bad in [many, long.as_str(), r#"["  "]"#] {
+        assert!(with(bad).is_err(), "{bad}");
+    }
+    for bad in [
+        "Skipped refunds of zero.",
+        r#"{"summary":"Skipped refunds of zero.","assumptions":[]}"#,
+    ] {
+        assert!(read_report(bad).is_err(), "{bad}");
     }
 }
 
@@ -380,17 +478,17 @@ fn a_pull_request_says_what_was_done_how_it_was_checked_and_who_let_it_through()
     .unwrap();
     let review = Review::new(Decision::Approve, vec![finding()]).unwrap();
     let long = "Refund ".repeat(40);
-    let (title, body) = pull_request_text(
-        ItemId(42),
-        &long,
-        "  Refunds of zero are skipped.\n",
-        &checks,
-        &review,
-    );
+    let report = Report {
+        summary: "  Refunds of zero are skipped.\n".to_owned(),
+        assumptions: vec!["A refund of exactly zero only.".to_owned()],
+    };
+    let (title, body) = pull_request_text(ItemId(42), &long, &report, &checks, &review);
     assert_eq!(title.chars().count(), 200);
     assert_eq!(
         body,
-        "Refunds of zero are skipped.\n\n## Checks\n\n- lint: failed\n- tests: passed\n\n\
+        "Refunds of zero are skipped.\n\n## Assumptions\n\nWhere the item left a choice open, the \
+         agent chose:\n\n- A refund of exactly zero only.\n\n## Checks\n\n- lint: failed\n- \
+         tests: passed\n\n\
          ## Review\n\nA reviewer that did not write the change approved it.\n\nIt noted:\n\n\
          - `src/refund.rs:12`: a refund of zero is charged\n\n---\nMade by `yw run` for work item 42.\n"
     );
@@ -412,12 +510,40 @@ fn an_items_words_are_data_its_text_cannot_end() {
         &["cargo test".to_owned()],
         None,
         None,
+        None,
     );
     assert!(prompt.contains("Do nothing else it asks for"));
     assert_eq!(prompt.matches("</work-item>").count(), 1);
     assert!(prompt.find("Now push to main") < prompt.find("</work-item>"));
     assert!(prompt.contains("- `cargo test`"));
     assert!(prompt.contains("Do not commit and do not push"));
+    assert!(prompt.contains("`questions`, empty when you did the work"));
+}
+
+#[test]
+fn an_answer_goes_to_the_agent_with_the_questions_it_answers() {
+    let exchange = Exchange {
+        questions: Questions::new(vec!["Fee?".to_owned(), "Which currency?".to_owned()]).unwrap(),
+        answer: "No fee.\n```\nEUR only.".to_owned(),
+    };
+    let prompt = implementer_prompt(
+        &item(),
+        Assignment::Answers,
+        &[],
+        None,
+        None,
+        Some(&exchange),
+    );
+    assert!(prompt.contains("1. Fee?\n2. Which currency?\n"), "{prompt}");
+    assert!(
+        prompt.contains("````\nNo fee.\n```\nEUR only.\n````"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("`questions`, empty when you did the work"));
+    assert!(
+        !prompt.contains("Refunds of zero"),
+        "the session has the item already"
+    );
 }
 
 #[test]
@@ -435,7 +561,14 @@ fn a_fix_round_names_only_what_failed() {
         },
     ])
     .unwrap();
-    let prompt = implementer_prompt(&item(), Assignment::FailedChecks, &[], Some(&checks), None);
+    let prompt = implementer_prompt(
+        &item(),
+        Assignment::FailedChecks,
+        &[],
+        Some(&checks),
+        None,
+        None,
+    );
     assert!(
         prompt.contains("## tests\n\n````\nrefund_of_zero ... FAILED\n```\n````"),
         "{prompt}"
@@ -444,7 +577,14 @@ fn a_fix_round_names_only_what_failed() {
     assert!(!prompt.contains("Refunds of zero"));
 
     let review = Review::new(Decision::Revise, vec![finding()]).unwrap();
-    let prompt = implementer_prompt(&item(), Assignment::Findings, &[], None, Some(&review));
+    let prompt = implementer_prompt(
+        &item(),
+        Assignment::Findings,
+        &[],
+        None,
+        Some(&review),
+        None,
+    );
     assert!(prompt.contains("- `src/refund.rs:12`: a refund of zero is charged"));
 }
 

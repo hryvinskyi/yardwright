@@ -443,6 +443,9 @@ the command that made it.
 - **Claude Code's cost is the whole session's, its budget one command's.** After `--resume`, `total_cost_usd` and
   `modelUsage` include what the session spent before, while `usage` and the limit of `--max-budget-usd` count from the
   new command on. A caller that adds costs up takes the difference.
+- **A schema holds for an agent that works too.** Given `--json-schema`, Claude Code edits files and runs commands as
+  without one, and ends with `structured_output` in the schema's form, a refused tool included (`report.json`,
+  `asked.json`, `refused.json`). yw asks its implementer for a summary, the choices it made and its questions this way.
 - **A refused tool is not a failure.** Either host tells its agent and goes on, and exits `0`. Claude Code lists what it
   refused in `permission_denials`; Codex shows a command of status `failed`.
 - **A variable of the starting process reaches the hooks and the shell** of both hosts, in a resumed session too.

@@ -12,6 +12,7 @@ use yw_domain::review::PrRef;
 
 use crate::limits::{Limit, Limits, Spent};
 use crate::outcome::{Checks, Decision, Review};
+use crate::report::Questions;
 use crate::state::{Assignment, Failure, State};
 
 /// A run's key: made on the machine it runs on, given to its agents in their environment, and the
@@ -74,6 +75,10 @@ pub enum Step {
     Prepared(Workplace),
     /// The agent finished.
     Implemented,
+    /// The agent asks these before it can go on.
+    Asked(Questions),
+    /// The person who runs it answered the questions, in these words.
+    Answered(String),
     /// The checks ran.
     Checked(Checks),
     /// The reviewer answered, and left the work as it was.
@@ -98,6 +103,8 @@ impl Step {
         match self {
             Self::Prepared(_) => "prepared",
             Self::Implemented => "implemented",
+            Self::Asked(_) => "asked",
+            Self::Answered(_) => "answered",
             Self::Checked(_) => "checked",
             Self::Reviewed(_) => "reviewed",
             Self::Rebased(_) => "rebased",
@@ -120,6 +127,15 @@ pub struct StepRefused {
     pub step: &'static str,
 }
 
+/// Questions an agent asked and the answer of the person who runs it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Exchange {
+    /// What it asked.
+    pub questions: Questions,
+    /// What it was told.
+    pub answer: String,
+}
+
 /// One attempt to take an item to a pull request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Run {
@@ -131,6 +147,12 @@ pub struct Run {
     workplace: Option<Workplace>,
     checks: Option<Checks>,
     review: Option<Review>,
+    /// How many times the agent asked.
+    #[serde(default)]
+    asked: u32,
+    /// The questions it asked last and their answer, until it worked on them.
+    #[serde(default)]
+    exchange: Option<Exchange>,
     state: State,
 }
 
@@ -146,6 +168,8 @@ impl Run {
             workplace: None,
             checks: None,
             review: None,
+            asked: 0,
+            exchange: None,
             state: State::Preparing,
         }
     }
@@ -172,7 +196,19 @@ impl Run {
             (State::Implementing(_), Step::Implemented) => {
                 next.checks = None;
                 next.review = None;
+                next.exchange = None;
                 State::Checking
+            }
+            (State::Implementing(_), Step::Asked(questions)) => {
+                next.asked += 1;
+                State::WaitingForAnswer(questions)
+            }
+            (State::WaitingForAnswer(questions), Step::Answered(answer)) => {
+                next.exchange = Some(Exchange {
+                    questions: questions.clone(),
+                    answer,
+                });
+                State::Implementing(Assignment::Answers)
             }
             (State::Checking, Step::Checked(checks)) => {
                 let passed = checks.passed();
@@ -210,8 +246,8 @@ impl Run {
             (State::Publishing, Step::Published(pr)) => State::WaitingForPerson(pr),
             (State::WaitingForPerson(pr), Step::Merged) => State::Merged(pr.clone()),
             (State::WaitingForPerson(pr), Step::Closed) => State::Rejected(pr.clone()),
-            (state, Step::Failed(failure)) if state.is_working() => State::Failed(failure),
-            (state, Step::Stopped) if state.is_working() => State::Stopped,
+            (state, Step::Failed(failure)) if state.is_open() => State::Failed(failure),
+            (state, Step::Stopped) if state.is_open() => State::Stopped,
             (state, step) => {
                 return Err(StepRefused {
                     state: state.name(),
@@ -280,6 +316,16 @@ impl Run {
     }
 
     /// Where it stands.
+    /// How many times the agent asked the person who runs it.
+    pub const fn asked(&self) -> u32 {
+        self.asked
+    }
+
+    /// The questions the agent asked last and their answer, until it worked on them.
+    pub const fn exchange(&self) -> Option<&Exchange> {
+        self.exchange.as_ref()
+    }
+
     pub const fn state(&self) -> &State {
         &self.state
     }

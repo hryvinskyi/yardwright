@@ -12,8 +12,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use yw_run::{
-    AgentProgram, AgentSession, Answer, Argument, Exit, Invocation, Order, REVIEW_SCHEMA, Said,
-    Work, read_review,
+    AgentProgram, AgentSession, Answer, Argument, Exit, Invocation, Order, REVIEW_SCHEMA, Report,
+    Said, Work, read_review,
 };
 
 use crate::Codex;
@@ -161,7 +161,10 @@ fn said(order: &Order<'_>, exit: &Exit, told: Told) -> Said {
         }
     }
     match order.work {
-        Work::Implement { .. } => Said::Done(told.last.unwrap_or_default()),
+        Work::Implement { .. } => Said::Done(Report {
+            summary: told.last.unwrap_or_default(),
+            assumptions: Vec::new(),
+        }),
         Work::Review => match told.last {
             None => Said::Broken("Codex ended its review without a verdict".to_owned()),
             Some(text) => match read_review(&text) {
@@ -223,7 +226,9 @@ mod tests {
     #[test]
     fn finished_work_is_its_last_words_with_its_thread_and_no_cost() {
         let answer = read(IMPLEMENT, true, include_str!("../unattended/success.jsonl"));
-        assert!(matches!(answer.said, Said::Done(words) if words.starts_with("Fixed `add()`")));
+        assert!(
+            matches!(answer.said, Said::Done(report) if report.summary.starts_with("Fixed `add()`"))
+        );
         assert_eq!(answer.cost, None);
         assert_eq!(
             answer.session,

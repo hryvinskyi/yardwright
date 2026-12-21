@@ -1,6 +1,7 @@
 //! A run's work from its first agent to its pull request: the work of each state done once, and
 //! what came of it handed to the run, whose rules say what comes next.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,8 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::{Deserialize, Serialize};
 
 use yw_run::{
-    AgentProgram, AgentSession, Assignment, Failure, ItemBrief, Limit, Order, Run, Said, Spent,
-    State, Step, Work, Workplace, implementer_prompt, pull_request_text, reviewer_prompt,
+    AgentProgram, AgentSession, Assignment, Failure, ItemBrief, Limit, Order, Report, Run, Said,
+    Spent, State, Step, Work, Workplace, implementer_prompt, pull_request_text, reviewer_prompt,
 };
 
 use crate::checks::{CheckedOutcome, Checker};
@@ -31,6 +32,9 @@ pub struct Progress {
     pub session: Option<AgentSession>,
     /// What the implementer last said it did.
     pub summary: String,
+    /// The choices it said it made where the item left one open.
+    #[serde(default)]
+    pub assumptions: Vec<String>,
 }
 
 /// What does a run's work.
@@ -113,7 +117,14 @@ impl Rounds<'_> {
             .map(|check| check.command.clone())
             .chain(self.settings.commands.iter().cloned())
             .collect();
-        let prompt = implementer_prompt(item, assignment, &commands, run.checks(), run.review());
+        let prompt = implementer_prompt(
+            item,
+            assignment,
+            &commands,
+            run.checks(),
+            run.review(),
+            run.exchange(),
+        );
         let order = Order {
             prompt: &prompt,
             work: Work::Implement {
@@ -148,20 +159,22 @@ impl Rounds<'_> {
                 self.implementer.name(),
                 self.implementer.without_hooks()
             )),
-            Said::Done(summary) => {
+            Said::Done(report) => {
                 let message = match assignment {
-                    Assignment::Item => item.title.trim().to_owned(),
+                    Assignment::Item | Assignment::Answers => item.title.trim().to_owned(),
                     Assignment::FailedChecks => "Fix what the checks found".to_owned(),
                     Assignment::Findings => "Fix what the review found".to_owned(),
                 };
                 match self.trees.commit(&place.tree, &message) {
                     Ok(_) => {
-                        progress.summary = summary;
+                        progress.summary = report.summary;
+                        progress.assumptions = report.assumptions;
                         Step::Implemented
                     }
                     Err(error) => broken(error.to_string()),
                 }
             }
+            Said::Asked(questions) => Step::Asked(questions),
             Said::OutOfBudget => limit(Limit::Budget),
             Said::Reviewed(_) => broken(format!(
                 "{} answered with a review where it was asked for work",
@@ -251,7 +264,7 @@ impl Rounds<'_> {
         let step = match answer.said {
             Said::Reviewed(review) => Step::Reviewed(review),
             Said::OutOfBudget => limit(Limit::Budget),
-            Said::Done(_) => broken(format!(
+            Said::Done(_) | Said::Asked(_) => broken(format!(
                 "{} ended its review without a verdict",
                 self.reviewer.name()
             )),
@@ -274,8 +287,11 @@ impl Rounds<'_> {
                 Spent::default(),
             );
         };
-        let (title, body) =
-            pull_request_text(item.id, item.title, &progress.summary, checks, review);
+        let report = Report {
+            summary: progress.summary.clone(),
+            assumptions: progress.assumptions.clone(),
+        };
+        let (title, body) = pull_request_text(item.id, item.title, &report, checks, review);
         let started = std::time::Instant::now();
         let step = match self
             .publisher
@@ -291,9 +307,11 @@ impl Rounds<'_> {
     /// Where the work of the run's state keeps its records: a directory of its own for each state
     /// and fix round.
     fn records_of(&self, run: &Run) -> Result<PathBuf, String> {
-        let records = self
-            .records
-            .join(format!("{}-{}", run.fixes(), run.state().name()));
+        let mut name = format!("{}-{}", run.fixes(), run.state().name());
+        if run.asked() > 0 {
+            let _ = write!(name, "-after-{}-answers", run.asked());
+        }
+        let records = self.records.join(name);
         fs::create_dir_all(&records)
             .map_err(|error| format!("{} could not be made: {error}", records.display()))?;
         Ok(records)

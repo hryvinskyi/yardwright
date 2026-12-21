@@ -11,13 +11,18 @@ use std::time::{Duration, Instant};
 
 use rand::RngExt as _;
 
-use yw_client::api::{ClaimRequest, EvidenceRequest, ReviewRequest};
+use yw_client::api::{
+    ClaimRequest, EvidenceRequest, HoldRecorded, HoldRequest, HoldUntil, NoteRequest,
+    ReasonRequest, ReviewRequest,
+};
 use yw_client::git_dirs::GitDirs;
 use yw_client::paths::{own_dir, plain};
 use yw_client::private_file::Principal;
-use yw_domain::item::ItemKey;
+use yw_domain::item::{ItemKey, NoteText};
+use yw_domain::radar::BranchName;
 use yw_run::{
-    Failure as RunFailure, Forge, ItemBrief, Limit, PrState, Run, RunKey, Spent, State, Step,
+    Failure as RunFailure, Forge, ItemBrief, Limit, PrState, Questions, Run, RunKey, Spent, State,
+    Step,
 };
 use yw_run_local::{
     Agents, Checker, Environment, GhForge, Programs, Progress, Publisher, Rounds, RunSettings,
@@ -82,8 +87,10 @@ pub async fn start(key: &ItemKey, areas: Vec<String>, ctx: &Context) -> Result<(
             run: Run::new(key.clone(), item, settings.limits),
             session: None,
             summary: String::new(),
+            assumptions: Vec::new(),
         },
         told: false,
+        hold: None,
     };
     let journal = Journal::of(connection.state.runs(), &key, principal(ctx));
     journal
@@ -103,6 +110,10 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
     let record = read(&journal, key)?;
     let state = record.progress.run.state();
+    if let (State::WaitingForAnswer(_), true) = (state, record.told) {
+        println!("Run {key} waits for your answer. {}", how_to_answer(key));
+        return Ok(());
+    }
     if !state.is_working() && record.told {
         println!(
             "Run {key} is {}: there is nothing to go on with.",
@@ -207,7 +218,7 @@ pub async fn stop(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
     let mut record = read(&journal, key)?;
     let state = record.progress.run.state().clone();
-    if !state.is_working() && record.told {
+    if !state.is_open() && record.told {
         println!("Run {key} is {}: there is nothing to stop.", state.name());
         return Ok(());
     }
@@ -219,8 +230,9 @@ pub async fn stop(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         .map_err(|error| unwritable(key, &error))?
         .ok_or_else(|| driven(key, journal.driver()))?;
     journal.note("stopped with no process at its work");
-    if state.is_working() {
+    if state.is_open() {
         record.progress.run = settle(&record.progress.run, Step::Stopped);
+        record.told = false;
         save(&journal, &record);
     }
     let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
@@ -346,7 +358,128 @@ async fn drive(
         save(journal, &record);
     }
     println!("{}", line(&record));
+    if let State::WaitingForAnswer(questions) = record.progress.run.state() {
+        print!("{}", numbered(questions));
+        println!("{}", how_to_answer(&key));
+    }
     Ok(())
+}
+
+/// Answers what run `key`'s agent asked, in `answer` (`-` reads it from standard input), and goes
+/// on with the run.
+///
+/// # Errors
+/// A [`Failure`] when the run asks nothing, the answer is empty or too long, or the server cannot
+/// be reached.
+pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), Failure> {
+    let answer = if answer == "-" {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin().lock(), &mut text).map_err(|_| {
+            Failure::config(
+                "no_answer",
+                "The answer could not be read from standard input.",
+            )
+        })?;
+        text
+    } else {
+        answer
+    };
+    let answer = answer.trim().to_owned();
+    let note = NoteText::parse(&format!("Answer to run {key}:\n{answer}")).map_err(|_| {
+        Failure::config(
+            "invalid_answer",
+            format!(
+                "An answer is 1 to {} characters.",
+                NoteText::LONGEST - "Answer to run :\n".len() - key.as_str().len()
+            ),
+        )
+    })?;
+    let connection = ctx.connect().await?;
+    let journal = Journal::of(connection.state.runs(), key, principal(ctx));
+    let mut record = read(&journal, key)?;
+    if !matches!(record.progress.run.state(), State::WaitingForAnswer(_)) {
+        return Err(Failure::refused(
+            "nothing_asked",
+            format!(
+                "Run {key} asks nothing: it is {}.",
+                record.progress.run.state().name().replace('_', " ")
+            ),
+        ));
+    }
+    if journal.driver().is_some() {
+        return Err(driven(key, journal.driver()));
+    }
+    let dirs = GitDirs::at(&record.checkout).ok_or_else(|| {
+        Failure::config(
+            "no_checkout",
+            format!(
+                "The checkout of run {key}, {}, is gone.",
+                record.checkout.display()
+            ),
+        )
+    })?;
+    let settings = settings(&dirs)?;
+    let item = record.item();
+    connection
+        .client
+        .note(
+            item,
+            &NoteRequest {
+                text: note.as_str().to_owned(),
+                publish: false,
+            },
+        )
+        .await
+        .map_err(|error| connection.failed(error))?;
+    if let Some(hold) = record.hold {
+        let lifted = connection
+            .client
+            .lift(
+                item,
+                hold,
+                &ReasonRequest {
+                    reason: format!("Run {key} was answered"),
+                },
+            )
+            .await;
+        if let Err(error) = lifted {
+            journal.note(&format!(
+                "its hold could not be lifted: {}",
+                connection.failed(error).message
+            ));
+        }
+    }
+    record.hold = None;
+    let step = match claim(&connection, &record).await {
+        Ok(()) => Step::Answered(answer),
+        Err(failure) => broken(format!(
+            "the item could not be claimed again: {}",
+            failure.message
+        )),
+    };
+    record.progress.run = settle(&record.progress.run, step);
+    record.told = false;
+    save(&journal, &record);
+    drive(&connection, &journal, record, &settings, ctx).await
+}
+
+/// The command that answers run `key`.
+fn how_to_answer(key: &RunKey) -> String {
+    format!(
+        "Answer with yw run answer {key} \"<your answer>\", or stop the run with yw run stop {key}."
+    )
+}
+
+/// `questions`, one numbered line each.
+fn numbered(questions: &Questions) -> String {
+    questions
+        .all()
+        .iter()
+        .enumerate()
+        .fold(String::new(), |mut text, (at, question)| {
+            let _ = writeln!(text, "{}. {question}", at + 1);
+            text
+        })
 }
 
 /// The run's tree, a branch the member may push, and its claim; the step that says how that went.
@@ -389,28 +522,7 @@ async fn prepare(
         }
         return broken(format!("its branch cannot be pushed: {}", refusal.message));
     }
-    let claimed = async {
-        let named = NamedBranch::parse(place.branch.as_str())
-            .map_err(|error| Failure::config("invalid_branch", error.to_string()))?;
-        let branches = branch::branches(&[named], connection, &connection.me)?;
-        let session = connection.session().await?;
-        connection
-            .client
-            .claim(
-                run.item(),
-                &ClaimRequest {
-                    session_id: session,
-                    areas: record.areas.clone(),
-                    wide: None,
-                    kind: None,
-                    branches,
-                },
-            )
-            .await
-            .map_err(|error| connection.failed(error))
-    }
-    .await;
-    match claimed {
+    match claim_on(connection, record, &place.branch).await {
         Ok(_) => Step::Prepared(place),
         Err(failure) => {
             if let Err(error) = trees.remove(&place.tree) {
@@ -424,11 +536,104 @@ async fn prepare(
     }
 }
 
+/// Claims the run's item, or claims it again, with its areas and the branch of its tree.
+async fn claim(connection: &Connection, record: &Record) -> Result<(), Failure> {
+    let Some(place) = record.progress.run.workplace() else {
+        return Err(Failure::config(
+            "no_workplace",
+            "the run has no tree to claim the item for",
+        ));
+    };
+    claim_on(connection, record, &place.branch).await
+}
+
+/// Claims the run's item with its areas and `branch`.
+async fn claim_on(
+    connection: &Connection,
+    record: &Record,
+    branch: &BranchName,
+) -> Result<(), Failure> {
+    let named = NamedBranch::parse(branch.as_str())
+        .map_err(|error| Failure::config("invalid_branch", error.to_string()))?;
+    let branches = branch::branches(&[named], connection, &connection.me)?;
+    let session = connection.session().await?;
+    connection
+        .client
+        .claim(
+            record.item(),
+            &ClaimRequest {
+                session_id: session,
+                areas: record.areas.clone(),
+                wide: None,
+                kind: None,
+                branches,
+            },
+        )
+        .await
+        .map(|_| ())
+        .map_err(|error| connection.failed(error))
+}
+
+/// Puts the agent's questions on the item, as a note, and holds the item for a person meanwhile,
+/// so that it leaves everybody's ready list. The claim and the tree stay.
+async fn ask(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+    questions: &Questions,
+) -> Result<(), Failure> {
+    let run = &record.progress.run;
+    let (key, item) = (run.key().clone(), run.item());
+    if record.hold.is_none() {
+        let text = format!(
+            "Run {key} asks:\n{}\nAnswer with: yw run answer {key} \"<your answer>\"",
+            numbered(questions)
+        );
+        connection
+            .client
+            .note(
+                item,
+                &NoteRequest {
+                    text,
+                    publish: false,
+                },
+            )
+            .await
+            .map_err(|error| connection.failed(error))?;
+        let held = connection
+            .client
+            .hold(
+                item,
+                &HoldRequest {
+                    until: HoldUntil::NeedsPerson {},
+                    text: format!("Run {key} waits for the answers to its questions in a note"),
+                },
+            )
+            .await
+            .map_err(|error| connection.failed(error))?;
+        if let HoldRecorded::Hold { hold, .. } = held {
+            record.hold = Some(hold.id);
+            save(journal, record);
+        }
+    }
+    Ok(())
+}
+
 /// Tells the server how the run's work ended, and lets its tree go, keeping its branch.
 async fn tell(connection: &Connection, trees: &Trees, journal: &Journal, record: &mut Record) {
     let run = &record.progress.run;
     let item = run.item();
-    let told = match run.state() {
+    let told = match run.state().clone() {
+        State::WaitingForAnswer(questions) => {
+            match ask(connection, journal, record, &questions).await {
+                Ok(()) => record.told = true,
+                Err(failure) => journal.note(&format!(
+                    "the questions could not be put on the item: {}",
+                    failure.message
+                )),
+            }
+            return;
+        }
         State::WaitingForPerson(pull_request) => {
             let request = ReviewRequest {
                 pr: pull_request.clone(),
@@ -442,6 +647,18 @@ async fn tell(connection: &Connection, trees: &Trees, journal: &Journal, record:
                 && let Err(error) = trees.commit(&place.tree, "Work left when the run ended")
             {
                 journal.note(&format!("the work left could not be committed: {error}"));
+            }
+            if let Some(hold) = record.hold {
+                let reason = ReasonRequest {
+                    reason: format!("Run {} ended", run.key().as_str()),
+                };
+                match connection.client.lift(item, hold, &reason).await {
+                    Ok(_) => record.hold = None,
+                    Err(error) => journal.note(&format!(
+                        "its hold could not be lifted: {}",
+                        connection.failed(error).message
+                    )),
+                }
             }
             connection.client.release(item).await.map(|_| ())
         }
@@ -583,6 +800,10 @@ fn line(record: &Record) -> String {
 fn describe(state: &State) -> String {
     match state {
         State::WaitingForPerson(pull_request) => format!("waits for you on {pull_request}"),
+        State::WaitingForAnswer(questions) => match questions.all().len() {
+            1 => "waits for your answer to its question".to_owned(),
+            many => format!("waits for your answer to its {many} questions"),
+        },
         State::Merged(pull_request) => format!("merged as {pull_request}"),
         State::Rejected(pull_request) => format!("{pull_request} was closed without a merge"),
         State::Failed(RunFailure::Limit(Limit::Time)) => "failed: its time was up".to_owned(),

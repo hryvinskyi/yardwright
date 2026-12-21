@@ -12,6 +12,7 @@ mod forge;
 mod limits;
 mod outcome;
 mod prompts;
+mod report;
 mod run;
 mod state;
 
@@ -23,7 +24,10 @@ pub use forge::{Forge, ForgeError, NewPullRequest, PrState, pull_request_text};
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
 pub use prompts::{ItemBrief, implementer_prompt, reviewer_prompt};
-pub use run::{Run, RunKey, RunKeyError, Step, StepRefused, Workplace};
+pub use report::{
+    IMPLEMENT_SCHEMA, Questions, QuestionsError, Report, ReportUnreadable, read_report,
+};
+pub use run::{Exchange, Run, RunKey, RunKeyError, Step, StepRefused, Workplace};
 pub use state::{Assignment, Failure, State};
 
 #[cfg(test)]

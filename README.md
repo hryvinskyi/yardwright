@@ -640,13 +640,16 @@ item names; repeat it for several.
    `base`, and claims the item with its areas and that branch. A branch yw's push check refuses (a protected branch, a
    frozen one) ends the run before anything is claimed.
 2. **Implementing.** The implementer gets the item, the checks and the commands it may run, and yw commits its work. The
-   item's title and text are given to it as data, since anyone who can write an issue can write them.
+   item's title and text are given to it as data, since anyone who can write an issue can write them. Where the item
+   leaves a choice open, the agent makes it and names it. What no reasonable choice settles, it asks you instead (see
+   [When the agent asks](#when-the-agent-asks)).
 3. **Checking.** Each check runs in the tree, in order. A failed check sends the work back for a fix round, with its
    output.
 4. **Reviewing.** A fresh agent reads the item, the diff and the checks' results, with tools that only read, and
    answers `approve` or `revise` with findings. `revise` sends the work back for a fix round.
 5. **Publishing.** yw commits what is left, puts the branch on top of `base`, pushes it and opens the pull request,
-   whose text holds the summary, each check with its result and the review's verdict. When `base` moved meanwhile, the
+   whose text holds the summary, the choices the agent made (`## Assumptions`), each check with its result and the
+   review's verdict. When `base` moved meanwhile, the
    checks run again on the rebased work first.
 6. **Waiting for you.** The claim is in review on the pull request and the tree is removed; the branch stays.
 
@@ -654,6 +657,31 @@ The run fails, opens no pull request and keeps its branch, when its time is up, 
 work, the work is still sent back when the fix rounds are spent, the reviewer changed the tree, or a step could not be
 done (the line after `failed:` says which). A failed or stopped run commits what its tree held to its branch on this
 machine, releases its claim and removes its tree.
+
+### When the agent asks
+
+An agent asks only what no reasonable choice settles, or where a wrong choice would be hard to undo: one to five
+questions, and it changes nothing meanwhile. The run then waits for your answer:
+
+```text
+r-3f9c0a1b2d4e  #12  waits for your answer to its question  2 min, $0.12
+1. Is a refund of zero charged a fee?
+Answer with yw run answer r-3f9c0a1b2d4e "<your answer>", or stop the run with yw run stop r-3f9c0a1b2d4e.
+```
+
+- **The item says so too.** The questions are a note on the item, and a hold that needs a person keeps it off
+  everybody's ready list; `yw item <item>` and the board show both. The run keeps its claim and its tree.
+- **No limit counts** while the run waits, and a question costs no fix round.
+- **Answer** in a checkout of the run's project, in your own words; `-` reads the answer from standard input:
+
+  ```sh
+  yw run answer r-3f9c0a1b2d4e "No fee: skip refunds of zero."
+  ```
+
+  The answer is added to the item as a note and the hold is lifted. The run claims the item again and goes on in the
+  agent's same session, with the questions and your answer, in the foreground as `yw run` does. The agent may ask
+  again.
+- **Stop it** instead with `yw run stop <run>`: the hold is lifted and the claim released, as for any stopped run.
 
 ### Follow, stop and pick up runs
 
@@ -664,6 +692,7 @@ yw run status                                   # one line per run of this proje
 yw run log r-3f9c0a1b2d4e                       # what the run did, step by step
 yw run stop r-3f9c0a1b2d4e                      # end its agent or check; its work stays on its branch, its claim is released
 yw run resume r-3f9c0a1b2d4e                    # go on with a run that stopped before it was done, where it stopped
+yw run answer r-3f9c0a1b2d4e "No fee."          # answer what its agent asked, and go on
 ```
 
 - **A merge completes the item.** `yw run status` reads each waiting run's pull request. A merged one marks the item
@@ -683,8 +712,8 @@ A run's journal is under the state directory (see [Configuring a client](#config
 
 `yw run` and its subcommands print text, `--json` or not; only a failure comes as JSON with `--json`. `yw run` exits 0
 once the run has ended, whatever the end: its last line says how. It exits 2 when the run cannot start (no checkout, no
-`run.toml`, an invalid one, no agent program it may start), 1 when the run is at work in another process, and 3 when
-the server cannot be reached.
+`run.toml`, an invalid one, no agent program it may start), 1 when the run is at work in another process or `yw run
+answer` names a run that asks nothing, and 3 when the server cannot be reached.
 
 ### What an agent of a run may do
 
@@ -959,6 +988,7 @@ yw self-update [--version 1.2.3]                # install a newer release, check
 yw run 12 [--area billing]                      # hand item 12 to agents, up to a pull request (see Runs)
 yw run status                                   # the runs of this project on this machine; settles merged and closed pull requests
 yw run log <run>                                # what a run did; `yw run stop <run>` and `yw run resume <run>` too
+yw run answer <run> "No fee."                   # answer what a run's agent asked, and go on with the run
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
 yw hook <host> <event>                          # answer an agent host's hook
 yw doctor                                       # the agent hosts this build supports

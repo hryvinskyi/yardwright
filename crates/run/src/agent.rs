@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::limits::Money;
 use crate::outcome::Review;
+use crate::report::{Questions, Report};
 
 /// A program that works as an agent with no person at it.
 pub trait AgentProgram: Send + Sync {
@@ -140,8 +141,10 @@ pub struct Answer {
 /// What an agent said at the end of its work.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
-    /// It finished; its closing words.
-    Done(String),
+    /// It finished.
+    Done(Report),
+    /// It asks the person who runs it before it can go on.
+    Asked(Questions),
     /// Its review.
     Reviewed(Review),
     /// It reached the budget of the order.

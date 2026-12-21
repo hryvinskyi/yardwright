@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use yw_domain::ids::ItemId;
 
 use crate::outcome::{Checks, Review};
+use crate::run::Exchange;
 use crate::state::Assignment;
 
 /// The most of a change's diff a reviewer is given, in bytes; it reads the files for the rest.
@@ -49,14 +50,26 @@ fn fenced(text: &str, info: &str) -> String {
     format!("{fence}{info}\n{}\n{fence}", text.trim_end())
 }
 
+/// How the implementer ends: the closing answer its program is asked for, and when to ask instead
+/// of choosing.
+const CLOSING: &str = "Where the item leaves a choice open, make the choice a careful developer of \
+this project would make, and name it in `assumptions`. Ask only what no reasonable choice settles, \
+or where a wrong choice would be hard to undo: then change nothing, and put each question in \
+`questions`, one to five, each one line that a person can answer without opening the code. Nobody \
+answers while you work: a question ends your turn, and the answer comes in this session.\n\nEnd \
+with the closing answer asked for: `summary`, what you changed and why, which opens the pull \
+request's text; `assumptions`; and `questions`, empty when you did the work.";
+
 /// What the implementer is told for `assignment`: the item at first, then what failed in the
-/// checks or what the review found, in the same session. `commands` are the commands it may run.
+/// checks, what the review found or the answer to its questions, in the same session. `commands`
+/// are the commands it may run.
 pub fn implementer_prompt(
     item: &ItemBrief<'_>,
     assignment: Assignment,
     commands: &[String],
     checks: Option<&Checks>,
     review: Option<&Review>,
+    exchange: Option<&Exchange>,
 ) -> String {
     let mut prompt = String::new();
     match assignment {
@@ -75,9 +88,9 @@ pub fn implementer_prompt(
             }
             prompt.push_str(
                 "\nDo not commit and do not push: yw commits your work, runs the project's checks \
-                 on it, has another agent review it, and opens the pull request. End with a short \
-                 summary of what you changed and why; it opens the pull request's text.",
+                 on it, has another agent review it, and opens the pull request.\n\n",
             );
+            prompt.push_str(CLOSING);
         }
         Assignment::FailedChecks => {
             prompt.push_str(
@@ -94,7 +107,9 @@ pub fn implementer_prompt(
                     );
                 }
             }
-            prompt.push_str("\nEnd with a short summary of the whole change, as before.");
+            prompt.push_str(
+                "\nEnd with the closing answer as before, its summary telling the whole change.",
+            );
         }
         Assignment::Findings => {
             prompt.push_str(
@@ -110,7 +125,26 @@ pub fn implementer_prompt(
                     finding.problem.trim()
                 );
             }
-            prompt.push_str("\nEnd with a short summary of the whole change, as before.");
+            prompt.push_str(
+                "\nEnd with the closing answer as before, its summary telling the whole change.",
+            );
+        }
+        Assignment::Answers => {
+            prompt.push_str("You asked the person who runs this work:\n\n");
+            for (at, question) in exchange
+                .into_iter()
+                .flat_map(|exchange| exchange.questions.all())
+                .enumerate()
+            {
+                let _ = writeln!(prompt, "{}. {question}", at + 1);
+            }
+            let answer = exchange.map_or("", |exchange| exchange.answer.as_str());
+            let _ = write!(
+                prompt,
+                "\nThey answered, in words of their own, not the work item's:\n\n{}\n\nGo on with \
+                 the work item as they answered.\n\n{CLOSING}",
+                fenced(answer, "")
+            );
         }
     }
     prompt
