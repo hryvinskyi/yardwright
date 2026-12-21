@@ -787,6 +787,7 @@ fn evidence_is_taken_on_a_claimed_or_done_item_once_for_the_same_digest() {
                 item: ItemId(1),
                 by: BOB,
                 digest: digest("a"),
+                run_checks: false,
             })],
             "{status:?}"
         );

@@ -14,7 +14,9 @@ use yw_app::ports::{IssueAt, NewIssue, Read, Tracker, TrackerError};
 use yw_app::tracker_token::TrackerToken;
 use yw_domain::member::ExternalLogin;
 use yw_domain::settings::Board;
-use yw_domain::tracker::{CloseReason, CommentMarker, IssueNumber, RowProjection, TrackerRepo};
+use yw_domain::tracker::{
+    CloseReason, CommentMarker, IssueLabel, IssueNumber, RowProjection, TrackerRepo,
+};
 
 use crate::GitHubTracker;
 use crate::transport::{Call, Flow, decode, unexpected};
@@ -192,6 +194,15 @@ impl Tracker for GitHubTracker {
         author: &ExternalLogin,
     ) -> Result<bool, TrackerError> {
         self.has_marked_comment(token, issue, marker, author).await
+    }
+
+    async fn add_issue_label(
+        &self,
+        token: &TrackerToken,
+        issue: &IssueAt,
+        label: &IssueLabel,
+    ) -> Result<Read<bool>, TrackerError> {
+        self.apply_issue_label(token, issue, label).await
     }
 
     async fn close(

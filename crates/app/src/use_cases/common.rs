@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
 use yw_domain::area::QualifiedArea;
 use yw_domain::claim::Claim;
@@ -22,6 +22,13 @@ use crate::token::SecretToken;
 use crate::work::Work;
 use yw_domain::member::DisplayName;
 use yw_domain::member::ExternalLogin;
+
+/// Whether an event at `at` is the one that opened the claim made at `claimed_at`. A store can hold
+/// claims whose instant was read from the clock right after their event's, so the two may differ by
+/// less than anybody could take to claim an item twice.
+pub(crate) fn opened_claim(at: OffsetDateTime, claimed_at: OffsetDateTime) -> bool {
+    (at - claimed_at).abs() < Duration::milliseconds(1)
+}
 
 /// The caller's session of this id. A session of another member, or of another project, is reported
 /// as missing.

@@ -22,8 +22,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration as StdDuration;
 
 use axum::extract::{Request, State};
+use axum::http::StatusCode;
 use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -36,7 +37,8 @@ use yw_app::ports::{Clock, Meaning, TokenTools, TrackerOff, TrackerTokens};
 use yw_app::public_url::PublicUrl;
 use yw_app::use_cases::{
     Addressees, ClaimItemInput, CreateMemberInput, FootprintInput, FootprintRecorded,
-    InitProjectInput, LinkReport, NewMember, NotifySweep, SendReport, StartThreadInput, UseCases,
+    InitProjectInput, LinkReport, NewMember, NotifySweep, PrReport, ReportedEnd, SendReport,
+    StartThreadInput, UseCases,
 };
 use yw_app::{Actor, Dependencies};
 use yw_domain::commit::CommitSha;
@@ -47,6 +49,7 @@ use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 use yw_domain::paths::RelPath;
 use yw_domain::project::ProjectSlug;
 use yw_domain::radar::{BranchName, FootprintBase};
+use yw_domain::review::PrRef;
 use yw_domain::settings::SettingsDocument;
 use yw_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
@@ -158,6 +161,14 @@ struct Traffic {
     paths: Mutex<Vec<String>>,
     whole: Mutex<Vec<String>>,
     delay_ms: AtomicU64,
+    refusal: Mutex<Option<Refusal>>,
+}
+
+struct Refusal {
+    method: String,
+    path: String,
+    after_apply: bool,
+    status: StatusCode,
 }
 
 impl Traffic {
@@ -197,12 +208,42 @@ async fn record(State(traffic): State<Arc<Traffic>>, request: Request, next: Nex
         headers.join("\n"),
         String::from_utf8_lossy(&bytes)
     ));
+    let refuse = {
+        let mut refusal = traffic
+            .refusal
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let matches = refusal.as_ref().is_some_and(|fault| {
+            parts.method.as_str() == fault.method && parts.uri.path() == fault.path
+        });
+        if matches { refusal.take() } else { None }
+    };
+    if let Some(fault) = refuse.as_ref().filter(|fault| !fault.after_apply) {
+        return refusal_answer(fault.status);
+    }
     let request = Request::from_parts(parts, axum::body::Body::from(bytes));
     let delay = traffic.delay_ms.load(Ordering::SeqCst);
     if delay > 0 {
         tokio::time::sleep(StdDuration::from_millis(delay)).await;
     }
-    next.run(request).await
+    let answer = next.run(request).await;
+    if refuse.is_some() && answer.status().is_success() {
+        return refusal_answer(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    answer
+}
+
+fn refusal_answer(status: StatusCode) -> Response {
+    if status == StatusCode::NOT_FOUND {
+        return yw_server::error::ApiError::no_route().into_response();
+    }
+    (
+        status,
+        axum::Json(
+            serde_json::json!({"error":{"code":"fixture_unavailable","message":"Try again."}}),
+        ),
+    )
+        .into_response()
 }
 
 /// A running server.
@@ -554,6 +595,35 @@ impl TestServer {
         self.traffic.delay_ms.store(millis, Ordering::SeqCst);
     }
 
+    /// Returns one temporary failure for the named method and path, without applying the request.
+    pub fn refuse_once(&self, method: &str, path: &str) {
+        self.fail_once(method, path, false, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    /// Applies the named request once but replaces its successful answer with a temporary error.
+    pub fn refuse_response_once(&self, method: &str, path: &str) {
+        self.fail_once(method, path, true, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    /// Answers once as a server without this route, without applying the request.
+    pub fn omit_route_once(&self, method: &str, path: &str) {
+        self.fail_once(method, path, false, StatusCode::NOT_FOUND);
+    }
+
+    fn fail_once(&self, method: &str, path: &str, after_apply: bool, status: StatusCode) {
+        let mut refusal = self
+            .traffic
+            .refusal
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *refusal = Some(Refusal {
+            method: method.to_owned(),
+            path: path.to_owned(),
+            after_apply,
+            status,
+        });
+    }
+
     /// Stops serving: from now on the server cannot be reached, its event streams closed.
     pub fn stop(&self) {
         self.current_shutdown().stop();
@@ -680,6 +750,32 @@ impl TestServer {
         self.runtime
             .block_on(self.app.apply_settings.execute(&admin.actor, document))
             .map_err(failed("the settings are applied"))?;
+        Ok(())
+    }
+
+    /// Reports a pull request merge as an authorized importer.
+    ///
+    /// # Errors
+    /// When the pull request reference is invalid or the report is refused.
+    pub fn report_merge(
+        &self,
+        importer: &Person,
+        pr: &str,
+        base: &str,
+        merged_at: OffsetDateTime,
+    ) -> Setup<()> {
+        let report = PrReport {
+            pr: PrRef::parse(pr).map_err(failed("a pull request reference"))?,
+            end: ReportedEnd::Merged {
+                base: base.to_owned(),
+                merged_at,
+                files: None,
+                head: None,
+            },
+        };
+        self.runtime
+            .block_on(self.app.report_pr.execute(&importer.actor, report))
+            .map_err(failed("the merge is reported"))?;
         Ok(())
     }
 

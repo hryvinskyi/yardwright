@@ -580,8 +580,8 @@ reviews and merges, and yw never merges. Runs work on macOS and Linux.
 ### What a run needs
 
 - A checkout of the repository the item is about, signed in to the project (`yw login`).
-- Claude Code (`claude` on the `PATH`) with yw's plugin, whose hooks guard the agent as they guard a session of yours
-  (see [Claude Code](#claude-code)).
+- Either [Claude Code](#claude-code) with yw's plugin or [a separate Codex profile](docs/hosts.md#prepare-codex-for-runs)
+  signed in with ChatGPT. You can use one program for both roles. The reviewer starts a new session.
 - GitHub's command line (`gh`), signed in with the right to open pull requests in the repository. yw opens the pull
   request with it and stores no token of its own.
 - A remote you can push to: the one `base` is a branch of, else `origin`. yw pushes the run's branch with your own
@@ -604,6 +604,7 @@ budget_usd = 10.0                  # what the agents may spend, where the progra
 base = "origin/main"               # what the branch starts from and the pull request goes into (default origin/main)
 commands = ["cargo fmt"]           # commands the implementer may run beside the checks' own
 variables = ["DATABASE_URL"]       # environment variables those commands get beside the ones every run passes on
+describe = false                   # put the item's title and the implementer's account of the work into the pull request (default false)
 
 [[run.checks]]                     # one at least, run in this order by sh at the top of the tree
 name = "tests"
@@ -614,30 +615,72 @@ name = "lint"
 command = "cargo clippy --all-targets -- -D warnings"
 ```
 
-`time` is whole numbers each followed by `d`, `h`, `m` or `s`, with no spaces (`1h30m`). The names of agent programs
-are those of [Agent hosts](#agent-hosts): `claude-code`. A name yw does not know, a program that is not on the `PATH`,
-and a program yw does not run without a person (`codex`, see [Codex](#codex)) are refused before anything is claimed.
+`time` takes whole numbers followed by `d`, `h`, `m` or `s`, with no spaces (`1h30m`). To use Codex for both roles,
+start with this complete file after [setting up the isolated profile](docs/hosts.md#prepare-codex-for-runs).
+
+```toml
+[run]
+implementer = "codex"
+reviewer = "codex"
+time = "90m"
+rounds = 3
+base = "origin/main"
+
+[run.implementer_profile]
+reasoning_effort = "high"
+timeout = "30m"
+
+[run.reviewer_profile]
+reasoning_effort = "xhigh"
+timeout = "15m"
+
+[[run.checks]]
+name = "tests"
+command = "cargo test"
+```
+
+Each profile can also set `model`. Choose a model and effort your account supports. Each turn gets the
+shorter of its role timeout and the time left in the run. An optional positive `tokens` under `[run]`
+caps total input and output across both roles, counting cached input once. yw checks the limit before
+the next agent starts. A turn can cross it. Missing usage with a cap stops further agent work, including
+after an interrupted turn. Checks and publication can still finish within the time left. Codex reports
+tokens and leaves the dollar cost unknown. See [running checks and recovering work](docs/operations.md#local-runs).
+
+To have the run wait for the checks on its open pull request, fix what they refuse and comment on the commit they
+accept, add `[run.ci]`. See [Follow the checks on the pull request](docs/operations.md#follow-the-checks-on-the-pull-request).
 
 ### Start a run
 
 In the checkout, as yourself:
 
 ```sh
+yw doctor
+yw run preflight
 yw run 12
 ```
 
-Expected output, when the work passes:
+Replace `12` with the item number or its external key, for example `yw run gh:acme/widgets#42`.
+An offline preflight reads local settings and available programs. It does not claim work. Check
+the selected mode before starting. A checkout with a configured [pool](docs/operations.md#repositories-requiring-a-pool)
+needs a prepared tree and a server that supports run claims. Each run borrows its own tree
+and returns it after handoff or stop.
+
+Example of a successful run with Codex
 
 ```text
 Run r-3f9c0a1b2d4e of #12 started; yw run log r-3f9c0a1b2d4e shows what it does.
-r-3f9c0a1b2d4e  #12  waits for you on acme/widgets#7  14 min, $1.82
+r-3f9c0a1b2d4e  #12  waits for you on acme/widgets#7  14 min, cost unknown, 0 fix rounds, 82587 tokens, reason "waiting_for_person", cleanup none_pending
 ```
 
-`yw run` stays in the foreground until the run ends, up to its `time`. `--area <area>` adds an area to the ones the
-item names; repeat it for several.
+`yw run` stays in the foreground until the run ends, up to its `time`. The wait for the checks on the pull request
+does not count towards `time`; it has a limit of its own. `--area <area>` adds an area to the ones the
+item names. Repeat it for several. Use `--related <item>` for each additional item you already hold that
+the same pull request delivers. Set `refs = true` under `[run]` to include `Refs #N` for every linked
+issue in each generated commit. This requires issue references in the target repository.
 
-1. **Preparing.** yw makes a worktree at `<checkout>-runs/<run>` on a new branch `<handle>/<item>-<title words>` from
-   `base`, and claims the item with its areas and that branch. A branch yw's push check refuses (a protected branch, a
+1. **Preparing.** yw borrows a prepared pool worktree or creates a standalone one at `<checkout>-runs/<run>`.
+   It starts a branch from `base` named `<handle>/<item>-work`, adding a number if the name is taken
+   locally or at the push destination. It claims the item with its areas and the branch. A branch yw's push check refuses (a protected branch, a
    frozen one) ends the run before anything is claimed.
 2. **Implementing.** The implementer gets the item, the checks and the commands it may run, and yw commits its work. The
    item's title and text are given to it as data, since anyone who can write an issue can write them. Where the item
@@ -647,21 +690,24 @@ item names; repeat it for several.
    output.
 4. **Reviewing.** A fresh agent reads the item, the diff and the checks' results, with tools that only read, and
    answers `approve` or `revise` with findings. `revise` sends the work back for a fix round.
-5. **Publishing.** yw commits what is left, puts the branch on top of `base`, pushes it and opens the pull request,
-   whose text holds the summary, the choices the agent made (`## Assumptions`), each check with its result and the
-   review's verdict. When `base` moved meanwhile, the
-   checks run again on the rebased work first.
-6. **Waiting for you.** The claim is in review on the pull request and the tree is removed; the branch stays.
+5. **Publishing.** After a rebase, yw repeats checks and review. It pushes the approved commit and uses
+   GitHub REST through `gh api` to open a pull request. The public text names the run, items, issues,
+   checked commit, passing check count and verdict. Command output stays out of it, and so does agent text unless
+   `describe` is on.
+6. **Waiting for the checks on the pull request**, with `[run.ci]` only. A refusal goes back to the implementer as a
+   fix round, and the fix goes into the same pull request.
+7. **Waiting for you.** The claim is in review on the pull request. The branch stays.
+   yw releases the pool hold or removes the standalone tree.
 
-The run fails, opens no pull request and keeps its branch, when its time is up, its budget is spent before an agent's
-work, the work is still sent back when the fix rounds are spent, the reviewer changed the tree, or a step could not be
-done (the line after `failed:` says which). A failed or stopped run commits what its tree held to its branch on this
-machine, releases its claim and removes its tree.
+The run fails and keeps its branch when its time is up, its budget is spent before an agent's work, the work is still
+sent back when the fix rounds are spent, the reviewer changed the tree, or a step could not be done. It then opens no
+pull request. One that is open already stays as it was last published, and waits for you. Check the last line and the log. When safe, yw saves unfinished work on the local branch before releasing
+the pool hold or removing the standalone tree. If it cannot safely save or verify the changes, inspect the retained tree before starting again.
 
 ### When the agent asks
 
-An agent asks only what no reasonable choice settles, or where a wrong choice would be hard to undo: one to five
-questions, and it changes nothing meanwhile. The run then waits for your answer:
+Codex and Claude Code can ask one to five questions about choices that would be hard to undo.
+The implementer leaves the tree unchanged and the run waits for your answer.
 
 ```text
 r-3f9c0a1b2d4e  #12  waits for your answer to its question  2 min, $0.12
@@ -680,8 +726,8 @@ Answer with yw run answer r-3f9c0a1b2d4e "<your answer>", or stop the run with y
 
   The answer is added to the item as a note and the hold is lifted. The run claims the item again and goes on in the
   agent's same session, with the questions and your answer, in the foreground as `yw run` does. The agent may ask
-  again.
-- **Stop it** instead with `yw run stop <run>`: the hold is lifted and the claim released, as for any stopped run.
+  again. Each independent reviewer receives all the questions and answers for this run. Keep secrets out of both.
+- **Stop it** instead with `yw run stop <run>`: the hold is lifted. Check the item afterward to see whether a claim remains.
 
 ### Follow, stop and pick up runs
 
@@ -690,39 +736,52 @@ In a checkout of the run's project:
 ```sh
 yw run status                                   # one line per run of this project on this machine; settles merged and closed pull requests
 yw run log r-3f9c0a1b2d4e                       # what the run did, step by step
-yw run stop r-3f9c0a1b2d4e                      # end its agent or check; its work stays on its branch, its claim is released
+yw run stop r-3f9c0a1b2d4e                      # end its agent or check
 yw run resume r-3f9c0a1b2d4e                    # go on with a run that stopped before it was done, where it stopped
 yw run answer r-3f9c0a1b2d4e "No fee."          # answer what its agent asked, and go on
+yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label evidence
 ```
 
-- **A merge completes the item.** `yw run status` reads each waiting run's pull request. A merged one marks the item
-  done with evidence that names the pull request, the checks that passed and the review. A closed one releases the
-  claim, and the item stays open. No tracker or integration is needed for this.
+- **Before stopping**, save edits yourself if the worktree is still being assigned. A rescue commit
+  requires an assignment in the journal. Stopping releases only a claim the run can prove it acquired.
+  If the run renewed an existing claim or lacks proof, check the remaining claim with `yw item <key>`.
+- **Checking a merge.** `yw run status` reads each waiting run's pull request. The project’s delivery rules determine
+  which merges count. Closing a PR without delivery can return its claim to work. A project that requires
+  separate QA evidence still needs that evidence before its tracker closes an issue.
 - **Ctrl-C, `SIGTERM` or `SIGHUP`** to `yw run` stop the run as `yw run stop` does. `yw run` ends once its agent or
   check has ended: an agent that does not end within 10 seconds of being asked is killed with every process it started.
   Another signal meanwhile changes nothing.
-- **After a crash** (the machine went down, the process was killed), `yw run resume <run>` goes on from the last step
-  written down. It never opens a second pull request: before it opens one, it looks for one open on the branch.
-- **When the server could not be told** how the run ended, the journal says `the server could not be told`, and the
-  claim is neither in review nor released. `yw run resume <run>` tells it.
+- **After a crash**, `yw run resume <run>` uses the journal to match the remote branch, base and checked commit.
+  When GitHub may have received a create request, yw looks for the result across open and closed pull requests.
+  An uncertain result stays pending. Check GitHub before taking any manual action.
+- **When a server update is pending**, inspect the item and `yw run log <run>`. Restore access and
+  use `yw run resume <run>` to reconcile the saved work. A lost response may mean the server already
+  applied the change. See [recovering a run](docs/operations.md#recover-a-run).
 - One process drives a run at a time. A second `yw run resume` of a run at work is refused with
   `Run <run> is at work in process <pid>; yw run stop <run> stops it.`
 
 A run's journal is under the state directory (see [Configuring a client](#configuring-a-client)), in `runs/`.
 
-`yw run` and its subcommands print text, `--json` or not; only a failure comes as JSON with `--json`. `yw run` exits 0
+Use `yw --json run preflight` for local findings, `yw --json run status` for summaries and
+`yw --json run log <run>` for events and stage results. Unknown costs and missing model reports
+appear as `null`. Status can update claims. Use the log to inspect one run without settling it.
+`yw run` exits 0
 once the run has ended, whatever the end: its last line says how. It exits 2 when the run cannot start (no checkout, no
 `run.toml`, an invalid one, no agent program it may start), 1 when the run is at work in another process or `yw run
 answer` names a run that asks nothing, and 3 when the server cannot be reached.
 
 ### What an agent of a run may do
 
+- **Codex** uses a private home, its own ChatGPT sign-in and only the approved yw hooks. Its implementer
+  uses `workspace-write` and each reviewer uses `read-only`. The host gets a fixed system path, user identity,
+  yw state and configuration locations and the run ID. It does not inherit your personal MCP servers or
+  the extra variables for checks. Sandbox write restrictions still allow reading files outside the tree.
 - **Claude Code** runs with your own Claude Code settings, which hold yw's plugin, and with
   `--permission-mode acceptEdits` and `--permission-prompts none`: it edits files, runs the checks' commands, those of
   `commands` and whatever your own permission settings allow, and does nothing that would ask a person. It starts none of your MCP
   servers (`--strict-mcp-config`). `git push` and `gh` are refused whatever your settings allow. A reviewer gets only
   `Read`, `Grep` and `Glob`.
-- **Environment.** An agent and the checks get only `HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TERM`,
+- **Environment.** Claude Code and the checks get only `HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TERM`,
   `LANG`, `LC_ALL`, `LC_CTYPE`, the `XDG_*_HOME` directories and `XDG_RUNTIME_DIR`, `YW_CONFIG_DIR`, `YW_STATE_DIR`,
   and the ones `variables` names. Claude Code also gets `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`,
   `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL`; the checks do not. No GitHub token comes through
@@ -906,9 +965,8 @@ with; without it each hook fails, Codex says so and goes on, and nothing is coor
 The hooks never approve a tool call; Codex's own approval settings stay as they are. To update, run `yw self-update`,
 and copy the skill again from the release you run.
 
-`yw run` does not start Codex. Without a person at it, Codex calls every MCP server of yours without asking, outside
-its sandbox, and it cannot be started without them while its hooks still run. A `run.toml` that names `codex` is
-refused, and an installed Codex is never chosen as a run's reviewer. [docs/hosts.md](docs/hosts.md) has the details.
+For unattended work, [prepare Codex for runs](docs/hosts.md#prepare-codex-for-runs) and name `codex`
+explicitly in each role you want it to take. Automatic selection never picks your interactive Codex profile.
 
 ## Command line
 

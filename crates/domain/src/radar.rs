@@ -3,7 +3,7 @@
 //! published interface changed in one place and used in another. The radar records which branch
 //! each claim works on in each repository, keeps the paths each of those branches changes against
 //! its base — its footprint, reported by an integration that reads the forge — and derives from
-//! them the overlaps between live claims of different members, each announced once to the holders
+//! them the overlaps between distinct claims of different members or managed runs, each announced once to the holders
 //! it concerns, and, for two colliding claims, which of them lands first.
 
 mod checkout;

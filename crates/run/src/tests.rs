@@ -10,6 +10,12 @@ use yw_domain::review::PrRef;
 
 use super::*;
 
+#[path = "budget_record_tests.rs"]
+mod budget_record_tests;
+
+#[path = "token_tests.rs"]
+mod token_tests;
+
 const NOTHING: Duration = Duration::ZERO;
 
 /// The steps a state takes, by name, each with the state it leads to.
@@ -31,12 +37,16 @@ fn pr() -> PrRef {
     PrRef::parse("acme/widgets#7").unwrap()
 }
 
-fn prepared() -> Step {
-    Step::Prepared(Workplace {
+fn workplace() -> Workplace {
+    Workplace {
         tree: "/work/widgets-1".into(),
         branch: BranchName::parse("alice/42-refund").unwrap(),
         base: sha("aaaa1111"),
-    })
+    }
+}
+
+fn prepared() -> Step {
+    Step::Prepared(workplace())
 }
 
 fn checked(results: &[bool]) -> Step {
@@ -110,18 +120,26 @@ fn to_waiting() -> Vec<Step> {
     [to_publishing(), vec![Step::Published(pr())]].concat()
 }
 
+fn to_ci() -> Vec<Step> {
+    [to_waiting(), vec![Step::AwaitsCi]].concat()
+}
+
 #[test]
 fn each_state_takes_its_own_steps_and_refuses_every_other() {
     let broken = || Failure::Broken("the disk is full".to_owned());
     let every_step = [
+        Step::Assigned(workplace()),
         prepared(),
         Step::Implemented,
         asked(),
         answered(),
         checked(&[true]),
         approved(),
+        Step::Recheck,
         rebased(),
         Step::Published(pr()),
+        Step::AwaitsCi,
+        Step::Unanswered,
         Step::Merged,
         Step::Closed,
         Step::Failed(broken()),
@@ -135,7 +153,11 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
     // The steps to a state, and what each step it takes leads to. A state whose work is not over
     // also ends by a failure and by a stop.
     let mut table: Vec<(Vec<Step>, Leads)> = vec![
-        (vec![], vec![("prepared", item)]),
+        (
+            vec![],
+            vec![("assigned", State::Preparing), ("prepared", item.clone())],
+        ),
+        (vec![Step::Assigned(workplace())], vec![("prepared", item)]),
         (
             vec![prepared()],
             vec![
@@ -151,25 +173,44 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
             vec![prepared(), Step::Implemented],
             vec![("checked", State::Reviewing)],
         ),
-        (to_review(), vec![("reviewed", State::Publishing)]),
+        (
+            to_review(),
+            vec![
+                ("reviewed", State::Publishing),
+                ("recheck", State::Rechecking),
+            ],
+        ),
         (
             to_publishing(),
             vec![
+                ("recheck", State::Rechecking),
                 ("rebased", State::Rechecking),
                 ("published", State::WaitingForPerson(pr())),
             ],
         ),
         (
             [to_publishing(), vec![rebased()]].concat(),
-            vec![("checked", State::Publishing)],
+            vec![("checked", State::Reviewing)],
         ),
     ];
     let over: Vec<(Vec<Step>, Leads)> = vec![
         (
             to_waiting(),
             vec![
+                ("awaits_ci", State::WaitingForCi(pr())),
                 ("merged", State::Merged(pr())),
                 ("closed", State::Rejected(pr())),
+            ],
+        ),
+        (
+            to_ci(),
+            vec![
+                ("checked", State::WaitingForPerson(pr())),
+                ("unanswered", State::WaitingForPerson(pr())),
+                ("merged", State::Merged(pr())),
+                ("closed", State::Rejected(pr())),
+                ("failed", State::WaitingForPerson(pr())),
+                ("stopped", State::WaitingForPerson(pr())),
             ],
         ),
         ([to_waiting(), vec![Step::Merged]].concat(), vec![]),
@@ -228,6 +269,9 @@ fn a_question_costs_no_fix_round_and_its_answer_goes_to_the_agent_once() {
     assert_eq!(again.asked(), 2);
     let worked = walk(told, [Step::Implemented]);
     assert_eq!(worked.exchange(), None);
+    let twice = walk(again.clone(), [answered(), Step::Implemented]);
+    let json = serde_json::to_value(twice).unwrap();
+    assert_eq!(json["clarifications"][1]["answer"], "No fee: skip it.");
 
     let stored = serde_json::to_string(&again).unwrap();
     assert_eq!(serde_json::from_str::<Run>(&stored).unwrap(), again);
@@ -322,9 +366,10 @@ fn new_work_carries_no_verdict_on_the_work_before_it() {
 
     let rebased = roomy([to_publishing(), vec![rebased()]].concat());
     assert_eq!(rebased.checks(), None);
-    assert!(
-        rebased.review().is_some(),
-        "the reviewed change is the same"
+    assert_eq!(
+        rebased.review(),
+        None,
+        "the reviewer approved a different commit"
     );
     assert_eq!(
         rebased.workplace().map(|place| &place.base),
@@ -358,9 +403,71 @@ fn a_pull_request_opened_at_the_limit_still_waits_for_the_person() {
 }
 
 #[test]
+fn an_open_pull_request_outlives_the_work_its_checks_sent_back() {
+    let sent_back = |rounds| {
+        walk(
+            new_run(limits(Duration::HOUR, rounds, None)),
+            [to_ci(), vec![checked(&[true, false])]].concat(),
+        )
+    };
+    let fixing = sent_back(1);
+    assert_eq!(
+        *fixing.state(),
+        State::Implementing(Assignment::RefusedOnForge)
+    );
+    assert!(fixing.checks().is_some_and(|checks| !checks.passed()));
+    assert_eq!(fixing.published(), Some(&pr()));
+
+    let broken = Failure::Broken("the disk is full".to_owned());
+    for (run, why) in [
+        (sent_back(0), Unfinished::Failed(Failure::NoRoundsLeft)),
+        (
+            walk(fixing.clone(), [Step::Failed(broken.clone())]),
+            Unfinished::Failed(broken),
+        ),
+        (
+            fixing
+                .after(Step::Implemented, Spent::time(Duration::HOUR))
+                .unwrap(),
+            Unfinished::Failed(Failure::Limit(Limit::Time)),
+        ),
+        (walk(fixing.clone(), [Step::Stopped]), Unfinished::Stopped),
+    ] {
+        assert_eq!(*run.state(), State::WaitingForPerson(pr()), "{why:?}");
+        assert_eq!(run.unfinished(), Some(&why));
+        let again = walk(run, [Step::AwaitsCi]);
+        assert_eq!(again.unfinished(), None, "a new wait starts clean");
+    }
+    let spoiled = Failure::WorkChanged("a check left a file".to_owned());
+    let merged = walk(
+        walk(fixing.clone(), [Step::Failed(spoiled)]),
+        [Step::AwaitsCi, checked(&[true]), Step::Merged],
+    );
+    assert!(
+        merged.tree_changed(),
+        "a person has yet to look at the tree"
+    );
+    assert_eq!(merged.failure(), None, "the merge ends the run well");
+
+    let updated = walk(
+        fixing,
+        [
+            Step::Implemented,
+            checked(&[true]),
+            approved(),
+            Step::Published(pr()),
+            Step::AwaitsCi,
+            checked(&[true]),
+        ],
+    );
+    assert_eq!(*updated.state(), State::WaitingForPerson(pr()));
+    assert_eq!(updated.unfinished(), None);
+}
+
+#[test]
 fn money_runs_out_before_an_agents_work_and_never_before_other_work() {
     let budget = new_run(limits(Duration::HOUR, 1, Some(money(100))));
-    let cost = |micros| Spent::agent(NOTHING, Some(money(micros)));
+    let cost = |micros| Spent::agent(NOTHING, Some(money(micros)), None);
 
     let under = walk(budget.clone(), [prepared()])
         .after(Step::Implemented, cost(99))
@@ -392,11 +499,11 @@ fn money_runs_out_before_an_agents_work_and_never_before_other_work() {
 
 #[test]
 fn one_cost_nobody_reported_makes_the_whole_cost_unknown() {
-    let known = Spent::agent(NOTHING, Some(money(70))).plus(Spent::time(Duration::MINUTE));
+    let known = Spent::agent(NOTHING, Some(money(70)), None).plus(Spent::time(Duration::MINUTE));
     assert_eq!(known.cost(), Some(money(70)));
     assert_eq!(known.worked(), Duration::MINUTE);
 
-    let unknown = known.plus(Spent::agent(NOTHING, None));
+    let unknown = known.plus(Spent::agent(NOTHING, None, None));
     assert_eq!(unknown.cost(), None);
     assert!(
         limits(Duration::HOUR, 1, Some(money(70))).out_of_budget(unknown),
@@ -459,39 +566,6 @@ fn a_review_is_read_or_refused_and_never_guessed() {
     ] {
         assert!(read(bad).is_err(), "{bad}");
     }
-}
-
-#[test]
-fn a_pull_request_says_what_was_done_how_it_was_checked_and_who_let_it_through() {
-    let checks = Checks::new(vec![
-        Check {
-            name: "lint".to_owned(),
-            passed: false,
-            output: "line 3 is too long".to_owned(),
-        },
-        Check {
-            name: "tests".to_owned(),
-            passed: true,
-            output: String::new(),
-        },
-    ])
-    .unwrap();
-    let review = Review::new(Decision::Approve, vec![finding()]).unwrap();
-    let long = "Refund ".repeat(40);
-    let report = Report {
-        summary: "  Refunds of zero are skipped.\n".to_owned(),
-        assumptions: vec!["A refund of exactly zero only.".to_owned()],
-    };
-    let (title, body) = pull_request_text(ItemId(42), &long, &report, &checks, &review);
-    assert_eq!(title.chars().count(), 200);
-    assert_eq!(
-        body,
-        "Refunds of zero are skipped.\n\n## Assumptions\n\nWhere the item left a choice open, the \
-         agent chose:\n\n- A refund of exactly zero only.\n\n## Checks\n\n- lint: failed\n- \
-         tests: passed\n\n\
-         ## Review\n\nA reviewer that did not write the change approved it.\n\nIt noted:\n\n\
-         - `src/refund.rs:12`: a refund of zero is charged\n\n---\nMade by `yw run` for work item 42.\n"
-    );
 }
 
 fn item() -> ItemBrief<'static> {
@@ -596,13 +670,13 @@ fn a_reviewer_gets_the_change_and_is_told_when_it_is_cut_short() {
         output: String::new(),
     }])
     .unwrap();
-    let prompt = reviewer_prompt(&item(), "+ skip_zero()\n", &checks);
+    let prompt = reviewer_prompt(&item(), "+ skip_zero()\n", &checks, &[]);
     assert!(prompt.contains("```diff\n+ skip_zero()\n```"), "{prompt}");
     assert!(prompt.contains("checks passed on it: tests."));
     assert!(!prompt.contains("cut short"));
 
     let long = format!("+{}\n", "é".repeat(150 * 1024));
-    let prompt = reviewer_prompt(&item(), &long, &checks);
+    let prompt = reviewer_prompt(&item(), &long, &checks, &[]);
     assert!(prompt.contains("cut short"));
     assert!(prompt.len() < 210 * 1024);
 }

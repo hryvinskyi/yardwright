@@ -110,7 +110,7 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `project_moved` (`moved_to` when the address is known) |
+| `409` | `run_note_changed`, `run_review_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `project_moved` (`moved_to` when the address is known) |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large` |
 | `415` | `unsupported_media_type` |
@@ -140,6 +140,7 @@ cause of an internal failure and answers `internal`.
 | `GET /v1/tracker/tokens` | admin | Where every person's GitHub token stands. |
 | `GET /v1/tracker/status` | any | Where the project's writes to GitHub stand, and the ones that need a person. |
 | `POST /v1/tracker/comments` | people | File a comment on an issue or a pull request under a key; it is posted once in your name. |
+| `POST /v1/tracker/labels` | people | Queue an additive label on an item's tracked issue for a verified release or factory closure. |
 | `POST /v1/sessions` | people | Register a session, or update the one of the same label. |
 | `POST /v1/heartbeat` | people | A session's sign of life, the checkout it works in and its branch, the edits its machine let through unchecked, and what it counted. |
 | `POST /v1/sessions/{id}/end` | people | A session of yours ended: the worktree holds it and its agents have end. |
@@ -163,11 +164,16 @@ cause of an internal failure and answers `internal`.
 | `DELETE /v1/items/{id}/dependencies` | people | Remove that the item is blocked by another. |
 | `GET /v1/ready` | any | A page of the work the caller can pick up now, and why the other open items among it wait. |
 | `POST /v1/items/{id}/claim` | people | Claim an item, or renew your claim; with `wide`, a wide claim over many areas; with `kind: "debt"`, debt work a feature may take areas from. |
+| `GET /v1/runs/capabilities` | people | Check whether the server supports managed run claims before taking a worktree. |
+| `POST /v1/items/{id}/claim-for-run` | people | Claim an item under a managed run's session and worktree hold. |
 | `POST /v1/items/{id}/claim/narrow` | people | Give areas of your claim up; one another claim waits for is handed over to it. |
 | `POST /v1/items/{id}/takeover` | people | Take over another member's stale claim. |
 | `POST /v1/items/{id}/release` | people | Release your claim. |
+| `POST /v1/items/{id}/release-owned` | people | Release your working claim if its session and start time still match. |
 | `POST /v1/items/{id}/done` | people | Complete your claim, with evidence when given. |
 | `POST /v1/items/{id}/review` | people | Record a pull request of your claim; the claim waits in review. |
+| `POST /v1/items/{id}/review/run` | people | Record or reconcile the pull request of the run's original claim. |
+| `POST /v1/items/{id}/review/run/settle` | people | Apply a checked pull request's end to the original claim. |
 | `POST /v1/items/{id}/review/drop` | people | Remove a pull request you recorded by mistake. |
 | `POST /v1/prs/merged` | import | A pull request was merged: each claim that recorded it moves on, or completes. |
 | `POST /v1/prs/closed` | import | A pull request was closed unmerged: each claim that recorded it moves on. |
@@ -712,9 +718,21 @@ that far — dropped, or, for `merged`, done or with a pull request merged — w
 `DELETE /v1/items/{id}/holds/{hold}?reason=Finance%20answered` lifts a hold of any kind and answers `{ "item": 42,
 "hold": 3 }`; a hold the item does not hold is `hold_not_found` (`404`).
 
+`POST /v1/items/{id}/run-question-hold` takes `{ "run": "r-example", "turn": 1 }` and creates a needs-person hold
+for that member's question turn. It uses the same answer as the item hold route. Repeating the request returns the
+existing active hold with `200` and `existing: true`. `GET /v1/items/{id}/run-question-hold?run=r-example&turn=1`
+answers `{ "hold": 3 }` or `{ "hold": null }` without paging the item's holds. Use the returned ID to lift the hold.
+
 `POST /v1/items/{id}/notes`, body `{ "text": "Reproduced with two lines of 0.005.", "publish": false }`, adds a note and
 answers `201 { "note": { "id": 9, "at": "…", "text": "…", "published": false }, "existing": false }`. `publish: true`
 means the note for the item's issue in the tracker too. An admin may give `source_key`, as for a hold.
+
+A person can add an unpublished run note with `"run_note": {"run": "r-example", "turn": 1, "kind": "question"}`.
+Use a positive turn number and a kind of `question` or `answer`. The item, signed-in member, run, turn, and kind
+identify the note. Repeating the same note returns `200` with `existing: true`, and changing the text returns
+`409 run_note_changed`. This field cannot be combined with `source_key` or `publish: true`.
+On retry after an upgrade, the server can reuse a note written by an older client. It identifies the turn from the
+stored sequence of that member's questions and answers for the run, then saves the run note identity on the original note.
 
 `POST /v1/items/{id}/stage`, body `{ "stage": "ready_for_qa", "reason": "merged and deployed" }`, moves a claimed item's
 work to `ready_for_qa` or back to `claimed`; another stage, `in_review` included, is `invalid_stage_move` (`409`): an
@@ -734,8 +752,9 @@ dropped, or its reference names an issue in another tracker (`details.ref`); the
 [Publishing to the tracker](#publishing-to-the-tracker).
 
 `POST /v1/items/{id}/evidence`, body `{ "evidence": "Checked in production." }` (1 byte to 60,000), gives evidence to a
-completed item and answers `{ "item": 42, "recorded": true }`, with `recorded: false` when the item holds the same
-evidence already. An item that is not done is `evidence_not_accepted` (`409`).
+completed item and answers `{ "item": 42, "recorded": true }`. A person's first submission of text already stored
+as automated run evidence records their attestation on the same entry. Repeating evidence already given by a person
+answers `recorded: false`. An item that is not done is `evidence_not_accepted` (`409`).
 
 `POST /v1/items/{id}/links`, body `{ "to": 40, "kind": "same" }`, links the item to another. `kind` is `same` (the same
 work: the newer of the two is dropped when it is open, and the answer names it in `dropped`), `follow_up`, `sibling`,
@@ -945,6 +964,41 @@ repository the `tracker` table does not list; `invalid_request` for a missing or
 line: `yw tracker comment --repo acme/widgets --number 12 --key release-7 --body-file note.md` (`--body-file -` reads
 standard input).
 
+### Labels on tracked issues
+
+`POST /v1/tracker/labels` queues an existing label on the issue of an item in the caller's project.
+
+```json
+{
+  "item": 51,
+  "repo": "acme/widgets",
+  "number": 7,
+  "pr": "acme/widgets#12",
+  "checked_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "run": "run-refunds",
+  "event": "delivered",
+  "event_ref": "release-7",
+  "label": "factory: delivered"
+}
+```
+
+The caller attests that the release identified by `event_ref` includes the pull request and checked
+commit. For `event: "closed"`, `event_ref` identifies an authoritative closure made by the run.
+The caller must have recorded the pull request for the item. Finishing the claim keeps that
+association, and explicitly dropping the pull request removes it. The item must still name the
+specified issue in a tracked repository.
+
+The first request for a project, item, run and event returns `201` with `{ "action": action }`.
+Replaying the same filing returns `200` with the original action. The worker applies the label
+under the caller's tracker token and preserves existing labels. Its status shows the
+`add_issue_label` action and the existing retry and cancellation controls apply.
+
+Refusals include `invalid_request` (`422`) for missing or malformed proof fields, `forbidden`
+(`403`) for an integration or a caller without the recorded pull request association, `not_found`
+(`404`) for an unknown item, `tracker_off` (`409`) when tracking is disabled,
+`tracker_label_conflict` (`409`) for conflicting replay, and `tracker_label_target` (`422`)
+for an unrelated issue. Upgrade servers that do not provide the route before using reconciliation.
+
 ### Ready work and dependencies
 
 `GET /v1/ready?limit=20&cursor=…` answers a page of the caller's ready list and, beside it, the other open items among
@@ -1029,6 +1083,15 @@ before `claimed`. This holds whether the item was made from its issue or its iss
 item has no tracker to say so and stays done; a dropped item stays dropped. An area belongs to one member at a time. A claim on a blocked item is made all the same — dependent work
 is often started in parallel — and `blocked_by` lists, as item refs, the items it waits for that are neither done nor
 closed, for the client to warn about. `item` is the claimed item as an item ref, so a client names it by its reference.
+
+A managed run first calls `GET /v1/runs/capabilities` and requires `{ "pool": true }` before taking a worktree.
+It then calls `POST /v1/items/{id}/claim-for-run` with the ordinary claim fields and a `run` such as
+`"r-000000000001"`. The session must belong to the caller, have a label like `laptop/r-000000000001`,
+and hold a live managed worktree for that item. The response includes `claim.run` while the managed run owns it.
+`run_session_mismatch` and `run_worktree_required` are `409` refusals for an invalid session identity or hold.
+`run_claim_conflict` (`409`) means the request would change a claim's run ownership or move it to another session.
+Use the same run endpoint and session to renew the claim. Two runs of the same member can declare the same areas.
+The overlap radar still compares their branches, and edits from a run session update only its own live claim.
 
 **Taking an area from debt work.** A claim is of a `kind`: `feature` (the default) or `debt`, for work that only pays
 off debt — refactoring, clean-up. The body's `kind` applies to a new claim. A renewal keeps the kind the claim has; one
@@ -1175,6 +1238,13 @@ already takes more with `POST /v1/items/{id}/evidence`). `session_id` is accepte
 other field is refused with `invalid_json`. Both answer
 `{ "claim": claim, "item": item ref }`, the claim that ended and its item; the item is open again, or done. Refusals: `not_holder` (`403`), `no_claim` (`409`), `invalid_request` for invalid evidence.
 
+`POST /v1/items/{id}/release-owned` takes `{ "session_id": 7, "claimed_at": "2026-03-02T09:00:00Z" }`.
+It releases the caller's working claim if the last session to claim it and the original claim time both match.
+The server checks ownership in the transaction that releases the claim. It returns the released claim and item
+in the same form as `/release`, or `no_claim` (`409`) if the expected working claim is gone or changed.
+When a caller lost the initial claim response, it can send only `session_id`. The server also verifies from the
+claim history that this session originally took the current claim. Renewing another session's claim does not qualify.
+
 A claim carries `state`: `working` while its holder works on it, `in_review` while its work waits in pull requests, with
 `review: { "prs": ["acme/api#12"], "since": "…", "more": false }` (`null` while it is worked on).
 
@@ -1259,6 +1329,24 @@ is open, if any. Answers `{ "claim": claim, "item": item ref }` and appends `rev
 recorded, then `branch_recorded` when the head changed the claim's branch. Refusals: `no_claim` (`409`), `not_holder` (`403`, `details.holder`), `claim_stale` (`409`: claim the item again
 first), `pr_recorded` (`409`: another member's claim recorded it; `details` name its `item`, `item_ref` and `holder`),
 `unlisted_repository` (`422`, `details.pr`), `invalid_request` (a missing or malformed `pr`, a malformed `head`).
+
+`POST /v1/items/{id}/review/run` accepts `pr`, `claimed_at` from the original claim, and the checked `head` branch.
+For a managed claim, include `run` with the exact key from the claim. Omit `run` for an ordinary claim.
+For a live managed claim, a missing or mismatched key returns `run_review_changed` (`409`).
+An authoritative end for the original claim and pull request takes precedence over that key check.
+It preserves the claim's current `more` setting and answers `{ "acknowledged": true }` if it records the pull request,
+already records it, or has an authoritative end for that claim and pull request. Renewals preserve the original claim
+identity. A replacement claim or a dropped pull request answers `run_review_changed` (`409`).
+
+`POST /v1/items/{id}/review/run/settle` accepts `pr`, `claimed_at`, and `state` (`merged` or `closed`). A merge also
+requires the checked target `base` branch and the run's `evidence` text. One transaction verifies the original claim
+and pull request and applies the project's protected-branch and review rules. When a merge delivers the work, the
+project tracker or an authorized `POST /v1/prs/merged` report must record it first. Until then, settlement answers
+`run_merge_pending` (`409`) and leaves the claim in review. Radar uses the authoritative merge timestamp to find
+older branch bases before the original footprint is removed. Callers may still include `merged_at` in the settlement
+request for compatibility. The answer's `completed` flag says whether the merge completed the item. Settlement after
+a recorded completion adds the checked evidence once. Projects that close issues on evidence still require their
+ordinary QA evidence. A caller connected to an older server that lacks these routes leaves settlement pending.
 
 `POST /v1/items/{id}/review/drop`, body `{ "pr": "acme/api#12" }`, removes a pull request the holder recorded by mistake
 (`pr_dropped`). With others left the claim stays in review as it was; with none left it is worked on again, seen now
@@ -2328,6 +2416,7 @@ The two routes of a write to GitHub serve its author as well as an admin.
 `POST /v1/admin/tracker/actions/{id}/retry`, with no body, queues a `blocked` or `failed` write to GitHub again, every
 attempt back, and answers `{ "action": action }`, the write as `GET /v1/tracker/status` lists it, now `queued`. A write
 blocked because its member left the project is made under the admin's own token from then on.
+Issue label attestations cannot be transferred. Retrying one after removal returns `tracker_action_state`.
 `POST /v1/admin/tracker/actions/{id}/cancel` drops a write that is `queued`, `waiting_for_token`, `blocked` or
 `failed`, so it is never made, and answers it the same way, now `cancelled`. Refusals: `not_found` for an id the project
 has no write of; `forbidden` for a member who is neither the write's author nor an admin; `tracker_action_state`

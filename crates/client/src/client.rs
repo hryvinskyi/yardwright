@@ -56,9 +56,10 @@ use crate::api::{
     MemberRemoved, ReleaseSlotRequest, SlotAnswer, SlotForced, SlotReleased, SlotTakenOver, Slots,
     TakeOverSlotRequest, TakeSlotRequest, ThreadDeleted, Took,
 };
+use crate::api::{RunReviewAcknowledged, RunReviewRequest, RunSettled, RunSettlementRequest};
 use crate::api::{
-    TrackerActionAnswer, TrackerCommentRequest, TrackerSecret, TrackerStatusAnswer,
-    TrackerTokenAnswer, TrackerTokenCleared, TrackerTokens,
+    TrackerActionAnswer, TrackerCommentRequest, TrackerLabelRequest, TrackerSecret,
+    TrackerStatusAnswer, TrackerTokenAnswer, TrackerTokenCleared, TrackerTokens,
 };
 use crate::error::{ClientError, Response, decode};
 use crate::server_url::ServerUrl;
@@ -240,6 +241,14 @@ impl Client {
         })
     }
 
+    /// Connects as the same member through independent HTTP pools, for use on another runtime.
+    ///
+    /// # Errors
+    /// [ClientError::Network] when the TLS stack cannot be set up on this machine.
+    pub fn separate(&self, options: ClientOptions) -> Result<Self, ClientError> {
+        Self::new(self.server.clone(), self.token.clone(), options)
+    }
+
     /// The server this client talks to.
     pub fn server(&self) -> &ServerUrl {
         &self.server
@@ -396,6 +405,51 @@ impl Client {
         .await
     }
 
+    /// Whether this server supports claiming with a managed run's worktree hold.
+    /// # Errors
+    /// [`ClientError`] when the server could not answer the capability check.
+    pub async fn run_pool_supported(&self) -> Result<bool, ClientError> {
+        #[derive(Deserialize)]
+        struct Capabilities {
+            pool: bool,
+        }
+        let answer = self
+            .send::<Capabilities>(self.request(Method::GET, "/v1/runs/capabilities"))
+            .await;
+        match self.newer_route(answer) {
+            Ok(capabilities) => Ok(capabilities.pool),
+            Err(ClientError::ServerTooOld { .. }) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Claims the item with the session and worktree hold of a managed run.
+    /// # Errors
+    /// [`ClientError`] when ownership cannot be verified or the request fails.
+    pub async fn claim_for_run(
+        &self,
+        id: ItemId,
+        request: &ClaimRequest,
+        run: &str,
+    ) -> Result<Claimed, ClientError> {
+        #[derive(Serialize)]
+        struct RunClaim<'a> {
+            #[serde(flatten)]
+            claim: &'a ClaimRequest,
+            run: &'a str,
+        }
+        let answer = self
+            .send(
+                self.request(Method::POST, &format!("/v1/items/{id}/claim-for-run"))
+                    .json(&RunClaim {
+                        claim: request,
+                        run,
+                    }),
+            )
+            .await;
+        self.newer_route(answer)
+    }
+
     /// `POST /v1/items/{id}/claim/narrow`: gives areas of the caller's claim up; an area another
     /// claim waited for is handed over to it.
     ///
@@ -438,6 +492,38 @@ impl Client {
     pub async fn release(&self, id: ItemId) -> Result<Ended, ClientError> {
         self.send(self.request(Method::POST, &format!("/v1/items/{id}/release")))
             .await
+    }
+
+    /// Releases only the working claim of the named session and claim start time.
+    ///
+    /// # Errors
+    /// `no_claim` when the expected claim no longer exists, or a request failure.
+    pub async fn release_owned(
+        &self,
+        id: ItemId,
+        owner: &crate::api::OwnedClaim,
+    ) -> Result<Ended, ClientError> {
+        self.send(
+            self.request(Method::POST, &format!("/v1/items/{id}/release-owned"))
+                .json(owner),
+        )
+        .await
+    }
+
+    /// Releases a working claim only if the session first acquired it.
+    ///
+    /// # Errors
+    /// `no_claim` when the expected acquisition cannot be confirmed, or a request failure.
+    pub async fn release_acquired(
+        &self,
+        id: ItemId,
+        session: SessionId,
+    ) -> Result<Ended, ClientError> {
+        self.send(
+            self.request(Method::POST, &format!("/v1/items/{id}/release-owned"))
+                .json(&serde_json::json!({"session_id": session})),
+        )
+        .await
     }
 
     /// `POST /v1/items/{id}/done`: completes the caller's claim, with the evidence when given.
@@ -534,6 +620,48 @@ impl Client {
         .await
     }
 
+    /// Records or replays the needs-person hold for one run question turn.
+    ///
+    /// # Errors
+    /// A client error if the server refuses or cannot confirm the hold.
+    pub async fn hold_run_question(
+        &self,
+        id: ItemId,
+        run: &str,
+        turn: u32,
+    ) -> Result<HoldRecorded, ClientError> {
+        let answer = self
+            .send_repeatable(
+                self.request(Method::POST, &format!("/v1/items/{id}/run-question-hold"))
+                    .json(&serde_json::json!({"run": run, "turn": turn})),
+            )
+            .await;
+        self.newer_route(answer)
+    }
+
+    /// Finds the current hold for this member's run question without paging the item.
+    ///
+    /// # Errors
+    /// A client error if the server refuses or cannot confirm the lookup.
+    pub async fn find_run_question_hold(
+        &self,
+        id: ItemId,
+        run: &str,
+        turn: u32,
+    ) -> Result<Option<HoldId>, ClientError> {
+        #[derive(Deserialize)]
+        struct Found {
+            hold: Option<HoldId>,
+        }
+        let answer = self
+            .send::<Found>(
+                self.request(Method::GET, &format!("/v1/items/{id}/run-question-hold"))
+                    .query(&serde_json::json!({"run": run, "turn": turn})),
+            )
+            .await;
+        self.newer_route(answer).map(|answer| answer.hold)
+    }
+
     /// `DELETE /v1/items/{id}/holds/{hold}`: lifts one of the item's holds, for a reason.
     ///
     /// # Errors
@@ -559,6 +687,25 @@ impl Client {
         self.send(
             self.request(Method::POST, &format!("/v1/items/{id}/notes"))
                 .json(note),
+        )
+        .await
+    }
+
+    /// Records or replays one unpublished note for a run's question turn.
+    ///
+    /// # Errors
+    /// A client error if the server refuses the note or cannot confirm it.
+    pub async fn note_run_turn(
+        &self,
+        id: ItemId,
+        run: &str,
+        turn: u32,
+        kind: crate::api::RunNoteKind,
+        text: &str,
+    ) -> Result<Noted, ClientError> {
+        self.send(
+            self.request(Method::POST, &format!("/v1/items/{id}/notes"))
+                .json(&serde_json::json!({"text": text, "run_note": {"run": run, "turn": turn, "kind": kind}})),
         )
         .await
     }
@@ -637,6 +784,38 @@ impl Client {
         self.send(
             self.request(Method::POST, &format!("/v1/items/{id}/review"))
                 .json(review),
+        )
+        .await
+    }
+
+    /// Records a run's pull request only on its original claim or confirms an earlier end.
+    ///
+    /// # Errors
+    /// A client error when the association cannot be confirmed.
+    pub async fn record_run_review(
+        &self,
+        id: ItemId,
+        review: &RunReviewRequest,
+    ) -> Result<RunReviewAcknowledged, ClientError> {
+        self.send_repeatable(
+            self.request(Method::POST, &format!("/v1/items/{id}/review/run"))
+                .json(review),
+        )
+        .await
+    }
+
+    /// Settles only the original claim against the exact pull request.
+    ///
+    /// # Errors
+    /// A client error when the original association or observed end cannot be confirmed.
+    pub async fn settle_run_review(
+        &self,
+        id: ItemId,
+        settlement: &RunSettlementRequest,
+    ) -> Result<RunSettled, ClientError> {
+        self.send_repeatable(
+            self.request(Method::POST, &format!("/v1/items/{id}/review/run/settle"))
+                .json(settlement),
         )
         .await
     }
@@ -1111,6 +1290,19 @@ impl Client {
         let request = self
             .request(Method::POST, "/v1/tracker/comments")
             .json(comment);
+        self.newer_route(self.send_repeatable(request).await)
+    }
+
+    /// `POST /v1/tracker/labels`: queues a verified event's issue label once per item and run.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server without a label queue route; [`ClientError`]
+    /// when the request could not be accepted.
+    pub async fn file_tracker_label(
+        &self,
+        label: &TrackerLabelRequest,
+    ) -> Result<TrackerActionAnswer, ClientError> {
+        let request = self.request(Method::POST, "/v1/tracker/labels").json(label);
         self.newer_route(self.send_repeatable(request).await)
     }
 

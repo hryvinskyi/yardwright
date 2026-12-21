@@ -431,6 +431,7 @@ pub fn decide_pr_end(
 fn back_at_work(claim: &Claim, now: OffsetDateTime) -> Claim {
     Claim {
         state: ClaimState::Working,
+        run: None,
         last_seen: now,
         ..claim.clone()
     }
@@ -506,6 +507,9 @@ mod tests {
 
     use super::*;
     use crate::testing::{ALICE, BOB, at, claim, two_repo_settings};
+
+    #[path = "review_run_return.rs"]
+    mod review_run_return;
 
     fn pr(text: &str) -> PrRef {
         PrRef::parse(text).unwrap()

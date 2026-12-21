@@ -1,0 +1,94 @@
+//! What the forge's checks say of a published commit.
+
+/// Where one of the forge's checks on a commit stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CiStanding {
+    /// It has not answered yet.
+    Running,
+    /// It accepts the commit.
+    Passed,
+    /// It has nothing to say of the commit.
+    Skipped,
+    /// It refuses the commit.
+    Refused,
+    /// It ended without judging the commit: it was cancelled, or it waits for a person.
+    Interrupted,
+}
+
+/// One of the forge's checks on a commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CiCheck {
+    /// Its name on the forge.
+    pub name: String,
+    /// Where it stands.
+    pub standing: CiStanding,
+}
+
+/// What every check together says of the commit: the standing that decides.
+///
+/// The commit is accepted once a check has accepted it, none is against it and each of `required`
+/// has accepted it. What skipped the commit did not judge it, so it is waited for as a check that
+/// has yet to appear is: another workflow can still bring one. One that refuses decides only when
+/// all have answered, so that the agent is told everything that is wrong at once. A refusal comes
+/// before an interruption: a forge cancels the checks beside one that failed.
+pub fn judge_ci(checks: &[CiCheck], required: &[String]) -> CiStanding {
+    let any = |standing| checks.iter().any(|check| check.standing == standing);
+    let accepted = |name: &String| {
+        checks
+            .iter()
+            .any(|check| check.name == *name && check.standing == CiStanding::Passed)
+    };
+    if any(CiStanding::Running) {
+        CiStanding::Running
+    } else if any(CiStanding::Refused) {
+        CiStanding::Refused
+    } else if any(CiStanding::Interrupted) {
+        CiStanding::Interrupted
+    } else if any(CiStanding::Passed) && required.iter().all(accepted) {
+        CiStanding::Passed
+    } else {
+        CiStanding::Running
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_commit_is_accepted_only_when_every_check_it_needs_has_answered() {
+        use CiStanding::{Interrupted, Passed, Refused, Running, Skipped};
+        let cases: [(&[(&str, CiStanding)], CiStanding); 11] = [
+            (&[], Running),
+            (&[("lint", Passed)], Running),
+            (&[("tests", Passed)], Passed),
+            (&[("tests", Passed), ("lint", Running)], Running),
+            (&[("tests", Refused), ("lint", Running)], Running),
+            (&[("tests", Refused), ("lint", Interrupted)], Refused),
+            (&[("tests", Passed), ("lint", Interrupted)], Interrupted),
+            (&[("lint", Refused)], Refused),
+            (&[("tests", Passed), ("lint", Skipped)], Passed),
+            (&[("tests", Skipped), ("lint", Passed)], Running),
+            (&[("tests", Skipped), ("tests", Passed)], Passed),
+        ];
+        for (checks, expected) in cases {
+            let standing: Vec<CiCheck> = checks
+                .iter()
+                .map(|(name, standing)| CiCheck {
+                    name: (*name).to_owned(),
+                    standing: *standing,
+                })
+                .collect();
+            assert_eq!(
+                judge_ci(&standing, &["tests".to_owned()]),
+                expected,
+                "{checks:?}"
+            );
+        }
+        let skipped = CiCheck {
+            name: "greeting".to_owned(),
+            standing: Skipped,
+        };
+        assert_eq!(judge_ci(&[skipped], &[]), Running, "nobody judged it yet");
+    }
+}

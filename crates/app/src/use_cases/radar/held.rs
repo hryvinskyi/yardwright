@@ -12,6 +12,7 @@ use yw_domain::radar::{
     BranchName, BranchRecording, BranchSource, HeldWorktrees, WorktreeRef, record_branch,
 };
 use yw_domain::repo::RepoId;
+use yw_domain::worktree::{Holder, PoolKey, WorktreeHold};
 
 use crate::error::AppError;
 use crate::use_cases::radar::Radar;
@@ -51,7 +52,7 @@ impl HeldForItem {
                     .pool
                     .holds()
                     .iter()
-                    .filter(|hold| hold.item.id() == Some(claim.item))
+                    .filter(|hold| holds_claim(hold, claim))
                     .map(|hold| WorktreeRef::of(key, &hold.worktree)),
             );
         }
@@ -105,7 +106,8 @@ impl Radar<'_> {
 
     /// Records `branch`, the branch of the pool worktree `worktree` held for `item`, on `member`'s
     /// live claim on `item` as the claim's branch in `repo`, learned from that worktree; with no
-    /// such claim nothing is written.
+    /// such claim nothing is written. For a managed run the worktree must still be held by the
+    /// claim's own session.
     ///
     /// # Errors
     /// [`AppError::Store`] when the store fails.
@@ -120,15 +122,36 @@ impl Radar<'_> {
     ) -> Result<(), AppError> {
         let project = work.project_id();
         let stale_after = self.settings.stale_after();
-        let claim = work
+        let Some(claim) = work
             .claim(project, item)
             .await?
-            .filter(|claim| claim.member == member && claim.is_live(self.now, stale_after));
-        if let Some(claim) = claim {
-            let source = BranchSource::Worktree(worktree);
-            self.record_branch(work, &claim, repo, branch, source)
-                .await?;
+            .filter(|claim| claim.member == member && claim.is_live(self.now, stale_after))
+        else {
+            return Ok(());
+        };
+        if claim.run.is_some() {
+            let key = PoolKey {
+                member,
+                machine: worktree.machine.clone(),
+                pool: worktree.pool.clone(),
+            };
+            let scene = PoolScene::load(work, &key, self.now).await?;
+            if !scene
+                .pool
+                .hold(&worktree.worktree)
+                .is_some_and(|hold| holds_claim(hold, &claim))
+            {
+                return Ok(());
+            }
         }
+        let source = BranchSource::Worktree(worktree);
+        self.record_branch(work, &claim, repo, branch, source)
+            .await?;
         Ok(())
     }
+}
+
+fn holds_claim(hold: &WorktreeHold, claim: &Claim) -> bool {
+    hold.item.id() == Some(claim.item)
+        && (claim.run.is_none() || hold.holder == Holder::Session(claim.session))
 }

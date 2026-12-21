@@ -649,6 +649,27 @@ impl Item {
         by: MemberId,
         _now: OffsetDateTime,
     ) -> Result<Vec<EventKind>, ItemError> {
+        self.record_evidence(digest, by, false)
+    }
+
+    /// Records a run's check report as item evidence without making it tracker QA evidence.
+    ///
+    /// # Errors
+    /// An error for an open or dropped item.
+    pub fn add_run_checks(
+        &mut self,
+        digest: EvidenceDigest,
+        by: MemberId,
+    ) -> Result<Vec<EventKind>, ItemError> {
+        self.record_evidence(digest, by, true)
+    }
+
+    fn record_evidence(
+        &mut self,
+        digest: EvidenceDigest,
+        by: MemberId,
+        run_checks: bool,
+    ) -> Result<Vec<EventKind>, ItemError> {
         match self.state.status {
             ItemStatus::Claimed | ItemStatus::Done => {}
             status @ (ItemStatus::Open | ItemStatus::Dropped) => {
@@ -662,6 +683,7 @@ impl Item {
             item: self.state.id,
             by,
             digest,
+            run_checks,
         })])
     }
 

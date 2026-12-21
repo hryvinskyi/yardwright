@@ -89,6 +89,7 @@ mod support {
                 item: ItemId(item),
                 by,
                 session: SessionId(by.get() * 10),
+                run: None,
                 host: HostName::parse("laptop").unwrap(),
                 areas: areas.iter().map(|a| self.area(a)).collect(),
                 wide: None,

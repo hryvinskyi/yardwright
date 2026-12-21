@@ -38,8 +38,8 @@ use yw_domain::event::{Event, EventKind};
 use yw_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NotificationId, ProjectId, SessionId,
-    ThreadId,
+    EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NoteId, NotificationId, ProjectId,
+    SessionId, ThreadId,
 };
 use yw_domain::item::{ExternalRef, Hold, ItemState, ItemStatus, Link, Note, Stage};
 use yw_domain::member::ExternalLogin;
@@ -68,8 +68,8 @@ use crate::records::{
     GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord, MessageRecord,
     Moved, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, QueueFilter,
     QueuePosition, QueuedItem, RaisedMessage, ReadMark, SendGroup, SendRecord, SessionRecord,
-    SourceKey, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord,
-    WideAskRecord, WrittenBy,
+    SourceKey, StoredNote, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord,
+    UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::ProjectSlug;
@@ -406,6 +406,13 @@ pub trait ItemAggregateRows: Send {
         hold: HoldId,
         key: &SourceKey,
     ) -> StoreResult<()>;
+    /// The active holds this member made on the item without a source key.
+    async fn unkeyed_holds_by_member(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        member: MemberId,
+    ) -> StoreResult<Vec<Hold>>;
     /// Stores a note, with the source key of the write that made it when it has one;
     /// [`StoreError::Duplicate`] when another note of the project has that key.
     async fn insert_note(
@@ -420,6 +427,20 @@ pub trait ItemAggregateRows: Send {
         project: ProjectId,
         key: &SourceKey,
     ) -> StoreResult<Option<Note>>;
+    /// Unpublished notes written by this member on this item, in the order they were written.
+    async fn private_notes_by_member(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        member: MemberId,
+    ) -> StoreResult<Vec<StoredNote>>;
+    /// Gives an unkeyed note its source key. The caller must select it in this transaction.
+    async fn bind_note_source_key(
+        &mut self,
+        project: ProjectId,
+        note: NoteId,
+        key: &SourceKey,
+    ) -> StoreResult<()>;
     /// Every note of an item, newest first.
     async fn notes_of(&mut self, project: ProjectId, item: ItemId) -> StoreResult<Vec<Note>>;
     /// Stores a link unless one of the same kind between the same two items is stored; a
@@ -473,6 +494,12 @@ pub trait ItemAggregateRows: Send {
     /// Keeps evidence given on an item; [`StoreError::Duplicate`] when the item already holds
     /// evidence of that digest.
     async fn insert_evidence(
+        &mut self,
+        project: ProjectId,
+        evidence: &GivenEvidence,
+    ) -> StoreResult<()>;
+    /// Records a person's attestation of evidence already held under the same text digest.
+    async fn attest_evidence(
         &mut self,
         project: ProjectId,
         evidence: &GivenEvidence,

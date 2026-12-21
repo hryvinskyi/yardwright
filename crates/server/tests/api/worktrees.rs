@@ -18,6 +18,11 @@ use yw_server::sweep::run_sweeper;
 
 use crate::support::{Answer, Person, World, assert_error, two_repositories};
 
+#[path = "worktree_run_claim.rs"]
+mod worktree_run_claim;
+#[path = "worktree_run_review.rs"]
+mod worktree_run_review;
+
 /// The machine every take of the tests names.
 const MACHINE: &str = "0123456789abcdef0123456789abcdef";
 

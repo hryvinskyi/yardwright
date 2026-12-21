@@ -8,8 +8,8 @@ use yw_app::ports::{StoreResult, TrackerActionRows};
 use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
 use yw_domain::member::ExternalLogin;
 use yw_domain::tracker::{
-    Action, ActionOn, ActionPayload, ActionState, ActionTarget, CommentKey, IssueNumber, NewAction,
-    TrackerRepo,
+    Action, ActionOn, ActionPayload, ActionState, ActionTarget, CommentKey, IssueNumber,
+    LabelEvent, LabelRun, NewAction, TrackerRepo,
 };
 
 use crate::SqliteTx;
@@ -173,6 +173,31 @@ impl TrackerActionRows for SqliteTx {
         ))
         .bind(int(project.get())?)
         .bind(key.as_str().to_owned());
+        self.optional(statement)
+            .await?
+            .as_ref()
+            .map(action)
+            .transpose()
+    }
+
+    async fn tracker_issue_label(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        run: &LabelRun,
+        event: LabelEvent,
+    ) -> StoreResult<Option<Action>> {
+        let statement = sqlx::query(concat!(
+            "SELECT ",
+            action_columns!(),
+            " FROM tracker_actions WHERE project_id = ?1 AND item_id = ?2 \
+             AND json_extract(payload, '$.run') = ?3 AND json_extract(payload, '$.event') = ?4 \
+             AND kind = 'add_issue_label'"
+        ))
+        .bind(int(project.get())?)
+        .bind(int(item.get())?)
+        .bind(run.as_str())
+        .bind(event.key());
         self.optional(statement)
             .await?
             .as_ref()

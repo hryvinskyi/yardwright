@@ -70,6 +70,7 @@ fn evidence() -> EventKind {
         item: ITEM,
         by: BOB,
         digest: digest(),
+        run_checks: false,
     })
 }
 
@@ -217,6 +218,13 @@ fn closing_on_evidence_leaves_a_completion_open_until_its_evidence() {
         member: BOB,
     });
     assert_eq!(effects(&[merged], Stage::Closed, &tracker), vec![]);
+    let checks = EventKind::EvidenceGiven(EvidenceGiven {
+        item: ITEM,
+        by: BOB,
+        digest: digest(),
+        run_checks: true,
+    });
+    assert!(effects(&[checks], Stage::Closed, &tracker).is_empty());
     assert_eq!(
         effects(&[evidence()], Stage::Closed, &tracker),
         vec![evidence_comment(), close(CloseReason::Completed, None)]

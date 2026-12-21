@@ -5,7 +5,12 @@
 mod checks;
 #[cfg(test)]
 #[cfg(unix)]
+mod forge;
+#[cfg(test)]
+#[cfg(unix)]
 mod launch;
+#[cfg(all(test, unix))]
+mod prepared_tree;
 #[cfg(test)]
 #[cfg(unix)]
 mod publish;

@@ -126,6 +126,7 @@ impl TakeOver {
             item: item.id,
             by: actor.member,
             session: session.id,
+            run: None,
             host: session.host.clone(),
             areas: resolve_areas(&settings, &input.areas)?,
             wide: None,

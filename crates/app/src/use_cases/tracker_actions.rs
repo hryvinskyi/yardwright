@@ -8,16 +8,20 @@ use time::OffsetDateTime;
 
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
-use yw_domain::ids::ActionId;
+use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
 use yw_domain::item::ExternalRef;
 use yw_domain::settings::TrackerSettings;
-use yw_domain::tracker::{Action, ActionState, LEDGER_WINDOW, PassStop, TrackerPass, TrackerRepo};
+use yw_domain::tracker::{
+    Action, ActionOn, ActionPayload, ActionState, AddIssueLabel, LEDGER_WINDOW, NewAction,
+    PassStop, TrackerPass, TrackerRepo,
+};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing, TrackerRefused};
 use crate::named::Names;
-use crate::ports::{Clock, Store, StoreError, WrittenStatus};
+use crate::outbox::{self, Enqueued};
+use crate::ports::{Clock, Store, StoreError, Tx, WrittenStatus};
 use crate::use_cases::reader_pass::cursor::Cursor;
 use crate::use_cases::tracker_forge::listing_source;
 use crate::work::Work;
@@ -27,6 +31,67 @@ const CANCELLED_BY_AUTHOR: &str = "cancelled by its author";
 
 /// What an action an admin cancelled for someone else keeps as the reason.
 const CANCELLED_BY_ADMIN: &str = "cancelled by an admin";
+
+/// What filing a verified label event did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LabelFiling {
+    /// The new action that will make the write.
+    Inserted(Action),
+    /// The action already filed for this same event, proof, issue and author.
+    Replayed(Action),
+    /// The event is already filed with a different proof, issue, label or author.
+    Conflict,
+}
+
+/// Files a label on an item after the caller has authorized its author, issue and proof.
+/// The transaction must hold the project's write lock.
+///
+/// # Errors
+/// [`AppError::Store`] when the store fails.
+pub async fn queue_issue_label(
+    tx: &mut dyn Tx,
+    project: ProjectId,
+    item: ItemId,
+    author: MemberId,
+    label: AddIssueLabel,
+    at: OffsetDateTime,
+) -> Result<LabelFiling, AppError> {
+    if let Some(action) = tx
+        .tracker_issue_label(project, item, &label.run, label.event)
+        .await?
+    {
+        return Ok(
+            if action.author == Some(author)
+                && action.payload == ActionPayload::AddIssueLabel(label)
+            {
+                LabelFiling::Replayed(action)
+            } else {
+                LabelFiling::Conflict
+            },
+        );
+    }
+
+    let new = NewAction {
+        on: ActionOn::Item(item),
+        key: None,
+        author: Some(author),
+        payload: ActionPayload::AddIssueLabel(label),
+        login: None,
+        held: false,
+        at,
+    };
+    let Enqueued::Inserted(id) = outbox::enqueue(tx, project, &new).await? else {
+        return Err(AppError::Store(StoreError::Corrupt {
+            what: "an issue label was merged into another tracker action".to_owned(),
+        }));
+    };
+    let action = tx.tracker_action(project, id).await?.ok_or_else(|| {
+        AppError::Store(StoreError::Corrupt {
+            what: format!("tracker action {id} was filed and is gone"),
+        })
+    })?;
+    Ok(LabelFiling::Inserted(action))
+}
 
 /// When a scheduled pass over the project last ended, how it stopped when it stopped before its
 /// end, and what it could not read.

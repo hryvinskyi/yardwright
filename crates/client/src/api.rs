@@ -51,9 +51,9 @@ pub use slots::{
 };
 pub use tracker::{
     PausedToken, TokenWrites, TrackerAction, TrackerActionAnswer, TrackerActionItem,
-    TrackerActionTarget, TrackerCommentRequest, TrackerPass, TrackerPassStop, TrackerSecret,
-    TrackerStatus, TrackerStatusAnswer, TrackerTokenAnswer, TrackerTokenCleared, TrackerTokenLine,
-    TrackerTokenStatus, TrackerTokens, WrittenStatus,
+    TrackerActionTarget, TrackerCommentRequest, TrackerLabelRequest, TrackerPass, TrackerPassStop,
+    TrackerSecret, TrackerStatus, TrackerStatusAnswer, TrackerTokenAnswer, TrackerTokenCleared,
+    TrackerTokenLine, TrackerTokenStatus, TrackerTokens, WrittenStatus,
 };
 pub use worktrees::{
     BeatWorktreesRequest, BeatenWorktree, BoardWorktreeHold, ForceReleaseWorktreeRequest,
@@ -633,6 +633,9 @@ pub struct Claim {
     pub holder: Handle,
     /// The session that took or last renewed it.
     pub session_id: SessionId,
+    /// The run that owns the claim, if it uses a managed worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
     /// That session's machine.
     pub host: HostName,
     /// The areas it declared.
@@ -675,6 +678,16 @@ impl Claim {
     pub fn in_review(&self) -> bool {
         self.state == WorkState::InReview
     }
+}
+
+/// Identity required when releasing work owned by one exact session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnedClaim {
+    /// The session that last took the claim.
+    pub session_id: SessionId,
+    /// When the claim began.
+    #[serde(with = "time::serde::rfc3339")]
+    pub claimed_at: OffsetDateTime,
 }
 
 /// What a claim's work is.
@@ -789,6 +802,72 @@ pub struct Reviewed {
     pub claim: Claim,
     /// The item.
     pub item: ItemName,
+}
+
+/// The original claim and verified pull request of a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RunReviewIdentity {
+    /// The exact pull request used for review.
+    pub pr: PrRef,
+    /// The claim's start time, unchanged by renewal.
+    #[serde(with = "time::serde::rfc3339")]
+    pub claimed_at: OffsetDateTime,
+}
+
+/// Records the pull request on the original claim, or confirms a historical handoff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RunReviewRequest {
+    /// The claim and pull request.
+    #[serde(flatten)]
+    pub identity: RunReviewIdentity,
+    /// The expected managed owner of the primary claim. A borrowed claim has no managed owner.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// Its verified head branch.
+    pub head: BranchName,
+}
+
+/// An observed end of the run's verified pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum RunReviewEnd {
+    /// The pull request merged into the observed base, with automated check evidence.
+    Merged {
+        /// The branch it merged into.
+        base: BranchName,
+        /// When the forge says the pull request merged.
+        #[serde(with = "time::serde::rfc3339")]
+        merged_at: OffsetDateTime,
+        /// The local check evidence.
+        evidence: String,
+    },
+    /// The pull request closed without a merge.
+    Closed,
+}
+
+/// Applies the run's observed end to the original claim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RunSettlementRequest {
+    /// The claim and pull request.
+    #[serde(flatten)]
+    pub identity: RunReviewIdentity,
+    /// The observed end.
+    #[serde(flatten)]
+    pub end: RunReviewEnd,
+}
+
+/// The claim's pull request is recorded or has an authoritative end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct RunReviewAcknowledged {
+    /// Whether the original handoff was confirmed.
+    pub acknowledged: bool,
+}
+
+/// The outcome of a conditional settlement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct RunSettled {
+    /// Whether this merge completed the item.
+    pub completed: bool,
 }
 
 /// The scope of a wide claim.
@@ -1104,6 +1183,16 @@ pub struct NoteRequest {
     pub text: String,
     /// Whether it is also meant for the item's issue in the tracker.
     pub publish: bool,
+}
+
+/// A durable question note or its answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunNoteKind {
+    /// What the run asked.
+    Question,
+    /// The member's response.
+    Answer,
 }
 
 /// A note as its route answers it.

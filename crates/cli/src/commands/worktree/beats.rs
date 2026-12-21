@@ -180,7 +180,7 @@ impl Beats<'_> {
     ) -> Result<(), ClientError> {
         let name = &unknown.worktree;
         let is_holder = |record: &WorktreeHoldRecord| {
-            record.is_of(unknown.holder_session, unknown.agent.as_ref())
+            !record.managed_run && record.is_of(unknown.holder_session, unknown.agent.as_ref())
         };
         let Some(record) = files.hold(name).filter(is_holder) else {
             return Ok(());
@@ -265,6 +265,7 @@ pub fn due(
 ) -> Vec<WorktreeBeat> {
     holds
         .iter()
+        .filter(|(_, record)| !record.managed_run)
         .filter_map(|(name, record)| {
             let seen_at = beat_at(name)?;
             let new = since.is_none_or(|since| seen_at > since);
@@ -304,6 +305,7 @@ mod tests {
             purpose: None,
             item: None,
             item_learned: false,
+            managed_run: false,
             taken_at,
             reset_done: true,
         }

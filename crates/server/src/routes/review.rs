@@ -14,11 +14,12 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use yw_app::use_cases::{
-    AfterPr, DropPrInput, PrReport, PrStatusQuery, ReportedEnd, ReviewClaim, SettledClaim,
-    StartReviewInput,
+    AfterPr, DropPrInput, PrReport, PrStatusQuery, RecordRunReview, ReportedEnd, ReviewClaim,
+    RunReview, SettleRunReview, SettledClaim, StartReviewInput, VerifiedEnd,
 };
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
+use yw_domain::item::Evidence;
 use yw_domain::paths::RelPath;
 use yw_domain::pr_status::PrState;
 use yw_domain::radar::BranchName;
@@ -91,6 +92,111 @@ pub async fn start(
             claim: ClaimView::of(reviewed.claim),
             item: ItemNameView::of(reviewed.item),
         },
+    ))
+}
+
+/// The request to associate a verified pull request with a run's original claim.
+#[derive(Deserialize)]
+pub struct RunReviewBody {
+    pr: PrRef,
+    #[serde(with = "time::serde::rfc3339")]
+    claimed_at: OffsetDateTime,
+    run: Option<String>,
+    head: BranchName,
+}
+
+/// Records or reconciles the pull request of a local run.
+pub async fn start_run(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<RunReviewBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let Path(id) = path?;
+    let Json(body) = body?;
+    state
+        .app
+        .start_review
+        .execute_run(
+            &actor,
+            RecordRunReview {
+                review: RunReview {
+                    item: item_in_path(&id)?,
+                    claimed_at: body.claimed_at,
+                    pr: body.pr,
+                },
+                run: body.run,
+                head: body.head,
+            },
+        )
+        .await?;
+    Ok(reply(
+        StatusCode::OK,
+        &serde_json::json!({"acknowledged": true}),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+enum RunEndBody {
+    Merged {
+        base: BranchName,
+        #[serde(default, with = "time::serde::rfc3339::option")]
+        merged_at: Option<OffsetDateTime>,
+        evidence: String,
+    },
+    Closed,
+}
+
+/// The original claim, exact PR, and its observed end.
+#[derive(Deserialize)]
+pub struct RunSettlementBody {
+    pr: PrRef,
+    #[serde(with = "time::serde::rfc3339")]
+    claimed_at: OffsetDateTime,
+    #[serde(flatten)]
+    end: RunEndBody,
+}
+
+/// Applies the local run's observed end to the original claim.
+pub async fn settle_run(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<RunSettlementBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let Path(id) = path?;
+    let Json(body) = body?;
+    let end = match body.end {
+        RunEndBody::Merged {
+            base,
+            merged_at,
+            evidence,
+        } => VerifiedEnd::Merged {
+            base,
+            merged_at,
+            evidence: parse("evidence", &evidence, Evidence::parse)?,
+        },
+        RunEndBody::Closed => VerifiedEnd::Closed,
+    };
+    let completed = state
+        .app
+        .report_pr
+        .execute_run(
+            &actor,
+            SettleRunReview {
+                review: RunReview {
+                    item: item_in_path(&id)?,
+                    claimed_at: body.claimed_at,
+                    pr: body.pr,
+                },
+                end,
+            },
+        )
+        .await?;
+    Ok(reply(
+        StatusCode::OK,
+        &serde_json::json!({"completed": completed}),
     ))
 }
 

@@ -18,6 +18,9 @@ use yw_fake_endpoints::FakeGitHub;
 
 use crate::support::{Person, World, assert_error};
 
+#[path = "tracker_label_worker.rs"]
+mod labels;
+
 const ALICE_TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
 const BOB_TOKEN: &str = "ghp_madeUpBobToken000000000000000000002";
 const CAROL_TOKEN: &str = "ghp_madeUpToken0000000000000000000000004";
@@ -463,10 +466,8 @@ async fn closing_on_evidence_a_merged_claims_issue_stays_open_until_its_evidence
         .await;
     assert_eq!(applied.status, StatusCode::OK, "{}", applied.body);
     let item = hub.published("Refund rounding").await;
-    assert_eq!(
-        hub.claim(&hub.bob, hub.bob_session, item).await.status,
-        StatusCode::OK
-    );
+    let claimed = hub.claim(&hub.bob, hub.bob_session, item).await;
+    assert_eq!(claimed.status, StatusCode::OK);
     let pull = hub
         .github
         .open_pull_request("acme/widgets", "bob-gh", "Round refunds");
@@ -498,16 +499,48 @@ async fn closing_on_evidence_a_merged_claims_issue_stays_open_until_its_evidence
 
     hub.ok(
         &hub.bob,
-        &format!("/v1/items/{item}/evidence"),
-        json!({"evidence": "Verified in production: totals match."}),
+        &format!("/v1/items/{item}/review/run/settle"),
+        json!({
+            "claimed_at": claimed.body["claim"]["claimed_at"],
+            "pr": format!("acme/widgets#{pull}"),
+            "state": "merged", "base": "main",
+            "evidence": "Checked commit 1111111111111111111111111111111111111111."
+        }),
     )
     .await;
+    hub.pass().await;
+    assert_eq!(hub.github.issues("acme/widgets")[0].state, "open");
+    assert!(hub.of_kind(item, ActionKind::Close).await.is_empty());
+
+    for recorded in [true, false] {
+        let accepted = hub
+            .world
+            .post(
+                &hub.alice,
+                &format!("/v1/items/{item}/evidence"),
+                json!({"evidence": "Checked commit 1111111111111111111111111111111111111111."}),
+            )
+            .await;
+        assert_eq!(accepted.status, StatusCode::OK, "{}", accepted.body);
+        assert_eq!(accepted.body["recorded"], recorded, "{}", accepted.body);
+    }
+    let attested = hub
+        .world
+        .get(&hub.alice, &format!("/v1/items/{item}"))
+        .await;
+    let evidence = attested.body["context"]["evidence"].as_array().unwrap();
+    assert_eq!(evidence.len(), 1);
+    assert_eq!(evidence[0]["by"], "alice");
     hub.pass().await;
     hub.pass().await;
 
     let comments = hub.github.comments("acme/widgets", 1);
     assert_eq!(comments.len(), 1);
-    assert!(comments[0].body.contains("Verified in production"));
+    assert!(
+        comments[0]
+            .body
+            .contains("Checked commit 1111111111111111111111111111111111111111.")
+    );
     let issue = &hub.github.issues("acme/widgets")[0];
     assert_eq!(issue.state, "closed");
     assert_eq!(issue.state_reason.as_deref(), Some("completed"));

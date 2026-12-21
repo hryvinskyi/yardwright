@@ -217,6 +217,15 @@ pub enum TrackerRefused {
         /// The key.
         key: CommentKey,
     },
+    /// The new label does not name this item's current tracked issue.
+    #[error("the issue is not the tracked issue of this item")]
+    LabelTarget,
+    /// A checked commit must be a full object name.
+    #[error("checked_sha must be a full 40- or 64-digit commit name")]
+    LabelProof,
+    /// The run already filed this event on the item with different facts.
+    #[error("this run already filed a different label action for this item and event")]
+    LabelConflict,
     /// The settings name a column, a field or a value the board does not offer.
     #[error("{}", mismatch_sentence(.0))]
     UnknownOption(BoardMismatch),
@@ -299,6 +308,9 @@ impl TrackerRefused {
             Self::UnknownRepo { .. } => "unknown_repo",
             Self::RepoUnreadable { .. } => "repo_unreadable",
             Self::KeyTaken { .. } => "comment_key_taken",
+            Self::LabelTarget => "tracker_label_target",
+            Self::LabelProof => "invalid_request",
+            Self::LabelConflict => "tracker_label_conflict",
             Self::Off => "tracker_off",
             Self::NotRetryable { .. } | Self::NotCancellable { .. } => "tracker_action_state",
         }
@@ -387,6 +399,12 @@ pub enum AppError {
     /// The claim was refused; the refusal carries the handle of the member in the way.
     #[error(transparent)]
     Claim(#[from] Refusal<ClaimRefused>),
+    /// The caller's session does not match the managed run key.
+    #[error("the session does not identify this run")]
+    RunSessionMismatch,
+    /// The run session has no live worktree hold for the item.
+    #[error("the run needs a live managed worktree hold for this item")]
+    RunWorktreeRequired,
     /// The takeover was refused; the refusal carries the handle of the member in the way.
     #[error(transparent)]
     Takeover(#[from] Refusal<TakeoverRefused>),
@@ -400,6 +418,12 @@ pub enum AppError {
     /// member in the way and the reference of their item.
     #[error(transparent)]
     Review(#[from] Refusal<ReviewRefused>),
+    /// The run no longer identifies the current claim or a settled pull request of that claim.
+    #[error("the run's recorded claim or pull request could not be verified")]
+    RunReviewChanged,
+    /// The original claim still awaits the project's report of a delivering merge.
+    #[error("retry settlement after the project tracker or an authorized import reports the merge")]
+    RunMergePending,
     /// Removing a pull request from a claim was refused.
     #[error(transparent)]
     DropPr(#[from] Refusal<DropRefused>),
@@ -586,7 +610,10 @@ impl AppError {
                 DeliveryRefused::Reserved { .. } => "reserved",
             },
             Self::ImportanceLimited(_) => "importance_limited",
+            Self::RunSessionMismatch => "run_session_mismatch",
+            Self::RunWorktreeRequired => "run_worktree_required",
             Self::Claim(refused) => match refused.reason {
+                ClaimRefused::RunConflict => "run_claim_conflict",
                 ClaimRefused::HeldBy { .. } => "held",
                 ClaimRefused::Stale { .. } => "stale",
                 ClaimRefused::AreaHeld { .. } | ClaimRefused::AreaWaited { .. } => "area_held",
@@ -621,6 +648,8 @@ impl AppError {
                 ReviewRefused::RecordedElsewhere { .. } => "pr_recorded",
                 ReviewRefused::UnknownRepository { .. } => "unlisted_repository",
             },
+            Self::RunReviewChanged => "run_review_changed",
+            Self::RunMergePending => "run_merge_pending",
             Self::DropPr(refused) => match &refused.reason {
                 DropRefused::HolderOnly(HolderOnly::NoClaim) => "no_claim",
                 DropRefused::HolderOnly(HolderOnly::NotHolder { .. }) => "not_holder",

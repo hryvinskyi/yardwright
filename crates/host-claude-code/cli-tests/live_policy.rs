@@ -1,0 +1,26 @@
+use super::*;
+
+#[test]
+fn a_policy_changed_during_the_run_cannot_publish() {
+    let lab = lab(true);
+    append(
+        &lab,
+        &format!(
+            "[[run.before_push]]\nname = 'process evidence'\n\
+             command = '''printf '\\n[[run.checks]]\\nname = \"changed\"\\ncommand = \"true\"\\n' >> '{}' '''\n",
+            lab.api.join(".git/yw/run.toml").display()
+        ),
+    );
+    let item = lab.item(59, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let branch = lab.branch(&item);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert!(
+        text(&ran.stdout).contains("policy changed"),
+        "{}",
+        text(&ran.stdout)
+    );
+    assert_eq!(lab.calls("review"), 1);
+    assert_eq!(lab.creates(), 0);
+    assert!(!git(&lab.remote(), &["branch", "--list", &branch]).contains(&branch));
+}

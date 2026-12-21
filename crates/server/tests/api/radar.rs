@@ -11,6 +11,8 @@ use yw_domain::member::Role;
 
 use crate::support::{Person, World, assert_error, checkout_of};
 
+mod run_settlement;
+
 /// Two repositories: `api` with `billing` and `search`, where search depends on billing and
 /// `schema/**` is a published contract that all of `web` consumes; `web` with `checkout`.
 fn settings() -> Value {

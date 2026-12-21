@@ -13,8 +13,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use yw_run::{
-    AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation, Money, Order,
-    REVIEW_SCHEMA, Said, Work, read_report, read_review,
+    AgentProfile, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
+    Money, Order, ProfileError, REVIEW_SCHEMA, Said, Work, read_report, read_review,
 };
 
 use crate::ClaudeCode;
@@ -33,11 +33,29 @@ struct Printed {
     is_error: bool,
     session_id: Option<String>,
     total_cost_usd: Option<f64>,
+    usage: Option<Value>,
     terminal_reason: Option<String>,
     result: Option<String>,
     structured_output: Option<Value>,
     #[serde(default)]
     errors: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Usage {
+    input_tokens: u64,
+    cache_creation_input_tokens: u64,
+    cache_read_input_tokens: u64,
+    output_tokens: u64,
+}
+
+impl Usage {
+    fn total(&self) -> Option<u64> {
+        self.input_tokens
+            .checked_add(self.cache_creation_input_tokens)?
+            .checked_add(self.cache_read_input_tokens)?
+            .checked_add(self.output_tokens)
+    }
 }
 
 impl AgentProgram for ClaudeCode {
@@ -59,6 +77,10 @@ impl AgentProgram for ClaudeCode {
         ]
     }
 
+    fn validate_profile(&self, profile: &AgentProfile) -> Result<(), ProfileError> {
+        profile.validate_effort(&["low", "medium", "high", "xhigh", "max"])
+    }
+
     fn invocation(&self, order: &Order<'_>) -> Invocation {
         let mut arguments: Vec<String> = [
             "--print",
@@ -71,6 +93,12 @@ impl AgentProgram for ClaudeCode {
         .map(str::to_owned)
         .to_vec();
         let mut add = |more: &[&str]| arguments.extend(more.iter().map(|&text| text.to_owned()));
+        if let Some(model) = &order.profile.model {
+            add(&["--model", model]);
+        }
+        if let Some(effort) = &order.profile.reasoning_effort {
+            add(&["--effort", effort]);
+        }
         if let Some(budget) = order.budget {
             add(&["--max-budget-usd", &dollars(budget)]);
         }
@@ -114,17 +142,32 @@ impl AgentProgram for ClaudeCode {
         "Install yw's plugin for Claude Code (claude plugin install yw), and run the item again."
     }
 
+    fn reported_model(&self, exit: &Exit) -> Option<String> {
+        let value: Value = serde_json::from_str(&exit.stdout).ok()?;
+        let models = value.get("modelUsage")?.as_object()?;
+        if models.len() != 1 {
+            return None;
+        }
+        models.keys().next().cloned()
+    }
+
     fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer {
-        let Ok(printed) = serde_json::from_str::<Printed>(&exit.stdout) else {
+        let Ok(mut printed) = serde_json::from_str::<Printed>(&exit.stdout) else {
             return Answer {
                 session: None,
                 cost: None,
+                tokens: None,
                 said: Said::Broken(match first_line(&exit.stderr) {
                     Some(line) => format!("Claude Code ended without an answer: {line}"),
                     None => "Claude Code ended without an answer".to_owned(),
                 }),
             };
         };
+        let tokens = printed
+            .usage
+            .take()
+            .and_then(|usage| serde_json::from_value::<Usage>(usage).ok())
+            .and_then(|usage| usage.total());
         let whole = printed.total_cost_usd.map(Money::from_dollars);
         let before = order
             .work
@@ -137,6 +180,7 @@ impl AgentProgram for ClaudeCode {
                 .clone()
                 .map(|id| AgentSession { id, cost: whole }),
             cost: whole.map(|whole| whole.less(before)),
+            tokens,
             said: said(order, exit, printed),
         }
     }
@@ -194,6 +238,9 @@ mod tests {
 
     use super::*;
 
+    #[path = "profile_tests.rs"]
+    mod profile_tests;
+
     const IMPLEMENT: Work<'_> = Work::Implement {
         session: None,
         commands: &[],
@@ -204,6 +251,7 @@ mod tests {
             prompt: "Fix the refund",
             work,
             budget: None,
+            profile: &AgentProfile::DEFAULT,
         }
     }
 

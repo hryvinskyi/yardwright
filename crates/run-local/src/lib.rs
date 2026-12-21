@@ -7,6 +7,9 @@ mod checks;
 mod environment;
 mod gh;
 mod launch;
+mod metrics;
+#[cfg(test)]
+mod metrics_tests;
 mod processes;
 mod programs;
 mod publish;
@@ -14,13 +17,18 @@ mod rounds;
 mod settings;
 mod supervise;
 mod trees;
+mod verification;
 
 pub use checks::{Checked, CheckedOutcome, Checker};
 pub use environment::{Environment, RUN_VAR};
-pub use gh::GhForge;
+pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull};
 pub use launch::{Agents, Launched, Outcome, Place};
-pub use programs::{ProgramError, Programs, choose, on_path};
-pub use publish::{Publication, PublishError, Publisher};
-pub use rounds::{HOOKS_SEEN, Progress, Rounds};
-pub use settings::{CheckCommand, RunSettings, SettingsError};
+pub use metrics::{Stage, StageEvent, StageMetric, StageResult};
+pub use programs::{ProgramError, Programs, choose, choose_explicit, on_path};
+pub use publish::{Publication, PublishError, Publisher, PushEvidence};
+pub use rounds::{HOOKS_SEEN, Progress, Rounds, before_publication};
+pub use settings::{
+    CheckCommand, CiComment, CiSettings, LabelVerifier, RunSettings, SettingsError, WorktreeMode,
+};
 pub use trees::{TreeError, Trees, branch_for};
+pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};

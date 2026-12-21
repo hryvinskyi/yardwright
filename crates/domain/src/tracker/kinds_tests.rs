@@ -234,6 +234,7 @@ fn creating_an_issue_needs_its_repository_and_every_other_kind_needs_the_items_i
         (ActionKind::SetFields, Needs::Issue),
         (ActionKind::Comment, Needs::Issue),
         (ActionKind::Close, Needs::Issue),
+        (ActionKind::AddIssueLabel, Needs::Issue),
     ];
     assert_eq!(rows.len(), ActionKind::ALL.len());
     for (kind, needs) in rows {

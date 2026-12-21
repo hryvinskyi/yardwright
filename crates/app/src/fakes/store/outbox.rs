@@ -10,8 +10,8 @@ use time::OffsetDateTime;
 
 use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
 use yw_domain::tracker::{
-    Action, ActionOn, ActionState, ActionTarget, CommentKey, NewAction, PassStop, TokenAllowance,
-    TrackerPass, WrittenRow,
+    Action, ActionOn, ActionPayload, ActionState, ActionTarget, CommentKey, LabelEvent, LabelRun,
+    NewAction, PassStop, TokenAllowance, TrackerPass, WrittenRow,
 };
 
 use super::MemoryTx;
@@ -67,6 +67,25 @@ impl TrackerActionRows for MemoryTx {
         project: ProjectId,
         action: &NewAction,
     ) -> StoreResult<ActionId> {
+        if let ActionPayload::AddIssueLabel(label) = &action.payload {
+            let Some(item) = action
+                .on
+                .item()
+                .filter(|_| action.author.is_some() && action.key.is_none())
+            else {
+                return Err(StoreError::Corrupt {
+                    what: "a tracker label needs an item and author and takes no comment key"
+                        .to_owned(),
+                });
+            };
+            if self
+                .tracker_issue_label(project, item, &label.run, label.event)
+                .await?
+                .is_some()
+            {
+                return Err(StoreError::Duplicate);
+            }
+        }
         let state = &mut self.work.outbox;
         if action.key.is_some()
             && state
@@ -149,6 +168,25 @@ impl TrackerActionRows for MemoryTx {
             .outbox
             .of(project)
             .find(|action| action.key.as_ref() == Some(key))
+            .cloned())
+    }
+
+    async fn tracker_issue_label(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        run: &LabelRun,
+        event: LabelEvent,
+    ) -> StoreResult<Option<Action>> {
+        Ok(self
+            .work
+            .outbox
+            .of(project)
+            .find(|action| {
+                action.on.item() == Some(item)
+                    && matches!(&action.payload,
+                ActionPayload::AddIssueLabel(label) if &label.run == run && label.event == event)
+            })
             .cloned())
     }
 

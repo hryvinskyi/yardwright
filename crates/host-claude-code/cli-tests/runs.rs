@@ -6,19 +6,41 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use yw_test_server::two_repositories;
+use yw_test_server::{START, two_repositories};
 
 #[path = "../../cli/tests/runs/lab.rs"]
 mod lab;
 
 use lab::{Lab, Program, git, text};
 
+#[path = "checks.rs"]
+mod checks;
+#[path = "ci.rs"]
+mod ci;
+#[path = "diagnostics.rs"]
+mod diagnostics;
+#[path = "managed_guest.rs"]
+mod managed_guest;
+#[path = "managed_hooks.rs"]
+mod managed_hooks;
+#[path = "profiles.rs"]
+mod profiles;
+#[path = "publication.rs"]
+mod publication;
+#[path = "reconciliation.rs"]
+mod reconciliation;
+#[path = "review_claim_recovery.rs"]
+mod review_claim_recovery;
+#[path = "work_recovery.rs"]
+mod work_recovery;
+
 /// Claude Code as far as a run uses it: its session start runs yw's hook unless a file `no-hooks`
 /// is beside it, the implementer writes the fix, the reviewer approves. Each call keeps its prompt
 /// and its arguments beside it, as `<implement|review>-prompt-<n>` and `-args-<n>`. A file
 /// `crash-implement` or `crash-review` beside it ends the run's process instead, once; a file
 /// `ask-implement` has the implementer ask a question instead, once; a file `hang-implement` has
-/// the implementer write the fix and then work on until it is ended.
+/// the implementer write the fix and then work on until it is ended. The implementer writes the
+/// text of a file `writes-<n>` on its n-th call where there is one.
 const CLAUDE: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 case " $* " in *" --tools "*) what=review ;; *) what=implement ;; esac
@@ -35,7 +57,7 @@ if [ $what = implement ]; then
     echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"","assumptions":[],"questions":["Is a refund of zero charged a fee?"]},"terminal_reason":"completed"}'
     exit 0
   fi
-  echo 'fn refund() { skip_zero() }' > refund.rs
+  if [ -f "$here/writes-$n" ]; then cat "$here/writes-$n" > refund.rs; else echo 'fn refund() { skip_zero() }' > refund.rs; fi
   if [ -f "$here/hang-implement" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"Skipped refunds of zero.","assumptions":["A refund of exactly zero only."],"questions":[]},"terminal_reason":"completed"}'
 else
@@ -60,6 +82,12 @@ fn lab(checked: bool) -> Lab {
     Lab::new(&[PROGRAM], checked)
 }
 
+fn report_merge(lab: &Lab) {
+    lab.server
+        .report_merge(&lab.alice, "acme/api#7", "main", START)
+        .unwrap();
+}
+
 /// The tree of run `key`.
 fn tree(lab: &Lab, key: &str) -> std::path::PathBuf {
     lab.root.path().join("api-runs").join(key)
@@ -78,6 +106,25 @@ fn agent_runs(lab: &Lab) -> bool {
 #[test]
 fn a_run_takes_an_item_to_a_pull_request_and_its_merge_completes_the_item() {
     let lab = lab(true);
+    git(&lab.api, &["push", "origin", "main"]);
+    let other = lab.root.path().join("other.git");
+    git(
+        &lab.api,
+        &[
+            "remote",
+            "set-url",
+            "--push",
+            "origin",
+            other.to_str().unwrap(),
+        ],
+    );
+    git(
+        &lab.api,
+        &["remote", "add", "delivery", lab.remote().to_str().unwrap()],
+    );
+    let settings = lab.api.join(".git/yw/run.toml");
+    let original = fs::read_to_string(&settings).unwrap();
+    fs::write(&settings, original.replace("\"main\"", "\"delivery/main\"")).unwrap();
     let item = lab.item(7, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
     assert!(ran.status.success(), "{}", text(&ran.stderr));
@@ -87,17 +134,36 @@ fn a_run_takes_an_item_to_a_pull_request_and_its_merge_completes_the_item() {
 
     let pushed = git(
         &lab.remote(),
-        &["for-each-ref", "--format=%(refname:short) %(subject)"],
+        &[
+            "for-each-ref",
+            "--format=%(refname:short) %(subject)",
+            "refs/heads/alice",
+        ],
     );
+    let id = lab.item_json(&item)["item"]["id"].to_string();
     assert_eq!(
         pushed.trim(),
-        format!("{} Skip refunds of zero", lab.branch(&item))
+        format!("{} Work item {id}", lab.branch(&item))
     );
     let claim = &lab.item_json(&item)["claim"];
     assert_eq!(claim["review"]["prs"][0], "acme/api#7", "{claim}");
     assert!(!tree(&lab, &key).exists());
 
     fs::write(lab.bin.join("state"), "MERGED").unwrap();
+    let pending = lab.yw(&["run", "status"]);
+    assert!(pending.status.success(), "{}", text(&pending.stderr));
+    assert!(
+        text(&pending.stdout)
+            .contains("waiting for the project tracker or an authorized merge report"),
+        "{}",
+        text(&pending.stdout)
+    );
+    assert_eq!(
+        lab.item_json(&item)["claim"]["review"]["prs"][0],
+        "acme/api#7"
+    );
+
+    report_merge(&lab);
     let settled = lab.yw(&["run", "status"]);
     assert!(settled.status.success(), "{}", text(&settled.stderr));
     assert!(text(&settled.stdout).contains("merged as acme/api#7"));
@@ -112,6 +178,10 @@ fn a_run_takes_an_item_to_a_pull_request_and_its_merge_completes_the_item() {
         text(&lab.yw(&["run", "log", &key]).stdout).contains("merged; #"),
         "the log says nothing of the merge"
     );
+    let calls = lab.calls_of("forge");
+    assert!(calls.contains("GET repos/acme/api/pulls?"), "{calls}");
+    assert!(calls.contains("POST repos/acme/api/pulls\n"), "{calls}");
+    assert!(calls.contains("GET repos/acme/api/pulls/7\n"), "{calls}");
 }
 
 #[test]
@@ -253,6 +323,9 @@ fn an_agent_that_asks_waits_on_the_item_for_the_answer_and_goes_on_with_it() {
         "{told}"
     );
     assert!(told.contains("No fee: skip it."), "{told}");
+    let review = fs::read_to_string(lab.bin.join("review-prompt-1")).unwrap();
+    assert!(review.contains("Is a refund of zero charged a fee?"));
+    assert!(review.contains("No fee: skip it."));
     let args = fs::read_to_string(lab.bin.join("implement-args-2")).unwrap();
     assert!(args.contains("--resume s-1"), "{args}");
     let done = lab.item_json(&item);
@@ -264,7 +337,7 @@ fn an_agent_that_asks_waits_on_the_item_for_the_answer_and_goes_on_with_it() {
     assert!(done.to_string().contains("Answer to run"), "{done}");
     let body = fs::read_to_string(lab.bin.join("body")).unwrap();
     assert!(
-        body.contains("## Assumptions") && body.contains("- A refund of exactly zero only."),
+        body.contains("Checked commit") && !body.contains("A refund of exactly zero only."),
         "{body}"
     );
 }
@@ -421,4 +494,18 @@ fn a_run_named_for_a_program_yw_does_not_run_yet_is_refused_before_it_claims_any
     );
     assert_eq!(lab.item_json(&item)["claim"], Value::Null);
     assert_eq!(lab.calls_of("codex"), "");
+}
+
+#[test]
+fn a_question_turn_cannot_supply_the_hooks_of_the_answer_turn() {
+    let lab = lab(true);
+    fs::write(lab.bin.join("ask-implement"), "").unwrap();
+    let item = lab.item(21, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    fs::write(lab.bin.join("no-hooks"), "").unwrap();
+    let answer = lab.yw(&["run", "answer", &key, "No fee."]);
+    assert!(answer.status.success(), "{}", text(&answer.stderr));
+    assert_eq!(lab.calls("implement"), 2);
+    assert_eq!(lab.calls("review"), 0);
+    assert_eq!(lab.creates(), 0);
 }

@@ -13,7 +13,7 @@ use yw_domain::review::PrRef;
 use crate::limits::{Limit, Limits, Spent};
 use crate::outcome::{Checks, Decision, Review};
 use crate::report::Questions;
-use crate::state::{Assignment, Failure, State};
+use crate::state::{Assignment, Failure, State, Unfinished};
 
 /// A run's key: made on the machine it runs on, given to its agents in their environment, and the
 /// name of its directory there.
@@ -71,6 +71,8 @@ pub struct Workplace {
 /// What happened to a run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
+    /// Its tree and claim are recorded, before its setup commands run.
+    Assigned(Workplace),
     /// Its tree and its claim are ready.
     Prepared(Workplace),
     /// The agent finished.
@@ -83,10 +85,16 @@ pub enum Step {
     Checked(Checks),
     /// The reviewer answered, and left the work as it was.
     Reviewed(Review),
+    /// The work has no check and review evidence for its current commit.
+    Recheck,
     /// A rebase onto this commit changed the work, so its checks no longer say anything.
     Rebased(CommitSha),
     /// The pull request is open.
     Published(PrRef),
+    /// The forge's checks judge the published commit before a person does.
+    AwaitsCi,
+    /// The wait for the forge's checks ended without an answer the run can act on.
+    Unanswered,
     /// The pull request was merged.
     Merged,
     /// The pull request was closed without a merge.
@@ -101,14 +109,18 @@ impl Step {
     /// What happened, as a refusal names it.
     pub(crate) const fn name(&self) -> &'static str {
         match self {
+            Self::Assigned(_) => "assigned",
             Self::Prepared(_) => "prepared",
             Self::Implemented => "implemented",
             Self::Asked(_) => "asked",
             Self::Answered(_) => "answered",
             Self::Checked(_) => "checked",
             Self::Reviewed(_) => "reviewed",
+            Self::Recheck => "recheck",
             Self::Rebased(_) => "rebased",
             Self::Published(_) => "published",
+            Self::AwaitsCi => "awaits_ci",
+            Self::Unanswered => "unanswered",
             Self::Merged => "merged",
             Self::Closed => "closed",
             Self::Failed(_) => "failed",
@@ -146,6 +158,8 @@ pub struct Run {
     fixes: u32,
     workplace: Option<Workplace>,
     checks: Option<Checks>,
+    #[serde(default)]
+    checked_head: Option<CommitSha>,
     review: Option<Review>,
     /// How many times the agent asked.
     #[serde(default)]
@@ -153,6 +167,18 @@ pub struct Run {
     /// The questions it asked last and their answer, until it worked on them.
     #[serde(default)]
     exchange: Option<Exchange>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    clarifications: Vec<Exchange>,
+    /// An agent started and its answer has not been accounted for.
+    #[serde(default)]
+    agent_in_flight: bool,
+    #[serde(default)]
+    agent_head: Option<CommitSha>,
+    /// Its pull request, once one is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    published: Option<PrRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unfinished: Option<Unfinished>,
     state: State,
 }
 
@@ -167,9 +193,15 @@ impl Run {
             fixes: 0,
             workplace: None,
             checks: None,
+            checked_head: None,
             review: None,
             asked: 0,
             exchange: None,
+            clarifications: Vec::new(),
+            agent_in_flight: false,
+            agent_head: None,
+            published: None,
+            unfinished: None,
             state: State::Preparing,
         }
     }
@@ -184,22 +216,32 @@ impl Run {
     /// is still checked, and approved work published. A step that ends the work stands, whatever it
     /// took, so an open pull request is never lost to a limit.
     ///
+    /// The forge's checks on an open pull request send work back as the project's own do, out of the
+    /// same fix rounds. Once a pull request is open the run never ends without it: work that cannot
+    /// go on leaves it to a person, with [`Run::unfinished`] saying why.
+    ///
     /// # Errors
     /// [`StepRefused`] when a run in this state cannot take the step; the run is as it was.
     pub fn after(&self, step: Step, spent: Spent) -> Result<Self, StepRefused> {
         let mut next = self.clone();
         next.state = match (&self.state, step) {
+            (State::Preparing, Step::Assigned(workplace)) if self.workplace.is_none() => {
+                next.workplace = Some(workplace);
+                State::Preparing
+            }
             (State::Preparing, Step::Prepared(workplace)) => {
                 next.workplace = Some(workplace);
                 State::Implementing(Assignment::Item)
             }
             (State::Implementing(_), Step::Implemented) => {
                 next.checks = None;
+                next.checked_head = None;
                 next.review = None;
-                next.exchange = None;
+                next.record_clarification();
                 State::Checking
             }
             (State::Implementing(_), Step::Asked(questions)) => {
+                next.record_clarification();
                 next.asked += 1;
                 State::WaitingForAnswer(questions)
             }
@@ -210,20 +252,11 @@ impl Run {
                 });
                 State::Implementing(Assignment::Answers)
             }
-            (State::Checking, Step::Checked(checks)) => {
+            (State::Checking | State::Rechecking, Step::Checked(checks)) => {
                 let passed = checks.passed();
                 next.checks = Some(checks);
                 if passed {
                     State::Reviewing
-                } else {
-                    next.back_to_the_agent(Assignment::FailedChecks)
-                }
-            }
-            (State::Rechecking, Step::Checked(checks)) => {
-                let passed = checks.passed();
-                next.checks = Some(checks);
-                if passed {
-                    State::Publishing
                 } else {
                     next.back_to_the_agent(Assignment::FailedChecks)
                 }
@@ -241,11 +274,41 @@ impl Run {
                     workplace.base = base;
                 }
                 next.checks = None;
+                next.checked_head = None;
+                next.review = None;
                 State::Rechecking
             }
-            (State::Publishing, Step::Published(pr)) => State::WaitingForPerson(pr),
-            (State::WaitingForPerson(pr), Step::Merged) => State::Merged(pr.clone()),
-            (State::WaitingForPerson(pr), Step::Closed) => State::Rejected(pr.clone()),
+            (State::Reviewing | State::Publishing, Step::Recheck) => {
+                next.checks = None;
+                next.checked_head = None;
+                next.review = None;
+                State::Rechecking
+            }
+            (State::Publishing, Step::Published(pr)) => {
+                next.published = Some(pr.clone());
+                State::WaitingForPerson(pr)
+            }
+            (State::WaitingForPerson(pr), Step::AwaitsCi) => {
+                if !self.tree_changed() {
+                    next.unfinished = None;
+                }
+                State::WaitingForCi(pr.clone())
+            }
+            (State::WaitingForCi(pr), Step::Checked(checks)) => {
+                if checks.passed() {
+                    State::WaitingForPerson(pr.clone())
+                } else {
+                    next.checks = Some(checks);
+                    next.back_to_the_agent(Assignment::RefusedOnForge)
+                }
+            }
+            (State::WaitingForCi(pr), Step::Unanswered) => State::WaitingForPerson(pr.clone()),
+            (State::WaitingForCi(pr) | State::WaitingForPerson(pr), Step::Merged) => {
+                State::Merged(pr.clone())
+            }
+            (State::WaitingForCi(pr) | State::WaitingForPerson(pr), Step::Closed) => {
+                State::Rejected(pr.clone())
+            }
             (state, Step::Failed(failure)) if state.is_open() => State::Failed(failure),
             (state, Step::Stopped) if state.is_open() => State::Stopped,
             (state, step) => {
@@ -255,13 +318,72 @@ impl Run {
                 });
             }
         };
-        next.spent = self.spent.plus(spent);
-        if next.state.is_working() && next.limits.out_of_time(next.spent) {
-            next.state = State::Failed(Failure::Limit(Limit::Time));
-        } else if next.state.is_an_agents() && next.limits.out_of_budget(next.spent) {
-            next.state = State::Failed(Failure::Limit(Limit::Budget));
+        next.spent = self.spent().plus(spent);
+        next.agent_in_flight = false;
+        if let Some(limit) = next.limit_before_work() {
+            next.state = State::Failed(Failure::Limit(limit));
+        }
+        if let Some(pr) = &next.published {
+            let unfinished = match &next.state {
+                State::Failed(failure) => Some(Unfinished::Failed(failure.clone())),
+                State::Stopped => Some(Unfinished::Stopped),
+                _ => None,
+            };
+            if unfinished.is_some() {
+                next.state = State::WaitingForPerson(pr.clone());
+                if !next.tree_changed() {
+                    next.unfinished = unfinished;
+                }
+            }
         }
         Ok(next)
+    }
+
+    /// The limit that prevents doing the current stage.
+    pub fn limit_before_work(&self) -> Option<Limit> {
+        if self.state.is_working() && self.limits.out_of_time(self.spent) {
+            Some(Limit::Time)
+        } else if self.state.is_an_agents() {
+            self.limit_before_agent()
+        } else {
+            None
+        }
+    }
+
+    /// The limit that prevents starting an agent, including after a human answer.
+    pub fn limit_before_agent(&self) -> Option<Limit> {
+        let spent = self.spent();
+        if self.limits.out_of_time(spent) {
+            Some(Limit::Time)
+        } else if self.limits.out_of_budget(spent) {
+            Some(Limit::Budget)
+        } else {
+            self.limits.token_limit(spent)
+        }
+    }
+
+    /// Marks an agent in flight. Save the run before starting the process.
+    pub fn mark_agent_in_flight(&mut self) {
+        // An earlier in-flight turn was interrupted before its usage was saved.
+        self.spent = self.spent();
+        self.agent_in_flight = true;
+    }
+
+    /// Clears the marker in memory when the command outcome is available. Save this change with
+    /// the outcome so an interrupted journal cannot lose track of unrecorded usage.
+    pub fn mark_agent_returned(&mut self) {
+        self.agent_in_flight = false;
+        self.agent_head = None;
+    }
+
+    /// The original branch head when an agent was last started.
+    pub const fn agent_head(&self) -> Option<&CommitSha> {
+        self.agent_head.as_ref()
+    }
+
+    /// Saves the branch head before an agent can make changes.
+    pub fn record_agent_head(&mut self, head: CommitSha) {
+        self.agent_head = Some(head);
     }
 
     /// The state of work that goes back with `assignment`: one fix round used, or the run's end
@@ -290,8 +412,19 @@ impl Run {
     }
 
     /// What it took.
-    pub const fn spent(&self) -> Spent {
-        self.spent
+    pub fn spent(&self) -> Spent {
+        if self.agent_in_flight {
+            self.spent
+                .plus(Spent::agent(time::Duration::ZERO, None, None))
+        } else {
+            self.spent
+        }
+    }
+
+    /// Accounts for a completed stage before a checkpointed external effect, without changing
+    /// the work state.
+    pub fn record_stage_spent(&mut self, spent: Spent) {
+        self.spent = self.spent.plus(spent);
     }
 
     /// How many fix rounds it used.
@@ -310,12 +443,57 @@ impl Run {
         self.checks.as_ref()
     }
 
-    /// What the reviewer said of the work, kept when a rebase changes only what it stands on.
+    /// The commit that passed the current checks, if those checks were scoped to a commit.
+    pub const fn checked_head(&self) -> Option<&CommitSha> {
+        self.checked_head.as_ref()
+    }
+
+    /// Records the commit proven by the successful checks that just finished.
+    pub fn record_checked_head(&mut self, head: CommitSha) {
+        if self.state == State::Reviewing && self.checks.as_ref().is_some_and(Checks::passed) {
+            self.checked_head = Some(head);
+        }
+    }
+
+    /// What the reviewer said of the work as checked.
     pub const fn review(&self) -> Option<&Review> {
         self.review.as_ref()
     }
 
-    /// Where it stands.
+    /// Its pull request, once one is open. A later round updates it.
+    pub const fn published(&self) -> Option<&PrRef> {
+        self.published.as_ref()
+    }
+
+    /// Why work on its open pull request ended before the forge's checks accepted it; none while it
+    /// goes on or when they did, except that a tree which changed under the run stays told.
+    pub const fn unfinished(&self) -> Option<&Unfinished> {
+        self.unfinished.as_ref()
+    }
+
+    /// Why its work could not go on, whether or not a pull request is open; none once that is
+    /// merged or closed.
+    pub const fn failure(&self) -> Option<&Failure> {
+        match (&self.state, &self.unfinished) {
+            (State::Failed(failure), _)
+            | (
+                State::WaitingForPerson(_) | State::WaitingForCi(_),
+                Some(Unfinished::Failed(failure)),
+            ) => Some(failure),
+            _ => None,
+        }
+    }
+
+    /// Whether its tree changed under it: a person has to look at that tree before it goes,
+    /// whatever becomes of the pull request.
+    pub const fn tree_changed(&self) -> bool {
+        matches!(&self.state, State::Failed(Failure::WorkChanged(_)))
+            || matches!(
+                &self.unfinished,
+                Some(Unfinished::Failed(Failure::WorkChanged(_)))
+            )
+    }
+
     /// How many times the agent asked the person who runs it.
     pub const fn asked(&self) -> u32 {
         self.asked
@@ -326,6 +504,18 @@ impl Run {
         self.exchange.as_ref()
     }
 
+    fn record_clarification(&mut self) {
+        if let Some(exchange) = self.exchange.take() {
+            self.clarifications.push(exchange);
+        }
+    }
+
+    /// Questions answered during implementation, in order, for each independent review.
+    pub fn clarifications(&self) -> &[Exchange] {
+        &self.clarifications
+    }
+
+    /// Where it stands.
     pub const fn state(&self) -> &State {
         &self.state
     }

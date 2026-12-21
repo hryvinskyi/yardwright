@@ -22,6 +22,7 @@ use crate::named::{NamedVerdict, Names, item_ref};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::use_cases::common::own_session;
 use crate::use_cases::radar::{FromCheckout, Radar, fed_by_checkout, report_checkout};
+use crate::use_cases::run_claim::edit_claims;
 use crate::use_cases::wide_asks::Announcer;
 use crate::use_cases::worktrees::edit_in_worktree;
 use crate::work::Work;
@@ -173,9 +174,9 @@ impl EditCheck {
         let now = self.clock.now();
         let project = actor.project;
         let mut work = Work::begin_for(&*self.store, actor).await?;
-        own_session(&mut work, actor, input.session).await?;
+        let session = own_session(&mut work, actor, input.session).await?;
         let settings = work.project_settings(&self.hot_rules).await?;
-        let claims = work.claims(project).await?;
+        let claims = edit_claims(&mut work, &session, now).await?;
         let grants: Vec<Grant> = work
             .grants(project)
             .await?

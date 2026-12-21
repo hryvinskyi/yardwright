@@ -97,7 +97,7 @@ fn asks(event: &EventKind, stage_now: Stage, tracker: &TrackerSettings) -> Asks 
             row: true,
             ..Asks::default()
         },
-        EventKind::EvidenceGiven(given) => Asks {
+        EventKind::EvidenceGiven(given) if !given.run_checks => Asks {
             comment: Some(Effect::EvidenceComment {
                 by: given.by,
                 digest: given.digest.clone(),

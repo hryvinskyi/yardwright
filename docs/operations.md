@@ -274,7 +274,7 @@ step of the reader's passes. What has already begun ends under the old token: th
 the step being run. The writes left wait for a token, or are made under the new one at the next pass.
 
 Removing a member deletes their token; their writes still waiting end `blocked` (`member_removed`), and an admin's
-`yw tracker retry` makes one under the admin's own token.
+`yw tracker retry` makes one under the admin's own token. An issue label attestation stays with its author.
 
 ### The key file
 
@@ -500,7 +500,7 @@ yw tracker retry 17    # queue it again, every attempt back
 yw tracker cancel 17   # drop it; it is never made
 ```
 
-A write blocked because its member left the project is made under the admin's own token once retried. A write
+An admin can retry a departed member's writes under the admin's own token except for issue label attestations. A write
 `waiting_for_token` needs no admin: it is made at the first pass after its member stores a token GitHub takes
 (`yw tracker token set`). Agents see the same through the `yw_tracker` tool.
 
@@ -887,6 +887,203 @@ next waiter — for every project served here with a hold, a waiter or an offer 
 [waiting areas](#feature-work-over-debt-work)). The sweep stops when the server is told to stop,
 after the requests in flight, and finishes a sweep it is running before the write-ahead log is checkpointed. An admin
 ends any hold with `yw admin slot force-release <slot> --reason …`; the holder is sent the reason.
+
+## Local runs
+
+The client owns the branch, agent processes and private journal. Start with the [run settings](../README.md#runs-a-work-item-taken-to-a-pull-request)
+in the common Git directory. Keep that file and the programs it invokes under the operator's control.
+Checks execute repository code as the local user. Give them only the permissions and environment they need.
+Run `yw doctor` and `yw run preflight` before your first item. An offline check cannot establish a live
+sign-in, prove that hooks fired, reserve a worktree or confirm remote write permissions.
+
+Upgrade the server before using the new run client. The client needs support for run notes,
+conditional release and pull request settlement even when labels are off. An older server may
+reject a handoff after the agent has worked. Keep the journal and resume after upgrading. If an
+answer was recorded but the hold could not be lifted, retry the same answer with `yw run answer`.
+A different answer for the same turn is refused.
+
+After a delivering merge, `yw run status` waits for the project tracker to record it before finishing the run's
+settlement. For a project without a tracker, an authorized importer or admin reports the verified merge via
+`POST /v1/prs/merged` with the forge's merge timestamp. Run `yw run status` again to record the checked evidence
+and finish settlement.
+
+### Require evidence before a push
+
+In addition to the required `[[run.checks]]` entries, the following optional stages accept named shell
+commands. Replace the example paths with trusted programs installed outside the checkout.
+
+```toml
+[[run.prepare]]
+name = "Prepare the test environment"
+command = "/opt/widgets/bin/prepare"
+
+[[run.before_push]]
+name = "Verify review and documentation"
+command = "/opt/widgets/bin/check-evidence"
+```
+
+Preparation runs after the claim in the assigned tree. It can repeat after interruption. Make it safe to
+run twice and leave the Git tree clean. The regular checks run there after the implementation commit.
+The last stage runs outside that tree in a private records directory. The verifier receives `YW_RUN`
+and `YW_CHECKED_SHA`. Have it consult trusted records for that exact run and commit and exit nonzero if
+a required result is absent, stale or unsuccessful. A successful command is only as reliable as its
+verifier. An independent process review, a documentation check and a journal entry each need their
+own evidence if required by the project.
+
+### Follow the checks on the pull request
+
+By default a run ends its work when the pull request is open. With `[run.ci]` in `.git/yw/run.toml` it also waits
+for GitHub's checks on the commit it published:
+
+```toml
+[run.ci]
+timeout = "2h"                     # how long one commit is waited for (default 2h)
+every = "30s"                      # how often GitHub is asked (default 30s)
+required = ["tests"]               # checks that must have accepted the commit, beside every other that started
+person = ["advisories"]            # checks whose refusal is yours to settle, never the agent's (default: none)
+reruns = 1                         # how often refused GitHub Actions jobs run again before the agent gets them (default 0)
+comment = "/deploy {commit}"       # said on the pull request once for each accepted commit (default: nothing)
+```
+
+The run reads check runs and commit statuses. A commit is accepted when at least one check has accepted it, none is
+against it, each name in `required` has accepted it, and two reads in a row say so. Name in `required` each check that
+starts late or only after another workflow. A check GitHub reports as skipped or neutral has not accepted the commit.
+Leave the checks your workflow may skip out of `required`, or the run waits for them until `timeout`. It waits as long
+when the commit has no check, or only skipped ones.
+
+| What the checks say | What the run does |
+|---|---|
+| All accept the commit | Says `comment` on the pull request and waits for you. |
+| One refuses it | Starts the refused jobs again up to `reruns` times. Then it gives the end of each job's log to the implementer as a fix round. The fix passes your own checks and the review again and goes into the same pull request. |
+| Only checks named in `person` refuse it | Leaves the pull request to you, after the same `reruns`. Settle the cause, let the check run, then use `yw run resume <run>`. |
+| One refuses it and the agent finds nothing to change | Leaves the pull request to you. The commit is not sent round again. |
+| One refuses it after the run gave its worktree back | Leaves the pull request to you. This happens when you resume after a stop, a timeout or a cancelled check. |
+| Somebody changes the branch or the base, or merges or closes the pull request, while the agent works on a fix | Leaves the pull request as it is. The fix stays on the run's local branch. |
+| One was cancelled or needs a person | Leaves the pull request to you. Let the check run, then use `yw run resume <run>`. |
+| No answer within `timeout` | Leaves the pull request to you. Resume to wait again. |
+| The branch holds a commit the run did not push | Leaves the pull request to you, without a comment. |
+
+`rounds`, `time`, `budget_usd` and `tokens` cover these fix rounds too. When one of them is spent, the pull request
+stays open as it was last published. The run says why it stopped, and keeps an unpublished fix on the run's local
+branch. A run stopped while it waits leaves the pull request to you as well.
+
+`comment` is posted from the account `gh` is signed in with. It is one line and must hold `{commit}`, which becomes the
+full commit SHA. Before the run posts it, it checks that the pull request is open at that commit and is not a draft,
+and that your account has not said it there already. If GitHub refuses the comment, `yw run resume <run>` reads the checks
+again and then retries it, without the agents. A comment can start a deployment or a release where a workflow of the repository listens for one. Set it only
+when passing checks are all your project asks for that step.
+
+The log text of a refused job goes to the agent. GitHub masks only the secrets it knows, so keep others out of the
+logs. To start jobs again and to comment, the account `gh` uses needs write access to the repository.
+
+A run keeps its pool worktree while it waits. Count that when you size the pool.
+
+### Describe the work in the pull request
+
+`describe = true` under `[run]` puts the item's title into the pull request's title and the first line of its commits. The
+body starts with the implementer's summary, the choices it made and the names of the checks that passed. It is off by
+default, because an item can hold what the repository's readers should not see. yw cuts the paths of the worktree and the
+checkout out of the text, changes phrases that would close an issue, and notifies nobody the text names.
+After a fix round the run rewrites the text only if nobody has edited it. If GitHub refuses that, the run's line says so
+and `yw run resume <run>` tries again.
+
+### Recover a run
+
+A run records its GitHub repository and base branch when it is created. If either changes, restore
+the original destination before resuming. Equivalent GitHub URLs with and without the `.git` suffix
+refer to the same repository. An older journal can recover the destination from a saved publication
+attempt. If an unfinished run has neither record, inspect its worktree. Save any edits in a
+still-preparing worktree yourself before stopping. The run can create a rescue commit only after
+the journal records the assignment. Use `yw run stop <run>`, then check `yw item <key>`.
+Stopping releases only a claim the run can prove it acquired. A renewed claim or one without
+ownership evidence can remain. Check who holds it before starting a new run.
+
+1. Read `yw run log <run>`. Inspect the saved branch or retained tree before changing it. Keep the
+   journal private. It can contain the item text, tool output and answers.
+   For a stopped run, check the activity lines or the `events` array from `yw run log <run> --json`.
+   `stop_signal` records the last observed SIGTERM, SIGINT or SIGHUP. An explicit `yw run stop`
+   also records a request to stop the driver. `stop_lease heartbeat_timeout` means the driver
+   could not confirm the lease in time. `stop_lease remote_hold_missing` means the server
+   returned no matching hold. Check the current holder before starting again. Older journals
+   may contain only `stopped`, which does not identify the cause.
+2. For an interrupted run, restore the original settings and selected programs. Use `yw run resume <run>`
+   from that checkout. Saved limits remain in force. A changed commit requires new checks and review.
+   If a capped turn lost its usage, further agent work stops. Inspect what survived before starting over.
+3. If publication is pending, check the exact repository, base, head branch and SHA. A recorded create
+   request may already have reached GitHub. When the result is uncertain, resume checks for the PR
+   without resending the request. If GitHub explicitly refused creation, correct the reported problem
+   and resume to retry. A push that would replace an unexpected remote commit is refused.
+4. If only a claim handoff or a PR label is pending, restore the missing permission or label and resume.
+   Completed handoffs are retained. The agents do not run again for these retries. A pending label
+   does not prevent `yw run status` from settling a recorded pull request.
+5. To stop active work, use `yw run stop <run>`. For a waiting question use `yw run answer <run> -`
+   and supply the answer on standard input, or stop to release the hold.
+
+### Optional labels
+
+Labels are off by default. Create the required labels separately before enabling them. To add an existing
+label only after a confirmed creation response, set `pr = "factory:pr"` in `[run.labels]`. A pull request
+found during recovery cannot establish who opened it. The client adds the label through REST and keeps
+other labels intact. Labels carry no permission to merge, release or close an issue.
+
+For issue labels, enable the tracker and install a trusted verifier outside the checkout. Use its
+canonical absolute path and replace the example digest with the first field of
+`shasum -a 256 /opt/widgets/bin/verify-release`. Keep the verifier and its inputs under operator
+control. Leave delivery disabled if you cannot establish which commits a release includes.
+
+```toml
+[run.labels]
+pr = "factory:pr"
+delivered = "factory:delivered"
+
+[run.labels.delivered_verifier]
+program = "/opt/widgets/bin/verify-release"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+timeout = "10s"
+```
+
+After a release, run `yw run reconcile <run>`. For each issue the verifier reads one JSON object
+on standard input with `item`, `repo`, `number`, `pr`, `checked_sha`, `run` and `event`. Check those facts
+against the release record. A release can include a PR that the forge never marked merged. A merged
+or closed PR alone proves no release. Exit nonzero when proof is missing. On success return a JSON
+object of at most 8192 bytes with the original object in `facts`, a stable event identifier in
+`event_ref` and `"proof": "release_inclusion"`. The tracker queues the addition and deduplicates
+repeat submissions. Check `yw tracker status` for pending writes. A permission refusal on one
+repository blocks its action. Restore access before retrying. An administrator cannot take over a
+departed member's issue label attestation. A newly authorized filing needs its own proof.
+
+Only sites with an independent record of closure by the factory should set `closed = "factory:closed"`
+and supply a separate `[run.labels.closed_verifier]` with the same fields. It must attest
+`factory_closure`. Human and QA closures do not qualify. Reconciliation never closes an issue.
+
+The issue label queue needs the server migration that adds `add_issue_label` to `tracker_actions`.
+Take a [snapshot](#snapshots) before upgrading. Verify pending actions and the next action number on a
+restored copy. To roll back, stop the upgraded server, preserve its database and restore the pre-upgrade
+snapshot with the matching server version. Account for writes since the snapshot before resuming the worker.
+
+### Repositories requiring a pool
+
+Set `worktree = "pool"` under `[run]` to require a pool even before one has been configured.
+A checkout with a configured pool always uses it. Run `yw worktree list` to check preparation.
+Preflight only reads local state. At launch yw checks server support for run claims and takes
+a prepared worktree under a session named for the run. If no prepared tree is available,
+the run cannot start work. No standalone tree is created.
+
+Run the agents with the same version of `yw` for their hooks as the driver uses. The launcher
+sets `YW_RUN` for each agent. When a hook or sync sees it, yw checks the active driver, its saved
+session and the exact worktree before using the holder's session for edits and heartbeats.
+Guest session and worktree events leave the holder in place. The driver releases the hold.
+
+The driver renews its hold while working. A question leaves the tree reserved. Answer or
+resume from the same machine and account. If ownership cannot be confirmed, inspect the
+hold and recover any work before reusing the tree. After handoff or a successful stop,
+yw releases the hold and leaves the directory in the pool. The next borrower resets it.
+
+Before enabling pooled runs, test two concurrent runs by one member in different trees. Verify that
+each agent can use only its own tree. Exhaust the pool and check that no standalone tree appears.
+Interrupt preparation, lose a heartbeat, time out a check, stop and resume the driver. In each case
+verify that unsaved work survives before reset, preparation can repeat, and a released tree can be
+taken again. Never remove a pool tree through Git.
 
 ## Worktrees
 
@@ -1675,17 +1872,23 @@ and going back to 0.4.0 needs no snapshot. On deploy:
 The plugin's `min_binary` stays 0.3.0. Its text for agents names `yw secret`, which an older binary answers as a command
 it does not know.
 
-**0.4.2, runs.** The release adds `yw run`, which takes a work item to a pull request with agents on a member's own
-machine (see [Runs](../README.md#runs-a-work-item-taken-to-a-pull-request)). There is no migration and nothing to
-configure on the server, and going back to 0.4.1 needs no snapshot. A run uses the calls a member's client already
-makes (claim, review, release, done), so the server may stay on 0.4.0 or 0.4.1. On deploy:
+**0.5.0, runs with verified publication, from a pool, up to the checks on their pull request.** A server of 0.5.0
+migrates the database (migration 30, `0030_issue_labels.sql`: a write to GitHub may add a label to an issue; migration
+31, `0031_run_claims.sql`: a claim names the run that holds it). Upgrade the server first.
+Older servers lack the review handoff, settlement and run claim calls. A standalone run can
+otherwise publish a pull request and fail to hand it off. The upgrade is also the cure when
+`yw run log <run>` shows `review_handoff_refused run_review_changed` for an item you still hold. Then
+use `yw run resume <run>`.
 
-1. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.4.2 (see [Client versions](#client-versions)).
-2. Each member who wants runs writes `.git/yw/run.toml` in their own checkout. The file is theirs and is never
-   committed.
-
-The plugin's `min_binary` stays 0.3.0. The hooks an agent of a run calls must find a 0.4.2 binary as well: an older one
-leaves no sign of having run, and the run fails, saying how to give the program yw's hooks.
+1. Save the current server image digest and take a [snapshot](#snapshots). Verify that the
+   current image can [restore](#restoring) the snapshot into a separate empty directory.
+2. Upgrade the server and verify its health. For pools check the run capabilities endpoint
+   with a signed-in client. Retain the previous image and snapshot together.
+3. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.5.0 (see [Client versions](#client-versions)).
+   Install the matching client and hook executable on each machine that will run agents.
+   Check `yw run preflight` from the checkout. The settings in `.git/yw/run.toml` stay local.
+4. If rollback is needed, stop the new server and preserve its database before restoring the
+   snapshot with the previous image. Account for newer writes before resuming service.
 
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release

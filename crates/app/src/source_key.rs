@@ -3,6 +3,7 @@
 use std::fmt;
 
 use thiserror::Error;
+use yw_domain::ids::{ItemId, MemberId};
 
 /// The key a scripted or ingested note or hold carries: unique within its project, so a write
 /// sent again with the same key answers the record the first one made instead of making another.
@@ -33,6 +34,11 @@ impl SourceKey {
         } else {
             Err(SourceKeyError)
         }
+    }
+
+    /// Gives a run question a key outside the range accepted by the public parser.
+    pub(crate) fn for_run_question(member: MemberId, item: ItemId, run: &str, turn: u32) -> Self {
+        Self(format!("\u{1f}run-question:{member}:{item}:{run}:{turn}"))
     }
 
     /// The key.

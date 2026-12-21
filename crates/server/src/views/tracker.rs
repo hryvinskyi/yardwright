@@ -127,7 +127,7 @@ impl TokenLineView {
 pub struct ActionView {
     /// Its id.
     pub id: u64,
-    /// `create_issue`, `set_fields`, `comment` or `close`.
+    /// `create_issue`, `set_fields`, `comment`, `close` or `add_issue_label`.
     pub kind: &'static str,
     /// Its state, as `GET /v1/tracker/status` counts it.
     pub state: &'static str,

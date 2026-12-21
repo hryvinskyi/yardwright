@@ -1,18 +1,9 @@
 //! Where a run's pull request lives, and what its text says.
 
-use std::fmt::Write as _;
-
 use thiserror::Error;
 
-use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
-
-use crate::outcome::{Checks, Review};
-use crate::report::Report;
-
-/// The longest title a pull request is given, in characters.
-const MOST_TITLE: usize = 200;
 
 /// The forge a repository's pull requests live on, as the person signed in to it.
 pub trait Forge {
@@ -73,6 +64,25 @@ pub enum ForgeError {
     /// It did not answer in time.
     #[error("{0} did not answer in time")]
     OutOfTime(String),
+    /// The client did not start the process that would send a forge write.
+    #[error("the forge request was not dispatched: {0}")]
+    NotDispatched(Box<ForgeError>),
+    /// A temporary read failure exhausted the current retry budget.
+    #[error("temporary GitHub failure, please retry after at least {seconds} seconds")]
+    RetryAfter {
+        /// The last HTTP response status, if available.
+        status: Option<u16>,
+        /// The minimum delay before another attempt.
+        seconds: u64,
+    },
+    /// GitHub definitively rejected a pull request creation attempt.
+    #[error("GitHub returned HTTP {status} before creating the pull request")]
+    CreateRefused {
+        /// An HTTP status that confirms the request made no change.
+        status: u16,
+        /// The minimum delay before retrying after a rate limit.
+        retry_after: Option<u64>,
+    },
     /// It refused.
     #[error("{program} refused: {said}")]
     Refused {
@@ -81,6 +91,9 @@ pub enum ForgeError {
         /// What it said.
         said: String,
     },
+    /// The pull request no longer joins the branches it was published with.
+    #[error("{0} refused: the pull request does not match the publication branches")]
+    Retargeted(String),
     /// Its answer could not be read.
     #[error("{program} gave an answer that cannot be read: {answer}")]
     Unreadable {
@@ -89,51 +102,4 @@ pub enum ForgeError {
         /// The answer.
         answer: String,
     },
-}
-
-/// The title and the text of the pull request of `item`: the item's title, what the agent said
-/// it did and the choices it made, each check with how it ended, and the review that let it
-/// through.
-pub fn pull_request_text(
-    item: ItemId,
-    title: &str,
-    report: &Report,
-    checks: &Checks,
-    review: &Review,
-) -> (String, String) {
-    let title: String = title.trim().chars().take(MOST_TITLE).collect();
-    let mut body = String::new();
-    let summary = report.summary.trim();
-    if !summary.is_empty() {
-        body.push_str(summary);
-        body.push_str("\n\n");
-    }
-    if !report.assumptions.is_empty() {
-        body.push_str("## Assumptions\n\nWhere the item left a choice open, the agent chose:\n\n");
-        for assumption in &report.assumptions {
-            let _ = writeln!(body, "- {}", assumption.trim());
-        }
-        body.push('\n');
-    }
-    body.push_str("## Checks\n\n");
-    for check in checks.all() {
-        let ended = if check.passed { "passed" } else { "failed" };
-        let _ = writeln!(body, "- {}: {ended}", check.name);
-    }
-    body.push_str("\n## Review\n\n");
-    body.push_str("A reviewer that did not write the change approved it.\n");
-    if !review.findings().is_empty() {
-        body.push_str("\nIt noted:\n\n");
-        for finding in review.findings() {
-            let _ = writeln!(
-                body,
-                "- `{}:{}`: {}",
-                finding.file.as_str(),
-                finding.line,
-                finding.problem.trim()
-            );
-        }
-    }
-    let _ = write!(body, "\n---\nMade by `yw run` for work item {item}.\n");
-    (title, body)
 }

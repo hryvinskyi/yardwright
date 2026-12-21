@@ -45,10 +45,10 @@ INSERT INTO session_checkouts VALUES
     ({p}, ~21, ~11, '0123456789abcdef0123456789abcdef', 1030);
 INSERT INTO claims (project_id, item_id, member_id, session_id, host, areas, claimed_at,
     renewed_at, last_seen, wide_areas, wide_reason, review_prs, review_since, review_more,
-    branches, kind, gained_areas, area_clocks) VALUES
+    branches, kind, gained_areas, area_clocks, run) VALUES
     ({p}, ~51, ~11, ~21, 'desktop', '["search"]', 1040, 1041, 1042, '["billing"]',
         'One query', '["acme/widgets#43"]', 1043, 1, '{"acme/widgets":"sort"}', 'debt',
-        '["paging"]', '{"search":1044}');
+        '["paging"]', '{"search":1044}', 'r-000000000001');
 INSERT INTO claim_pending VALUES ({p}, 'billing', ~51, ~52, 1045, 1046, ~31);
 INSERT INTO threads VALUES
     ({p}, ~31, 'The sort', ~51, ~11, 0, 1050),

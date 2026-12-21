@@ -4,13 +4,18 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
 use thiserror::Error;
 
 use yw_domain::commit::{CommitSha, CommitShaError};
 use yw_domain::handle::Handle;
 use yw_domain::radar::{BranchName, BranchNameError};
-use yw_run::{RunKey, Workplace};
+use yw_run::{PublicationTarget, RunKey, Workplace};
+
+use crate::supervise::{CaptureError, NEVER, capture};
 
 /// How many branches one item may have from attempts before this one.
 const MOST_ATTEMPTS: u32 = 100;
@@ -44,6 +49,32 @@ pub enum TreeError {
     /// Every name for the branch is taken.
     #[error("the branch {0} and every numbered one after it are taken by earlier attempts")]
     NoNameLeft(BranchName),
+    /// The worktree no longer matches the state required for this stage.
+    #[error("{0}")]
+    WorkChanged(&'static str),
+    /// A remote command exhausted the run's remaining time.
+    #[error("the remote git operation ran out of time")]
+    RemoteOutOfTime,
+    /// A remote command was cancelled by the run's stop signal.
+    #[error("the remote git operation was stopped")]
+    RemoteStopped,
+}
+
+impl TreeError {
+    /// A summary that does not repeat command output or private paths.
+    pub const fn diagnostic(&self) -> &'static str {
+        match self {
+            Self::NotRun(_) => "git could not be run",
+            Self::Refused { .. } => "git could not complete its work",
+            Self::Commit(_) => "git did not identify a valid commit",
+            Self::Branch(_) => "the branch name is invalid",
+            Self::Conflict(_) => "the work conflicts with the base",
+            Self::NoNameLeft(_) => "the run's branch names are already taken",
+            Self::WorkChanged(reason) => reason,
+            Self::RemoteOutOfTime => "the remote git operation ran out of time",
+            Self::RemoteStopped => "the remote git operation was stopped",
+        }
+    }
 }
 
 /// The branch of `member`'s work on the item `item`, with as much of its title as reads well: its
@@ -73,6 +104,7 @@ pub fn branch_for(member: &Handle, item: &str, title: &str) -> Result<BranchName
 pub struct Trees {
     checkout: PathBuf,
     root: PathBuf,
+    budget: Option<(Instant, Arc<AtomicBool>)>,
 }
 
 impl Trees {
@@ -81,7 +113,19 @@ impl Trees {
         Self {
             checkout: checkout.to_path_buf(),
             root: root.to_path_buf(),
+            budget: None,
         }
+    }
+
+    /// Shares the run deadline and stop flag with all remote Git operations.
+    #[must_use]
+    pub fn with_budget(mut self, deadline: Instant, stop: Arc<AtomicBool>) -> Self {
+        self.budget = Some((deadline, stop));
+        self
+    }
+
+    pub(crate) fn checkout(&self) -> &Path {
+        &self.checkout
     }
 
     /// Makes the tree of `run` on a new branch from `base`, brought up to date first when it is a
@@ -102,38 +146,186 @@ impl Trees {
             let base = CommitSha::parse(&git(&tree, ["merge-base", "HEAD", base])?)?;
             return Ok(Workplace { tree, branch, base });
         }
+        let place = self.plan(run, self.free(branch, None)?, base)?;
+        self.materialize(&place)?;
+        Ok(place)
+    }
+
+    pub(crate) fn time_left(&self, allowance: Duration) -> Duration {
+        self.budget.as_ref().map_or(allowance, |(deadline, _)| {
+            allowance.min(deadline.saturating_duration_since(Instant::now()))
+        })
+    }
+
+    /// Plans a new standalone tree, choosing a name free locally and at the destination.
+    /// Save this plan before creating the tree.
+    ///
+    /// # Errors
+    /// The base or destination could not be read, or no branch name was available.
+    pub fn reserve(
+        &self,
+        run: &RunKey,
+        wanted: &BranchName,
+        base: &str,
+    ) -> Result<Workplace, TreeError> {
+        self.plan(run, self.free(wanted, Some(base))?, base)
+    }
+
+    fn plan(&self, run: &RunKey, branch: BranchName, base: &str) -> Result<Workplace, TreeError> {
         self.refresh(base)?;
-        let branch = self.free(branch)?;
         let from = git(
             &self.checkout,
             ["rev-parse", "--verify", &format!("{base}^{{commit}}")],
         )?;
-        git(
-            &self.checkout,
-            [
-                OsStr::new("worktree"),
-                OsStr::new("add"),
-                OsStr::new("--quiet"),
-                OsStr::new("--no-track"),
-                OsStr::new("-b"),
-                OsStr::new(branch.as_str()),
-                tree.as_os_str(),
-                OsStr::new(&from),
-            ],
-        )?;
         Ok(Workplace {
-            tree,
+            tree: self.root.join(run.as_str()),
             branch,
             base: CommitSha::parse(&from)?,
         })
     }
 
+    /// Creates a planned standalone tree, or verifies a prior creation after interruption.
+    ///
+    /// # Errors
+    /// Git refused creation or the registered branch, worktree or commit differs.
+    pub fn materialize(&self, place: &Workplace) -> Result<(), TreeError> {
+        if place.tree.parent() != Some(self.root.as_path()) {
+            return Err(TreeError::WorkChanged(
+                "the planned tree is outside the run directory",
+            ));
+        }
+        if !place.tree.try_exists()? {
+            git(
+                &self.checkout,
+                [
+                    OsStr::new("worktree"),
+                    OsStr::new("add"),
+                    OsStr::new("--quiet"),
+                    OsStr::new("--no-track"),
+                    OsStr::new("-b"),
+                    OsStr::new(place.branch.as_str()),
+                    place.tree.as_os_str(),
+                    OsStr::new(place.base.as_str()),
+                ],
+            )?;
+        }
+        self.registered(&place.tree)?;
+        self.require_at(place, &place.base)
+    }
+
+    /// Starts a branch from the refreshed base in a prepared linked worktree of this checkout.
+    /// The caller confirms the pool lease before calling this method.
+    ///
+    /// # Errors
+    /// The worktree does not belong to this checkout, has changes, or git refuses the new branch.
+    pub fn use_prepared(
+        &self,
+        tree: &Path,
+        branch: &BranchName,
+        base: &str,
+    ) -> Result<Workplace, TreeError> {
+        self.registered(tree)?;
+        self.refresh(base)?;
+        if !self.clean(tree)? {
+            return Err(TreeError::WorkChanged(
+                "the prepared pool tree has uncommitted changes",
+            ));
+        }
+        let branch = self.free(branch, Some(base))?;
+        let base = CommitSha::parse(&git(
+            tree,
+            ["rev-parse", "--verify", &format!("{base}^{{commit}}")],
+        )?)?;
+        git(
+            tree,
+            [
+                "-c",
+                "core.hooksPath=/dev/null",
+                "switch",
+                "--quiet",
+                "--no-track",
+                "--create",
+                branch.as_str(),
+                base.as_str(),
+            ],
+        )?;
+        Ok(Workplace {
+            tree: tree.to_path_buf(),
+            branch,
+            base,
+        })
+    }
+
+    fn registered(&self, tree: &Path) -> Result<(), TreeError> {
+        let linked = git(tree, ["rev-parse", "--path-format=absolute", "--git-dir"])?;
+        let common = git(
+            tree,
+            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )?;
+        let expected = git(
+            &self.checkout,
+            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )?;
+        let directory = tree.canonicalize()?;
+        let registered = git(&self.checkout, ["worktree", "list", "--porcelain", "-z"])?;
+        if linked == common
+            || common != expected
+            || !registered
+                .split('\0')
+                .filter_map(|line| line.strip_prefix("worktree "))
+                .filter_map(|path| Path::new(path).canonicalize().ok())
+                .any(|path| path == directory)
+        {
+            return Err(TreeError::WorkChanged(
+                "the tree is no longer a registered linked worktree",
+            ));
+        }
+        Ok(())
+    }
+
     /// Fetches `base` when it is a remote's branch.
     fn refresh(&self, base: &str) -> Result<(), TreeError> {
         if let (Some(remote), branch) = self.split(base)? {
-            git(&self.checkout, ["fetch", "--quiet", &remote, branch])?;
+            self.git_remote(
+                &self.checkout,
+                "fetch",
+                ["fetch", "--quiet", &remote, branch],
+            )?;
         }
         Ok(())
+    }
+
+    fn git_remote<A: AsRef<OsStr>>(
+        &self,
+        dir: &Path,
+        operation: &'static str,
+        arguments: impl IntoIterator<Item = A>,
+    ) -> Result<String, TreeError> {
+        let mut command = git_command(dir);
+        command.args(arguments);
+        let (deadline, stop) = self.budget.as_ref().map_or_else(
+            || (Instant::now() + Duration::from_secs(120), &NEVER),
+            |(deadline, stop)| (*deadline, stop.as_ref()),
+        );
+        let output =
+            capture(command, None, deadline, stop).map_err(|failure| match failure.error {
+                CaptureError::Io(error) => TreeError::NotRun(error),
+                CaptureError::OutOfTime => TreeError::RemoteOutOfTime,
+                CaptureError::Stopped => TreeError::RemoteStopped,
+                CaptureError::TooLarge => TreeError::Refused {
+                    command: operation.to_owned(),
+                    said: "the remote operation exceeded its output limit".to_owned(),
+                },
+            })?;
+        if !output.status.success() {
+            return Err(TreeError::Refused {
+                command: operation.to_owned(),
+                said: "the remote operation did not succeed".to_owned(),
+            });
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .trim_end()
+            .to_owned())
     }
 
     /// The remote `base` is a branch of, if it is one, and the branch's name there.
@@ -157,6 +349,173 @@ impl Trees {
         Ok(self.split(base)?.0.unwrap_or_else(|| "origin".to_owned()))
     }
 
+    pub(crate) fn push_urls(&self, base: &str) -> Result<String, TreeError> {
+        let remote = self.remote_of(base)?;
+        git(
+            &self.checkout,
+            ["remote", "get-url", "--push", "--all", "--", &remote],
+        )
+    }
+
+    /// Reads the exact remote ref from the effective push URL.
+    ///
+    /// # Errors
+    /// A git error if the destination or its answer cannot be read.
+    pub fn remote_head(
+        &self,
+        base: &str,
+        branch: &BranchName,
+    ) -> Result<Option<CommitSha>, TreeError> {
+        self.remote_ref(&self.push_destination(base)?, branch)
+    }
+
+    /// Reads the proposed branch only at the destination of this publication.
+    ///
+    /// # Errors
+    /// The selected repository or base changed, or Git could not read the branch.
+    pub fn publication_head(
+        &self,
+        base: &str,
+        target: &PublicationTarget,
+    ) -> Result<Option<CommitSha>, TreeError> {
+        self.remote_ref(&self.checked_destination(base, target)?, &target.branch)
+    }
+
+    // Git may expand an already resolved push URL again when used as a read
+    // URL. Ask Git locally in the directory that will run the read.
+    fn require_read_destination(
+        dir: &Path,
+        url: &str,
+        target: &PublicationTarget,
+    ) -> Result<(), TreeError> {
+        let read = git(dir, ["ls-remote", "--get-url", "--", url])?;
+        if !crate::gh::GhForge::push_repository(&read)
+            .is_some_and(|repo| repo.path() == target.repository)
+        {
+            return Err(TreeError::WorkChanged(
+                "the publication read destination changed",
+            ));
+        }
+        Ok(())
+    }
+
+    fn checked_destination(
+        &self,
+        base: &str,
+        target: &PublicationTarget,
+    ) -> Result<String, TreeError> {
+        let url = self.push_destination(base)?;
+        if self.forge_branch(base)? != target.base.as_str()
+            || !crate::gh::GhForge::push_repository(&url)
+                .is_some_and(|repo| repo.path() == target.repository)
+        {
+            return Err(TreeError::WorkChanged(
+                "the publication destination changed",
+            ));
+        }
+        Self::require_read_destination(&self.checkout, &url, target)?;
+        Ok(url)
+    }
+
+    /// Reads the base and proposed head from the same advertisement at the push destination.
+    ///
+    /// # Errors
+    /// The destination is ambiguous, Git failed, or its reply contains duplicate or unexpected refs.
+    pub fn publication_heads(
+        &self,
+        base: &str,
+        target: &PublicationTarget,
+    ) -> Result<(Option<CommitSha>, Option<CommitSha>), TreeError> {
+        let destination = self.checked_destination(base, target)?;
+        let base_ref = format!("refs/heads/{}", target.base);
+        let head_ref = format!("refs/heads/{}", target.branch);
+        let invalid =
+            || TreeError::WorkChanged("the remote did not return the exact publication refs");
+        if base_ref == head_ref {
+            return Err(invalid());
+        }
+        let output = self.git_remote(
+            &self.checkout,
+            "ls-remote",
+            [
+                "ls-remote",
+                "--refs",
+                "--",
+                &destination,
+                &base_ref,
+                &head_ref,
+            ],
+        )?;
+        let (mut current_base, mut current_head) = (None, None);
+        for line in output.lines() {
+            let (sha, reference) = line.split_once('\t').ok_or_else(invalid)?;
+            let slot = if reference == base_ref {
+                &mut current_base
+            } else if reference == head_ref {
+                &mut current_head
+            } else {
+                return Err(invalid());
+            };
+            if slot.is_some() || !matches!(sha.len(), 40 | 64) {
+                return Err(invalid());
+            }
+            *slot = Some(CommitSha::parse(sha)?);
+        }
+        Ok((current_base, current_head))
+    }
+
+    fn push_destination(&self, base: &str) -> Result<String, TreeError> {
+        let urls = self.push_urls(base)?;
+        let mut lines = urls.lines();
+        lines
+            .next()
+            .filter(|_| lines.next().is_none())
+            .map(str::to_owned)
+            .ok_or(TreeError::WorkChanged(
+                "the publication requires a single push destination",
+            ))
+    }
+
+    fn remote_ref(
+        &self,
+        destination: &str,
+        branch: &BranchName,
+    ) -> Result<Option<CommitSha>, TreeError> {
+        let exact = format!("refs/heads/{branch}");
+        let output = self.git_remote(
+            &self.checkout,
+            "ls-remote",
+            ["ls-remote", "--refs", "--", destination, &exact],
+        )?;
+        if output.is_empty() {
+            return Ok(None);
+        }
+        let (sha, reference) = output.split_once('\t').ok_or(TreeError::WorkChanged(
+            "the remote did not return the exact publication ref",
+        ))?;
+        if reference != exact || !matches!(sha.len(), 40 | 64) {
+            return Err(TreeError::WorkChanged(
+                "the remote did not return the exact publication ref",
+            ));
+        }
+        Ok(Some(CommitSha::parse(sha)?))
+    }
+
+    /// Checks every outgoing commit message for references that act on issues or claim authors.
+    ///
+    /// # Errors
+    /// A git error when the range cannot be read or contains a disallowed message.
+    pub fn verify_messages(&self, place: &Workplace, head: &CommitSha) -> Result<(), TreeError> {
+        let range = format!("{}..{head}", place.base);
+        let messages = git(&place.tree, ["log", "--format=%B", &range])?;
+        if yw_run::has_disallowed_commit_text(&messages) {
+            return Err(TreeError::WorkChanged(
+                "an outgoing commit uses a closing directive or an attribution trailer",
+            ));
+        }
+        Ok(())
+    }
+
     /// The name of the branch `base` is on the forge.
     ///
     /// # Errors
@@ -171,18 +530,93 @@ impl Trees {
     ///
     /// # Errors
     /// [`TreeError::Conflict`] naming the files, or [`TreeError`] when git cannot do it.
-    pub fn rebase(&self, tree: &Path, base: &str) -> Result<Option<CommitSha>, TreeError> {
+    pub(crate) fn rebase(
+        &self,
+        place: &Workplace,
+        head: &CommitSha,
+        base: &str,
+    ) -> Result<Option<CommitSha>, TreeError> {
         self.refresh(base)?;
-        let onto = git(
-            tree,
+        let onto = CommitSha::parse(&git(
+            &place.tree,
             ["rev-parse", "--verify", &format!("{base}^{{commit}}")],
-        )?;
-        if git(tree, ["merge-base", "HEAD", &onto])? == onto {
+        )?)?;
+        self.rebase_onto(place, head, onto)
+    }
+
+    pub(crate) fn rebase_for_push(
+        &self,
+        place: &Workplace,
+        head: &CommitSha,
+        base: &str,
+        target: Option<&PublicationTarget>,
+    ) -> Result<Option<CommitSha>, TreeError> {
+        let branch = BranchName::parse(self.forge_branch(base)?)?;
+        let destination = match target {
+            Some(target) => self.checked_destination(base, target)?,
+            None => self.push_destination(base)?,
+        };
+        let onto = self
+            .remote_ref(&destination, &branch)?
+            .ok_or(TreeError::WorkChanged(
+                "the remote base branch is unavailable",
+            ))?;
+        if onto != place.base
+            && !run(
+                &place.tree,
+                ["cat-file", "-e", &format!("{onto}^{{commit}}")],
+            )?
+            .status
+            .success()
+        {
+            if let Some(target) = target {
+                Self::require_read_destination(&place.tree, &destination, target)?;
+            }
+            self.git_remote(
+                &place.tree,
+                "fetch",
+                [
+                    "fetch",
+                    "--quiet",
+                    "--no-tags",
+                    "--no-write-fetch-head",
+                    "--",
+                    &destination,
+                    onto.as_str(),
+                ],
+            )?;
+        }
+        self.rebase_onto(place, head, onto)
+    }
+
+    fn rebase_onto(
+        &self,
+        place: &Workplace,
+        head: &CommitSha,
+        onto: CommitSha,
+    ) -> Result<Option<CommitSha>, TreeError> {
+        self.require_at(place, head)?;
+        let tree = &place.tree;
+        if onto == place.base {
             return Ok(None);
+        }
+        if git(tree, ["merge-base", place.base.as_str(), onto.as_str()])? != place.base.as_str() {
+            return Err(TreeError::WorkChanged(
+                "the remote base no longer descends from the recorded base",
+            ));
+        }
+        if git(tree, ["merge-base", head.as_str(), onto.as_str()])? == onto.as_str() {
+            return Ok(Some(onto));
         }
         let rebased = run(
             tree,
-            ["-c", "core.hooksPath=/dev/null", "rebase", "--quiet", &onto],
+            [
+                "-c",
+                "core.hooksPath=/dev/null",
+                "rebase",
+                "--quiet",
+                onto.as_str(),
+            ],
         )?;
         if !rebased.status.success() {
             let files = git(tree, ["diff", "--name-only", "--diff-filter=U"])?;
@@ -191,7 +625,7 @@ impl Trees {
                 files.lines().map(str::to_owned).collect(),
             ));
         }
-        Ok(Some(CommitSha::parse(&onto)?))
+        Ok(Some(onto))
     }
 
     /// Pushes the branch of `tree` to the remote of `base`, `origin` when `base` is no remote's,
@@ -203,30 +637,73 @@ impl Trees {
     ///
     /// # Errors
     /// [`TreeError`] when git does not push.
-    pub fn push(&self, tree: &Path, branch: &BranchName, base: &str) -> Result<(), TreeError> {
+    pub(crate) fn push(
+        &self,
+        place: &Workplace,
+        head: &CommitSha,
+        base: &str,
+        expected_remote: Option<&CommitSha>,
+        target: Option<&PublicationTarget>,
+    ) -> Result<(), TreeError> {
         let remote = self.remote_of(base)?;
+        let branch = &place.branch;
+        let tree = &place.tree;
+        if branch.as_str() == self.forge_branch(base)? {
+            return Err(TreeError::WorkChanged(
+                "the assigned branch is the base branch",
+            ));
+        }
         let common = PathBuf::from(git(
             tree,
             ["rev-parse", "--path-format=absolute", "--git-common-dir"],
         )?);
         let hooks = format!("core.hooksPath={}", common.join("hooks").display());
-        git(
+        let destination = format!("refs/heads/{branch}");
+        let expected = expected_remote.map_or("", CommitSha::as_str);
+        self.require_at(place, head)?;
+
+        // Resolve the same named remote in the directory where Git will push.
+        // Passing a URL here would change the remote seen by pre-push hooks
+        // and let Git apply URL rewrites again to the resolved destination.
+        if let Some(target) = target {
+            self.checked_destination(base, target)?;
+            let local = git(
+                tree,
+                ["remote", "get-url", "--push", "--all", "--", &remote],
+            )?;
+            if local.lines().count() != 1
+                || !crate::gh::GhForge::push_repository(&local)
+                    .is_some_and(|repo| repo.path() == target.repository)
+                || target.branch != *branch
+                || target.head != *head
+            {
+                return Err(TreeError::WorkChanged(
+                    "the worktree publication destination changed",
+                ));
+            }
+        }
+        self.git_remote(
             tree,
+            "push",
             [
                 "-c",
                 &hooks,
                 "push",
                 "--quiet",
-                "--force-with-lease",
+                &format!("--force-with-lease={destination}:{expected}"),
                 &remote,
-                &format!("HEAD:refs/heads/{branch}"),
+                &format!("{head}:{destination}"),
             ],
         )?;
         Ok(())
     }
 
     /// `wanted`, or the first of `wanted-2`, `wanted-3`, … that no branch has.
-    fn free(&self, wanted: &BranchName) -> Result<BranchName, TreeError> {
+    fn free(
+        &self,
+        wanted: &BranchName,
+        destination: Option<&str>,
+    ) -> Result<BranchName, TreeError> {
         for attempt in 1..=MOST_ATTEMPTS {
             let name = match attempt {
                 1 => wanted.clone(),
@@ -241,7 +718,12 @@ impl Trees {
                     &format!("refs/heads/{name}"),
                 ],
             )?;
-            if !taken.status.success() {
+            if taken.status.code() == Some(1) {
+                if let Some(base) = destination
+                    && self.remote_head(base, &name)?.is_some()
+                {
+                    continue;
+                }
                 return Ok(name);
             }
         }
@@ -272,27 +754,99 @@ impl Trees {
         Ok(CommitSha::parse(&git(tree, ["rev-parse", "HEAD"])?)?)
     }
 
+    /// Commits remaining work only while the assigned branch is still checked out.
+    ///
+    /// # Errors
+    /// The branch changed or git could not save the work.
+    pub fn rescue(&self, place: &Workplace, message: &str) -> Result<CommitSha, TreeError> {
+        self.require_branch(place)?;
+        self.commit(&place.tree, message)
+    }
+
     /// Whether `tree` is exactly the commit `at`: nothing changed, added or committed since.
     ///
     /// # Errors
     /// [`TreeError`] when git cannot say.
     pub fn is_at(&self, tree: &Path, at: &CommitSha) -> Result<bool, TreeError> {
         let head = CommitSha::parse(&git(tree, ["rev-parse", "HEAD"])?)?;
-        Ok(head == *at && git(tree, ["status", "--porcelain"])?.is_empty())
+        Ok(head == *at && self.clean(tree)?)
+    }
+
+    fn clean(&self, tree: &Path) -> Result<bool, TreeError> {
+        Ok(git(
+            tree,
+            [
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--ignore-submodules=none",
+            ],
+        )?
+        .is_empty())
+    }
+
+    pub(crate) fn require_branch(&self, place: &Workplace) -> Result<(), TreeError> {
+        let branch = run(&place.tree, ["symbolic-ref", "--quiet", "HEAD"])?;
+        let expected = format!("refs/heads/{}\n", place.branch);
+        if !branch.status.success() || branch.stdout != expected.as_bytes() {
+            return Err(TreeError::WorkChanged(
+                "the worktree is no longer on its assigned branch",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn head(&self, place: &Workplace) -> Result<CommitSha, TreeError> {
+        self.require_branch(place)?;
+        Ok(CommitSha::parse(&git(&place.tree, ["rev-parse", "HEAD"])?)?)
+    }
+
+    pub(crate) fn clean_head(&self, place: &Workplace) -> Result<CommitSha, TreeError> {
+        self.require_branch(place)?;
+        if !self.clean(&place.tree)? {
+            return Err(TreeError::WorkChanged(
+                "the assigned worktree has uncommitted changes",
+            ));
+        }
+        let head = CommitSha::parse(&git(&place.tree, ["rev-parse", "HEAD"])?)?;
+        if git(
+            &place.tree,
+            ["merge-base", head.as_str(), place.base.as_str()],
+        )? != place.base.as_str()
+        {
+            return Err(TreeError::WorkChanged(
+                "the work is no longer based on the recorded base",
+            ));
+        }
+        Ok(head)
+    }
+
+    pub(crate) fn require_at(&self, place: &Workplace, head: &CommitSha) -> Result<(), TreeError> {
+        if self.clean_head(place)? != *head {
+            return Err(TreeError::WorkChanged(
+                "the assigned worktree changed commits during a stage",
+            ));
+        }
+        Ok(())
     }
 
     /// What `tree` changes against `base`, committed.
     ///
     /// # Errors
     /// [`TreeError`] when git cannot say.
-    pub fn diff(&self, tree: &Path, base: &CommitSha) -> Result<String, TreeError> {
+    pub fn diff(
+        &self,
+        tree: &Path,
+        base: &CommitSha,
+        head: &CommitSha,
+    ) -> Result<String, TreeError> {
         git(
             tree,
             [
                 "diff",
                 "--no-color",
                 "--no-ext-diff",
-                &format!("{base}..HEAD"),
+                &format!("{base}..{head}"),
             ],
         )
     }
@@ -352,13 +906,16 @@ fn git<A: AsRef<OsStr>>(
 
 /// Runs git in `dir`, asking nobody anything.
 fn run<A: AsRef<OsStr>>(dir: &Path, arguments: impl IntoIterator<Item = A>) -> io::Result<Output> {
-    Command::new("git")
-        .arg("-C")
-        .arg(dir)
+    git_command(dir)
         .args(arguments)
-        .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .output()
+}
+
+fn git_command(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(dir).env("GIT_TERMINAL_PROMPT", "0");
+    command
 }
 
 #[cfg(test)]

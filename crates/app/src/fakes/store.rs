@@ -20,8 +20,8 @@ use yw_domain::event::{Event, EventKind};
 use yw_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    BatchId, EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NotificationId, ProjectId,
-    SessionId, ThreadId,
+    BatchId, EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NoteId, NotificationId,
+    ProjectId, SessionId, ThreadId,
 };
 use yw_domain::item::{
     EnvironmentName, EvidenceDigest, ExternalRef, Hold, HoldKind, ItemState, ItemStatus, Link,
@@ -69,8 +69,8 @@ use crate::records::{
     EscalationRecord, GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord,
     MessageRecord, Moved, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents,
     QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark, SendGroup, SendRecord,
-    SendState, SessionRecord, SourceKey, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord,
-    UiSessionRecord, WideAskRecord, WrittenBy,
+    SendState, SessionRecord, SourceKey, StoredNote, ThreadActivity, ThreadRecord, ThreadSummary,
+    TokenRecord, UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::ProjectSlug;
@@ -1291,6 +1291,30 @@ impl ItemAggregateRows for MemoryTx {
         Ok(())
     }
 
+    async fn unkeyed_holds_by_member(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        member: MemberId,
+    ) -> StoreResult<Vec<Hold>> {
+        Ok(self
+            .work
+            .item_parts
+            .get(&(project, item))
+            .into_iter()
+            .flat_map(|parts| &parts.holds)
+            .filter(|hold| {
+                hold.set_by == member
+                    && !self
+                        .work
+                        .hold_keys
+                        .iter()
+                        .any(|((p, _), id)| *p == project && *id == hold.id)
+            })
+            .cloned()
+            .collect())
+    }
+
     async fn insert_note(
         &mut self,
         project: ProjectId,
@@ -1318,6 +1342,58 @@ impl ItemAggregateRows for MemoryTx {
             .iter()
             .find(|(p, _, stored)| *p == project && stored.as_ref() == Some(key))
             .map(|(_, note, _)| note.clone()))
+    }
+
+    async fn private_notes_by_member(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        member: MemberId,
+    ) -> StoreResult<Vec<StoredNote>> {
+        let mut notes: Vec<_> = self
+            .work
+            .notes
+            .iter()
+            .filter(|(p, note, _)| {
+                *p == project
+                    && note.item == item
+                    && note.by == member
+                    && !note.publish
+                    && note.tracker_author.is_none()
+            })
+            .map(|(_, note, key)| StoredNote {
+                note: note.clone(),
+                source_key: key.clone(),
+            })
+            .collect();
+        notes.sort_by_key(|stored| stored.note.id);
+        Ok(notes)
+    }
+
+    async fn bind_note_source_key(
+        &mut self,
+        project: ProjectId,
+        note: NoteId,
+        key: &SourceKey,
+    ) -> StoreResult<()> {
+        if self
+            .work
+            .notes
+            .iter()
+            .any(|(p, _, known)| *p == project && known.as_ref() == Some(key))
+        {
+            return Err(StoreError::Duplicate);
+        }
+        let (_, _, source_key) = self
+            .work
+            .notes
+            .iter_mut()
+            .find(|(p, stored, known)| *p == project && stored.id == note && known.is_none())
+            .ok_or_else(|| StoreError::Corrupt {
+                what: "the unkeyed note could not be found".to_owned(),
+            })?;
+        *source_key = Some(key.clone());
+        Ok(())
     }
 
     async fn notes_of(&mut self, project: ProjectId, item: ItemId) -> StoreResult<Vec<Note>> {
@@ -1505,6 +1581,26 @@ impl ItemAggregateRows for MemoryTx {
         if let Some(parts) = self.work.item_parts.get_mut(&(project, evidence.item)) {
             parts.evidence.insert(evidence.digest.clone());
         }
+        Ok(())
+    }
+
+    async fn attest_evidence(
+        &mut self,
+        project: ProjectId,
+        evidence: &GivenEvidence,
+    ) -> StoreResult<()> {
+        let (_, kept) = self
+            .work
+            .evidence
+            .iter_mut()
+            .find(|(p, kept)| {
+                *p == project && kept.item == evidence.item && kept.digest == evidence.digest
+            })
+            .ok_or_else(|| StoreError::Corrupt {
+                what: "the evidence being attested is missing".to_owned(),
+            })?;
+        kept.by = evidence.by;
+        kept.at = evidence.at;
         Ok(())
     }
 

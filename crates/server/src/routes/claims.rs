@@ -48,6 +48,14 @@ pub struct ClaimBody {
     branches: Option<Value>,
 }
 
+/// A claim request that carries a managed run's key.
+#[derive(Deserialize)]
+pub struct RunClaimBody {
+    #[serde(flatten)]
+    claim: ClaimBody,
+    run: String,
+}
+
 /// The `wide` object of a claim's body.
 #[derive(Deserialize)]
 pub struct WideBody {
@@ -226,7 +234,40 @@ pub async fn claim(
     actor.require_person()?;
     let Path(id) = path?;
     let item = item_in_path(&id)?;
+    claim_item(state, actor, item, body?.0, None).await
+}
+
+/// Negotiates managed worktree claim support before the caller reserves a worktree.
+/// # Errors
+/// `forbidden` for an integration.
+pub async fn run_capabilities(Authed(actor): Authed) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    Ok(reply(StatusCode::OK, &serde_json::json!({"pool": true})))
+}
+
+/// Claims work under the session and worktree hold of a managed run.
+/// # Errors
+/// The ordinary claim errors and a conflict if the session, hold or existing claim do not match.
+pub async fn claim_for_run(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<RunClaimBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Path(id) = path?;
+    let item = item_in_path(&id)?;
     let Json(body) = body?;
+    claim_item(state, actor, item, body.claim, Some(&body.run)).await
+}
+
+async fn claim_item(
+    state: AppState,
+    actor: yw_app::Actor,
+    item: ItemId,
+    body: ClaimBody,
+    run: Option<&str>,
+) -> Result<Response, ApiError> {
     let input = ClaimItemInput {
         item,
         session: session_in_body("session_id", body.session_id)?,
@@ -235,7 +276,15 @@ pub async fn claim(
         kind: kind_in_body(body.kind.as_deref())?,
         branches: branches_in_body(body.branches)?,
     };
-    let made = state.app.claim_item.execute(&actor, input).await?;
+    let made = if let Some(run) = run {
+        state
+            .app
+            .claim_item
+            .execute_for_run(&actor, input, run)
+            .await?
+    } else {
+        state.app.claim_item.execute(&actor, input).await?
+    };
     let (name, claim, dropped_areas) = match made.outcome {
         ClaimOutcome::New { claim } => ("new", claim, BTreeSet::new()),
         ClaimOutcome::Renewed {
@@ -447,6 +496,43 @@ pub async fn release(
     actor.require_person()?;
     let item = path_item(path)?;
     let ended = state.app.release.execute(&actor, item).await?;
+    Ok(answer_ended(ended))
+}
+
+/// Identity expected by a caller that owns a working claim.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnedReleaseBody {
+    session_id: yw_domain::ids::SessionId,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    claimed_at: Option<time::OffsetDateTime>,
+}
+
+/// Releases a working claim only if its ownership still matches.
+///
+/// # Errors
+/// `no_claim` when the expected claim no longer exists, or a validation or storage error.
+pub async fn release_owned(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<OwnedReleaseBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let Json(expected) = body?;
+    let item = path_item(path)?;
+    let release = &state.app.release;
+    let ended = match expected.claimed_at {
+        Some(at) => {
+            release
+                .execute_owned(&actor, item, expected.session_id, at)
+                .await?
+        }
+        None => {
+            release
+                .execute_acquired(&actor, item, expected.session_id)
+                .await?
+        }
+    };
     Ok(answer_ended(ended))
 }
 

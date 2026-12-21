@@ -2,7 +2,12 @@
 //! an order into a command line, and what that command printed into an answer. Starting the command,
 //! holding it to its time and ending it are the same for every program and live elsewhere.
 
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use time::Duration;
 
 use crate::limits::Money;
 use crate::outcome::Review;
@@ -20,14 +25,134 @@ pub trait AgentProgram: Send + Sync {
     /// settings and how it signs in to its provider.
     fn variables(&self) -> &'static [&'static str];
 
+    /// Validates a profile for this program before any work is started.
+    ///
+    /// # Errors
+    /// A profile option is invalid or unsupported by the program.
+    fn validate_profile(&self, profile: &AgentProfile) -> Result<(), ProfileError> {
+        profile.validate_effort(&[])
+    }
+
+    /// Checks the isolated environment required by this program, if it requires one.
+    ///
+    /// # Errors
+    /// The program requires isolation and the environment could not be verified.
+    fn isolation(
+        &self,
+        _directory: &Path,
+        _lookup: &dyn Fn(&str) -> Option<OsString>,
+        _timeout: std::time::Duration,
+    ) -> Result<Option<AgentIsolation>, AgentIsolationError> {
+        Ok(None)
+    }
+
     /// The command that carries out `order`.
     fn invocation(&self, order: &Order<'_>) -> Invocation;
 
     /// What the command that carried out `order` answered.
     fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer;
 
+    /// A single model explicitly identified by the command's structured output, when available.
+    fn reported_model(&self, _exit: &Exit) -> Option<String> {
+        None
+    }
+
     /// What a person does so that the program runs yw's hooks, told when it worked without them.
     fn without_hooks(&self) -> &'static str;
+}
+
+/// A checked program and its complete child environment.
+pub struct AgentIsolation {
+    /// The executable whose capabilities were checked.
+    pub program: PathBuf,
+    /// Opaque identity for the profile and executables verified before the run.
+    pub identity: String,
+    /// The only variables the child inherits.
+    pub environment: Vec<(String, OsString)>,
+    /// Checks that the profile and executable have stayed unchanged during a launch.
+    pub unchanged: Box<dyn Fn() -> Result<(), AgentIsolationError>>,
+}
+
+/// Why an isolated program cannot be started or its output trusted.
+#[derive(Debug, Error)]
+#[error("isolation could not be verified: {0}")]
+pub struct AgentIsolationError(pub &'static str);
+
+/// Optional overrides for one role.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentProfile {
+    /// The provider's model identifier.
+    pub model: Option<String>,
+    /// A level the selected program accepts.
+    pub reasoning_effort: Option<String>,
+    /// Maximum time for one command in the role.
+    pub timeout: Option<Duration>,
+}
+
+/// Why an agent's options cannot be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum ProfileError {
+    /// A model identifier is blank or malformed.
+    #[error("model must be a nonempty identifier")]
+    Model,
+    /// An effort is blank or malformed.
+    #[error("reasoning_effort must name a level")]
+    Effort,
+    /// The program does not accept the requested reasoning effort.
+    #[error("reasoning_effort is unsupported by the selected program")]
+    UnsupportedEffort,
+    /// The timeout is missing a unit, outside the range, or zero.
+    #[error("timeout must be a positive duration such as '15m'")]
+    Timeout,
+}
+
+impl AgentProfile {
+    /// The program's defaults.
+    pub const DEFAULT: Self = Self {
+        model: None,
+        reasoning_effort: None,
+        timeout: None,
+    };
+
+    /// Validates the spelling of the options independently of any program.
+    ///
+    /// # Errors
+    /// An override is malformed.
+    pub fn validate(&self) -> Result<(), ProfileError> {
+        if self.model.as_ref().is_some_and(|model| {
+            !model.starts_with(|c: char| c.is_ascii_alphanumeric())
+                || !model
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-._/:".contains(c))
+        }) {
+            return Err(ProfileError::Model);
+        }
+        if self.reasoning_effort.as_ref().is_some_and(|effort| {
+            effort.is_empty() || !effort.chars().all(|c| c.is_ascii_lowercase())
+        }) {
+            return Err(ProfileError::Effort);
+        }
+        if self.timeout.is_some_and(|time| time <= Duration::ZERO) {
+            return Err(ProfileError::Timeout);
+        }
+        Ok(())
+    }
+
+    /// Validates the options and checks effort against the program's accepted levels.
+    ///
+    /// # Errors
+    /// An override is malformed or its effort is unsupported.
+    pub fn validate_effort(&self, supported: &[&str]) -> Result<(), ProfileError> {
+        self.validate()?;
+        if self
+            .reasoning_effort
+            .as_deref()
+            .is_some_and(|effort| !supported.contains(&effort))
+        {
+            return Err(ProfileError::UnsupportedEffort);
+        }
+        Ok(())
+    }
 }
 
 /// One piece of work for an agent.
@@ -39,6 +164,8 @@ pub struct Order<'a> {
     pub work: Work<'a>,
     /// What it may cost, for a program that can hold itself to it.
     pub budget: Option<Money>,
+    /// Options for the role carrying out the order.
+    pub profile: &'a AgentProfile,
 }
 
 /// The kind of an agent's work, which says what it may do.
@@ -134,6 +261,8 @@ pub struct Answer {
     /// What this order cost, without what its session had cost before; none when the program does
     /// not say.
     pub cost: Option<Money>,
+    /// The command's input and output tokens, with cached input included once.
+    pub tokens: Option<u64>,
     /// What it said.
     pub said: Said,
 }

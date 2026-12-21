@@ -22,10 +22,13 @@ pub enum State {
     Reviewing,
     /// Approved work is rebased, pushed and opened as a pull request.
     Publishing,
-    /// The checks run again on approved work that a rebase changed.
+    /// Checks and review must run again because the prior evidence is stale.
     Rechecking,
     /// The implementer asked these, and the run waits for the answer of the person who runs it.
     WaitingForAnswer(Questions),
+    /// Its pull request is open, and the forge's checks on the published commit have not all
+    /// answered. The run keeps its tree and its claim: work they refuse goes back to the agent.
+    WaitingForCi(PrRef),
     /// Its pull request is open, and a person decides.
     WaitingForPerson(PrRef),
     /// Its pull request was merged.
@@ -49,6 +52,7 @@ impl State {
             | Self::Publishing
             | Self::Rechecking => true,
             Self::WaitingForAnswer(_)
+            | Self::WaitingForCi(_)
             | Self::WaitingForPerson(_)
             | Self::Merged(_)
             | Self::Rejected(_)
@@ -57,10 +61,10 @@ impl State {
         }
     }
 
-    /// Whether the run can still go on: it works, or it waits for an answer and keeps its tree and
-    /// its claim meanwhile.
+    /// Whether the run can still go on: it works, or it waits for an answer, a person's or the
+    /// forge's, and keeps its tree and its claim meanwhile.
     pub const fn is_open(&self) -> bool {
-        self.is_working() || matches!(self, Self::WaitingForAnswer(_))
+        self.is_working() || matches!(self, Self::WaitingForAnswer(_) | Self::WaitingForCi(_))
     }
 
     /// Whether the work of this state is an agent's, the only work that costs money.
@@ -78,6 +82,7 @@ impl State {
             Self::Publishing => "publishing",
             Self::Rechecking => "rechecking",
             Self::WaitingForAnswer(_) => "waiting_for_answer",
+            Self::WaitingForCi(_) => "waiting_for_ci",
             Self::WaitingForPerson(_) => "waiting_for_person",
             Self::Merged(_) => "merged",
             Self::Rejected(_) => "rejected",
@@ -95,10 +100,23 @@ pub enum Assignment {
     Item,
     /// Make the checks that failed pass.
     FailedChecks,
+    /// Fix what the forge's checks refuse in the published commit.
+    RefusedOnForge,
     /// Answer the review's findings.
     Findings,
     /// Go on with the answer to its questions.
     Answers,
+}
+
+/// Why the work of a run whose pull request is open ended before the forge's checks accepted it.
+/// The pull request stands as it was last published, and waits for a person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unfinished {
+    /// The work could not go on.
+    Failed(Failure),
+    /// A person stopped it.
+    Stopped,
 }
 
 /// Why a run ended without a pull request.
@@ -111,6 +129,10 @@ pub enum Failure {
     NoRoundsLeft,
     /// The reviewer changed the work, so nobody reviewed what is there.
     ReviewerChangedTheWork,
+    /// The worktree or trusted execution context changed, so the work is kept for inspection.
+    WorkChanged(String),
+    /// The agent did not return a usable result; its output is stored privately.
+    AgentFailed,
     /// A piece of its work could not be done; the sentence says why.
     Broken(String),
 }

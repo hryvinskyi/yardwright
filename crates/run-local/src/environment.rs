@@ -54,6 +54,11 @@ impl<'a> Environment<'a> {
         Self { own, also }
     }
 
+    /// The caller's environment, before repository-selected variables are applied.
+    pub(crate) fn operator(&self) -> &dyn Fn(&str) -> Option<OsString> {
+        self.own
+    }
+
     /// The whole environment of a command of `run` that itself needs the variables `needs`.
     pub(crate) fn of_command(&self, run: &RunKey, needs: &[&str]) -> Vec<(String, OsString)> {
         let passed = PASSED

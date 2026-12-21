@@ -1637,6 +1637,9 @@ pub struct EvidenceGiven {
     pub by: MemberId,
     /// The digest the evidence is known by.
     pub digest: EvidenceDigest,
+    /// Automated checks recorded by a local run carry no tracker close authorization.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub run_checks: bool,
 }
 
 /// An item got an issue in the tracker.

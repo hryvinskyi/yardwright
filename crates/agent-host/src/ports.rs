@@ -99,6 +99,8 @@ pub struct HoldLine {
     pub holder: Handle,
     /// The item of the claim.
     pub item: ItemId,
+    /// Whether a managed run's dedicated session owns the claim.
+    pub managed_run: bool,
 }
 
 /// An item the member can pick up now, as the brief shows it.
@@ -773,6 +775,16 @@ pub trait Workspace {
     /// `path` (absolute, or relative to `cwd`) relative to the checkout's root; `None` when it lies
     /// outside the checkout or is no file path.
     fn relative(&self, cwd: &Path, path: &Path) -> Option<RelPath>;
+
+    /// Whether a managed run's driver holds the workspace for its guests.
+    fn managed_run(&self) -> bool {
+        false
+    }
+
+    /// Whether a tool may address this path under the workspace's managed run binding.
+    fn run_path_allowed(&self, _cwd: &Path, _path: &Path) -> bool {
+        true
+    }
 
     /// The repository of `settings` this checkout is, its remote confirmed.
     ///

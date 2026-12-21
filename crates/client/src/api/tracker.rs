@@ -1,7 +1,7 @@
 //! The member's token for the outside tracker, as sent and as its status is read. The token itself
 //! is sent once, as plain text, and never read back. Where the project's writes to the tracker
 //! stand, with an admin's say over one of them; and a comment a member files on an issue or a
-//! pull request under a key.
+//! pull request under a key or a label for a verified event on a tracked issue.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -12,6 +12,7 @@ use zeroize::Zeroizing;
 
 use yw_domain::handle::Handle;
 use yw_domain::member::ExternalLogin;
+use yw_domain::tracker::LabelEvent;
 
 /// The token `PUT /v1/tracker/token` sends: the text given, without the blanks around it. It never
 /// prints — `Debug` shows `***` — and its memory is wiped when it is dropped.
@@ -191,7 +192,7 @@ pub struct TrackerPassStop {
 pub struct TrackerAction {
     /// Its id.
     pub id: u64,
-    /// `create_issue`, `set_fields`, `comment` or `close`.
+    /// `create_issue`, `set_fields`, `comment`, `close` or `add_issue_label`.
     pub kind: String,
     /// Its state.
     pub state: String,
@@ -245,7 +246,30 @@ pub struct TrackerCommentRequest {
 }
 
 /// The answer of `POST /v1/admin/tracker/actions/{id}/retry`, `…/cancel` and
-/// `POST /v1/tracker/comments`.
+/// The body of `POST /v1/tracker/labels`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackerLabelRequest {
+    /// The work item carrying the issue reference.
+    pub item: u64,
+    /// The issue's repository, `owner/name`.
+    pub repo: String,
+    /// The issue's number in its repository.
+    pub number: u64,
+    /// The recorded pull request.
+    pub pr: String,
+    /// The full source commit that passed the checks.
+    pub checked_sha: String,
+    /// The run the proof covers.
+    pub run: String,
+    /// The verified event the label records.
+    pub event: LabelEvent,
+    /// The authoritative event's reference.
+    pub event_ref: String,
+    /// The name of an existing label.
+    pub label: String,
+}
+
+/// The action filed or updated by a tracker request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrackerActionAnswer {
     /// The write, as it stands now.
