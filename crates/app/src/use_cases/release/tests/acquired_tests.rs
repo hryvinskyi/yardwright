@@ -32,6 +32,12 @@ async fn acquisition_recovery_requires_the_current_claim_to_have_started_in_the_
 
     release.execute(&who.actor, item).await.unwrap();
     claims.execute(&who.actor, input(run)).await.unwrap();
+    // A stored claim can carry an instant read a moment after its event's.
+    let mut work = Work::begin_for(&*env.deps.store, &who.actor).await.unwrap();
+    let mut claim = work.claim(env.project, item).await.unwrap().unwrap();
+    claim.claimed_at += Duration::microseconds(4);
+    work.save_claim(env.project, &claim).await.unwrap();
+    work.commit(&*env.deps.notifier).await.unwrap();
     release
         .execute_acquired(&who.actor, item, run)
         .await

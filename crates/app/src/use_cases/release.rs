@@ -17,7 +17,7 @@ use crate::error::AppError;
 use crate::named::{EndedClaim, ItemName, Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::use_cases::claim_ending::{Ending, end_claim};
-use crate::use_cases::common::existing_item;
+use crate::use_cases::common::{existing_item, opened_claim};
 use crate::use_cases::handover::Handovers;
 use crate::work::Work;
 
@@ -148,7 +148,7 @@ async fn session_acquired_claim(work: &mut Work, claim: &Claim) -> Result<bool, 
                 EventKind::Claimed(origin) => {
                     return Ok(origin.member == claim.member
                         && origin.session == claim.session
-                        && event.at == claim.claimed_at);
+                        && opened_claim(event.at, claim.claimed_at));
                 }
                 EventKind::TakenOver(_) => return Ok(false),
                 _ => {}

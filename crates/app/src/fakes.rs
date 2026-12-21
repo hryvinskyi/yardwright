@@ -42,10 +42,11 @@ use crate::ports::{
 use crate::token::{SecretToken, TokenHash};
 use crate::tracker_token::TrackerToken;
 
-/// A clock that stands still until moved.
+/// A clock that stands still until moved, unless it is set to run.
 #[derive(Debug)]
 pub struct FixedClock {
     now: Mutex<OffsetDateTime>,
+    tick: Mutex<Duration>,
 }
 
 impl FixedClock {
@@ -53,7 +54,13 @@ impl FixedClock {
     pub fn new(at: OffsetDateTime) -> Self {
         Self {
             now: Mutex::new(at),
+            tick: Mutex::new(Duration::ZERO),
         }
+    }
+
+    /// Lets the time pass from now on: each reading is `tick` later than the one before it.
+    pub fn run_by(&self, tick: Duration) {
+        *self.tick.lock().unwrap_or_else(PoisonError::into_inner) = tick;
     }
 
     /// Sets the time.
@@ -70,7 +77,10 @@ impl FixedClock {
 
 impl Clock for FixedClock {
     fn now(&self) -> OffsetDateTime {
-        *self.now.lock().unwrap_or_else(PoisonError::into_inner)
+        let tick = *self.tick.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
+        *now += tick;
+        *now
     }
 }
 

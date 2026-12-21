@@ -342,7 +342,8 @@ impl ClaimItem {
         if settings.tracker().is_none() {
             return Ok(Published::Nothing);
         }
-        self.decide(&mut read, actor, input, run).await?;
+        self.decide(&mut read, actor, input, run, self.clock.now())
+            .await?;
         let Some(state) = read.item_state(actor.project, input.item).await? else {
             return Ok(Published::Nothing);
         };
@@ -371,7 +372,7 @@ impl ClaimItem {
         }
     }
 
-    /// Decides the claim in `work` as things stand there, changing nothing.
+    /// Decides the claim in `work` as things stand there at `now`, changing nothing.
     ///
     /// # Errors
     /// As [`execute`](Self::execute), for every refusal decided before anything is written.
@@ -381,8 +382,8 @@ impl ClaimItem {
         actor: &Actor,
         input: &ClaimItemInput,
         run: Option<&str>,
+        now: time::OffsetDateTime,
     ) -> Result<Decided, AppError> {
-        let now = self.clock.now();
         let project = actor.project;
         let session = own_session(work, actor, input.session).await?;
         let item = existing_item(work, input.item).await?;
@@ -437,7 +438,8 @@ impl ClaimItem {
         })
     }
 
-    /// Decides and makes the claim in `work`, which the caller commits.
+    /// Decides and makes the claim in `work`, which the caller commits. The claim and its events
+    /// carry one instant, by which a run later recognises the claim it made.
     ///
     /// # Errors
     /// As [`execute`](Self::execute).
@@ -457,7 +459,7 @@ impl ClaimItem {
             named,
             current,
             outcome,
-        } = self.decide(work, actor, input, run).await?;
+        } = self.decide(work, actor, input, run, now).await?;
         let claim = outcome.claim();
         save_claimed(work, claim).await?;
         let event = match &outcome {

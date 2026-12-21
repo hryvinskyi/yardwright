@@ -11,7 +11,7 @@ use yw_domain::review::{PrEnd, PrRef, PrSettled, decide_pr_end, merge_counts};
 use super::{Departure, ReportPr, StartReview, StartReviewInput};
 use crate::actor::Actor;
 use crate::error::AppError;
-use crate::use_cases::common::existing_item;
+use crate::use_cases::common::{existing_item, opened_claim};
 use crate::use_cases::give_evidence::take_run_checks;
 use crate::use_cases::grant_endings::end_orphaned_grants;
 use crate::use_cases::handover::Handovers;
@@ -80,8 +80,7 @@ pub struct SettleRunReview {
 
 impl StartReview {
     /// Records a run's pull request on the claim it started with, retaining the review's current
-    /// continuation policy. An authoritative end already recorded on that claim also acknowledges
-    /// the handoff.
+    /// continuation policy. An authoritative end recorded on it acknowledges the handoff.
     ///
     /// # Errors
     /// A refusal if the original claim or its association cannot be verified.
@@ -91,6 +90,7 @@ impl StartReview {
         let mut work = Work::begin_for(&*self.store, actor).await?;
         existing_item(&mut work, input.review.item).await?;
         let expected = input.review.instance(actor);
+        let current = work.claim(actor.project, input.review.item).await?;
         let history = history(&mut work, expected, &input.review.pr).await?;
         if history.ended() {
             return Ok(());
@@ -98,13 +98,9 @@ impl StartReview {
         if history == Association::Dropped {
             return Err(AppError::RunReviewChanged);
         }
-        let current = work.claim(actor.project, input.review.item).await?;
         let claim = original_claim(&current, expected)?;
         if claim.run != input.run {
             return Err(AppError::RunReviewChanged);
-        }
-        if claim.state.records(&input.review.pr) {
-            return Ok(());
         }
         let settings = work.project_settings(&self.hot_rules).await?;
         self.record(
@@ -262,7 +258,8 @@ async fn history(
                 _ => None,
             };
             if let Some(member) = origin {
-                let expected_origin = member == expected.member && event.at == expected.claimed_at;
+                let expected_origin =
+                    member == expected.member && opened_claim(event.at, expected.claimed_at);
                 if origin_seen == expected_origin {
                     return Err(AppError::RunReviewChanged);
                 }
