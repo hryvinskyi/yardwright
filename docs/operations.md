@@ -984,6 +984,11 @@ the new commit, the run leaves the pull request to you: the agent's worktree doe
 named in `person` must also run on the commits of the base. If the base gets the fix later, `yw run resume <run>` looks
 again.
 
+`yw run resume <run>` on an open pull request follows `[run.ci]` as it reads now, not as it read when the run started. The
+other settings stay those of the start. `yw --json run status` says where the checks stand in `ci`: the `commit` they
+judge, the `outcome` of the last wait (`accepted`, `refused`, `interrupted`, `timed_out` or `other_commit`; `null` while
+the run waits) and whether the comment is posted (`commented`).
+
 `rounds`, `time`, `budget_usd` and `tokens` cover these fix rounds too. When one of them is spent, the pull request
 stays open as it was last published. The run says why it stopped, and keeps an unpublished fix on the run's local
 branch. A run stopped while it waits leaves the pull request to you as well.

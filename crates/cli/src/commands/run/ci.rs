@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
 use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
 use yw_run::{
@@ -435,6 +436,28 @@ async fn pause(time: Duration, stop: &AtomicBool) {
     while Instant::now() < until && !stop.load(Ordering::Relaxed) {
         tokio::time::sleep(Duration::from_millis(100).min(time)).await;
     }
+}
+
+/// What a program reads of the forge's checks on the run's pull request.
+#[derive(Serialize)]
+pub(super) struct Followed<'a> {
+    /// The commit they judge.
+    commit: &'a str,
+    /// What the last wait for them came to, once one has ended.
+    outcome: Option<CiOutcome>,
+    /// Whether the comment for the accepted commit is on the pull request.
+    commented: bool,
+}
+
+/// Where the forge's checks on the run's pull request stand, if the run follows them.
+pub(super) fn state(record: &Record) -> Option<Followed<'_>> {
+    let (target, _) = published(record)?;
+    let ci = record.ci.as_ref().filter(|ci| ci.head == target.head)?;
+    Some(Followed {
+        commit: ci.with_base.as_ref().unwrap_or(&ci.head).as_str(),
+        outcome: ci.outcome,
+        commented: ci.commented,
+    })
 }
 
 /// What the run's line adds about the forge's checks.

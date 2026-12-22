@@ -157,6 +157,25 @@ fn a_check_that_is_a_persons_to_settle_never_reaches_the_agent() {
 }
 
 #[test]
+fn a_run_left_to_the_person_waits_on_by_the_settings_as_they_are_now() {
+    let lab = watched("", "person = [\"tests\"]");
+    fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+    let item = lab.item(75, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    fs::remove_file(lab.bin.join("ci-wants")).unwrap();
+    let path = lab.api.join(".git/yw/run.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    fs::write(
+        &path,
+        settings.replace("/deploy {commit}", "/ship {commit}"),
+    )
+    .unwrap();
+    let resumed = lab.yw(&["run", "resume", &Lab::key(&ran)]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert_eq!(said(&lab), [format!("/ship {}", published(&lab, &item))]);
+}
+
+#[test]
 fn a_fix_that_fails_leaves_the_pull_request_as_it_was_published() {
     let lab = watched("rounds = 1", "");
     fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
@@ -508,6 +527,12 @@ fn a_refusal_mended_on_the_base_ends_once_the_run_has_the_base_brought_in() {
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));
     assert!(out.contains("the comment was posted"), "{out}");
     let merge = published(&lab, &item);
+    let status = lab.yw(&["--json", "run", "status"]);
+    let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(
+        status[0]["ci"],
+        serde_json::json!({ "commit": merge, "outcome": "accepted", "commented": true })
+    );
     let parents = git(&lab.remote(), &["log", "-1", "--format=%P", &merge]);
     let main = git(&lab.remote(), &["rev-parse", "main"]);
     assert_eq!(parents.trim(), format!("{checked} {}", main.trim()));

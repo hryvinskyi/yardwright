@@ -247,6 +247,13 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         if publication::clear_handoff_pending(&mut record) {
             checkpoint(&journal, &record)?;
         }
+        // How a run waits for the forge's checks is no part of what its work was checked by.
+        if let Some(policy) = &mut record.policy
+            && let Some(current) =
+                GitDirs::at(&record.checkout).and_then(|dirs| settings(&dirs).ok())
+        {
+            policy.settings.ci = current.ci;
+        }
         let tree_remains = if pooled(&record) {
             record.lease.is_some()
         } else {
@@ -2069,6 +2076,7 @@ struct Summary<'a> {
     publication_http_status: Option<u16>,
     publication_retry_after_seconds: Option<u64>,
     publication_pending_detail: Option<PendingNotice>,
+    ci: Option<ci::Followed<'a>>,
     stages: &'a [StageMetric],
 }
 
@@ -2104,6 +2112,7 @@ fn summary(record: &Record) -> Summary<'_> {
         publication_http_status: pending.and_then(|notice| notice.http_status),
         publication_retry_after_seconds: pending.and_then(|notice| notice.retry_after_seconds),
         publication_pending_detail: pending,
+        ci: ci::state(record),
         stages: &record.stages,
     }
 }
