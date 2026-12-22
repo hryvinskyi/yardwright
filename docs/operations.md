@@ -980,10 +980,12 @@ A run keeps its pool worktree while it waits. Count that when you size the pool.
 
 ### Describe the work in the pull request
 
-`describe = true` under `[run]` puts the item's title into the pull request's title and the first line of its commits. The
-body starts with the implementer's summary, the choices it made and the names of the checks that passed. It is off by
-default, because an item can hold what the repository's readers should not see. yw cuts the paths of the worktree and the
-checkout out of the text, changes phrases that would close an issue, and notifies nobody the text names.
+`describe = true` under `[run]` names the pull request and the first commit by the line the implementer gives for the
+whole change. The item's title stands there when the implementer gives none, or one that would close an issue or name a
+path of this machine. The body starts with the implementer's summary, the choices it made and the names of the checks
+that passed. It is off by default, because an item can hold what the repository's readers should not see. yw cuts the
+paths of the worktree and the checkout out of the text, changes phrases that would close an issue, and notifies nobody
+the text names.
 After a fix round the run rewrites the text only if nobody has edited it. If GitHub refuses that, the run's line says so
 and `yw run resume <run>` tries again.
 
@@ -1002,10 +1004,15 @@ ownership evidence can remain. Check who holds it before starting a new run.
    journal private. It can contain the item text, tool output and answers.
    For a stopped run, check the activity lines or the `events` array from `yw run log <run> --json`.
    `stop_signal` records the last observed SIGTERM, SIGINT or SIGHUP. An explicit `yw run stop`
-   also records a request to stop the driver. `stop_lease heartbeat_timeout` means the driver
-   could not confirm the lease in time. `stop_lease remote_hold_missing` means the server
-   returned no matching hold. Check the current holder before starting again. Older journals
-   may contain only `stopped`, which does not identify the cause.
+   also records a request to stop the driver. `lease_unheard` means the server did not answer
+   when the driver confirmed its worktree, and `lease_heard` that it answered again. The run
+   works on meanwhile. After 30 minutes without an answer, not counting the time the machine
+   slept, it stops with `stop_lease heartbeat_network` or `stop_lease heartbeat_timeout`.
+   `stop_lease remote_hold_missing` means the server returned no matching hold. Check the
+   current holder before starting again. Older journals may contain only `stopped`, which does
+   not identify the cause.
+   An agent that ends before its answer is started again, in its session if it has one, three
+   times in a row at most. Then the run fails with *the agent did not return a usable response*.
 2. For an interrupted run, restore the original settings and selected programs. Use `yw run resume <run>`
    from that checkout. Saved limits remain in force. A changed commit requires new checks and review.
    If a capped turn lost its usage, further agent work stops. Inspect what survived before starting over.
@@ -1889,6 +1896,13 @@ use `yw run resume <run>`.
    Check `yw run preflight` from the checkout. The settings in `.git/yw/run.toml` stay local.
 4. If rollback is needed, stop the new server and preserve its database before restoring the
    snapshot with the previous image. Account for newer writes before resuming service.
+
+**0.5.1, a run outlasts a lost connection and an agent that breaks off.** The schema and the server's calls are those of
+0.5.0, so going back to 0.5.0 needs no snapshot. The change is in the client. On deploy:
+
+1. Upgrade the server. Runs on 0.5.1 clients work on while it restarts; a run on a 0.5.0 client stops when it misses the
+   server, so let such runs end first.
+2. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.5.1 (see [Client versions](#client-versions)).
 
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release

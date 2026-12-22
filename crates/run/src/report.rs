@@ -9,11 +9,13 @@ use crate::agent::Said;
 
 /// The JSON schema an implementer's closing answer is asked to meet. Every property is required and
 /// none may be added, which is what a provider that enforces schemas takes.
-pub const IMPLEMENT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["summary","assumptions","questions"],"properties":{"summary":{"type":"string"},"assumptions":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","maxItems":5,"items":{"type":"string","maxLength":300}}}}"#;
+pub const IMPLEMENT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["title","summary","assumptions","questions"],"properties":{"title":{"type":"string"},"summary":{"type":"string"},"assumptions":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","maxItems":5,"items":{"type":"string","maxLength":300}}}}"#;
 
 /// The work an implementer did.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Report {
+    /// The whole change in one line, as a commit names it. Empty when the program gave none.
+    pub title: String,
     /// What it changed and why.
     pub summary: String,
     /// Each choice it made where the item left one open.
@@ -117,6 +119,8 @@ pub enum ReportUnreadable {
 
 #[derive(Deserialize)]
 struct Written {
+    #[serde(default)]
+    title: String,
     summary: String,
     assumptions: Vec<String>,
     questions: Vec<String>,
@@ -133,6 +137,7 @@ pub fn read_report(text: &str) -> Result<Said, ReportUnreadable> {
         return Ok(Said::Asked(Questions::new(written.questions)?));
     }
     Ok(Said::Done(Report {
+        title: written.title.trim().to_owned(),
         summary: written.summary.trim().to_owned(),
         assumptions: written
             .assumptions

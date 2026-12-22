@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use yw_domain::commit::CommitSha;
 use yw_run::{
     AgentProgram, AgentSession, Answer, Assignment, Decision, Failure, ItemBrief, Limit, Order,
-    Run, Said, Spent, State, Step, Work, Workplace, commit_message, implementer_prompt,
-    publication_text, reviewer_prompt, work_subject,
+    Run, Said, Spent, State, Step, Work, Workplace, after_a_cut, commit_message,
+    implementer_prompt, publication_text, reviewer_prompt, work_subject, work_title,
 };
 
 use crate::checks::{CheckedOutcome, Checker};
@@ -34,6 +34,9 @@ pub struct Progress {
     pub run: Run,
     /// The implementer's session, which every fix round goes on with.
     pub session: Option<AgentSession>,
+    /// The line it last named the whole change by.
+    #[serde(default)]
+    pub title: String,
     /// What the implementer last said it did.
     pub summary: String,
     /// The choices it said it made where the item left one open.
@@ -280,6 +283,11 @@ impl Rounds<'_> {
             run.review(),
             run.exchange(),
         );
+        let prompt = if run.was_cut_off() {
+            after_a_cut(&prompt)
+        } else {
+            prompt
+        };
         let order = Order {
             prompt: &prompt,
             work: Work::Implement {
@@ -331,9 +339,12 @@ impl Rounds<'_> {
             }
             Said::Done(report) => {
                 let message = match assignment {
-                    Assignment::Item | Assignment::Answers => {
-                        work_subject(item.id, self.settings.describe.then_some(item.title))
-                    }
+                    Assignment::Item | Assignment::Answers => work_subject(
+                        item.id,
+                        self.settings
+                            .describe
+                            .then(|| work_title(&report.title, item.title)),
+                    ),
                     Assignment::FailedChecks | Assignment::RefusedOnForge => {
                         "Address check results".to_owned()
                     }
@@ -351,6 +362,7 @@ impl Rounds<'_> {
                         broken("the agent found nothing to change for the checks that refuse the pull request".to_owned())
                     }
                     Ok(_) => {
+                        progress.title = report.title;
                         progress.summary = report.summary;
                         progress.assumptions = report.assumptions;
                         Step::Implemented
@@ -364,6 +376,8 @@ impl Rounds<'_> {
                 "{} answered with a review where it was asked for work",
                 self.implementer.name()
             )),
+            // Without a session there is nothing to go on with, and the program itself is at fault.
+            Said::Broken(_) if progress.session.is_some() => Step::CutOff,
             Said::Broken(_) => Step::Failed(Failure::AgentFailed),
         };
         (step, spent)
@@ -470,7 +484,7 @@ impl Rounds<'_> {
                 "{} ended its review without a verdict",
                 self.reviewer.name()
             )),
-            Said::Broken(_) => Step::Failed(Failure::AgentFailed),
+            Said::Broken(_) => Step::CutOff,
         };
         (step, spent)
     }

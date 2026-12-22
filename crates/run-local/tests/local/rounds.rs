@@ -106,10 +106,14 @@ impl AgentProgram for Scripted {
                 Ok(review) => Said::Reviewed(review),
                 Err(error) => Said::Broken(error.to_string()),
             },
+            Work::Implement { .. } if exit.stdout.trim() == BROKE_OFF => {
+                Said::Broken(BROKE_OFF.to_owned())
+            }
             Work::Implement { .. } => read_report(exit.stdout.trim()).unwrap_or_else(|_| {
                 Said::Done(Report {
                     summary: exit.stdout.clone(),
                     assumptions: Vec::new(),
+                    title: String::new(),
                 })
             }),
         };
@@ -125,6 +129,7 @@ impl AgentProgram for Scripted {
     }
 }
 
+const BROKE_OFF: &str = "The connection was lost.";
 const RIGHT: &str =
     "*) echo 'fn refund() { skip_zero() }' > refund.rs; echo 'Skipped refunds of zero.' ;;";
 const WRONG_THEN_RIGHT: &str = "1) echo 'fn refund() { charge() }' > refund.rs; echo 'Tried.' ;;\n\
@@ -219,6 +224,7 @@ impl Factory {
                     session: None,
                     summary: String::new(),
                     assumptions: Vec::new(),
+                    title: String::new(),
                 },
                 &mut |progress| {
                     checkpoint(progress);
@@ -292,6 +298,32 @@ fn work_that_fails_its_checks_goes_back_to_the_same_session() {
     assert_eq!(factory.implementer.session(1), "");
     assert_eq!(factory.implementer.session(2), "s-1");
     assert!(factory.implementer.prompt(2).contains("## tests"));
+}
+
+#[test]
+fn an_agent_that_breaks_off_goes_on_in_its_session_with_what_it_had_changed() {
+    let factory = Factory::new(
+        &format!(
+            "1) echo 'fn refund() {{' > refund.rs; echo '{BROKE_OFF}' ;;\n\
+             *) echo 'skip_zero() }}' >> refund.rs; echo 'Skipped refunds of zero.' ;;"
+        ),
+        APPROVE,
+        0,
+    );
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(factory.implementer.session(2), "s-1");
+    assert!(factory.implementer.prompt(2).contains("broke off"));
+    assert!(
+        factory
+            .implementer
+            .prompt(2)
+            .contains("Refunds of zero are charged.")
+    );
+    assert_eq!(
+        read(&factory.tree().join("refund.rs")),
+        "fn refund() {\nskip_zero() }\n"
+    );
 }
 
 #[test]

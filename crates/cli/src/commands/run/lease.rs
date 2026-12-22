@@ -35,6 +35,12 @@ use crate::failure::Failure;
 use crate::guard::SystemClock;
 
 const BEAT_EVERY: Duration = Duration::from_secs(30);
+/// The next try after one the server did not hear.
+const BEAT_AGAIN: Duration = Duration::from_secs(5);
+/// How long a run works on while the server hears nothing of it. The server keeps a session's hold
+/// for hours, and nobody else on this machine takes the worktree meanwhile, because the hold's own
+/// record here is checked at every beat. The time a machine sleeps does not count.
+pub(super) const UNHEARD_LIMIT: Duration = Duration::from_secs(30 * 60);
 const BEAT_LIMIT: Duration = Duration::from_secs(5);
 const RELEASE_LOCK_WAIT: Duration = Duration::from_secs(5);
 
@@ -52,6 +58,15 @@ pub(super) struct Lease {
     taken_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     recorded_at: OffsetDateTime,
+}
+
+/// Why a beat did not confirm the hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Missed {
+    /// The server gave no answer of its own, which says nothing of the hold.
+    Unheard(&'static str),
+    /// The worktree may not be this run's any more.
+    Lost(&'static str),
 }
 
 impl Lease {
@@ -272,6 +287,7 @@ impl Lease {
         ctx: &Context,
         stop: Arc<AtomicBool>,
         journal: &Journal,
+        unheard_limit: Duration,
     ) -> Result<Watch, Failure> {
         let pool = self.connected_pool(connection, ctx)?;
         self.check_pool(&pool)?;
@@ -285,7 +301,10 @@ impl Lease {
         let thread = thread::Builder::new()
             .name("yw-pool-heartbeat".to_owned())
             .spawn(move || {
-                if let Err(reason) = lease.watch_until_done(&client, &pool, &stop, &done_rx)
+                let note = |text: &str| journal.note(text);
+                let watched =
+                    lease.watch_until_done(&client, &pool, &stop, &done_rx, unheard_limit, &note);
+                if let Err(reason) = watched
                     && !stop.swap(true, Ordering::AcqRel)
                 {
                     journal.note(&format!("stop_lease {reason}"));
@@ -304,29 +323,51 @@ impl Lease {
         pool: &Pool,
         stop: &AtomicBool,
         done: &Receiver<()>,
+        unheard_limit: Duration,
+        note: &dyn Fn(&str),
     ) -> Result<(), &'static str> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|_| "heartbeat_runtime_failed")?;
+        let mut unheard_since = None;
         while !stop.load(Ordering::Acquire) && done.try_recv().is_err() {
-            runtime
+            let beat = runtime
                 .block_on(async { tokio::time::timeout(BEAT_LIMIT, self.beat(client, pool)).await })
-                .map_err(|_| "heartbeat_timeout")??;
-            if done.recv_timeout(BEAT_EVERY) != Err(RecvTimeoutError::Timeout) {
+                .unwrap_or(Err(Missed::Unheard("heartbeat_timeout")));
+            let next = match beat {
+                Ok(()) => {
+                    if unheard_since.take().is_some() {
+                        note("lease_heard");
+                    }
+                    BEAT_EVERY
+                }
+                Err(Missed::Lost(reason)) => return Err(reason),
+                Err(Missed::Unheard(reason)) => {
+                    if unheard_since.is_none() {
+                        note(&format!("lease_unheard {reason}"));
+                    }
+                    if unheard_since.get_or_insert_with(Instant::now).elapsed() >= unheard_limit {
+                        return Err(reason);
+                    }
+                    BEAT_AGAIN
+                }
+            };
+            if done.recv_timeout(next) != Err(RecvTimeoutError::Timeout) {
                 break;
             }
         }
         Ok(())
     }
 
-    async fn beat(&self, client: &Client, pool: &Pool) -> Result<(), &'static str> {
-        self.check_pool(pool).map_err(|_| "local_hold_invalid")?;
+    async fn beat(&self, client: &Client, pool: &Pool) -> Result<(), Missed> {
+        self.check_pool(pool)
+            .map_err(|_| Missed::Lost("local_hold_invalid"))?;
         let held = holds(client, &self.machine, &self.pool)
             .await
             .map_err(|error| heartbeat_error(&error, "hold_lookup_failed"))?;
         if !held.iter().any(|hold| self.remote_hold(hold)) {
-            return Err("remote_hold_missing");
+            return Err(Missed::Lost("remote_hold_missing"));
         }
         let seen_at = SystemClock.now();
         let request = BeatWorktreesRequest {
@@ -352,16 +393,17 @@ impl Lease {
                 && hold.agent.is_none()
                 && hold.item == Some(self.item)
         }) {
-            return Err("heartbeat_not_kept");
+            return Err(Missed::Lost("heartbeat_not_kept"));
         }
-        self.check_pool(pool).map_err(|_| "local_hold_changed")?;
+        self.check_pool(pool)
+            .map_err(|_| Missed::Lost("local_hold_changed"))?;
         let holder = BeatBy {
             session_id: self.session,
             agent: None,
         };
         pool.files()
             .touch_beat(&self.worktree, seen_at, Some(&holder))
-            .map_err(|_| "local_beat_write_failed")
+            .map_err(|_| Missed::Lost("local_beat_write_failed"))
     }
 
     fn local_pool(&self, ctx: &Context) -> Result<Pool, Failure> {
@@ -396,12 +438,18 @@ impl Lease {
 }
 
 // Do not put remote messages, URLs or local paths into the activity log.
-fn heartbeat_error(error: &ClientError, fallback: &'static str) -> &'static str {
+fn heartbeat_error(error: &ClientError, fallback: &'static str) -> Missed {
     match error {
-        ClientError::Timeout { .. } => "heartbeat_timeout",
-        ClientError::Network { .. } => "heartbeat_network",
-        ClientError::Unauthorized { .. } => "heartbeat_unauthorized",
-        _ => fallback,
+        ClientError::Timeout { .. } => Missed::Unheard("heartbeat_timeout"),
+        ClientError::Network { .. } => Missed::Unheard("heartbeat_network"),
+        ClientError::Unauthorized { .. } => Missed::Lost("heartbeat_unauthorized"),
+        // A server that restarts, or a proxy in front of it that finds none.
+        ClientError::Refused { status, .. } | ClientError::Unexpected { status, .. }
+            if *status >= 500 =>
+        {
+            Missed::Unheard(fallback)
+        }
+        _ => Missed::Lost(fallback),
     }
 }
 

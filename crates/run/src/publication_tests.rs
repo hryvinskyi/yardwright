@@ -1,6 +1,6 @@
 use crate::{
     Account, PublicationTarget, RunKey, commit_message, has_disallowed_commit_text,
-    publication_text, work_subject,
+    publication_text, work_subject, work_title,
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
@@ -90,6 +90,20 @@ fn an_account_of_the_work_closes_no_issue_notifies_nobody_and_names_no_directory
     }
     assert!(!body.contains("/home/alice") && !has_disallowed_commit_text(&body));
     assert_eq!(target("Fixes #98").text().0, "Work item 42");
+}
+
+#[test]
+fn work_is_named_by_its_implementer_in_words_everybody_may_read() {
+    let item = "Refunds of zero are charged a fee";
+    for (said, title) in [
+        ("Skip refunds of zero", "Skip refunds of zero"),
+        ("", item),
+        ("Closes #12", item),
+        ("Skip zero in (/home/alice/refund.rs)", item),
+        ("Skip zero in `~/refund.rs`", item),
+    ] {
+        assert_eq!(work_title(said, item), title, "{said}");
+    }
 }
 
 #[test]
