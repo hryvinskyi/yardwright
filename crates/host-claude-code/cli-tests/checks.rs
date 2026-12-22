@@ -128,14 +128,15 @@ fn a_run_the_machine_held_up_tells_why_and_resumes_at_the_same_checks() {
 }
 
 #[test]
-fn a_run_cut_off_goes_on_though_the_project_waits_for_other_checks_since() {
+fn a_run_cut_off_goes_on_though_other_checks_are_waited_for_and_agents_get_more_time_since() {
     let lab = lab(true);
     fs::write(lab.bin.join("crash-check"), "").unwrap();
     let item = lab.item(81, "Skip refunds of zero");
     let key = Lab::key(&lab.yw(&["run", &item]));
     append(
         &lab,
-        "[run.ci]\nevery = \"1s\"\ncomment = \"/ship {commit}\"\n",
+        "[run.ci]\nevery = \"1s\"\ncomment = \"/ship {commit}\"\n\
+         [run.implementer_profile]\ntimeout = \"75m\"\n",
     );
     let resumed = lab.yw(&["run", "resume", &key]);
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));

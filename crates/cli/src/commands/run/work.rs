@@ -1973,7 +1973,9 @@ fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunSettings, Fa
     let mut current = usable_settings(dirs)?;
     require_pool(dirs, current.worktree)?;
     wait_as_now(record, &current);
-    // Work already underway keeps the allowances with which it started.
+    if let Some(policy) = &record.policy {
+        keep_allowances(&mut current, &policy.settings);
+    }
     current.limits = record.progress.run.limits();
     if record
         .policy
@@ -1983,6 +1985,14 @@ fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunSettings, Fa
         return Err(changed_policy(record.progress.run.key()));
     }
     Ok(current)
+}
+
+/// Gives work already underway the allowances with which it started. They bound the work and judge nothing, so
+/// they can change for another run while this one works.
+fn keep_allowances(current: &mut RunSettings, started: &RunSettings) {
+    current.limits = started.limits;
+    current.implementer_profile.timeout = started.implementer_profile.timeout;
+    current.reviewer_profile.timeout = started.reviewer_profile.timeout;
 }
 
 fn policy(settings: &RunSettings, programs: &Programs<'_>) -> Policy {
@@ -2045,7 +2055,7 @@ fn verify_active_policy(checkout: &Path, pinned: &Policy, ctx: &Context) -> Resu
     };
     let dirs = GitDirs::at(checkout).ok_or_else(changed)?;
     let mut current = settings(&dirs).map_err(|_| changed())?;
-    current.limits = pinned.settings.limits;
+    keep_allowances(&mut current, &pinned.settings);
     // How a run waits for the forge's checks can change for another run while this one works.
     current.ci.clone_from(&pinned.settings.ci);
     if current != pinned.settings {

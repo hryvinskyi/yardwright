@@ -1045,9 +1045,10 @@ conflict that somebody settled, or with anything else in it, is a commit the run
 Git 2.41 or newer.
 
 `yw run resume <run>` follows `[run.ci]` as it reads now, not as it read when the run started. The other settings stay
-those of the start. You can change `[run.ci]` while other runs work: they keep what it said when
-they started. If `run.toml` is not valid, the run does not resume. If `[run.ci]` is gone, a run that waited for the
-checks is left to you.
+those of the start. You can change `[run.ci]`, the limits of a run and the `timeout` of `[run.implementer_profile]` and
+`[run.reviewer_profile]` while other runs work: they keep what these said when they started. After a change of any other
+setting, a run that has not published yet ends without a pull request. If `run.toml` is not valid, the run does not
+resume. If `[run.ci]` is gone, a run that waited for the checks is left to you.
 
 `yw --json run status` says where the checks stand in `ci`: the `commit` they judge, the `outcome` of the last wait and
 whether the comment is posted (`commented`). `outcome` is `accepted`, `refused`, `interrupted`, `timed_out` or
