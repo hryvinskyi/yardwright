@@ -350,6 +350,10 @@ struct Listed {
     broken: Option<BrokenWorktree>,
     held: Option<OwnWorktreeHold>,
     record: Option<WorktreeHoldRecord>,
+    /// Until when no take is given it, though nobody holds it: somebody was at work in it a moment
+    /// ago.
+    #[serde(with = "time::serde::rfc3339::option")]
+    in_use_until: Option<time::OffsetDateTime>,
     rescue_branches: Vec<String>,
 }
 
@@ -379,18 +383,25 @@ pub fn listing(pool: &Pool, holds: Option<Vec<OwnWorktreeHold>>) -> Listing {
     let holds = holds.unwrap_or_default();
     let checkout_git = WorktreeGit::new(pool.checkout().root());
     let files = pool.files();
+    let now = SystemClock.now();
     let worktrees = pool
         .names()
         .into_iter()
-        .map(|name| Listed {
-            path: pool.path(&name),
-            prepared: pool.is_prepared(&name),
-            stopped: files.stopped_at(&name).is_some(),
-            broken: files.broken(&name),
-            held: holds.iter().find(|hold| hold.worktree == name).cloned(),
-            record: files.hold(&name),
-            rescue_branches: checkout_git.rescue_branches(&name),
-            worktree: name,
+        .map(|name| {
+            let held = holds.iter().find(|hold| hold.worktree == name).cloned();
+            let record = files.hold(&name);
+            let taken = held.is_some() || record.is_some();
+            Listed {
+                path: pool.path(&name),
+                prepared: pool.is_prepared(&name),
+                stopped: files.stopped_at(&name).is_some(),
+                broken: files.broken(&name),
+                in_use_until: (!taken).then(|| pool.in_use_until(&name, now)).flatten(),
+                held,
+                record,
+                rescue_branches: checkout_git.rescue_branches(&name),
+                worktree: name,
+            }
         })
         .collect();
     Listing {
@@ -463,7 +474,16 @@ fn listing_text(listing: &Listing) -> String {
                     clock(record.taken_at)
                 );
             }
-            (None, _) => text.push_str("; free"),
+            (None, _) => match listed.in_use_until {
+                Some(until) => {
+                    let _ = write!(
+                        text,
+                        "; held by nobody, but somebody was at work in it: it can be taken from {}",
+                        clock(until)
+                    );
+                }
+                None => text.push_str("; free"),
+            },
         }
         if let Some(broken) = &listed.broken {
             let _ = write!(text, "; set aside as broken: {}", broken.reason);

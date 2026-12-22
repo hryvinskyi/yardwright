@@ -450,7 +450,7 @@ the checkout's repository. A base that tracks a `.yw.toml` of its own lends its 
 ```sh
 yw worktree take [--purpose "..."] [--item gh:acme/widgets#42] [--agent KEY] [--wait 14m] [--deadline 5m]
 yw worktree release [NAME | --agent KEY]        # or the worktree the current directory lies in
-yw worktree list                                # prepared or not, who holds it and since when, set aside, rescued
+yw worktree list                                # prepared or not, who holds it and since when, in use until, set aside, rescued
 yw worktree prepare NAME | --all                # prepare, and take a worktree set aside as broken back
 yw worktree beat NAME                           # a sign of life, for work done in a worktree from outside it
 yw worktree upkeep                              # what a schedule runs every few minutes (below)

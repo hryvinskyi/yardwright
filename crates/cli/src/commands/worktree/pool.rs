@@ -324,11 +324,16 @@ impl Pool {
     /// Whether somebody still works in `name` by this machine's beats: a sign of life newer than
     /// its last release here, younger than an agent's silence.
     pub fn in_use(&self, name: &WorktreeName, now: OffsetDateTime) -> bool {
-        let Some(beat) = self.files.beat_at(name) else {
-            return false;
-        };
+        self.in_use_until(name, now).is_some()
+    }
+
+    /// Until when the last sign of life in `name` keeps it from a take; none when nobody still
+    /// works in it by this machine's beats.
+    pub fn in_use_until(&self, name: &WorktreeName, now: OffsetDateTime) -> Option<OffsetDateTime> {
+        let beat = self.files.beat_at(name)?;
         let after_release = self.files.free_since(name).is_none_or(|free| beat > free);
-        after_release && now - beat < Silence::DEFAULT.agent
+        let until = beat + Silence::DEFAULT.agent;
+        (after_release && now < until).then_some(until)
     }
 
     /// Marks the worktree `name` prepared, in its own git directory: nothing is written into its
