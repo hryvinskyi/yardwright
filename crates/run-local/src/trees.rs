@@ -975,6 +975,7 @@ fn merging_as_the_forge_does(dir: &Path, own: &CommitSha, brought: &CommitSha) -
         .env("GIT_NO_REPLACE_OBJECTS", "1")
         .args(["-c", "core.attributesFile=/dev/null"])
         .args(["-c", "merge.renames=true"])
+        .args(["-c", "merge.renameLimit=7000"])
         .args(["-c", "merge.directoryRenames=conflict"])
         .args(["-c", "merge.renormalize=false"])
         .args(["merge-tree", "--write-tree", "--no-messages"])

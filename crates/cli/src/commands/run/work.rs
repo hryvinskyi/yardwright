@@ -37,7 +37,7 @@ use yw_run_local::{
     WorktreeMode, branch_for,
 };
 
-use super::diagnostics::{require_pool, select, settings};
+use super::diagnostics::{require_pool, select, settings, usable_settings};
 use super::journal::{
     Destination, Driving, Journal, LinkedClaim, PendingCode, PendingNotice, Policy,
     PublicationPending, Record,
@@ -77,7 +77,7 @@ pub async fn start(
     let checkout = dirs
         .main_work_tree()
         .unwrap_or_else(|| dirs.work_tree().to_path_buf());
-    let settings = settings(&dirs)?;
+    let settings = usable_settings(&dirs)?;
     require_pool(&dirs, settings.worktree)?;
     let programs = programs(&settings, ctx)?;
     let trees = Trees::new(&checkout, &runs_root(&checkout));
@@ -251,7 +251,7 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
             record.progress.run.state(),
             State::Merged(_) | State::Rejected(_)
         ) {
-            let current = settings(&checkout_of(&record)?)?;
+            let current = usable_settings(&checkout_of(&record)?)?;
             wait_as_now(&mut record, &current);
             checkpoint(&journal, &record)?;
         }
@@ -1903,7 +1903,7 @@ fn wait_as_now(record: &mut Record, current: &RunSettings) {
 }
 
 fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunSettings, Failure> {
-    let mut current = settings(dirs)?;
+    let mut current = usable_settings(dirs)?;
     require_pool(dirs, current.worktree)?;
     wait_as_now(record, &current);
     // Work already underway keeps the allowances with which it started.

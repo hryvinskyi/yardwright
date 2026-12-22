@@ -679,6 +679,8 @@ fn a_run_that_could_not_compare_the_forges_merge_does_not_start() {
         "{}",
         text(&ran.stderr)
     );
+    let told = text(&lab.yw(&["run", "preflight"]).stdout);
+    assert!(told.contains("git_too_old"), "{told}");
     assert_eq!(lab.calls("implement"), 0);
 }
 
