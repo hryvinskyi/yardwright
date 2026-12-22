@@ -2021,6 +2021,13 @@ calls are those of 0.5.1, so going back to 0.5.1 needs no snapshot. The change i
 4. Rotating or revoking a member's token now unlinks that member's notification channels, email and Slack included. Tell
    members to confirm theirs again after a rotation.
 
+**0.7.1, a run keeps its work through more faults around it.** Only `yw run` and `yw worktree list` change, so
+upgrading the client is enough: the server needs no upgrade and no snapshot, and a client of either version works with
+a server of the other. On every machine that runs agents:
+
+1. Let the runs under way end, then `yw self-update`.
+2. Look at `reruns` in `[run.ci]`: a check that GitHub cancelled now uses it too, not only one that failed.
+
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
 that migrated the schema means restoring the snapshot taken before the upgrade onto the older release; what changed
