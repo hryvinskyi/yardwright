@@ -935,7 +935,7 @@ own evidence if required by the project.
 A command can fail for a reason the work has nothing to do with: the machine ran out of memory, or a service the tests
 need is down. Have the command exit with status 75 then (`EX_TEMPFAIL`). The run sends nothing back to the agent and
 spends no fix round. It runs the command again after 1 minute, and once more after another 5. If the command exits with
-75 all three times, the run ends and shows the last lines it printed. The waits count toward `time`.
+75 all three times, the run ends and names the file that keeps what it printed. The waits count toward `time`.
 
 This holds for `[[run.prepare]]`, `[[run.checks]]` and `[[run.before_push]]`. Any other status except 0 means that the
 work does not hold.
@@ -979,15 +979,22 @@ A check can refuse a commit for a cause outside the work, such as a security adv
 already updated. To run the check again does not help then: GitHub runs it on the old merge of the two. With
 `bring_in_base = true` the run compares the refusal with the newest commit of the base. If that commit passes each check
 that refuses, and the pull request does not hold it yet, the run has GitHub merge the base into the branch, as its
-button **Update branch** does. `comment` then names the new commit. If GitHub cannot merge the two, or the checks refuse
-the new commit, the run leaves the pull request to you: the agent's worktree does not hold that merge. The checks
-named in `person` must also run on the commits of the base. If the base gets the fix later, `yw run resume <run>` looks
-again.
+button **Update branch** does. The run waits up to `timeout` for the checks on the new commit, and `comment` names that
+one. If GitHub cannot merge the two, or the checks refuse the new commit, the run leaves the pull request to you: the
+agent's worktree does not hold that merge. The checks named in `person` must also run on the commits of the base. If the
+base gets the fix later, `yw run resume <run>` looks again.
 
-`yw run resume <run>` on an open pull request follows `[run.ci]` as it reads now, not as it read when the run started. The
-other settings stay those of the start. `yw --json run status` says where the checks stand in `ci`: the `commit` they
-judge, the `outcome` of the last wait (`accepted`, `refused`, `interrupted`, `timed_out` or `other_commit`; `null` while
-the run waits) and whether the comment is posted (`commented`).
+The run goes on with such a merge whoever asked GitHub for it, but only when GitHub signed it and it holds exactly what
+Git on this machine makes of the two commits. A merge with a conflict that somebody settled, or with anything else in it,
+is a commit the run did not push. This needs Git 2.38 or newer.
+
+`yw run resume <run>` follows `[run.ci]` as it reads now, not as it read when the run started. The other settings stay
+those of the start. You can change `[run.ci]` while other runs work. If `run.toml` is not valid, the run does not resume.
+If `[run.ci]` is gone, a run that waited for the checks is left to you.
+
+`yw --json run status` says where the checks stand in `ci`: the `commit` they judge, the `outcome` of the last wait and
+whether the comment is posted (`commented`). `outcome` is `accepted`, `refused`, `interrupted`, `timed_out` or
+`other_commit`. It is `null` while the run waits, and after the wait was stopped: `state` tells the two apart.
 
 `rounds`, `time`, `budget_usd` and `tokens` cover these fix rounds too. When one of them is spent, the pull request
 stays open as it was last published. The run says why it stopped, and keeps an unpublished fix on the run's local

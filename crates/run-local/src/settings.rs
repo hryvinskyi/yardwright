@@ -81,6 +81,14 @@ pub struct CiSettings {
     pub comment: Option<CiComment>,
 }
 
+impl CiSettings {
+    /// How long one wait can last: once the base was brought in, the commit made of the two is
+    /// waited for as long as the published one.
+    pub fn longest_wait(&self) -> Duration {
+        self.timeout * if self.bring_in_base { 2 } else { 1 }
+    }
+}
+
 /// A comment for an accepted commit, one line, naming the commit where it says `{commit}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -500,6 +508,21 @@ mod tests {
             assert!(
                 matches!(settings(refused), Err(SettingsError::Ci(_))),
                 "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_wait_leaves_time_for_the_commit_made_with_the_base_too() {
+        let once = "timeout = \"30m\"\nperson = [\"advisories\"]\n";
+        for (options, minutes) in [
+            (once.to_owned(), 30),
+            (format!("{once}bring_in_base = true\n"), 60),
+        ] {
+            let settings = RunSettings::parse(&format!("{CHECK}[run.ci]\n{options}")).unwrap();
+            assert_eq!(
+                settings.ci.unwrap().longest_wait(),
+                Duration::minutes(minutes)
             );
         }
     }

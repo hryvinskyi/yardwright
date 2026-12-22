@@ -1,4 +1,4 @@
-use super::{Lab, Value, add_settings, fs, git, journal_path, lab, text};
+use super::{Lab, Value, add_settings, fs, git, lab, text};
 
 #[test]
 fn evidence_commands_do_not_start_when_the_resumed_worktree_changed_after_review() {
@@ -20,8 +20,7 @@ fn evidence_commands_do_not_start_when_the_resumed_worktree_changed_after_review
         text(&interrupted.stdout)
     );
     let key = Lab::key(&interrupted);
-    let saved: Value =
-        serde_json::from_slice(&fs::read(journal_path(&lab, &key)).unwrap()).unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(lab.journal(&key)).unwrap()).unwrap();
     assert!(saved["publication"].is_object());
     assert_eq!(lab.calls("review"), 1);
     assert!(!evidence_started.exists());

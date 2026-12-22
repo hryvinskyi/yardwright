@@ -62,13 +62,7 @@ fn related_claims_receive_the_same_pull_with_refs_and_checked_evidence() {
     let related_state = lab.item_json(&related);
     assert_eq!(related_state["claim"]["review"]["more"], true);
     let key = Lab::key(&ran);
-    let projects = lab.root.path().join("alice/state/runs");
-    let path = fs::read_dir(projects)
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|project| project.path().join(&key).join("run.json"))
-        .find(|path| path.is_file())
-        .unwrap();
+    let path = lab.journal(&key);
     let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     let acknowledged = record["acknowledged"].as_array_mut().unwrap();
     acknowledged.retain(|item| *item != related_state["item"]["id"]);

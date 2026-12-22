@@ -161,17 +161,21 @@ async fn answer(
     let mut accepted_before = false;
     let mut unread = false;
     let mut base_comes = false;
+    // Once for each wait: work that the checks refuse with the base in is refused with the next one too.
+    let mut base_is_in = false;
+    let mut turned_down = false;
     loop {
         if watch.stop.load(Ordering::Relaxed) {
             return Ok(Answer::Stopped);
         }
         let target = &followed(record, target);
-        match look(watch, target, pull, record) {
+        match look(watch, target, pull) {
             Ok(Look::Ended) => return Ok(Answer::Ended),
             Ok(Look::Moved) => return Ok(Answer::Left(CiOutcome::OtherCommit)),
             Ok(Look::Catching) => accepted_before = false,
             Ok(Look::WithBase(head)) => {
-                (started, accepted_before, base_comes) = (Instant::now(), false, false);
+                (started, accepted_before) = (Instant::now(), false);
+                (base_comes, base_is_in) = (false, true);
                 if let Some(ci) = &mut record.ci {
                     ci.go_on_with(head);
                 }
@@ -206,12 +210,19 @@ async fn answer(
                         if ci.reruns < watch.settings.reruns && restart(watch, target, &jobs, ci) {
                             journal.note("ci_refused_jobs_started_again");
                             checkpoint(journal, record)?;
-                        } else if mended(watch, target, &checks) {
-                            match ask_for_the_base(journal, record, watch, target, pull)? {
-                                Some(true) => base_comes = true,
-                                Some(false) => return Ok(Answer::Left(CiOutcome::Refused)),
+                        } else if !base_is_in && mended(watch, target, &checks) {
+                            match watch.forge.bring_in_base(target, pull) {
+                                Ok(true) => base_comes = true,
+                                Ok(false) if turned_down => {
+                                    journal.note("ci_base_not_brought_in");
+                                    return Ok(Answer::Left(CiOutcome::Refused));
+                                }
+                                // The branch can be at the merge of an earlier request already.
+                                Ok(false) => turned_down = true,
                                 // The next look shows whether the forge took the request.
-                                None => {}
+                                Err(error) => {
+                                    tracing::debug!(%error, "the base may not have been asked for");
+                                }
                             }
                         } else {
                             let fixable = watch.fixable && ci.with_base.is_none();
@@ -240,7 +251,7 @@ enum Look {
     Jobs(Vec<CiJob>),
     /// The pull request does not show the pushed commit yet.
     Catching,
-    /// The base the run asked for is in: the branch is at this merge of the two.
+    /// The base is in: the branch is at the forge's own merge of the two, this commit.
     WithBase(CommitSha),
     /// Somebody else pushed to the branch.
     Moved,
@@ -251,16 +262,26 @@ fn look(
     watch: &Watch<'_>,
     target: &PublicationTarget,
     pull: &PrRef,
-    record: &Record,
 ) -> Result<Look, yw_run::ForgeError> {
     let observed = watch.forge.observe(target, pull)?;
     if observed.status != CheckedPrStatus::Open {
         return Ok(Look::Ended);
     }
     if observed.head != target.head {
-        let asked = record.ci.as_ref().is_some_and(|ci| ci.base_asked);
-        if asked && watch.forge.is_base_brought_in(target, &observed.head)? {
-            return Ok(Look::WithBase(observed.head));
+        if watch.settings.bring_in_base
+            && let Some(base) = watch.forge.base_merged_by(target, &observed.head)?
+        {
+            match watch
+                .trees
+                .is_plain_merge(watch.base, target, &observed.head, &base)
+            {
+                Ok(true) => return Ok(Look::WithBase(observed.head)),
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::debug!(%error, "what the merge holds could not be read");
+                    return Ok(Look::Catching);
+                }
+            }
         }
         let pushed = watch.trees.publication_head(watch.base, target);
         return Ok(match pushed {
@@ -295,38 +316,6 @@ fn mended(watch: &Watch<'_>, target: &PublicationTarget, checks: &[CiCheck]) -> 
         tracing::debug!(%error, "the base's checks could not be read");
         false
     })
-}
-
-/// Asks the forge to bring the base into the pull request; whether it takes the request, and none
-/// where that stays unknown. The journal holds the request before the forge does, so that a run
-/// resumed after a stop knows the merge it finds for its own.
-fn ask_for_the_base(
-    journal: &Journal,
-    record: &mut Record,
-    watch: &Watch<'_>,
-    target: &PublicationTarget,
-    pull: &PrRef,
-) -> Result<Option<bool>, Failure> {
-    let asked = |record: &mut Record, asked| {
-        if let Some(ci) = &mut record.ci {
-            ci.base_asked = asked;
-        }
-    };
-    asked(record, true);
-    checkpoint(journal, record)?;
-    match watch.forge.bring_in_base(target, pull) {
-        Ok(taken) => {
-            if !taken {
-                asked(record, false);
-                journal.note("ci_base_not_brought_in");
-            }
-            Ok(Some(taken))
-        }
-        Err(error) => {
-            tracing::debug!(%error, "the base may not have been asked for");
-            Ok(None)
-        }
-    }
 }
 
 /// Starts the refused jobs again; whether every one of them could be.

@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -40,7 +41,8 @@ mod work_recovery;
 /// `crash-implement` or `crash-review` beside it ends the run's process instead, once; a file
 /// `ask-implement` has the implementer ask a question instead, once; a file `hang-implement` has
 /// the implementer write the fix and then work on until it is ended. The implementer writes the
-/// text of a file `writes-<n>` on its n-th call where there is one.
+/// text of a file `writes-<n>` on its n-th call where there is one, and answers its reviewer with
+/// that of a file `replies-<n>`.
 const CLAUDE: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 case " $* " in *" --tools "*) what=review ;; *) what=implement ;; esac
@@ -58,8 +60,9 @@ if [ $what = implement ]; then
     exit 0
   fi
   if [ -f "$here/writes-$n" ]; then cat "$here/writes-$n" > refund.rs; else echo 'fn refund() { skip_zero() }' > refund.rs; fi
+  reply=$(cat "$here/replies-$n" 2>/dev/null || echo 'The browser tests were not run here.')
   if [ -f "$here/hang-implement" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi
-  echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"Skipped refunds of zero.","assumptions":["A refund of exactly zero only."],"questions":[],"reply":"The browser tests were not run here."},"terminal_reason":"completed"}'
+  echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"Skipped refunds of zero.","assumptions":["A refund of exactly zero only."],"questions":[],"reply":"'"$reply"'"},"terminal_reason":"completed"}'
 else
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-2","total_cost_usd":0.005,"result":"","structured_output":{"verdict":"approve","findings":[]},"terminal_reason":"completed"}'
 fi
@@ -77,6 +80,18 @@ const CODEX: Program<'static> = Program {
     command: "codex",
     script: "#!/bin/sh\necho started >> \"$(dirname \"$0\")/codex-calls\"\nexit 1\n",
 };
+
+impl Lab {
+    /// The file that keeps the run `key` between two steps.
+    fn journal(&self, key: &str) -> PathBuf {
+        fs::read_dir(self.root.path().join("alice/state/runs"))
+            .unwrap()
+            .flatten()
+            .map(|project| project.path().join(key).join("run.json"))
+            .find(|path| path.is_file())
+            .unwrap()
+    }
+}
 
 fn lab(checked: bool) -> Lab {
     Lab::new(&[PROGRAM], checked)

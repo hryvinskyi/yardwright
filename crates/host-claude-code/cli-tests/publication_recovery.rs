@@ -114,7 +114,7 @@ fn a_linked_tree_must_not_fetch_the_new_base_from_a_rewritten_repository() {
 #[test]
 fn a_resumed_first_push_rechecks_and_reviews_when_its_base_changed() {
     let (lab, key, branch, old_head, new_base) = interrupted_push_with_new_base();
-    let path = publication_safety::journal_path(&lab, &key);
+    let path = lab.journal(&key);
     let read =
         || -> serde_json::Value { serde_json::from_slice(&fs::read(&path).unwrap()).unwrap() };
     let mut legacy = read();

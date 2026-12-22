@@ -295,6 +295,24 @@ impl Trees {
         Ok(())
     }
 
+    /// Brings what `wanted` names at `destination` into `dir`'s repository, and changes no ref.
+    fn fetch(&self, dir: &Path, destination: &str, wanted: &str) -> Result<(), TreeError> {
+        self.git_remote(
+            dir,
+            "fetch",
+            [
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "--no-write-fetch-head",
+                "--",
+                destination,
+                wanted,
+            ],
+        )
+        .map(drop)
+    }
+
     fn git_remote<A: AsRef<OsStr>>(
         &self,
         dir: &Path,
@@ -379,6 +397,40 @@ impl Trees {
         target: &PublicationTarget,
     ) -> Result<Option<CommitSha>, TreeError> {
         self.remote_ref(&self.checked_destination(base, target)?, &target.branch)
+    }
+
+    /// Whether `merge`, at the publication's branch, holds just what Git itself makes of the
+    /// published commit and `brought`. One whose conflict a person settled, or that anything was
+    /// added to, does not.
+    ///
+    /// # Errors
+    /// The commits could not be fetched from the publication's destination, or this Git cannot
+    /// merge without a work tree.
+    pub fn is_plain_merge(
+        &self,
+        base: &str,
+        target: &PublicationTarget,
+        merge: &CommitSha,
+        brought: &CommitSha,
+    ) -> Result<bool, TreeError> {
+        let destination = self.checked_destination(base, target)?;
+        let branch = format!("refs/heads/{}", target.branch);
+        self.fetch(&self.checkout, &destination, &branch)?;
+        let tree = format!("{merge}^{{tree}}");
+        let holds = git(&self.checkout, ["rev-parse", "--verify", "--quiet", &tree])?;
+        let merged = git_command(&self.checkout)
+            .args(["merge-tree", "--write-tree", "--no-messages"])
+            .args([target.head.as_str(), brought.as_str()])
+            .output()?;
+        match merged.status.code() {
+            Some(0) => Ok(String::from_utf8_lossy(&merged.stdout).trim() == holds.trim()),
+            // The two conflict, so whatever settled that is a person's.
+            Some(1) => Ok(false),
+            _ => Err(TreeError::Refused {
+                command: "merge-tree".to_owned(),
+                said: "the merge could not be made again".to_owned(),
+            }),
+        }
     }
 
     // Git may expand an already resolved push URL again when used as a read
@@ -572,19 +624,7 @@ impl Trees {
             if let Some(target) = target {
                 Self::require_read_destination(&place.tree, &destination, target)?;
             }
-            self.git_remote(
-                &place.tree,
-                "fetch",
-                [
-                    "fetch",
-                    "--quiet",
-                    "--no-tags",
-                    "--no-write-fetch-head",
-                    "--",
-                    &destination,
-                    onto.as_str(),
-                ],
-            )?;
+            self.fetch(&place.tree, &destination, onto.as_str())?;
         }
         self.rebase_onto(place, head, onto)
     }

@@ -94,6 +94,22 @@ fn a_different_policy_is_refused_before_resumed_work() {
 }
 
 #[test]
+fn a_run_cut_off_goes_on_though_the_project_waits_for_other_checks_since() {
+    let lab = lab(true);
+    fs::write(lab.bin.join("crash-check"), "").unwrap();
+    let item = lab.item(81, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    append(
+        &lab,
+        "[run.ci]\nevery = \"1s\"\ncomment = \"/ship {commit}\"\n",
+    );
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    let said = fs::read_to_string(lab.bin.join("comments")).unwrap_or_default();
+    assert!(said.starts_with("/ship "), "{}", text(&resumed.stdout));
+}
+
+#[test]
 fn answering_under_a_changed_policy_leaves_the_question_and_hold_in_place() {
     let lab = lab(true);
     fs::write(lab.bin.join("ask-implement"), "").unwrap();

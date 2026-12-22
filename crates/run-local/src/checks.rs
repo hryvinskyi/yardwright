@@ -21,6 +21,9 @@ use crate::trees::TreeError;
 const KEPT_LINES: usize = 60;
 const KEPT_BYTES: usize = 8 * 1024;
 
+/// The private record of what the check run last printed.
+const OUTPUT: &str = "check";
+
 /// The exit status by which a command says that something other than the work made it fail:
 /// `EX_TEMPFAIL` of sysexits.h, a failure that may be gone when the command runs again.
 const NOT_THE_WORK: i32 = 75;
@@ -134,9 +137,9 @@ impl<'a> Checker<'a> {
             let said = self.one(command, place, left(), evidence_head);
             verify_tree()
                 .map_err(|error| CheckedOutcome::WorkChanged(error.diagnostic().to_owned()))?;
-            let output = match said {
+            match said {
                 Ok(Ok(Said::Judged(check))) => return Ok(check),
-                Ok(Ok(Said::NotTheWork(output))) => output,
+                Ok(Ok(Said::NotTheWork)) => {}
                 Ok(Err(ended)) => return Err(ended),
                 Err(error) => {
                     return Err(CheckedOutcome::NotRun(format!(
@@ -144,12 +147,13 @@ impl<'a> Checker<'a> {
                         command.name
                     )));
                 }
-            };
+            }
             let Some(wait) = waits.next() else {
                 return Err(CheckedOutcome::NotRun(format!(
                     "The check '{}' says each time that something other than the work made it \
-                     fail (exit status {NOT_THE_WORK}):\n{output}",
-                    command.name
+                     fail (exit status {NOT_THE_WORK}). What it printed is in {}",
+                    command.name,
+                    place.records.join(OUTPUT).display()
                 )));
             };
             self.pause((*wait).min(left()));
@@ -187,7 +191,7 @@ impl<'a> Checker<'a> {
         } else {
             place.tree.to_path_buf()
         };
-        let log = place.records.join("check");
+        let log = place.records.join(OUTPUT);
         let output = private_record(&log)?;
         let mut command = Command::new("sh");
         command
@@ -209,14 +213,13 @@ impl<'a> Checker<'a> {
             Ended::OutOfTime => return Ok(Err(CheckedOutcome::OutOfTime)),
             Ended::Stopped => return Ok(Err(CheckedOutcome::Stopped)),
         };
-        let output = end_of(&log)?;
         if status.code() == Some(NOT_THE_WORK) {
-            return Ok(Ok(Said::NotTheWork(output)));
+            return Ok(Ok(Said::NotTheWork));
         }
         Ok(Ok(Said::Judged(Check {
             name: check.name.clone(),
             passed: status.success(),
-            output,
+            output: end_of(&log)?,
         })))
     }
 }
@@ -225,8 +228,8 @@ impl<'a> Checker<'a> {
 enum Said {
     /// Whether the work holds.
     Judged(Check),
-    /// Nothing about the work: something else made the command fail, and these are its last lines.
-    NotTheWork(String),
+    /// Nothing about the work: something else made the command fail.
+    NotTheWork,
 }
 
 /// The last lines of what a check printed.

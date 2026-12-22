@@ -53,16 +53,17 @@ impl GhForge {
         }
     }
 
-    /// Whether `head` is what [`Self::bring_in_base`] makes: GitHub's own merge of a commit of the
-    /// base into the published one. A merge somebody made on their machine can hold more than the two.
+    /// The commit of the base that `head` brings into the published one, when `head` is a merge of
+    /// the two that GitHub made and signed. GitHub signs what a person types into its editor the
+    /// same way, so this says nothing of what the merge holds: `Trees::is_plain_merge` does.
     ///
     /// # Errors
     /// A forge error when the commit cannot be read.
-    pub fn is_base_brought_in(
+    pub fn base_merged_by(
         &self,
         target: &PublicationTarget,
         head: &CommitSha,
-    ) -> Result<bool, ForgeError> {
+    ) -> Result<Option<CommitSha>, ForgeError> {
         #[derive(Deserialize)]
         struct Commit {
             parents: Vec<Object>,
@@ -80,13 +81,13 @@ impl GhForge {
         let endpoint = format!("repos/{}/git/commits/{head}", target.repository);
         let (commit, _): (Commit, _) = self.get(self.budget(), &endpoint)?;
         if !commit.verification.verified || commit.committer.email != OWN_COMMITTER {
-            return Ok(false);
+            return Ok(None);
         }
-        match commit.parents.as_slice() {
-            [own, brought] if own.sha == target.head => {
-                self.contains(&target.repository, &brought.sha, target.base.as_str())
-            }
-            _ => Ok(false),
-        }
+        let [own, brought] = commit.parents.as_slice() else {
+            return Ok(None);
+        };
+        let of_the_two = own.sha == target.head
+            && self.contains(&target.repository, &brought.sha, target.base.as_str())?;
+        Ok(of_the_two.then(|| brought.sha.clone()))
     }
 }

@@ -31,7 +31,10 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// `ci-breaks-with`, `tests` refuses a commit that holds the file it names. The base is brought into
 /// the pull request as GitHub does it, a moment after its answer, unless a file `refuse-base` is
 /// there; with a file `overtake-base` a merge somebody made on their machine lands on the branch in
-/// its place.
+/// its place, and with `typed-base` one that somebody finished in GitHub's editor, which signs it as
+/// its own. With a file `base-moves` the base gets one more commit once its merge is made, and
+/// `advisories` refuses every commit that is not of the base while `ci-advisories-of-work` is there.
+/// A file `crash-base` ends the run's process once the forge has taken its request, once.
 const GH: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 [ "$1 $2" = 'api --method' ] || exit 2
@@ -134,6 +137,7 @@ case "$method $endpoint" in
   if [ -f "$here/ci-advisories" ]; then
     advisories=failure
     if [ -s "$here/ci-advisories" ] && at_remote cat-file -e "$sha:$(cat "$here/ci-advisories")"; then advisories=success; fi
+    if [ -f "$here/ci-advisories-of-work" ] && ! at_remote merge-base --is-ancestor "$sha" main; then advisories=failure; fi
     more=',{"id":900,"name":"advisories","status":"completed","conclusion":"'$advisories'"}'
   fi
   answer '200 OK' "{\"check_runs\":[{\"id\":$id,\"name\":\"tests\",\"status\":\"completed\",\"conclusion\":\"$conclusion\",\"details_url\":\"https://github.com/acme/api/actions/runs/31/job/$id\",\"app\":{\"slug\":\"github-actions\"}}$more]}" ;;
@@ -160,8 +164,18 @@ case "$method $endpoint" in
   committer=noreply@github.com
   [ ! -f "$here/overtake-base" ] || committer=bob@example.com
   export GIT_AUTHOR_NAME=Alice GIT_AUTHOR_EMAIL=alice@example.com GIT_COMMITTER_NAME=Somebody GIT_COMMITTER_EMAIL=$committer
-  new=$(at_remote commit-tree -p "$old" -p main -m 'Merge main' "$(at_remote merge-tree --write-tree "$old" main)")
+  tree=$(at_remote merge-tree --write-tree "$old" main)
+  if [ -f "$here/typed-base" ]; then
+    typed=$(echo 'typed by hand' | at_remote hash-object -w --stdin)
+    tree=$({ at_remote ls-tree "$tree"; printf '100644 blob %s\ttyped.txt\n' "$typed"; } | at_remote mktree)
+  fi
+  new=$(at_remote commit-tree -p "$old" -p main -m 'Merge main' "$tree")
+  if [ -f "$here/base-moves" ]; then
+    rm "$here/base-moves"
+    at_remote update-ref refs/heads/main "$(at_remote commit-tree -p main -m 'Move on' 'main^{tree}')"
+  fi
   echo "$new" > "$here/base-comes"
+  if [ -f "$here/crash-base" ]; then rm "$here/crash-base"; kill -9 $PPID; exit 1; fi
   answer '202 Accepted' '{}' ;;
 "PATCH repos/acme/api/pulls/7")
   if [ -f "$here/refuse-text" ]; then answer '502 Bad Gateway' '{}'; exit 1; fi

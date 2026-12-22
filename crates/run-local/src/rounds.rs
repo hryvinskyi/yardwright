@@ -341,6 +341,8 @@ impl Rounds<'_> {
                 ))
             }
             Said::Done(report) => {
+                // What the agent says of its turn is told whatever becomes of the commit.
+                progress.reply = report.reply;
                 let message = match assignment {
                     Assignment::Item | Assignment::Answers => work_subject(
                         item.id,
@@ -368,7 +370,6 @@ impl Rounds<'_> {
                         progress.title = report.title;
                         progress.summary = report.summary;
                         progress.assumptions = report.assumptions;
-                        progress.reply = report.reply;
                         Step::Implemented
                     }
                     Err(error) => broken(error.diagnostic().to_owned()),

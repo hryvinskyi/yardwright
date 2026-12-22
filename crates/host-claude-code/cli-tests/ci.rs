@@ -129,6 +129,7 @@ fn a_pull_request_refused_with_no_round_left_stays_open_for_the_person_without_a
 fn a_refusal_the_agent_cannot_answer_is_not_sent_round_again() {
     let lab = watched("", "");
     fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+    fs::write(lab.bin.join("replies-2"), "Receipts are made elsewhere.").unwrap();
     let item = lab.item(59, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
     let out = text(&ran.stdout);
@@ -139,6 +140,11 @@ fn a_refusal_the_agent_cannot_answer_is_not_sent_round_again() {
     );
     assert_eq!((lab.calls("implement"), lab.calls("review")), (2, 1));
     assert_eq!(said(&lab), [""; 0]);
+    let journal = fs::read_to_string(lab.journal(&Lab::key(&ran))).unwrap();
+    assert!(
+        journal.contains("Receipts are made elsewhere."),
+        "why nothing changed is lost"
+    );
 }
 
 #[test]
@@ -165,6 +171,11 @@ fn a_run_left_to_the_person_waits_on_by_the_settings_as_they_are_now() {
     fs::remove_file(lab.bin.join("ci-wants")).unwrap();
     let path = lab.api.join(".git/yw/run.toml");
     let settings = fs::read_to_string(&path).unwrap();
+    fs::write(&path, settings.replace("/deploy {commit}", "/ship it")).unwrap();
+    let refused = lab.yw(&["run", "resume", &Lab::key(&ran)]);
+    assert!(!refused.status.success(), "{}", text(&refused.stdout));
+    assert_eq!(said(&lab), [""; 0]);
+
     fs::write(
         &path,
         settings.replace("/deploy {commit}", "/ship {commit}"),
@@ -173,6 +184,30 @@ fn a_run_left_to_the_person_waits_on_by_the_settings_as_they_are_now() {
     let resumed = lab.yw(&["run", "resume", &Lab::key(&ran)]);
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));
     assert_eq!(said(&lab), [format!("/ship {}", published(&lab, &item))]);
+}
+
+#[test]
+fn a_run_cut_off_in_its_wait_is_left_to_the_person_once_the_project_waits_no_more() {
+    let lab = watched("", "");
+    let item = lab.item(78, "Skip refunds of zero");
+    let mut run = waiting(&lab, &item);
+    run.kill().unwrap();
+    run.wait().unwrap();
+    let path = lab.api.join(".git/yw/run.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    let ci = settings.find("[run.ci]").unwrap()..settings.find("[[run.checks]]").unwrap();
+    fs::write(&path, settings.replacen(&settings[ci], "", 1)).unwrap();
+    let state = |lab: &Lab| {
+        let status = lab.yw(&["--json", "run", "status"]);
+        let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+        (status[0]["state"].clone(), status[0]["run"].clone())
+    };
+    let (before, key) = state(&lab);
+    assert_eq!(before, "waiting_for_ci");
+    let resumed = lab.yw(&["run", "resume", key.as_str().unwrap()]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert_eq!(state(&lab).0, "waiting_for_person");
+    assert_eq!(said(&lab), [""; 0]);
 }
 
 #[test]
@@ -569,6 +604,40 @@ fn a_base_the_forge_cannot_bring_in_is_left_to_the_person_and_so_is_their_merge(
     let out = text(&lab.yw(&["run", "resume", &key]).stdout);
     assert!(out.contains("somebody pushed another commit"), "{out}");
     assert_eq!(said(&lab), [""; 0]);
+}
+
+#[test]
+fn a_merge_that_somebody_finished_by_hand_is_not_the_runs_though_the_forge_signed_it() {
+    let (lab, _, key) = mended_on_the_base(76);
+    fs::write(lab.bin.join("typed-base"), "").unwrap();
+    let out = text(&lab.yw(&["run", "resume", &key]).stdout);
+    assert!(out.contains("somebody pushed another commit"), "{out}");
+    assert_eq!(said(&lab), [""; 0]);
+}
+
+#[test]
+fn work_refused_with_the_base_in_is_not_tried_with_the_next_one() {
+    let (lab, _, key) = mended_on_the_base(77);
+    for file in ["ci-advisories-of-work", "base-moves"] {
+        fs::write(lab.bin.join(file), "").unwrap();
+    }
+    let out = text(&lab.yw(&["run", "resume", &key]).stdout);
+    assert!(
+        out.contains("its checks refuse the commit with the base brought in"),
+        "{out}"
+    );
+    let calls = fs::read_to_string(lab.bin.join("forge-calls")).unwrap();
+    assert_eq!(calls.matches("/update-branch").count(), 1);
+}
+
+#[test]
+fn a_run_cut_off_right_after_it_asked_for_the_base_knows_the_merge_for_its_own() {
+    let (lab, item, key) = mended_on_the_base(79);
+    fs::write(lab.bin.join("crash-base"), "").unwrap();
+    assert!(!lab.yw(&["run", "resume", &key]).status.success());
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
 }
 
 #[test]

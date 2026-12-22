@@ -186,7 +186,7 @@ fn a_command_that_says_the_work_is_not_at_fault_runs_again_and_its_next_answer_c
 }
 
 #[test]
-fn a_command_that_never_judges_the_work_ends_the_checks_with_its_own_words() {
+fn a_command_that_never_judges_the_work_ends_the_checks_and_keeps_what_it_printed_private() {
     let (checked, tree) = run(
         &[
             check("tests", &disturbed(9, "true")),
@@ -198,7 +198,7 @@ fn a_command_that_never_judges_the_work_ends_the_checks_with_its_own_words() {
         panic!("the checks judged the work: {:?}", checked.outcome);
     };
     assert!(
-        why.contains("'tests'") && why.contains("out of memory"),
+        why.contains("'tests'") && why.ends_with("/check") && !why.contains("out of memory"),
         "{why}"
     );
     assert_eq!(runs(&tree), 3);

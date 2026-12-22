@@ -1,6 +1,23 @@
 use super::*;
 
 #[test]
+fn how_runs_wait_for_the_forges_checks_can_change_while_one_works() {
+    let lab = lab(true);
+    append(
+        &lab,
+        &format!(
+            "[[run.before_push]]\nname = 'process evidence'\n\
+             command = '''printf '\\n[run.ci]\\ncomment = \"/ship {{commit}}\"\\n' >> '{}' '''\n",
+            lab.api.join(".git/yw/run.toml").display()
+        ),
+    );
+    let item = lab.item(80, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert_eq!(lab.creates(), 1, "{}", text(&ran.stdout));
+}
+
+#[test]
 fn a_policy_changed_during_the_run_cannot_publish() {
     let lab = lab(true);
     append(

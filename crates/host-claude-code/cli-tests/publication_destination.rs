@@ -32,20 +32,11 @@ fn approved_before_intent(lab: &Lab, item: &str) -> (String, PathBuf) {
     );
     assert!(!fault.exists());
     let key = Lab::key(&ran);
-    let path = journal_path(lab, &key);
+    let path = lab.journal(&key);
     let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert!(saved["publication"].is_null());
     assert_eq!(lab.calls("review"), 1);
     (key, path)
-}
-
-fn journal_path(lab: &Lab, key: &str) -> PathBuf {
-    fs::read_dir(lab.root.path().join("alice/state/runs"))
-        .unwrap()
-        .flatten()
-        .map(|project| project.path().join(key).join("run.json"))
-        .find(|path| path.is_file())
-        .unwrap()
 }
 
 fn add_run_settings(lab: &Lab, extra: &str) {
@@ -200,7 +191,7 @@ fn legacy_preparation_after_acquiring_the_claim_requires_a_recorded_destination(
     assert!(!interrupted.status.success());
     assert!(!flag.exists());
     let key = Lab::key(&interrupted);
-    let path = journal_path(&lab, &key);
+    let path = lab.journal(&key);
     let mut legacy: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(legacy["progress"]["run"]["state"], "preparing");
     assert!(legacy["progress"]["run"]["workplace"].is_object());
@@ -296,8 +287,7 @@ fn an_interruption_at_the_next_git_lookup_preserves_the_publication_destination(
     fs::write(script, original).unwrap();
     assert!(!interrupted.status.success());
     let key = Lab::key(&interrupted);
-    let saved: Value =
-        serde_json::from_slice(&fs::read(journal_path(&lab, &key)).unwrap()).unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(lab.journal(&key)).unwrap()).unwrap();
     assert_eq!(saved["destination"]["repository"], "acme/api");
     assert_eq!(saved["destination"]["base"], "main");
     assert!(saved["stages"].as_array().unwrap().is_empty());
