@@ -219,7 +219,8 @@ async fn telegram_replies_answer_only_the_current_question_in_the_confirmed_chat
         Some("Zero.")
     );
     let saved = "Answer saved in yw.";
-    assert_eq!(told(), in_chat(&[not_saved, saved, saved, not_saved]));
+    let first_stands = "Not saved: this question already has an answer, and the first one stands.";
+    assert_eq!(told(), in_chat(&[not_saved, saved, saved, first_stands]));
 
     LiftHold::new(&world.deps)
         .execute(
@@ -409,6 +410,21 @@ async fn a_reply_that_cannot_be_an_answer_does_not_block_the_next_update() {
 
     let processed = inbox.execute().await.unwrap();
     assert_eq!(processed.read, 2);
+    let told = world
+        .telegram
+        .taken()
+        .into_iter()
+        .filter_map(|call| match call.what {
+            Outgoing::Plain(text) => Some(text),
+            Outgoing::Notice { .. } => None,
+        });
+    assert_eq!(
+        told.collect::<Vec<_>>(),
+        [
+            "Not saved: the answer is empty or too long. Reply to the question again with a shorter one.",
+            "Answer saved in yw."
+        ]
+    );
     assert_eq!(
         questions.list(who).await.unwrap()[0].answer.as_deref(),
         Some("Zero.")

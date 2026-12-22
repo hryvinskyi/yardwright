@@ -190,6 +190,9 @@ question that is closed or that already has another answer. Email replies are no
 link and sign in to the right project. Disabling a channel, changing its address or giving the server
 another bot invalidates replies to earlier messages. Answer those questions on their cards.
 
+The server reads the bot's messages only while a delivered question or a link waits, and reads only their
+text. If the bot says nothing, check the card.
+
 The notifier checks for unanswered questions every 15 seconds. They share the hourly channel limit
 with other alerts. A transient failure follows the normal retry schedule. Delivery can repeat if
 the server stops between sending and recording a receipt. The card remains available even if a
@@ -1994,6 +1997,19 @@ calls are those of 0.5.1, so going back to 0.5.1 needs no snapshot. The change i
 4. To use `bring_in_base`, let the runs of older clients end and upgrade the client on every machine that shares the
    checkout first. A client of 0.5.1 or older does not know the key and refuses `run.toml` with it, also in the middle of
    a run. Before you go back to such a client, take the key out.
+
+**0.7.0, the questions of a run are answered in the browser or in Telegram.** The server migrates the database (migration
+32, `0032_run_question_delivery.sql`: who gets questions on which channel, and which message asked what). Going back to
+0.6.0 therefore needs the snapshot taken before the upgrade. On deploy:
+
+1. Take a [snapshot](#snapshots) and upgrade the server. A 0.6.0 client works with it as before.
+2. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.7.0 (see [Client versions](#client-versions)).
+   `yw run --wait-for-answers` and `yw run watch` need a 0.7.0 client and a 0.7.0 server.
+3. For answers in Telegram, set up the bot (see [Messages and escalations](#messages-and-escalations)). Each member then
+   links a chat with `yw notify telegram` and turns on **Question alerts** on `/ui/questions`. Nobody gets questions on
+   a channel before that, linked or not.
+4. Rotating or revoking a member's token now unlinks that member's notification channels, email and Slack included. Tell
+   members to confirm theirs again after a rotation.
 
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release

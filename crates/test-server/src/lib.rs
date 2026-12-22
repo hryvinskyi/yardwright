@@ -161,7 +161,7 @@ struct Traffic {
     paths: Mutex<Vec<String>>,
     whole: Mutex<Vec<String>>,
     delay_ms: AtomicU64,
-    refusal: Mutex<Option<Refusal>>,
+    refusals: Mutex<Vec<Refusal>>,
 }
 
 struct Refusal {
@@ -209,14 +209,16 @@ async fn record(State(traffic): State<Arc<Traffic>>, request: Request, next: Nex
         String::from_utf8_lossy(&bytes)
     ));
     let refuse = {
-        let mut refusal = traffic
-            .refusal
+        let mut refusals = traffic
+            .refusals
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let matches = refusal.as_ref().is_some_and(|fault| {
-            parts.method.as_str() == fault.method && parts.uri.path() == fault.path
-        });
-        if matches { refusal.take() } else { None }
+        refusals
+            .iter()
+            .position(|fault| {
+                parts.method.as_str() == fault.method && parts.uri.path() == fault.path
+            })
+            .map(|at| refusals.remove(at))
     };
     if let Some(fault) = refuse.as_ref().filter(|fault| !fault.after_apply) {
         return refusal_answer(fault.status);
@@ -611,17 +613,16 @@ impl TestServer {
     }
 
     fn fail_once(&self, method: &str, path: &str, after_apply: bool, status: StatusCode) {
-        let mut refusal = self
-            .traffic
-            .refusal
+        self.traffic
+            .refusals
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *refusal = Some(Refusal {
-            method: method.to_owned(),
-            path: path.to_owned(),
-            after_apply,
-            status,
-        });
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(Refusal {
+                method: method.to_owned(),
+                path: path.to_owned(),
+                after_apply,
+                status,
+            });
     }
 
     /// Stops serving: from now on the server cannot be reached, its event streams closed.

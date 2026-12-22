@@ -182,6 +182,7 @@ pub async fn start(
     .await?;
     drop(driving);
     if wait_for_answers {
+        let connection = connection.forgetful();
         watch::wait(&key, &connection, &journal, ctx, stop, true).await?;
     }
     Ok(())
@@ -520,10 +521,21 @@ pub fn log(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
 pub async fn stop(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     let connection = ctx.connect().await?;
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
-    if let Some(process) = journal.driver() {
-        return ask_to_stop(key, &journal, process).await;
-    }
-    let _driving = lock_run(&journal, key)?;
+    let _driving = match journal.driver() {
+        None => lock_run(&journal, key)?,
+        Some(process) => match ask_to_stop(key, &journal, process).await? {
+            None => return Ok(()),
+            Some(driving) => {
+                let record = read(&journal, key)?;
+                if !matches!(record.progress.run.state(), State::WaitingForAnswer(_)) {
+                    println!("{}", line(&record));
+                    return Ok(());
+                }
+                // The process only watched for an answer, and leaves the run as it found it.
+                driving
+            }
+        },
+    };
     let mut record = read(&journal, key)?;
     let state = record.progress.run.state().clone();
     if record.publication.is_some() && !matches!(state, State::WaitingForCi(_)) {
@@ -554,8 +566,13 @@ pub async fn stop(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
 /// end it.
 const STOP_WAIT: Duration = Duration::from_secs(30);
 
-/// Asks `process`, at the run's work, to stop it, and waits for it to.
-async fn ask_to_stop(key: &RunKey, journal: &Journal, process: u32) -> Result<(), Failure> {
+/// Asks `process`, at the run's work, to stop it, and waits for it to. The lock it left, or none
+/// while it still holds it.
+async fn ask_to_stop(
+    key: &RunKey,
+    journal: &Journal,
+    process: u32,
+) -> Result<Option<Driving>, Failure> {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
     let pid = i32::try_from(process).map_err(|_| driven(key, Some(process)))?;
@@ -570,17 +587,15 @@ async fn ask_to_stop(key: &RunKey, journal: &Journal, process: u32) -> Result<()
     journal.note(&format!("process {process} was asked to stop it"));
     let deadline = Instant::now() + Agents::GRACE + STOP_WAIT;
     while Instant::now() < deadline {
-        if let Ok(Some(_ended)) = journal.drive() {
-            let record = read(journal, key)?;
-            println!("{}", line(&record));
-            return Ok(());
+        if let Ok(Some(ended)) = journal.drive() {
+            return Ok(Some(ended));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     println!(
         "Run {key} was asked to stop; process {process} has not ended it yet. yw run status shows when it has."
     );
-    Ok(())
+    Ok(None)
 }
 
 // Signal handlers only set atomics. Write the activity entry on the driver thread,

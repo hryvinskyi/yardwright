@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use yw_domain::ids::ProjectId;
+use yw_domain::item::ItemError;
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::notify::{
     ChannelKind, ConfirmCode, link_refused_text, linked_text, message_can_carry_a_code,
@@ -30,8 +31,19 @@ const MOST_BATCHES: usize = 5;
 /// What the bot answers a reply it saved.
 const ANSWER_SAVED: &str = "Answer saved in yw.";
 
-/// What the bot answers a member's reply it could not save.
-const ANSWER_NOT_SAVED: &str = "Not saved: this message has no question that is still open. Open Questions in yw to see yours.";
+/// What the bot answers a member's reply to a message that asks nothing any more.
+const NOTHING_ASKED: &str = "Not saved: this message has no question that is still open. Open Questions in yw to see yours.";
+
+/// What the bot answers a reply that differs from the answer already saved.
+const ANSWERED_BEFORE: &str =
+    "Not saved: this question already has an answer, and the first one stands.";
+
+/// What the bot answers a reply that can be no answer.
+const NO_ANSWER: &str =
+    "Not saved: the answer is empty or too long. Reply to the question again with a shorter one.";
+
+/// What the bot answers a reply yw refused for any other reason.
+const NOT_SAVED: &str = "Not saved. Open the question in yw to answer it there.";
 
 /// What one pass did.
 #[derive(Debug, Default)]
@@ -174,15 +186,17 @@ impl TakeChannelLinks {
         if update.reply_to.is_some() && code.is_none() {
             let text = match self.questions.answer_telegram(update).await {
                 Ok(TelegramReply::Saved) => ANSWER_SAVED,
-                Ok(TelegramReply::NotSaved) => ANSWER_NOT_SAVED,
+                Ok(TelegramReply::NotSaved) => NOTHING_ASKED,
                 Ok(TelegramReply::Unknown) => return true,
                 Err(error) => {
                     tracing::warn!(code = error.code(), "could not record a question reply");
                     report.failed += 1;
-                    if matches!(error, AppError::Store(StoreError::Backend(_))) {
-                        return false;
+                    match error {
+                        AppError::Store(StoreError::Backend(_)) => return false,
+                        AppError::RunNoteChanged => ANSWERED_BEFORE,
+                        AppError::Item(ItemError::Note) => NO_ANSWER,
+                        _ => NOT_SAVED,
                     }
-                    ANSWER_NOT_SAVED
                 }
             };
             self.reply(update, text.to_owned()).await;

@@ -11,7 +11,7 @@ const RETRY: Duration = Duration::from_secs(5);
 
 pub(in crate::commands::run) async fn watch(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     check_recorded_worktree(key, ctx)?;
-    let connection = ctx.connect().await?;
+    let connection = ctx.connect().await?.forgetful();
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
     let (stop, _signals) = stop_on_signals(&journal);
     wait(key, &connection, &journal, ctx, stop, false).await
@@ -34,7 +34,7 @@ pub(super) async fn supported(connection: &Connection) -> Result<(), Failure> {
 /// drives it. `driven` says that this process just drove it, and so told how it stands.
 ///
 /// # Errors
-/// A [`Failure`] that waiting does not mend. While the server cannot be reached, it waits.
+/// A [`Failure`] that waiting does not mend. While the server gives no decision, it waits.
 pub(super) async fn wait(
     key: &RunKey,
     connection: &Connection,
@@ -89,7 +89,7 @@ pub(super) async fn wait(
                     .into_iter()
                     .find_map(|question| matching_answer(run, question)),
                 Err(error) => {
-                    unreachable(connection.failed(error))?;
+                    passing(connection.failed(error))?;
                     tokio::time::sleep(RETRY).await;
                     continue;
                 }
@@ -110,7 +110,7 @@ pub(super) async fn wait(
                         return Err(failure);
                     }
                     // The answer is in the journal, and the next try gives it again.
-                    unreachable(failure)?;
+                    passing(failure)?;
                     tokio::time::sleep(RETRY).await;
                     continue;
                 }
@@ -121,9 +121,15 @@ pub(super) async fn wait(
     Ok(())
 }
 
-/// Lets a failure pass that only says the server gave no decision.
-fn unreachable(failure: Failure) -> Result<(), Failure> {
-    if failure.kind != Kind::Unreachable {
+/// Lets a failure pass that the same request may not meet a moment later: the server gave no
+/// decision, or takes no more requests from this address for now.
+fn passing(failure: Failure) -> Result<(), Failure> {
+    let passes = match failure.code.as_str() {
+        "client_too_old" | "server_too_old" => false,
+        "too_many_attempts" => true,
+        _ => failure.kind == Kind::Unreachable,
+    };
+    if !passes {
         return Err(failure);
     }
     tracing::debug!(
@@ -148,7 +154,7 @@ async fn post_question(
     };
     if !record.told {
         if let Err(failure) = ask(connection, journal, &mut record, &questions).await {
-            return unreachable(failure).map(|()| false);
+            return passing(failure).map(|()| false);
         }
         record.told = true;
         checkpoint(journal, &record)?;

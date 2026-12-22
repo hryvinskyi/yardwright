@@ -276,6 +276,8 @@ fn a_watcher_outlasts_a_server_that_gives_no_decision_on_any_step_of_an_answer()
     let id = pending["item"]["id"].as_u64().unwrap();
     let hold = pending["context"]["holds"][0]["id"].as_u64().unwrap();
     record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
+    lab.server.refuse_once("GET", "/v1/run-questions");
+    lab.server.refuse_once("GET", "/v1/status");
     lab.server
         .refuse_response_once("DELETE", &format!("/v1/items/{id}/holds/{hold}"));
 
@@ -328,6 +330,42 @@ fn a_run_that_would_wait_for_answers_does_not_start_on_a_server_that_keeps_none(
     assert!(text(&refused.stderr).contains("older than this client"));
     assert_eq!(lab.calls("implement"), 0);
     assert_eq!(lab.item_json(&item)["claim"], Value::Null);
+}
+
+#[test]
+fn a_run_is_stopped_while_its_watcher_is_about_to_take_the_answer() {
+    let lab = lab(true);
+    let (item, key) = waiting(&lab, 123);
+    record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
+    let checks = lab.server.requests_to("/v1/status");
+    let child = remote_watcher(&lab, &["run", "watch", &key]);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    lab.server.delay_answers(Duration::from_millis(1500));
+    while lab.server.requests_to("/v1/status") == checks {
+        assert!(
+            Instant::now() < deadline,
+            "the watcher did not check the claim"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    lab.server.delay_answers(Duration::ZERO);
+
+    let stopped = succeeded(lab.yw(&["run", "stop", &key]));
+    assert!(text(&stopped.stdout).contains("stopped"));
+    wait_for_watcher(child);
+    assert_eq!(lab.item_json(&item)["claim"], Value::Null);
+    assert_eq!(lab.calls("implement"), 1);
+}
+
+#[test]
+fn a_watcher_ends_at_a_server_that_keeps_no_answers() {
+    let lab = lab(true);
+    let (_, key) = waiting(&lab, 122);
+    lab.server.omit_route_once("GET", "/v1/run-questions");
+    let ended = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert!(!ended.status.success());
+    assert!(text(&ended.stderr).contains("older than this client"));
 }
 
 #[test]

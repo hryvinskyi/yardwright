@@ -2412,8 +2412,9 @@ Answers
 `worktrees` counts the worktree holds that ended. Refusals: `not_found` for a handle the project has no member of, or
 one removed before; `self_removal` (`409`) for the caller's own handle. A removed member is left out of `GET /v1/members`.
 
-`POST /v1/admin/members/{handle}/tokens` revokes every token of the member and ends the browser sessions those tokens
-opened, then answers `201 { "member": member, "token": "yw_…" }`.
+`POST /v1/admin/members/{handle}/tokens` revokes every token of the member, ends the browser sessions those tokens
+opened and unlinks the member's notification channels, then answers `201 { "member": member, "token": "yw_…" }`. The
+member confirms each channel again.
 
 `DELETE /v1/admin/threads/{id}` deletes a conversation of the project with every message in it, whether or not the
 admin may read it, and answers `{ "thread_id": 31, "messages": 2 }`; the log keeps `thread_deleted` and nothing of the
