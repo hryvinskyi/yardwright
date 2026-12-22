@@ -951,6 +951,7 @@ timeout = "2h"                     # how long one commit is waited for (default 
 every = "30s"                      # how often GitHub is asked (default 30s)
 required = ["tests"]               # checks that must have accepted the commit, beside every other that started
 person = ["advisories"]            # checks whose refusal is yours to settle, never the agent's (default: none)
+bring_in_base = true               # bring the base in when it has ended a refusal of person's checks (default false)
 reruns = 1                         # how often refused GitHub Actions jobs run again before the agent gets them (default 0)
 comment = "/deploy {commit}"       # said on the pull request once for each accepted commit (default: nothing)
 ```
@@ -966,12 +967,22 @@ when the commit has no check, or only skipped ones.
 | All accept the commit | Says `comment` on the pull request and waits for you. |
 | One refuses it | Starts the refused jobs again up to `reruns` times. Then it gives the end of each job's log to the implementer as a fix round. The fix passes your own checks and the review again and goes into the same pull request. |
 | Only checks named in `person` refuse it | Leaves the pull request to you, after the same `reruns`. Settle the cause, let the check run, then use `yw run resume <run>`. |
+| Only checks named in `person` refuse it, and the base's newest commit passes them | With `bring_in_base`, brings the base into the pull request and follows the checks on the new commit. See below. |
 | One refuses it and the agent finds nothing to change | Leaves the pull request to you. The commit is not sent round again. |
 | One refuses it after the run gave its worktree back | Leaves the pull request to you. This happens when you resume after a stop, a timeout or a cancelled check. |
 | Somebody changes the branch or the base, or merges or closes the pull request, while the agent works on a fix | Leaves the pull request as it is. The fix stays on the run's local branch. |
 | One was cancelled or needs a person | Leaves the pull request to you. Let the check run, then use `yw run resume <run>`. |
 | No answer within `timeout` | Leaves the pull request to you. Resume to wait again. |
 | The branch holds a commit the run did not push | Leaves the pull request to you, without a comment. |
+
+A check can refuse a commit for a cause outside the work, such as a security advisory for a library that the base
+already updated. To run the check again does not help then: GitHub runs it on the old merge of the two. With
+`bring_in_base = true` the run compares the refusal with the newest commit of the base. If that commit passes each check
+that refuses, and the pull request does not hold it yet, the run has GitHub merge the base into the branch, as its
+button **Update branch** does. `comment` then names the new commit. If GitHub cannot merge the two, or the checks refuse
+the new commit, the run leaves the pull request to you: the agent's worktree does not hold that merge. The checks
+named in `person` must also run on the commits of the base. If the base gets the fix later, `yw run resume <run>` looks
+again.
 
 `rounds`, `time`, `budget_usd` and `tokens` cover these fix rounds too. When one of them is spent, the pull request
 stays open as it was last published. The run says why it stopped, and keeps an unpublished fix on the run's local
@@ -984,7 +995,7 @@ again and then retries it, without the agents. A comment can start a deployment 
 when passing checks are all your project asks for that step.
 
 The log text of a refused job goes to the agent. GitHub masks only the secrets it knows, so keep others out of the
-logs. To start jobs again and to comment, the account `gh` uses needs write access to the repository.
+logs. To start jobs again, to comment and to bring the base in, the account `gh` uses needs write access to the repository.
 
 A run keeps its pool worktree while it waits. Count that when you size the pool.
 

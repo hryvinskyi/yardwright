@@ -461,6 +461,84 @@ fn an_agent_is_told_only_of_the_refusals_that_are_not_a_persons() {
     assert_eq!(said(&lab), [""; 0]);
 }
 
+/// A run whose pull request only a person's check, `advisories`, refused, left to the person, and a
+/// base that has got the file which ends the refusal since.
+fn mended_on_the_base(number: u32) -> (Lab, String, String) {
+    let lab = watched("", "person = [\"advisories\"]\nbring_in_base = true");
+    fs::write(lab.bin.join("ci-advisories"), "advisory.txt").unwrap();
+    let item = lab.item(number, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let out = text(&ran.stdout);
+    assert!(out.contains("its checks refuse the commit"), "{out}");
+    assert!(!asked_for_the_base(&lab), "the base refuses it as well");
+    mend_the_base(&lab);
+    (lab, item, Lab::key(&ran))
+}
+
+fn mend_the_base(lab: &Lab) {
+    fs::write(lab.api.join("advisory.txt"), "settled\n").unwrap();
+    for args in [
+        &["add", "advisory.txt"][..],
+        &["commit", "-q", "-m", "Settle the advisory"],
+        &["push", "-q", "origin", "main"],
+    ] {
+        git(&lab.api, args);
+    }
+}
+
+fn asked_for_the_base(lab: &Lab) -> bool {
+    fs::read_to_string(lab.bin.join("forge-calls"))
+        .unwrap()
+        .contains("/update-branch")
+}
+
+#[test]
+fn a_refusal_mended_on_the_base_ends_once_the_run_has_the_base_brought_in() {
+    let (lab, item, key) = mended_on_the_base(72);
+    let checked = published(&lab, &item);
+    let resumed = lab.yw(&["run", "resume", &key]);
+    let out = text(&resumed.stdout);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert!(out.contains("the comment was posted"), "{out}");
+    let merge = published(&lab, &item);
+    let parents = git(&lab.remote(), &["log", "-1", "--format=%P", &merge]);
+    let main = git(&lab.remote(), &["rev-parse", "main"]);
+    assert_eq!(parents.trim(), format!("{checked} {}", main.trim()));
+    assert_eq!(said(&lab), [format!("/deploy {merge}")]);
+    assert_eq!((lab.calls("implement"), lab.calls("review")), (1, 1));
+}
+
+#[test]
+fn work_that_does_not_hold_with_the_base_is_left_to_the_person() {
+    let lab = watched("", "person = [\"advisories\"]\nbring_in_base = true");
+    fs::write(lab.bin.join("ci-advisories"), "advisory.txt").unwrap();
+    fs::write(lab.bin.join("ci-breaks-with"), "advisory.txt").unwrap();
+    let item = lab.item(73, "Skip refunds of zero");
+    let run = waiting(&lab, &item);
+    mend_the_base(&lab);
+    fs::remove_file(lab.bin.join("ci-slow")).unwrap();
+    let out = text(&run.wait_with_output().unwrap().stdout);
+    assert!(
+        out.contains("its checks refuse the commit with the base brought in"),
+        "{out}"
+    );
+    assert_eq!((lab.calls("implement"), said(&lab)), (1, vec![]));
+}
+
+#[test]
+fn a_base_the_forge_cannot_bring_in_is_left_to_the_person_and_so_is_their_merge() {
+    let (lab, _, key) = mended_on_the_base(74);
+    fs::write(lab.bin.join("refuse-base"), "").unwrap();
+    let out = text(&lab.yw(&["run", "resume", &key]).stdout);
+    assert!(out.contains("its checks refuse the commit"), "{out}");
+
+    fs::remove_file(lab.bin.join("refuse-base")).unwrap();
+    fs::write(lab.bin.join("overtake-base"), "").unwrap();
+    let out = text(&lab.yw(&["run", "resume", &key]).stdout);
+    assert!(out.contains("somebody pushed another commit"), "{out}");
+    assert_eq!(said(&lab), [""; 0]);
+}
+
 #[test]
 fn a_text_whose_answer_was_lost_is_still_the_runs_to_change() {
     let lab = meddled("", "[ $round != 3 ] || rm -f \"$here/lose-text\"");

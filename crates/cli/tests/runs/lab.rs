@@ -26,8 +26,12 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// said on the pull request, `title` and `body` its text. A file `stop-in-log` has the run's process
 /// asked to stop while it reads a job's log, once. With a file `refuse-text` it changes no text;
 /// with `lose-text` it changes it and fails, as a connection lost before the answer came would. A
-/// file `ci-advisories` adds a check `advisories` that refuses every commit, and `retargeted` holds
-/// another base the pull request was given.
+/// file `ci-advisories` adds a check `advisories` that refuses every commit but one that holds the
+/// file it names, and `retargeted` holds another base the pull request was given. With a file
+/// `ci-breaks-with`, `tests` refuses a commit that holds the file it names. The base is brought into
+/// the pull request as GitHub does it, a moment after its answer, unless a file `refuse-base` is
+/// there; with a file `overtake-base` a merge somebody made on their machine lands on the branch in
+/// its place.
 const GH: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 [ "$1 $2" = 'api --method' ] || exit 2
@@ -107,6 +111,9 @@ case "$method $endpoint" in
   done
   load_state
   base=$(cat "$here/retargeted" 2>/dev/null)
+  if [ -f "$here/base-comes" ]; then
+    at_remote update-ref "refs/heads/$head" "$(cat "$here/base-comes")"; rm "$here/base-comes"
+  fi
   printf 'HTTP/2 200 OK\r\n\r\n'
   reply ;;
 "GET repos/acme/api/commits/"*"/check-runs?"*)
@@ -117,6 +124,7 @@ case "$method $endpoint" in
     conclusion=failure
   fi
   if [ -f "$here/ci-flaky" ] && [ "$id" = 100 ]; then conclusion=failure; fi
+  if [ -f "$here/ci-breaks-with" ] && at_remote cat-file -e "$sha:$(cat "$here/ci-breaks-with")"; then conclusion=failure; fi
   if [ -f "$here/ci-slow" ]; then
     touch "$here/ci-asked"
     answer '200 OK' '{"check_runs":[{"id":100,"name":"tests","status":"in_progress","conclusion":null}]}'
@@ -124,7 +132,9 @@ case "$method $endpoint" in
   fi
   more=
   if [ -f "$here/ci-advisories" ]; then
-    more=',{"id":900,"name":"advisories","status":"completed","conclusion":"failure"}'
+    advisories=failure
+    if [ -s "$here/ci-advisories" ] && at_remote cat-file -e "$sha:$(cat "$here/ci-advisories")"; then advisories=success; fi
+    more=',{"id":900,"name":"advisories","status":"completed","conclusion":"'$advisories'"}'
   fi
   answer '200 OK' "{\"check_runs\":[{\"id\":$id,\"name\":\"tests\",\"status\":\"completed\",\"conclusion\":\"$conclusion\",\"details_url\":\"https://github.com/acme/api/actions/runs/31/job/$id\",\"app\":{\"slug\":\"github-actions\"}}$more]}" ;;
 "GET repos/acme/api/commits/"*"/status?"*) answer '200 OK' '{"statuses":[]}' ;;
@@ -137,6 +147,22 @@ case "$method $endpoint" in
   range=${endpoint#*/compare/}; range=${range%%\?*}
   if at_remote merge-base --is-ancestor "${range%%...*}" "${range##*...}"; then answer '200 OK' '{"status":"ahead"}'
   else answer '200 OK' '{"status":"diverged"}'; fi ;;
+"GET repos/acme/api/git/ref/heads/main") answer '200 OK' "{\"object\":{\"sha\":\"$(at_remote rev-parse main)\"}}" ;;
+"GET repos/acme/api/git/commits/"*)
+  parents=$(at_remote log -1 --format=%P "${endpoint##*/}" | tr ' ' '\n' | sed 's/.*/{"sha":"&"}/' | paste -sd, -)
+  committer=$(at_remote log -1 --format=%ce "${endpoint##*/}")
+  verified=false; [ "$committer" != noreply@github.com ] || verified=true
+  answer '200 OK' "{\"parents\":[$parents],\"committer\":{\"email\":\"$committer\"},\"verification\":{\"verified\":$verified}}" ;;
+"PUT repos/acme/api/pulls/7/update-branch")
+  head=$(basename "$(ls "$here"/prs/*)" | sed 's|_|/|g')
+  old=$(at_remote rev-parse "refs/heads/$head")
+  if [ -f "$here/refuse-base" ] || [ "$(cat)" != "{\"expected_head_sha\":\"$old\"}" ]; then answer '422 Unprocessable' '{}'; exit 1; fi
+  committer=noreply@github.com
+  [ ! -f "$here/overtake-base" ] || committer=bob@example.com
+  export GIT_AUTHOR_NAME=Alice GIT_AUTHOR_EMAIL=alice@example.com GIT_COMMITTER_NAME=Somebody GIT_COMMITTER_EMAIL=$committer
+  new=$(at_remote commit-tree -p "$old" -p main -m 'Merge main' "$(at_remote merge-tree --write-tree "$old" main)")
+  echo "$new" > "$here/base-comes"
+  answer '202 Accepted' '{}' ;;
 "PATCH repos/acme/api/pulls/7")
   if [ -f "$here/refuse-text" ]; then answer '502 Bad Gateway' '{}'; exit 1; fi
   printf '%s' "$title" > "$here/title"

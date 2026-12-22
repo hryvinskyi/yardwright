@@ -20,6 +20,7 @@ use yw_run::{Forge, ForgeError, NewPullRequest, PrState};
 use crate::supervise::{CaptureError, NEVER, capture};
 use crate::trees::Trees;
 
+mod base;
 mod ci;
 mod publication;
 pub use ci::CiJob;

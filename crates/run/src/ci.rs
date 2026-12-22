@@ -51,9 +51,85 @@ pub fn judge_ci(checks: &[CiCheck], required: &[String]) -> CiStanding {
     }
 }
 
+/// Whether every check that refuses the commit is one of `person`, whose refusals a person settles.
+pub fn refused_for_a_person(checks: &[CiCheck], person: &[String]) -> bool {
+    let mut refusing = checks
+        .iter()
+        .filter(|check| check.standing == CiStanding::Refused)
+        .peekable();
+    refusing.peek().is_some() && refusing.all(|check| person.contains(&check.name))
+}
+
+/// Whether the refusal of the commit is over on the newest commit of its base, whose checks are
+/// `base`: each check that refuses the commit accepts that one, and nothing under its name says
+/// otherwise there.
+pub fn mended_on_the_base(commit: &[CiCheck], base: &[CiCheck]) -> bool {
+    commit
+        .iter()
+        .filter(|check| check.standing == CiStanding::Refused)
+        .all(|refusing| {
+            let mut there = base
+                .iter()
+                .filter(|check| check.name == refusing.name)
+                .filter(|check| check.standing != CiStanding::Skipped)
+                .peekable();
+            there.peek().is_some() && there.all(|check| check.standing == CiStanding::Passed)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn checks(checks: &[(&str, CiStanding)]) -> Vec<CiCheck> {
+        checks
+            .iter()
+            .map(|(name, standing)| CiCheck {
+                name: (*name).to_owned(),
+                standing: *standing,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_refusal_is_a_persons_only_when_no_other_check_refuses() {
+        use CiStanding::{Passed, Refused};
+        let person = ["advisories".to_owned()];
+        let cases: [(&[(&str, CiStanding)], bool); 3] = [
+            (&[("advisories", Refused), ("tests", Passed)], true),
+            (&[("advisories", Refused), ("tests", Refused)], false),
+            (&[("advisories", Passed), ("tests", Passed)], false),
+        ];
+        for (commit, expected) in cases {
+            assert_eq!(
+                refused_for_a_person(&checks(commit), &person),
+                expected,
+                "{commit:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_refusal_is_mended_only_where_the_base_shows_that_it_is() {
+        use CiStanding::{Passed, Refused, Running, Skipped};
+        let commit = checks(&[("advisories", Refused), ("tests", Passed)]);
+        let cases: [(&[(&str, CiStanding)], bool); 7] = [
+            (&[("advisories", Passed)], true),
+            (&[("advisories", Passed), ("tests", Refused)], true),
+            (&[("advisories", Skipped), ("advisories", Passed)], true),
+            (&[("advisories", Refused), ("advisories", Passed)], false),
+            (&[("advisories", Running)], false),
+            (&[("advisories", Skipped)], false),
+            (&[("tests", Passed)], false),
+        ];
+        for (base, expected) in cases {
+            assert_eq!(
+                mended_on_the_base(&commit, &checks(base)),
+                expected,
+                "{base:?}"
+            );
+        }
+    }
 
     #[test]
     fn a_commit_is_accepted_only_when_every_check_it_needs_has_answered() {

@@ -112,8 +112,14 @@ pub struct Record {
 /// The wait for the forge's checks on one published commit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CiRecord {
-    /// The commit they judge.
+    /// The commit the run published.
     pub head: CommitSha,
+    /// Whether the run asked the forge to bring the base into the pull request.
+    #[serde(default)]
+    pub base_asked: bool,
+    /// The commit the forge made of the published one and the base, which the checks judge since.
+    #[serde(default)]
+    pub with_base: Option<CommitSha>,
     /// How the last wait ended; none while one goes on.
     pub outcome: Option<CiOutcome>,
     /// How many times refused jobs were started again on this commit.
@@ -128,11 +134,22 @@ impl CiRecord {
     pub fn of(head: CommitSha) -> Self {
         Self {
             head,
+            base_asked: false,
+            with_base: None,
             outcome: None,
             reruns: 0,
             restarted: BTreeSet::new(),
             commented: false,
         }
+    }
+
+    /// Follows the checks of `head`, which holds the published commit and the base, from here on.
+    pub fn go_on_with(&mut self, head: CommitSha) {
+        *self = Self {
+            base_asked: true,
+            with_base: Some(head),
+            ..Self::of(self.head.clone())
+        };
     }
 }
 

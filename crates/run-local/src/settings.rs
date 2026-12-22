@@ -71,6 +71,10 @@ pub struct CiSettings {
     /// The checks whose refusal is a person's to settle, because its cause lies outside the work.
     #[serde(default)]
     pub person: Vec<String>,
+    /// Whether the base is brought into the pull request when nothing but `person` refuses the
+    /// commit and the base's newest commit shows that the cause is mended there.
+    #[serde(default)]
+    pub bring_in_base: bool,
     /// How many times refused checks run again on a commit before the refusal goes to the agent.
     pub reruns: u32,
     /// What is said on the pull request, once for each accepted commit.
@@ -282,6 +286,8 @@ struct CiTable {
     #[serde(default)]
     person: Vec<String>,
     #[serde(default)]
+    bring_in_base: bool,
+    #[serde(default)]
     reruns: u32,
     comment: Option<String>,
 }
@@ -302,6 +308,11 @@ impl CiTable {
                 "every check in required and person has a name",
             ));
         }
+        if self.bring_in_base && self.person.is_empty() {
+            return Err(SettingsError::Ci(
+                "bring_in_base answers the refusals of the checks in person, and there is none",
+            ));
+        }
         Ok(CiSettings {
             timeout: positive(
                 self.timeout,
@@ -315,6 +326,7 @@ impl CiTable {
             )?,
             required: self.required,
             person: self.person,
+            bring_in_base: self.bring_in_base,
             reruns: self.reruns,
             comment: self.comment.map(CiComment::try_from).transpose()?,
         })
@@ -483,6 +495,7 @@ mod tests {
             "comment = \"/deploy {commit} {branch}\"",
             "timeout = \"0m\"",
             "required = [\" \"]",
+            "bring_in_base = true",
         ] {
             assert!(
                 matches!(settings(refused), Err(SettingsError::Ci(_))),
