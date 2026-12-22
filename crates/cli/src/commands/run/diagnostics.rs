@@ -15,7 +15,9 @@ use yw_client::locations::Locations;
 use yw_client::paths::{own_dir, plain};
 use yw_client::worktree_pool::{read_settings, settings_file};
 use yw_run::{AgentProfile, AgentProgram, Spent};
-use yw_run_local::{ProgramError, Programs, RunSettings, WorktreeMode, choose_explicit};
+use yw_run_local::{
+    ProgramError, Programs, RunSettings, WorktreeMode, choose_explicit, remakes_merges,
+};
 
 use crate::commands::worktree::pool::Pool;
 use crate::failure::Failure;
@@ -63,6 +65,14 @@ pub(super) fn settings(dirs: &GitDirs) -> Result<RunSettings, Failure> {
             format!("{} is not valid: {error}", path.display()),
         )
     })?;
+    if settings.ci.as_ref().is_some_and(|ci| ci.bring_in_base)
+        && !remakes_merges().is_ok_and(|able| able)
+    {
+        return Err(Failure::config(
+            "git_too_old",
+            "bring_in_base needs Git 2.41 or newer: the run makes the forge's merge again to compare it.",
+        ));
+    }
     if read_settings(dirs, &dirs.main_work_tree().ok_or_else(missing_pool)?)
         .map_err(|_| missing_pool())?
         .is_some()

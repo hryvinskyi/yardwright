@@ -151,7 +151,7 @@ case "$method $endpoint" in
   range=${endpoint#*/compare/}; range=${range%%\?*}
   if at_remote merge-base --is-ancestor "${range%%...*}" "${range##*...}"; then answer '200 OK' '{"status":"ahead"}'
   else answer '200 OK' '{"status":"diverged"}'; fi ;;
-"GET repos/acme/api/git/ref/heads/main") answer '200 OK' "{\"object\":{\"sha\":\"$(at_remote rev-parse main)\"}}" ;;
+"GET repos/acme/api/git/ref/heads/main") answer '200 OK' "{\"object\":{\"sha\":\"$(at_remote rev-parse refs/heads/main)\"}}" ;;
 "GET repos/acme/api/git/commits/"*)
   parents=$(at_remote log -1 --format=%P "${endpoint##*/}" | tr ' ' '\n' | sed 's/.*/{"sha":"&"}/' | paste -sd, -)
   committer=$(at_remote log -1 --format=%ce "${endpoint##*/}")
@@ -204,7 +204,8 @@ case "$method $endpoint" in
 esac
 "#;
 
-/// Gives only the lab's local bare push destination a REST identity. All git operations
+/// Gives only the lab's local bare push destination a REST identity, and says it is the version in a
+/// file `git-version` where there is one. All git operations
 /// still run with real git, including resolving every push URL before substituting the fixture.
 const GIT: &str = r#"#!/bin/sh
 if [ "$1" = -C ] && [ "$3 $4 $5 $6" = 'remote get-url --push --all' ]; then
@@ -237,6 +238,8 @@ elif [ "$1" = -C ] && [ "$3" = ls-remote ] && [ "$4" != --get-url ]; then
     fi ;;
   esac
   printf '%s' "$result"
+elif [ "$1" = --version ] && [ -f "$(dirname "$0")/git-version" ]; then
+  cat "$(dirname "$0")/git-version"
 elif [ "$1" = -C ] && [ "$3" = fetch ] && [ "$6" = --no-write-fetch-head ]; then
   here=$(cd "$(dirname "$0")" && pwd)
   exec /usr/bin/git -C "$2" fetch --quiet --no-tags --no-write-fetch-head -- "$(dirname "$here")/remote.git" "$9"

@@ -247,9 +247,9 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         if publication::clear_handoff_pending(&mut record) {
             checkpoint(&journal, &record)?;
         }
-        if matches!(
+        if !matches!(
             record.progress.run.state(),
-            State::WaitingForCi(_) | State::WaitingForPerson(_)
+            State::Merged(_) | State::Rejected(_)
         ) {
             let current = settings(&checkout_of(&record)?)?;
             wait_as_now(&mut record, &current);

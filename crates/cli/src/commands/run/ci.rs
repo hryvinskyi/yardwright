@@ -174,8 +174,10 @@ async fn answer(
             Ok(Look::Moved) => return Ok(Answer::Left(CiOutcome::OtherCommit)),
             Ok(Look::Catching) => accepted_before = false,
             Ok(Look::WithBase(head)) => {
-                (started, accepted_before) = (Instant::now(), false);
-                (base_comes, base_is_in) = (false, true);
+                if !base_is_in {
+                    started = Instant::now();
+                }
+                (accepted_before, base_comes, base_is_in) = (false, false, true);
                 if let Some(ci) = &mut record.ci {
                     ci.go_on_with(head);
                 }

@@ -985,11 +985,12 @@ agent's worktree does not hold that merge. The checks named in `person` must als
 base gets the fix later, `yw run resume <run>` looks again.
 
 The run goes on with such a merge whoever asked GitHub for it, but only when GitHub signed it and it holds exactly what
-Git on this machine makes of the two commits. A merge with a conflict that somebody settled, or with anything else in it,
-is a commit the run did not push. This needs Git 2.38 or newer.
+Git on this machine makes of the two commits, without your merge drivers, attributes and rename settings. A merge with a
+conflict that somebody settled, or with anything else in it, is a commit the run did not push. `bring_in_base` needs
+Git 2.41 or newer.
 
 `yw run resume <run>` follows `[run.ci]` as it reads now, not as it read when the run started. The other settings stay
-those of the start. You can change `[run.ci]` while other runs work. If `run.toml` is not valid, the run does not resume.
+those of the start. You can change `[run.ci]` while other runs work: they keep what it said when they started. If `run.toml` is not valid, the run does not resume.
 If `[run.ci]` is gone, a run that waited for the checks is left to you.
 
 `yw --json run status` says where the checks stand in `ci`: the `commit` they judge, the `outcome` of the last wait and

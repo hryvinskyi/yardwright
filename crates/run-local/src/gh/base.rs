@@ -16,15 +16,20 @@ impl GhForge {
     /// # Errors
     /// A forge error when either commit cannot be read.
     pub fn newer_base(&self, target: &PublicationTarget) -> Result<Option<CommitSha>, ForgeError> {
+        let base = self.base_head(target)?;
+        let held = self.contains(&target.repository, &base, target.head.as_str())?;
+        Ok((!held).then_some(base))
+    }
+
+    /// The commit the branch `target.base` is at. Its name alone can also be a tag's.
+    fn base_head(&self, target: &PublicationTarget) -> Result<CommitSha, ForgeError> {
         #[derive(Deserialize)]
         struct Reference {
             object: Object,
         }
         let endpoint = format!("repos/{}/git/ref/heads/{}", target.repository, target.base);
         let (base, _): (Reference, _) = self.get(self.budget(), &endpoint)?;
-        let base = base.object.sha;
-        let held = self.contains(&target.repository, &base, target.head.as_str())?;
-        Ok((!held).then_some(base))
+        Ok(base.object.sha)
     }
 
     /// Asks GitHub to merge the base into the pull request's branch while that is at the published
@@ -87,7 +92,11 @@ impl GhForge {
             return Ok(None);
         };
         let of_the_two = own.sha == target.head
-            && self.contains(&target.repository, &brought.sha, target.base.as_str())?;
+            && self.contains(
+                &target.repository,
+                &brought.sha,
+                self.base_head(target)?.as_str(),
+            )?;
         Ok(of_the_two.then(|| brought.sha.clone()))
     }
 }

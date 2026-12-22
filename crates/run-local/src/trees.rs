@@ -321,20 +321,7 @@ impl Trees {
     ) -> Result<String, TreeError> {
         let mut command = git_command(dir);
         command.args(arguments);
-        let (deadline, stop) = self.budget.as_ref().map_or_else(
-            || (Instant::now() + Duration::from_secs(120), &NEVER),
-            |(deadline, stop)| (*deadline, stop.as_ref()),
-        );
-        let output =
-            capture(command, None, deadline, stop).map_err(|failure| match failure.error {
-                CaptureError::Io(error) => TreeError::NotRun(error),
-                CaptureError::OutOfTime => TreeError::RemoteOutOfTime,
-                CaptureError::Stopped => TreeError::RemoteStopped,
-                CaptureError::TooLarge => TreeError::Refused {
-                    command: operation.to_owned(),
-                    said: "the remote operation exceeded its output limit".to_owned(),
-                },
-            })?;
+        let output = self.within_budget(command, operation)?;
         if !output.status.success() {
             return Err(TreeError::Refused {
                 command: operation.to_owned(),
@@ -344,6 +331,27 @@ impl Trees {
         Ok(String::from_utf8_lossy(&output.stdout)
             .trim_end()
             .to_owned())
+    }
+
+    /// Runs `command`, which can wait for the remote, until the run's time is up or it is stopped.
+    fn within_budget(
+        &self,
+        command: Command,
+        operation: &'static str,
+    ) -> Result<Output, TreeError> {
+        let (deadline, stop) = self.budget.as_ref().map_or_else(
+            || (Instant::now() + Duration::from_secs(120), &NEVER),
+            |(deadline, stop)| (*deadline, stop.as_ref()),
+        );
+        capture(command, None, deadline, stop).map_err(|failure| match failure.error {
+            CaptureError::Io(error) => TreeError::NotRun(error),
+            CaptureError::OutOfTime => TreeError::RemoteOutOfTime,
+            CaptureError::Stopped => TreeError::RemoteStopped,
+            CaptureError::TooLarge => TreeError::Refused {
+                command: operation.to_owned(),
+                said: "the remote operation exceeded its output limit".to_owned(),
+            },
+        })
     }
 
     /// The remote `base` is a branch of, if it is one, and the branch's name there.
@@ -404,8 +412,8 @@ impl Trees {
     /// added to, does not.
     ///
     /// # Errors
-    /// The commits could not be fetched from the publication's destination, or this Git cannot
-    /// merge without a work tree.
+    /// The commits could not be fetched from the publication's destination, or Git could not merge
+    /// them.
     pub fn is_plain_merge(
         &self,
         base: &str,
@@ -418,10 +426,10 @@ impl Trees {
         self.fetch(&self.checkout, &destination, &branch)?;
         let tree = format!("{merge}^{{tree}}");
         let holds = git(&self.checkout, ["rev-parse", "--verify", "--quiet", &tree])?;
-        let merged = git_command(&self.checkout)
-            .args(["merge-tree", "--write-tree", "--no-messages"])
-            .args([target.head.as_str(), brought.as_str()])
-            .output()?;
+        let merged = self.within_budget(
+            merging_as_the_forge_does(&self.checkout, &target.head, brought),
+            "merge-tree",
+        )?;
         match merged.status.code() {
             Some(0) => Ok(String::from_utf8_lossy(&merged.stdout).trim() == holds.trim()),
             // The two conflict, so whatever settled that is a person's.
@@ -950,6 +958,45 @@ fn run<A: AsRef<OsStr>>(dir: &Path, arguments: impl IntoIterator<Item = A>) -> i
         .args(arguments)
         .stdin(Stdio::null())
         .output()
+}
+
+/// The merge of the two commits as a tree, made without this machine's own ways to merge: the forge
+/// knows neither its merge drivers and attributes nor its settings for renames.
+fn merging_as_the_forge_does(dir: &Path, own: &CommitSha, brought: &CommitSha) -> Command {
+    let no_attributes = if own.as_str().len() == 64 {
+        "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+    } else {
+        "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+    };
+    let mut command = git_command(dir);
+    command
+        .env("GIT_ATTR_SOURCE", no_attributes)
+        .env("GIT_ATTR_NOSYSTEM", "1")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .args(["-c", "core.attributesFile=/dev/null"])
+        .args(["-c", "merge.renames=true"])
+        .args(["-c", "merge.directoryRenames=conflict"])
+        .args(["-c", "merge.renormalize=false"])
+        .args(["merge-tree", "--write-tree", "--no-messages"])
+        .args([own.as_str(), brought.as_str()]);
+    command
+}
+
+/// Whether the Git of this machine merges two commits without a work tree and without the attributes
+/// of the checkout, as [`Trees::is_plain_merge`] has it do: Git 2.41 and newer.
+///
+/// # Errors
+/// Git could not be started.
+pub fn remakes_merges() -> io::Result<bool> {
+    let said = Command::new("git").arg("--version").output()?.stdout;
+    let said = String::from_utf8_lossy(&said);
+    let mut numbers = said
+        .split_whitespace()
+        .nth(2)
+        .unwrap_or_default()
+        .split('.')
+        .map_while(|number| number.parse::<u32>().ok());
+    Ok((numbers.next(), numbers.next()) >= (Some(2), Some(41)))
 }
 
 fn git_command(dir: &Path) -> Command {
