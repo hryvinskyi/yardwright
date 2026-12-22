@@ -122,9 +122,9 @@ pub struct CiRecord {
     pub with_base: Option<CommitSha>,
     /// How the last wait ended; none while one goes on.
     pub outcome: Option<CiOutcome>,
-    /// How many times refused jobs were started again on this commit.
+    /// How many times refused or cancelled jobs were started again on this commit.
     pub reruns: u32,
-    /// The refused jobs that were, so their old answer no longer counts.
+    /// The jobs that were, so their old answer no longer counts.
     pub restarted: BTreeSet<u64>,
     /// Whether the repository's comment for this commit is on the pull request.
     pub commented: bool,

@@ -88,12 +88,30 @@ fn work_the_forges_checks_refuse_is_fixed_on_the_same_pull_request_and_then_appr
 #[test]
 fn a_refusal_that_a_second_run_of_the_job_takes_back_never_reaches_the_agent() {
     let lab = watched("", "reruns = 1");
-    fs::write(lab.bin.join("ci-flaky"), "").unwrap();
+    fs::write(lab.bin.join("ci-flaky"), "failure").unwrap();
     let item = lab.item(52, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
     assert!(ran.status.success(), "{}", text(&ran.stderr));
     assert_eq!(lab.calls("implement"), 1);
     assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+}
+
+#[test]
+fn a_check_the_machine_cut_off_runs_again_while_the_project_allows_it() {
+    for (options, again) in [("reruns = 1", true), ("reruns = 0", false)] {
+        let lab = watched("", options);
+        fs::write(lab.bin.join("ci-flaky"), "cancelled").unwrap();
+        let item = lab.item(53, "Skip refunds of zero");
+        let ran = lab.yw(&["run", &item]);
+        let out = text(&ran.stdout);
+        assert_eq!(lab.calls("implement"), 1, "{options}: {out}");
+        if again {
+            assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+        } else {
+            assert!(out.contains("a check on it was cancelled"), "{out}");
+            assert_eq!(said(&lab), [""; 0]);
+        }
+    }
 }
 
 #[test]
@@ -746,15 +764,14 @@ fn a_text_whose_answer_was_lost_is_still_the_runs_to_change() {
     assert!(body.contains(&format!("Checked commit `{head}`")), "{body}");
 }
 
-#[test]
-fn a_fix_stays_published_when_the_base_moves_right_after_its_push() {
-    let lab = meddled("", "");
+/// Has somebody else's commit reach the base right after the run pushed its work of `round`.
+fn base_moves_after_push(lab: &Lab, round: u32) {
     let hook = lab.remote().join("hooks/post-receive");
     fs::create_dir_all(hook.parent().unwrap()).unwrap();
     fs::write(
         &hook,
         format!(
-            "#!/bin/sh\n[ \"$(cat '{}')\" = 2 ] || exit 0\nexport GIT_AUTHOR_NAME=Bob GIT_AUTHOR_EMAIL=bob@example.com\n\
+            "#!/bin/sh\n[ \"$(cat '{}')\" = {round} ] || exit 0\nexport GIT_AUTHOR_NAME=Bob GIT_AUTHOR_EMAIL=bob@example.com\n\
              export GIT_COMMITTER_NAME=Bob GIT_COMMITTER_EMAIL=bob@example.com\n\
              git update-ref refs/heads/main \"$(git commit-tree -p main -m Later 'main^{{tree}}')\"\n",
             lab.bin.join("implement-count").display()
@@ -767,6 +784,25 @@ fn a_fix_stays_published_when_the_base_moves_right_after_its_push() {
         .status()
         .unwrap();
     assert!(made.success());
+}
+
+#[test]
+fn a_run_that_brings_the_base_in_opens_its_pull_request_when_the_base_moved_after_the_push() {
+    let lab = watched("", "person = [\"advisories\"]\nbring_in_base = true");
+    base_moves_after_push(&lab, 1);
+    let base = git(&lab.remote(), &["rev-parse", "main"]);
+    let item = lab.item(79, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let out = text(&ran.stdout);
+    assert_ne!(base, git(&lab.remote(), &["rev-parse", "main"]));
+    assert!(out.contains("the comment was posted"), "{out}");
+    assert_eq!((lab.creates(), lab.calls("implement")), (1, 1));
+}
+
+#[test]
+fn a_fix_stays_published_when_the_base_moves_right_after_its_push() {
+    let lab = meddled("", "");
+    base_moves_after_push(&lab, 2);
     let base = git(&lab.remote(), &["rev-parse", "main"]);
     let item = lab.item(63, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);

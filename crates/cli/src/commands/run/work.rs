@@ -306,6 +306,7 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
                     "The publication has no recorded run policy.",
                 )
             })?;
+        claim_held_up(&connection, &journal, &mut record, ctx).await?;
         journal.note("resumed");
         let (stop, _signals) = stop_on_signals(&journal);
         return drive(&connection, &journal, record, &settings, None, ctx, stop).await;
@@ -335,6 +336,7 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         println!("Run {key} waits for your answer. {}", how_to_answer(key));
         return Ok(());
     }
+    claim_held_up(&connection, &journal, &mut record, ctx).await?;
     journal.note("resumed");
     let (stop, _signals) = stop_on_signals(&journal);
     drive(
@@ -727,6 +729,7 @@ async fn drive_once(
 ) -> Result<Driven, Failure> {
     let key = record.progress.run.key().clone();
     record.interrupt_stage();
+    record.progress.run.go_on();
     if record.publication.is_none()
         && let Some(limit) = record.progress.run.limit_before_work()
     {
@@ -880,7 +883,7 @@ async fn drive_once(
             text: &text,
         };
         // The rounds wait on processes for as long as the run's time; nothing else runs meanwhile.
-        while record.progress.run.state().is_working() {
+        while record.progress.run.goes_on() {
             let progress = record.progress.clone();
             record.progress = rounds
                 .work_for_publication(
@@ -888,7 +891,8 @@ async fn drive_once(
                     progress,
                     if settings.refs { &issues } else { &[] },
                     &mut |progress, stage| {
-                        let changed_state = record.progress.run.state() != progress.run.state();
+                        let changed_state = record.progress.run.state() != progress.run.state()
+                            || record.progress.run.held_up() != progress.run.held_up();
                         record.progress = progress.clone();
                         if let Some(stage) = stage {
                             record.stage(stage);
@@ -1020,6 +1024,9 @@ async fn drive_once(
     if let State::WaitingForAnswer(questions) = record.progress.run.state() {
         print!("{}", numbered(questions));
         println!("{}", how_to_answer(&key));
+    }
+    if record.progress.run.held_up().is_some() {
+        println!("Settle what held it up, then go on by yw run resume {key}.");
     }
     Ok(Driven::Over)
 }
@@ -1297,6 +1304,25 @@ async fn begin_claim(
     record.claim_in_flight = true;
     checkpoint(journal, record)?;
     Ok(session)
+}
+
+/// Claims the item of a run that was held up again: nothing renewed the claim while the run waited
+/// for the person, and no pull request is opened under a stale one.
+async fn claim_held_up(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+    ctx: &Context,
+) -> Result<(), Failure> {
+    if record.progress.run.held_up().is_none() {
+        return Ok(());
+    }
+    confirm_slot(connection, ctx, record).await?;
+    publication::verify_waiting_claims(connection, record).await?;
+    let session = begin_claim(connection, journal, record).await?;
+    let claimed = claim(connection, record, session).await?;
+    remember_claim(connection, record, claimed).await?;
+    checkpoint(journal, record)
 }
 
 /// Claims the run's item, or claims it again, with its areas and the branch of its tree.
@@ -1968,7 +1994,9 @@ fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunSettings, Fa
     let mut current = usable_settings(dirs)?;
     require_pool(dirs, current.worktree)?;
     wait_as_now(record, &current);
-    // Work already underway keeps the allowances with which it started.
+    if let Some(policy) = &record.policy {
+        keep_allowances(&mut current, &policy.settings);
+    }
     current.limits = record.progress.run.limits();
     if record
         .policy
@@ -1978,6 +2006,14 @@ fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunSettings, Fa
         return Err(changed_policy(record.progress.run.key()));
     }
     Ok(current)
+}
+
+/// Gives work already underway the allowances with which it started. They bound the work and judge nothing, so
+/// they can change for another run while this one works.
+fn keep_allowances(current: &mut RunSettings, started: &RunSettings) {
+    current.limits = started.limits;
+    current.implementer_profile.timeout = started.implementer_profile.timeout;
+    current.reviewer_profile.timeout = started.reviewer_profile.timeout;
 }
 
 fn policy(settings: &RunSettings, programs: &Programs<'_>) -> Policy {
@@ -2040,7 +2076,7 @@ fn verify_active_policy(checkout: &Path, pinned: &Policy, ctx: &Context) -> Resu
     };
     let dirs = GitDirs::at(checkout).ok_or_else(changed)?;
     let mut current = settings(&dirs).map_err(|_| changed())?;
-    current.limits = pinned.settings.limits;
+    keep_allowances(&mut current, &pinned.settings);
     // How a run waits for the forge's checks can change for another run while this one works.
     current.ci.clone_from(&pinned.settings.ci);
     if current != pinned.settings {
@@ -2163,6 +2199,7 @@ fn summary(record: &Record) -> Summary<'_> {
         .or_else(|| record.pending.as_ref().map(PublicationPending::notice));
     let reason = match run.failure() {
         Some(failure) => Reason::Failure(StageResult::failure(failure)),
+        None if run.held_up().is_some() => Reason::Failure(StageResult::HeldUp),
         None if pending.is_some() => Reason::State("publication_pending"),
         None => Reason::State(state),
     };
@@ -2302,7 +2339,14 @@ fn describe(record: &Record) -> String {
         State::Merged(pull_request) => format!("merged as {pull_request}"),
         State::Rejected(pull_request) => format!("{pull_request} was closed without a merge"),
         State::Failed(failure) => failed(failure, record.safe_diagnostics),
-        other => other.name().replace('_', " "),
+        other => {
+            let state = other.name().replace('_', " ");
+            match record.progress.run.held_up() {
+                Some(why) if record.safe_diagnostics => format!("{state}, held up: {why}"),
+                Some(_) => format!("{state}, held up: see its private records"),
+                None => state,
+            }
+        }
     }
 }
 
@@ -2386,14 +2430,14 @@ fn principal(ctx: &Context) -> Principal {
 mod initial_journal {
     use super::*;
 
-    #[test]
-    fn the_first_write_includes_the_destination_even_if_startup_ends_there() {
+    /// A run as it starts, with nothing done yet.
+    pub(super) fn initial() -> InitialRun {
         let key = RunKey::parse("r-0123456789ab").unwrap();
         let settings = RunSettings::parse(
             "[run]\nbase='origin/release'\n[[run.checks]]\nname='build'\ncommand='true'",
         )
         .unwrap();
-        let initial = InitialRun {
+        InitialRun {
             title: "Adjust totals".into(),
             text: String::new(),
             checkout: PathBuf::from("widgets"),
@@ -2407,9 +2451,13 @@ mod initial_journal {
             },
             related: Vec::new(),
             destination: Destination::new("acme/api", "release"),
-        };
+        }
+    }
+
+    #[test]
+    fn the_first_write_includes_the_destination_even_if_startup_ends_there() {
         let mut first = Vec::new();
-        let result = initial.persist(|record| {
+        let result = initial().persist(|record| {
             first = serde_json::to_vec(record).unwrap();
             Err(std::io::ErrorKind::Interrupted.into())
         });

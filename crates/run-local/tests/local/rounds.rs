@@ -14,7 +14,8 @@ use yw_run::{
     Run, Said, Spent, State, Step, Work, read_report, read_review,
 };
 use yw_run_local::{
-    Agents, Checker, Environment, HOOKS_SEEN, Progress, Publisher, Rounds, RunSettings,
+    Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Progress, Publisher, Rounds,
+    RunSettings,
 };
 
 use crate::publish::{GH, fixture_forge};
@@ -179,12 +180,34 @@ impl Factory {
         self.work_with(|_| {})
     }
 
-    fn work_with(&self, mut checkpoint: impl FnMut(&Progress)) -> Progress {
+    fn work_with(&self, checkpoint: impl FnMut(&Progress)) -> Progress {
+        let place = self
+            .bench
+            .trees
+            .make(&key("r-1"), &branch(), &self.settings.base)
+            .unwrap();
+        let run = Run::new(key("r-1"), ItemId(42), self.settings.limits)
+            .after(Step::Prepared(place), Spent::default())
+            .unwrap();
+        let progress = Progress {
+            run,
+            session: None,
+            summary: String::new(),
+            assumptions: Vec::new(),
+            reply: String::new(),
+            title: String::new(),
+        };
+        self.go_on(progress, checkpoint)
+    }
+
+    /// The run's work from where `progress` stands to where it stops.
+    fn go_on(&self, progress: Progress, mut checkpoint: impl FnMut(&Progress)) -> Progress {
         let own = |name: &str| std::env::var_os(name);
         let grace = Duration::from_secs(1);
         let stop = Arc::new(AtomicBool::new(false));
         let agents = Agents::new(Environment::new(&own, &[]), grace, Arc::clone(&stop));
-        let checker = Checker::new(Environment::new(&own, &[]), grace, Arc::clone(&stop));
+        let checker = Checker::new(Environment::new(&own, &[]), grace, Arc::clone(&stop))
+            .trying_again_after(vec![Duration::from_millis(10); 2]);
         let base = self.bench.trees.forge_branch(&self.settings.base).unwrap();
         let forge = fixture_forge(&self.gh, &self.bench.checkout, base);
         let publisher = Publisher::new(&self.bench.trees, &forge);
@@ -204,38 +227,19 @@ impl Factory {
             records: &records,
             stop: &stop,
         };
-        let place = self
-            .bench
-            .trees
-            .make(&key("r-1"), &branch(), &self.settings.base)
-            .unwrap();
-        let run = Run::new(key("r-1"), ItemId(42), self.settings.limits)
-            .after(Step::Prepared(place), Spent::default())
-            .unwrap();
         let item = ItemBrief {
             id: ItemId(42),
             title: "Skip refunds of zero",
             text: "Refunds of zero are charged.",
         };
         rounds
-            .work(
-                &item,
-                Progress {
-                    run,
-                    session: None,
-                    summary: String::new(),
-                    assumptions: Vec::new(),
-                    reply: String::new(),
-                    title: String::new(),
-                },
-                &mut |progress| {
-                    checkpoint(progress);
-                    if Some(progress.run.state()) == self.stop_at.as_ref() {
-                        stop.store(true, Ordering::Relaxed);
-                    }
-                    Ok(())
-                },
-            )
+            .work(&item, progress, &mut |progress| {
+                checkpoint(progress);
+                if Some(progress.run.state()) == self.stop_at.as_ref() {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                Ok(())
+            })
             .unwrap()
     }
 
@@ -254,6 +258,51 @@ fn published() -> State {
 
 fn read(path: &Path) -> String {
     fs::read_to_string(path).unwrap()
+}
+
+/// `command`, once the machine is well again; until then it says that the work is not at fault.
+fn on_a_sick_machine(factory: &Factory, name: &str, command: &str) -> (CheckCommand, PathBuf) {
+    let well = factory.bench.dir.path().join("well");
+    let command = format!("[ -e '{}' ] || exit 75; {command}", well.display());
+    (
+        CheckCommand {
+            name: name.to_owned(),
+            command,
+        },
+        well,
+    )
+}
+
+#[test]
+fn checks_the_machine_holds_up_are_run_again_later_on_the_same_work() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    let (tests, well) = on_a_sick_machine(&factory, "tests", "grep -q skip_zero refund.rs");
+    factory.settings.checks = vec![tests];
+    let mut held_up = factory.work();
+    assert_eq!(*held_up.run.state(), State::Checking);
+    assert!(held_up.run.held_up().unwrap().contains("'tests'"));
+
+    fs::write(well, "").unwrap();
+    held_up.run.go_on();
+    let progress = factory.go_on(held_up, |_| {});
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(factory.implementer.calls(), 1);
+}
+
+#[test]
+fn a_command_held_up_before_the_push_costs_no_second_review() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    let (gate, well) = on_a_sick_machine(&factory, "gate", "true");
+    factory.settings.before_push = vec![gate];
+    let mut held_up = factory.work();
+    assert_eq!(*held_up.run.state(), State::Publishing);
+    assert_eq!(factory.body(), None);
+
+    fs::write(well, "").unwrap();
+    held_up.run.go_on();
+    let progress = factory.go_on(held_up, |_| {});
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(factory.reviewer.calls(), 1);
 }
 
 #[test]

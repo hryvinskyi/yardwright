@@ -94,14 +94,51 @@ fn a_different_policy_is_refused_before_resumed_work() {
 }
 
 #[test]
-fn a_run_cut_off_goes_on_though_the_project_waits_for_other_checks_since() {
+fn a_run_the_machine_held_up_tells_why_and_resumes_at_the_same_checks() {
+    let lab = lab(true);
+    fs::write(lab.bin.join("crash-check"), "").unwrap();
+    let item = lab.item(82, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    // The run as its checks leave it once they were held up for the last time, minutes later.
+    let journal = lab.journal(&key);
+    let mut record: Value = serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
+    record["progress"]["run"]["held_up"] = "The check 'tests' found no database.".into();
+    fs::write(&journal, serde_json::to_vec(&record).unwrap()).unwrap();
+
+    let status = lab.yw(&["run", "status", "--json"]);
+    let told = &serde_json::from_slice::<Value>(&status.stdout).unwrap()[0];
+    assert_eq!(
+        (&told["state"], &told["reason"]),
+        (&"checking".into(), &"held_up".into())
+    );
+    let line = text(&lab.yw(&["run", "status"]).stdout);
+    assert!(
+        line.contains("checking, held up: The check 'tests' found no database."),
+        "{line}"
+    );
+
+    // Long enough for a claim that nothing renews to go stale.
+    lab.server.advance(time::Duration::hours(25));
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert!(
+        text(&resumed.stdout).contains("acme/api#7"),
+        "{}",
+        text(&resumed.stdout)
+    );
+    assert_eq!(lab.calls("implement"), 1);
+}
+
+#[test]
+fn a_run_cut_off_goes_on_though_other_checks_are_waited_for_and_agents_get_more_time_since() {
     let lab = lab(true);
     fs::write(lab.bin.join("crash-check"), "").unwrap();
     let item = lab.item(81, "Skip refunds of zero");
     let key = Lab::key(&lab.yw(&["run", &item]));
     append(
         &lab,
-        "[run.ci]\nevery = \"1s\"\ncomment = \"/ship {commit}\"\n",
+        "[run.ci]\nevery = \"1s\"\ncomment = \"/ship {commit}\"\n\
+         [run.implementer_profile]\ntimeout = \"75m\"\n",
     );
     let resumed = lab.yw(&["run", "resume", &key]);
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));

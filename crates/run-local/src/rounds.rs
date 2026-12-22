@@ -71,7 +71,7 @@ pub struct Rounds<'a> {
 }
 
 impl Rounds<'_> {
-    /// Does the run's work until it waits for a person or ends. Checkpoints record each stage's
+    /// Does the run's work until it waits for a person, is held up or ends. Checkpoints record each stage's
     /// outcome and the intent to launch an agent under a token cap.
     ///
     /// # Errors
@@ -108,7 +108,7 @@ impl Rounds<'_> {
         issues: Option<&[u64]>,
         checkpoint: &mut dyn FnMut(&Progress, Option<StageEvent>) -> io::Result<()>,
     ) -> io::Result<Progress> {
-        while progress.run.state().is_working() && progress.run.workplace().is_some() {
+        while progress.run.goes_on() && progress.run.workplace().is_some() {
             progress = if self.stop.load(Ordering::Relaxed) {
                 Progress {
                     run: apply(&progress.run, Step::Stopped, Spent::default()),
@@ -751,6 +751,7 @@ fn check_failure(outcome: CheckedOutcome) -> Step {
         CheckedOutcome::Stopped => Step::Stopped,
         CheckedOutcome::WorkChanged(why) => Step::Failed(Failure::WorkChanged(why)),
         CheckedOutcome::NotRun(why) => broken(why),
+        CheckedOutcome::HeldUp(why) => Step::HeldUp(why),
         CheckedOutcome::Ran(_) => broken("required commands did not prove the work".to_owned()),
     }
 }

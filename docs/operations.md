@@ -980,8 +980,20 @@ own evidence if required by the project.
 
 A command can fail for a reason the work has nothing to do with: the machine ran out of memory, or a service the tests
 need is down. Have the command exit with status 75 then (`EX_TEMPFAIL`). The run sends nothing back to the agent and
-spends no fix round. It runs the command again after 1 minute, and once more after another 5. If the command exits with
-75 all three times, the run ends and names the file that keeps what it printed. The waits count toward `time`.
+spends no fix round. It runs the command again after 1 minute, and once more after another 5. The waits count toward
+`time`.
+
+If the command exits with 75 all three times, the process ends and the run stays at the same step, with its worktree and
+its claim. `yw run status` shows it as `held up`, with the command and the file that keeps what it printed. With `--json`
+the `reason` is `held_up`. Settle the cause, then use `yw run resume <run>`: the run does that step again, and the work,
+its checks and its review from before stay valid. To give the run up, use `yw run stop <run>`.
+
+No process renews the claim or the hold on the worktree meanwhile. Two limits follow:
+
+- The claim goes stale after `stale_after`, and `yw run resume` renews it. If another person took the item over, the run
+  does not resume. A stale claim on a related item is not renewed: claim that item again first.
+- A worktree from the pool stays with the run for 12 hours. After that, `yw run resume` answers `run_pool_lease_lost` and
+  the run cannot go on. The commits it made stay on its branch.
 
 This holds for `[[run.prepare]]`, `[[run.checks]]` and `[[run.before_push]]`. Any other status except 0 means that the
 work does not hold.
@@ -998,7 +1010,7 @@ every = "30s"                      # how often GitHub is asked (default 30s)
 required = ["tests"]               # checks that must have accepted the commit, beside every other that started
 person = ["advisories"]            # checks whose refusal is yours to settle, never the agent's (default: none)
 bring_in_base = true               # bring the base in when it has ended a refusal of person's checks (default false)
-reruns = 1                         # how often refused GitHub Actions jobs run again before the agent gets them (default 0)
+reruns = 1                         # how often refused and cancelled GitHub Actions jobs run again (default 0)
 comment = "/deploy {commit}"       # said on the pull request once for each accepted commit (default: nothing)
 ```
 
@@ -1017,7 +1029,8 @@ when the commit has no check, or only skipped ones.
 | One refuses it and the agent finds nothing to change | Leaves the pull request to you. The commit is not sent round again. |
 | One refuses it after the run gave its worktree back | Leaves the pull request to you. This happens when you resume after a stop, a timeout or a cancelled check. |
 | Somebody changes the branch or the base, or merges or closes the pull request, while the agent works on a fix | Leaves the pull request as it is. The fix stays on the run's local branch. |
-| One was cancelled or needs a person | Leaves the pull request to you. Let the check run, then use `yw run resume <run>`. |
+| One was cancelled, and none refuses it | Starts the cancelled jobs again, within the same `reruns`: GitHub also cancels a job that runs past its time limit. A job that you cancel is started again too. After that, leaves the pull request to you. Let the check run, then use `yw run resume <run>`. |
+| One needs a person | Leaves the pull request to you. Let the check run, then use `yw run resume <run>`. |
 | No answer within `timeout` | Leaves the pull request to you. Resume to wait again. |
 | The branch holds a commit the run did not push | Leaves the pull request to you, without a comment. |
 
@@ -1030,15 +1043,21 @@ one. If GitHub cannot merge the two, or the checks refuse the new commit, the ru
 agent's worktree does not hold that merge. The checks named in `person` must also run on the commits of the base. If the
 base gets the fix later, `yw run resume <run>` looks again.
 
+With `bring_in_base` a run also opens its pull request when the base moved right after the push. The checks that GitHub
+runs on the event `pull_request` judge the work merged with the new base. A check that runs on `push` judges the branch
+alone, so name at least one `pull_request` check in `required`. Without `bring_in_base` such a run ends, and a new one
+checks and reviews the work on the new base.
+
 The run goes on with such a merge whoever asked GitHub for it, but only when GitHub signed it and it holds exactly what
 Git on this machine makes of the two commits, without your merge drivers, attributes and rename settings. A merge with a
 conflict that somebody settled, or with anything else in it, is a commit the run did not push. `bring_in_base` needs
 Git 2.41 or newer.
 
 `yw run resume <run>` follows `[run.ci]` as it reads now, not as it read when the run started. The other settings stay
-those of the start. You can change `[run.ci]` while other runs work: they keep what it said when
-they started. If `run.toml` is not valid, the run does not resume. If `[run.ci]` is gone, a run that waited for the
-checks is left to you.
+those of the start. You can change `[run.ci]`, the limits of a run and the `timeout` of `[run.implementer_profile]` and
+`[run.reviewer_profile]` while other runs work: they keep what these said when they started. After a change of any other
+setting, a run at work that has not published yet ends without a pull request, and an interrupted one does not resume
+until you take the change back. If `run.toml` is not valid, the run does not resume. If `[run.ci]` is gone, a run that waited for the checks is left to you.
 
 `yw --json run status` says where the checks stand in `ci`: the `commit` they judge, the `outcome` of the last wait and
 whether the comment is posted (`commented`). `outcome` is `accepted`, `refused`, `interrupted`, `timed_out` or
@@ -2010,6 +2029,13 @@ calls are those of 0.5.1, so going back to 0.5.1 needs no snapshot. The change i
    a channel before that, linked or not.
 4. Rotating or revoking a member's token now unlinks that member's notification channels, email and Slack included. Tell
    members to confirm theirs again after a rotation.
+
+**0.7.1, a run keeps its work through more faults around it.** Only `yw run` and `yw worktree list` change, so
+upgrading the client is enough: the server needs no upgrade and no snapshot, and a client of either version works with
+a server of the other. On every machine that runs agents:
+
+1. Let the runs under way end, then `yw self-update`.
+2. Look at `reruns` in `[run.ci]`: a check that GitHub cancelled now uses it too, not only one that failed.
 
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release

@@ -655,6 +655,10 @@ fn a_worktree_with_a_sign_of_life_after_its_release_is_skipped() {
     let pool = Pool::new(2);
     pool.take("agent-1");
     pool.release("worktree1");
+    assert_eq!(
+        pool.listed()["worktrees"][0]["in_use_until"],
+        serde_json::Value::Null
+    );
     let beat = pool.state_file("worktree1", "beat");
     fs::write(&beat, b"").unwrap();
     // A file's change time comes from a coarser clock than the one the release is dated by, so a
@@ -665,6 +669,12 @@ fn a_worktree_with_a_sign_of_life_after_its_release_is_skipped() {
         .unwrap()
         .set_modified(std::time::SystemTime::now() + Duration::from_secs(1))
         .unwrap();
+    assert!(pool.listed()["worktrees"][0]["in_use_until"].is_string());
+    let said = text(&pool.yw(&["worktree", "list"]).stdout);
+    assert!(
+        said.contains("worktree1  prepared; held by nobody, but somebody was at work in it"),
+        "{said}"
+    );
     let out = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
     assert_eq!(status(&out), 0);
     assert_eq!(last_line(&out), pool.worktree("worktree2"));
