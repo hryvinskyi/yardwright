@@ -727,6 +727,7 @@ async fn drive_once(
 ) -> Result<Driven, Failure> {
     let key = record.progress.run.key().clone();
     record.interrupt_stage();
+    record.progress.run.go_on();
     if record.publication.is_none()
         && let Some(limit) = record.progress.run.limit_before_work()
     {
@@ -880,7 +881,7 @@ async fn drive_once(
             text: &text,
         };
         // The rounds wait on processes for as long as the run's time; nothing else runs meanwhile.
-        while record.progress.run.state().is_working() {
+        while record.progress.run.goes_on() {
             let progress = record.progress.clone();
             record.progress = rounds
                 .work_for_publication(
@@ -888,7 +889,8 @@ async fn drive_once(
                     progress,
                     if settings.refs { &issues } else { &[] },
                     &mut |progress, stage| {
-                        let changed_state = record.progress.run.state() != progress.run.state();
+                        let changed_state = record.progress.run.state() != progress.run.state()
+                            || record.progress.run.held_up() != progress.run.held_up();
                         record.progress = progress.clone();
                         if let Some(stage) = stage {
                             record.stage(stage);
@@ -1020,6 +1022,9 @@ async fn drive_once(
     if let State::WaitingForAnswer(questions) = record.progress.run.state() {
         print!("{}", numbered(questions));
         println!("{}", how_to_answer(&key));
+    }
+    if record.progress.run.held_up().is_some() {
+        println!("Settle what held it up, then go on by yw run resume {key}.");
     }
     Ok(Driven::Over)
 }
@@ -2163,6 +2168,7 @@ fn summary(record: &Record) -> Summary<'_> {
         .or_else(|| record.pending.as_ref().map(PublicationPending::notice));
     let reason = match run.failure() {
         Some(failure) => Reason::Failure(StageResult::failure(failure)),
+        None if run.held_up().is_some() => Reason::Failure(StageResult::HeldUp),
         None if pending.is_some() => Reason::State("publication_pending"),
         None => Reason::State(state),
     };
@@ -2302,7 +2308,14 @@ fn describe(record: &Record) -> String {
         State::Merged(pull_request) => format!("merged as {pull_request}"),
         State::Rejected(pull_request) => format!("{pull_request} was closed without a merge"),
         State::Failed(failure) => failed(failure, record.safe_diagnostics),
-        other => other.name().replace('_', " "),
+        other => {
+            let state = other.name().replace('_', " ");
+            match record.progress.run.held_up() {
+                Some(why) if record.safe_diagnostics => format!("{state}, held up: {why}"),
+                Some(_) => format!("{state}, held up: see its private records"),
+                None => state,
+            }
+        }
     }
 }
 

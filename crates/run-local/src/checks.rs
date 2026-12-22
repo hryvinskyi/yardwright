@@ -52,8 +52,11 @@ pub enum CheckedOutcome {
     OutOfTime,
     /// A person stopped them; the one at work was ended with everything it started.
     Stopped,
-    /// One could not be run, or never judged the work; the sentence says why.
+    /// One could not be run; the sentence says why.
     NotRun(String),
+    /// Something other than the work kept one from judging it, each time it ran; the sentence says
+    /// which and where its output is.
+    HeldUp(String),
     /// A command changed the assigned tree.
     WorkChanged(String),
 }
@@ -149,7 +152,7 @@ impl<'a> Checker<'a> {
                 }
             }
             let Some(wait) = waits.next() else {
-                return Err(CheckedOutcome::NotRun(format!(
+                return Err(CheckedOutcome::HeldUp(format!(
                     "The check '{}' says each time that something other than the work made it \
                      fail (exit status {NOT_THE_WORK}). What it printed is in {}",
                     command.name,

@@ -141,6 +141,8 @@ pub enum StageResult {
     UsageUnknown,
     /// No more fix rounds remain.
     RoundsExhausted,
+    /// Something other than the work kept a command from judging it.
+    HeldUp,
     /// A stage failed.
     Failed,
     /// The run was stopped.
@@ -161,6 +163,7 @@ impl StageResult {
             Step::Rebased(_) | Step::Recheck => Self::RecheckRequired,
             Step::Failed(failure) => Self::failure(failure),
             Step::CutOff => Self::AgentFailed,
+            Step::HeldUp(_) => Self::HeldUp,
             Step::Stopped => Self::Stopped,
             _ => Self::Passed,
         }

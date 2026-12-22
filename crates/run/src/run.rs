@@ -101,6 +101,8 @@ pub enum Step {
     Merged,
     /// The pull request was closed without a merge.
     Closed,
+    /// Something other than the work kept a command from judging it; the sentence says which.
+    HeldUp(String),
     /// The work cannot go on.
     Failed(Failure),
     /// A person stopped the run.
@@ -126,6 +128,7 @@ impl Step {
             Self::Unanswered => "unanswered",
             Self::Merged => "merged",
             Self::Closed => "closed",
+            Self::HeldUp(_) => "held_up",
             Self::Failed(_) => "failed",
             Self::Stopped => "stopped",
         }
@@ -185,6 +188,9 @@ pub struct Run {
     published: Option<PrRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     unfinished: Option<Unfinished>,
+    /// What keeps it from the work of its state, until a person has it go on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    held_up: Option<String>,
     state: State,
 }
 
@@ -212,6 +218,7 @@ impl Run {
             cuts: 0,
             published: None,
             unfinished: None,
+            held_up: None,
             state: State::Preparing,
         }
     }
@@ -233,10 +240,14 @@ impl Run {
     /// same fix rounds. Once a pull request is open the run never ends without it: work that cannot
     /// go on leaves it to a person, with [`Run::unfinished`] saying why.
     ///
+    /// A command held up by something other than the work leaves the run in its state, with
+    /// [`Run::held_up`] saying why, so the same work is done again once a person has it go on.
+    ///
     /// # Errors
     /// [`StepRefused`] when a run in this state cannot take the step; the run is as it was.
     pub fn after(&self, step: Step, spent: Spent) -> Result<Self, StepRefused> {
         let mut next = self.clone();
+        next.held_up = None;
         next.state = match (&self.state, step) {
             (State::Preparing, Step::Assigned(workplace)) if self.workplace.is_none() => {
                 next.workplace = Some(workplace);
@@ -330,6 +341,10 @@ impl Run {
             (State::WaitingForCi(pr) | State::WaitingForPerson(pr), Step::Closed) => {
                 State::Rejected(pr.clone())
             }
+            (state, Step::HeldUp(why)) if state.is_working() && !state.is_an_agents() => {
+                next.held_up = Some(why);
+                state.clone()
+            }
             (state, Step::Failed(failure)) if state.is_open() => State::Failed(failure),
             (state, Step::Stopped) if state.is_open() => State::Stopped,
             (state, step) => {
@@ -360,7 +375,26 @@ impl Run {
                 }
             }
         }
+        if !next.state.is_working() {
+            next.held_up = None;
+        }
         Ok(next)
+    }
+
+    /// Whether the work of its state can be done now: it still works, and nothing holds it up.
+    pub const fn goes_on(&self) -> bool {
+        self.state.is_working() && self.held_up.is_none()
+    }
+
+    /// What keeps the run from the work of its state; none while it goes on.
+    pub fn held_up(&self) -> Option<&str> {
+        self.held_up.as_deref()
+    }
+
+    /// Lets the run do the work of its state again, because a person says that what held it up is
+    /// settled.
+    pub fn go_on(&mut self) {
+        self.held_up = None;
     }
 
     /// The limit that prevents doing the current stage.

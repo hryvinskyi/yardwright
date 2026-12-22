@@ -194,7 +194,7 @@ fn a_command_that_never_judges_the_work_ends_the_checks_and_keeps_what_it_printe
         ],
         Duration::from_secs(60),
     );
-    let CheckedOutcome::NotRun(why) = checked.outcome else {
+    let CheckedOutcome::HeldUp(why) = checked.outcome else {
         panic!("the checks judged the work: {:?}", checked.outcome);
     };
     assert!(

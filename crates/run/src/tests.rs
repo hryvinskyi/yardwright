@@ -143,6 +143,7 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
         Step::Unanswered,
         Step::Merged,
         Step::Closed,
+        Step::HeldUp("the database is down".to_owned()),
         Step::Failed(broken()),
         Step::Stopped,
     ];
@@ -156,11 +157,15 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
     let mut table: Vec<(Vec<Step>, Leads)> = vec![
         (
             vec![],
-            vec![("assigned", State::Preparing), ("prepared", item.clone())],
+            vec![
+                ("assigned", State::Preparing),
+                ("prepared", item.clone()),
+                ("held_up", State::Preparing),
+            ],
         ),
         (
             vec![Step::Assigned(workplace())],
-            vec![("prepared", item.clone())],
+            vec![("prepared", item.clone()), ("held_up", State::Preparing)],
         ),
         (
             vec![prepared()],
@@ -176,7 +181,7 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
         ),
         (
             vec![prepared(), Step::Implemented],
-            vec![("checked", State::Reviewing)],
+            vec![("checked", State::Reviewing), ("held_up", State::Checking)],
         ),
         (
             to_review(),
@@ -192,11 +197,15 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
                 ("recheck", State::Rechecking),
                 ("rebased", State::Rechecking),
                 ("published", State::WaitingForPerson(pr())),
+                ("held_up", State::Publishing),
             ],
         ),
         (
             [to_publishing(), vec![rebased()]].concat(),
-            vec![("checked", State::Reviewing)],
+            vec![
+                ("checked", State::Reviewing),
+                ("held_up", State::Rechecking),
+            ],
         ),
     ];
     let over: Vec<(Vec<Step>, Leads)> = vec![
@@ -403,6 +412,28 @@ fn new_work_carries_no_verdict_on_the_work_before_it() {
         rebased.workplace().map(|place| &place.base),
         Some(&sha("bbbb2222"))
     );
+}
+
+#[test]
+fn work_held_up_by_the_machine_is_done_again_once_a_person_has_the_run_go_on() {
+    let held_up = |took| {
+        new_run(limits(Duration::MINUTE, 1, None))
+            .after(prepared(), Spent::default())
+            .and_then(|run| run.after(Step::Implemented, Spent::default()))
+            .and_then(|run| run.after(Step::HeldUp("no memory".to_owned()), Spent::time(took)))
+            .unwrap()
+    };
+    let mut run = held_up(Duration::SECOND);
+    assert_eq!((run.held_up(), run.goes_on()), (Some("no memory"), false));
+    assert_eq!((run.fixes(), run.failure()), (0, None));
+    run.go_on();
+    assert!(run.goes_on());
+    let checked = run.after(checked(&[true]), Spent::default()).unwrap();
+    assert_eq!(*checked.state(), State::Reviewing);
+
+    let late = held_up(Duration::MINUTE);
+    assert_eq!(*late.state(), State::Failed(Failure::Limit(Limit::Time)));
+    assert_eq!(late.held_up(), None);
 }
 
 #[test]

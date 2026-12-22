@@ -980,8 +980,13 @@ own evidence if required by the project.
 
 A command can fail for a reason the work has nothing to do with: the machine ran out of memory, or a service the tests
 need is down. Have the command exit with status 75 then (`EX_TEMPFAIL`). The run sends nothing back to the agent and
-spends no fix round. It runs the command again after 1 minute, and once more after another 5. If the command exits with
-75 all three times, the run ends and names the file that keeps what it printed. The waits count toward `time`.
+spends no fix round. It runs the command again after 1 minute, and once more after another 5. The waits count toward
+`time`.
+
+If the command exits with 75 all three times, the process ends and the run stays at the same step, with its worktree and
+its claim. `yw run status` shows it as `held up`, with the command and the file that keeps what it printed. With `--json`
+the `reason` is `held_up`. Settle the cause, then use `yw run resume <run>`: the run does that step again, and the work,
+its checks and its review from before stay valid. To give the run up, use `yw run stop <run>`.
 
 This holds for `[[run.prepare]]`, `[[run.checks]]` and `[[run.before_push]]`. Any other status except 0 means that the
 work does not hold.
