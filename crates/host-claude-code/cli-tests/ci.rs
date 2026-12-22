@@ -88,12 +88,30 @@ fn work_the_forges_checks_refuse_is_fixed_on_the_same_pull_request_and_then_appr
 #[test]
 fn a_refusal_that_a_second_run_of_the_job_takes_back_never_reaches_the_agent() {
     let lab = watched("", "reruns = 1");
-    fs::write(lab.bin.join("ci-flaky"), "").unwrap();
+    fs::write(lab.bin.join("ci-flaky"), "failure").unwrap();
     let item = lab.item(52, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
     assert!(ran.status.success(), "{}", text(&ran.stderr));
     assert_eq!(lab.calls("implement"), 1);
     assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+}
+
+#[test]
+fn a_check_the_machine_cut_off_runs_again_while_the_project_allows_it() {
+    for (options, again) in [("reruns = 1", true), ("reruns = 0", false)] {
+        let lab = watched("", options);
+        fs::write(lab.bin.join("ci-flaky"), "cancelled").unwrap();
+        let item = lab.item(53, "Skip refunds of zero");
+        let ran = lab.yw(&["run", &item]);
+        let out = text(&ran.stdout);
+        assert_eq!(lab.calls("implement"), 1, "{options}: {out}");
+        if again {
+            assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+        } else {
+            assert!(out.contains("a check on it was cancelled"), "{out}");
+            assert_eq!(said(&lab), [""; 0]);
+        }
+    }
 }
 
 #[test]

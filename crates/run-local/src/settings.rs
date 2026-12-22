@@ -75,7 +75,8 @@ pub struct CiSettings {
     /// commit and the base's newest commit shows that the cause is mended there.
     #[serde(default)]
     pub bring_in_base: bool,
-    /// How many times refused checks run again on a commit before the refusal goes to the agent.
+    /// How many times refused and cancelled checks run again on a commit before a refusal goes to
+    /// the agent, and a check that was cut off to the person.
     pub reruns: u32,
     /// What is said on the pull request, once for each accepted commit.
     pub comment: Option<CiComment>,

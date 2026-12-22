@@ -11,7 +11,9 @@ pub enum CiStanding {
     Skipped,
     /// It refuses the commit.
     Refused,
-    /// It ended without judging the commit: it was cancelled, or it waits for a person.
+    /// It was cut off before it judged the commit, by a person or by the machine it ran on.
+    Cancelled,
+    /// It ended without judging the commit, and only a person can take it further.
     Interrupted,
 }
 
@@ -30,7 +32,8 @@ pub struct CiCheck {
 /// has accepted it. What skipped the commit did not judge it, so it is waited for as a check that
 /// has yet to appear is: another workflow can still bring one. One that refuses decides only when
 /// all have answered, so that the agent is told everything that is wrong at once. A refusal comes
-/// before an interruption: a forge cancels the checks beside one that failed.
+/// before a check that was cut off: a forge cancels the checks beside one that failed. One that
+/// waits for a person does too: to run the others again would not end that wait.
 pub fn judge_ci(checks: &[CiCheck], required: &[String]) -> CiStanding {
     let any = |standing| checks.iter().any(|check| check.standing == standing);
     let accepted = |name: &String| {
@@ -44,6 +47,8 @@ pub fn judge_ci(checks: &[CiCheck], required: &[String]) -> CiStanding {
         CiStanding::Refused
     } else if any(CiStanding::Interrupted) {
         CiStanding::Interrupted
+    } else if any(CiStanding::Cancelled) {
+        CiStanding::Cancelled
     } else if any(CiStanding::Passed) && required.iter().all(accepted) {
         CiStanding::Passed
     } else {
@@ -133,8 +138,8 @@ mod tests {
 
     #[test]
     fn a_commit_is_accepted_only_when_every_check_it_needs_has_answered() {
-        use CiStanding::{Interrupted, Passed, Refused, Running, Skipped};
-        let cases: [(&[(&str, CiStanding)], CiStanding); 11] = [
+        use CiStanding::{Cancelled, Interrupted, Passed, Refused, Running, Skipped};
+        let cases: [(&[(&str, CiStanding)], CiStanding); 14] = [
             (&[], Running),
             (&[("lint", Passed)], Running),
             (&[("tests", Passed)], Passed),
@@ -142,6 +147,9 @@ mod tests {
             (&[("tests", Refused), ("lint", Running)], Running),
             (&[("tests", Refused), ("lint", Interrupted)], Refused),
             (&[("tests", Passed), ("lint", Interrupted)], Interrupted),
+            (&[("tests", Refused), ("lint", Cancelled)], Refused),
+            (&[("tests", Cancelled), ("lint", Interrupted)], Interrupted),
+            (&[("tests", Passed), ("lint", Cancelled)], Cancelled),
             (&[("lint", Refused)], Refused),
             (&[("tests", Passed), ("lint", Skipped)], Passed),
             (&[("tests", Skipped), ("lint", Passed)], Running),

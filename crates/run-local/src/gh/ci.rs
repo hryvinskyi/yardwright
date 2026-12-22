@@ -51,6 +51,7 @@ impl CheckRun {
             ("completed", Some("success")) => CiStanding::Passed,
             ("completed", Some("neutral" | "skipped")) => CiStanding::Skipped,
             ("completed", Some("failure" | "timed_out")) => CiStanding::Refused,
+            ("completed", Some("cancelled")) => CiStanding::Cancelled,
             ("completed", _) => CiStanding::Interrupted,
             _ => CiStanding::Running,
         }
@@ -149,7 +150,7 @@ impl GhForge {
         Some(failed_part(&String::from_utf8_lossy(reply.body)))
     }
 
-    /// Runs the failed jobs of a workflow run again, on the same commit.
+    /// Runs the failed and the cancelled jobs of a workflow run again, on the same commit.
     ///
     /// # Errors
     /// A forge error when GitHub does not accept the request.
@@ -305,7 +306,7 @@ mod tests {
             ("completed", Some("skipped"), CiStanding::Skipped),
             ("completed", Some("failure"), CiStanding::Refused),
             ("completed", Some("timed_out"), CiStanding::Refused),
-            ("completed", Some("cancelled"), CiStanding::Interrupted),
+            ("completed", Some("cancelled"), CiStanding::Cancelled),
             (
                 "completed",
                 Some("action_required"),

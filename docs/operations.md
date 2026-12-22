@@ -1003,7 +1003,7 @@ every = "30s"                      # how often GitHub is asked (default 30s)
 required = ["tests"]               # checks that must have accepted the commit, beside every other that started
 person = ["advisories"]            # checks whose refusal is yours to settle, never the agent's (default: none)
 bring_in_base = true               # bring the base in when it has ended a refusal of person's checks (default false)
-reruns = 1                         # how often refused GitHub Actions jobs run again before the agent gets them (default 0)
+reruns = 1                         # how often refused and cancelled GitHub Actions jobs run again (default 0)
 comment = "/deploy {commit}"       # said on the pull request once for each accepted commit (default: nothing)
 ```
 
@@ -1022,7 +1022,8 @@ when the commit has no check, or only skipped ones.
 | One refuses it and the agent finds nothing to change | Leaves the pull request to you. The commit is not sent round again. |
 | One refuses it after the run gave its worktree back | Leaves the pull request to you. This happens when you resume after a stop, a timeout or a cancelled check. |
 | Somebody changes the branch or the base, or merges or closes the pull request, while the agent works on a fix | Leaves the pull request as it is. The fix stays on the run's local branch. |
-| One was cancelled or needs a person | Leaves the pull request to you. Let the check run, then use `yw run resume <run>`. |
+| One was cancelled, and none refuses it | Starts the cancelled jobs again, within the same `reruns`: GitHub also cancels a job that runs past its time limit. A job that you cancel is started again too. After that, leaves the pull request to you. Let the check run, then use `yw run resume <run>`. |
+| One needs a person | Leaves the pull request to you. Let the check run, then use `yw run resume <run>`. |
 | No answer within `timeout` | Leaves the pull request to you. Resume to wait again. |
 | The branch holds a commit the run did not push | Leaves the pull request to you, without a comment. |
 

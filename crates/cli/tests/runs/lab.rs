@@ -126,7 +126,7 @@ case "$method $endpoint" in
   if [ -f "$here/ci-wants" ] && ! at_remote show "$sha:refund.rs" | grep -q "$(cat "$here/ci-wants")"; then
     conclusion=failure
   fi
-  if [ -f "$here/ci-flaky" ] && [ "$id" = 100 ]; then conclusion=failure; fi
+  if [ -f "$here/ci-flaky" ] && [ "$id" = 100 ]; then conclusion=$(cat "$here/ci-flaky"); fi
   if [ -f "$here/ci-breaks-with" ] && at_remote cat-file -e "$sha:$(cat "$here/ci-breaks-with")"; then conclusion=failure; fi
   if [ -f "$here/ci-slow" ]; then
     touch "$here/ci-asked"

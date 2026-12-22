@@ -208,6 +208,14 @@ async fn answer(
                     CiStanding::Interrupted => {
                         return Ok(Answer::Left(CiOutcome::Interrupted));
                     }
+                    CiStanding::Cancelled => {
+                        if ci.reruns >= watch.settings.reruns || !restart(watch, target, &jobs, ci)
+                        {
+                            return Ok(Answer::Left(CiOutcome::Interrupted));
+                        }
+                        journal.note("ci_cancelled_jobs_started_again");
+                        checkpoint(journal, record)?;
+                    }
                     CiStanding::Refused => {
                         if ci.reruns < watch.settings.reruns && restart(watch, target, &jobs, ci) {
                             journal.note("ci_refused_jobs_started_again");
@@ -320,31 +328,36 @@ fn mended(watch: &Watch<'_>, target: &PublicationTarget, checks: &[CiCheck]) -> 
     })
 }
 
-/// Starts the refused jobs again; whether every one of them could be.
+/// Starts the refused jobs again, and those that were cut off where the forge can; whether every
+/// refused one could be, and one at all.
 fn restart(
     watch: &Watch<'_>,
     target: &PublicationTarget,
     jobs: &[CiJob],
     ci: &mut CiRecord,
 ) -> bool {
-    let refused = || {
-        jobs.iter()
-            .filter(|job| job.check.standing == CiStanding::Refused)
+    let unanswered = || {
+        jobs.iter().filter(|job| match job.check.standing {
+            CiStanding::Refused => true,
+            CiStanding::Cancelled => job.workflow.is_some(),
+            _ => false,
+        })
     };
-    let Some(workflows) = refused()
+    let Some(workflows) = unanswered()
         .map(|job| job.workflow)
         .collect::<Option<std::collections::BTreeSet<_>>>()
+        .filter(|workflows| !workflows.is_empty())
     else {
         return false;
     };
     ci.reruns += 1;
     for workflow in workflows {
         if let Err(error) = watch.forge.rerun_failed(target, workflow) {
-            tracing::debug!(%error, "refused jobs could not be started again");
+            tracing::debug!(%error, "the jobs could not be started again");
             return false;
         }
         ci.restarted.extend(
-            refused()
+            unanswered()
                 .filter(|job| job.workflow == Some(workflow))
                 .filter_map(|job| job.job),
         );
