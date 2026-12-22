@@ -207,8 +207,10 @@ fn finish_remote_watcher(child: std::process::Child) -> std::process::Output {
     succeeded(wait_for_watcher(child))
 }
 
+/// The output of a watcher that ends by itself. It waits five seconds after each step the server
+/// gave no decision on, so the time it may take leaves room for several of them on a busy machine.
 fn wait_for_watcher(mut child: std::process::Child) -> std::process::Output {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_mins(1);
     while child.try_wait().unwrap().is_none() {
         if Instant::now() >= deadline {
             child.kill().unwrap();
