@@ -1195,6 +1195,28 @@ pub enum RunNoteKind {
     Answer,
 }
 
+/// Questions the signed-in member can answer.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RunQuestions {
+    /// Questions with a recorded answer included when one is available.
+    pub questions: Vec<RunQuestion>,
+}
+
+/// A question and its answer for one turn of a local run.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RunQuestion {
+    /// The work item the question belongs to.
+    pub item: ItemId,
+    /// The local run's key.
+    pub run: String,
+    /// The question's one-based turn.
+    pub turn: u32,
+    /// The numbered questions the run asked in this turn.
+    pub question: String,
+    /// The member's raw reply without the note's heading.
+    pub answer: Option<String>,
+}
+
 /// A note as its route answers it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MadeNote {

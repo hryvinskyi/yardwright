@@ -417,7 +417,7 @@ async fn confirmed_address(
 
 /// Breaks the member's channel, when it is still confirmed at the address the notice went to,
 /// and drops every send waiting for it.
-async fn break_channel(
+pub(in crate::use_cases) async fn break_channel(
     work: &mut Work,
     group: SendGroup,
     address: &ChannelAddress,

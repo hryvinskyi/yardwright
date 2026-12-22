@@ -23,7 +23,7 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
  * The built server: `YW_SERVER_BIN` when set, else the debug build in the workspace.
  * @returns {string}
  */
-function serverBinary() {
+export function serverBinary() {
   const configured = process.env.YW_SERVER_BIN;
   const binary =
     configured && configured !== ''

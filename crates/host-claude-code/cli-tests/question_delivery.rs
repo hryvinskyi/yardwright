@@ -144,3 +144,393 @@ fn a_recorded_answer_cannot_be_replaced_and_the_same_text_is_allowed_on_another_
     );
     assert_eq!(lab.calls("implement"), 3);
 }
+
+#[test]
+fn remote_answers_continue_a_run_through_two_questions() {
+    let lab = lab(true);
+    let item = lab.item(108, "Skip refunds of zero");
+    write(&lab.bin, "ask-implement", "");
+    let child = remote_watcher(&lab, &["run", "--wait-for-answers", &item]);
+    let key = run_of(&question_note(&lab, &item, 1));
+    write(&lab.bin, "ask-implement", "");
+    record_remote_answer(&lab, &item, &key, 1, "The fee should be zero.");
+    question_note(&lab, &item, 2);
+    assert_eq!(
+        lab.calls("implement"),
+        2,
+        "the previous turn must not repeat"
+    );
+    record_remote_answer(&lab, &item, &key, 2, "Include the case in the tests.");
+    let output = finish_remote_watcher(child);
+    assert!(text(&output.stdout).contains("waits for you on"));
+    for stream in [&output.stdout, &output.stderr] {
+        assert!(!text(stream).contains("The fee should be zero."));
+        assert!(!text(stream).contains("Include the case in the tests."));
+    }
+    assert!(
+        fs::read_to_string(lab.bin.join("implement-prompt-3"))
+            .unwrap()
+            .contains("Include the case in the tests.")
+    );
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (3, 1, 1)
+    );
+}
+
+#[test]
+fn remote_watchers_do_not_drive_the_same_answer_twice() {
+    let lab = lab(true);
+    let (item, key) = waiting(&lab, 109);
+    let first = remote_watcher(&lab, &["run", "watch", &key]);
+    let second = remote_watcher(&lab, &["run", "watch", &key]);
+    record_remote_answer(&lab, &item, &key, 1, "Apply a zero rate.");
+    finish_remote_watcher(first);
+    finish_remote_watcher(second);
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (2, 1, 1)
+    );
+}
+
+fn remote_watcher(lab: &Lab, args: &[&str]) -> std::process::Child {
+    use std::process::Stdio;
+
+    lab.process(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+fn finish_remote_watcher(child: std::process::Child) -> std::process::Output {
+    succeeded(wait_for_watcher(child))
+}
+
+/// The output of a watcher that ends by itself. It waits five seconds after each step the server
+/// gave no decision on, so the time it may take leaves room for several of them on a busy machine.
+fn wait_for_watcher(mut child: std::process::Child) -> std::process::Output {
+    let deadline = Instant::now() + Duration::from_mins(1);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            let output = child.wait_with_output().unwrap();
+            panic!(
+                "watch did not finish: {} {}",
+                text(&output.stdout),
+                text(&output.stderr)
+            );
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    child.wait_with_output().unwrap()
+}
+
+fn question_note(lab: &Lab, item: &str, turn: u32) -> String {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let suffix = format!("Question turn {turn}.");
+    loop {
+        let detail = lab.item_json(item);
+        let context = &detail["context"];
+        if !context["holds"].as_array().unwrap().is_empty()
+            && let Some(note) = context["notes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find_map(|note| note["text"].as_str().filter(|text| text.ends_with(&suffix)))
+        {
+            return note.to_owned();
+        }
+        assert!(Instant::now() < deadline, "the run did not ask turn {turn}");
+        std::thread::sleep(Duration::from_millis(150));
+    }
+}
+
+fn record_remote_answer(lab: &Lab, item: &str, run: &str, turn: u32, text: &str) {
+    use yw_client::api::RunNoteKind;
+    use yw_client::server_url::ServerUrl;
+    use yw_client::token::Token;
+    use yw_client::{Client, ClientOptions};
+    use yw_domain::ids::ItemId;
+
+    let item = ItemId(lab.item_json(item)["item"]["id"].as_u64().unwrap());
+    let client = Client::new(
+        ServerUrl::parse(&lab.server.url()).unwrap(),
+        Token::parse(&lab.alice.token).unwrap(),
+        ClientOptions::default(),
+    )
+    .unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let note = format!("Answer to run {run}:\n{text}");
+    runtime
+        .block_on(client.note_run_turn(item, run, turn, RunNoteKind::Answer, &note))
+        .unwrap();
+}
+
+#[test]
+fn a_watcher_outlasts_a_server_that_gives_no_decision_on_any_step_of_an_answer() {
+    let lab = lab(true);
+    let (item, key) = waiting(&lab, 110);
+    let pending = lab.item_json(&item);
+    let id = pending["item"]["id"].as_u64().unwrap();
+    let hold = pending["context"]["holds"][0]["id"].as_u64().unwrap();
+    record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
+    lab.server.refuse_once("GET", "/v1/run-questions");
+    lab.server.refuse_once("GET", "/v1/status");
+    lab.server
+        .refuse_response_once("DELETE", &format!("/v1/items/{id}/holds/{hold}"));
+
+    let output = finish_remote_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert!(text(&output.stdout).contains("waits for you on"));
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (2, 1, 1)
+    );
+}
+
+#[test]
+fn a_question_the_server_did_not_take_is_put_on_the_item_again_while_the_run_waits() {
+    let lab = lab(true);
+    let item = lab.item(117, "Skip refunds of zero");
+    let id = lab.item_json(&item)["item"]["id"].as_u64().unwrap();
+    lab.server
+        .refuse_once("POST", &format!("/v1/items/{id}/notes"));
+    write(&lab.bin, "ask-implement", "");
+    let child = remote_watcher(&lab, &["run", "--wait-for-answers", &item]);
+    let key = run_of(&question_note(&lab, &item, 1));
+    record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
+    finish_remote_watcher(child);
+    assert_eq!(lab.calls("implement"), 2);
+}
+
+#[test]
+fn a_watcher_stays_with_a_run_that_was_answered_by_hand_and_asks_again() {
+    let lab = lab(true);
+    let item = lab.item(118, "Skip refunds of zero");
+    write(&lab.bin, "ask-implement", "");
+    let child = remote_watcher(&lab, &["run", "--wait-for-answers", &item]);
+    let key = run_of(&question_note(&lab, &item, 1));
+    write(&lab.bin, "ask-implement", "");
+    succeeded(lab.yw(&["run", "answer", &key, "Use a zero rate."]));
+    question_note(&lab, &item, 2);
+    record_remote_answer(&lab, &item, &key, 2, "Include the case in the tests.");
+    let output = finish_remote_watcher(child);
+    assert!(text(&output.stdout).contains("waits for you on"));
+    assert_eq!(lab.calls("implement"), 3);
+}
+
+#[test]
+fn a_run_that_would_wait_for_answers_does_not_start_on_a_server_that_keeps_none() {
+    let lab = lab(true);
+    let item = lab.item(119, "Skip refunds of zero");
+    lab.server.omit_route_once("GET", "/v1/run-questions");
+    let refused = lab.yw(&["run", "--wait-for-answers", &item]);
+    assert!(!refused.status.success());
+    assert!(text(&refused.stderr).contains("older than this client"));
+    assert_eq!(lab.calls("implement"), 0);
+    assert_eq!(lab.item_json(&item)["claim"], Value::Null);
+}
+
+#[test]
+fn a_run_is_stopped_while_its_watcher_is_about_to_take_the_answer() {
+    let lab = lab(true);
+    let (item, key) = waiting(&lab, 123);
+    record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
+    let checks = lab.server.requests_to("/v1/status");
+    let child = remote_watcher(&lab, &["run", "watch", &key]);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    lab.server.delay_answers(Duration::from_millis(1500));
+    while lab.server.requests_to("/v1/status") == checks {
+        assert!(
+            Instant::now() < deadline,
+            "the watcher did not check the claim"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    lab.server.delay_answers(Duration::ZERO);
+
+    let stopped = succeeded(lab.yw(&["run", "stop", &key]));
+    assert!(text(&stopped.stdout).contains("stopped"));
+    wait_for_watcher(child);
+    assert_eq!(lab.item_json(&item)["claim"], Value::Null);
+    assert_eq!(lab.calls("implement"), 1);
+}
+
+#[test]
+fn a_watcher_ends_at_a_server_that_keeps_no_answers() {
+    let lab = lab(true);
+    let (_, key) = waiting(&lab, 122);
+    lab.server.omit_route_once("GET", "/v1/run-questions");
+    let ended = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert!(!ended.status.success());
+    assert!(text(&ended.stderr).contains("older than this client"));
+}
+
+#[test]
+fn an_answer_waits_while_a_related_claim_is_stale() {
+    let lab = lab(true);
+    let related = lab.item(120, "Round the refund");
+    succeeded(lab.yw(&["claim", &related]));
+    let item = lab.item(121, "Skip refunds of zero");
+    write(&lab.bin, "ask-implement", "");
+    let key = Lab::key(&succeeded(lab.yw(&["run", "--related", &related, &item])));
+    record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
+    lab.server.advance(time::Duration::hours(2));
+
+    let refused = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert!(text(&refused.stderr).contains("The recorded claim"));
+    assert_eq!(lab.calls("implement"), 1);
+
+    succeeded(lab.yw(&["claim", &related]));
+    finish_remote_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert_eq!(lab.calls("implement"), 2);
+}
+
+/// The key of the run that wrote this question note.
+fn run_of(note: &str) -> String {
+    let rest = note.strip_prefix("Run ").unwrap();
+    rest.split_once(" asks:").unwrap().0.to_owned()
+}
+
+#[test]
+fn remote_watcher_leaves_the_run_available_to_stop_while_waiting() {
+    let lab = lab(true);
+    let (_item, key) = waiting(&lab, 111);
+    let child = remote_watcher(&lab, &["run", "watch", &key]);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while lab.server.requests_to("/v1/run-questions") == 0 {
+        assert!(Instant::now() < deadline, "watch did not ask for answers");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    succeeded(lab.yw(&["run", "stop", &key]));
+    finish_remote_watcher(child);
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (1, 0, 0)
+    );
+}
+
+#[test]
+fn remote_watch_renews_a_stale_claim_that_still_belongs_to_the_run() {
+    let lab = lab(true);
+    let (item, key) = waiting(&lab, 112);
+    record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
+    let id = lab.item_json(&item)["item"]["id"].as_u64().unwrap();
+    lab.server.advance(time::Duration::hours(2));
+    let status: Value =
+        serde_json::from_slice(&succeeded(lab.yw(&["status", "--json"])).stdout).unwrap();
+    assert!(
+        status["stale"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["item"]["id"] == id)
+    );
+
+    let result = finish_remote_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert!(text(&result.stdout).contains("waits for you on"));
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (2, 1, 1)
+    );
+}
+
+#[test]
+fn remote_watch_refuses_a_replacement_claim_from_the_same_member() {
+    let lab = lab(true);
+    let (item, key) = waiting(&lab, 113);
+    record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
+    let original = lab.item_json(&item)["claim"]["claimed_at"].clone();
+    succeeded(lab.yw(&["release", &item]));
+    lab.server.advance(time::Duration::seconds(1));
+    succeeded(lab.yw(&["claim", &item]));
+    let replacement = lab.item_json(&item);
+    assert_ne!(replacement["claim"]["claimed_at"], original);
+    assert!(
+        !replacement["context"]["holds"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let result = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert!(!result.status.success());
+    assert!(text(&result.stderr).contains("The recorded claim"));
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (1, 0, 0)
+    );
+}
+
+fn waiting_after_an_interrupted_reclaim(lab: &Lab, number: u32, applied: bool) -> (String, String) {
+    let (item, key) = waiting(lab, number);
+    let before = lab.item_json(&item);
+    let id = before["item"]["id"].as_u64().unwrap();
+    let route = format!("/v1/items/{id}/claim");
+    record_remote_answer(lab, &item, &key, 1, "Use a zero rate.");
+    if applied {
+        lab.server.refuse_response_once("POST", &route);
+    } else {
+        lab.server.refuse_once("POST", &route);
+    }
+    let asked = lab.server.requests_to(&route);
+    let mut watcher = remote_watcher(lab, &["run", "watch", &key]);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while lab.server.requests_to(&route) == asked {
+        assert!(Instant::now() < deadline, "the run did not claim its item");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    watcher.kill().unwrap();
+    watcher.wait().unwrap();
+    let after = lab.item_json(&item);
+    assert_eq!(after["claim"]["claimed_at"], before["claim"]["claimed_at"]);
+    assert!(after["context"]["holds"].as_array().unwrap().is_empty());
+    assert_eq!(lab.calls("implement"), 1);
+    (item, key)
+}
+
+#[test]
+fn web_answer_recovers_when_claim_renewal_is_temporarily_unavailable() {
+    check_resumed_web_answer(114, false);
+}
+
+#[test]
+fn web_answer_recovers_when_the_successful_renewal_receipt_is_lost() {
+    check_resumed_web_answer(115, true);
+}
+
+fn check_resumed_web_answer(number: u32, applied: bool) {
+    let lab = lab(true);
+    let (_, key) = waiting_after_an_interrupted_reclaim(&lab, number, applied);
+    let resumed = finish_remote_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert!(text(&resumed.stdout).contains("waits for you on"));
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (2, 1, 1)
+    );
+}
+
+#[test]
+fn web_answer_still_refuses_a_replacement_claim_after_an_interrupted_reclaim() {
+    let lab = lab(true);
+    let (item, key) = waiting_after_an_interrupted_reclaim(&lab, 116, false);
+    let original = lab.item_json(&item)["claim"]["claimed_at"].clone();
+    succeeded(lab.yw(&["release", &item]));
+    lab.server.advance(time::Duration::seconds(1));
+    succeeded(lab.yw(&["claim", &item]));
+    let replacement = lab.item_json(&item);
+    assert_ne!(replacement["claim"]["claimed_at"], original);
+    let result = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert!(!result.status.success());
+    assert!(text(&result.stderr).contains("The recorded claim"));
+    assert_eq!(lab.item_json(&item)["claim"], replacement["claim"]);
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (1, 0, 0)
+    );
+}

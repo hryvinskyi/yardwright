@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Following the project's event stream from a page: the `EventSource` over the page's session
- * cookie, closed while the tab is hidden and reopened after the last event seen when it shows
+ * cookie, closed while hidden unless alerts are active, then reopened after the last event seen when it shows
  * again, and a check of the session when the server refuses the stream, which tells an ended
  * session from a stream that may be opened again later and from a cursor the log no longer reaches
  * back to: then the page reads its state again and the stream follows on from the newest event.
@@ -28,6 +28,7 @@ const SEEN_LIMIT = 512;
  * @property {import('./view-config.js').StreamConfig} config
  * @property {AbortSignal} signal ends the stream and every listener
  * @property {(event: import('./events.js').StreamEvent) => void} onEvent called once per event id
+ * @property {() => boolean} [backgroundAlerts] whether to follow while hidden
  * @property {(state: StreamState) => void} onState
  * @property {(from: number) => void} onResync called when what the page shows may have missed events the
  *   log no longer holds, with the cursor the stream resumes from: the page reads its state again
@@ -38,7 +39,8 @@ const SEEN_LIMIT = 512;
  * @param {FollowOptions} options
  * @returns {void}
  */
-export function follow({ config, signal, onEvent, onState, onResync }) {
+export function follow({ config, signal, backgroundAlerts = () => false, onEvent, onState, onResync }) {
+  const paused = () => document.hidden && !backgroundAlerts();
   const seen = createSeen(SEEN_LIMIT);
   let after = config.after;
   let attempt = 0;
@@ -77,7 +79,7 @@ export function follow({ config, signal, onEvent, onState, onResync }) {
 
   const open = () => {
     close();
-    if (ended || signal.aborted) {
+    if (ended || signal.aborted || paused()) {
       return;
     }
     const url = new URL(config.streamUrl, window.location.href);
@@ -138,22 +140,22 @@ export function follow({ config, signal, onEvent, onState, onResync }) {
       return;
     }
     onState('reconnecting');
-    if (!document.hidden) {
+    if (!paused()) {
       retry = setTimeout(open, reconnectDelay(attempt, Math.random));
       attempt += 1;
     }
   };
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
+    if (paused()) {
       close();
-    } else {
+    } else if (source === null && retry === undefined) {
       open();
     }
   }, { signal });
   signal.addEventListener('abort', close, { once: true });
 
-  if (!document.hidden) {
+  if (!paused()) {
     open();
   }
 }

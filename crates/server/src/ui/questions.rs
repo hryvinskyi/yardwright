@@ -1,0 +1,143 @@
+//! Questions waiting on the signed-in member and replies awaiting pickup by their runs.
+
+use askama::Template;
+use axum::Form;
+use axum::extract::rejection::{FormRejection, PathRejection};
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde::Deserialize;
+
+use yw_app::use_cases::{QuestionChannel, RunQuestion, RunQuestionHold};
+use yw_domain::notify::ChannelKind;
+
+use crate::error::ApiError;
+use crate::fields::item_in_path;
+use crate::http::AppState;
+use crate::ui::notice::{Problem, notice, refused};
+use crate::ui::render::{html, see_other};
+use crate::ui::session::PageSession;
+use crate::ui::shell::{self, Here, Screen, ShellView};
+use crate::ui::signed_page;
+
+#[derive(Template)]
+#[template(path = "screens/questions.html")]
+struct QuestionsPage {
+    shell: ShellView,
+    questions: Vec<RunQuestion>,
+    channels: Vec<QuestionChannel>,
+}
+
+/// Reads the questions and the badge from a single snapshot.
+///
+/// # Errors
+/// A refusal of the caller or a failure to load the page.
+pub async fn page(
+    State(state): State<AppState>,
+    PageSession(session): PageSession,
+    here: Here,
+) -> Result<Response, ApiError> {
+    session.actor().require_person()?;
+    let (shell, loaded, _) = shell::load(&state, &session, Screen::Questions, &here).await?;
+    let page = QuestionsPage {
+        shell,
+        questions: loaded.questions,
+        channels: state.app.run_questions.preferences(session.actor()).await?,
+    };
+    Ok(signed_page(&session, html(StatusCode::OK, &page)))
+}
+
+/// The fields submitted by the answer form.
+#[derive(Deserialize)]
+pub struct AnswerForm {
+    csrf: Option<String>,
+    answer: Option<String>,
+}
+
+/// Queues a reply for exactly the turn shown when the member began typing.
+pub async fn answer(
+    State(state): State<AppState>,
+    PageSession(session): PageSession,
+    path: Result<Path<(String, String, u32)>, PathRejection>,
+    form: Result<Form<AnswerForm>, FormRejection>,
+) -> Response {
+    let screen = Screen::Questions;
+    let back = screen.path();
+    let form = form.ok().map(|Form(form)| form);
+    if !session.accepts(form.as_ref().and_then(|form| form.csrf.as_deref())) {
+        return notice(
+            &state,
+            &session,
+            StatusCode::FORBIDDEN,
+            Problem::FormExpired,
+            screen,
+            back,
+        )
+        .await;
+    }
+    let result: Result<(), ApiError> = async {
+        let Path((id, run, turn)) = path?;
+        let item = item_in_path(&id)?;
+        let question = RunQuestionHold::parse(&run, turn)
+            .map_err(|error| ApiError::invalid_field("run_question", &error))?;
+        let answer = form.and_then(|form| form.answer).unwrap_or_default();
+        state
+            .app
+            .run_questions
+            .answer(session.actor(), item, &question, answer.trim())
+            .await?;
+        Ok(())
+    }
+    .await;
+    match result {
+        Ok(()) => signed_page(&session, see_other(back)),
+        Err(error) => refused(&state, &session, &error, screen, back).await,
+    }
+}
+
+/// A single channel can change without rewriting any other preference.
+#[derive(Deserialize)]
+pub struct AlertForm {
+    csrf: Option<String>,
+    enabled: Option<bool>,
+}
+
+/// Changes one alert preference for the signed-in member.
+pub async fn preference(
+    State(state): State<AppState>,
+    PageSession(session): PageSession,
+    path: Result<Path<String>, PathRejection>,
+    form: Result<Form<AlertForm>, FormRejection>,
+) -> Response {
+    let screen = Screen::Questions;
+    let back = screen.path();
+    let form = form.ok().map(|Form(form)| form);
+    if !session.accepts(form.as_ref().and_then(|form| form.csrf.as_deref())) {
+        return notice(
+            &state,
+            &session,
+            StatusCode::FORBIDDEN,
+            Problem::FormExpired,
+            screen,
+            back,
+        )
+        .await;
+    }
+    let result: Result<(), ApiError> = async {
+        let Path(kind) = path?;
+        let kind =
+            ChannelKind::parse(&kind).map_err(|error| ApiError::invalid_field("kind", &error))?;
+        let enabled = form.and_then(|form| form.enabled).unwrap_or_default();
+        state
+            .app
+            .run_questions
+            .set_preference(session.actor(), kind, enabled)
+            .await?;
+        Ok(())
+    }
+    .await;
+    match result {
+        Ok(()) => signed_page(&session, see_other(back)),
+        Err(error) => refused(&state, &session, &error, screen, back).await,
+    }
+}

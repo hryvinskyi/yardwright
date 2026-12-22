@@ -9,11 +9,12 @@ use time::OffsetDateTime;
 
 use yw_app::ports::{NotifyRows, StoreResult};
 use yw_app::records::{
-    ChannelRecord, ChannelState, DueSend, InProject, NotificationRecord, NotificationState,
-    RaisedMessage, SendGroup, SendRecord, SendState,
+    BotMessage, ChannelRecord, ChannelState, DueSend, InProject, NotificationRecord,
+    NotificationState, RaisedMessage, RunQuestionDelivery, SendGroup, SendRecord, SendState,
+    SourceKey,
 };
 use yw_app::token::TokenHash;
-use yw_domain::ids::{BatchId, MemberId, NotificationId, ProjectId, ThreadId};
+use yw_domain::ids::{BatchId, HoldId, MemberId, NotificationId, ProjectId, ThreadId};
 use yw_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
 
 use super::threads::{message, message_columns, thread_fields};
@@ -258,6 +259,29 @@ fn due(row: &SqliteRow) -> StoreResult<DueSend> {
         send: send(row)?,
         notification: notification_fields(&Fields::prefixed(row, "notifications", "n_"))?,
         thread: thread_fields(&Fields::prefixed(row, "threads", "t_"))?,
+    })
+}
+
+macro_rules! run_question_columns {
+    () => {
+        "member_id, hold_id, kind, confirmed_at, attempts, next_try, sent, bot_id, message_id"
+    };
+}
+
+fn run_question_delivery(row: &SqliteRow) -> StoreResult<RunQuestionDelivery> {
+    let f = Fields::of(row, "run_question_deliveries");
+    Ok(RunQuestionDelivery {
+        member: MemberId(f.number("member_id")?),
+        hold: HoldId(f.number("hold_id")?),
+        kind: f.named("kind")?,
+        confirmed_at: f.time("confirmed_at")?,
+        attempts: count(&f, "attempts")?,
+        next_try: f.time("next_try")?,
+        sent: f.flag("sent")?,
+        message: f
+            .opt_number("bot_id")?
+            .zip(f.opt_number("message_id")?)
+            .map(|(bot, id)| BotMessage { bot, id }),
     })
 }
 
@@ -510,6 +534,174 @@ impl NotifyRows for SqliteTx {
         self.run(statement).await
     }
 
+    async fn run_question_opt_ins(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<(MemberId, ChannelKind)>> {
+        let statement = sqlx::query(concat!(
+            "SELECT member_id, kind FROM run_question_opt_ins WHERE project_id = ?1
+             AND project_id NOT IN ",
+            moved_projects!(),
+            " ORDER BY member_id, kind"
+        ))
+        .bind(int(project.get())?);
+        self.all(statement)
+            .await?
+            .iter()
+            .map(|row| {
+                let f = Fields::of(row, "run_question_opt_ins");
+                Ok((MemberId(f.number("member_id")?), f.named("kind")?))
+            })
+            .collect()
+    }
+
+    async fn set_run_question_opt_in(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+        enabled: bool,
+    ) -> StoreResult<bool> {
+        if !RunQuestionDelivery::supports(kind) {
+            return Ok(false);
+        }
+        let sql = if enabled {
+            concat!(
+                "INSERT INTO run_question_opt_ins (project_id, member_id, kind)
+                 SELECT project_id, member_id, kind FROM notify_channels
+                 WHERE project_id = ?1 AND member_id = ?2 AND kind = ?3 AND state = 'confirmed'
+                 AND EXISTS (SELECT 1 FROM members WHERE project_id = ?1 AND id = ?2 AND removed_at IS NULL)
+                 AND project_id NOT IN ", moved_projects!(),
+                " ON CONFLICT DO NOTHING"
+            )
+        } else {
+            "DELETE FROM run_question_opt_ins WHERE project_id = ?1 AND member_id = ?2 AND kind = ?3"
+        };
+        let statement = sqlx::query(sql)
+            .bind(int(project.get())?)
+            .bind(int(member.get())?)
+            .bind(name(&kind)?);
+        Ok(self.run(statement).await? > 0)
+    }
+
+    async fn run_question_delivery(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        hold: HoldId,
+        kind: ChannelKind,
+    ) -> StoreResult<Option<RunQuestionDelivery>> {
+        let statement = sqlx::query(concat!(
+            "SELECT ",
+            run_question_columns!(),
+            " FROM run_question_deliveries
+             WHERE project_id = ?1 AND member_id = ?2 AND hold_id = ?3 AND kind = ?4
+             AND project_id NOT IN ",
+            moved_projects!()
+        ))
+        .bind(int(project.get())?)
+        .bind(int(member.get())?)
+        .bind(int(hold.get())?)
+        .bind(name(&kind)?);
+        self.optional(statement)
+            .await?
+            .as_ref()
+            .map(run_question_delivery)
+            .transpose()
+    }
+
+    async fn put_run_question_delivery(
+        &mut self,
+        project: ProjectId,
+        record: &RunQuestionDelivery,
+    ) -> StoreResult<bool> {
+        if !RunQuestionDelivery::supports(record.kind)
+            || record.message.is_some_and(|sent| {
+                sent.id == 0 || !record.sent || record.kind != ChannelKind::Telegram
+            })
+        {
+            return Ok(false);
+        }
+        let statement = sqlx::query(concat!(
+            "INSERT INTO run_question_deliveries
+                 (project_id, member_id, hold_id, kind, confirmed_at, attempts, next_try, sent,
+                  bot_id, message_id)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+             WHERE EXISTS (
+                SELECT 1 FROM run_question_opt_ins o
+                JOIN notify_channels c USING (project_id, member_id, kind)
+                WHERE o.project_id = ?1 AND o.member_id = ?2 AND o.kind = ?4
+                    AND c.state = 'confirmed' AND c.at = ?5 AND o.project_id NOT IN ",
+            moved_projects!(),
+            ") AND EXISTS (
+                SELECT 1 FROM item_holds
+                WHERE project_id = ?1 AND id = ?3 AND set_by = ?2
+                    AND substr(source_key, 1, length(?11)) = ?11
+                    AND json_extract(kind, '$.kind') = 'needs_person'
+             )
+             ON CONFLICT (project_id, member_id, hold_id, kind) DO UPDATE SET
+                 attempts = excluded.attempts, next_try = excluded.next_try,
+                 sent = excluded.sent, bot_id = excluded.bot_id,
+                 message_id = excluded.message_id
+             WHERE run_question_deliveries.confirmed_at = excluded.confirmed_at
+                 AND run_question_deliveries.sent = 0
+                 AND run_question_deliveries.attempts <= excluded.attempts
+                 AND (run_question_deliveries.attempts != excluded.attempts
+                      OR run_question_deliveries.next_try != excluded.next_try
+                      OR run_question_deliveries.sent != excluded.sent)"
+        ))
+        .bind(int(project.get())?)
+        .bind(int(record.member.get())?)
+        .bind(int(record.hold.get())?)
+        .bind(name(&record.kind)?)
+        .bind(nanos(record.confirmed_at)?)
+        .bind(i64::from(record.attempts))
+        .bind(nanos(record.next_try)?)
+        .bind(i64::from(record.sent))
+        .bind(record.message.map(|sent| int(sent.bot)).transpose()?)
+        .bind(record.message.map(|sent| int(sent.id)).transpose()?)
+        .bind(SourceKey::run_question_member_scope(record.member));
+        Ok(self.run(statement).await? > 0)
+    }
+
+    async fn run_question_telegram_reply(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        confirmed_at: OffsetDateTime,
+        message: BotMessage,
+    ) -> StoreResult<Option<RunQuestionDelivery>> {
+        let statement = sqlx::query(concat!(
+            "SELECT ",
+            run_question_columns!(),
+            " FROM run_question_deliveries
+             WHERE project_id = ?1 AND member_id = ?2 AND confirmed_at = ?3
+             AND bot_id = ?4 AND message_id = ?5 AND kind = 'telegram' AND sent = 1 AND project_id NOT IN ",
+            moved_projects!()
+        ))
+        .bind(int(project.get())?)
+        .bind(int(member.get())?)
+        .bind(nanos(confirmed_at)?)
+        .bind(int(message.bot)?)
+        .bind(int(message.id)?);
+        self.optional(statement)
+            .await?
+            .as_ref()
+            .map(run_question_delivery)
+            .transpose()
+    }
+
+    async fn run_question_telegram_pending_any_project(&mut self) -> StoreResult<bool> {
+        let statement = sqlx::query(concat!(
+            "SELECT 1 FROM run_question_deliveries
+             WHERE kind = 'telegram' AND message_id IS NOT NULL AND sent = 1
+             AND project_id NOT IN ",
+            moved_projects!(),
+            " LIMIT 1"
+        ));
+        Ok(self.optional(statement).await?.is_some())
+    }
+
     async fn insert_notification(
         &mut self,
         project: ProjectId,
@@ -623,6 +815,14 @@ impl NotifyRows for SqliteTx {
         project: ProjectId,
         before: OffsetDateTime,
     ) -> StoreResult<u64> {
+        self.run(
+            sqlx::query(
+                "DELETE FROM run_question_send_times WHERE project_id = ?1 AND sent_at < ?2",
+            )
+            .bind(int(project.get())?)
+            .bind(nanos(before)?),
+        )
+        .await?;
         let project = int(project.get())?;
         let before = nanos(before)?;
         let statement = sqlx::query(
@@ -780,11 +980,15 @@ impl NotifyRows for SqliteTx {
         since: OffsetDateTime,
     ) -> StoreResult<Vec<OffsetDateTime>> {
         let statement = sqlx::query(
-            "SELECT MIN(s.at) AS sent_at FROM notification_sends s \
-             JOIN notifications n ON n.project_id = s.project_id AND n.id = s.notification_id \
-             WHERE s.project_id = ?1 AND n.member_id = ?2 AND s.kind = ?3 \
-             AND s.state = 'sent' AND s.at >= ?4 \
-             GROUP BY s.batch_id ORDER BY MIN(s.at)",
+            "SELECT MIN(s.at) AS sent_at FROM notification_sends s
+             JOIN notifications n ON n.project_id = s.project_id AND n.id = s.notification_id
+             WHERE s.project_id = ?1 AND n.member_id = ?2 AND s.kind = ?3
+             AND s.state = 'sent' AND s.at >= ?4
+             GROUP BY s.batch_id
+             UNION ALL
+             SELECT sent_at FROM run_question_send_times
+             WHERE project_id = ?1 AND member_id = ?2 AND kind = ?3 AND sent_at >= ?4
+             ORDER BY sent_at",
         )
         .bind(int(project.get())?)
         .bind(int(member.get())?)

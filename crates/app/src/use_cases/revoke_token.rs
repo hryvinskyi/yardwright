@@ -10,7 +10,8 @@ use crate::ports::{Clock, Store};
 use crate::token::TokenPrefix;
 use crate::work::Work;
 
-/// Revokes the project's token of a prefix. Browser sessions it opened end with it. Revoking a
+/// Revokes the project's token of a prefix. Browser sessions it opened end with it, and its
+/// member's channels are unlinked, to be confirmed again with a token still active. Revoking a
 /// revoked token changes nothing.
 pub struct RevokeToken {
     store: Arc<dyn Store>,
@@ -45,6 +46,9 @@ impl RevokeToken {
             .ok_or(AppError::NotFound(Missing::Token(prefix)))?;
         if token.is_active() {
             work.revoke_token(actor.project, &token.hash, now).await?;
+            // Whoever held the token may have linked a chat of their own, which answers questions
+            // in the member's name.
+            work.delete_channels_of(actor.project, token.member).await?;
             token.revoked_at = Some(now);
         }
         let revoked = Names::load(&mut work).await?.token(token)?;
@@ -69,6 +73,7 @@ mod tests {
             .unwrap()
             .record;
         drop(tx);
+        env.link_chat(&env.bob).await;
         let revoke = RevokeToken::new(&env.deps);
         let first = revoke
             .execute(&env.alice.actor, bob.prefix.clone())
@@ -79,12 +84,18 @@ mod tests {
             Some(crate::use_cases::testing::START)
         );
         assert_eq!(first.member.as_str(), "bob");
+        assert!(!env.chat_linked(&env.bob).await);
+        env.link_chat(&env.bob).await;
         env.advance(time::Duration::minutes(5));
         let again = revoke
             .execute(&env.alice.actor, bob.prefix.clone())
             .await
             .unwrap();
         assert_eq!(again.record.revoked_at, first.record.revoked_at);
+        assert!(
+            env.chat_linked(&env.bob).await,
+            "a chat linked after the revocation stays"
+        );
     }
 
     #[tokio::test]

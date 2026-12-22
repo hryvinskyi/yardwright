@@ -38,7 +38,13 @@ impl SourceKey {
 
     /// Gives a run question a key outside the range accepted by the public parser.
     pub(crate) fn for_run_question(member: MemberId, item: ItemId, run: &str, turn: u32) -> Self {
-        Self(format!("\u{1f}run-question:{member}:{item}:{run}:{turn}"))
+        let scope = Self::run_question_member_scope(member);
+        Self(format!("{scope}{item}:{run}:{turn}"))
+    }
+
+    /// Prefix shared by the internal run question keys owned by this member.
+    pub fn run_question_member_scope(member: MemberId) -> String {
+        format!("\u{1f}run-question:{member}:")
     }
 
     /// The key.

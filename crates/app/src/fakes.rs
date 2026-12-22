@@ -271,13 +271,19 @@ impl ChannelSender for RecordingSender {
     }
 }
 
-/// A bot's inbox that hands out the batches of messages a test scripted, one batch per read, and
-/// nothing once they are spent; it counts its reads.
+/// A bot's inbox that repeats a scripted batch until it is acknowledged, and counts its reads.
 #[derive(Debug)]
 pub struct ScriptedInbox {
     bot_name: String,
-    batches: Mutex<VecDeque<Result<Vec<LinkUpdate>, SendFailure>>>,
+    inbox: Mutex<ScriptedUpdates>,
     reads: AtomicUsize,
+}
+
+#[derive(Debug, Default)]
+struct ScriptedUpdates {
+    batches: VecDeque<Result<Vec<LinkUpdate>, SendFailure>>,
+    pending: Vec<crate::ports::InboxUpdate>,
+    last: i64,
 }
 
 impl ScriptedInbox {
@@ -285,16 +291,17 @@ impl ScriptedInbox {
     pub fn new(bot_name: &str) -> Self {
         Self {
             bot_name: bot_name.to_owned(),
-            batches: Mutex::new(VecDeque::new()),
+            inbox: Mutex::new(ScriptedUpdates::default()),
             reads: AtomicUsize::new(0),
         }
     }
 
-    /// Queues the batch the next read hands out.
+    /// Queues a batch after those already in the inbox.
     pub fn deliver(&self, batch: Result<Vec<LinkUpdate>, SendFailure>) {
-        self.batches
+        self.inbox
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .batches
             .push_back(batch);
     }
 
@@ -310,13 +317,31 @@ impl LinkInbox for ScriptedInbox {
         &self.bot_name
     }
 
-    async fn updates(&self) -> Result<Vec<LinkUpdate>, SendFailure> {
+    async fn updates(&self) -> Result<Vec<crate::ports::InboxUpdate>, SendFailure> {
         self.reads.fetch_add(1, Ordering::SeqCst);
-        self.batches
+        let mut inbox = self.inbox.lock().unwrap_or_else(PoisonError::into_inner);
+        if inbox.pending.is_empty()
+            && let Some(batch) = inbox.batches.pop_front()
+        {
+            for message in batch? {
+                inbox.last += 1;
+                let position = inbox.last;
+                inbox.pending.push(crate::ports::InboxUpdate {
+                    position,
+                    message: Some(message),
+                });
+            }
+        }
+        Ok(inbox.pending.clone())
+    }
+
+    async fn acknowledge(&self, position: i64) -> Result<(), SendFailure> {
+        self.inbox
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .pop_front()
-            .unwrap_or_else(|| Ok(Vec::new()))
+            .pending
+            .retain(|update| update.position > position);
+        Ok(())
     }
 }
 

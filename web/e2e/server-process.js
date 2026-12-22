@@ -77,9 +77,10 @@ function listeningAddress(child) {
 /**
  * Starts a server with the project `widgets`, its admin `alice` and its member `bob`.
  * @param {string} binary the path of the built `yw-server`
+ * @param {boolean} [localMail] configure a loopback-only mail destination
  * @returns {Promise<RunningServer>}
  */
-export async function startServer(binary) {
+export async function startServer(binary, localMail = false) {
   const scratch = await mkdtemp(join(tmpdir(), 'yw-e2e-'));
   const env = { YW_DATABASE: join(scratch, 'yw.db'), HOME: scratch };
   try {
@@ -89,7 +90,13 @@ export async function startServer(binary) {
       { env },
     );
     const child = spawn(binary, ['serve'], {
-      env: { ...env, YW_LISTEN: '127.0.0.1:0' },
+      env: {
+        ...env, YW_LISTEN: '127.0.0.1:0',
+        ...(localMail ? {
+          YW_PUBLIC_URL: 'https://yw.example.com', YW_SMTP_HOST: '127.0.0.1',
+          YW_SMTP_SECURITY: 'none', YW_SMTP_FROM: 'yw@example.com',
+        } : {}),
+      },
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     const stop = async () => {

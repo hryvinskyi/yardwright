@@ -1,5 +1,5 @@
 //! The Telegram channel: the server's bot sends to a member's linked chat and reads the messages
-//! that link a chat.
+//! that link a chat or answer a question.
 //!
 //! The bot's token is part of every request's URL, so no error of the HTTP client is kept or
 //! printed here: each is turned into a failure category at once.
@@ -11,8 +11,11 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use yw_app::ports::{ChannelSender, FailureReason, LinkInbox, LinkUpdate, Outgoing, SendFailure};
+use yw_app::ports::{
+    ChannelSender, FailureReason, InboxUpdate, LinkInbox, LinkUpdate, Outgoing, SendFailure,
+};
 use yw_app::public_url::PublicUrl;
+use yw_app::records::BotMessage;
 use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText};
 
 use crate::http::{api_base, client, no_answer};
@@ -151,11 +154,66 @@ struct SendMessage<'a> {
     chat_id: i64,
     text: &'a str,
     link_preview_options: LinkPreview,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_markup: Option<ForceReply>,
+}
+
+#[derive(Serialize)]
+struct ForceReply {
+    force_reply: bool,
+}
+
+#[derive(Deserialize)]
+struct MessageAnswer {
+    ok: bool,
+    result: MessageReceipt,
+}
+
+#[derive(Deserialize)]
+struct MessageReceipt {
+    message_id: i64,
+    chat: Chat,
+    #[serde(default)]
+    from: Option<User>,
 }
 
 #[derive(Serialize)]
 struct LinkPreview {
     is_disabled: bool,
+}
+
+impl TelegramSender {
+    async fn send_message(
+        &self,
+        to: &ChannelAddress,
+        what: &Outgoing,
+        question: bool,
+    ) -> Result<(i64, Answer), SendFailure> {
+        let chat_id = to
+            .as_str()
+            .parse::<i64>()
+            .map_err(|_| permanent(FailureReason::Refused))?;
+        if question && chat_id <= 0 {
+            return Err(permanent(FailureReason::Refused));
+        }
+        let text = match what {
+            Outgoing::Notice { text, base } => notice_text(text, base),
+            Outgoing::Plain(text) => text.clone(),
+        };
+        let answer = self
+            .bot
+            .call(
+                "sendMessage",
+                &SendMessage {
+                    chat_id,
+                    text: &text,
+                    link_preview_options: LinkPreview { is_disabled: true },
+                    reply_markup: question.then_some(ForceReply { force_reply: true }),
+                },
+            )
+            .await?;
+        Ok((chat_id, answer))
+    }
 }
 
 #[async_trait]
@@ -165,26 +223,30 @@ impl ChannelSender for TelegramSender {
     }
 
     async fn send(&self, to: &ChannelAddress, what: &Outgoing) -> Result<(), SendFailure> {
-        let chat_id = to
-            .as_str()
-            .parse::<i64>()
-            .map_err(|_| permanent(FailureReason::Refused))?;
-        let text = match what {
-            Outgoing::Notice { text, base } => notice_text(text, base),
-            Outgoing::Plain(text) => text.clone(),
-        };
-        self.bot
-            .call(
-                "sendMessage",
-                &SendMessage {
-                    chat_id,
-                    text: &text,
-                    link_preview_options: LinkPreview { is_disabled: true },
-                },
-            )
-            .await
-            .map(|_| ())
+        self.send_message(to, what, false).await.map(|_| ())
     }
+
+    async fn send_question(
+        &self,
+        to: &ChannelAddress,
+        what: &Outgoing,
+    ) -> Result<Option<BotMessage>, SendFailure> {
+        let (chat_id, answer) = self.send_message(to, what, true).await?;
+        let sent: MessageAnswer =
+            serde_json::from_slice(&answer.body).map_err(|_| permanent(FailureReason::Refused))?;
+        if !sent.ok || sent.result.chat.id != chat_id || sent.result.chat.kind != "private" {
+            return Err(permanent(FailureReason::Refused));
+        }
+        sent.result
+            .from
+            .and_then(|sender| sender.message(sent.result.message_id))
+            .map(Some)
+            .ok_or_else(|| permanent(FailureReason::Refused))
+    }
+}
+
+fn positive(id: i64) -> Option<u64> {
+    u64::try_from(id).ok().filter(|id| *id != 0)
 }
 
 /// The Telegram text of a notice, fitted to [`TELEGRAM_MAX_CHARS`]: the title, then per thing
@@ -210,15 +272,10 @@ fn notice_text(text: &NoticeText, base: &PublicUrl) -> String {
     out
 }
 
-/// The most `getUpdates` calls one read of the inbox makes.
-const MOST_READS: usize = 5;
-
-/// Reads the messages the bot received, keeping the read position between reads and confirming
-/// to Telegram what it read. A message handed out before Telegram had it confirmed comes again
-/// after a restart, with the time it was sent.
+/// Reads Telegram updates and confirms only the prefix the application has processed.
 pub struct TelegramInbox {
     bot: Arc<Bot>,
-    /// The first update not read yet, kept for the life of the process.
+    /// The first update not yet acknowledged by the application.
     offset: Mutex<i64>,
 }
 
@@ -234,6 +291,8 @@ struct GetUpdates {
     offset: i64,
     timeout: u32,
     allowed_updates: [&'static str; 1],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limit: Option<u8>,
 }
 
 /// Telegram's answer to `getUpdates`.
@@ -246,7 +305,7 @@ struct Updates {
 struct Update {
     update_id: i64,
     #[serde(default)]
-    message: Option<Message>,
+    message: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -257,6 +316,57 @@ struct Message {
     /// When the chat sent it, in Unix seconds.
     #[serde(default)]
     date: Option<i64>,
+    #[serde(default)]
+    from: Option<User>,
+    #[serde(default)]
+    forward_origin: Option<serde_json::Value>,
+    #[serde(default)]
+    forward_date: Option<i64>,
+    #[serde(default)]
+    reply_to_message: Option<RepliedMessage>,
+}
+
+#[derive(Deserialize)]
+struct User {
+    id: i64,
+    is_bot: bool,
+}
+
+impl User {
+    /// The message `id` of this sender, when the sender is a bot.
+    fn message(&self, id: i64) -> Option<BotMessage> {
+        Some(BotMessage {
+            bot: positive(self.id).filter(|_| self.is_bot)?,
+            id: positive(id)?,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct RepliedMessage {
+    message_id: i64,
+    chat: Chat,
+    from: Option<User>,
+}
+
+impl Message {
+    fn replied_to_bot(&self) -> Option<BotMessage> {
+        if self.chat.kind != "private"
+            || self.chat.id <= 0
+            || self.forward_origin.is_some()
+            || self.forward_date.is_some()
+        {
+            return None;
+        }
+        self.from
+            .as_ref()
+            .filter(|sender| sender.id == self.chat.id && !sender.is_bot)?;
+        let reply = self.reply_to_message.as_ref()?;
+        if reply.chat.id != self.chat.id || reply.chat.kind != "private" {
+            return None;
+        }
+        reply.from.as_ref()?.message(reply.message_id)
+    }
 }
 
 #[derive(Deserialize)]
@@ -276,59 +386,34 @@ impl TelegramInbox {
         *offset = (*offset).max(update_id.saturating_add(1));
     }
 
-    /// One `getUpdates` from the read position, which moves past every update it answers.
-    async fn read_once(&self) -> Result<Batch, SendFailure> {
-        let answer = self
-            .bot
+    async fn get_updates(&self, limit: Option<u8>) -> Result<Answer, SendFailure> {
+        self.bot
             .call(
                 "getUpdates",
                 &GetUpdates {
                     offset: self.offset(),
                     timeout: 0,
                     allowed_updates: ["message"],
+                    limit,
                 },
             )
-            .await?;
-        let updates = serde_json::from_slice::<Updates>(&answer.body)
-            .map_err(|_| permanent(FailureReason::Refused))?;
-        let held_any = !updates.result.is_empty();
-        let mut messages = Vec::new();
-        for update in updates.result {
-            self.read_past(update.update_id);
-            let Some(message) = update.message else {
-                continue;
-            };
-            let Some(text) = message.text else {
-                continue;
-            };
-            let Some(sent_at) = message
-                .date
-                .and_then(|date| OffsetDateTime::from_unix_timestamp(date).ok())
-            else {
-                continue;
-            };
-            let Ok(chat) =
-                ChannelAddress::parse(ChannelKind::Telegram, &message.chat.id.to_string())
-            else {
-                continue;
-            };
-            messages.push(LinkUpdate {
-                chat,
-                private: message.chat.kind == "private",
-                text,
-                sent_at,
-            });
-        }
-        Ok(Batch { messages, held_any })
+            .await
     }
 }
 
-/// What one `getUpdates` answered.
-struct Batch {
-    /// The messages with a text and a time, each with its chat.
-    messages: Vec<LinkUpdate>,
-    /// Whether Telegram answered any update at all, a message without a text too.
-    held_any: bool,
+fn link_update(message: serde_json::Value) -> Option<LinkUpdate> {
+    let message: Message = serde_json::from_value(message).ok()?;
+    let reply_to = message.replied_to_bot();
+    let text = message.text?;
+    let sent_at = OffsetDateTime::from_unix_timestamp(message.date?).ok()?;
+    let chat = ChannelAddress::parse(ChannelKind::Telegram, &message.chat.id.to_string()).ok()?;
+    Some(LinkUpdate {
+        chat,
+        private: message.chat.kind == "private",
+        reply_to,
+        text,
+        sent_at,
+    })
 }
 
 #[async_trait]
@@ -337,25 +422,26 @@ impl LinkInbox for TelegramInbox {
         &self.bot.name
     }
 
-    /// Reads again past each batch until Telegram answers an empty one, at most
-    /// [`MOST_READS`] times: Telegram drops an update only once a later read starts past it, so the
-    /// empty read confirms every update handed out. A failed later read, or the last of the reads,
-    /// hands out what was read unconfirmed: the next call's first read confirms it, and after a
-    /// restart Telegram hands it out again.
-    async fn updates(&self) -> Result<Vec<LinkUpdate>, SendFailure> {
-        let mut read = Vec::new();
-        for attempt in 0..MOST_READS {
-            match self.read_once().await {
-                Ok(batch) => {
-                    read.extend(batch.messages);
-                    if !batch.held_any {
-                        break;
-                    }
-                }
-                Err(failure) if attempt == 0 => return Err(failure),
-                Err(_) => break,
-            }
-        }
-        Ok(read)
+    async fn updates(&self) -> Result<Vec<InboxUpdate>, SendFailure> {
+        let answer = self.get_updates(None).await?;
+        let updates = serde_json::from_slice::<Updates>(&answer.body)
+            .map_err(|_| permanent(FailureReason::Refused))?;
+        let mut batch: Vec<_> = updates
+            .result
+            .into_iter()
+            .map(|update| InboxUpdate {
+                position: update.update_id,
+                message: update.message.and_then(link_update),
+            })
+            .collect();
+        batch.sort_unstable_by_key(|update| update.position);
+        Ok(batch)
+    }
+
+    async fn acknowledge(&self, position: i64) -> Result<(), SendFailure> {
+        self.read_past(position);
+        // Telegram confirms only updates below the offset. Any update returned
+        // by this request remains available to the next inbox read.
+        self.get_updates(Some(1)).await.map(|_| ())
     }
 }

@@ -13,6 +13,7 @@ import { mountCopy } from './copy.js';
 import { mountInspector } from './inspector.js';
 import { localizeTimes, rememberZone } from './local-times.js';
 import { mountPalette } from './palette.js';
+import { questionNotifications } from './question-notifications.js';
 import { mountRailMenu } from './rail-menu.js';
 import { fetchRegions } from './regions.js';
 import { pageAddress } from './readable-address.js';
@@ -62,6 +63,12 @@ function startScreen(app) {
   const signedOut = () => showSignedOut(doc);
   const address = pageAddress(app, window.location);
   const railMenu = mountRailMenu(app);
+  const notifications = questionNotifications(doc, window);
+  const updateQuestions = () => {
+    const keys = app.querySelector('[data-questions-link]')?.getAttribute('data-waiting-turns') ?? '';
+    notifications.update(keys.split(' ').filter(Boolean));
+  };
+  updateQuestions();
   const copy = mountCopy(doc.body, {
     clipboard: window.navigator.clipboard,
     location: window.location,
@@ -100,10 +107,11 @@ function startScreen(app) {
     if (region.getAttribute('data-region') === 'rail') {
       railMenu.sync(region);
     }
+    updateQuestions();
     mountConversations(region);
   };
 
-  const screen = mountScreen(app, { fetchRegions: pages, location: window.location, onSwap });
+  const screen = mountScreen(app, { fetchRegions: pages, location: window.location, onSwap, backgroundAlerts: notifications.active });
   subscribe = catchingUp(screen.subscribe, CATCH_UP_EVENTS);
   mountInspector(app, {
     address,

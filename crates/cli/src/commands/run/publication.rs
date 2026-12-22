@@ -86,6 +86,23 @@ fn belongs_to(
 }
 
 pub(super) async fn verify_claims(connection: &Connection, record: &Record) -> Result<(), Failure> {
+    verify_recorded_claims(connection, record, false).await
+}
+
+pub(super) async fn verify_waiting_claims(
+    connection: &Connection,
+    record: &Record,
+) -> Result<(), Failure> {
+    // No claim is renewed while an agent waits for a person. The answer renews the run's own one;
+    // a related one that went stale has to be claimed again before the pull request can be made.
+    verify_recorded_claims(connection, record, true).await
+}
+
+async fn verify_recorded_claims(
+    connection: &Connection,
+    record: &Record,
+    allow_stale: bool,
+) -> Result<(), Failure> {
     if record.primary.is_none() {
         return Err(Failure::refused(
             "run_claim_changed",
@@ -102,6 +119,9 @@ pub(super) async fn verify_claims(connection: &Connection, record: &Record) -> R
         if !status
             .live
             .iter()
+            .chain(status.stale.iter().filter(|held| {
+                allow_stale && record.primary.as_ref() == Some(link) && held.item.id == link.item
+            }))
             .any(|held| belongs_to(&held.claim, link, connection, run))
         {
             return Err(Failure::refused(

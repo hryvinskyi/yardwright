@@ -46,7 +46,7 @@ use super::lease::{Lease, UNHEARD_LIMIT};
 use crate::commands::check::push::{PushedTo, check_push};
 use crate::commands::work::branch::{self, NamedBranch};
 use crate::context::{Connection, Context};
-use crate::failure::{Failure, sentence};
+use crate::failure::{Failure, Kind, sentence};
 
 /// The program a run reaches GitHub through, as the person signed in to it.
 const GH: &str = "gh";
@@ -57,6 +57,9 @@ mod ci;
 mod legacy_review;
 #[path = "publication.rs"]
 mod publication;
+#[path = "watch.rs"]
+mod watch;
+pub(super) use watch::watch;
 
 /// Starts a run of the item `key`, its claim declaring the item's areas and `areas`.
 ///
@@ -66,6 +69,7 @@ pub async fn start(
     key: &ItemKey,
     areas: Vec<String>,
     related: Vec<ItemKey>,
+    wait_for_answers: bool,
     ctx: &Context,
 ) -> Result<(), Failure> {
     let dirs = GitDirs::around(&ctx.cwd).ok_or_else(|| {
@@ -85,6 +89,9 @@ pub async fn start(
     let (repository, base) = forge.target().map_err(publication::forge_failure)?;
     let destination = Destination::new(repository, base);
     let connection = ctx.connect().await?;
+    if wait_for_answers {
+        watch::supported(&connection).await?;
+    }
     let item = connection.resolve(key).await?;
     let detail = connection
         .client
@@ -156,12 +163,13 @@ pub async fn start(
         destination,
     };
     let journal = Journal::of(connection.state.runs(), &key, principal(ctx));
-    let _driving = lock_run(&journal, &key)?;
+    let driving = lock_run(&journal, &key)?;
     let record = initial
         .persist(|record| journal.write(record))
         .map_err(|error| unwritable(&key, &error))?;
     journal.note(&format!("started for #{item}"));
     println!("Run {key} of #{item} started; yw run log {key} shows what it does.");
+    let (stop, _signals) = stop_on_signals(&journal);
     drive(
         &connection,
         &journal,
@@ -169,8 +177,15 @@ pub async fn start(
         &settings,
         Some(programs),
         ctx,
+        Arc::clone(&stop),
     )
-    .await
+    .await?;
+    drop(driving);
+    if wait_for_answers {
+        let connection = connection.forgetful();
+        watch::wait(&key, &connection, &journal, ctx, stop, true).await?;
+    }
+    Ok(())
 }
 
 // A new run always has a destination. Only a journal from an older client can lack one.
@@ -208,6 +223,7 @@ impl InitialRun {
             policy: Some(self.policy),
             told: false,
             hold: None,
+            remote_answer: None,
             related: self.related,
             primary: None,
             claim_session: None,
@@ -291,7 +307,8 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
                 )
             })?;
         journal.note("resumed");
-        return drive(&connection, &journal, record, &settings, None, ctx).await;
+        let (stop, _signals) = stop_on_signals(&journal);
+        return drive(&connection, &journal, record, &settings, None, ctx, stop).await;
     }
     if let State::WaitingForPerson(pull) = record.progress.run.state().clone()
         && !ended_on_standing(&record)
@@ -319,7 +336,17 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         return Ok(());
     }
     journal.note("resumed");
-    drive(&connection, &journal, record, &settings, programs, ctx).await
+    let (stop, _signals) = stop_on_signals(&journal);
+    drive(
+        &connection,
+        &journal,
+        record,
+        &settings,
+        programs,
+        ctx,
+        stop,
+    )
+    .await
 }
 
 /// Lists the runs on this machine, and settles each whose pull request was merged or closed.
@@ -494,10 +521,21 @@ pub fn log(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
 pub async fn stop(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     let connection = ctx.connect().await?;
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
-    if let Some(process) = journal.driver() {
-        return ask_to_stop(key, &journal, process).await;
-    }
-    let _driving = lock_run(&journal, key)?;
+    let _driving = match journal.driver() {
+        None => lock_run(&journal, key)?,
+        Some(process) => match ask_to_stop(key, &journal, process).await? {
+            None => return Ok(()),
+            Some(driving) => {
+                let record = read(&journal, key)?;
+                if !matches!(record.progress.run.state(), State::WaitingForAnswer(_)) {
+                    println!("{}", line(&record));
+                    return Ok(());
+                }
+                // The process only watched for an answer, and leaves the run as it found it.
+                driving
+            }
+        },
+    };
     let mut record = read(&journal, key)?;
     let state = record.progress.run.state().clone();
     if record.publication.is_some() && !matches!(state, State::WaitingForCi(_)) {
@@ -528,8 +566,13 @@ pub async fn stop(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
 /// end it.
 const STOP_WAIT: Duration = Duration::from_secs(30);
 
-/// Asks `process`, at the run's work, to stop it, and waits for it to.
-async fn ask_to_stop(key: &RunKey, journal: &Journal, process: u32) -> Result<(), Failure> {
+/// Asks `process`, at the run's work, to stop it, and waits for it to. The lock it left, or none
+/// while it still holds it.
+async fn ask_to_stop(
+    key: &RunKey,
+    journal: &Journal,
+    process: u32,
+) -> Result<Option<Driving>, Failure> {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
     let pid = i32::try_from(process).map_err(|_| driven(key, Some(process)))?;
@@ -544,17 +587,15 @@ async fn ask_to_stop(key: &RunKey, journal: &Journal, process: u32) -> Result<()
     journal.note(&format!("process {process} was asked to stop it"));
     let deadline = Instant::now() + Agents::GRACE + STOP_WAIT;
     while Instant::now() < deadline {
-        if let Ok(Some(_ended)) = journal.drive() {
-            let record = read(journal, key)?;
-            println!("{}", line(&record));
-            return Ok(());
+        if let Ok(Some(ended)) = journal.drive() {
+            return Ok(Some(ended));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     println!(
         "Run {key} was asked to stop; process {process} has not ended it yet. yw run status shows when it has."
     );
-    Ok(())
+    Ok(None)
 }
 
 // Signal handlers only set atomics. Write the activity entry on the driver thread,
@@ -652,9 +693,9 @@ async fn drive(
     settings: &RunSettings,
     mut programs: Option<Programs<'_>>,
     ctx: &Context,
+    stop: Arc<AtomicBool>,
 ) -> Result<(), Failure> {
-    // One registration for every round: a stop between two of them ends the run too.
-    let (stop, _signals) = stop_on_signals(journal);
+    // One signal for every round: a stop between two of them ends the run too.
     loop {
         let work = programs.take();
         let driven = drive_once(connection, journal, record, settings, work, &stop, ctx).await?;
@@ -1030,6 +1071,23 @@ pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), F
     } else {
         answer
     };
+    let connection = ctx.connect().await?;
+    let journal = Journal::of(connection.state.runs(), key, principal(ctx));
+    let _driving = lock_run(&journal, key)?;
+    let record = read(&journal, key)?;
+    let (stop, _signals) = stop_on_signals(&journal);
+    answer_record(&connection, &journal, record, answer, ctx, stop).await
+}
+
+async fn answer_record(
+    connection: &Connection,
+    journal: &Journal,
+    mut record: Record,
+    answer: String,
+    ctx: &Context,
+    stop: Arc<AtomicBool>,
+) -> Result<(), Failure> {
+    let key = record.progress.run.key().clone();
     let answer = answer.trim().to_owned();
     let invalid_answer = || {
         Failure::config(
@@ -1045,10 +1103,6 @@ pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), F
     }
     let note = NoteText::parse(&format!("Answer to run {key}:\n{answer}"))
         .map_err(|_| invalid_answer())?;
-    let connection = ctx.connect().await?;
-    let journal = Journal::of(connection.state.runs(), key, principal(ctx));
-    let _driving = lock_run(&journal, key)?;
-    let mut record = read(&journal, key)?;
     require_recorded_worktree(&record)?;
     if !matches!(record.progress.run.state(), State::WaitingForAnswer(_)) {
         return Err(Failure::refused(
@@ -1059,6 +1113,9 @@ pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), F
             ),
         ));
     }
+    if stop.load(Ordering::Relaxed) {
+        return Ok(());
+    }
     let dirs = checkout_of(&record)?;
     let settings = saved_settings(&mut record, &dirs)?;
     let reached = record.progress.run.limit_before_agent();
@@ -1066,16 +1123,17 @@ pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), F
         .is_none()
         .then(|| programs(&settings, ctx))
         .transpose()?;
-    pin_policy(&journal, &mut record, &settings, programs.as_ref())?;
+    pin_policy(journal, &mut record, &settings, programs.as_ref())?;
     if let Some(limit) = reached {
+        record.remote_answer = None;
         record.progress.run = settle(&record.progress.run, limit_reached(limit));
         record.told = false;
-        checkpoint(&journal, &record)?;
-        return drive(&connection, &journal, record, &settings, None, ctx).await;
+        checkpoint(journal, &record)?;
+        return drive(connection, journal, record, &settings, None, ctx, stop).await;
     }
     let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
     checked_work_forge(&trees, &settings, &record)?;
-    confirm_slot(&connection, ctx, &record).await?;
+    confirm_slot(connection, ctx, &record).await?;
     let item = record.item();
     connection
         .client
@@ -1088,22 +1146,26 @@ pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), F
         )
         .await
         .map_err(|error| connection.failed(error))?;
-    lift_question(&connection, &journal, &mut record, "was answered").await?;
-    let session = begin_claim(&connection, &journal, &mut record).await?;
-    let step = match claim(&connection, &record, session).await {
+    lift_question(connection, journal, &mut record, "was answered").await?;
+    let session = begin_claim(connection, journal, &mut record).await?;
+    let step = match claim(connection, &record, session).await {
         Ok(claimed) => {
-            remember_claim(&connection, &mut record, claimed).await?;
+            remember_claim(connection, &mut record, claimed).await?;
             Step::Answered(answer)
         }
+        // The server gave no decision. The run goes on waiting, so the same answer can be given
+        // again once the server is back, and a watcher gives the one it saved.
+        Err(failure) if failure.kind == Kind::Unreachable => return Err(failure),
         Err(failure) => {
             tracing::debug!(code = failure.code, "the item could not be claimed again");
             broken("the item could not be claimed again".to_owned())
         }
     };
+    record.remote_answer = None;
     record.progress.run = settle(&record.progress.run, step);
     record.told = false;
-    checkpoint(&journal, &record)?;
-    drive(&connection, &journal, record, &settings, programs, ctx).await
+    checkpoint(journal, &record)?;
+    drive(connection, journal, record, &settings, programs, ctx, stop).await
 }
 
 /// The command that answers run `key`.

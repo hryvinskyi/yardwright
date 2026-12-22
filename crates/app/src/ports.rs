@@ -20,7 +20,8 @@ pub use forge_rows::{
 };
 pub use ingest_rows::{DeploymentProgress, MergedPull, SeenDeployment, TrackerIngestRows};
 pub use notify::{
-    ChannelRegistry, ChannelSender, FailureReason, LinkInbox, LinkUpdate, Outgoing, SendFailure,
+    ChannelRegistry, ChannelSender, FailureReason, InboxUpdate, LinkInbox, LinkUpdate, Outgoing,
+    SendFailure,
 };
 pub use outbox::{PULLS_CURSOR, PassRecord, TrackerActionRows, TrackerStateRows};
 pub use search::{

@@ -11,8 +11,8 @@ use yw_domain::escalation::EscalationSubject;
 use yw_domain::grant::{AskedGrant, Grant, GrantDecision};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    BatchId, EventId, GrantId, ItemId, MemberId, MessageId, NotificationId, ProjectId, SessionId,
-    ThreadId,
+    BatchId, EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NotificationId, ProjectId,
+    SessionId, ThreadId,
 };
 use yw_domain::import::KnownItem;
 use yw_domain::item::{
@@ -621,6 +621,44 @@ pub enum ChannelState {
         /// Why, as a short category yw wrote, never the channel's own text.
         reason: String,
     },
+}
+
+/// A message one of the server's bots sent. A chat counts its messages apart for each bot, so the
+/// number alone names none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BotMessage {
+    /// The bot that sent it, by the channel's own id.
+    pub bot: u64,
+    /// The message, in the bot's chat with the member.
+    pub id: u64,
+}
+
+/// Delivery progress for one active run question on a confirmed member channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunQuestionDelivery {
+    /// The member who owns the question and its channel.
+    pub member: MemberId,
+    /// The active hold for the question.
+    pub hold: HoldId,
+    /// The channel onto which it is sent.
+    pub kind: ChannelKind,
+    /// Identifies the confirmed link used for the send.
+    pub confirmed_at: OffsetDateTime,
+    /// The number of attempts reserved for sending.
+    pub attempts: u32,
+    /// When another attempt is due, or when the delivery succeeded if sent.
+    pub next_try: OffsetDateTime,
+    /// Whether the notification was accepted by the channel.
+    pub sent: bool,
+    /// The outgoing message a Telegram reply must reference.
+    pub message: Option<BotMessage>,
+}
+
+impl RunQuestionDelivery {
+    /// Whether a channel can receive run question notifications.
+    pub const fn supports(kind: ChannelKind) -> bool {
+        matches!(kind, ChannelKind::Email | ChannelKind::Telegram)
+    }
 }
 
 /// A raised message a member may be told about, with what decides it that no other read gives

@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use yw_domain::ids::ProjectId;
+use yw_domain::item::ItemError;
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::notify::{
     ChannelKind, ConfirmCode, link_refused_text, linked_text, message_can_carry_a_code,
@@ -13,14 +14,36 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{
     ChannelRegistry, Clock, EventNotifier, IdGen, LinkInbox, LinkUpdate, Outgoing, Store,
-    TokenHasher,
+    StoreError, TokenHasher,
 };
 use crate::records::{ChannelRecord, ChannelState};
+use crate::use_cases::run_questions::TelegramReply;
 use crate::use_cases::writing::{Posted, SystemPost, system_body};
 use crate::work::Work;
 
 /// The command a message starts with to link its chat.
 const START: &str = "/start";
+
+/// The most batches of the inbox one pass takes, so that a chat that never stops writing cannot
+/// hold it.
+const MOST_BATCHES: usize = 5;
+
+/// What the bot answers a reply it saved.
+const ANSWER_SAVED: &str = "Answer saved in yw.";
+
+/// What the bot answers a member's reply to a message that asks nothing any more.
+const NOTHING_ASKED: &str = "Not saved: this message has no question that is still open. Open Questions in yw to see yours.";
+
+/// What the bot answers a reply that differs from the answer already saved.
+const ANSWERED_BEFORE: &str =
+    "Not saved: this question already has an answer, and the first one stands.";
+
+/// What the bot answers a reply that can be no answer.
+const NO_ANSWER: &str =
+    "Not saved: the answer is empty or too long. Reply to the question again with a shorter one.";
+
+/// What the bot answers a reply yw refused for any other reason.
+const NOT_SAVED: &str = "Not saved. Open the question in yw to answer it there.";
 
 /// What one pass did.
 #[derive(Debug, Default)]
@@ -34,15 +57,19 @@ pub struct LinkReport {
     pub linked: usize,
     /// How many link commands were refused.
     pub refused: usize,
-    /// How many link commands the store failed to answer; each is left unanswered, and the pass
-    /// goes on to the next message.
+    /// How many messages failed to save or process.
     pub failed: usize,
-    /// Whether the inbox could not be read this time.
+    /// Whether reading or acknowledging inbox updates failed.
     pub inbox_failed: bool,
 }
 
-/// Reads the bot's inbox once, when a link waits somewhere for its code, and answers every
-/// message that asks to link its chat. A message of the form `/start <code>` from a person's own
+/// Reads the bot's inbox, batch by batch, when a link waits somewhere for its code or a question
+/// for its answer. A direct reply to a message that asked a member a question, from the chat that
+/// is theirs, is saved as the answer, and the bot says whether it was; a reply from a chat where no
+/// member gets questions is left unanswered. A message is confirmed to the channel only once it is
+/// dealt with, so one the store could not save comes again with the next pass.
+///
+/// The bot also answers every message that asks to link its chat. A message of the form `/start <code>` from a person's own
 /// chat with the bot, whose code is that of a pending link still valid of a member still in their
 /// project, makes that chat the member's confirmed channel, and the bot says so in it; in the same
 /// transaction yw writes the member, in yw, that a chat was linked and how to remove it, since
@@ -50,11 +77,11 @@ pub struct LinkReport {
 /// `/start` is refused in the chat it came from: a code unknown or expired, no code at all, or a
 /// chat that is not one person's, since everyone in a group would read what yw sends there; a
 /// refused code stays pending. Every other message is left unanswered, and so is a link command the
-/// store fails on, which is logged. A message sent longer ago than a code lives can carry no code
-/// still valid, so it is neither linked nor answered, whatever it says: the inbox may hand out
-/// again, after a restart, messages it handed out before. The service runs it on a schedule; it
-/// acts for nobody.
+/// store fails on, which is logged. A link command sent longer ago than a code lives can carry no
+/// code still valid, so it is neither linked nor answered: the inbox may hand out again, after a
+/// restart, messages it handed out before. The service runs it on a schedule; it acts for nobody.
 pub struct TakeChannelLinks {
+    questions: crate::use_cases::RunQuestions,
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
     ids: Arc<dyn IdGen>,
@@ -76,6 +103,7 @@ impl TakeChannelLinks {
     /// Builds the use case.
     pub fn new(deps: &Dependencies) -> Self {
         Self {
+            questions: crate::use_cases::RunQuestions::new(deps),
             store: deps.store.clone(),
             clock: deps.clock.clone(),
             ids: deps.ids.clone(),
@@ -99,58 +127,116 @@ impl TakeChannelLinks {
         let mut tx = self.store.read().await?;
         let waiting = tx
             .unexpired_link_pending_any_project(self.clock.now())
-            .await?;
+            .await?
+            || tx.run_question_telegram_pending_any_project().await?;
         drop(tx);
         if !waiting {
             return Ok(report);
         }
+        for _ in 0..MOST_BATCHES {
+            if !self.take_batch(&**inbox, &mut report).await {
+                break;
+            }
+        }
+        Ok(report)
+    }
+
+    /// Takes one batch of the inbox; whether another may follow it.
+    async fn take_batch(&self, inbox: &dyn LinkInbox, report: &mut LinkReport) -> bool {
         let updates = match inbox.updates().await {
             Ok(updates) => updates,
             Err(failure) => {
                 tracing::warn!(reason = %failure.reason, "the bot's messages could not be read");
                 report.inbox_failed = true;
-                return Ok(report);
+                return false;
             }
         };
         let now = self.clock.now();
+        let mut through = None;
+        let mut all = true;
         for update in updates {
-            report.read += 1;
-            if !message_can_carry_a_code(update.sent_at, now) {
-                report.stale += 1;
-                continue;
+            if let Some(message) = update.message
+                && !self.process(&message, now, report).await
+            {
+                all = false;
+                break;
             }
-            let Some(code) = start_code(&update.text) else {
-                continue;
-            };
-            let answer = match code {
-                Some(code) if update.private => match self.link(&update, &code).await {
-                    Ok(answer) => answer,
-                    Err(failed) => {
-                        tracing::warn!(
-                            project = failed.project.map(|project| project.to_string()).as_deref(),
-                            channel = %update.chat.kind(),
-                            error = failed.code,
-                            "a chat could not be linked"
-                        );
-                        report.failed += 1;
-                        continue;
-                    }
-                },
-                _ => Answer::Refused,
-            };
-            let text = match answer {
-                Answer::Linked(text) => {
-                    report.linked += 1;
-                    text
-                }
-                Answer::Refused => {
-                    report.refused += 1;
-                    link_refused_text()
-                }
-            };
-            self.reply(&update, text).await;
+            through = Some(update.position);
         }
-        Ok(report)
+        let Some(position) = through else {
+            return false;
+        };
+        if let Err(failure) = inbox.acknowledge(position).await {
+            tracing::warn!(reason = %failure.reason, "the bot's messages could not be acknowledged");
+            report.inbox_failed = true;
+            return false;
+        }
+        all
+    }
+
+    /// Processes a message, returning false when it must remain in the inbox for retry.
+    async fn process(
+        &self,
+        update: &LinkUpdate,
+        now: time::OffsetDateTime,
+        report: &mut LinkReport,
+    ) -> bool {
+        report.read += 1;
+        let code = start_code(&update.text);
+        if update.reply_to.is_some() && code.is_none() {
+            let text = match self.questions.answer_telegram(update).await {
+                Ok(TelegramReply::Saved) => ANSWER_SAVED,
+                Ok(TelegramReply::NotSaved) => NOTHING_ASKED,
+                Ok(TelegramReply::Unknown) => return true,
+                Err(error) => {
+                    tracing::warn!(code = error.code(), "could not record a question reply");
+                    report.failed += 1;
+                    match error {
+                        AppError::Store(StoreError::Backend(_)) => return false,
+                        AppError::RunNoteChanged => ANSWERED_BEFORE,
+                        AppError::Item(ItemError::Note) => NO_ANSWER,
+                        _ => NOT_SAVED,
+                    }
+                }
+            };
+            self.reply(update, text.to_owned()).await;
+            return true;
+        }
+        if !message_can_carry_a_code(update.sent_at, now) {
+            report.stale += 1;
+            return true;
+        }
+        let Some(code) = code else {
+            return true;
+        };
+        let answer = match code {
+            Some(code) if update.private => match self.link(update, &code).await {
+                Ok(answer) => answer,
+                Err(failed) => {
+                    tracing::warn!(
+                        project = failed.project.map(|project| project.to_string()).as_deref(),
+                        channel = %update.chat.kind(),
+                        error = failed.code,
+                        "a chat could not be linked"
+                    );
+                    report.failed += 1;
+                    return true;
+                }
+            },
+            _ => Answer::Refused,
+        };
+        let text = match answer {
+            Answer::Linked(text) => {
+                report.linked += 1;
+                text
+            }
+            Answer::Refused => {
+                report.refused += 1;
+                link_refused_text()
+            }
+        };
+        self.reply(update, text).await;
+        true
     }
 
     /// Links the update's chat to the member whose pending link this code is, when it still may

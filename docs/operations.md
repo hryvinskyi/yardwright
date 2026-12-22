@@ -168,6 +168,38 @@ of a request to a Telegram bot holds its token. No log line and no refusal at st
 
 ## Notifications
 
+### Agent questions
+
+Open **Questions** at `/ui/questions` to see your active questions and answer one. The question and
+its answer are saved as notes of the item, which yw does not publish to the tracker. Everyone in the
+project, and every integration with a token of the project, can read them. If the machine that started
+the run goes offline, the answer waits there. Start with `yw run --wait-for-answers <item>` for
+automatic pickup, or start `yw run watch <run>` in the same checkout after a pause. A saved answer is
+final for that turn.
+
+Browser alerts are optional for the current tab. Keep the tab open. Browser or operating system
+limits on background tabs can delay delivery. For alerts when the browser is closed, configure
+Telegram or email below, confirm the destination with `yw notify`, then enable each destination
+separately under **Question alerts**. Existing channels start with question alerts off.
+Each enabled provider receives the item number, up to 500 characters of your question and a link
+to its card. Keep credentials and sensitive data out of questions and answers.
+
+Use **Reply** on the exact message in the linked private Telegram chat or open the card. Plain chat
+messages cannot answer a question. The bot says whether it saved a reply. It does not save one to a
+question that is closed or that already has another answer. Email replies are not read. Follow the
+link and sign in to the right project. Disabling a channel, changing its address or giving the server
+another bot invalidates replies to earlier messages. Answer those questions on their cards.
+
+The server reads the bot's messages only while a delivered question or a link waits, and reads only their
+text. If the bot says nothing, check the card.
+
+The notifier checks for unanswered questions every 15 seconds. They share the hourly channel limit
+with other alerts. A transient failure follows the normal retry schedule. Delivery can repeat if
+the server stops between sending and recording a receipt. The card remains available even if a
+provider rejects a notification.
+
+### Messages and escalations
+
 yw can tell a member through Slack, Telegram or email when something waits for them and none of their sessions has
 shown it: a high or urgent message a member wrote to them (a request for a grant aside), an urgent message yw wrote
 (a request to hand over an area, a tie between two claims, an escalation's message to its parties), and an escalation
@@ -185,7 +217,7 @@ configured*).
 What each needs from you:
 
 - **`YW_PUBLIC_URL`** is the address members open yw at in a browser: the scheme and the host (and a port, if any),
-  with no path. It must be `https://`, or `http://` for `localhost`, `127.0.0.1` or `[::1]`. Every notification links
+  with no path. It must be `https://`, or `http://` for `localhost`, `127.0.0.1` or `[::1]`. Each message notification links
   to a conversation below it (`<public url>/ui/inbox/<thread>#m-<message>`), so it must be the address of the pages, the
   one Caddy serves in the compose example (`https://<YW_HOST>`, with `:<YW_PORT>` when that is not 443), not the
   container's own.
@@ -195,7 +227,7 @@ What each needs from you:
   workspace is not reached.
 - **Telegram**: create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`) and set `YW_TELEGRAM_BOT_TOKEN` and
   `YW_TELEGRAM_BOT_NAME` to the token and the username it gives you. The server reads the bot's messages by polling
-  (`getUpdates`), and only while a member's link waits for its code, so the bot must have **no webhook** set: Telegram
+  (`getUpdates`), while a link or a delivered question awaits a reply. The bot must have **no webhook** set. Telegram
   answers polling or a webhook, never both. If the bot had one, remove it with the Bot API's `deleteWebhook` before you
   start the server. Use a bot for this server alone, since a second program reading its messages takes them away from
   yw. Only a person's own chat with the bot can be linked; a code sent from a group is refused. When a chat is
@@ -736,8 +768,10 @@ Rotate on an event: someone leaves, a token leaks, a laptop is lost. Tokens have
 docker compose exec yw /yw-server admin token rotate widgets bob
 ```
 
-This revokes every token of the member, ends the browser sessions those tokens opened, and prints one new token. The
-member signs in again with `yw login`.
+This revokes every token of the member, ends the browser sessions those tokens opened, unlinks the member's
+notification channels, and prints one new token. The member signs in again with `yw login` and confirms each channel
+again with `yw notify`. The channels go because whoever held an old token could have linked a chat of their own, and a
+linked chat can answer the member's questions. Revoking one token by its prefix unlinks the channels of its member too.
 
 ## How long records are kept
 
@@ -901,6 +935,18 @@ conditional release and pull request settlement even when labels are off. An old
 reject a handoff after the agent has worked. Keep the journal and resume after upgrading. If an
 answer was recorded but the hold could not be lifted, retry the same answer with `yw run answer`.
 A different answer for the same turn is refused.
+
+For browser replies, upgrade the server and the local runner together. Run
+`yw run --wait-for-answers <item>` on the machine that owns the checkout. The signed-in
+owner can then reply on [Questions](../README.md#answer-in-the-browser-or-telegram). A saved reply
+can wait while the machine is offline. If the process has exited, start
+`yw run watch <run>` on that machine. Check `yw run log <run>` for the next stage.
+The web server records a reply and leaves the hold in place until the local handoff.
+Closing the browser does not cancel a run.
+
+Browser alerts require permission on a secure origin and an open tab with live updates.
+They are independent of the delivery channels in `yw notify`. If a member reports a
+missing alert, check the Questions page, browser permission and the tab's alert setting.
 
 After a delivering merge, `yw run status` waits for the project tracker to record it before finishing the run's
 settlement. For a project without a tracker, an authorized importer or admin reports the verified merge via
@@ -1951,6 +1997,19 @@ calls are those of 0.5.1, so going back to 0.5.1 needs no snapshot. The change i
 4. To use `bring_in_base`, let the runs of older clients end and upgrade the client on every machine that shares the
    checkout first. A client of 0.5.1 or older does not know the key and refuses `run.toml` with it, also in the middle of
    a run. Before you go back to such a client, take the key out.
+
+**0.7.0, the questions of a run are answered in the browser or in Telegram.** The server migrates the database (migration
+32, `0032_run_question_delivery.sql`: who gets questions on which channel, and which message asked what). Going back to
+0.6.0 therefore needs the snapshot taken before the upgrade. On deploy:
+
+1. Take a [snapshot](#snapshots) and upgrade the server. A 0.6.0 client works with it as before.
+2. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.7.0 (see [Client versions](#client-versions)).
+   `yw run --wait-for-answers` and `yw run watch` need a 0.7.0 client and a 0.7.0 server.
+3. For answers in Telegram, set up the bot (see [Messages and escalations](#messages-and-escalations)). Each member then
+   links a chat with `yw notify telegram` and turns on **Question alerts** on `/ui/questions`. Nobody gets questions on
+   a channel before that, linked or not.
+4. Rotating or revoking a member's token now unlinks that member's notification channels, email and Slack included. Tell
+   members to confirm theirs again after a rotation.
 
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release

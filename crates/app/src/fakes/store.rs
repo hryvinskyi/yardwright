@@ -65,12 +65,13 @@ use crate::ports::{
     WideAskRows, WorktreeRows,
 };
 use crate::records::{
-    AskedGrantRecord, ChannelRecord, ChannelState, ClaimThread, CompletionRecord, DueSend,
-    EscalationRecord, GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord,
-    MessageRecord, Moved, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents,
-    QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark, SendGroup, SendRecord,
-    SendState, SessionRecord, SourceKey, StoredNote, ThreadActivity, ThreadRecord, ThreadSummary,
-    TokenRecord, UiSessionRecord, WideAskRecord, WrittenBy,
+    AskedGrantRecord, BotMessage, ChannelRecord, ChannelState, ClaimThread, CompletionRecord,
+    DueSend, EscalationRecord, GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord,
+    MemberRecord, MessageRecord, Moved, NotificationRecord, NotificationState, ProjectRecord,
+    PrunedEvents, QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark,
+    RunQuestionDelivery, SendGroup, SendRecord, SendState, SessionRecord, SourceKey, StoredNote,
+    ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord,
+    WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::ProjectSlug;
@@ -129,6 +130,10 @@ struct State {
     worktrees: BTreeMap<(ProjectId, PoolKey), WorktreePool>,
     deliveries: BTreeMap<(ProjectId, MemberId, DeliverySubject), Delivery>,
     raised: BTreeMap<(ProjectId, MessageId), (MemberId, OffsetDateTime)>,
+    run_question_opt_ins: BTreeSet<(ProjectId, MemberId, ChannelKind)>,
+    run_question_deliveries:
+        BTreeMap<(ProjectId, MemberId, HoldId, ChannelKind), RunQuestionDelivery>,
+    run_question_send_times: Vec<(ProjectId, MemberId, ChannelKind, OffsetDateTime)>,
     channels: BTreeMap<(ProjectId, MemberId, ChannelKind), ChannelRecord>,
     codes_drawn: BTreeMap<(ProjectId, MemberId, ChannelKind), OffsetDateTime>,
     notifications: BTreeMap<(ProjectId, NotificationId), NotificationRecord>,
@@ -359,6 +364,17 @@ fn dangling(what: &str) -> StoreError {
 
 impl State {
     /// Whether the project moved to another server.
+    fn remove_question_opt_in(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+    ) -> bool {
+        self.run_question_deliveries
+            .retain(|(p, m, _, k), _| (*p, *m, *k) != (project, member, kind));
+        self.run_question_opt_ins.remove(&(project, member, kind))
+    }
+
     fn has_moved(&self, project: ProjectId) -> bool {
         self.projects
             .get(&project)
@@ -775,6 +791,14 @@ impl MemberRows for MemoryTx {
         member: MemberId,
         at: OffsetDateTime,
     ) -> StoreResult<()> {
+        self.work
+            .remove_question_opt_in(project, member, ChannelKind::Email);
+        self.work
+            .remove_question_opt_in(project, member, ChannelKind::Telegram);
+        self.work
+            .run_question_send_times
+            .retain(|(p, m, _, _)| (*p, *m) != (project, member));
+
         if let Some(record) = self.work.members.get_mut(&(project, member))
             && record.removed_at.is_none()
         {
@@ -1179,6 +1203,9 @@ impl ItemAggregateRows for MemoryTx {
             .flat_map(|(_, parts)| parts.holds.iter().map(|hold| hold.id))
             .collect();
         self.work
+            .run_question_deliveries
+            .retain(|(p, _, hold, _), _| *p != project || kept.contains(hold));
+        self.work
             .hold_keys
             .retain(|(p, _), hold| *p != project || kept.contains(hold));
         Ok(())
@@ -1289,6 +1316,37 @@ impl ItemAggregateRows for MemoryTx {
         }
         self.work.hold_keys.insert(slot, hold);
         Ok(())
+    }
+
+    async fn keyed_holds_by_member(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        prefix: &str,
+    ) -> StoreResult<Vec<(ItemId, Hold, String)>> {
+        let mut holds = Vec::new();
+        for ((key_project, key), id) in &self.work.hold_keys {
+            if *key_project != project || !key.as_str().starts_with(prefix) {
+                continue;
+            }
+            if let Some((item, hold)) = self
+                .work
+                .item_parts
+                .iter()
+                .filter(|((p, _), _)| *p == project)
+                .find_map(|((_, item), parts)| {
+                    parts
+                        .holds
+                        .iter()
+                        .find(|hold| hold.id == *id && hold.set_by == member)
+                        .map(|hold| (*item, hold.clone()))
+                })
+            {
+                holds.push((item, hold, key.as_str().to_owned()));
+            }
+        }
+        holds.sort_by_key(|(_, hold, _)| std::cmp::Reverse((hold.set_at, hold.id)));
+        Ok(holds)
     }
 
     async fn unkeyed_holds_by_member(
@@ -2940,6 +2998,15 @@ impl NotifyRows for MemoryTx {
                 return Err(StoreError::Duplicate);
             }
         }
+        if self
+            .work
+            .channels
+            .get(&key)
+            .is_some_and(|previous| previous != channel)
+        {
+            self.work
+                .remove_question_opt_in(project, channel.member, channel.kind);
+        }
         self.work.channels.insert(key, channel.clone());
         Ok(())
     }
@@ -2966,6 +3033,7 @@ impl NotifyRows for MemoryTx {
         member: MemberId,
         kind: ChannelKind,
     ) -> StoreResult<bool> {
+        self.work.remove_question_opt_in(project, member, kind);
         Ok(self
             .work
             .channels
@@ -2978,6 +3046,10 @@ impl NotifyRows for MemoryTx {
         project: ProjectId,
         member: MemberId,
     ) -> StoreResult<u64> {
+        self.work
+            .remove_question_opt_in(project, member, ChannelKind::Email);
+        self.work
+            .remove_question_opt_in(project, member, ChannelKind::Telegram);
         let before = self.work.channels.len();
         self.work
             .channels
@@ -3080,6 +3152,189 @@ impl NotifyRows for MemoryTx {
         Ok(u64::try_from(before - self.work.channels.len()).unwrap_or(u64::MAX))
     }
 
+    async fn run_question_opt_ins(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<(MemberId, ChannelKind)>> {
+        if self.work.has_moved(project) {
+            return Ok(Vec::new());
+        }
+        let mut enabled: Vec<_> = self
+            .work
+            .run_question_opt_ins
+            .iter()
+            .filter(|(p, _, _)| *p == project)
+            .map(|(_, m, k)| (*m, *k))
+            .collect();
+        enabled.sort_by_key(|(member, kind)| (*member, kind.key()));
+        Ok(enabled)
+    }
+
+    async fn set_run_question_opt_in(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+        enabled: bool,
+    ) -> StoreResult<bool> {
+        let key = (project, member, kind);
+        if !RunQuestionDelivery::supports(kind) {
+            return Ok(false);
+        }
+        if enabled {
+            let confirmed = self
+                .work
+                .channels
+                .get(&key)
+                .is_some_and(|channel| matches!(channel.state, ChannelState::Confirmed { .. }));
+            let active = self
+                .work
+                .members
+                .get(&(project, member))
+                .is_some_and(|record| record.removed_at.is_none());
+            Ok(confirmed
+                && active
+                && !self.work.has_moved(project)
+                && self.work.run_question_opt_ins.insert(key))
+        } else {
+            Ok(self.work.remove_question_opt_in(project, member, kind))
+        }
+    }
+
+    async fn run_question_delivery(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        hold: HoldId,
+        kind: ChannelKind,
+    ) -> StoreResult<Option<RunQuestionDelivery>> {
+        if self.work.has_moved(project) {
+            return Ok(None);
+        }
+        Ok(self
+            .work
+            .run_question_deliveries
+            .get(&(project, member, hold, kind))
+            .cloned())
+    }
+
+    async fn put_run_question_delivery(
+        &mut self,
+        project: ProjectId,
+        record: &RunQuestionDelivery,
+    ) -> StoreResult<bool> {
+        let channel = (project, record.member, record.kind);
+        if !RunQuestionDelivery::supports(record.kind)
+            || record.message.is_some_and(|sent| {
+                sent.id == 0 || !record.sent || record.kind != ChannelKind::Telegram
+            })
+            || self.work.has_moved(project)
+            || !self.work.run_question_opt_ins.contains(&channel)
+            || !matches!(self.work.channels.get(&channel).map(|row|&row.state),
+                Some(ChannelState::Confirmed{at,..}) if *at == record.confirmed_at)
+        {
+            return Ok(false);
+        }
+        let scope = SourceKey::run_question_member_scope(record.member);
+        let held = self.work.hold_keys.iter().any(|((p, k), id)| {
+            *p == project && *id == record.hold && k.as_str().starts_with(&scope)
+        }) && self
+            .work
+            .item_parts
+            .iter()
+            .filter(|((p, _), _)| *p == project)
+            .any(|(_, parts)| {
+                parts.holds.iter().any(|hold| {
+                    hold.id == record.hold
+                        && hold.set_by == record.member
+                        && matches!(hold.kind, HoldKind::NeedsPerson(_))
+                })
+            });
+        if !held {
+            return Ok(false);
+        }
+        let key = (project, record.member, record.hold, record.kind);
+        if self
+            .work
+            .run_question_deliveries
+            .get(&key)
+            .is_some_and(|saved| {
+                saved.sent
+                    || saved.attempts > record.attempts
+                    || saved.confirmed_at != record.confirmed_at
+                    || saved == record
+            })
+        {
+            return Ok(false);
+        }
+        if record.message.is_some()
+            && self
+                .work
+                .run_question_deliveries
+                .iter()
+                .any(|((p, member, hold, kind), saved)| {
+                    *p == project
+                        && *member == record.member
+                        && *hold != record.hold
+                        && *kind == record.kind
+                        && saved.confirmed_at == record.confirmed_at
+                        && saved.message == record.message
+                })
+        {
+            return Err(StoreError::Duplicate);
+        }
+        if record.sent {
+            self.work.run_question_send_times.push((
+                project,
+                record.member,
+                record.kind,
+                record.next_try,
+            ));
+        }
+        self.work
+            .run_question_deliveries
+            .insert(key, record.clone());
+        Ok(true)
+    }
+
+    async fn run_question_telegram_reply(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        confirmed_at: OffsetDateTime,
+        message: BotMessage,
+    ) -> StoreResult<Option<RunQuestionDelivery>> {
+        if self.work.has_moved(project) {
+            return Ok(None);
+        }
+        Ok(self
+            .work
+            .run_question_deliveries
+            .iter()
+            .find(|((p, m, _, k), delivery)| {
+                *p == project
+                    && *m == member
+                    && *k == ChannelKind::Telegram
+                    && delivery.sent
+                    && delivery.confirmed_at == confirmed_at
+                    && delivery.message == Some(message)
+            })
+            .map(|(_, delivery)| delivery.clone()))
+    }
+
+    async fn run_question_telegram_pending_any_project(&mut self) -> StoreResult<bool> {
+        Ok(self
+            .work
+            .run_question_deliveries
+            .iter()
+            .any(|((project, _, _, kind), delivery)| {
+                *kind == ChannelKind::Telegram
+                    && delivery.sent
+                    && delivery.message.is_some()
+                    && !self.work.has_moved(*project)
+            }))
+    }
+
     async fn insert_notification(
         &mut self,
         project: ProjectId,
@@ -3158,6 +3413,10 @@ impl NotifyRows for MemoryTx {
         project: ProjectId,
         before: OffsetDateTime,
     ) -> StoreResult<u64> {
+        self.work
+            .run_question_send_times
+            .retain(|(p, _, _, at)| *p != project || *at >= before);
+
         let gone: BTreeSet<NotificationId> =
             self.work
                 .notifications
@@ -3308,6 +3567,13 @@ impl NotifyRows for MemoryTx {
             }
         }
         let mut times: Vec<OffsetDateTime> = batches.into_values().collect();
+        times.extend(
+            self.work
+                .run_question_send_times
+                .iter()
+                .filter(|(p, m, k, at)| (*p, *m, *k) == (project, member, kind) && *at >= since)
+                .map(|(_, _, _, at)| *at),
+        );
         times.sort_unstable();
         Ok(times)
     }

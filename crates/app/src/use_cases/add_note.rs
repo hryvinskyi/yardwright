@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use thiserror::Error;
 use yw_domain::ids::{ItemId, MemberId, NoteId};
-use yw_domain::item::{Note, NoteText};
+use yw_domain::item::{Item, Note, NoteText};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -62,7 +62,11 @@ impl RunNote {
         })
     }
 
-    fn source_key(&self, member: MemberId, item: ItemId) -> Result<SourceKey, SourceKeyError> {
+    pub(super) fn source_key(
+        &self,
+        member: MemberId,
+        item: ItemId,
+    ) -> Result<SourceKey, SourceKeyError> {
         let kind = match self.kind {
             RunNoteKind::Question => "question",
             RunNoteKind::Answer => "answer",
@@ -71,7 +75,7 @@ impl RunNote {
         SourceKey::parse(&format!("{scope}{}:{kind}", self.turn))
     }
 
-    fn source_scope(&self, member: MemberId, item: ItemId) -> String {
+    pub(super) fn source_scope(&self, member: MemberId, item: ItemId) -> String {
         format!("{RUN_NOTE_PREFIX}{member}:{item}:{}:", self.run)
     }
 
@@ -142,7 +146,7 @@ impl RunNote {
     }
 }
 
-fn key_turn(suffix: &str) -> Option<(u32, &str)> {
+pub(super) fn key_turn(suffix: &str) -> Option<(u32, &str)> {
     let (turn, kind) = suffix.split_once(':')?;
     Some((turn.parse().ok()?, kind))
 }
@@ -266,8 +270,20 @@ impl AddNote {
                 });
             }
         }
+        self.insert(actor.member, work, &item, input, now).await
+    }
+
+    pub(super) async fn insert(
+        &self,
+        member: MemberId,
+        mut work: Work,
+        item: &Item,
+        input: AddNoteInput,
+        now: time::OffsetDateTime,
+    ) -> Result<NoteMade, AppError> {
+        let project = work.project_id();
         let id = NoteId(self.ids.next());
-        let (note, events) = item.add_note(id, input.text, input.publish, actor.member, now);
+        let (note, events) = item.add_note(id, input.text, input.publish, member, now);
         work.insert_note(project, &note, input.source_key.as_ref())
             .await?;
         for event in events {

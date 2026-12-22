@@ -37,6 +37,9 @@ pub enum Missing {
     /// No such work item.
     #[error("there is no work item {0}")]
     Item(ItemId),
+    /// No current run question owned by the caller.
+    #[error("there is no current run question at that turn")]
+    RunQuestion,
     /// No such thread, or one the caller may not read.
     #[error("there is no thread {0}")]
     Thread(ThreadId),
@@ -399,6 +402,9 @@ pub enum AppError {
     /// The claim was refused; the refusal carries the handle of the member in the way.
     #[error(transparent)]
     Claim(#[from] Refusal<ClaimRefused>),
+    /// A different answer is already queued for the run turn.
+    #[error("this run turn already has a different answer")]
+    RunNoteChanged,
     /// The caller's session does not match the managed run key.
     #[error("the session does not identify this run")]
     RunSessionMismatch,
@@ -610,6 +616,7 @@ impl AppError {
                 DeliveryRefused::Reserved { .. } => "reserved",
             },
             Self::ImportanceLimited(_) => "importance_limited",
+            Self::RunNoteChanged => "run_note_changed",
             Self::RunSessionMismatch => "run_session_mismatch",
             Self::RunWorktreeRequired => "run_worktree_required",
             Self::Claim(refused) => match refused.reason {

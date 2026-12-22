@@ -14,8 +14,8 @@ use super::{HoldAsk, HoldItemInput};
 
 /// Identifies a run's question turn.
 pub struct RunQuestionHold {
-    run: String,
-    turn: u32,
+    pub(in crate::use_cases) run: String,
+    pub(in crate::use_cases) turn: u32,
 }
 
 impl RunQuestionHold {
@@ -31,7 +31,20 @@ impl RunQuestionHold {
         })
     }
 
-    pub(super) fn key(&self, actor: &Actor, item: ItemId) -> SourceKey {
+    pub(in crate::use_cases) fn from_source_key(
+        scope: &str,
+        item: ItemId,
+        key: &str,
+    ) -> Option<Self> {
+        let (stored_item, rest) = key.strip_prefix(scope)?.split_once(':')?;
+        let (run, turn) = rest.split_once(':')?;
+        if stored_item.parse::<u64>().ok()? != item.get() {
+            return None;
+        }
+        Self::parse(run, turn.parse().ok()?).ok()
+    }
+
+    pub(in crate::use_cases) fn key(&self, actor: &Actor, item: ItemId) -> SourceKey {
         SourceKey::for_run_question(actor.member, item, &self.run, self.turn)
     }
 

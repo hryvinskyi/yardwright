@@ -56,6 +56,8 @@ pub struct Connection {
     pub source: TokenSource,
     /// What the client remembers for this project.
     pub state: StateDir,
+    /// Whether [`Connection::failed`] remembers that the server could not be reached.
+    remembers: bool,
 }
 
 impl Context {
@@ -186,14 +188,28 @@ impl Context {
             key,
             source,
             state,
+            remembers: true,
         })
     }
 }
 
 impl Connection {
-    /// The failure a client error stands for; an unreachable server is remembered as such.
+    /// The failure a client error stands for; an unreachable server is remembered as such, and the
+    /// hooks of this project let edits pass without asking it for a while.
     pub fn failed(&self, error: ClientError) -> Failure {
-        record(&self.state, error)
+        if self.remembers {
+            record(&self.state, error)
+        } else {
+            Failure::from(error)
+        }
+    }
+
+    /// The same connection for a command that asks again and again: one route that keeps failing
+    /// would otherwise keep the hooks of every session from asking the server.
+    #[must_use]
+    pub fn forgetful(mut self) -> Self {
+        self.remembers = false;
+        self
     }
 
     /// The label of this machine's command-line session: `<host>/cli`.

@@ -53,6 +53,9 @@ pub struct Record {
     /// The hold that keeps the item from others while the run waits for an answer.
     #[serde(default)]
     pub hold: Option<HoldId>,
+    /// A remote answer saved before resuming the run or lifting its question hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_answer: Option<RemoteAnswer>,
     /// The related items' existing claims, in order of selection.
     #[serde(default)]
     pub related: Vec<LinkedClaim>,
@@ -190,6 +193,14 @@ pub struct LinkedClaim {
     pub issue: Option<ExternalRef>,
     #[serde(with = "time::serde::rfc3339")]
     pub claimed_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct RemoteAnswer {
+    /// The question turn to which this answer belongs.
+    pub turn: u32,
+    /// The raw reply. The journal stores it privately before the hold changes.
+    pub text: String,
 }
 
 impl Record {

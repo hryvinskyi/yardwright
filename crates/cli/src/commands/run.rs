@@ -41,6 +41,7 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
         Some(RunAction::Resume { run }) => work::resume(&run, ctx).await,
         Some(RunAction::Stop { run }) => work::stop(&run, ctx).await,
         Some(RunAction::Log { run }) => work::log(&run, ctx),
+        Some(RunAction::Watch { run }) => work::watch(&run, ctx).await,
         Some(RunAction::Answer { run, answer }) => work::answer(&run, answer, ctx).await,
         None => {
             let key = args.key.ok_or_else(|| {
@@ -49,7 +50,7 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
                     "Name the work item to run: yw run <item>.",
                 )
             })?;
-            work::start(&key, args.areas, args.related, ctx).await
+            work::start(&key, args.areas, args.related, args.wait_for_answers, ctx).await
         }
     }
 }

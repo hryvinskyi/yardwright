@@ -14,6 +14,7 @@ fn update(sent_at: OffsetDateTime, chat: &str, private: bool, text: &str) -> Lin
     LinkUpdate {
         chat: ChannelAddress::parse(ChannelKind::Telegram, chat).unwrap(),
         private,
+        reply_to: None,
         text: text.to_owned(),
         sent_at,
     }

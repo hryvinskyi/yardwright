@@ -729,6 +729,32 @@ Answer with yw run answer r-3f9c0a1b2d4e "<your answer>", or stop the run with y
   again. Each independent reviewer receives all the questions and answers for this run. Keep secrets out of both.
 - **Stop it** instead with `yw run stop <run>`: the hold is lifted. Check the item afterward to see whether a claim remains.
 
+### Answer in the browser or Telegram
+
+Start a run with `yw run --wait-for-answers <item>` to let the local process pick up replies.
+Sign in to the same project as the run owner and open **Questions** at `/ui/questions`.
+The count in the navigation shows unanswered turns. Open the linked item for context, then
+answer the numbered questions together. Keep secrets out of the reply. Questions and answers
+are recorded in the item's notes.
+
+Choose **Enable browser alerts** to hear about new questions while that tab stays open.
+Allow notifications when the browser asks. The alert omits the item and question text.
+Use **Turn off browser alerts** to stop alerts in this tab. The list also works without alerts.
+
+To get questions while the tab is closed, confirm your chat with `yw notify telegram` or
+your address with `yw notify email you@example.com`. Under **Question alerts**, select each
+channel you want and save it. Each provider receives the item number, up to 500 characters
+of your question and a link to the full card. Only configured channels are available.
+
+In the private Telegram chat, use **Reply** on the bot's question. A separate message
+will not reach the agent. You can also follow the link in Telegram or email and answer
+on the card. Email replies do not reach the agent.
+
+**Answer saved** means the server has your reply. The original machine must pick it up before
+the agent continues. If the waiting process exited, run `yw run watch <run>` in that project's
+checkout on the same machine. The first saved reply stands for that turn. A later question gets
+its own answer. You can still answer directly in the terminal.
+
 ### Follow, stop and pick up runs
 
 In a checkout of the run's project:
@@ -1047,6 +1073,7 @@ yw run 12 [--area billing]                      # hand item 12 to agents, up to 
 yw run status                                   # the runs of this project on this machine; settles merged and closed pull requests
 yw run log <run>                                # what a run did; `yw run stop <run>` and `yw run resume <run>` too
 yw run answer <run> "No fee."                   # answer what a run's agent asked, and go on with the run
+yw run watch <run>                              # pick up browser answers on the run's machine
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
 yw hook <host> <event>                          # answer an agent host's hook
 yw doctor                                       # the agent hosts this build supports
