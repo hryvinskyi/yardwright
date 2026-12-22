@@ -77,6 +77,8 @@ pub enum Step {
     Prepared(Workplace),
     /// The agent finished.
     Implemented,
+    /// The agent ended before its answer: its provider broke off, or the machine slept.
+    CutOff,
     /// The agent asks these before it can go on.
     Asked(Questions),
     /// The person who runs it answered the questions, in these words.
@@ -112,6 +114,7 @@ impl Step {
             Self::Assigned(_) => "assigned",
             Self::Prepared(_) => "prepared",
             Self::Implemented => "implemented",
+            Self::CutOff => "cut_off",
             Self::Asked(_) => "asked",
             Self::Answered(_) => "answered",
             Self::Checked(_) => "checked",
@@ -174,6 +177,9 @@ pub struct Run {
     agent_in_flight: bool,
     #[serde(default)]
     agent_head: Option<CommitSha>,
+    /// How many times in a row an agent ended before its answer.
+    #[serde(default)]
+    cuts: u32,
     /// Its pull request, once one is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     published: Option<PrRef>,
@@ -183,6 +189,9 @@ pub struct Run {
 }
 
 impl Run {
+    /// How many times in a row an agent that ended before its answer is started again.
+    pub const MOST_CUTS: u32 = 3;
+
     /// A run of `item` that has done nothing yet.
     pub fn new(key: RunKey, item: ItemId, limits: Limits) -> Self {
         Self {
@@ -200,6 +209,7 @@ impl Run {
             clarifications: Vec::new(),
             agent_in_flight: false,
             agent_head: None,
+            cuts: 0,
             published: None,
             unfinished: None,
             state: State::Preparing,
@@ -210,6 +220,9 @@ impl Run {
     ///
     /// Work that fails its checks or its review goes back to the agent while a fix round is left,
     /// and ends the run when none is.
+    ///
+    /// An agent that ends before its answer is started again, [`Run::MOST_CUTS`] times in a row at
+    /// most. That uses no fix round, and what the agent took counts.
     ///
     /// A run that still works after the step ends there when its time is up, or when its money is
     /// and its next work is an agent's: checking and publishing cost none, so work already paid for
@@ -232,6 +245,14 @@ impl Run {
             (State::Preparing, Step::Prepared(workplace)) => {
                 next.workplace = Some(workplace);
                 State::Implementing(Assignment::Item)
+            }
+            (state @ (State::Implementing(_) | State::Reviewing), Step::CutOff) => {
+                next.cuts += 1;
+                if next.cuts > Self::MOST_CUTS {
+                    State::Failed(Failure::AgentFailed)
+                } else {
+                    state.clone()
+                }
             }
             (State::Implementing(_), Step::Implemented) => {
                 next.checks = None;
@@ -318,6 +339,9 @@ impl Run {
                 });
             }
         };
+        if next.state != self.state {
+            next.cuts = 0;
+        }
         next.spent = self.spent().plus(spent);
         next.agent_in_flight = false;
         if let Some(limit) = next.limit_before_work() {
@@ -425,6 +449,11 @@ impl Run {
     /// the work state.
     pub fn record_stage_spent(&mut self, spent: Spent) {
         self.spent = self.spent.plus(spent);
+    }
+
+    /// Whether the last agent of the current work ended before its answer.
+    pub const fn was_cut_off(&self) -> bool {
+        self.cuts > 0
     }
 
     /// How many fix rounds it used.

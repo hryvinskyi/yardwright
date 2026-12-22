@@ -160,6 +160,7 @@ impl StageResult {
             }
             Step::Rebased(_) | Step::Recheck => Self::RecheckRequired,
             Step::Failed(failure) => Self::failure(failure),
+            Step::CutOff => Self::AgentFailed,
             Step::Stopped => Self::Stopped,
             _ => Self::Passed,
         }

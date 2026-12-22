@@ -182,7 +182,7 @@ pub(super) async fn intent(
         checks: checks.all().len(),
         account: rounds.settings.describe.then(|| {
             Account::new(
-                &record.title,
+                yw_run::work_title(&record.progress.title, &record.title),
                 &record.progress.summary,
                 &record.progress.assumptions,
                 checks

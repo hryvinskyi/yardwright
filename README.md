@@ -604,7 +604,7 @@ budget_usd = 10.0                  # what the agents may spend, where the progra
 base = "origin/main"               # what the branch starts from and the pull request goes into (default origin/main)
 commands = ["cargo fmt"]           # commands the implementer may run beside the checks' own
 variables = ["DATABASE_URL"]       # environment variables those commands get beside the ones every run passes on
-describe = false                   # put the item's title and the implementer's account of the work into the pull request (default false)
+describe = false                   # put the implementer's title and account of the work into the pull request (default false)
 
 [[run.checks]]                     # one at least, run in this order by sh at the top of the tree
 name = "tests"

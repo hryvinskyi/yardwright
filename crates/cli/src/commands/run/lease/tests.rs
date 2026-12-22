@@ -12,7 +12,7 @@ use yw_domain::worktree::WorktreeName;
 use yw_run::RunKey;
 use yw_test_server::TestServer;
 
-use super::lease::Lease;
+use super::lease::{Lease, UNHEARD_LIMIT};
 use crate::commands::worktree::{beats::Beats, machine, pool::Pool};
 use crate::context::Context;
 use crate::output::Printer;
@@ -152,7 +152,7 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
             );
             let _driver = journal.drive().unwrap().unwrap();
             let watch = again
-                .watch(&connection, &ctx, stop.clone(), &journal)
+                .watch(&connection, &ctx, stop.clone(), &journal, UNHEARD_LIMIT)
                 .unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
             while server.requests_to("/v1/worktrees/beat") == 0 && Instant::now() < deadline {
@@ -166,10 +166,26 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
             assert!(!stop.load(Ordering::Acquire));
             assert!(journal.log().unwrap_or_default().is_empty());
 
+            let expect_note = |stop: &AtomicBool, note: &str| {
+                let deadline = Instant::now() + Duration::from_secs(20);
+                while !journal.log().unwrap_or_default().contains(note) {
+                    assert!(Instant::now() < deadline, "no {note}: {:?}", journal.log());
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                assert!(!stop.load(Ordering::Acquire), "{note} stopped the run");
+            };
+            server.refuse_once("GET", "/v1/worktrees");
+            let watch = again
+                .watch(&connection, &ctx, stop.clone(), &journal, UNHEARD_LIMIT)
+                .unwrap();
+            expect_note(&stop, "lease_unheard hold_lookup_failed");
+            expect_note(&stop, "lease_heard");
+            drop(watch);
+
             let expect_stop = |reason: &str| {
                 let stop = Arc::new(AtomicBool::new(false));
                 let watcher = again
-                    .watch(&connection, &ctx, stop.clone(), &journal)
+                    .watch(&connection, &ctx, stop.clone(), &journal, Duration::ZERO)
                     .unwrap();
                 let deadline = Instant::now() + Duration::from_secs(10);
                 while !stop.load(Ordering::Acquire) && Instant::now() < deadline {
@@ -223,7 +239,7 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
                 "ordinary sync cannot retake a lost run lease"
             );
             expect_stop("remote_hold_missing");
-            assert_eq!(journal.log().unwrap().lines().count(), 4);
+            assert_eq!(journal.log().unwrap().matches("stop_lease").count(), 4);
             pool.files()
                 .mark_free(&name, time::OffsetDateTime::now_utc())
                 .unwrap();
@@ -260,7 +276,13 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
                 .await
                 .unwrap();
             let after_recovery = take(second, &second_key).await.unwrap();
-            after_recovery.release(&connection, &ctx).await.unwrap();
+            let stop = Arc::new(AtomicBool::new(false));
+            server.stop();
+            let watch = after_recovery
+                .watch(&connection, &ctx, stop.clone(), &journal, UNHEARD_LIMIT)
+                .unwrap();
+            expect_note(&stop, "lease_unheard heartbeat_network");
+            drop(watch);
             assert!(
                 expected.join(".git").exists(),
                 "a released pool tree stays registered"

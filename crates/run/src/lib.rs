@@ -28,10 +28,10 @@ pub use ci::{CiCheck, CiStanding, judge_ci};
 pub use forge::{Forge, ForgeError, NewPullRequest, PrState};
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
-pub use prompts::{ItemBrief, implementer_prompt, reviewer_prompt};
+pub use prompts::{ItemBrief, after_a_cut, implementer_prompt, reviewer_prompt};
 pub use publication::{
     Account, PublicationAttempt, PublicationPhase, PublicationTarget, commit_message,
-    has_disallowed_commit_text, publication_text, work_subject,
+    has_disallowed_commit_text, publication_text, work_subject, work_title,
 };
 pub use report::{
     IMPLEMENT_SCHEMA, Questions, QuestionsError, Report, ReportUnreadable, read_report,

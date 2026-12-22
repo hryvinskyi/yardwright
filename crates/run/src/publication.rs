@@ -57,7 +57,7 @@ impl PublicationTarget {
 /// the repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
-    /// The item's title, when it can stand as a pull request's.
+    /// The line that names the work, when it can stand as a pull request's title.
     pub title: Option<String>,
     /// What changed and why.
     pub summary: String,
@@ -68,7 +68,7 @@ pub struct Account {
 }
 
 impl Account {
-    /// The account of work on the item titled `title`. A directory in `private` is this machine's:
+    /// The account of the work named `title`. A directory in `private` is this machine's:
     /// it is cut out wherever the texts name a file by its full path. A phrase by which a forge
     /// would close an issue is defused, also where a line break parts it, and so is a name it
     /// would notify.
@@ -192,7 +192,21 @@ fn public_title(title: &str) -> Option<String> {
     (!title.is_empty() && !has_disallowed_commit_text(&title)).then_some(title)
 }
 
-/// The first line of the commit of work on `item`: its title, cut at a word, where the repository
+/// The line that names the work: what the implementer calls the change, or the item's title when it
+/// gave no line that everybody may read. A path from the root of a machine is not such a line.
+pub fn work_title<'a>(said: &'a str, item: &'a str) -> &'a str {
+    let names_a_place = said.split_whitespace().any(|word| {
+        word.trim_start_matches(['`', '"', '\'', '('])
+            .starts_with(['/', '~'])
+    });
+    if names_a_place || public_title(said).is_none() {
+        item
+    } else {
+        said
+    }
+}
+
+/// The first line of the commit of work on `item`: `title`, cut at a word, where the repository
 /// lets its commits say so and the title can stand there.
 pub fn work_subject(item: ItemId, title: Option<&str>) -> String {
     let Some(title) = title.and_then(public_title) else {

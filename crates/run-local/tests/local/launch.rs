@@ -53,6 +53,7 @@ impl AgentProgram for Script {
                 Said::Done(Report {
                     summary: exit.stdout.clone(),
                     assumptions: Vec::new(),
+                    title: String::new(),
                 })
             } else {
                 Said::Broken(exit.stderr.clone())

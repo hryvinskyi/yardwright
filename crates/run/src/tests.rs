@@ -131,6 +131,7 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
         Step::Assigned(workplace()),
         prepared(),
         Step::Implemented,
+        Step::CutOff,
         asked(),
         answered(),
         checked(&[true]),
@@ -157,11 +158,15 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
             vec![],
             vec![("assigned", State::Preparing), ("prepared", item.clone())],
         ),
-        (vec![Step::Assigned(workplace())], vec![("prepared", item)]),
+        (
+            vec![Step::Assigned(workplace())],
+            vec![("prepared", item.clone())],
+        ),
         (
             vec![prepared()],
             vec![
                 ("implemented", State::Checking),
+                ("cut_off", item),
                 ("asked", State::WaitingForAnswer(questions())),
             ],
         ),
@@ -177,6 +182,7 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
             to_review(),
             vec![
                 ("reviewed", State::Publishing),
+                ("cut_off", State::Reviewing),
                 ("recheck", State::Rechecking),
             ],
         ),
@@ -281,14 +287,35 @@ fn a_question_costs_no_fix_round_and_its_answer_goes_to_the_agent_once() {
 }
 
 #[test]
+fn an_agent_that_breaks_off_is_started_again_three_times_in_a_row_and_takes_no_fix_round() {
+    let cuts = |times: usize| vec![Step::CutOff; times];
+    let most = usize::try_from(Run::MOST_CUTS).unwrap();
+    let again = roomy([vec![prepared()], cuts(most)].concat());
+    assert_eq!(*again.state(), State::Implementing(Assignment::Item));
+    assert!(again.was_cut_off());
+    assert_eq!(again.fixes(), 0);
+    assert_eq!(
+        *walk(again.clone(), cuts(1)).state(),
+        State::Failed(Failure::AgentFailed)
+    );
+    // An answer in between starts the count again, for the reviewer as for the implementer.
+    let review = walk(
+        again,
+        [vec![Step::Implemented, checked(&[true])], cuts(most)].concat(),
+    );
+    assert_eq!(*review.state(), State::Reviewing);
+}
+
+#[test]
 fn an_implementers_closing_answer_is_read_or_refused_and_never_guessed() {
     let done = read_report(
-        r#"{"summary":" Skipped refunds of zero. ","assumptions":["A refund of exactly zero only."," "],"questions":[]}"#,
+        r#"{"title":" Skip refunds of zero ","summary":" Skipped refunds of zero. ","assumptions":["A refund of exactly zero only."," "],"questions":[]}"#,
     )
     .unwrap();
     assert_eq!(
         done,
         Said::Done(Report {
+            title: "Skip refunds of zero".to_owned(),
             summary: "Skipped refunds of zero.".to_owned(),
             assumptions: vec!["A refund of exactly zero only.".to_owned()],
         })

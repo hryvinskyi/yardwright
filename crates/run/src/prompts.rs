@@ -57,7 +57,17 @@ this project would make, and name it in `assumptions`. Ask only what no reasonab
 or where a wrong choice would be hard to undo: then change nothing, and put each question in \
 `questions`, one to five, each one line that a person can answer without opening the code. Nobody \
 answers while you work: a question ends your turn, and the answer comes in this session.\n\nEnd \
-with the closing answer asked for: `summary`, what you changed and why; `assumptions`; and `questions`, empty when you did the work.";
+with the closing answer asked for: `title`, the whole change in one line of at most 72 characters, \
+worded as the first line of this repository's own commits is; `summary`, what you changed and why; `assumptions`; and `questions`, empty when you did the work.";
+
+/// What an implementer whose last turn ended before its answer is told, in the same session: `prompt`
+/// is what it was asked then.
+pub fn after_a_cut(prompt: &str) -> String {
+    format!(
+        "Your last turn broke off before its closing answer. What you changed is still in the files. \
+         Look at it, and go on where you stopped. This is what you were asked:\n\n{prompt}"
+    )
+}
 
 /// What the implementer is told for `assignment`: the item at first, then what failed in the
 /// checks, what the review found or the answer to its questions, in the same session. `commands`

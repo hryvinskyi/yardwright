@@ -980,10 +980,12 @@ A run keeps its pool worktree while it waits. Count that when you size the pool.
 
 ### Describe the work in the pull request
 
-`describe = true` under `[run]` puts the item's title into the pull request's title and the first line of its commits. The
-body starts with the implementer's summary, the choices it made and the names of the checks that passed. It is off by
-default, because an item can hold what the repository's readers should not see. yw cuts the paths of the worktree and the
-checkout out of the text, changes phrases that would close an issue, and notifies nobody the text names.
+`describe = true` under `[run]` names the pull request and the first commit by the line the implementer gives for the
+whole change. The item's title stands there when the implementer gives none, or one that would close an issue or name a
+path of this machine. The body starts with the implementer's summary, the choices it made and the names of the checks
+that passed. It is off by default, because an item can hold what the repository's readers should not see. yw cuts the
+paths of the worktree and the checkout out of the text, changes phrases that would close an issue, and notifies nobody
+the text names.
 After a fix round the run rewrites the text only if nobody has edited it. If GitHub refuses that, the run's line says so
 and `yw run resume <run>` tries again.
 
@@ -1002,10 +1004,15 @@ ownership evidence can remain. Check who holds it before starting a new run.
    journal private. It can contain the item text, tool output and answers.
    For a stopped run, check the activity lines or the `events` array from `yw run log <run> --json`.
    `stop_signal` records the last observed SIGTERM, SIGINT or SIGHUP. An explicit `yw run stop`
-   also records a request to stop the driver. `stop_lease heartbeat_timeout` means the driver
-   could not confirm the lease in time. `stop_lease remote_hold_missing` means the server
-   returned no matching hold. Check the current holder before starting again. Older journals
-   may contain only `stopped`, which does not identify the cause.
+   also records a request to stop the driver. `lease_unheard` means the server did not answer
+   when the driver confirmed its worktree, and `lease_heard` that it answered again. The run
+   works on meanwhile. After 30 minutes without an answer, not counting the time the machine
+   slept, it stops with `stop_lease heartbeat_network` or `stop_lease heartbeat_timeout`.
+   `stop_lease remote_hold_missing` means the server returned no matching hold. Check the
+   current holder before starting again. Older journals may contain only `stopped`, which does
+   not identify the cause.
+   An agent that ends before its answer is started again, in its session if it has one, three
+   times in a row at most. Then the run fails with *the agent did not return a usable response*.
 2. For an interrupted run, restore the original settings and selected programs. Use `yw run resume <run>`
    from that checkout. Saved limits remain in force. A changed commit requires new checks and review.
    If a capped turn lost its usage, further agent work stops. Inspect what survived before starting over.

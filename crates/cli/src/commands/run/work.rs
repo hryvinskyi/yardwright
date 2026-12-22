@@ -42,7 +42,7 @@ use super::journal::{
     Destination, Driving, Journal, LinkedClaim, PendingCode, PendingNotice, Policy,
     PublicationPending, Record,
 };
-use super::lease::Lease;
+use super::lease::{Lease, UNHEARD_LIMIT};
 use crate::commands::check::push::{PushedTo, check_push};
 use crate::commands::work::branch::{self, NamedBranch};
 use crate::context::{Connection, Context};
@@ -198,6 +198,7 @@ impl InitialRun {
             progress: Progress {
                 run: self.run,
                 session: None,
+                title: String::new(),
                 summary: String::new(),
                 assumptions: Vec::new(),
             },
@@ -734,11 +735,11 @@ async fn drive_once(
     let watch = match &record.lease {
         Some(lease) if record.progress.run.state().is_working() => {
             confirm_slot(connection, ctx, &record).await?;
-            Some(lease.watch(connection, ctx, Arc::clone(stop), journal)?)
+            Some(lease.watch(connection, ctx, Arc::clone(stop), journal, UNHEARD_LIMIT)?)
         }
         // The forge's checks can be waited for without the tree.
         Some(lease) if ci::due(&record) && lease.confirm_if_present(connection, ctx).await? => {
-            Some(lease.watch(connection, ctx, Arc::clone(stop), journal)?)
+            Some(lease.watch(connection, ctx, Arc::clone(stop), journal, UNHEARD_LIMIT)?)
         }
         _ => None,
     };
