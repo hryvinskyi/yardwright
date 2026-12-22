@@ -1897,6 +1897,13 @@ use `yw run resume <run>`.
 4. If rollback is needed, stop the new server and preserve its database before restoring the
    snapshot with the previous image. Account for newer writes before resuming service.
 
+**0.5.1, a run outlasts a lost connection and an agent that breaks off.** The schema and the server's calls are those of
+0.5.0, so going back to 0.5.0 needs no snapshot. The change is in the client. On deploy:
+
+1. Upgrade the server. Runs on 0.5.1 clients work on while it restarts; a run on a 0.5.0 client stops when it misses the
+   server, so let such runs end first.
+2. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.5.1 (see [Client versions](#client-versions)).
+
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
 that migrated the schema means restoring the snapshot taken before the upgrade onto the older release; what changed
