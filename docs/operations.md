@@ -1004,7 +1004,8 @@ A run keeps its pool worktree while it waits. Count that when you size the pool.
 `describe = true` under `[run]` names the pull request and the first commit by the line the implementer gives for the
 whole change. The item's title stands there when the implementer gives none, or one that would close an issue or name a
 path of this machine. The body starts with the implementer's summary, the choices it made and the names of the checks
-that passed. It is off by default, because an item can hold what the repository's readers should not see. yw cuts the
+that passed. What the implementer says of its turn, such as why it left a finding or what it could not run, goes to
+the reviewer and stays in the run's journal (`reply` in `run.json`). It is off by default, because an item can hold what the repository's readers should not see. yw cuts the
 paths of the worktree and the checkout out of the text, changes phrases that would close an issue, and notifies nobody
 the text names.
 After a fix round the run rewrites the text only if nobody has edited it. If GitHub refuses that, the run's line says so

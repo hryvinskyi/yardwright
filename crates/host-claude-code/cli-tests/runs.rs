@@ -59,7 +59,7 @@ if [ $what = implement ]; then
   fi
   if [ -f "$here/writes-$n" ]; then cat "$here/writes-$n" > refund.rs; else echo 'fn refund() { skip_zero() }' > refund.rs; fi
   if [ -f "$here/hang-implement" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi
-  echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"Skipped refunds of zero.","assumptions":["A refund of exactly zero only."],"questions":[]},"terminal_reason":"completed"}'
+  echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"Skipped refunds of zero.","assumptions":["A refund of exactly zero only."],"questions":[],"reply":"The browser tests were not run here."},"terminal_reason":"completed"}'
 else
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-2","total_cost_usd":0.005,"result":"","structured_output":{"verdict":"approve","findings":[]},"terminal_reason":"completed"}'
 fi

@@ -201,6 +201,7 @@ impl InitialRun {
                 title: String::new(),
                 summary: String::new(),
                 assumptions: Vec::new(),
+                reply: String::new(),
             },
             preparing_tree: None,
             lease: None,

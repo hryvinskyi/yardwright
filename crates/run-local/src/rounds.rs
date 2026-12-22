@@ -37,11 +37,14 @@ pub struct Progress {
     /// The line it last named the whole change by.
     #[serde(default)]
     pub title: String,
-    /// What the implementer last said it did.
+    /// What the implementer last said the change does.
     pub summary: String,
     /// The choices it said it made where the item left one open.
     #[serde(default)]
     pub assumptions: Vec<String>,
+    /// What it last said to those who run the work, which no reader of the repository is shown.
+    #[serde(default)]
+    pub reply: String,
 }
 
 /// What does a run's work.
@@ -222,7 +225,7 @@ impl Rounds<'_> {
             State::Checking | State::Rechecking => {
                 self.check(&place, &progress.run, &mut checked_head)
             }
-            State::Reviewing => self.review(item, &place, &progress.run, metric),
+            State::Reviewing => self.review(item, &place, &progress, metric),
             State::Publishing => self.publish(item, &place, &progress),
             _ => return (progress, StageResult::Failed),
         };
@@ -365,6 +368,7 @@ impl Rounds<'_> {
                         progress.title = report.title;
                         progress.summary = report.summary;
                         progress.assumptions = report.assumptions;
+                        progress.reply = report.reply;
                         Step::Implemented
                     }
                     Err(error) => broken(error.diagnostic().to_owned()),
@@ -416,9 +420,10 @@ impl Rounds<'_> {
         &self,
         item: &ItemBrief<'_>,
         place: &Workplace,
-        run: &Run,
+        progress: &Progress,
         metric: &mut StageMetric,
     ) -> (Step, Spent) {
+        let run = &progress.run;
         let Some(checks) = run.checks() else {
             return (
                 broken("there are no checks to review by".to_owned()),
@@ -442,7 +447,7 @@ impl Rounds<'_> {
             Ok(prepared) => prepared,
             Err(why) => return (broken(why), Spent::default()),
         };
-        let prompt = reviewer_prompt(item, &diff, checks, run.clarifications());
+        let prompt = reviewer_prompt(item, &diff, checks, run.clarifications(), &progress.reply);
         let order = Order {
             prompt: &prompt,
             work: Work::Review,

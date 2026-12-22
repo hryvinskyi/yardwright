@@ -297,6 +297,13 @@ fn a_pool_worktree_is_held_until_the_check_has_accepted_the_fix() {
     );
     let body = fs::read_to_string(lab.bin.join("body")).unwrap();
     assert!(body.starts_with("Skipped refunds of zero."), "{body}");
+    let aside = "The browser tests were not run here.";
+    let reviewer = fs::read_to_string(lab.bin.join("review-prompt-2")).unwrap();
+    assert_eq!(
+        (body.contains(aside), reviewer.contains(aside)),
+        (false, true),
+        "what the agent says of its turn is the reviewer's to read, not the repository's"
+    );
     let first = git(
         &lab.remote(),
         &["log", "--reverse", "--format=%s", &format!("main..{head}")],
