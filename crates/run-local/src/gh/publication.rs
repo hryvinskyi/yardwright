@@ -244,20 +244,30 @@ impl GhForge {
         target: &PublicationTarget,
         observed: &ObservedPull,
     ) -> Result<bool, ForgeError> {
+        if observed.head == target.head {
+            return Ok(true);
+        }
+        self.contains(&target.repository, &target.head, observed.head.as_str())
+    }
+
+    /// Whether `later`, a commit or a branch, holds the commit `earlier`. A commit GitHub does not
+    /// know is held by nothing.
+    pub(super) fn contains(
+        &self,
+        repository: &str,
+        earlier: &CommitSha,
+        later: &str,
+    ) -> Result<bool, ForgeError> {
         #[derive(Deserialize)]
         struct Comparison {
             status: String,
         }
-        if observed.head == target.head {
-            return Ok(true);
-        }
         // The second page of a comparison leaves the changed files out.
-        let endpoint = format!(
-            "repos/{}/compare/{}...{}?per_page=1&page=2",
-            target.repository, target.head, observed.head
-        );
+        let endpoint = format!("repos/{repository}/compare/{earlier}...{later}?per_page=1&page=2");
         let compared: Option<(Comparison, _)> = self.get_known(self.budget(), &endpoint)?;
-        Ok(compared.is_some_and(|(comparison, _)| comparison.status == "ahead"))
+        Ok(compared.is_some_and(|(comparison, _)| {
+            matches!(comparison.status.as_str(), "ahead" | "identical")
+        }))
     }
 
     /// Adds an existing label to the pull request while preserving every other label.

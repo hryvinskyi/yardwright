@@ -71,10 +71,22 @@ pub struct CiSettings {
     /// The checks whose refusal is a person's to settle, because its cause lies outside the work.
     #[serde(default)]
     pub person: Vec<String>,
+    /// Whether the base is brought into the pull request when nothing but `person` refuses the
+    /// commit and the base's newest commit shows that the cause is mended there.
+    #[serde(default)]
+    pub bring_in_base: bool,
     /// How many times refused checks run again on a commit before the refusal goes to the agent.
     pub reruns: u32,
     /// What is said on the pull request, once for each accepted commit.
     pub comment: Option<CiComment>,
+}
+
+impl CiSettings {
+    /// How long one wait can last: once the base was brought in, the commit made of the two is
+    /// waited for as long as the published one.
+    pub fn longest_wait(&self) -> Duration {
+        self.timeout * if self.bring_in_base { 2 } else { 1 }
+    }
 }
 
 /// A comment for an accepted commit, one line, naming the commit where it says `{commit}`.
@@ -282,6 +294,8 @@ struct CiTable {
     #[serde(default)]
     person: Vec<String>,
     #[serde(default)]
+    bring_in_base: bool,
+    #[serde(default)]
     reruns: u32,
     comment: Option<String>,
 }
@@ -302,6 +316,11 @@ impl CiTable {
                 "every check in required and person has a name",
             ));
         }
+        if self.bring_in_base && self.person.is_empty() {
+            return Err(SettingsError::Ci(
+                "bring_in_base answers the refusals of the checks in person, and there is none",
+            ));
+        }
         Ok(CiSettings {
             timeout: positive(
                 self.timeout,
@@ -315,6 +334,7 @@ impl CiTable {
             )?,
             required: self.required,
             person: self.person,
+            bring_in_base: self.bring_in_base,
             reruns: self.reruns,
             comment: self.comment.map(CiComment::try_from).transpose()?,
         })
@@ -483,10 +503,26 @@ mod tests {
             "comment = \"/deploy {commit} {branch}\"",
             "timeout = \"0m\"",
             "required = [\" \"]",
+            "bring_in_base = true",
         ] {
             assert!(
                 matches!(settings(refused), Err(SettingsError::Ci(_))),
                 "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_wait_leaves_time_for_the_commit_made_with_the_base_too() {
+        let once = "timeout = \"30m\"\nperson = [\"advisories\"]\n";
+        for (options, minutes) in [
+            (once.to_owned(), 30),
+            (format!("{once}bring_in_base = true\n"), 60),
+        ] {
+            let settings = RunSettings::parse(&format!("{CHECK}[run.ci]\n{options}")).unwrap();
+            assert_eq!(
+                settings.ci.unwrap().longest_wait(),
+                Duration::minutes(minutes)
             );
         }
     }

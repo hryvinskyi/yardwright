@@ -15,7 +15,9 @@ use yw_client::locations::Locations;
 use yw_client::paths::{own_dir, plain};
 use yw_client::worktree_pool::{read_settings, settings_file};
 use yw_run::{AgentProfile, AgentProgram, Spent};
-use yw_run_local::{ProgramError, Programs, RunSettings, WorktreeMode, choose_explicit};
+use yw_run_local::{
+    ProgramError, Programs, RunSettings, WorktreeMode, choose_explicit, remakes_merges,
+};
 
 use crate::commands::worktree::pool::Pool;
 use crate::failure::Failure;
@@ -41,6 +43,22 @@ fn missing_pool() -> Failure {
     )
 }
 
+/// The run settings of the repository, for work that is to follow all of them: refused where this
+/// machine's Git cannot do what they ask.
+pub(super) fn usable_settings(dirs: &GitDirs) -> Result<RunSettings, Failure> {
+    let settings = settings(dirs)?;
+    if settings.ci.as_ref().is_some_and(|ci| ci.bring_in_base)
+        && !remakes_merges().is_ok_and(|able| able)
+    {
+        return Err(Failure::config(
+            "git_too_old",
+            "bring_in_base needs Git 2.41 or newer: the run makes the forge's merge again to compare it.",
+        ));
+    }
+    Ok(settings)
+}
+
+/// The run settings of the repository as they read now.
 pub(super) fn settings(dirs: &GitDirs) -> Result<RunSettings, Failure> {
     let path = own_dir(&plain(dirs.common_dir())).join(RunSettings::FILE);
     let text = fs::read_to_string(&path).map_err(|error| {
@@ -295,7 +313,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
     let dirs = GitDirs::around(cwd);
     let settings = dirs.as_ref().map_or_else(
         || Err(Failure::config("no_checkout", "No git checkout was found.")),
-        settings,
+        usable_settings,
     );
     let path = env.get("PATH").map(std::ffi::OsStr::new);
     let mut dependencies: BTreeMap<_, _> = ["git", "gh", "sh"]
@@ -360,6 +378,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
                 "no_checkout" => "no_checkout",
                 "no_run_settings" => "no_run_settings",
                 "unreadable_run_settings" => "unreadable_run_settings",
+                "git_too_old" => "git_too_old",
                 _ => "invalid_run_settings",
             },
         ),

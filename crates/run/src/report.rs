@@ -9,17 +9,19 @@ use crate::agent::Said;
 
 /// The JSON schema an implementer's closing answer is asked to meet. Every property is required and
 /// none may be added, which is what a provider that enforces schemas takes.
-pub const IMPLEMENT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["title","summary","assumptions","questions"],"properties":{"title":{"type":"string"},"summary":{"type":"string"},"assumptions":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","maxItems":5,"items":{"type":"string","maxLength":300}}}}"#;
+pub const IMPLEMENT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["title","summary","assumptions","questions","reply"],"properties":{"title":{"type":"string"},"summary":{"type":"string"},"assumptions":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","maxItems":5,"items":{"type":"string","maxLength":300}},"reply":{"type":"string"}}}"#;
 
 /// The work an implementer did.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Report {
     /// The whole change in one line, as a commit names it. Empty when the program gave none.
     pub title: String,
-    /// What it changed and why.
+    /// What the change does and why, for a reader of the repository.
     pub summary: String,
     /// Each choice it made where the item left one open.
     pub assumptions: Vec<String>,
+    /// What only those who run the work need to know. Empty when the program gave none.
+    pub reply: String,
 }
 
 /// What an implementer asks the person who runs it: one to five questions of one to 300 characters.
@@ -124,6 +126,8 @@ struct Written {
     summary: String,
     assumptions: Vec<String>,
     questions: Vec<String>,
+    #[serde(default)]
+    reply: String,
 }
 
 /// Reads an implementer's closing answer: [`Said::Asked`] when it asks anything, else
@@ -139,6 +143,7 @@ pub fn read_report(text: &str) -> Result<Said, ReportUnreadable> {
     Ok(Said::Done(Report {
         title: written.title.trim().to_owned(),
         summary: written.summary.trim().to_owned(),
+        reply: written.reply.trim().to_owned(),
         assumptions: written
             .assumptions
             .iter()

@@ -1,0 +1,102 @@
+use yw_run::PublicationTarget;
+
+use super::*;
+
+/// Who GitHub names as the committer of a commit it makes and signs itself.
+const OWN_COMMITTER: &str = "noreply@github.com";
+
+#[derive(Deserialize)]
+struct Object {
+    sha: CommitSha,
+}
+
+impl GhForge {
+    /// The newest commit of the publication's base, unless the published commit holds it already.
+    ///
+    /// # Errors
+    /// A forge error when either commit cannot be read.
+    pub fn newer_base(&self, target: &PublicationTarget) -> Result<Option<CommitSha>, ForgeError> {
+        let base = self.base_head(target)?;
+        let held = self.contains(&target.repository, &base, target.head.as_str())?;
+        Ok((!held).then_some(base))
+    }
+
+    /// The commit the branch `target.base` is at. Its name alone can also be a tag's.
+    fn base_head(&self, target: &PublicationTarget) -> Result<CommitSha, ForgeError> {
+        #[derive(Deserialize)]
+        struct Reference {
+            object: Object,
+        }
+        let endpoint = format!("repos/{}/git/ref/heads/{}", target.repository, target.base);
+        let (base, _): (Reference, _) = self.get(self.budget(), &endpoint)?;
+        Ok(base.object.sha)
+    }
+
+    /// Asks GitHub to merge the base into the pull request's branch while that is at the published
+    /// commit; whether GitHub takes the request, which it does not where the branch is at another
+    /// commit or the two conflict. The merge appears on the branch a moment later.
+    ///
+    /// # Errors
+    /// A forge error when it stays unknown whether GitHub took the request.
+    pub fn bring_in_base(
+        &self,
+        target: &PublicationTarget,
+        pull: &PrRef,
+    ) -> Result<bool, ForgeError> {
+        let endpoint = format!(
+            "repos/{}/pulls/{}/update-branch",
+            target.repository,
+            pull.number()
+        );
+        let body = serde_json::json!({ "expected_head_sha": target.head.as_str() }).to_string();
+        let output = self.answer(self.budget(), "PUT", &endpoint, &[], Some(body.as_bytes()))?;
+        let reply = Response::parse(&output.stdout);
+        match reply {
+            Some(reply) if output.success && reply.status == 202 => Ok(true),
+            Some(reply) if (400..500).contains(&reply.status) => Ok(false),
+            reply => Err(self.failed(reply.as_ref())),
+        }
+    }
+
+    /// The commit of the base that `head` brings into the published one, when `head` is a merge of
+    /// the two that GitHub made and signed. GitHub signs what a person types into its editor the
+    /// same way, so this says nothing of what the merge holds: `Trees::is_plain_merge` does.
+    ///
+    /// # Errors
+    /// A forge error when the commit cannot be read.
+    pub fn base_merged_by(
+        &self,
+        target: &PublicationTarget,
+        head: &CommitSha,
+    ) -> Result<Option<CommitSha>, ForgeError> {
+        #[derive(Deserialize)]
+        struct Commit {
+            parents: Vec<Object>,
+            committer: Committer,
+            verification: Verification,
+        }
+        #[derive(Deserialize)]
+        struct Committer {
+            email: String,
+        }
+        #[derive(Deserialize)]
+        struct Verification {
+            verified: bool,
+        }
+        let endpoint = format!("repos/{}/git/commits/{head}", target.repository);
+        let (commit, _): (Commit, _) = self.get(self.budget(), &endpoint)?;
+        if !commit.verification.verified || commit.committer.email != OWN_COMMITTER {
+            return Ok(None);
+        }
+        let [own, brought] = commit.parents.as_slice() else {
+            return Ok(None);
+        };
+        let of_the_two = own.sha == target.head
+            && self.contains(
+                &target.repository,
+                &brought.sha,
+                self.base_head(target)?.as_str(),
+            )?;
+        Ok(of_the_two.then(|| brought.sha.clone()))
+    }
+}

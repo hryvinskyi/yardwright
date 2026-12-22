@@ -24,7 +24,7 @@ pub use agent::{
     Argument, Exit, Invocation, Order, ProfileError, Said, Work,
 };
 pub use answer::{REVIEW_SCHEMA, ReviewUnreadable, read_review};
-pub use ci::{CiCheck, CiStanding, judge_ci};
+pub use ci::{CiCheck, CiStanding, judge_ci, mended_on_the_base, refused_for_a_person};
 pub use forge::{Forge, ForgeError, NewPullRequest, PrState};
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};

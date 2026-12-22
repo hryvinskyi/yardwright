@@ -30,6 +30,23 @@ fn run_until(
     stop: &Arc<AtomicBool>,
     tree: TempDir,
 ) -> (Checked, TempDir) {
+    run_again_after(
+        vec![Duration::from_millis(10); 2],
+        commands,
+        time,
+        stop,
+        tree,
+    )
+}
+
+/// The same, a command that says the work is not at fault run again after each of `waits`.
+fn run_again_after(
+    waits: Vec<Duration>,
+    commands: &[CheckCommand],
+    time: Duration,
+    stop: &Arc<AtomicBool>,
+    tree: TempDir,
+) -> (Checked, TempDir) {
     let records = TempDir::new().unwrap();
     let own = |name: &str| match name {
         "PATH" => std::env::var_os("PATH"),
@@ -41,6 +58,7 @@ fn run_until(
         Duration::from_millis(300),
         Arc::clone(stop),
     )
+    .trying_again_after(waits)
     .run(
         commands,
         Place {
@@ -133,4 +151,79 @@ fn a_stop_ends_the_check_at_work_and_starts_no_other() {
     assert!(matches!(checked.outcome, CheckedOutcome::Stopped));
     assert!(checked.took < Duration::from_secs(20));
     assert!(!tree.path().join("second").exists());
+}
+
+/// A command that writes down each of its runs, and says the first `times` of them that the work is
+/// not at fault.
+fn disturbed(times: u32, then: &str) -> String {
+    format!(
+        "echo run >> runs; [ $(wc -l < runs) -le {times} ] && {{ echo out of memory; exit 75; }}; {then}"
+    )
+}
+
+fn runs(tree: &TempDir) -> usize {
+    std::fs::read_to_string(tree.path().join("runs"))
+        .unwrap()
+        .lines()
+        .count()
+}
+
+#[test]
+fn a_command_that_says_the_work_is_not_at_fault_runs_again_and_its_next_answer_counts() {
+    for (then, passed) in [("true", true), ("echo a test fails; exit 1", false)] {
+        let (checked, tree) = run(
+            &[check("tests", &disturbed(2, then)), check("lint", "true")],
+            Duration::from_secs(60),
+        );
+        assert_eq!(runs(&tree), 3);
+        let checks = ran((checked, tree));
+        assert_eq!(
+            checks.iter().map(|check| check.passed).collect::<Vec<_>>(),
+            [passed, true],
+            "{checks:?}"
+        );
+    }
+}
+
+#[test]
+fn a_command_that_never_judges_the_work_ends_the_checks_and_keeps_what_it_printed_private() {
+    let (checked, tree) = run(
+        &[
+            check("tests", &disturbed(9, "true")),
+            check("lint", "touch linted"),
+        ],
+        Duration::from_secs(60),
+    );
+    let CheckedOutcome::NotRun(why) = checked.outcome else {
+        panic!("the checks judged the work: {:?}", checked.outcome);
+    };
+    assert!(
+        why.contains("'tests'") && why.ends_with("/check") && !why.contains("out of memory"),
+        "{why}"
+    );
+    assert_eq!(runs(&tree), 3);
+    assert!(!tree.path().join("linted").exists());
+}
+
+#[test]
+fn a_stop_and_the_end_of_the_time_end_the_wait_for_another_run() {
+    let long = || vec![Duration::from_secs(30)];
+    let commands = [check("tests", &disturbed(9, "true"))];
+    let (checked, _tree) = run_again_after(
+        long(),
+        &commands,
+        Duration::from_millis(800),
+        &Arc::default(),
+        TempDir::new().unwrap(),
+    );
+    assert!(matches!(checked.outcome, CheckedOutcome::OutOfTime));
+
+    let tree = TempDir::new().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let raising = raise_when(&tree.path().join("runs"), &stop);
+    let (checked, tree) = run_again_after(long(), &commands, Duration::from_secs(60), &stop, tree);
+    raising.join().unwrap();
+    assert!(matches!(checked.outcome, CheckedOutcome::Stopped));
+    assert!(checked.took < Duration::from_secs(20));
+    assert_eq!(runs(&tree), 1);
 }

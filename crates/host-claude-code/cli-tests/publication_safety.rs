@@ -5,15 +5,6 @@ use serde_json::{Value, json};
 
 use super::{Lab, git, lab, text};
 
-pub(super) fn journal_path(lab: &Lab, key: &str) -> PathBuf {
-    fs::read_dir(lab.root.path().join("alice/state/runs"))
-        .unwrap()
-        .flatten()
-        .map(|project| project.path().join(key).join("run.json"))
-        .find(|path| path.is_file())
-        .unwrap()
-}
-
 fn add_settings(lab: &Lab, text: &str) {
     let path = lab.api.join(".git/yw/run.toml");
     let settings = fs::read_to_string(&path).unwrap();
@@ -109,7 +100,7 @@ fn resuming_a_finished_handoff_clears_its_old_failure_and_preserves_a_settlement
     let ran = lab.yw(&["run", &item]);
     let key = Lab::key(&ran);
     assert!(text(&ran.stdout).contains("waits for you on"));
-    let path = journal_path(&lab, &key);
+    let path = lab.journal(&key);
     let completed: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(completed["labeled"], true);
     for (code, expected) in [
@@ -207,7 +198,7 @@ fn a_pending_dispatch_charges_time_spent_confirming_the_push() {
     .unwrap();
     let item = lab.item(97, "Skip refunds of zero");
     let out = lab.yw(&["run", &item]);
-    let path = journal_path(&lab, &Lab::key(&out));
+    let path = lab.journal(&Lab::key(&out));
     let state: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert!(lab.bin.join("paused").exists());
     assert_eq!(lab.creates(), 0);
@@ -286,8 +277,7 @@ fn the_create_checkpoint_includes_time_spent_confirming_the_push() {
         let v: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
         serde_json::from_value(v["progress"]["run"]["spent"]["time"].clone()).unwrap()
     };
-    let charged =
-        read(journal_path(&lab, &Lab::key(&out))) - read(lab.bin.join("before-confirmation"));
+    let charged = read(lab.journal(&Lab::key(&out))) - read(lab.bin.join("before-confirmation"));
     assert!(charged >= time::Duration::SECOND, "charged {charged}");
 }
 
@@ -335,7 +325,7 @@ fn an_unreadable_destination_charges_the_initial_lookup_before_retry() {
         serde_json::from_value(v["progress"]["run"]["spent"]["time"].clone()).unwrap()
     };
     let before = read(lab.bin.join("initial-lookup"));
-    let after = read(journal_path(&lab, &key));
+    let after = read(lab.journal(&key));
     assert!(after["publication"].is_null());
     assert!(after["pending"].is_object());
     assert!(charged(&after) - charged(&before) >= time::Duration::SECOND);
@@ -350,7 +340,7 @@ fn an_unreadable_destination_charges_the_initial_lookup_before_retry() {
         "{}",
         text(&refused.stdout)
     );
-    let refused_state = read(journal_path(&lab, &key));
+    let refused_state = read(lab.journal(&key));
     assert!(refused_state["publication"].is_null());
     assert!(refused_state["pending"].is_object());
     assert!(charged(&refused_state) - charged(&after) >= time::Duration::milliseconds(650));
@@ -361,7 +351,7 @@ fn an_unreadable_destination_charges_the_initial_lookup_before_retry() {
     let interrupted = lab.yw(&["run", "resume", &key]);
     assert!(!interrupted.status.success());
     lab.server.delay_answers(std::time::Duration::ZERO);
-    let intent = read(journal_path(&lab, &key));
+    let intent = read(lab.journal(&key));
     assert!(intent["publication"].is_object());
     assert!(charged(&intent) - charged(&refused_state) >= time::Duration::milliseconds(650));
     let resumed = lab.yw(&["run", "resume", &key]);
@@ -519,7 +509,7 @@ fi
     );
     fs::write(lab.bin.join("crash-before-push"), "").unwrap();
     let key = Lab::key(&lab.yw(&["run", &item]));
-    let path = journal_path(&lab, &key);
+    let path = lab.journal(&key);
     fs::write(lab.bin.join("test-setup"), "").unwrap();
     let mut child = lab.process(&["run", "resume", &key]).spawn().unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);

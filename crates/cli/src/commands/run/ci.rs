@@ -4,10 +4,12 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
+use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
 use yw_run::{
-    Check, Checks, CiStanding, PublicationAttempt, PublicationPhase, PublicationTarget, State,
-    Step, judge_ci,
+    Check, Checks, CiCheck, CiStanding, PublicationAttempt, PublicationPhase, PublicationTarget,
+    State, Step, judge_ci, mended_on_the_base, refused_for_a_person,
 };
 use yw_run_local::{
     CheckedPrStatus, CiJob, CiSettings, GhForge, Stage, StageEvent, StageResult, Trees,
@@ -59,6 +61,20 @@ fn published(record: &Record) -> Option<(PublicationTarget, PrRef)> {
             phase: PublicationPhase::Found { pull, .. },
         }) => Some((target.clone(), pull.clone())),
         _ => None,
+    }
+}
+
+/// The publication at the commit the forge's checks judge now: the published one, or what the forge
+/// made of it and the base.
+fn followed(record: &Record, target: &PublicationTarget) -> PublicationTarget {
+    let with_base = record
+        .ci
+        .as_ref()
+        .filter(|ci| ci.head == target.head)
+        .and_then(|ci| ci.with_base.clone());
+    PublicationTarget {
+        head: with_base.unwrap_or_else(|| target.head.clone()),
+        ..target.clone()
     }
 }
 
@@ -141,17 +157,34 @@ async fn answer(
 ) -> Result<Answer, Failure> {
     let every = Duration::try_from(watch.settings.every).unwrap_or(Duration::from_secs(30));
     let timeout = Duration::try_from(watch.settings.timeout).unwrap_or_default();
-    let started = Instant::now();
+    let mut started = Instant::now();
     let mut accepted_before = false;
     let mut unread = false;
+    let mut base_comes = false;
+    // Once for each wait: work that the checks refuse with the base in is refused with the next one too.
+    let mut base_is_in = false;
+    let mut turned_down = false;
     loop {
         if watch.stop.load(Ordering::Relaxed) {
             return Ok(Answer::Stopped);
         }
+        let target = &followed(record, target);
         match look(watch, target, pull) {
             Ok(Look::Ended) => return Ok(Answer::Ended),
             Ok(Look::Moved) => return Ok(Answer::Left(CiOutcome::OtherCommit)),
             Ok(Look::Catching) => accepted_before = false,
+            Ok(Look::WithBase(head)) => {
+                if !base_is_in {
+                    started = Instant::now();
+                }
+                (accepted_before, base_comes, base_is_in) = (false, false, true);
+                if let Some(ci) = &mut record.ci {
+                    ci.go_on_with(head);
+                }
+                journal.note("ci_base_brought_in");
+                checkpoint(journal, record)?;
+                continue;
+            }
             Ok(Look::Jobs(mut jobs)) => {
                 unread = false;
                 let ci = record
@@ -163,23 +196,40 @@ async fn answer(
                         job.check.standing = CiStanding::Running;
                     }
                 }
-                let checks: Vec<_> = jobs.iter().map(|job| job.check.clone()).collect();
+                let checks = checks_of(&jobs);
                 let standing = judge_ci(&checks, &watch.settings.required);
                 match standing {
+                    // The old commit keeps its refusal until the branch shows the new one.
+                    _ if base_comes => {}
                     CiStanding::Running | CiStanding::Skipped => {}
                     // A workflow that starts after another has ended appears a moment later.
                     CiStanding::Passed if !accepted_before => {}
-                    CiStanding::Passed => return Ok(judged(watch, target, &jobs)),
+                    CiStanding::Passed => return Ok(judged(watch, target, &jobs, watch.fixable)),
                     CiStanding::Interrupted => {
                         return Ok(Answer::Left(CiOutcome::Interrupted));
                     }
                     CiStanding::Refused => {
-                        if ci.reruns >= watch.settings.reruns || !restart(watch, target, &jobs, ci)
-                        {
-                            return Ok(judged(watch, target, &jobs));
+                        if ci.reruns < watch.settings.reruns && restart(watch, target, &jobs, ci) {
+                            journal.note("ci_refused_jobs_started_again");
+                            checkpoint(journal, record)?;
+                        } else if !base_is_in && mended(watch, target, &checks) {
+                            match watch.forge.bring_in_base(target, pull) {
+                                Ok(true) => base_comes = true,
+                                Ok(false) if turned_down => {
+                                    journal.note("ci_base_not_brought_in");
+                                    return Ok(Answer::Left(CiOutcome::Refused));
+                                }
+                                // The branch can be at the merge of an earlier request already.
+                                Ok(false) => turned_down = true,
+                                // The next look shows whether the forge took the request.
+                                Err(error) => {
+                                    tracing::debug!(%error, "the base may not have been asked for");
+                                }
+                            }
+                        } else {
+                            let fixable = watch.fixable && ci.with_base.is_none();
+                            return Ok(judged(watch, target, &jobs, fixable));
                         }
-                        journal.note("ci_refused_jobs_started_again");
-                        checkpoint(journal, record)?;
                     }
                 }
                 accepted_before = standing == CiStanding::Passed;
@@ -203,6 +253,8 @@ enum Look {
     Jobs(Vec<CiJob>),
     /// The pull request does not show the pushed commit yet.
     Catching,
+    /// The base is in: the branch is at the forge's own merge of the two, this commit.
+    WithBase(CommitSha),
     /// Somebody else pushed to the branch.
     Moved,
     Ended,
@@ -218,6 +270,21 @@ fn look(
         return Ok(Look::Ended);
     }
     if observed.head != target.head {
+        if watch.settings.bring_in_base
+            && let Some(base) = watch.forge.base_merged_by(target, &observed.head)?
+        {
+            match watch
+                .trees
+                .is_plain_merge(watch.base, target, &observed.head, &base)
+            {
+                Ok(true) => return Ok(Look::WithBase(observed.head)),
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::debug!(%error, "what the merge holds could not be read");
+                    return Ok(Look::Catching);
+                }
+            }
+        }
         let pushed = watch.trees.publication_head(watch.base, target);
         return Ok(match pushed {
             Ok(Some(head)) if head != target.head => Look::Moved,
@@ -225,6 +292,32 @@ fn look(
         });
     }
     watch.forge.ci(target).map(Look::Jobs)
+}
+
+fn checks_of(jobs: &[CiJob]) -> Vec<CiCheck> {
+    jobs.iter().map(|job| job.check.clone()).collect()
+}
+
+/// Whether bringing the base in settles the refusal: a person would have to, and the base's newest
+/// commit, which this one lacks, shows it mended.
+fn mended(watch: &Watch<'_>, target: &PublicationTarget, checks: &[CiCheck]) -> bool {
+    if !watch.settings.bring_in_base || !refused_for_a_person(checks, &watch.settings.person) {
+        return false;
+    }
+    let on_the_base = || -> Result<bool, yw_run::ForgeError> {
+        let Some(head) = watch.forge.newer_base(target)? else {
+            return Ok(false);
+        };
+        let base = watch.forge.ci(&PublicationTarget {
+            head,
+            ..target.clone()
+        })?;
+        Ok(mended_on_the_base(checks, &checks_of(&base)))
+    };
+    on_the_base().unwrap_or_else(|error| {
+        tracing::debug!(%error, "the base's checks could not be read");
+        false
+    })
 }
 
 /// Starts the refused jobs again; whether every one of them could be.
@@ -259,16 +352,17 @@ fn restart(
     true
 }
 
-fn judged(watch: &Watch<'_>, target: &PublicationTarget, jobs: &[CiJob]) -> Answer {
+/// What the checks say once all have answered. A refusal is an agent's to answer where the commit
+/// is `fixable`: the run has the tree that made it.
+fn judged(watch: &Watch<'_>, target: &PublicationTarget, jobs: &[CiJob], fixable: bool) -> Answer {
     let refused = |job: &CiJob| job.check.standing == CiStanding::Refused;
-    if !watch.fixable && jobs.iter().any(refused) {
+    if !fixable && jobs.iter().any(refused)
+        || refused_for_a_person(&checks_of(jobs), &watch.settings.person)
+    {
         return Answer::Left(CiOutcome::Refused);
     }
     let for_a_person =
         |job: &CiJob| refused(job) && watch.settings.person.contains(&job.check.name);
-    if jobs.iter().any(for_a_person) && jobs.iter().filter(|job| refused(job)).all(for_a_person) {
-        return Answer::Left(CiOutcome::Refused);
-    }
     let checks = jobs
         .iter()
         .filter(|job| job.check.standing == CiStanding::Passed || refused(job))
@@ -306,6 +400,7 @@ fn comment(
     let Some(comment) = &watch.settings.comment else {
         return Ok(());
     };
+    let judged = followed(record, target);
     let Some(ci) = record.ci.as_mut().filter(|ci| {
         ci.head == target.head && ci.outcome == Some(CiOutcome::Accepted) && !ci.commented
     }) else {
@@ -313,7 +408,7 @@ fn comment(
     };
     match watch
         .forge
-        .comment_once(target, pull, &comment.on(&target.head))
+        .comment_once(&judged, pull, &comment.on(&judged.head))
     {
         Ok(()) => {
             ci.commented = true;
@@ -334,6 +429,28 @@ async fn pause(time: Duration, stop: &AtomicBool) {
     }
 }
 
+/// What a program reads of the forge's checks on the run's pull request.
+#[derive(Serialize)]
+pub(super) struct Followed<'a> {
+    /// The commit they judge.
+    commit: &'a str,
+    /// What the last wait for them came to, once one has ended.
+    outcome: Option<CiOutcome>,
+    /// Whether the comment for the accepted commit is on the pull request.
+    commented: bool,
+}
+
+/// Where the forge's checks on the run's pull request stand, if the run follows them.
+pub(super) fn state(record: &Record) -> Option<Followed<'_>> {
+    let (target, _) = published(record)?;
+    let ci = record.ci.as_ref().filter(|ci| ci.head == target.head)?;
+    Some(Followed {
+        commit: ci.with_base.as_ref().unwrap_or(&ci.head).as_str(),
+        outcome: ci.outcome,
+        commented: ci.commented,
+    })
+}
+
 /// What the run's line adds about the forge's checks.
 pub(super) fn describe(record: &Record) -> &'static str {
     let Some(ci) = record.ci.as_ref().filter(|ci| {
@@ -352,6 +469,9 @@ pub(super) fn describe(record: &Record) -> &'static str {
             ": its checks accepted the commit, but the comment is not posted; resume to retry"
         }
         Some(CiOutcome::Accepted) => ": its checks accepted the commit",
+        Some(CiOutcome::Refused) if ci.with_base.is_some() => {
+            ": its checks refuse the commit with the base brought in"
+        }
         Some(CiOutcome::Refused) => ": its checks refuse the commit",
         Some(CiOutcome::Interrupted) => {
             ": a check on it was cancelled or needs a person; resume once it has run"

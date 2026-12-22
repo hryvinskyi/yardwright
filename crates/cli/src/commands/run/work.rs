@@ -37,7 +37,7 @@ use yw_run_local::{
     WorktreeMode, branch_for,
 };
 
-use super::diagnostics::{require_pool, select, settings};
+use super::diagnostics::{require_pool, select, settings, usable_settings};
 use super::journal::{
     Destination, Driving, Journal, LinkedClaim, PendingCode, PendingNotice, Policy,
     PublicationPending, Record,
@@ -77,7 +77,7 @@ pub async fn start(
     let checkout = dirs
         .main_work_tree()
         .unwrap_or_else(|| dirs.work_tree().to_path_buf());
-    let settings = settings(&dirs)?;
+    let settings = usable_settings(&dirs)?;
     require_pool(&dirs, settings.worktree)?;
     let programs = programs(&settings, ctx)?;
     let trees = Trees::new(&checkout, &runs_root(&checkout));
@@ -201,6 +201,7 @@ impl InitialRun {
                 title: String::new(),
                 summary: String::new(),
                 assumptions: Vec::new(),
+                reply: String::new(),
             },
             preparing_tree: None,
             lease: None,
@@ -244,6 +245,14 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     require_recorded_worktree(&record)?;
     if record.publication.is_some() {
         if publication::clear_handoff_pending(&mut record) {
+            checkpoint(&journal, &record)?;
+        }
+        if !matches!(
+            record.progress.run.state(),
+            State::Merged(_) | State::Rejected(_)
+        ) {
+            let current = usable_settings(&checkout_of(&record)?)?;
+            wait_as_now(&mut record, &current);
             checkpoint(&journal, &record)?;
         }
         let tree_remains = if pooled(&record) {
@@ -291,7 +300,7 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         println!("{}", line(&record));
         return Ok(());
     }
-    let state = record.progress.run.state();
+    let state = record.progress.run.state().clone();
     if !state.is_open() && record.told && !record.cleanup_pending && !ended_on_standing(&record) {
         println!(
             "Run {key} is {}: there is nothing to go on with.",
@@ -299,16 +308,8 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         );
         return Ok(());
     }
-    let dirs = GitDirs::at(&record.checkout).ok_or_else(|| {
-        Failure::config(
-            "no_checkout",
-            format!(
-                "The checkout of run {key}, {}, is gone.",
-                record.checkout.display()
-            ),
-        )
-    })?;
-    let settings = saved_settings(&record, &dirs)?;
+    let dirs = checkout_of(&record)?;
+    let settings = saved_settings(&mut record, &dirs)?;
     let programs = (state.is_open() && record.progress.run.limit_before_work().is_none())
         .then(|| programs(&settings, ctx))
         .transpose()?;
@@ -938,7 +939,7 @@ async fn drive_once(
                 && ci::due(&record)
                 && let Some(waiting) = &settings.ci
             {
-                let whole = Duration::try_from(waiting.timeout).unwrap_or_default()
+                let whole = Duration::try_from(waiting.longest_wait()).unwrap_or_default()
                     + Duration::from_secs(600);
                 let until = Instant::now().checked_add(whole).ok_or_else(|| {
                     Failure::config("invalid_run_time", "The CI wait is too large.")
@@ -1058,16 +1059,8 @@ pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), F
             ),
         ));
     }
-    let dirs = GitDirs::at(&record.checkout).ok_or_else(|| {
-        Failure::config(
-            "no_checkout",
-            format!(
-                "The checkout of run {key}, {}, is gone.",
-                record.checkout.display()
-            ),
-        )
-    })?;
-    let settings = saved_settings(&record, &dirs)?;
+    let dirs = checkout_of(&record)?;
+    let settings = saved_settings(&mut record, &dirs)?;
     let reached = record.progress.run.limit_before_agent();
     let programs = reached
         .is_none()
@@ -1873,6 +1866,19 @@ fn check_recorded_worktree(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
+fn checkout_of(record: &Record) -> Result<GitDirs, Failure> {
+    GitDirs::at(&record.checkout).ok_or_else(|| {
+        Failure::config(
+            "no_checkout",
+            format!(
+                "The checkout of run {}, {}, is gone.",
+                record.progress.run.key(),
+                record.checkout.display()
+            ),
+        )
+    })
+}
+
 fn require_recorded_worktree(record: &Record) -> Result<(), Failure> {
     if let Some(dirs) = GitDirs::at(&record.checkout)
         && let Ok(current) = settings(&dirs)
@@ -1885,9 +1891,21 @@ fn require_recorded_worktree(record: &Record) -> Result<(), Failure> {
     Ok(())
 }
 
-fn saved_settings(record: &Record, dirs: &GitDirs) -> Result<RunSettings, Failure> {
-    let mut current = settings(dirs)?;
+/// Has the run wait for the forge's checks as `current` says: that is no part of what its work is
+/// checked by. A run whose project no longer waits for them is left to the person.
+fn wait_as_now(record: &mut Record, current: &RunSettings) {
+    if let Some(policy) = &mut record.policy {
+        policy.settings.ci.clone_from(&current.ci);
+    }
+    if current.ci.is_none() && matches!(record.progress.run.state(), State::WaitingForCi(_)) {
+        record.progress.run = settle(&record.progress.run, Step::Unanswered);
+    }
+}
+
+fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunSettings, Failure> {
+    let mut current = usable_settings(dirs)?;
     require_pool(dirs, current.worktree)?;
+    wait_as_now(record, &current);
     // Work already underway keeps the allowances with which it started.
     current.limits = record.progress.run.limits();
     if record
@@ -1961,6 +1979,8 @@ fn verify_active_policy(checkout: &Path, pinned: &Policy, ctx: &Context) -> Resu
     let dirs = GitDirs::at(checkout).ok_or_else(changed)?;
     let mut current = settings(&dirs).map_err(|_| changed())?;
     current.limits = pinned.settings.limits;
+    // How a run waits for the forge's checks can change for another run while this one works.
+    current.ci.clone_from(&pinned.settings.ci);
     if current != pinned.settings {
         return Err(changed());
     }
@@ -2068,6 +2088,7 @@ struct Summary<'a> {
     publication_http_status: Option<u16>,
     publication_retry_after_seconds: Option<u64>,
     publication_pending_detail: Option<PendingNotice>,
+    ci: Option<ci::Followed<'a>>,
     stages: &'a [StageMetric],
 }
 
@@ -2103,6 +2124,7 @@ fn summary(record: &Record) -> Summary<'_> {
         publication_http_status: pending.and_then(|notice| notice.http_status),
         publication_retry_after_seconds: pending.and_then(|notice| notice.retry_after_seconds),
         publication_pending_detail: pending,
+        ci: ci::state(record),
         stages: &record.stages,
     }
 }

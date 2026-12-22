@@ -113,6 +113,7 @@ impl AgentProgram for Scripted {
                 Said::Done(Report {
                     summary: exit.stdout.clone(),
                     assumptions: Vec::new(),
+                    reply: String::new(),
                     title: String::new(),
                 })
             }),
@@ -224,6 +225,7 @@ impl Factory {
                     session: None,
                     summary: String::new(),
                     assumptions: Vec::new(),
+                    reply: String::new(),
                     title: String::new(),
                 },
                 &mut |progress| {

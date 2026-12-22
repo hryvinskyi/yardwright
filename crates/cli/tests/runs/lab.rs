@@ -26,8 +26,15 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// said on the pull request, `title` and `body` its text. A file `stop-in-log` has the run's process
 /// asked to stop while it reads a job's log, once. With a file `refuse-text` it changes no text;
 /// with `lose-text` it changes it and fails, as a connection lost before the answer came would. A
-/// file `ci-advisories` adds a check `advisories` that refuses every commit, and `retargeted` holds
-/// another base the pull request was given.
+/// file `ci-advisories` adds a check `advisories` that refuses every commit but one that holds the
+/// file it names, and `retargeted` holds another base the pull request was given. With a file
+/// `ci-breaks-with`, `tests` refuses a commit that holds the file it names. The base is brought into
+/// the pull request as GitHub does it, a moment after its answer, unless a file `refuse-base` is
+/// there; with a file `overtake-base` a merge somebody made on their machine lands on the branch in
+/// its place, and with `typed-base` one that somebody finished in GitHub's editor, which signs it as
+/// its own. With a file `base-moves` the base gets one more commit once its merge is made, and
+/// `advisories` refuses every commit that is not of the base while `ci-advisories-of-work` is there.
+/// A file `crash-base` ends the run's process once the forge has taken its request, once.
 const GH: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 [ "$1 $2" = 'api --method' ] || exit 2
@@ -107,6 +114,9 @@ case "$method $endpoint" in
   done
   load_state
   base=$(cat "$here/retargeted" 2>/dev/null)
+  if [ -f "$here/base-comes" ]; then
+    at_remote update-ref "refs/heads/$head" "$(cat "$here/base-comes")"; rm "$here/base-comes"
+  fi
   printf 'HTTP/2 200 OK\r\n\r\n'
   reply ;;
 "GET repos/acme/api/commits/"*"/check-runs?"*)
@@ -117,6 +127,7 @@ case "$method $endpoint" in
     conclusion=failure
   fi
   if [ -f "$here/ci-flaky" ] && [ "$id" = 100 ]; then conclusion=failure; fi
+  if [ -f "$here/ci-breaks-with" ] && at_remote cat-file -e "$sha:$(cat "$here/ci-breaks-with")"; then conclusion=failure; fi
   if [ -f "$here/ci-slow" ]; then
     touch "$here/ci-asked"
     answer '200 OK' '{"check_runs":[{"id":100,"name":"tests","status":"in_progress","conclusion":null}]}'
@@ -124,7 +135,10 @@ case "$method $endpoint" in
   fi
   more=
   if [ -f "$here/ci-advisories" ]; then
-    more=',{"id":900,"name":"advisories","status":"completed","conclusion":"failure"}'
+    advisories=failure
+    if [ -s "$here/ci-advisories" ] && at_remote cat-file -e "$sha:$(cat "$here/ci-advisories")"; then advisories=success; fi
+    if [ -f "$here/ci-advisories-of-work" ] && ! at_remote merge-base --is-ancestor "$sha" main; then advisories=failure; fi
+    more=',{"id":900,"name":"advisories","status":"completed","conclusion":"'$advisories'"}'
   fi
   answer '200 OK' "{\"check_runs\":[{\"id\":$id,\"name\":\"tests\",\"status\":\"completed\",\"conclusion\":\"$conclusion\",\"details_url\":\"https://github.com/acme/api/actions/runs/31/job/$id\",\"app\":{\"slug\":\"github-actions\"}}$more]}" ;;
 "GET repos/acme/api/commits/"*"/status?"*) answer '200 OK' '{"statuses":[]}' ;;
@@ -137,6 +151,32 @@ case "$method $endpoint" in
   range=${endpoint#*/compare/}; range=${range%%\?*}
   if at_remote merge-base --is-ancestor "${range%%...*}" "${range##*...}"; then answer '200 OK' '{"status":"ahead"}'
   else answer '200 OK' '{"status":"diverged"}'; fi ;;
+"GET repos/acme/api/git/ref/heads/main") answer '200 OK' "{\"object\":{\"sha\":\"$(at_remote rev-parse refs/heads/main)\"}}" ;;
+"GET repos/acme/api/git/commits/"*)
+  parents=$(at_remote log -1 --format=%P "${endpoint##*/}" | tr ' ' '\n' | sed 's/.*/{"sha":"&"}/' | paste -sd, -)
+  committer=$(at_remote log -1 --format=%ce "${endpoint##*/}")
+  verified=false; [ "$committer" != noreply@github.com ] || verified=true
+  answer '200 OK' "{\"parents\":[$parents],\"committer\":{\"email\":\"$committer\"},\"verification\":{\"verified\":$verified}}" ;;
+"PUT repos/acme/api/pulls/7/update-branch")
+  head=$(basename "$(ls "$here"/prs/*)" | sed 's|_|/|g')
+  old=$(at_remote rev-parse "refs/heads/$head")
+  if [ -f "$here/refuse-base" ] || [ "$(cat)" != "{\"expected_head_sha\":\"$old\"}" ]; then answer '422 Unprocessable' '{}'; exit 1; fi
+  committer=noreply@github.com
+  [ ! -f "$here/overtake-base" ] || committer=bob@example.com
+  export GIT_AUTHOR_NAME=Alice GIT_AUTHOR_EMAIL=alice@example.com GIT_COMMITTER_NAME=Somebody GIT_COMMITTER_EMAIL=$committer
+  tree=$(at_remote merge-tree --write-tree "$old" main)
+  if [ -f "$here/typed-base" ]; then
+    typed=$(echo 'typed by hand' | at_remote hash-object -w --stdin)
+    tree=$({ at_remote ls-tree "$tree"; printf '100644 blob %s\ttyped.txt\n' "$typed"; } | at_remote mktree)
+  fi
+  new=$(at_remote commit-tree -p "$old" -p main -m 'Merge main' "$tree")
+  if [ -f "$here/base-moves" ]; then
+    rm "$here/base-moves"
+    at_remote update-ref refs/heads/main "$(at_remote commit-tree -p main -m 'Move on' 'main^{tree}')"
+  fi
+  echo "$new" > "$here/base-comes"
+  if [ -f "$here/crash-base" ]; then rm "$here/crash-base"; kill -9 $PPID; exit 1; fi
+  answer '202 Accepted' '{}' ;;
 "PATCH repos/acme/api/pulls/7")
   if [ -f "$here/refuse-text" ]; then answer '502 Bad Gateway' '{}'; exit 1; fi
   printf '%s' "$title" > "$here/title"
@@ -164,7 +204,8 @@ case "$method $endpoint" in
 esac
 "#;
 
-/// Gives only the lab's local bare push destination a REST identity. All git operations
+/// Gives only the lab's local bare push destination a REST identity, and says it is the version in a
+/// file `git-version` where there is one. All git operations
 /// still run with real git, including resolving every push URL before substituting the fixture.
 const GIT: &str = r#"#!/bin/sh
 if [ "$1" = -C ] && [ "$3 $4 $5 $6" = 'remote get-url --push --all' ]; then
@@ -197,6 +238,8 @@ elif [ "$1" = -C ] && [ "$3" = ls-remote ] && [ "$4" != --get-url ]; then
     fi ;;
   esac
   printf '%s' "$result"
+elif [ "$1" = --version ] && [ -f "$(dirname "$0")/git-version" ]; then
+  cat "$(dirname "$0")/git-version"
 elif [ "$1" = -C ] && [ "$3" = fetch ] && [ "$6" = --no-write-fetch-head ]; then
   here=$(cd "$(dirname "$0")" && pwd)
   exec /usr/bin/git -C "$2" fetch --quiet --no-tags --no-write-fetch-head -- "$(dirname "$here")/remote.git" "$9"

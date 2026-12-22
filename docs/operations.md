@@ -930,6 +930,16 @@ a required result is absent, stale or unsuccessful. A successful command is only
 verifier. An independent process review, a documentation check and a journal entry each need their
 own evidence if required by the project.
 
+### Tell a failure of the machine from a failure of the work
+
+A command can fail for a reason the work has nothing to do with: the machine ran out of memory, or a service the tests
+need is down. Have the command exit with status 75 then (`EX_TEMPFAIL`). The run sends nothing back to the agent and
+spends no fix round. It runs the command again after 1 minute, and once more after another 5. If the command exits with
+75 all three times, the run ends and names the file that keeps what it printed. The waits count toward `time`.
+
+This holds for `[[run.prepare]]`, `[[run.checks]]` and `[[run.before_push]]`. Any other status except 0 means that the
+work does not hold.
+
 ### Follow the checks on the pull request
 
 By default a run ends its work when the pull request is open. With `[run.ci]` in `.git/yw/run.toml` it also waits
@@ -941,6 +951,7 @@ timeout = "2h"                     # how long one commit is waited for (default 
 every = "30s"                      # how often GitHub is asked (default 30s)
 required = ["tests"]               # checks that must have accepted the commit, beside every other that started
 person = ["advisories"]            # checks whose refusal is yours to settle, never the agent's (default: none)
+bring_in_base = true               # bring the base in when it has ended a refusal of person's checks (default false)
 reruns = 1                         # how often refused GitHub Actions jobs run again before the agent gets them (default 0)
 comment = "/deploy {commit}"       # said on the pull request once for each accepted commit (default: nothing)
 ```
@@ -956,12 +967,36 @@ when the commit has no check, or only skipped ones.
 | All accept the commit | Says `comment` on the pull request and waits for you. |
 | One refuses it | Starts the refused jobs again up to `reruns` times. Then it gives the end of each job's log to the implementer as a fix round. The fix passes your own checks and the review again and goes into the same pull request. |
 | Only checks named in `person` refuse it | Leaves the pull request to you, after the same `reruns`. Settle the cause, let the check run, then use `yw run resume <run>`. |
+| Only checks named in `person` refuse it, and the base's newest commit passes them | With `bring_in_base`, brings the base into the pull request and follows the checks on the new commit. See below. |
 | One refuses it and the agent finds nothing to change | Leaves the pull request to you. The commit is not sent round again. |
 | One refuses it after the run gave its worktree back | Leaves the pull request to you. This happens when you resume after a stop, a timeout or a cancelled check. |
 | Somebody changes the branch or the base, or merges or closes the pull request, while the agent works on a fix | Leaves the pull request as it is. The fix stays on the run's local branch. |
 | One was cancelled or needs a person | Leaves the pull request to you. Let the check run, then use `yw run resume <run>`. |
 | No answer within `timeout` | Leaves the pull request to you. Resume to wait again. |
 | The branch holds a commit the run did not push | Leaves the pull request to you, without a comment. |
+
+A check can refuse a commit for a cause outside the work, such as a security advisory for a library that the base
+already updated. To run the check again does not help then: GitHub runs it on the old merge of the two. With
+`bring_in_base = true` the run compares the refusal with the newest commit of the base. If that commit passes each check
+that refuses, and the pull request does not hold it yet, the run has GitHub merge the base into the branch, as its
+button **Update branch** does. The run waits up to `timeout` for the checks on the new commit, and `comment` names that
+one. If GitHub cannot merge the two, or the checks refuse the new commit, the run leaves the pull request to you: the
+agent's worktree does not hold that merge. The checks named in `person` must also run on the commits of the base. If the
+base gets the fix later, `yw run resume <run>` looks again.
+
+The run goes on with such a merge whoever asked GitHub for it, but only when GitHub signed it and it holds exactly what
+Git on this machine makes of the two commits, without your merge drivers, attributes and rename settings. A merge with a
+conflict that somebody settled, or with anything else in it, is a commit the run did not push. `bring_in_base` needs
+Git 2.41 or newer.
+
+`yw run resume <run>` follows `[run.ci]` as it reads now, not as it read when the run started. The other settings stay
+those of the start. You can change `[run.ci]` while other runs work: they keep what it said when
+they started. If `run.toml` is not valid, the run does not resume. If `[run.ci]` is gone, a run that waited for the
+checks is left to you.
+
+`yw --json run status` says where the checks stand in `ci`: the `commit` they judge, the `outcome` of the last wait and
+whether the comment is posted (`commented`). `outcome` is `accepted`, `refused`, `interrupted`, `timed_out` or
+`other_commit`. It is `null` while the run waits, and after the wait was stopped: `state` tells the two apart.
 
 `rounds`, `time`, `budget_usd` and `tokens` cover these fix rounds too. When one of them is spent, the pull request
 stays open as it was last published. The run says why it stopped, and keeps an unpublished fix on the run's local
@@ -974,7 +1009,7 @@ again and then retries it, without the agents. A comment can start a deployment 
 when passing checks are all your project asks for that step.
 
 The log text of a refused job goes to the agent. GitHub masks only the secrets it knows, so keep others out of the
-logs. To start jobs again and to comment, the account `gh` uses needs write access to the repository.
+logs. To start jobs again, to comment and to bring the base in, the account `gh` uses needs write access to the repository.
 
 A run keeps its pool worktree while it waits. Count that when you size the pool.
 
@@ -983,7 +1018,8 @@ A run keeps its pool worktree while it waits. Count that when you size the pool.
 `describe = true` under `[run]` names the pull request and the first commit by the line the implementer gives for the
 whole change. The item's title stands there when the implementer gives none, or one that would close an issue or name a
 path of this machine. The body starts with the implementer's summary, the choices it made and the names of the checks
-that passed. It is off by default, because an item can hold what the repository's readers should not see. yw cuts the
+that passed. What the implementer says of its turn, such as why it left a finding or what it could not run, goes to
+the reviewer and stays in the run's journal (`reply` in `run.json`). It is off by default, because an item can hold what the repository's readers should not see. yw cuts the
 paths of the worktree and the checkout out of the text, changes phrases that would close an issue, and notifies nobody
 the text names.
 After a fix round the run rewrites the text only if nobody has edited it. If GitHub refuses that, the run's line says so
@@ -1903,6 +1939,18 @@ use `yw run resume <run>`.
 1. Upgrade the server. Runs on 0.5.1 clients work on while it restarts; a run on a 0.5.0 client stops when it misses the
    server, so let such runs end first.
 2. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.5.1 (see [Client versions](#client-versions)).
+
+**0.6.0, a run brings the base in, and tells a failure of the machine from one of the work.** The schema and the server's
+calls are those of 0.5.1, so going back to 0.5.1 needs no snapshot. The change is in the client. On deploy:
+
+1. Upgrade the server.
+2. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.6.0 (see [Client versions](#client-versions)).
+3. Look at the commands of `[[run.prepare]]`, `[[run.checks]]` and `[[run.before_push]]`. One that exits with status 75
+   for a reason of the work is now run again and then ends the run; give it another status
+   (see [Tell a failure of the machine from a failure of the work](#tell-a-failure-of-the-machine-from-a-failure-of-the-work)).
+4. To use `bring_in_base`, let the runs of older clients end and upgrade the client on every machine that shares the
+   checkout first. A client of 0.5.1 or older does not know the key and refuses `run.toml` with it, also in the middle of
+   a run. Before you go back to such a client, take the key out.
 
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
