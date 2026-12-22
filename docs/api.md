@@ -154,6 +154,8 @@ cause of an internal failure and answers `internal`.
 | `POST /v1/items/{id}/holds` | people | Hold an item until something happens; waiting until another item is done records a dependency. |
 | `DELETE /v1/items/{id}/holds/{hold}` | people | Lift one of an item's holds, for a reason. |
 | `POST /v1/items/{id}/notes` | people | Add a note to an item. |
+| `GET /v1/run-questions` | people | The questions of your runs that hold their items, with the answers given. |
+| `POST /v1/run-questions/{item}/{run}/{turn}/answer` | people | Answer a question of your run. |
 | `POST /v1/items/{id}/stage` | people | Move a claimed item's work to another stage, for a reason. |
 | `POST /v1/items/{id}/drop` | people | Drop an open item nobody will do, for a reason. |
 | `POST /v1/items/{id}/publish` | people | Open the item's issue in the project's tracker now, under your own token. |
@@ -722,6 +724,15 @@ that far — dropped, or, for `merged`, done or with a pull request merged — w
 for that member's question turn. It uses the same answer as the item hold route. Repeating the request returns the
 existing active hold with `200` and `existing: true`. `GET /v1/items/{id}/run-question-hold?run=r-example&turn=1`
 answers `{ "hold": 3 }` or `{ "hold": null }` without paging the item's holds. Use the returned ID to lift the hold.
+
+`GET /v1/run-questions` answers `{ "questions": [{ "item": 42, "run": "r-example", "turn": 1, "question": "1. Which
+rate?", "answer": null }] }`: each question the caller's own runs asked and still hold an item for. `answer` is the text
+saved for it, or `null`.
+
+`POST /v1/run-questions/{item}/{run}/{turn}/answer`, body `{ "answer": "A zero rate." }`, saves the caller's answer as a
+note of the item and answers `{ "ok": true }`. It leaves the hold in place: the run lifts it when it goes on. The same
+answer sent again changes nothing. A different one is `run_note_changed` (`409`), and a question that no longer holds its
+item is `not_found` (`404`).
 
 `POST /v1/items/{id}/notes`, body `{ "text": "Reproduced with two lines of 0.005.", "publish": false }`, adds a note and
 answers `201 { "note": { "id": 9, "at": "…", "text": "…", "published": false }, "existing": false }`. `publish: true`
@@ -2410,7 +2421,8 @@ text.
 
 `DELETE /v1/admin/tokens/{prefix}` revokes the project's token whose prefix is the 8 characters after `yw_`, or
 after `dibs_` for a token issued before 0.2.0 (given with its marker or without it), and answers
-`{ "token": { "prefix", "member", "created_at", "revoked_at" } }`; revoking a revoked token changes nothing.
+`{ "token": { "prefix", "member", "created_at", "revoked_at" } }`. It also unlinks the notification channels of the
+token's member, who confirms each one again. Revoking a revoked token changes nothing.
 
 The two routes of a write to GitHub serve its author as well as an admin.
 `POST /v1/admin/tracker/actions/{id}/retry`, with no body, queues a `blocked` or `failed` write to GitHub again, every

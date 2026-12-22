@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use time::{Duration, OffsetDateTime};
-use yw_app::records::{ChannelRecord, ChannelState, RunQuestionDelivery};
+use yw_app::records::{BotMessage, ChannelRecord, ChannelState, RunQuestionDelivery};
 use yw_domain::ids::HoldId;
 use yw_domain::notify::{ChannelAddress, ChannelKind};
 
@@ -14,6 +14,7 @@ const ITEM: ItemId = ItemId(51);
 const HOLD: HoldId = HoldId(71);
 const TELEGRAM: ChannelKind = ChannelKind::Telegram;
 const EMAIL: ChannelKind = ChannelKind::Email;
+const SENT: BotMessage = BotMessage { bot: 900, id: 44 };
 
 fn stamp(n: i64) -> OffsetDateTime {
     OffsetDateTime::UNIX_EPOCH + Duration::seconds(n)
@@ -44,7 +45,7 @@ fn delivery() -> RunQuestionDelivery {
         attempts: 1,
         next_try: stamp(4),
         sent: false,
-        message_id: None,
+        message: None,
     }
 }
 
@@ -110,7 +111,7 @@ async fn opted_in_delivery_keeps_its_progress_and_goes_with_its_hold() {
     let sent = RunQuestionDelivery {
         attempts: 2,
         next_try: stamp(5),
-        message_id: Some(44),
+        message: Some(SENT),
         sent: true,
         ..first.clone()
     };
@@ -132,19 +133,26 @@ async fn opted_in_delivery_keeps_its_progress_and_goes_with_its_hold() {
         Some(sent.clone())
     );
     assert_eq!(
-        tx.run_question_telegram_reply(PROJECT, ALICE, stamp(1), 44)
+        tx.run_question_telegram_reply(PROJECT, ALICE, stamp(1), SENT)
             .await
             .unwrap(),
         Some(sent)
     );
     assert!(
-        tx.run_question_telegram_reply(PROJECT, BOB, stamp(1), 44)
+        tx.run_question_telegram_reply(PROJECT, BOB, stamp(1), SENT)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let of_another_bot = BotMessage { bot: 901, ..SENT };
+    assert!(
+        tx.run_question_telegram_reply(PROJECT, ALICE, stamp(1), of_another_bot)
             .await
             .unwrap()
             .is_none()
     );
     assert!(
-        tx.run_question_telegram_reply(PROJECT, ALICE, stamp(2), 44)
+        tx.run_question_telegram_reply(PROJECT, ALICE, stamp(2), SENT)
             .await
             .unwrap()
             .is_none()
@@ -154,7 +162,7 @@ async fn opted_in_delivery_keeps_its_progress_and_goes_with_its_hold() {
     item.holds.clear();
     tx.save_item_state(PROJECT, &item).await.unwrap();
     assert!(
-        tx.run_question_telegram_reply(PROJECT, ALICE, stamp(1), 44)
+        tx.run_question_telegram_reply(PROJECT, ALICE, stamp(1), SENT)
             .await
             .unwrap()
             .is_none()
@@ -200,7 +208,7 @@ async fn replacing_the_channel_invalidates_old_replies_and_requires_a_new_opt_in
     );
     let sent = RunQuestionDelivery {
         sent: true,
-        message_id: Some(44),
+        message: Some(SENT),
         ..delivery()
     };
     assert!(tx.put_run_question_delivery(PROJECT, &sent).await.unwrap());
@@ -232,7 +240,7 @@ async fn replacing_the_channel_invalidates_old_replies_and_requires_a_new_opt_in
         vec![(ALICE, EMAIL)]
     );
     assert!(
-        tx.run_question_telegram_reply(PROJECT, ALICE, stamp(1), 44)
+        tx.run_question_telegram_reply(PROJECT, ALICE, stamp(1), SENT)
             .await
             .unwrap()
             .is_none()

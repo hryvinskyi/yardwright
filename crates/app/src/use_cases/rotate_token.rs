@@ -23,7 +23,8 @@ pub struct RotatedToken {
 }
 
 /// Revokes every token of a member and issues a new one, for an admin of the project or the operator
-/// of the service. Browser sessions the old tokens opened end with them.
+/// of the service. Browser sessions the old tokens opened end with them, and the member's channels
+/// are unlinked, to be confirmed again with the new token.
 pub struct RotateToken {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -63,6 +64,9 @@ impl RotateToken {
                 work.revoke_token(project, &token.hash, now).await?;
             }
         }
+        // Whoever held an old token may have linked a chat of their own, which answers questions
+        // in the member's name.
+        work.delete_channels_of(project, member.id).await?;
         let token = self
             .enrolment
             .issue_token(&mut work, member.id, now)
@@ -81,6 +85,8 @@ mod tests {
     #[tokio::test]
     async fn the_old_token_stops_and_the_new_one_works() {
         let env = Env::new().await;
+        env.link_chat(&env.alice).await;
+        env.link_chat(&env.bob).await;
         let rotated = RotateToken::new(&env.deps)
             .execute(&env.alice.actor, &Handle::parse("bob").unwrap())
             .await
@@ -95,6 +101,9 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(!old.record.is_active());
+        drop(tx);
+        assert!(!env.chat_linked(&env.bob).await);
+        assert!(env.chat_linked(&env.alice).await);
     }
 
     #[tokio::test]

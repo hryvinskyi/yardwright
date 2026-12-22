@@ -696,8 +696,10 @@ impl Client {
     /// # Errors
     /// The request could not be completed or the server does not support run questions.
     pub async fn run_questions(&self) -> Result<crate::api::RunQuestions, ClientError> {
-        self.send(self.request(Method::GET, "/v1/run-questions"))
-            .await
+        let answer = self
+            .send(self.request(Method::GET, "/v1/run-questions"))
+            .await;
+        self.newer_route(answer)
     }
 
     /// Records or replays one unpublished note for a run's question turn.

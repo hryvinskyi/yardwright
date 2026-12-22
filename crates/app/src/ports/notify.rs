@@ -16,6 +16,7 @@ use time::OffsetDateTime;
 use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText, SendFailureKind};
 
 use crate::public_url::PublicUrl;
+use crate::records::BotMessage;
 
 /// What a channel is asked to send. The channel prints it in its own form and escapes what
 /// members wrote as it requires.
@@ -122,7 +123,7 @@ pub trait ChannelSender: Send + Sync {
     /// The [`SendFailure`] of a text the channel did not take.
     async fn send(&self, to: &ChannelAddress, what: &Outgoing) -> Result<(), SendFailure>;
 
-    /// Sends a question and returns the message id when the channel uses it to match replies.
+    /// Sends a question and returns the message it became when the channel matches replies by it.
     ///
     /// # Errors
     /// The channel refused the send or the adapter could not verify its result.
@@ -130,7 +131,7 @@ pub trait ChannelSender: Send + Sync {
         &self,
         to: &ChannelAddress,
         what: &Outgoing,
-    ) -> Result<Option<u64>, SendFailure> {
+    ) -> Result<Option<BotMessage>, SendFailure> {
         self.send(to, what).await?;
         Ok(None)
     }
@@ -145,7 +146,7 @@ pub struct LinkUpdate {
     /// member's channel, since everyone in a group would read what yw sends there.
     pub private: bool,
     /// The bot message the user directly replied to in their private chat.
-    pub reply_to: Option<u64>,
+    pub reply_to: Option<BotMessage>,
     /// What was written.
     pub text: String,
     /// When the chat sent it, by the channel's clock.

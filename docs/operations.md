@@ -170,10 +170,12 @@ of a request to a Telegram bot holds its token. No log line and no refusal at st
 
 ### Agent questions
 
-Open **Questions** at `/ui/questions` to see your active questions and answer one. The answer is
-saved in the item's private run notes. If the machine that started the run goes offline, the answer
-waits there. Start with `yw run --wait-for-answers <item>` for automatic pickup, or start
-`yw run watch <run>` in the same checkout after a pause. A saved answer is final for that turn.
+Open **Questions** at `/ui/questions` to see your active questions and answer one. The question and
+its answer are saved as notes of the item, which yw does not publish to the tracker. Everyone in the
+project, and every integration with a token of the project, can read them. If the machine that started
+the run goes offline, the answer waits there. Start with `yw run --wait-for-answers <item>` for
+automatic pickup, or start `yw run watch <run>` in the same checkout after a pause. A saved answer is
+final for that turn.
 
 Browser alerts are optional for the current tab. Keep the tab open. Browser or operating system
 limits on background tabs can delay delivery. For alerts when the browser is closed, configure
@@ -183,9 +185,10 @@ Each enabled provider receives the item number, up to 500 characters of your que
 to its card. Keep credentials and sensitive data out of questions and answers.
 
 Use **Reply** on the exact message in the linked private Telegram chat or open the card. Plain chat
-messages cannot answer a question. Email replies are not read. Follow the link and sign in to the
-right project. Disabling a channel or changing its address invalidates previous reply links in the
-bot. Check the card if the bot does not confirm your answer.
+messages cannot answer a question. The bot says whether it saved a reply. It does not save one to a
+question that is closed or that already has another answer. Email replies are not read. Follow the
+link and sign in to the right project. Disabling a channel, changing its address or giving the server
+another bot invalidates replies to earlier messages. Answer those questions on their cards.
 
 The notifier checks for unanswered questions every 15 seconds. They share the hourly channel limit
 with other alerts. A transient failure follows the normal retry schedule. Delivery can repeat if
@@ -762,8 +765,10 @@ Rotate on an event: someone leaves, a token leaks, a laptop is lost. Tokens have
 docker compose exec yw /yw-server admin token rotate widgets bob
 ```
 
-This revokes every token of the member, ends the browser sessions those tokens opened, and prints one new token. The
-member signs in again with `yw login`.
+This revokes every token of the member, ends the browser sessions those tokens opened, unlinks the member's
+notification channels, and prints one new token. The member signs in again with `yw login` and confirms each channel
+again with `yw notify`. The channels go because whoever held an old token could have linked a chat of their own, and a
+linked chat can answer the member's questions. Revoking one token by its prefix unlinks the channels of its member too.
 
 ## How long records are kept
 
@@ -930,7 +935,7 @@ A different answer for the same turn is refused.
 
 For browser replies, upgrade the server and the local runner together. Run
 `yw run --wait-for-answers <item>` on the machine that owns the checkout. The signed-in
-owner can then reply on [Questions](../README.md#answer-in-the-browser). A saved reply
+owner can then reply on [Questions](../README.md#answer-in-the-browser-or-telegram). A saved reply
 can wait while the machine is offline. If the process has exited, start
 `yw run watch <run>` on that machine. Check `yw run log <run>` for the next stage.
 The web server records a reply and leaves the hold in place until the local handoff.

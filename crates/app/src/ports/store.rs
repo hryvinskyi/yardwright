@@ -64,12 +64,12 @@ use super::search::ItemIndexRows;
 use super::tracker::TrackerTokenRows;
 use crate::item_facts::ComputedLinks;
 use crate::records::{
-    AskedGrantRecord, ChannelRecord, ClaimThread, CompletionRecord, DueSend, EscalationRecord,
-    GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord, MessageRecord,
-    Moved, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, QueueFilter,
-    QueuePosition, QueuedItem, RaisedMessage, ReadMark, RunQuestionDelivery, SendGroup, SendRecord,
-    SessionRecord, SourceKey, StoredNote, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord,
-    UiSessionRecord, WideAskRecord, WrittenBy,
+    AskedGrantRecord, BotMessage, ChannelRecord, ClaimThread, CompletionRecord, DueSend,
+    EscalationRecord, GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord,
+    MessageRecord, Moved, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents,
+    QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark, RunQuestionDelivery,
+    SendGroup, SendRecord, SessionRecord, SourceKey, StoredNote, ThreadActivity, ThreadRecord,
+    ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::ProjectSlug;
@@ -1142,7 +1142,7 @@ pub trait NotifyRows: Send {
         project: ProjectId,
         member: MemberId,
         confirmed_at: OffsetDateTime,
-        message_id: u64,
+        message: BotMessage,
     ) -> StoreResult<Option<RunQuestionDelivery>>;
 
     /// Whether any project's active question has a Telegram message awaiting replies. A

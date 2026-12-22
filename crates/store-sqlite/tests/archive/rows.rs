@@ -145,7 +145,7 @@ INSERT INTO notify_channels VALUES
     ({p}, ~11, 'email', 'confirmed', 'alice@example.com', NULL, NULL, NULL, 1140, NULL, 1141);
 INSERT INTO notify_code_clock VALUES ({p}, ~11, 'email', 1142);
 INSERT INTO run_question_opt_ins VALUES ({p}, ~11, 'email');
-INSERT INTO run_question_deliveries VALUES ({p}, ~11, ~63, 'email', 1140, 1, 1143, 1, NULL);
+INSERT INTO run_question_deliveries VALUES ({p}, ~11, ~63, 'email', 1140, 1, 1143, 1, NULL, NULL);
 INSERT INTO notifications VALUES ({p}, ~91, ~12, 'message:41', ~31, 1143, 'pending', NULL);
 INSERT INTO notification_sends VALUES
     ({p}, ~91, 'email', 'pending', 0, 1144, NULL, NULL, NULL);

@@ -89,6 +89,9 @@ pub async fn start(
     let (repository, base) = forge.target().map_err(publication::forge_failure)?;
     let destination = Destination::new(repository, base);
     let connection = ctx.connect().await?;
+    if wait_for_answers {
+        watch::supported(&connection).await?;
+    }
     let item = connection.resolve(key).await?;
     let detail = connection
         .client
@@ -179,7 +182,7 @@ pub async fn start(
     .await?;
     drop(driving);
     if wait_for_answers {
-        watch::wait(&key, &connection, &journal, ctx, stop).await?;
+        watch::wait(&key, &connection, &journal, ctx, stop, true).await?;
     }
     Ok(())
 }

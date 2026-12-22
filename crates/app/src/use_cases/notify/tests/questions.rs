@@ -9,6 +9,7 @@ use yw_domain::notify::RETRY_AFTER;
 
 use super::*;
 use crate::ports::LinkUpdate;
+use crate::records::BotMessage;
 use crate::use_cases::{
     AddNote, AddNoteInput, HoldItem, HoldMade, LiftHold, LiftHoldInput, RunNote, RunNoteKind,
     RunQuestionHold, RunQuestions, TakeChannelLinks,
@@ -18,6 +19,11 @@ const CHAT: &str = "4242";
 const EMAIL: &str = "alice@example.com";
 const RUN: &str = "r-000000000001";
 const FIRST_MESSAGE: u64 = 51;
+
+/// A message of the project's bot.
+fn sent(id: u64) -> BotMessage {
+    BotMessage { bot: 900, id }
+}
 
 struct Telegram {
     sends: Arc<RecordingSender>,
@@ -38,9 +44,11 @@ impl ChannelSender for Telegram {
         &self,
         to: &ChannelAddress,
         what: &Outgoing,
-    ) -> Result<Option<u64>, SendFailure> {
+    ) -> Result<Option<BotMessage>, SendFailure> {
         self.send(to, what).await?;
-        Ok(Some(self.next_message.fetch_add(1, Ordering::Relaxed)))
+        Ok(Some(sent(
+            self.next_message.fetch_add(1, Ordering::Relaxed),
+        )))
     }
 }
 
@@ -157,7 +165,7 @@ async fn telegram_replies_answer_only_the_current_question_in_the_confirmed_chat
     let reply = |chat, id, text: &str, sent_at| LinkUpdate {
         chat: ChannelAddress::parse(ChannelKind::Telegram, chat).unwrap(),
         private: true,
-        reply_to: Some(id),
+        reply_to: Some(sent(id)),
         text: text.to_owned(),
         sent_at,
     };
@@ -180,6 +188,23 @@ async fn telegram_replies_answer_only_the_current_question_in_the_confirmed_chat
     .await
     .unwrap();
     assert!(questions.list(who).await.unwrap()[0].answer.is_none());
+    let not_saved = "Not saved: this message has no question that is still open. Open Questions in yw to see yours.";
+    let told = || {
+        let mut plain = Vec::new();
+        for call in world.telegram.taken() {
+            if let Outgoing::Plain(text) = call.what {
+                plain.push((call.to.as_str().to_owned(), text));
+            }
+        }
+        plain
+    };
+    let in_chat = |texts: &[&str]| -> Vec<(String, String)> {
+        texts
+            .iter()
+            .map(|text| (CHAT.to_owned(), (*text).to_owned()))
+            .collect()
+    };
+    assert_eq!(told(), in_chat(&[not_saved]), "a stranger learns nothing");
 
     deliver(vec![
         reply(CHAT, FIRST_MESSAGE, "Zero.", now),
@@ -193,6 +218,8 @@ async fn telegram_replies_answer_only_the_current_question_in_the_confirmed_chat
         questions.list(who).await.unwrap()[0].answer.as_deref(),
         Some("Zero.")
     );
+    let saved = "Answer saved in yw.";
+    assert_eq!(told(), in_chat(&[not_saved, saved, saved, not_saved]));
 
     LiftHold::new(&world.deps)
         .execute(
@@ -212,6 +239,7 @@ async fn telegram_replies_answer_only_the_current_question_in_the_confirmed_chat
         .await
         .unwrap();
     assert!(questions.list(who).await.unwrap()[0].answer.is_none());
+    assert_eq!(told().last(), in_chat(&[not_saved]).first());
 
     questions
         .set_preference(who, ChannelKind::Telegram, false)
@@ -292,7 +320,7 @@ async fn a_question_reply_is_read_again_after_the_store_fails_to_save_it() {
     world.inbox.deliver(Ok(vec![LinkUpdate {
         chat: ChannelAddress::parse(ChannelKind::Telegram, CHAT).unwrap(),
         private: true,
-        reply_to: Some(FIRST_MESSAGE),
+        reply_to: Some(sent(FIRST_MESSAGE)),
         text: "Zero.".to_owned(),
         sent_at: world.now(),
     }]));
@@ -321,6 +349,39 @@ async fn a_question_reply_is_read_again_after_the_store_fails_to_save_it() {
 }
 
 #[tokio::test]
+async fn an_answer_behind_a_full_batch_is_saved_in_the_same_pass() {
+    let (world, _, questions) = setup().await;
+    let who = &world.env.alice.actor;
+    questions
+        .set_preference(who, ChannelKind::Telegram, true)
+        .await
+        .unwrap();
+    ask(&world, world.env.item("gh:acme/widgets#57").await, 1).await;
+    assert_eq!(questions.send_pending().await.unwrap(), 1);
+    let answer = LinkUpdate {
+        chat: ChannelAddress::parse(ChannelKind::Telegram, CHAT).unwrap(),
+        private: true,
+        reply_to: Some(sent(FIRST_MESSAGE)),
+        text: "Zero.".to_owned(),
+        sent_at: world.now(),
+    };
+    let chatter = LinkUpdate {
+        reply_to: None,
+        text: "hello".to_owned(),
+        ..answer.clone()
+    };
+    world.inbox.deliver(Ok(vec![chatter; 3]));
+    world.inbox.deliver(Ok(vec![answer]));
+
+    let pass = TakeChannelLinks::new(&world.deps).execute().await.unwrap();
+    assert_eq!(pass.read, 4);
+    assert_eq!(
+        questions.list(who).await.unwrap()[0].answer.as_deref(),
+        Some("Zero.")
+    );
+}
+
+#[tokio::test]
 async fn a_reply_that_cannot_be_an_answer_does_not_block_the_next_update() {
     let (world, _, questions) = setup().await;
     let who = &world.env.alice.actor;
@@ -333,7 +394,7 @@ async fn a_reply_that_cannot_be_an_answer_does_not_block_the_next_update() {
     let valid = LinkUpdate {
         chat: ChannelAddress::parse(ChannelKind::Telegram, CHAT).unwrap(),
         private: true,
-        reply_to: Some(FIRST_MESSAGE),
+        reply_to: Some(sent(FIRST_MESSAGE)),
         text: "Zero.".to_owned(),
         sent_at: world.now(),
     };

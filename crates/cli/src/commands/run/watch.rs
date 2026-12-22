@@ -1,31 +1,52 @@
-//! Waits for web answers while leaving the driver lock available to manual commands.
+//! Waits for the answers their owner gives away from this machine, while the driver lock stays
+//! free for commands typed here.
 
-use yw_client::ClientError;
 use yw_client::api::RunQuestion;
 
 use super::super::journal::RemoteAnswer;
 use super::*;
 
 const POLL: Duration = Duration::from_secs(2);
-const RETRY: Duration = Duration::from_secs(10);
+const RETRY: Duration = Duration::from_secs(5);
 
 pub(in crate::commands::run) async fn watch(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     check_recorded_worktree(key, ctx)?;
     let connection = ctx.connect().await?;
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
     let (stop, _signals) = stop_on_signals(&journal);
-    wait(key, &connection, &journal, ctx, stop).await
+    wait(key, &connection, &journal, ctx, stop, false).await
 }
 
+/// Whether the server keeps answers for a run, asked before the run's work would be in vain.
+///
+/// # Errors
+/// The [`Failure`] of a server that is too old or cannot be reached.
+pub(super) async fn supported(connection: &Connection) -> Result<(), Failure> {
+    connection
+        .client
+        .run_questions()
+        .await
+        .map(|_| ())
+        .map_err(|error| connection.failed(error))
+}
+
+/// Goes on with the run each time its question is answered, until it asks nothing and no process
+/// drives it. `driven` says that this process just drove it, and so told how it stands.
+///
+/// # Errors
+/// A [`Failure`] that waiting does not mend. While the server cannot be reached, it waits.
 pub(super) async fn wait(
     key: &RunKey,
     connection: &Connection,
     journal: &Journal,
     ctx: &Context,
     stop: Arc<AtomicBool>,
+    mut driven: bool,
 ) -> Result<(), Failure> {
     let mut announced = false;
     while !stop.load(Ordering::Relaxed) {
+        // Asked before the read: whoever drives the run may change it at any moment.
+        let elsewhere = journal.driver().is_some();
         let record = read(journal, key)?;
         let run = &record.progress.run;
         if run.key() != key {
@@ -35,14 +56,29 @@ pub(super) async fn wait(
             ));
         }
         if !matches!(run.state(), State::WaitingForAnswer(_)) {
+            if elsewhere || journal.driver().is_some() {
+                // It may ask again once that process has gone on with it.
+                (announced, driven) = (false, false);
+                tokio::time::sleep(POLL).await;
+                continue;
+            }
+            if !driven {
+                println!("{}", line(&record));
+                if run.state().is_open() {
+                    println!("Nothing drives it now. Go on with it by yw run resume {key}.");
+                }
+            }
             break;
         }
         if !record.told {
-            return Err(question_unconfirmed());
+            if !post_question(key, connection, journal).await? {
+                tokio::time::sleep(RETRY).await;
+            }
+            continue;
         }
         if !announced {
             println!("Waiting for a web answer to run {key}. Press Ctrl-C to stop watching.");
-            announced = true;
+            (announced, driven) = (true, false);
         }
 
         let answer = match &record.remote_answer {
@@ -52,23 +88,72 @@ pub(super) async fn wait(
                     .questions
                     .into_iter()
                     .find_map(|question| matching_answer(run, question)),
-                Err(error) if retryable(&error) => {
-                    tracing::debug!(code = error.code(), "the web answer list could not be read");
+                Err(error) => {
+                    unreachable(connection.failed(error))?;
                     tokio::time::sleep(RETRY).await;
                     continue;
                 }
-                Err(error) => return Err(connection.failed(error)),
             },
         };
         if let Some(answer) = answer
             && !stop.load(Ordering::Relaxed)
-            && continue_answer(connection, journal, &record, answer, ctx, &stop).await?
         {
-            continue;
+            match continue_answer(connection, journal, &record, answer, ctx, &stop).await {
+                Ok(true) => {
+                    (announced, driven) = (false, true);
+                    continue;
+                }
+                Ok(false) => {}
+                Err(failure) => {
+                    let now = read(journal, key)?;
+                    if now.progress.run.state() != run.state() {
+                        return Err(failure);
+                    }
+                    // The answer is in the journal, and the next try gives it again.
+                    unreachable(failure)?;
+                    tokio::time::sleep(RETRY).await;
+                    continue;
+                }
+            }
         }
         tokio::time::sleep(POLL).await;
     }
     Ok(())
+}
+
+/// Lets a failure pass that only says the server gave no decision.
+fn unreachable(failure: Failure) -> Result<(), Failure> {
+    if failure.kind != Kind::Unreachable {
+        return Err(failure);
+    }
+    tracing::debug!(
+        code = failure.code,
+        "the server gave no decision; trying again"
+    );
+    Ok(())
+}
+
+/// Puts the question on its item when the run could not at the time it asked. Whether it is there.
+async fn post_question(
+    key: &RunKey,
+    connection: &Connection,
+    journal: &Journal,
+) -> Result<bool, Failure> {
+    let Some(_driving) = journal.drive().map_err(|error| unwritable(key, &error))? else {
+        return Ok(false);
+    };
+    let mut record = read(journal, key)?;
+    let State::WaitingForAnswer(questions) = record.progress.run.state().clone() else {
+        return Ok(true);
+    };
+    if !record.told {
+        if let Err(failure) = ask(connection, journal, &mut record, &questions).await {
+            return unreachable(failure).map(|()| false);
+        }
+        record.told = true;
+        checkpoint(journal, &record)?;
+    }
+    Ok(true)
 }
 
 async fn continue_answer(
@@ -110,6 +195,7 @@ async fn continue_answer(
     let response = answer.text.clone();
     record.remote_answer = Some(answer);
     checkpoint(journal, &record)?;
+    println!("Run {key} goes on with the answer. Press Ctrl-C to stop the run.");
     answer_record(connection, journal, record, response, ctx, Arc::clone(stop)).await?;
     Ok(true)
 }
@@ -129,22 +215,6 @@ fn matching_answer(run: &Run, question: RunQuestion) -> Option<RemoteAnswer> {
         turn: question.turn,
         text,
     })
-}
-
-fn retryable(error: &ClientError) -> bool {
-    matches!(
-        error,
-        ClientError::Network { .. }
-            | ClientError::Timeout { .. }
-            | ClientError::Refused {
-                status: 429 | 500..=599,
-                ..
-            }
-            | ClientError::Unexpected {
-                status: 500..=599,
-                ..
-            }
-    )
 }
 
 #[cfg(test)]

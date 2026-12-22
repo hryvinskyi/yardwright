@@ -16,11 +16,22 @@ use crate::ports::{
     StoreError, TokenHasher,
 };
 use crate::records::{ChannelRecord, ChannelState};
+use crate::use_cases::run_questions::TelegramReply;
 use crate::use_cases::writing::{Posted, SystemPost, system_body};
 use crate::work::Work;
 
 /// The command a message starts with to link its chat.
 const START: &str = "/start";
+
+/// The most batches of the inbox one pass takes, so that a chat that never stops writing cannot
+/// hold it.
+const MOST_BATCHES: usize = 5;
+
+/// What the bot answers a reply it saved.
+const ANSWER_SAVED: &str = "Answer saved in yw.";
+
+/// What the bot answers a member's reply it could not save.
+const ANSWER_NOT_SAVED: &str = "Not saved: this message has no question that is still open. Open Questions in yw to see yours.";
 
 /// What one pass did.
 #[derive(Debug, Default)]
@@ -40,8 +51,13 @@ pub struct LinkReport {
     pub inbox_failed: bool,
 }
 
-/// Reads the bot's inbox once, when a link waits somewhere for its code, and answers every
-/// message that asks to link its chat. A message of the form `/start <code>` from a person's own
+/// Reads the bot's inbox, batch by batch, when a link waits somewhere for its code or a question
+/// for its answer. A direct reply to a message that asked a member a question, from the chat that
+/// is theirs, is saved as the answer, and the bot says whether it was; a reply from a chat where no
+/// member gets questions is left unanswered. A message is confirmed to the channel only once it is
+/// dealt with, so one the store could not save comes again with the next pass.
+///
+/// The bot also answers every message that asks to link its chat. A message of the form `/start <code>` from a person's own
 /// chat with the bot, whose code is that of a pending link still valid of a member still in their
 /// project, makes that chat the member's confirmed channel, and the bot says so in it; in the same
 /// transaction yw writes the member, in yw, that a chat was linked and how to remove it, since
@@ -49,10 +65,9 @@ pub struct LinkReport {
 /// `/start` is refused in the chat it came from: a code unknown or expired, no code at all, or a
 /// chat that is not one person's, since everyone in a group would read what yw sends there; a
 /// refused code stays pending. Every other message is left unanswered, and so is a link command the
-/// store fails on, which is logged. A message sent longer ago than a code lives can carry no code
-/// still valid, so it is neither linked nor answered, whatever it says: the inbox may hand out
-/// again, after a restart, messages it handed out before. The service runs it on a schedule; it
-/// acts for nobody.
+/// store fails on, which is logged. A link command sent longer ago than a code lives can carry no
+/// code still valid, so it is neither linked nor answered: the inbox may hand out again, after a
+/// restart, messages it handed out before. The service runs it on a schedule; it acts for nobody.
 pub struct TakeChannelLinks {
     questions: crate::use_cases::RunQuestions,
     store: Arc<dyn Store>,
@@ -106,31 +121,45 @@ impl TakeChannelLinks {
         if !waiting {
             return Ok(report);
         }
+        for _ in 0..MOST_BATCHES {
+            if !self.take_batch(&**inbox, &mut report).await {
+                break;
+            }
+        }
+        Ok(report)
+    }
+
+    /// Takes one batch of the inbox; whether another may follow it.
+    async fn take_batch(&self, inbox: &dyn LinkInbox, report: &mut LinkReport) -> bool {
         let updates = match inbox.updates().await {
             Ok(updates) => updates,
             Err(failure) => {
                 tracing::warn!(reason = %failure.reason, "the bot's messages could not be read");
                 report.inbox_failed = true;
-                return Ok(report);
+                return false;
             }
         };
         let now = self.clock.now();
         let mut through = None;
+        let mut all = true;
         for update in updates {
             if let Some(message) = update.message
-                && !self.process(&message, now, &mut report).await
+                && !self.process(&message, now, report).await
             {
+                all = false;
                 break;
             }
             through = Some(update.position);
         }
-        if let Some(position) = through
-            && let Err(failure) = inbox.acknowledge(position).await
-        {
+        let Some(position) = through else {
+            return false;
+        };
+        if let Err(failure) = inbox.acknowledge(position).await {
             tracing::warn!(reason = %failure.reason, "the bot's messages could not be acknowledged");
             report.inbox_failed = true;
+            return false;
         }
-        Ok(report)
+        all
     }
 
     /// Processes a message, returning false when it must remain in the inbox for retry.
@@ -143,15 +172,20 @@ impl TakeChannelLinks {
         report.read += 1;
         let code = start_code(&update.text);
         if update.reply_to.is_some() && code.is_none() {
-            match self.questions.answer_telegram(update).await {
-                Ok(true) => self.reply(update, "Answer saved in yw.".to_owned()).await,
-                Ok(false) => {}
+            let text = match self.questions.answer_telegram(update).await {
+                Ok(TelegramReply::Saved) => ANSWER_SAVED,
+                Ok(TelegramReply::NotSaved) => ANSWER_NOT_SAVED,
+                Ok(TelegramReply::Unknown) => return true,
                 Err(error) => {
                     tracing::warn!(code = error.code(), "could not record a question reply");
                     report.failed += 1;
-                    return !matches!(error, AppError::Store(StoreError::Backend(_)));
+                    if matches!(error, AppError::Store(StoreError::Backend(_))) {
+                        return false;
+                    }
+                    ANSWER_NOT_SAVED
                 }
-            }
+            };
+            self.reply(update, text.to_owned()).await;
             return true;
         }
         if !message_can_carry_a_code(update.sent_at, now) {

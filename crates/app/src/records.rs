@@ -623,6 +623,16 @@ pub enum ChannelState {
     },
 }
 
+/// A message one of the server's bots sent. A chat counts its messages apart for each bot, so the
+/// number alone names none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BotMessage {
+    /// The bot that sent it, by the channel's own id.
+    pub bot: u64,
+    /// The message, in the bot's chat with the member.
+    pub id: u64,
+}
+
 /// Delivery progress for one active run question on a confirmed member channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunQuestionDelivery {
@@ -641,7 +651,7 @@ pub struct RunQuestionDelivery {
     /// Whether the notification was accepted by the channel.
     pub sent: bool,
     /// The outgoing message a Telegram reply must reference.
-    pub message_id: Option<u64>,
+    pub message: Option<BotMessage>,
 }
 
 impl RunQuestionDelivery {

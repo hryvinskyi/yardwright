@@ -13,6 +13,7 @@ use yw_domain::ids::{ItemId, MessageId, ProjectId, SessionId, ThreadId};
 use yw_domain::item::{ExternalRef, Title};
 use yw_domain::member::Role;
 use yw_domain::message::SessionLabel;
+use yw_domain::notify::{ChannelAddress, ChannelKind};
 use yw_domain::session::HostName;
 use yw_domain::settings::SettingsDocument;
 use yw_domain::wide::WideReason;
@@ -23,7 +24,7 @@ use crate::error::AppError;
 use crate::fakes::Fakes;
 use crate::ports::Store;
 use crate::public_url::PublicUrl;
-use crate::records::Moved;
+use crate::records::{ChannelRecord, ChannelState, Moved};
 use crate::use_cases::{
     ApplySettings, Authenticate, ClaimItem, ClaimItemInput, CreateItem, CreateItemInput,
     CreateMember, CreateMemberInput, InitProject, InitProjectInput, NewMember, RegisterSession,
@@ -223,6 +224,33 @@ impl Env {
             )
             .await
             .map(drop)
+    }
+
+    /// Links a Telegram chat to the member.
+    pub(crate) async fn link_chat(&self, who: &Person) {
+        let at = self.deps.clock.now();
+        let mut tx = self.deps.store.begin().await.unwrap();
+        let chat = ChannelRecord {
+            member: who.actor.member,
+            kind: ChannelKind::Telegram,
+            state: ChannelState::Confirmed {
+                address: ChannelAddress::parse(ChannelKind::Telegram, "4242").unwrap(),
+                at,
+            },
+            created_at: at,
+        };
+        tx.put_channel(self.project, &chat).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// Whether the member has a linked chat.
+    pub(crate) async fn chat_linked(&self, who: &Person) -> bool {
+        let mut tx = self.deps.store.begin().await.unwrap();
+        let linked = tx
+            .channels_of(self.project, who.actor.member)
+            .await
+            .unwrap();
+        !linked.is_empty()
     }
 
     /// Moves the clock.

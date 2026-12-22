@@ -18,7 +18,9 @@ CREATE TABLE run_question_deliveries (
     attempts INTEGER NOT NULL CHECK (attempts BETWEEN 0 AND 4294967295),
     next_try INTEGER NOT NULL,
     sent INTEGER NOT NULL CHECK (sent IN (0, 1)),
+    bot_id INTEGER CHECK (bot_id IS NULL OR bot_id > 0),
     message_id INTEGER CHECK (message_id IS NULL OR (kind = 'telegram' AND sent = 1 AND message_id > 0)),
+    CHECK ((bot_id IS NULL) = (message_id IS NULL)),
     PRIMARY KEY (project_id, member_id, hold_id, kind),
     FOREIGN KEY (project_id, member_id, kind)
         REFERENCES run_question_opt_ins (project_id, member_id, kind) ON DELETE CASCADE,
@@ -28,7 +30,7 @@ CREATE TABLE run_question_deliveries (
 
 CREATE INDEX run_question_deliveries_by_hold ON run_question_deliveries (project_id, hold_id);
 CREATE UNIQUE INDEX run_question_deliveries_reply
-    ON run_question_deliveries (project_id, member_id, confirmed_at, message_id)
+    ON run_question_deliveries (project_id, member_id, confirmed_at, bot_id, message_id)
     WHERE message_id IS NOT NULL AND kind = 'telegram';
 
 -- Successful sends count towards the shared notification limit even after the hold is lifted.

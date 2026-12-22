@@ -93,8 +93,8 @@ pub(super) async fn verify_waiting_claims(
     connection: &Connection,
     record: &Record,
 ) -> Result<(), Failure> {
-    // A watcher does not renew claims while an agent waits for a person.
-    // The existing answer path renews the claim before starting the agent.
+    // No claim is renewed while an agent waits for a person. The answer renews the run's own one;
+    // a related one that went stale has to be claimed again before the pull request can be made.
     verify_recorded_claims(connection, record, true).await
 }
 
@@ -119,7 +119,9 @@ async fn verify_recorded_claims(
         if !status
             .live
             .iter()
-            .chain(status.stale.iter().filter(|_| allow_stale))
+            .chain(status.stale.iter().filter(|held| {
+                allow_stale && record.primary.as_ref() == Some(link) && held.item.id == link.item
+            }))
             .any(|held| belongs_to(&held.claim, link, connection, run))
         {
             return Err(Failure::refused(

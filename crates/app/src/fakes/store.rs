@@ -65,12 +65,13 @@ use crate::ports::{
     WideAskRows, WorktreeRows,
 };
 use crate::records::{
-    AskedGrantRecord, ChannelRecord, ChannelState, ClaimThread, CompletionRecord, DueSend,
-    EscalationRecord, GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord,
-    MessageRecord, Moved, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents,
-    QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark, RunQuestionDelivery,
-    SendGroup, SendRecord, SendState, SessionRecord, SourceKey, StoredNote, ThreadActivity,
-    ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord, WrittenBy,
+    AskedGrantRecord, BotMessage, ChannelRecord, ChannelState, ClaimThread, CompletionRecord,
+    DueSend, EscalationRecord, GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord,
+    MemberRecord, MessageRecord, Moved, NotificationRecord, NotificationState, ProjectRecord,
+    PrunedEvents, QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark,
+    RunQuestionDelivery, SendGroup, SendRecord, SendState, SessionRecord, SourceKey, StoredNote,
+    ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord,
+    WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::ProjectSlug;
@@ -3224,9 +3225,9 @@ impl NotifyRows for MemoryTx {
     ) -> StoreResult<bool> {
         let channel = (project, record.member, record.kind);
         if !RunQuestionDelivery::supports(record.kind)
-            || record
-                .message_id
-                .is_some_and(|id| id == 0 || !record.sent || record.kind != ChannelKind::Telegram)
+            || record.message.is_some_and(|sent| {
+                sent.id == 0 || !record.sent || record.kind != ChannelKind::Telegram
+            })
             || self.work.has_moved(project)
             || !self.work.run_question_opt_ins.contains(&channel)
             || !matches!(self.work.channels.get(&channel).map(|row|&row.state),
@@ -3266,7 +3267,7 @@ impl NotifyRows for MemoryTx {
         {
             return Ok(false);
         }
-        if record.message_id.is_some()
+        if record.message.is_some()
             && self
                 .work
                 .run_question_deliveries
@@ -3277,7 +3278,7 @@ impl NotifyRows for MemoryTx {
                         && *hold != record.hold
                         && *kind == record.kind
                         && saved.confirmed_at == record.confirmed_at
-                        && saved.message_id == record.message_id
+                        && saved.message == record.message
                 })
         {
             return Err(StoreError::Duplicate);
@@ -3301,7 +3302,7 @@ impl NotifyRows for MemoryTx {
         project: ProjectId,
         member: MemberId,
         confirmed_at: OffsetDateTime,
-        message_id: u64,
+        message: BotMessage,
     ) -> StoreResult<Option<RunQuestionDelivery>> {
         if self.work.has_moved(project) {
             return Ok(None);
@@ -3316,7 +3317,7 @@ impl NotifyRows for MemoryTx {
                     && *k == ChannelKind::Telegram
                     && delivery.sent
                     && delivery.confirmed_at == confirmed_at
-                    && delivery.message_id == Some(message_id)
+                    && delivery.message == Some(message)
             })
             .map(|(_, delivery)| delivery.clone()))
     }
@@ -3329,7 +3330,7 @@ impl NotifyRows for MemoryTx {
             .any(|((project, _, _, kind), delivery)| {
                 *kind == ChannelKind::Telegram
                     && delivery.sent
-                    && delivery.message_id.is_some()
+                    && delivery.message.is_some()
                     && !self.work.has_moved(*project)
             }))
     }

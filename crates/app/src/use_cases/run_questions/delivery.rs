@@ -18,6 +18,17 @@ use yw_domain::notify::{
     after_failure, decide_batch,
 };
 
+/// What came of a reply to one of the bot's messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TelegramReply {
+    /// The answer is stored with its question, by this reply or by the same one before.
+    Saved,
+    /// Its member gets questions in this chat, but the message asks nothing that is still open.
+    NotSaved,
+    /// No member gets questions in this chat.
+    Unknown,
+}
+
 /// A member's preference for a configured question channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QuestionChannel {
@@ -167,10 +178,11 @@ impl RunQuestions {
                     let mut work = Work::begin_finishing(&*self.store, project, None).await?;
                     match result {
                         Ok(receipt)
-                            if kind == ChannelKind::Email || receipt.is_some_and(|id| id > 0) =>
+                            if kind == ChannelKind::Email
+                                || receipt.is_some_and(|sent| sent.id > 0) =>
                         {
                             row.sent = true;
-                            row.message_id = if kind == ChannelKind::Telegram {
+                            row.message = if kind == ChannelKind::Telegram {
                                 receipt
                             } else {
                                 None
@@ -250,7 +262,7 @@ impl RunQuestions {
                     attempts: 0,
                     next_try: now,
                     sent: false,
-                    message_id: None,
+                    message: None,
                 });
             if row.sent
                 || row.confirmed_at != confirmed_at
@@ -269,14 +281,24 @@ impl RunQuestions {
         Ok(None)
     }
 
-    pub(crate) async fn answer_telegram(&self, update: &LinkUpdate) -> Result<bool, AppError> {
+    /// Saves a reply as the answer to the question its message asked, for the member whose chat
+    /// it came from.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails, and the refusal of a text that can be no answer
+    /// or differs from the one saved.
+    pub(crate) async fn answer_telegram(
+        &self,
+        update: &LinkUpdate,
+    ) -> Result<TelegramReply, AppError> {
         let kind = ChannelKind::Telegram;
-        let Some(id) = update
+        let Some(message) = update
             .reply_to
-            .filter(|id| *id > 0 && update.private && self.delivery.available(kind))
+            .filter(|_| update.private && self.delivery.available(kind))
         else {
-            return Ok(false);
+            return Ok(TelegramReply::Unknown);
         };
+        let mut reply = TelegramReply::Unknown;
         let projects = self.store.read().await?.notify_projects().await?;
         for project in projects {
             let subscriptions = self
@@ -296,8 +318,9 @@ impl RunQuestions {
                 if chat != update.chat || update.sent_at.unix_timestamp() < at.unix_timestamp() {
                     continue;
                 }
+                reply = TelegramReply::NotSaved;
                 let Some(row) = work
-                    .run_question_telegram_reply(project, member, at, id)
+                    .run_question_telegram_reply(project, member, at, message)
                     .await?
                 else {
                     continue;
@@ -305,25 +328,25 @@ impl RunQuestions {
                 let Some(q) = Self::questions(&mut work, member)
                     .await?
                     .into_iter()
-                    .find(|q| q.hold == row.hold && q.answer.is_none())
+                    .find(|q| q.hold == row.hold)
                 else {
-                    return Ok(false);
+                    return Ok(reply);
                 };
                 let Ok(turn) = RunQuestionHold::parse(&q.run, q.turn) else {
-                    return Ok(false);
+                    return Ok(reply);
                 };
                 self.record(work, member, q.item, &turn, &update.text)
                     .await?;
-                return Ok(true);
+                return Ok(TelegramReply::Saved);
             }
         }
-        Ok(false)
+        Ok(reply)
     }
 }
 
 fn notice(base: &PublicUrl, q: &RunQuestion, kind: ChannelKind) -> Outgoing {
     let headline = if kind == ChannelKind::Telegram {
-        "Reply to this message or open the question in yw"
+        "Reply to this message or open the question in yw (the project can read the answer)"
     } else {
         "Open the question in yw to answer"
     };

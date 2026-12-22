@@ -151,22 +151,16 @@ fn remote_answers_continue_a_run_through_two_questions() {
     let item = lab.item(108, "Skip refunds of zero");
     write(&lab.bin, "ask-implement", "");
     let child = remote_watcher(&lab, &["run", "--wait-for-answers", &item]);
-    let first = question_note(&lab, &item, 1);
-    let key = first
-        .strip_prefix("Run ")
-        .unwrap()
-        .split_once(" asks:")
-        .unwrap()
-        .0;
+    let key = run_of(&question_note(&lab, &item, 1));
     write(&lab.bin, "ask-implement", "");
-    record_remote_answer(&lab, &item, key, 1, "The fee should be zero.");
+    record_remote_answer(&lab, &item, &key, 1, "The fee should be zero.");
     question_note(&lab, &item, 2);
     assert_eq!(
         lab.calls("implement"),
         2,
         "the previous turn must not repeat"
     );
-    record_remote_answer(&lab, &item, key, 2, "Include the case in the tests.");
+    record_remote_answer(&lab, &item, &key, 2, "Include the case in the tests.");
     let output = finish_remote_watcher(child);
     assert!(text(&output.stdout).contains("waits for you on"));
     for stream in [&output.stdout, &output.stderr] {
@@ -275,7 +269,7 @@ fn record_remote_answer(lab: &Lab, item: &str, run: &str, turn: u32, text: &str)
 }
 
 #[test]
-fn remote_watch_recovers_when_the_hold_was_lifted_before_its_receipt_arrived() {
+fn a_watcher_outlasts_a_server_that_gives_no_decision_on_any_step_of_an_answer() {
     let lab = lab(true);
     let (item, key) = waiting(&lab, 110);
     let pending = lab.item_json(&item);
@@ -285,23 +279,81 @@ fn remote_watch_recovers_when_the_hold_was_lifted_before_its_receipt_arrived() {
     lab.server
         .refuse_response_once("DELETE", &format!("/v1/items/{id}/holds/{hold}"));
 
-    let uncertain = remote_watcher(&lab, &["run", "watch", &key]);
-    assert!(!wait_for_watcher(uncertain).status.success());
-    assert_eq!(lab.calls("implement"), 1);
-    assert!(
-        lab.item_json(&item)["context"]["holds"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
-
-    let resumed = remote_watcher(&lab, &["run", "watch", &key]);
-    let output = finish_remote_watcher(resumed);
+    let output = finish_remote_watcher(remote_watcher(&lab, &["run", "watch", &key]));
     assert!(text(&output.stdout).contains("waits for you on"));
     assert_eq!(
         (lab.calls("implement"), lab.calls("review"), lab.creates()),
         (2, 1, 1)
     );
+}
+
+#[test]
+fn a_question_the_server_did_not_take_is_put_on_the_item_again_while_the_run_waits() {
+    let lab = lab(true);
+    let item = lab.item(117, "Skip refunds of zero");
+    let id = lab.item_json(&item)["item"]["id"].as_u64().unwrap();
+    lab.server
+        .refuse_once("POST", &format!("/v1/items/{id}/notes"));
+    write(&lab.bin, "ask-implement", "");
+    let child = remote_watcher(&lab, &["run", "--wait-for-answers", &item]);
+    let key = run_of(&question_note(&lab, &item, 1));
+    record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
+    finish_remote_watcher(child);
+    assert_eq!(lab.calls("implement"), 2);
+}
+
+#[test]
+fn a_watcher_stays_with_a_run_that_was_answered_by_hand_and_asks_again() {
+    let lab = lab(true);
+    let item = lab.item(118, "Skip refunds of zero");
+    write(&lab.bin, "ask-implement", "");
+    let child = remote_watcher(&lab, &["run", "--wait-for-answers", &item]);
+    let key = run_of(&question_note(&lab, &item, 1));
+    write(&lab.bin, "ask-implement", "");
+    succeeded(lab.yw(&["run", "answer", &key, "Use a zero rate."]));
+    question_note(&lab, &item, 2);
+    record_remote_answer(&lab, &item, &key, 2, "Include the case in the tests.");
+    let output = finish_remote_watcher(child);
+    assert!(text(&output.stdout).contains("waits for you on"));
+    assert_eq!(lab.calls("implement"), 3);
+}
+
+#[test]
+fn a_run_that_would_wait_for_answers_does_not_start_on_a_server_that_keeps_none() {
+    let lab = lab(true);
+    let item = lab.item(119, "Skip refunds of zero");
+    lab.server.omit_route_once("GET", "/v1/run-questions");
+    let refused = lab.yw(&["run", "--wait-for-answers", &item]);
+    assert!(!refused.status.success());
+    assert!(text(&refused.stderr).contains("older than this client"));
+    assert_eq!(lab.calls("implement"), 0);
+    assert_eq!(lab.item_json(&item)["claim"], Value::Null);
+}
+
+#[test]
+fn an_answer_waits_while_a_related_claim_is_stale() {
+    let lab = lab(true);
+    let related = lab.item(120, "Round the refund");
+    succeeded(lab.yw(&["claim", &related]));
+    let item = lab.item(121, "Skip refunds of zero");
+    write(&lab.bin, "ask-implement", "");
+    let key = Lab::key(&succeeded(lab.yw(&["run", "--related", &related, &item])));
+    record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
+    lab.server.advance(time::Duration::hours(2));
+
+    let refused = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert!(text(&refused.stderr).contains("The recorded claim"));
+    assert_eq!(lab.calls("implement"), 1);
+
+    succeeded(lab.yw(&["claim", &related]));
+    finish_remote_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert_eq!(lab.calls("implement"), 2);
+}
+
+/// The key of the run that wrote this question note.
+fn run_of(note: &str) -> String {
+    let rest = note.strip_prefix("Run ").unwrap();
+    rest.split_once(" asks:").unwrap().0.to_owned()
 }
 
 #[test]
@@ -386,13 +438,15 @@ fn waiting_after_an_interrupted_reclaim(lab: &Lab, number: u32, applied: bool) -
     } else {
         lab.server.refuse_once("POST", &route);
     }
-    let stopped = wait_for_watcher(remote_watcher(lab, &["run", "watch", &key]));
-    assert!(
-        !stopped.status.success(),
-        "{} {}",
-        text(&stopped.stdout),
-        text(&stopped.stderr)
-    );
+    let asked = lab.server.requests_to(&route);
+    let mut watcher = remote_watcher(lab, &["run", "watch", &key]);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while lab.server.requests_to(&route) == asked {
+        assert!(Instant::now() < deadline, "the run did not claim its item");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    watcher.kill().unwrap();
+    watcher.wait().unwrap();
     let after = lab.item_json(&item);
     assert_eq!(after["claim"]["claimed_at"], before["claim"]["claimed_at"]);
     assert!(after["context"]["holds"].as_array().unwrap().is_empty());

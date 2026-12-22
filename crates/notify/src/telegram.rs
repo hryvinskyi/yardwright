@@ -15,6 +15,7 @@ use yw_app::ports::{
     ChannelSender, FailureReason, InboxUpdate, LinkInbox, LinkUpdate, Outgoing, SendFailure,
 };
 use yw_app::public_url::PublicUrl;
+use yw_app::records::BotMessage;
 use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText};
 
 use crate::http::{api_base, client, no_answer};
@@ -172,6 +173,8 @@ struct MessageAnswer {
 struct MessageReceipt {
     message_id: i64,
     chat: Chat,
+    #[serde(default)]
+    from: Option<User>,
 }
 
 #[derive(Serialize)]
@@ -227,20 +230,22 @@ impl ChannelSender for TelegramSender {
         &self,
         to: &ChannelAddress,
         what: &Outgoing,
-    ) -> Result<Option<u64>, SendFailure> {
+    ) -> Result<Option<BotMessage>, SendFailure> {
         let (chat_id, answer) = self.send_message(to, what, true).await?;
         let sent: MessageAnswer =
             serde_json::from_slice(&answer.body).map_err(|_| permanent(FailureReason::Refused))?;
         if !sent.ok || sent.result.chat.id != chat_id || sent.result.chat.kind != "private" {
             return Err(permanent(FailureReason::Refused));
         }
-        message_id(sent.result.message_id)
+        sent.result
+            .from
+            .and_then(|sender| sender.message(sent.result.message_id))
             .map(Some)
             .ok_or_else(|| permanent(FailureReason::Refused))
     }
 }
 
-fn message_id(id: i64) -> Option<u64> {
+fn positive(id: i64) -> Option<u64> {
     u64::try_from(id).ok().filter(|id| *id != 0)
 }
 
@@ -327,6 +332,16 @@ struct User {
     is_bot: bool,
 }
 
+impl User {
+    /// The message `id` of this sender, when the sender is a bot.
+    fn message(&self, id: i64) -> Option<BotMessage> {
+        Some(BotMessage {
+            bot: positive(self.id).filter(|_| self.is_bot)?,
+            id: positive(id)?,
+        })
+    }
+}
+
 #[derive(Deserialize)]
 struct RepliedMessage {
     message_id: i64,
@@ -335,7 +350,7 @@ struct RepliedMessage {
 }
 
 impl Message {
-    fn replied_to_bot(&self) -> Option<u64> {
+    fn replied_to_bot(&self) -> Option<BotMessage> {
         if self.chat.kind != "private"
             || self.chat.id <= 0
             || self.forward_origin.is_some()
@@ -350,8 +365,7 @@ impl Message {
         if reply.chat.id != self.chat.id || reply.chat.kind != "private" {
             return None;
         }
-        reply.from.as_ref().filter(|sender| sender.is_bot)?;
-        message_id(reply.message_id)
+        reply.from.as_ref()?.message(reply.message_id)
     }
 }
 

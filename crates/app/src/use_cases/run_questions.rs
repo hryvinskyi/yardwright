@@ -7,6 +7,7 @@ use yw_domain::ids::{HoldId, ItemId, MemberId};
 
 mod delivery;
 pub use delivery::QuestionChannel;
+pub(crate) use delivery::TelegramReply;
 use yw_domain::item::{HoldKind, ItemError, Note, NoteText};
 
 use crate::actor::Actor;

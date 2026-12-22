@@ -6,6 +6,7 @@ use time::macros::datetime;
 use yw_app::ports::{
     ChannelSender, FailureReason, InboxUpdate, LinkInbox, LinkUpdate, SendFailure,
 };
+use yw_app::records::BotMessage;
 use yw_domain::notify::{ChannelAddress, ChannelKind, SendFailureKind};
 use yw_fake_endpoints::{FakeHttp, HttpAnswer, HttpRequest, base_url, silent, unreachable};
 use yw_notify::{Secret, TelegramBot};
@@ -299,10 +300,10 @@ async fn a_failed_read_of_the_inbox_is_reported_and_not_taken_for_no_messages() 
 }
 
 #[tokio::test]
-async fn a_question_requests_a_reply_and_returns_the_sent_message_id() {
+async fn a_question_requests_a_reply_and_returns_the_message_it_became() {
     let telegram = FakeHttp::start(HttpAnswer::new(
         200,
-        r#"{"ok":true,"result":{"message_id":51,"chat":{"id":4242,"type":"private"}}}"#,
+        r#"{"ok":true,"result":{"from":{"id":5050,"is_bot":true},"message_id":51,"chat":{"id":4242,"type":"private"}}}"#,
     ))
     .expect("an endpoint");
 
@@ -311,7 +312,7 @@ async fn a_question_requests_a_reply_and_returns_the_sent_message_id() {
         .send_question(&chat(), &notice("Which rate?"))
         .await;
 
-    assert_eq!(sent, Ok(Some(51)));
+    assert_eq!(sent, Ok(Some(BotMessage { bot: 5050, id: 51 })));
     let requests = telegram.requests();
     assert_eq!(requests.len(), 1);
     let body: Value = serde_json::from_slice(&requests[0].body).unwrap();
@@ -320,14 +321,15 @@ async fn a_question_requests_a_reply_and_returns_the_sent_message_id() {
 }
 
 #[tokio::test]
-async fn a_question_requires_a_positive_message_id_in_the_expected_private_chat() {
+async fn a_question_is_sent_only_when_its_bot_message_and_private_chat_are_known() {
     for reply in [
         r#"{"ok":true,"result":{"chat":{"id":4242,"type":"private"}}}"#,
-        r#"{"ok":true,"result":{"message_id":0,"chat":{"id":4242,"type":"private"}}}"#,
-        r#"{"ok":true,"result":{"message_id":-2,"chat":{"id":4242,"type":"private"}}}"#,
-        r#"{"ok":true,"result":{"message_id":51,"chat":{"id":9999,"type":"private"}}}"#,
-        r#"{"ok":true,"result":{"message_id":51,"chat":{"id":4242,"type":"group"}}}"#,
-        r#"{"ok":false,"result":{"message_id":51,"chat":{"id":4242,"type":"private"}}}"#,
+        r#"{"ok":true,"result":{"message_id":51,"chat":{"id":4242,"type":"private"}}}"#,
+        r#"{"ok":true,"result":{"from":{"id":5050,"is_bot":true},"message_id":0,"chat":{"id":4242,"type":"private"}}}"#,
+        r#"{"ok":true,"result":{"from":{"id":5050,"is_bot":true},"message_id":-2,"chat":{"id":4242,"type":"private"}}}"#,
+        r#"{"ok":true,"result":{"from":{"id":5050,"is_bot":true},"message_id":51,"chat":{"id":9999,"type":"private"}}}"#,
+        r#"{"ok":true,"result":{"from":{"id":5050,"is_bot":true},"message_id":51,"chat":{"id":4242,"type":"group"}}}"#,
+        r#"{"ok":false,"result":{"from":{"id":5050,"is_bot":true},"message_id":51,"chat":{"id":4242,"type":"private"}}}"#,
     ] {
         let telegram = FakeHttp::start(HttpAnswer::new(200, reply)).expect("an endpoint");
         let sent = bot(&telegram.url())
@@ -395,7 +397,10 @@ async fn only_a_direct_private_reply_from_the_user_to_a_bot_message_carries_its_
     let got = bot(&telegram.url()).inbox().updates().await.unwrap();
 
     assert_eq!(got.len(), updates.len());
-    assert_eq!(got[0].message.as_ref().unwrap().reply_to, Some(51));
+    assert_eq!(
+        got[0].message.as_ref().unwrap().reply_to,
+        Some(BotMessage { bot: 5050, id: 51 })
+    );
     assert!(
         got[1..]
             .iter()

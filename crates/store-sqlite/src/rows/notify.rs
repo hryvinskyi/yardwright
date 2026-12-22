@@ -9,8 +9,9 @@ use time::OffsetDateTime;
 
 use yw_app::ports::{NotifyRows, StoreResult};
 use yw_app::records::{
-    ChannelRecord, ChannelState, DueSend, InProject, NotificationRecord, NotificationState,
-    RaisedMessage, RunQuestionDelivery, SendGroup, SendRecord, SendState, SourceKey,
+    BotMessage, ChannelRecord, ChannelState, DueSend, InProject, NotificationRecord,
+    NotificationState, RaisedMessage, RunQuestionDelivery, SendGroup, SendRecord, SendState,
+    SourceKey,
 };
 use yw_app::token::TokenHash;
 use yw_domain::ids::{BatchId, HoldId, MemberId, NotificationId, ProjectId, ThreadId};
@@ -263,7 +264,7 @@ fn due(row: &SqliteRow) -> StoreResult<DueSend> {
 
 macro_rules! run_question_columns {
     () => {
-        "member_id, hold_id, kind, confirmed_at, attempts, next_try, sent, message_id"
+        "member_id, hold_id, kind, confirmed_at, attempts, next_try, sent, bot_id, message_id"
     };
 }
 
@@ -277,7 +278,10 @@ fn run_question_delivery(row: &SqliteRow) -> StoreResult<RunQuestionDelivery> {
         attempts: count(&f, "attempts")?,
         next_try: f.time("next_try")?,
         sent: f.flag("sent")?,
-        message_id: f.opt_number("message_id")?,
+        message: f
+            .opt_number("bot_id")?
+            .zip(f.opt_number("message_id")?)
+            .map(|(bot, id)| BotMessage { bot, id }),
     })
 }
 
@@ -612,31 +616,33 @@ impl NotifyRows for SqliteTx {
         record: &RunQuestionDelivery,
     ) -> StoreResult<bool> {
         if !RunQuestionDelivery::supports(record.kind)
-            || record
-                .message_id
-                .is_some_and(|id| id == 0 || !record.sent || record.kind != ChannelKind::Telegram)
+            || record.message.is_some_and(|sent| {
+                sent.id == 0 || !record.sent || record.kind != ChannelKind::Telegram
+            })
         {
             return Ok(false);
         }
         let statement = sqlx::query(concat!(
             "INSERT INTO run_question_deliveries
-                 (project_id, member_id, hold_id, kind, confirmed_at, attempts, next_try, sent, message_id)
-             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+                 (project_id, member_id, hold_id, kind, confirmed_at, attempts, next_try, sent,
+                  bot_id, message_id)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
              WHERE EXISTS (
                 SELECT 1 FROM run_question_opt_ins o
                 JOIN notify_channels c USING (project_id, member_id, kind)
                 WHERE o.project_id = ?1 AND o.member_id = ?2 AND o.kind = ?4
                     AND c.state = 'confirmed' AND c.at = ?5 AND o.project_id NOT IN ",
-                moved_projects!(),
+            moved_projects!(),
             ") AND EXISTS (
                 SELECT 1 FROM item_holds
                 WHERE project_id = ?1 AND id = ?3 AND set_by = ?2
-                    AND substr(source_key, 1, length(?10)) = ?10
+                    AND substr(source_key, 1, length(?11)) = ?11
                     AND json_extract(kind, '$.kind') = 'needs_person'
              )
              ON CONFLICT (project_id, member_id, hold_id, kind) DO UPDATE SET
                  attempts = excluded.attempts, next_try = excluded.next_try,
-                 sent = excluded.sent, message_id = excluded.message_id
+                 sent = excluded.sent, bot_id = excluded.bot_id,
+                 message_id = excluded.message_id
              WHERE run_question_deliveries.confirmed_at = excluded.confirmed_at
                  AND run_question_deliveries.sent = 0
                  AND run_question_deliveries.attempts <= excluded.attempts
@@ -652,7 +658,8 @@ impl NotifyRows for SqliteTx {
         .bind(i64::from(record.attempts))
         .bind(nanos(record.next_try)?)
         .bind(i64::from(record.sent))
-        .bind(record.message_id.map(int).transpose()?)
+        .bind(record.message.map(|sent| int(sent.bot)).transpose()?)
+        .bind(record.message.map(|sent| int(sent.id)).transpose()?)
         .bind(SourceKey::run_question_member_scope(record.member));
         Ok(self.run(statement).await? > 0)
     }
@@ -662,20 +669,21 @@ impl NotifyRows for SqliteTx {
         project: ProjectId,
         member: MemberId,
         confirmed_at: OffsetDateTime,
-        message_id: u64,
+        message: BotMessage,
     ) -> StoreResult<Option<RunQuestionDelivery>> {
         let statement = sqlx::query(concat!(
             "SELECT ",
             run_question_columns!(),
             " FROM run_question_deliveries
-             WHERE project_id = ?1 AND member_id = ?2 AND confirmed_at = ?3 AND message_id = ?4
-             AND kind = 'telegram' AND sent = 1 AND project_id NOT IN ",
+             WHERE project_id = ?1 AND member_id = ?2 AND confirmed_at = ?3
+             AND bot_id = ?4 AND message_id = ?5 AND kind = 'telegram' AND sent = 1 AND project_id NOT IN ",
             moved_projects!()
         ))
         .bind(int(project.get())?)
         .bind(int(member.get())?)
         .bind(nanos(confirmed_at)?)
-        .bind(int(message_id)?);
+        .bind(int(message.bot)?)
+        .bind(int(message.id)?);
         self.optional(statement)
             .await?
             .as_ref()
