@@ -121,21 +121,25 @@ test('a message posted while a conversation opens in place shows once it is open
   await markDocument(page);
   const address = `${yw.url}/ui/inbox/${threadId}`;
   // The server renders the conversation before the message is posted, and its answer reaches the
-  // page only after the page's stream has delivered the message to the screen.
-  await page.route(address, async (route) => {
-    const rendered = await route.fetch();
-    const screenSawIt = page.waitForRequest((request) => new URL(request.url()).pathname === '/ui/inbox');
-    await postMessage(yw.url, yw.adminToken, threadId, 'Posted while it opened.');
-    await screenSawIt;
-    await route.fulfill({ response: rendered });
-  });
+  // page only after the page's stream has delivered the message to the screen. The page then asks for
+  // the conversation again, and that answer is the server's own.
+  await page.route(
+    address,
+    async (route) => {
+      const rendered = await route.fetch();
+      const screenSawIt = page.waitForRequest((request) => new URL(request.url()).pathname === '/ui/inbox');
+      await postMessage(yw.url, yw.adminToken, threadId, 'Posted while it opened.');
+      await screenSawIt;
+      await route.fulfill({ response: rendered });
+    },
+    { times: 1 },
+  );
 
   await page.locator('[data-region="list"]').getByRole('link', { name: 'Rounding rules' }).click();
   await expect(page).toHaveURL(address);
   await expect(messages(page).getByText('May I touch round.rs?')).toBeVisible();
   await expect(messages(page).getByText('Posted while it opened.')).toBeVisible();
   await expect(messages(page).getByText('Posted while it opened.')).toHaveCount(1);
-  await page.unroute(address);
   await expectSameDocument(page);
 });
 
