@@ -3,7 +3,9 @@
 
 use serde_json::Value;
 use time::macros::datetime;
-use yw_app::ports::{ChannelSender, FailureReason, LinkInbox, LinkUpdate, SendFailure};
+use yw_app::ports::{
+    ChannelSender, FailureReason, InboxUpdate, LinkInbox, LinkUpdate, SendFailure,
+};
 use yw_domain::notify::{ChannelAddress, ChannelKind, SendFailureKind};
 use yw_fake_endpoints::{FakeHttp, HttpAnswer, HttpRequest, base_url, silent, unreachable};
 use yw_notify::{Secret, TelegramBot};
@@ -175,105 +177,110 @@ fn offset_of(request: &HttpRequest) -> Value {
 }
 
 #[tokio::test]
-async fn the_inbox_reads_until_telegram_has_nothing_more_so_every_message_it_hands_out_is_confirmed()
- {
+async fn the_inbox_repeats_a_page_until_the_application_acknowledges_it() {
+    let telegram = FakeHttp::start(batch("")).expect("an endpoint");
+    let page = batch(
+        r#"{"update_id":10,"message":{"date":1772442000,"chat":{"id":4242,"type":"private"},"text":"/start ABCDEFGHJK"}},
+           {"update_id":11,"message":{"date":1772442060,"chat":{"id":-1001234,"type":"supergroup"},"text":"/start KLMNPQRSTU"}},
+           {"update_id":12,"message":{"date":1772442120,"chat":{"id":4242,"type":"private"}}},
+           {"update_id":13,"message":{"date":1772442180,"text":"No usable chat"}}"#,
+    );
+    telegram.then_answer(page.clone());
+    telegram.then_answer(page);
+    let inbox = bot(&telegram.url()).inbox();
+
+    let first = inbox.updates().await.unwrap();
+    let repeated = inbox.updates().await.unwrap();
+    assert_eq!(first, repeated);
+    assert_eq!(
+        first,
+        [
+            InboxUpdate {
+                position: 10,
+                message: Some(LinkUpdate {
+                    chat: chat(),
+                    private: true,
+                    text: "/start ABCDEFGHJK".to_owned(),
+                    reply_to: None,
+                    sent_at: datetime!(2026-03-02 09:00:00 UTC),
+                }),
+            },
+            InboxUpdate {
+                position: 11,
+                message: Some(LinkUpdate {
+                    chat: ChannelAddress::parse(ChannelKind::Telegram, "-1001234").unwrap(),
+                    private: false,
+                    text: "/start KLMNPQRSTU".to_owned(),
+                    reply_to: None,
+                    sent_at: datetime!(2026-03-02 09:01:00 UTC),
+                }),
+            },
+            InboxUpdate {
+                position: 12,
+                message: None
+            },
+            InboxUpdate {
+                position: 13,
+                message: None
+            },
+        ]
+    );
+    assert_eq!(
+        telegram
+            .requests()
+            .iter()
+            .map(offset_of)
+            .collect::<Vec<_>>(),
+        [0, 0]
+    );
+
+    // Confirm only the first item, leaving the rest available to read again.
+    inbox.acknowledge(10).await.unwrap();
+    let requests = telegram.requests();
+    assert_eq!(
+        requests.iter().map(offset_of).collect::<Vec<_>>(),
+        [0, 0, 11]
+    );
+    assert!(
+        requests
+            .iter()
+            .all(|request| request.path == format!("/bot{TOKEN}/getUpdates"))
+    );
+
+    let asked: Value = serde_json::from_slice(&requests[2].body).unwrap();
+    assert_eq!(asked["timeout"], 0);
+    assert_eq!(asked["allowed_updates"], serde_json::json!(["message"]));
+}
+
+#[tokio::test]
+async fn a_failed_acknowledgement_is_repeated_on_the_next_read() {
     let telegram = FakeHttp::start(batch("")).expect("an endpoint");
     telegram.then_answer(batch(
-        r#"{"update_id":10,"message":{"message_id":1,"date":1772442000,"chat":{"id":4242,"type":"private"},"text":"/start ABCDEFGHJK"}},
-            {"update_id":11,"message":{"message_id":2,"date":1772442060,"chat":{"id":-1001234,"type":"supergroup"},"text":"/start KLMNPQRSTU"}},
-            {"update_id":12,"message":{"message_id":3,"date":1772442120,"chat":{"id":4242,"type":"private"}}}"#,
+        r#"{"update_id":10,"message":{"date":1772442000,"chat":{"id":4242,"type":"private"},"text":"first"}}"#,
     ));
+    telegram.then_answer(HttpAnswer::new(502, ""));
     telegram.then_answer(batch(
-        r#"{"update_id":13,"message":{"message_id":4,"date":1772442180,"chat":{"id":5151,"type":"private"},"text":"hello"}},
-            {"update_id":14,"message":{"message_id":5,"chat":{"id":5151,"type":"private"},"text":"/start ABCDEFGHJK"}}"#,
+        r#"{"update_id":11,"message":{"date":1772442001,"chat":{"id":4242,"type":"private"},"text":"next"}}"#,
     ));
     let inbox = bot(&telegram.url()).inbox();
 
-    let first = inbox.updates().await;
-
+    assert_eq!(inbox.updates().await.unwrap()[0].position, 10);
     assert_eq!(
-        first,
-        Ok(vec![
-            LinkUpdate {
-                chat: chat(),
-                private: true,
-                text: "/start ABCDEFGHJK".to_owned(),
-                sent_at: datetime!(2026-03-02 09:00:00 UTC),
-            },
-            LinkUpdate {
-                chat: ChannelAddress::parse(ChannelKind::Telegram, "-1001234").expect("a chat id"),
-                private: false,
-                text: "/start KLMNPQRSTU".to_owned(),
-                sent_at: datetime!(2026-03-02 09:01:00 UTC),
-            },
-            LinkUpdate {
-                chat: ChannelAddress::parse(ChannelKind::Telegram, "5151").expect("a chat id"),
-                private: true,
-                text: "hello".to_owned(),
-                sent_at: datetime!(2026-03-02 09:03:00 UTC),
-            },
-        ]),
-        "every batch read in one call is handed out, each sent when its date says; a message with no date is read past"
+        inbox.acknowledge(10).await,
+        Err(SendFailure {
+            kind: SendFailureKind::Transient,
+            reason: FailureReason::Http5xx,
+        })
     );
-    let requests = telegram.requests();
+    assert_eq!(inbox.updates().await.unwrap()[0].position, 11);
     assert_eq!(
-        requests
+        telegram
+            .requests()
             .iter()
-            .map(|request| request.path.clone())
+            .map(offset_of)
             .collect::<Vec<_>>(),
-        vec![format!("/bot{TOKEN}/getUpdates"); 3]
+        [0, 11, 11]
     );
-    assert_eq!(
-        requests.iter().map(offset_of).collect::<Vec<_>>(),
-        [0, 13, 15],
-        "each read starts past every update read before, a textless and a dateless one too; the last, empty one confirms them all"
-    );
-    let asked: Value = serde_json::from_slice(&requests[2].body).expect("a JSON body");
-    assert_eq!(asked["timeout"], 0);
-    assert_eq!(asked["allowed_updates"], serde_json::json!(["message"]));
-
-    let second = inbox.updates().await;
-
-    assert_eq!(second, Ok(Vec::new()));
-    let requests = telegram.requests();
-    assert_eq!(requests.len(), 4, "a read that finds nothing reads once");
-    assert_eq!(offset_of(&requests[3]), 15);
-}
-
-#[tokio::test]
-async fn an_inbox_that_keeps_receiving_reads_at_most_five_times_in_one_call() {
-    let telegram = FakeHttp::start(batch(
-        r#"{"update_id":20,"message":{"message_id":1,"date":1772442000,"chat":{"id":4242,"type":"private"},"text":"hello"}}"#,
-    ))
-    .expect("an endpoint");
-
-    let read = bot(&telegram.url()).inbox().updates().await;
-
-    assert_eq!(read.map(|updates| updates.len()), Ok(5));
-    assert_eq!(telegram.requests().len(), 5);
-}
-
-#[tokio::test]
-async fn a_failed_confirming_read_still_hands_out_what_was_read() {
-    let telegram = FakeHttp::start(HttpAnswer::new(502, "")).expect("an endpoint");
-    telegram.then_answer(batch(
-        r#"{"update_id":10,"message":{"message_id":1,"date":1772442000,"chat":{"id":4242,"type":"private"},"text":"/start ABCDEFGHJK"}}"#,
-    ));
-
-    let read = bot(&telegram.url()).inbox().updates().await;
-
-    assert_eq!(
-        read,
-        Ok(vec![LinkUpdate {
-            chat: chat(),
-            private: true,
-            text: "/start ABCDEFGHJK".to_owned(),
-            sent_at: datetime!(2026-03-02 09:00:00 UTC),
-        }])
-    );
-    let requests = telegram.requests();
-    assert_eq!(requests.len(), 2, "the confirming read was tried");
-    assert_eq!(offset_of(&requests[1]), 11);
 }
 
 #[tokio::test]
@@ -288,5 +295,110 @@ async fn a_failed_read_of_the_inbox_is_reported_and_not_taken_for_no_messages() 
             kind: SendFailureKind::Transient,
             reason: FailureReason::Http5xx,
         })
+    );
+}
+
+#[tokio::test]
+async fn a_question_requests_a_reply_and_returns_the_sent_message_id() {
+    let telegram = FakeHttp::start(HttpAnswer::new(
+        200,
+        r#"{"ok":true,"result":{"message_id":51,"chat":{"id":4242,"type":"private"}}}"#,
+    ))
+    .expect("an endpoint");
+
+    let sent = bot(&telegram.url())
+        .sender()
+        .send_question(&chat(), &notice("Which rate?"))
+        .await;
+
+    assert_eq!(sent, Ok(Some(51)));
+    let requests = telegram.requests();
+    assert_eq!(requests.len(), 1);
+    let body: Value = serde_json::from_slice(&requests[0].body).unwrap();
+    assert_eq!(body["reply_markup"]["force_reply"], true);
+    assert_eq!(body["chat_id"], 4242);
+}
+
+#[tokio::test]
+async fn a_question_requires_a_positive_message_id_in_the_expected_private_chat() {
+    for reply in [
+        r#"{"ok":true,"result":{"chat":{"id":4242,"type":"private"}}}"#,
+        r#"{"ok":true,"result":{"message_id":0,"chat":{"id":4242,"type":"private"}}}"#,
+        r#"{"ok":true,"result":{"message_id":-2,"chat":{"id":4242,"type":"private"}}}"#,
+        r#"{"ok":true,"result":{"message_id":51,"chat":{"id":9999,"type":"private"}}}"#,
+        r#"{"ok":true,"result":{"message_id":51,"chat":{"id":4242,"type":"group"}}}"#,
+        r#"{"ok":false,"result":{"message_id":51,"chat":{"id":4242,"type":"private"}}}"#,
+    ] {
+        let telegram = FakeHttp::start(HttpAnswer::new(200, reply)).expect("an endpoint");
+        let sent = bot(&telegram.url())
+            .sender()
+            .send_question(&chat(), &notice("Which rate?"))
+            .await;
+        assert_eq!(
+            sent,
+            Err(SendFailure {
+                kind: SendFailureKind::Permanent,
+                reason: FailureReason::Refused,
+            }),
+            "{reply}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn only_a_direct_private_reply_from_the_user_to_a_bot_message_carries_its_id() {
+    use serde_json::json;
+
+    let direct = json!({
+        "message_id": 60,
+        "chat": {"id": 4242, "type": "private"},
+        "from": {"id": 4242, "is_bot": false},
+        "date": 1772442000,
+        "text": "Zero.",
+        "reply_to_message": {
+            "message_id": 51,
+            "chat": {"id": 4242, "type": "private"},
+            "from": {"id": 5050, "is_bot": true},
+        },
+    });
+    let cases = [
+        ("/chat/type", json!("group")),
+        ("/from/id", json!(5151)),
+        ("/from/is_bot", json!(true)),
+        ("/from", Value::Null),
+        ("/reply_to_message/from/is_bot", json!(false)),
+        ("/reply_to_message/chat/id", json!(5151)),
+        ("/reply_to_message/message_id", json!(0)),
+        ("/reply_to_message/message_id", json!(-2)),
+        ("/reply_to_message", Value::Null),
+    ];
+    let mut forwarded = direct.clone();
+    forwarded["forward_origin"] = json!({"type": "user", "date": 1772441920});
+    let mut legacy_forwarded = direct.clone();
+    legacy_forwarded["forward_date"] = json!(1772441920);
+    let messages = std::iter::once(direct.clone())
+        .chain(cases.into_iter().map(|(field, data)| {
+            let mut item = direct.clone();
+            *item.pointer_mut(field).unwrap() = data;
+            item
+        }))
+        .chain([forwarded, legacy_forwarded]);
+    let telegram = FakeHttp::start(batch("")).expect("an endpoint");
+    let updates: Vec<_> = (10..)
+        .zip(messages)
+        .map(|(update_id, message)| json!({"update_id": update_id, "message": message}))
+        .collect();
+    telegram.then_answer(HttpAnswer::new(
+        200,
+        &json!({"ok": true, "result": updates}).to_string(),
+    ));
+    let got = bot(&telegram.url()).inbox().updates().await.unwrap();
+
+    assert_eq!(got.len(), updates.len());
+    assert_eq!(got[0].message.as_ref().unwrap().reply_to, Some(51));
+    assert!(
+        got[1..]
+            .iter()
+            .all(|update| update.message.as_ref().unwrap().reply_to.is_none())
     );
 }

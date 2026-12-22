@@ -42,6 +42,7 @@ const SCREEN_REGIONS = Object.freeze(['rail', 'list', 'inspector']);
  * @typedef {object} ScreenDeps
  * @property {import('./regions.js').FetchRegions} fetchRegions
  * @property {Pick<Location, 'href'>} location
+ * @property {() => boolean} backgroundAlerts whether a hidden tab needs new questions
  * @property {(region: Element) => void} onSwap called with each region swapped in
  */
 
@@ -105,7 +106,7 @@ export function mountScreen(app, deps) {
       set: (run, ms) => setTimeout(run, ms),
       clear: (handle) => clearTimeout(handle),
     },
-    state: () => ({ ended, hidden: doc.hidden }),
+    state: () => ({ ended, hidden: doc.hidden && !deps.backgroundAlerts() }),
     run: () => refresh(),
     onError: (error) => {
       console.error('yw: the screen could not be refreshed', error);
@@ -189,6 +190,7 @@ export function mountScreen(app, deps) {
 
   follow({
     config: config.stream,
+    backgroundAlerts: deps.backgroundAlerts,
     signal: AbortSignal.any([signal, stream.signal]),
     onEvent: (event) => {
       if (isRelevant(event, kinds)) {

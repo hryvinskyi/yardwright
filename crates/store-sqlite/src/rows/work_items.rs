@@ -299,6 +299,34 @@ impl ItemAggregateRows for SqliteTx {
         Ok(())
     }
 
+    async fn keyed_holds_by_member(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        prefix: &str,
+    ) -> StoreResult<Vec<(ItemId, Hold, String)>> {
+        let statement = sqlx::query(
+            "SELECT id, item_id, kind, text, set_by, set_at, source_key FROM item_holds
+             WHERE project_id = ?1 AND set_by = ?2 AND source_key IS NOT NULL
+             AND substr(source_key, 1, length(?3)) = ?3 ORDER BY set_at DESC, id DESC",
+        )
+        .bind(int(project.get())?)
+        .bind(int(member.get())?)
+        .bind(prefix);
+        self.all(statement)
+            .await?
+            .iter()
+            .map(|row| {
+                let fields = Fields::of(row, "item_holds");
+                Ok((
+                    ItemId(fields.number("item_id")?),
+                    hold(row)?,
+                    fields.text("source_key")?,
+                ))
+            })
+            .collect()
+    }
+
     async fn unkeyed_holds_by_member(
         &mut self,
         project: ProjectId,

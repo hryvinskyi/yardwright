@@ -372,6 +372,7 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::ForceRelease(ForceReleaseRefused::NoClaim)
         | AppError::RunSessionMismatch
         | AppError::RunWorktreeRequired
+        | AppError::RunNoteChanged
         | AppError::RunReviewChanged
         | AppError::RunMergePending
         | AppError::Review(Refusal {

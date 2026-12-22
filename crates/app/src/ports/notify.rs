@@ -121,9 +121,22 @@ pub trait ChannelSender: Send + Sync {
     /// # Errors
     /// The [`SendFailure`] of a text the channel did not take.
     async fn send(&self, to: &ChannelAddress, what: &Outgoing) -> Result<(), SendFailure>;
+
+    /// Sends a question and returns the message id when the channel uses it to match replies.
+    ///
+    /// # Errors
+    /// The channel refused the send or the adapter could not verify its result.
+    async fn send_question(
+        &self,
+        to: &ChannelAddress,
+        what: &Outgoing,
+    ) -> Result<Option<u64>, SendFailure> {
+        self.send(to, what).await?;
+        Ok(None)
+    }
 }
 
-/// A message the server's bot received in a chat, which may link that chat to a member.
+/// A message the server's bot received in a chat, for linking or replying to a question.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkUpdate {
     /// The chat it came from, as an address yw can send to.
@@ -131,26 +144,40 @@ pub struct LinkUpdate {
     /// Whether the chat is one person's own chat with the bot. Only such a chat may become a
     /// member's channel, since everyone in a group would read what yw sends there.
     pub private: bool,
+    /// The bot message the user directly replied to in their private chat.
+    pub reply_to: Option<u64>,
     /// What was written.
     pub text: String,
     /// When the chat sent it, by the channel's clock.
     pub sent_at: OffsetDateTime,
 }
 
-/// The messages the server's bot received since the last read. The adapter keeps its own read
-/// position for as long as it runs; a message it handed out before a restart may be handed out
-/// again. One sent longer ago than a code lives is known by when it was sent and gets no answer;
-/// one handed out again sooner is answered as if it were new.
+/// One update at an addressable point in the bot's inbox.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxUpdate {
+    /// The channel's inbox position, used when confirming a prefix of updates.
+    pub position: i64,
+    /// The message, if the channel supplied text from a usable chat.
+    pub message: Option<LinkUpdate>,
+}
+
+/// Reads the bot's inbox without confirming messages that may still need to be saved.
 #[async_trait]
 pub trait LinkInbox: Send + Sync {
     /// The bot's name, which a member writes to.
     fn bot_name(&self) -> &str;
 
-    /// The messages received since the last call, oldest first.
+    /// Reads one batch, oldest first. Unconfirmed updates may be delivered again.
     ///
     /// # Errors
     /// The [`SendFailure`] of a read the channel did not answer.
-    async fn updates(&self) -> Result<Vec<LinkUpdate>, SendFailure>;
+    async fn updates(&self) -> Result<Vec<InboxUpdate>, SendFailure>;
+
+    /// Confirms all updates through `position`. The caller has processed the whole prefix.
+    ///
+    /// # Errors
+    /// The [`SendFailure`] when the channel did not confirm the acknowledgement.
+    async fn acknowledge(&self, position: i64) -> Result<(), SendFailure>;
 }
 
 /// The channels the server can send on, one sender per kind.

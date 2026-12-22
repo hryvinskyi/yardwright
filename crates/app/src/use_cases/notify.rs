@@ -10,6 +10,7 @@ mod channels;
 mod facts;
 mod links;
 mod send;
+pub(super) use send::break_channel;
 mod tick;
 
 #[cfg(test)]

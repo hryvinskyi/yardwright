@@ -24,6 +24,9 @@ pub async fn run_notifier(app: Arc<UseCases>, every: Duration, mut stop: StopSig
         }
         send_notifications(&app).await;
         take_links(&app).await;
+        if let Err(error) = app.run_questions.send_pending().await {
+            tracing::error!(code = error.code(), "could not send pending questions");
+        }
     }
 }
 

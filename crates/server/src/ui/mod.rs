@@ -1,6 +1,6 @@
 //! The browser pages for people: sign-in with a token; the frame every screen is drawn in — a rail
-//! with the screens, the people, the slots and the worktrees held — around the five screens (Now,
-//! Claims, Queue, Areas, Inbox), each of the last four with an inspector of the object selected,
+//! with the screens, the people, the slots and the worktrees held — around Now, Questions,
+//! Claims, Queue, Areas and Inbox (the last four with inspectors),
 //! the search and the page of one item; the forms a page posts; the event stream over the session
 //! cookie; and the static bundle.
 //!
@@ -11,6 +11,9 @@
 //!   `GET /ui/queue`, `GET /ui/queue/{item}`, `GET /ui/areas`, `GET /ui/areas/{repo}:{area}`,
 //!   `GET /ui/inbox`, `GET /ui/inbox/{thread}` and `GET /ui/search`: the screens, and the object
 //!   each selects in its inspector;
+//! - `GET /ui/questions` and `POST /ui/questions/{item}/{run}/{turn}/answer`: questions awaiting
+//!   the member and the answer to one turn;
+//! - `POST /ui/questions/alerts/{kind}`: opt into or out of alerts on a confirmed channel;
 //! - `GET /ui/items/{item}`: one item, read-only, with its history;
 //! - `POST /ui/threads/{thread}/messages` and `POST /ui/threads/{thread}/messages/{message}/ack`:
 //!   a reply to a conversation and an acknowledgement of one of its messages;
@@ -41,6 +44,7 @@ mod matching;
 mod moments;
 mod notice;
 mod now;
+mod questions;
 mod queue;
 mod render;
 mod search;
@@ -89,6 +93,12 @@ pub fn routes() -> Router<AppState> {
         .route("/ui/areas/{area}", get(areas::inspect))
         .route("/ui/inbox", get(inbox::list))
         .route("/ui/inbox/{thread}", get(inbox::inspect))
+        .route("/ui/questions", get(questions::page))
+        .route("/ui/questions/alerts/{kind}", post(questions::preference))
+        .route(
+            "/ui/questions/{item}/{run}/{turn}/answer",
+            post(questions::answer),
+        )
         .route("/ui/search", get(search::page))
         .route("/ui/login", get(sign_in::form).post(sign_in::sign_in))
         .route("/ui/logout", post(sign_in::sign_out))

@@ -77,6 +77,7 @@ mod revoke_grant;
 mod revoke_token;
 mod rotate_token;
 mod run_claim;
+mod run_questions;
 mod sent_status;
 mod set_stage;
 mod slots;
@@ -199,6 +200,7 @@ pub use review::{
 pub use revoke_grant::RevokeGrant;
 pub use revoke_token::RevokeToken;
 pub use rotate_token::{RotateToken, RotatedToken};
+pub use run_questions::{QuestionChannel, RunQuestion, RunQuestions};
 pub use sent_status::{RecipientStatus, SentStatus, SentStatusView};
 pub use set_stage::{SetStage, SetStageInput, StageSet};
 pub use slots::{
@@ -274,6 +276,8 @@ pub struct UseCases {
     pub hold_item: HoldItem,
     /// See [`LiftHold`].
     pub lift_hold: LiftHold,
+    /// See [`RunQuestions`].
+    pub run_questions: RunQuestions,
     /// See [`AddNote`].
     pub add_note: AddNote,
     /// See [`LinkItems`].
@@ -482,6 +486,7 @@ impl UseCases {
             move_item: MoveItem::new(deps),
             hold_item: HoldItem::new(deps),
             lift_hold: LiftHold::new(deps),
+            run_questions: RunQuestions::new(deps),
             add_note: AddNote::new(deps),
             link_items: LinkItems::new(deps),
             drop_item: DropItem::new(deps),

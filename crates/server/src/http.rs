@@ -198,6 +198,11 @@ pub fn router(
             "/v1/items/{id}/holds/{hold}",
             delete(routes::item_work::lift),
         )
+        .route("/v1/run-questions", get(routes::run_questions::list))
+        .route(
+            "/v1/run-questions/{item}/{run}/{turn}/answer",
+            post(routes::run_questions::answer),
+        )
         .route("/v1/items/{id}/notes", post(routes::item_work::note))
         .route("/v1/items/{id}/stage", post(routes::item_work::stage))
         .route("/v1/items/{id}/drop", post(routes::item_work::drop))

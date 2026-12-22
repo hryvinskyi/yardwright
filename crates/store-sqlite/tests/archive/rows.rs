@@ -29,7 +29,9 @@ INSERT INTO items (project_id, id, external_ref, title, status, repo, remote, cr
         NULL, NULL, NULL, NULL, '', 'p', 'open', NULL, NULL);
 INSERT INTO dependencies VALUES ({p}, ~53, ~51, 'declared');
 INSERT INTO item_holds (project_id, id, item_id, kind, text, set_by, set_at, source_key) VALUES
-    ({p}, ~61, ~53, '{"kind":"until_item","item":~51}', 'After the sort', ~11, 1020, 'key-61');
+    ({p}, ~61, ~53, '{"kind":"until_item","item":~51}', 'After the sort', ~11, 1020, 'key-61'),
+    ({p}, ~63, ~53, '{"kind":"needs_person"}', 'Which order?', ~11, 1020,
+        char(31) || printf('run-question:%d:%d:r-archive:1', ~11, ~53));
 INSERT INTO item_notes VALUES
     ({p}, ~62, ~51, ~11, 1021, 'Seen on two pages', 1, 'key-62', 'carol');
 INSERT INTO item_evidence VALUES
@@ -142,6 +144,8 @@ INSERT INTO ui_sessions VALUES ('ui-{p}', {p}, ~11, 'hash-{p}-a', 9000);
 INSERT INTO notify_channels VALUES
     ({p}, ~11, 'email', 'confirmed', 'alice@example.com', NULL, NULL, NULL, 1140, NULL, 1141);
 INSERT INTO notify_code_clock VALUES ({p}, ~11, 'email', 1142);
+INSERT INTO run_question_opt_ins VALUES ({p}, ~11, 'email');
+INSERT INTO run_question_deliveries VALUES ({p}, ~11, ~63, 'email', 1140, 1, 1143, 1, NULL);
 INSERT INTO notifications VALUES ({p}, ~91, ~12, 'message:41', ~31, 1143, 'pending', NULL);
 INSERT INTO notification_sends VALUES
     ({p}, ~91, 'email', 'pending', 0, 1144, NULL, NULL, NULL);

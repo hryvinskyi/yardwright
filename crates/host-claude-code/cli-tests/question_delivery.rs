@@ -144,3 +144,299 @@ fn a_recorded_answer_cannot_be_replaced_and_the_same_text_is_allowed_on_another_
     );
     assert_eq!(lab.calls("implement"), 3);
 }
+
+#[test]
+fn remote_answers_continue_a_run_through_two_questions() {
+    let lab = lab(true);
+    let item = lab.item(108, "Skip refunds of zero");
+    write(&lab.bin, "ask-implement", "");
+    let child = remote_watcher(&lab, &["run", "--wait-for-answers", &item]);
+    let first = question_note(&lab, &item, 1);
+    let key = first
+        .strip_prefix("Run ")
+        .unwrap()
+        .split_once(" asks:")
+        .unwrap()
+        .0;
+    write(&lab.bin, "ask-implement", "");
+    record_remote_answer(&lab, &item, key, 1, "The fee should be zero.");
+    question_note(&lab, &item, 2);
+    assert_eq!(
+        lab.calls("implement"),
+        2,
+        "the previous turn must not repeat"
+    );
+    record_remote_answer(&lab, &item, key, 2, "Include the case in the tests.");
+    let output = finish_remote_watcher(child);
+    assert!(text(&output.stdout).contains("waits for you on"));
+    for stream in [&output.stdout, &output.stderr] {
+        assert!(!text(stream).contains("The fee should be zero."));
+        assert!(!text(stream).contains("Include the case in the tests."));
+    }
+    assert!(
+        fs::read_to_string(lab.bin.join("implement-prompt-3"))
+            .unwrap()
+            .contains("Include the case in the tests.")
+    );
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (3, 1, 1)
+    );
+}
+
+#[test]
+fn remote_watchers_do_not_drive_the_same_answer_twice() {
+    let lab = lab(true);
+    let (item, key) = waiting(&lab, 109);
+    let first = remote_watcher(&lab, &["run", "watch", &key]);
+    let second = remote_watcher(&lab, &["run", "watch", &key]);
+    record_remote_answer(&lab, &item, &key, 1, "Apply a zero rate.");
+    finish_remote_watcher(first);
+    finish_remote_watcher(second);
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (2, 1, 1)
+    );
+}
+
+fn remote_watcher(lab: &Lab, args: &[&str]) -> std::process::Child {
+    use std::process::Stdio;
+
+    lab.process(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+fn finish_remote_watcher(child: std::process::Child) -> std::process::Output {
+    succeeded(wait_for_watcher(child))
+}
+
+fn wait_for_watcher(mut child: std::process::Child) -> std::process::Output {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            let output = child.wait_with_output().unwrap();
+            panic!(
+                "watch did not finish: {} {}",
+                text(&output.stdout),
+                text(&output.stderr)
+            );
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    child.wait_with_output().unwrap()
+}
+
+fn question_note(lab: &Lab, item: &str, turn: u32) -> String {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let suffix = format!("Question turn {turn}.");
+    loop {
+        let detail = lab.item_json(item);
+        let context = &detail["context"];
+        if !context["holds"].as_array().unwrap().is_empty()
+            && let Some(note) = context["notes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find_map(|note| note["text"].as_str().filter(|text| text.ends_with(&suffix)))
+        {
+            return note.to_owned();
+        }
+        assert!(Instant::now() < deadline, "the run did not ask turn {turn}");
+        std::thread::sleep(Duration::from_millis(150));
+    }
+}
+
+fn record_remote_answer(lab: &Lab, item: &str, run: &str, turn: u32, text: &str) {
+    use yw_client::api::RunNoteKind;
+    use yw_client::server_url::ServerUrl;
+    use yw_client::token::Token;
+    use yw_client::{Client, ClientOptions};
+    use yw_domain::ids::ItemId;
+
+    let item = ItemId(lab.item_json(item)["item"]["id"].as_u64().unwrap());
+    let client = Client::new(
+        ServerUrl::parse(&lab.server.url()).unwrap(),
+        Token::parse(&lab.alice.token).unwrap(),
+        ClientOptions::default(),
+    )
+    .unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let note = format!("Answer to run {run}:\n{text}");
+    runtime
+        .block_on(client.note_run_turn(item, run, turn, RunNoteKind::Answer, &note))
+        .unwrap();
+}
+
+#[test]
+fn remote_watch_recovers_when_the_hold_was_lifted_before_its_receipt_arrived() {
+    let lab = lab(true);
+    let (item, key) = waiting(&lab, 110);
+    let pending = lab.item_json(&item);
+    let id = pending["item"]["id"].as_u64().unwrap();
+    let hold = pending["context"]["holds"][0]["id"].as_u64().unwrap();
+    record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
+    lab.server
+        .refuse_response_once("DELETE", &format!("/v1/items/{id}/holds/{hold}"));
+
+    let uncertain = remote_watcher(&lab, &["run", "watch", &key]);
+    assert!(!wait_for_watcher(uncertain).status.success());
+    assert_eq!(lab.calls("implement"), 1);
+    assert!(
+        lab.item_json(&item)["context"]["holds"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let resumed = remote_watcher(&lab, &["run", "watch", &key]);
+    let output = finish_remote_watcher(resumed);
+    assert!(text(&output.stdout).contains("waits for you on"));
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (2, 1, 1)
+    );
+}
+
+#[test]
+fn remote_watcher_leaves_the_run_available_to_stop_while_waiting() {
+    let lab = lab(true);
+    let (_item, key) = waiting(&lab, 111);
+    let child = remote_watcher(&lab, &["run", "watch", &key]);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while lab.server.requests_to("/v1/run-questions") == 0 {
+        assert!(Instant::now() < deadline, "watch did not ask for answers");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    succeeded(lab.yw(&["run", "stop", &key]));
+    finish_remote_watcher(child);
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (1, 0, 0)
+    );
+}
+
+#[test]
+fn remote_watch_renews_a_stale_claim_that_still_belongs_to_the_run() {
+    let lab = lab(true);
+    let (item, key) = waiting(&lab, 112);
+    record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
+    let id = lab.item_json(&item)["item"]["id"].as_u64().unwrap();
+    lab.server.advance(time::Duration::hours(2));
+    let status: Value =
+        serde_json::from_slice(&succeeded(lab.yw(&["status", "--json"])).stdout).unwrap();
+    assert!(
+        status["stale"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["item"]["id"] == id)
+    );
+
+    let result = finish_remote_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert!(text(&result.stdout).contains("waits for you on"));
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (2, 1, 1)
+    );
+}
+
+#[test]
+fn remote_watch_refuses_a_replacement_claim_from_the_same_member() {
+    let lab = lab(true);
+    let (item, key) = waiting(&lab, 113);
+    record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
+    let original = lab.item_json(&item)["claim"]["claimed_at"].clone();
+    succeeded(lab.yw(&["release", &item]));
+    lab.server.advance(time::Duration::seconds(1));
+    succeeded(lab.yw(&["claim", &item]));
+    let replacement = lab.item_json(&item);
+    assert_ne!(replacement["claim"]["claimed_at"], original);
+    assert!(
+        !replacement["context"]["holds"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let result = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert!(!result.status.success());
+    assert!(text(&result.stderr).contains("The recorded claim"));
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (1, 0, 0)
+    );
+}
+
+fn waiting_after_an_interrupted_reclaim(lab: &Lab, number: u32, applied: bool) -> (String, String) {
+    let (item, key) = waiting(lab, number);
+    let before = lab.item_json(&item);
+    let id = before["item"]["id"].as_u64().unwrap();
+    let route = format!("/v1/items/{id}/claim");
+    record_remote_answer(lab, &item, &key, 1, "Use a zero rate.");
+    if applied {
+        lab.server.refuse_response_once("POST", &route);
+    } else {
+        lab.server.refuse_once("POST", &route);
+    }
+    let stopped = wait_for_watcher(remote_watcher(lab, &["run", "watch", &key]));
+    assert!(
+        !stopped.status.success(),
+        "{} {}",
+        text(&stopped.stdout),
+        text(&stopped.stderr)
+    );
+    let after = lab.item_json(&item);
+    assert_eq!(after["claim"]["claimed_at"], before["claim"]["claimed_at"]);
+    assert!(after["context"]["holds"].as_array().unwrap().is_empty());
+    assert_eq!(lab.calls("implement"), 1);
+    (item, key)
+}
+
+#[test]
+fn web_answer_recovers_when_claim_renewal_is_temporarily_unavailable() {
+    check_resumed_web_answer(114, false);
+}
+
+#[test]
+fn web_answer_recovers_when_the_successful_renewal_receipt_is_lost() {
+    check_resumed_web_answer(115, true);
+}
+
+fn check_resumed_web_answer(number: u32, applied: bool) {
+    let lab = lab(true);
+    let (_, key) = waiting_after_an_interrupted_reclaim(&lab, number, applied);
+    let resumed = finish_remote_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert!(text(&resumed.stdout).contains("waits for you on"));
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (2, 1, 1)
+    );
+}
+
+#[test]
+fn web_answer_still_refuses_a_replacement_claim_after_an_interrupted_reclaim() {
+    let lab = lab(true);
+    let (item, key) = waiting_after_an_interrupted_reclaim(&lab, 116, false);
+    let original = lab.item_json(&item)["claim"]["claimed_at"].clone();
+    succeeded(lab.yw(&["release", &item]));
+    lab.server.advance(time::Duration::seconds(1));
+    succeeded(lab.yw(&["claim", &item]));
+    let replacement = lab.item_json(&item);
+    assert_ne!(replacement["claim"]["claimed_at"], original);
+    let result = wait_for_watcher(remote_watcher(&lab, &["run", "watch", &key]));
+    assert!(!result.status.success());
+    assert!(text(&result.stderr).contains("The recorded claim"));
+    assert_eq!(lab.item_json(&item)["claim"], replacement["claim"]);
+    assert_eq!(
+        (lab.calls("implement"), lab.calls("review"), lab.creates()),
+        (1, 0, 0)
+    );
+}

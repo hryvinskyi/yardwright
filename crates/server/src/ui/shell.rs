@@ -14,7 +14,9 @@ use axum::http::request::Parts;
 use serde::Deserialize;
 use time::OffsetDateTime;
 
-use yw_app::use_cases::{HeldItem, InboxQuery, InboxView, MeView, StatusView, WorktreesView};
+use yw_app::use_cases::{
+    HeldItem, InboxQuery, InboxView, MeView, RunQuestion, StatusView, WorktreesView,
+};
 use yw_domain::worktree::HolderKind;
 
 use crate::error::ApiError;
@@ -63,6 +65,8 @@ pub enum Screen {
     Areas,
     /// The conversations.
     Inbox,
+    /// Questions from paused runs.
+    Questions,
     /// The search over everything.
     Search,
     /// One item, read-only.
@@ -78,6 +82,7 @@ impl Screen {
             Self::Queue => "queue",
             Self::Areas => "areas",
             Self::Inbox => "inbox",
+            Self::Questions => "questions",
             Self::Search => "search",
             Self::Item => "item",
         }
@@ -91,6 +96,7 @@ impl Screen {
             Self::Queue => "/ui/queue",
             Self::Areas => "/ui/areas",
             Self::Inbox => "/ui/inbox",
+            Self::Questions => "/ui/questions",
             Self::Search => "/ui/search",
             Self::Item => "/ui/items",
         }
@@ -104,6 +110,7 @@ impl Screen {
             Self::Queue => "Queue",
             Self::Areas => "Areas",
             Self::Inbox => "Inbox",
+            Self::Questions => "Questions",
             Self::Search => "Search",
             Self::Item => "Item",
         }
@@ -111,7 +118,10 @@ impl Screen {
 
     /// Whether the screen shows a selected object beside its list.
     pub const fn has_inspector(self) -> bool {
-        !matches!(self, Self::Now | Self::Search | Self::Item)
+        !matches!(
+            self,
+            Self::Now | Self::Questions | Self::Search | Self::Item
+        )
     }
 }
 
@@ -180,6 +190,8 @@ pub struct Loaded {
     pub status: StatusView,
     /// The conversations with messages the member has not read.
     pub unread: InboxView,
+    /// The viewer's run questions, including replies awaiting pickup.
+    pub questions: Vec<RunQuestion>,
     /// The worktree holds of every member.
     pub worktrees: WorktreesView,
     /// The time the page is rendered at.
@@ -235,6 +247,8 @@ impl ShellView {
 pub struct RailView {
     /// The screens, in order.
     pub nav: Vec<NavEntry>,
+    /// Unanswered turns for the browser's optional alerts.
+    pub waiting_turns: Vec<String>,
     /// The viewer, then every other member holding a claim, by handle.
     pub people: Vec<PersonRow>,
     /// The declared slots.
@@ -380,6 +394,11 @@ pub async fn load(
         status,
         unread,
         worktrees,
+        questions: if actor.role.is_person() {
+            state.app.run_questions.list(actor).await?
+        } else {
+            Vec::new()
+        },
         now: state.clock.now(),
     };
     let links = LinkContext::new(
@@ -413,6 +432,12 @@ impl RailView {
         let held_areas: BTreeSet<_> = status.holds.iter().map(|hold| &hold.area).collect();
         let unread =
             count_unread_among_people(&loaded.unread.threads, &waiting_grants(&loaded.unread));
+        let waiting_turns: Vec<_> = loaded
+            .questions
+            .iter()
+            .filter(|q| q.answer.is_none())
+            .map(|q| format!("{}:{}:{}", q.item, q.run, q.turn))
+            .collect();
         let entry = |shown: Screen, count: Option<NavCount>| NavEntry {
             screen: shown,
             current: shown == screen,
@@ -431,7 +456,12 @@ impl RailView {
                 ),
                 entry(Screen::Areas, Some(NavCount::Held(held_areas.len()))),
                 entry(Screen::Inbox, Some(NavCount::Unread(unread))),
+                entry(
+                    Screen::Questions,
+                    Some(NavCount::Waiting(waiting_turns.len())),
+                ),
             ],
+            waiting_turns,
             people: people(loaded),
             slots: status
                 .slots
@@ -548,12 +578,13 @@ mod tests {
             .collect()
     }
 
-    const ALL: [Screen; 7] = [
+    const ALL: [Screen; 8] = [
         Screen::Now,
         Screen::Claims,
         Screen::Queue,
         Screen::Areas,
         Screen::Inbox,
+        Screen::Questions,
         Screen::Search,
         Screen::Item,
     ];

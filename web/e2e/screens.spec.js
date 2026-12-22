@@ -32,11 +32,12 @@ const SCREENS = [
   { name: 'Queue', address: '/ui/queue', nav: '/ui/queue', inspect: (seeded) => `/ui/queue/${seeded.queued}` },
   { name: 'Areas', address: '/ui/areas', nav: '/ui/areas', inspect: () => '/ui/areas/api:billing' },
   { name: 'Inbox', address: '/ui/inbox', nav: '/ui/inbox', inspect: (seeded) => `/ui/inbox/${seeded.thread}` },
+  { name: 'Questions', address: '/ui/questions', nav: '/ui/questions', inspect: null },
   { name: 'Search', address: '/ui/search?q=widgets', nav: null, inspect: null },
 ];
 
 /** The screens whose header holds no field to narrow the list with. */
-const WITHOUT_FILTER = new Set(['Now']);
+const WITHOUT_FILTER = new Set(['Now', 'Questions']);
 
 /** @type {readonly ('light' | 'dark')[]} */
 const THEMES = ['light', 'dark'];

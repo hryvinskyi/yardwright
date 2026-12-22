@@ -168,6 +168,32 @@ of a request to a Telegram bot holds its token. No log line and no refusal at st
 
 ## Notifications
 
+### Agent questions
+
+Open **Questions** at `/ui/questions` to see your active questions and answer one. The answer is
+saved in the item's private run notes. If the machine that started the run goes offline, the answer
+waits there. Start with `yw run --wait-for-answers <item>` for automatic pickup, or start
+`yw run watch <run>` in the same checkout after a pause. A saved answer is final for that turn.
+
+Browser alerts are optional for the current tab. Keep the tab open. Browser or operating system
+limits on background tabs can delay delivery. For alerts when the browser is closed, configure
+Telegram or email below, confirm the destination with `yw notify`, then enable each destination
+separately under **Question alerts**. Existing channels start with question alerts off.
+Each enabled provider receives the item number, up to 500 characters of your question and a link
+to its card. Keep credentials and sensitive data out of questions and answers.
+
+Use **Reply** on the exact message in the linked private Telegram chat or open the card. Plain chat
+messages cannot answer a question. Email replies are not read. Follow the link and sign in to the
+right project. Disabling a channel or changing its address invalidates previous reply links in the
+bot. Check the card if the bot does not confirm your answer.
+
+The notifier checks for unanswered questions every 15 seconds. They share the hourly channel limit
+with other alerts. A transient failure follows the normal retry schedule. Delivery can repeat if
+the server stops between sending and recording a receipt. The card remains available even if a
+provider rejects a notification.
+
+### Messages and escalations
+
 yw can tell a member through Slack, Telegram or email when something waits for them and none of their sessions has
 shown it: a high or urgent message a member wrote to them (a request for a grant aside), an urgent message yw wrote
 (a request to hand over an area, a tie between two claims, an escalation's message to its parties), and an escalation
@@ -185,7 +211,7 @@ configured*).
 What each needs from you:
 
 - **`YW_PUBLIC_URL`** is the address members open yw at in a browser: the scheme and the host (and a port, if any),
-  with no path. It must be `https://`, or `http://` for `localhost`, `127.0.0.1` or `[::1]`. Every notification links
+  with no path. It must be `https://`, or `http://` for `localhost`, `127.0.0.1` or `[::1]`. Each message notification links
   to a conversation below it (`<public url>/ui/inbox/<thread>#m-<message>`), so it must be the address of the pages, the
   one Caddy serves in the compose example (`https://<YW_HOST>`, with `:<YW_PORT>` when that is not 443), not the
   container's own.
@@ -195,7 +221,7 @@ What each needs from you:
   workspace is not reached.
 - **Telegram**: create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`) and set `YW_TELEGRAM_BOT_TOKEN` and
   `YW_TELEGRAM_BOT_NAME` to the token and the username it gives you. The server reads the bot's messages by polling
-  (`getUpdates`), and only while a member's link waits for its code, so the bot must have **no webhook** set: Telegram
+  (`getUpdates`), while a link or a delivered question awaits a reply. The bot must have **no webhook** set. Telegram
   answers polling or a webhook, never both. If the bot had one, remove it with the Bot API's `deleteWebhook` before you
   start the server. Use a bot for this server alone, since a second program reading its messages takes them away from
   yw. Only a person's own chat with the bot can be linked; a code sent from a group is refused. When a chat is
@@ -901,6 +927,18 @@ conditional release and pull request settlement even when labels are off. An old
 reject a handoff after the agent has worked. Keep the journal and resume after upgrading. If an
 answer was recorded but the hold could not be lifted, retry the same answer with `yw run answer`.
 A different answer for the same turn is refused.
+
+For browser replies, upgrade the server and the local runner together. Run
+`yw run --wait-for-answers <item>` on the machine that owns the checkout. The signed-in
+owner can then reply on [Questions](../README.md#answer-in-the-browser). A saved reply
+can wait while the machine is offline. If the process has exited, start
+`yw run watch <run>` on that machine. Check `yw run log <run>` for the next stage.
+The web server records a reply and leaves the hold in place until the local handoff.
+Closing the browser does not cancel a run.
+
+Browser alerts require permission on a secure origin and an open tab with live updates.
+They are independent of the delivery channels in `yw notify`. If a member reports a
+missing alert, check the Questions page, browser permission and the tab's alert setting.
 
 After a delivering merge, `yw run status` waits for the project tracker to record it before finishing the run's
 settlement. For a project without a tracker, an authorized importer or admin reports the verified merge via

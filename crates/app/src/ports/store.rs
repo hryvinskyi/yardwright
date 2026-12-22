@@ -67,8 +67,8 @@ use crate::records::{
     AskedGrantRecord, ChannelRecord, ClaimThread, CompletionRecord, DueSend, EscalationRecord,
     GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord, MessageRecord,
     Moved, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, QueueFilter,
-    QueuePosition, QueuedItem, RaisedMessage, ReadMark, SendGroup, SendRecord, SessionRecord,
-    SourceKey, StoredNote, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord,
+    QueuePosition, QueuedItem, RaisedMessage, ReadMark, RunQuestionDelivery, SendGroup, SendRecord,
+    SessionRecord, SourceKey, StoredNote, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord,
     UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
@@ -406,6 +406,13 @@ pub trait ItemAggregateRows: Send {
         hold: HoldId,
         key: &SourceKey,
     ) -> StoreResult<()>;
+    /// This member's active holds with a matching key prefix, newest first.
+    async fn keyed_holds_by_member(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        prefix: &str,
+    ) -> StoreResult<Vec<(ItemId, Hold, String)>>;
     /// The active holds this member made on the item without a source key.
     async fn unkeyed_holds_by_member(
         &mut self,
@@ -1094,6 +1101,53 @@ pub trait NotifyRows: Send {
         project: ProjectId,
         now: OffsetDateTime,
     ) -> StoreResult<u64>;
+
+    /// The project's enabled run question channels, by member and kind's key.
+    async fn run_question_opt_ins(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<(MemberId, ChannelKind)>>;
+
+    /// Changes a member's opt-in for a confirmed email or Telegram channel. Turning it off
+    /// removes unfinished deliveries and reply links. Answers whether the setting changed.
+    async fn set_run_question_opt_in(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+        enabled: bool,
+    ) -> StoreResult<bool>;
+
+    /// Delivery progress for this member and active question hold on this channel.
+    async fn run_question_delivery(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        hold: HoldId,
+        kind: ChannelKind,
+    ) -> StoreResult<Option<RunQuestionDelivery>>;
+
+    /// Saves an attempt for an opted-in confirmed link and an active hold set by its member.
+    /// The confirmation stamp must still match. A sent row and a newer attempt remain unchanged.
+    /// An exact replay changes nothing. Answers whether the stored record changed.
+    async fn put_run_question_delivery(
+        &mut self,
+        project: ProjectId,
+        record: &RunQuestionDelivery,
+    ) -> StoreResult<bool>;
+
+    /// The active question a Telegram reply can address on this member's confirmed link.
+    async fn run_question_telegram_reply(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        confirmed_at: OffsetDateTime,
+        message_id: u64,
+    ) -> StoreResult<Option<RunQuestionDelivery>>;
+
+    /// Whether any project's active question has a Telegram message awaiting replies. A
+    /// project that moved to another server does not count.
+    async fn run_question_telegram_pending_any_project(&mut self) -> StoreResult<bool>;
 
     /// Stores a notification; answers whether it is new. When the member already has one of the
     /// same subject, whatever its state, nothing changes and the answer is `false`. One whose id

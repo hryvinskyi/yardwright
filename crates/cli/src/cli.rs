@@ -694,6 +694,9 @@ pub struct RunArgs {
     /// Another item you already hold that this pull request will deliver. Repeat for several.
     #[arg(long = "related", value_parser = ItemKey::parse)]
     pub related: Vec<ItemKey>,
+    /// Stay running and continue when you answer the agent in the web interface.
+    #[arg(long)]
+    pub wait_for_answers: bool,
 }
 
 /// What `yw run` does with runs on this machine.
@@ -724,6 +727,12 @@ pub enum RunAction {
     },
     /// Show what a run did, step by step.
     Log {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+    },
+    /// Wait for web answers to this run's questions and continue on this machine.
+    Watch {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,

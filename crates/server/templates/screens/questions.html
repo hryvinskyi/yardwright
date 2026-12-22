@@ -1,0 +1,49 @@
+{% extends "shell.html" %}
+{% block title %}Questions{% endblock %}
+{% block list %}
+<div class="bar-top"><h1 tabindex="-1">Questions</h1>
+<button type="button" class="btn" data-question-notifications hidden>Enable browser notifications</button>
+<span class="faint" role="status" data-question-notification-status></span></div>
+<div class="questions">
+{% if shell.moved.is_none() %}
+<section class="question-alerts" aria-labelledby="question-alerts">
+  <h2 id="question-alerts">Question alerts</h2>
+  {% if channels.is_empty() %}
+  <p class="dim">Telegram and email alerts are unavailable on this server. You can still answer here.</p>
+  {% else %}
+  <p class="dim">Each channel you enable receives up to 500 characters of the question and a link to this page.</p>
+  {% endif %}
+  {% for channel in channels %}
+  <form method="post" action="/ui/questions/alerts/{{ channel.kind.key() }}">
+    <input type="hidden" name="csrf" value="{{ shell.csrf }}">
+    <div>
+      <label><input type="checkbox" name="enabled" value="true"{% if channel.enabled %} checked{% endif %}{% if !channel.confirmed && !channel.enabled %} disabled{% endif %} aria-describedby="hint-{{ channel.kind.key() }}"> {% if channel.kind.key() == "telegram" %}Telegram{% else %}Email{% endif %}</label>
+      <p class="dim" id="hint-{{ channel.kind.key() }}">{% if channel.enabled && !channel.confirmed %}This channel is unavailable. Uncheck and save to turn it off.{% else if !channel.confirmed %}Connect with <code>yw notify {{ channel.kind.key() }}{% if channel.kind.key() == "email" %} you@example.com{% endif %}</code> and confirm your channel.{% else if channel.kind.key() == "telegram" %}Reply to the bot’s message or open the question in yw.{% else %}Open the link in your email to answer in yw.{% endif %}</p>
+    </div>
+    {% if channel.confirmed || channel.enabled %}<button class="btn" type="submit" aria-label="Save {{ channel.kind.key() }} alerts">Save</button>{% endif %}
+  </form>
+  {% endfor %}
+</section>
+{% endif %}
+{% for q in questions %}
+<section class="question" aria-labelledby="turn-{{ q.item }}-{{ q.run }}-{{ q.turn }}">
+  <h2 id="turn-{{ q.item }}-{{ q.run }}-{{ q.turn }}"><a href="/ui/items/{{ q.item }}">Item #{{ q.item }}</a> <span class="mono">{{ q.run }} · Turn {{ q.turn }}</span></h2>
+  <p class="question__text">{{ q.question }}</p>
+  {% if let Some(reply) = q.answer %}
+  <div class="question__reply"><strong>Answer saved</strong><p class="question__text">{{ reply }}</p>
+    <p class="faint">Waiting for the local runner to pick it up. Your answer stays here while that machine is offline.</p>
+    <details><summary>Still waiting?</summary><p>On the machine that started this run, start the watcher with <code>yw run watch {{ q.run }}</code>.</p></details></div>
+  {% else if shell.moved.is_none() %}
+  <form method="post" action="/ui/questions/{{ q.item }}/{{ q.run }}/{{ q.turn }}/answer">
+    <input type="hidden" name="csrf" value="{{ shell.csrf }}">
+    <label>Your answer<textarea name="answer" required rows="3" placeholder="Tell the agent how to proceed"></textarea></label>
+    <div class="question__foot"><span>Saved in the item's notes. Leave out passwords and tokens.</span>
+      <button class="btn btn--pri" type="submit">Send answer</button></div>
+  </form>
+  {% endif %}
+</section>
+{% else %}
+<p class="faint">No questions are waiting. When a run needs your input, its question will appear here.</p>
+{% endfor %}
+</div>
+{% endblock %}

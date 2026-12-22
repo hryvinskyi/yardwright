@@ -13,7 +13,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{
     ChannelRegistry, Clock, EventNotifier, IdGen, LinkInbox, LinkUpdate, Outgoing, Store,
-    TokenHasher,
+    StoreError, TokenHasher,
 };
 use crate::records::{ChannelRecord, ChannelState};
 use crate::use_cases::writing::{Posted, SystemPost, system_body};
@@ -34,10 +34,9 @@ pub struct LinkReport {
     pub linked: usize,
     /// How many link commands were refused.
     pub refused: usize,
-    /// How many link commands the store failed to answer; each is left unanswered, and the pass
-    /// goes on to the next message.
+    /// How many messages failed to save or process.
     pub failed: usize,
-    /// Whether the inbox could not be read this time.
+    /// Whether reading or acknowledging inbox updates failed.
     pub inbox_failed: bool,
 }
 
@@ -55,6 +54,7 @@ pub struct LinkReport {
 /// again, after a restart, messages it handed out before. The service runs it on a schedule; it
 /// acts for nobody.
 pub struct TakeChannelLinks {
+    questions: crate::use_cases::RunQuestions,
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
     ids: Arc<dyn IdGen>,
@@ -76,6 +76,7 @@ impl TakeChannelLinks {
     /// Builds the use case.
     pub fn new(deps: &Dependencies) -> Self {
         Self {
+            questions: crate::use_cases::RunQuestions::new(deps),
             store: deps.store.clone(),
             clock: deps.clock.clone(),
             ids: deps.ids.clone(),
@@ -99,7 +100,8 @@ impl TakeChannelLinks {
         let mut tx = self.store.read().await?;
         let waiting = tx
             .unexpired_link_pending_any_project(self.clock.now())
-            .await?;
+            .await?
+            || tx.run_question_telegram_pending_any_project().await?;
         drop(tx);
         if !waiting {
             return Ok(report);
@@ -113,44 +115,80 @@ impl TakeChannelLinks {
             }
         };
         let now = self.clock.now();
+        let mut through = None;
         for update in updates {
-            report.read += 1;
-            if !message_can_carry_a_code(update.sent_at, now) {
-                report.stale += 1;
-                continue;
+            if let Some(message) = update.message
+                && !self.process(&message, now, &mut report).await
+            {
+                break;
             }
-            let Some(code) = start_code(&update.text) else {
-                continue;
-            };
-            let answer = match code {
-                Some(code) if update.private => match self.link(&update, &code).await {
-                    Ok(answer) => answer,
-                    Err(failed) => {
-                        tracing::warn!(
-                            project = failed.project.map(|project| project.to_string()).as_deref(),
-                            channel = %update.chat.kind(),
-                            error = failed.code,
-                            "a chat could not be linked"
-                        );
-                        report.failed += 1;
-                        continue;
-                    }
-                },
-                _ => Answer::Refused,
-            };
-            let text = match answer {
-                Answer::Linked(text) => {
-                    report.linked += 1;
-                    text
-                }
-                Answer::Refused => {
-                    report.refused += 1;
-                    link_refused_text()
-                }
-            };
-            self.reply(&update, text).await;
+            through = Some(update.position);
+        }
+        if let Some(position) = through
+            && let Err(failure) = inbox.acknowledge(position).await
+        {
+            tracing::warn!(reason = %failure.reason, "the bot's messages could not be acknowledged");
+            report.inbox_failed = true;
         }
         Ok(report)
+    }
+
+    /// Processes a message, returning false when it must remain in the inbox for retry.
+    async fn process(
+        &self,
+        update: &LinkUpdate,
+        now: time::OffsetDateTime,
+        report: &mut LinkReport,
+    ) -> bool {
+        report.read += 1;
+        let code = start_code(&update.text);
+        if update.reply_to.is_some() && code.is_none() {
+            match self.questions.answer_telegram(update).await {
+                Ok(true) => self.reply(update, "Answer saved in yw.".to_owned()).await,
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(code = error.code(), "could not record a question reply");
+                    report.failed += 1;
+                    return !matches!(error, AppError::Store(StoreError::Backend(_)));
+                }
+            }
+            return true;
+        }
+        if !message_can_carry_a_code(update.sent_at, now) {
+            report.stale += 1;
+            return true;
+        }
+        let Some(code) = code else {
+            return true;
+        };
+        let answer = match code {
+            Some(code) if update.private => match self.link(update, &code).await {
+                Ok(answer) => answer,
+                Err(failed) => {
+                    tracing::warn!(
+                        project = failed.project.map(|project| project.to_string()).as_deref(),
+                        channel = %update.chat.kind(),
+                        error = failed.code,
+                        "a chat could not be linked"
+                    );
+                    report.failed += 1;
+                    return true;
+                }
+            },
+            _ => Answer::Refused,
+        };
+        let text = match answer {
+            Answer::Linked(text) => {
+                report.linked += 1;
+                text
+            }
+            Answer::Refused => {
+                report.refused += 1;
+                link_refused_text()
+            }
+        };
+        self.reply(update, text).await;
+        true
     }
 
     /// Links the update's chat to the member whose pending link this code is, when it still may

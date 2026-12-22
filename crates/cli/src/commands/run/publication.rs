@@ -86,6 +86,23 @@ fn belongs_to(
 }
 
 pub(super) async fn verify_claims(connection: &Connection, record: &Record) -> Result<(), Failure> {
+    verify_recorded_claims(connection, record, false).await
+}
+
+pub(super) async fn verify_waiting_claims(
+    connection: &Connection,
+    record: &Record,
+) -> Result<(), Failure> {
+    // A watcher does not renew claims while an agent waits for a person.
+    // The existing answer path renews the claim before starting the agent.
+    verify_recorded_claims(connection, record, true).await
+}
+
+async fn verify_recorded_claims(
+    connection: &Connection,
+    record: &Record,
+    allow_stale: bool,
+) -> Result<(), Failure> {
     if record.primary.is_none() {
         return Err(Failure::refused(
             "run_claim_changed",
@@ -102,6 +119,7 @@ pub(super) async fn verify_claims(connection: &Connection, record: &Record) -> R
         if !status
             .live
             .iter()
+            .chain(status.stale.iter().filter(|_| allow_stale))
             .any(|held| belongs_to(&held.claim, link, connection, run))
         {
             return Err(Failure::refused(
