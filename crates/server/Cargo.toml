@@ -45,9 +45,9 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["json", "fmt"] }
 yw-search = { path = "../search" }
 yw-embed-candle = { path = "../embed-candle", optional = true }
-yw-token-cipher = { version = "0.5.1", path = "../token-cipher" }
+yw-token-cipher = { version = "0.6.0", path = "../token-cipher" }
 zeroize = "1.9.2"
-yw-tracker-github = { version = "0.5.1", path = "../tracker-github" }
+yw-tracker-github = { version = "0.6.0", path = "../tracker-github" }
 async-trait = "0.1.92"
 
 [dev-dependencies]

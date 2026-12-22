@@ -5010,7 +5010,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5045,7 +5045,7 @@ dependencies = [
 
 [[package]]
 name = "yw"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -5084,7 +5084,7 @@ dependencies = [
 
 [[package]]
 name = "yw-agent-host"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5097,7 +5097,7 @@ dependencies = [
 
 [[package]]
 name = "yw-app"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-lock",
  "async-trait",
@@ -5115,7 +5115,7 @@ dependencies = [
 
 [[package]]
 name = "yw-client"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "apple-native-keyring-store",
  "dbus-secret-service-keyring-store",
@@ -5150,7 +5150,7 @@ dependencies = [
 
 [[package]]
 name = "yw-domain"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "globset",
  "regex",
@@ -5162,7 +5162,7 @@ dependencies = [
 
 [[package]]
 name = "yw-e2e"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -5170,7 +5170,7 @@ dependencies = [
 
 [[package]]
 name = "yw-embed-candle"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "candle-core",
@@ -5192,14 +5192,14 @@ dependencies = [
 
 [[package]]
 name = "yw-fake-endpoints"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "yw-host-claude-code"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5211,7 +5211,7 @@ dependencies = [
 
 [[package]]
 name = "yw-host-codex"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "nix 0.32.0",
  "serde",
@@ -5224,7 +5224,7 @@ dependencies = [
 
 [[package]]
 name = "yw-notify"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "lettre",
@@ -5242,7 +5242,7 @@ dependencies = [
 
 [[package]]
 name = "yw-run"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5253,7 +5253,7 @@ dependencies = [
 
 [[package]]
 name = "yw-run-local"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "httpdate",
  "nix 0.31.3",
@@ -5270,7 +5270,7 @@ dependencies = [
 
 [[package]]
 name = "yw-search"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "tempfile",
@@ -5285,7 +5285,7 @@ dependencies = [
 
 [[package]]
 name = "yw-secret"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "hmac 0.13.0",
  "serde",
@@ -5299,7 +5299,7 @@ dependencies = [
 
 [[package]]
 name = "yw-secret-host"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "chacha20poly1305",
  "close_fds",
@@ -5322,7 +5322,7 @@ dependencies = [
 
 [[package]]
 name = "yw-secret-macos"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "apple-localauthentication",
  "block2",
@@ -5339,7 +5339,7 @@ dependencies = [
 
 [[package]]
 name = "yw-server"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "askama",
  "async-trait",
@@ -5375,7 +5375,7 @@ dependencies = [
 
 [[package]]
 name = "yw-store-sqlite"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -5393,7 +5393,7 @@ dependencies = [
 
 [[package]]
 name = "yw-test-server"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "axum",
  "semver",
@@ -5413,7 +5413,7 @@ dependencies = [
 
 [[package]]
 name = "yw-token-cipher"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "chacha20poly1305",
  "sha2 0.11.3",
@@ -5425,7 +5425,7 @@ dependencies = [
 
 [[package]]
 name = "yw-tracker-github"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "reqwest",

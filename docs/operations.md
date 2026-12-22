@@ -990,8 +990,9 @@ conflict that somebody settled, or with anything else in it, is a commit the run
 Git 2.41 or newer.
 
 `yw run resume <run>` follows `[run.ci]` as it reads now, not as it read when the run started. The other settings stay
-those of the start. You can change `[run.ci]` while other runs work: they keep what it said when they started. If `run.toml` is not valid, the run does not resume.
-If `[run.ci]` is gone, a run that waited for the checks is left to you.
+those of the start. You can change `[run.ci]` while other runs work: they keep what it said when
+they started. If `run.toml` is not valid, the run does not resume. If `[run.ci]` is gone, a run that waited for the
+checks is left to you.
 
 `yw --json run status` says where the checks stand in `ci`: the `commit` they judge, the `outcome` of the last wait and
 whether the comment is posted (`commented`). `outcome` is `accepted`, `refused`, `interrupted`, `timed_out` or
@@ -1938,6 +1939,18 @@ use `yw run resume <run>`.
 1. Upgrade the server. Runs on 0.5.1 clients work on while it restarts; a run on a 0.5.0 client stops when it misses the
    server, so let such runs end first.
 2. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.5.1 (see [Client versions](#client-versions)).
+
+**0.6.0, a run brings the base in, and tells a failure of the machine from one of the work.** The schema and the server's
+calls are those of 0.5.1, so going back to 0.5.1 needs no snapshot. The change is in the client. On deploy:
+
+1. Upgrade the server.
+2. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.6.0 (see [Client versions](#client-versions)).
+3. Look at the commands of `[[run.prepare]]`, `[[run.checks]]` and `[[run.before_push]]`. One that exits with status 75
+   for a reason of the work is now run again and then ends the run; give it another status
+   (see [Tell a failure of the machine from a failure of the work](#tell-a-failure-of-the-machine-from-a-failure-of-the-work)).
+4. To use `bring_in_base`, let the runs of older clients end and upgrade the client on every machine that shares the
+   checkout first. A client of 0.5.1 or older does not know the key and refuses `run.toml` with it, also in the middle of
+   a run. Before you go back to such a client, take the key out.
 
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
