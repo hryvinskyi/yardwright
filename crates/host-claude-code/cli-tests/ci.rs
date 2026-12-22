@@ -746,15 +746,14 @@ fn a_text_whose_answer_was_lost_is_still_the_runs_to_change() {
     assert!(body.contains(&format!("Checked commit `{head}`")), "{body}");
 }
 
-#[test]
-fn a_fix_stays_published_when_the_base_moves_right_after_its_push() {
-    let lab = meddled("", "");
+/// Has somebody else's commit reach the base right after the run pushed its work of `round`.
+fn base_moves_after_push(lab: &Lab, round: u32) {
     let hook = lab.remote().join("hooks/post-receive");
     fs::create_dir_all(hook.parent().unwrap()).unwrap();
     fs::write(
         &hook,
         format!(
-            "#!/bin/sh\n[ \"$(cat '{}')\" = 2 ] || exit 0\nexport GIT_AUTHOR_NAME=Bob GIT_AUTHOR_EMAIL=bob@example.com\n\
+            "#!/bin/sh\n[ \"$(cat '{}')\" = {round} ] || exit 0\nexport GIT_AUTHOR_NAME=Bob GIT_AUTHOR_EMAIL=bob@example.com\n\
              export GIT_COMMITTER_NAME=Bob GIT_COMMITTER_EMAIL=bob@example.com\n\
              git update-ref refs/heads/main \"$(git commit-tree -p main -m Later 'main^{{tree}}')\"\n",
             lab.bin.join("implement-count").display()
@@ -767,6 +766,25 @@ fn a_fix_stays_published_when_the_base_moves_right_after_its_push() {
         .status()
         .unwrap();
     assert!(made.success());
+}
+
+#[test]
+fn a_run_that_brings_the_base_in_opens_its_pull_request_when_the_base_moved_after_the_push() {
+    let lab = watched("", "person = [\"advisories\"]\nbring_in_base = true");
+    base_moves_after_push(&lab, 1);
+    let base = git(&lab.remote(), &["rev-parse", "main"]);
+    let item = lab.item(79, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let out = text(&ran.stdout);
+    assert_ne!(base, git(&lab.remote(), &["rev-parse", "main"]));
+    assert!(out.contains("the comment was posted"), "{out}");
+    assert_eq!((lab.creates(), lab.calls("implement")), (1, 1));
+}
+
+#[test]
+fn a_fix_stays_published_when_the_base_moves_right_after_its_push() {
+    let lab = meddled("", "");
+    base_moves_after_push(&lab, 2);
     let base = git(&lab.remote(), &["rev-parse", "main"]);
     let item = lab.item(63, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);

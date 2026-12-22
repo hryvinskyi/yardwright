@@ -1030,6 +1030,9 @@ one. If GitHub cannot merge the two, or the checks refuse the new commit, the ru
 agent's worktree does not hold that merge. The checks named in `person` must also run on the commits of the base. If the
 base gets the fix later, `yw run resume <run>` looks again.
 
+With `bring_in_base` a run also opens its pull request when the base moved right after the push, and GitHub's checks
+judge the two together. Without it such a run ends, and a new one checks and reviews the work on the new base.
+
 The run goes on with such a merge whoever asked GitHub for it, but only when GitHub signed it and it holds exactly what
 Git on this machine makes of the two commits, without your merge drivers, attributes and rename settings. A merge with a
 conflict that somebody settled, or with anything else in it, is a commit the run did not push. `bring_in_base` needs

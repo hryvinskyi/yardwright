@@ -668,12 +668,15 @@ fn dispatch(
             "the local policy or tree changed after publication started".to_owned(),
         );
     }
+    // The base of an open pull request moves on without it. A run that brings the base in opens one on
+    // an older base too: the forge then checks the two together.
+    let may_be_behind =
+        updated(record).is_some() || settings.ci.as_ref().is_some_and(|ci| ci.bring_in_base);
     // Confirm both refs in the same advertisement after push or evidence collection.
     match clock.account(trees.publication_heads(&settings.base, target), record) {
-        // The base of an open pull request moves on without it.
         Ok((Some(base), Some(head)))
-            if head == target.head && (base == place.base || updated(record).is_some()) => {}
-        Ok((Some(base), _)) if base != place.base && updated(record).is_none() => {
+            if head == target.head && (base == place.base || may_be_behind) => {}
+        Ok((Some(base), _)) if base != place.base && !may_be_behind => {
             return stop_publication(
                 journal,
                 record,
