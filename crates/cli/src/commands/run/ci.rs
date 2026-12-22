@@ -1,6 +1,7 @@
 //! The forge's checks on a run's open pull request: waited for, returned to the agent when they
 //! refuse the commit, and answered with the repository's comment when they accept it.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -209,7 +210,8 @@ async fn answer(
                         return Ok(Answer::Left(CiOutcome::Interrupted));
                     }
                     CiStanding::Cancelled => {
-                        if ci.reruns >= watch.settings.reruns || !restart(watch, target, &jobs, ci)
+                        if ci.reruns >= watch.settings.reruns
+                            || !started_again(watch, target, &jobs, ci)
                         {
                             return Ok(Answer::Left(CiOutcome::Interrupted));
                         }
@@ -217,7 +219,9 @@ async fn answer(
                         checkpoint(journal, record)?;
                     }
                     CiStanding::Refused => {
-                        if ci.reruns < watch.settings.reruns && restart(watch, target, &jobs, ci) {
+                        if ci.reruns < watch.settings.reruns
+                            && started_again(watch, target, &jobs, ci)
+                        {
                             journal.note("ci_refused_jobs_started_again");
                             checkpoint(journal, record)?;
                         } else if !base_is_in && mended(watch, target, &checks) {
@@ -328,41 +332,60 @@ fn mended(watch: &Watch<'_>, target: &PublicationTarget, checks: &[CiCheck]) -> 
     })
 }
 
-/// Starts the refused jobs again, and those that were cut off where the forge can; whether every
-/// refused one could be, and one at all.
-fn restart(
+/// Starts the refused jobs again by `rerun`, which says whether the forge took a workflow, and then
+/// those that were cut off. Whether every refused one could be; where none refused, whether every one
+/// that was cut off could.
+fn restart(jobs: &[CiJob], ci: &mut CiRecord, rerun: impl Fn(u64) -> bool) -> bool {
+    let of = |standing: CiStanding| {
+        jobs.iter()
+            .filter(move |job| job.check.standing == standing)
+    };
+    let Some(refused) = of(CiStanding::Refused)
+        .map(|job| job.workflow)
+        .collect::<Option<BTreeSet<_>>>()
+    else {
+        return false;
+    };
+    let cut_off: BTreeSet<_> = of(CiStanding::Cancelled)
+        .filter_map(|job| job.workflow)
+        .filter(|workflow| !refused.contains(workflow))
+        .collect();
+    if refused.is_empty() && cut_off.is_empty() {
+        return false;
+    }
+    ci.reruns += 1;
+    let mut again = |workflow: &u64| {
+        let taken = rerun(*workflow);
+        if taken {
+            ci.restarted.extend(
+                of(CiStanding::Refused)
+                    .chain(of(CiStanding::Cancelled))
+                    .filter(|job| job.workflow == Some(*workflow))
+                    .filter_map(|job| job.job),
+            );
+        }
+        taken
+    };
+    if !refused.iter().all(&mut again) {
+        return false;
+    }
+    let every_other = cut_off.iter().all(again);
+    every_other || !refused.is_empty()
+}
+
+fn started_again(
     watch: &Watch<'_>,
     target: &PublicationTarget,
     jobs: &[CiJob],
     ci: &mut CiRecord,
 ) -> bool {
-    let unanswered = || {
-        jobs.iter().filter(|job| match job.check.standing {
-            CiStanding::Refused => true,
-            CiStanding::Cancelled => job.workflow.is_some(),
-            _ => false,
-        })
-    };
-    let Some(workflows) = unanswered()
-        .map(|job| job.workflow)
-        .collect::<Option<std::collections::BTreeSet<_>>>()
-        .filter(|workflows| !workflows.is_empty())
-    else {
-        return false;
-    };
-    ci.reruns += 1;
-    for workflow in workflows {
-        if let Err(error) = watch.forge.rerun_failed(target, workflow) {
-            tracing::debug!(%error, "the jobs could not be started again");
-            return false;
-        }
-        ci.restarted.extend(
-            unanswered()
-                .filter(|job| job.workflow == Some(workflow))
-                .filter_map(|job| job.job),
-        );
-    }
-    true
+    restart(jobs, ci, |workflow| {
+        watch
+            .forge
+            .rerun_failed(target, workflow)
+            .inspect_err(|error| tracing::debug!(%error, "the jobs could not be started again"))
+            .is_ok()
+    })
 }
 
 /// What the checks say once all have answered. A refusal is an agent's to answer where the commit
@@ -494,5 +517,56 @@ pub(super) fn describe(record: &Record) -> &'static str {
             ": somebody pushed another commit, which the run left alone"
         }
         None => "",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(id: u64, workflow: Option<u64>, standing: CiStanding) -> CiJob {
+        CiJob {
+            check: CiCheck {
+                name: format!("job {id}"),
+                standing,
+            },
+            job: Some(id),
+            workflow,
+        }
+    }
+
+    #[test]
+    fn a_job_that_was_cut_off_never_keeps_a_refused_one_from_running_again() {
+        use CiStanding::{Cancelled, Refused};
+        let refused = || job(1, Some(31), Refused);
+        let cut_off = || job(2, Some(30), Cancelled);
+        for (jobs, taken, went_on, restarted) in [
+            (vec![cut_off(), refused()], vec![30, 31], true, vec![1, 2]),
+            (vec![cut_off(), refused()], vec![31], true, vec![1]),
+            (vec![cut_off(), refused()], vec![30], false, vec![]),
+            (vec![cut_off()], vec![30], true, vec![2]),
+            (vec![cut_off()], vec![], false, vec![]),
+            (
+                vec![refused(), job(3, None, Refused)],
+                vec![31],
+                false,
+                vec![],
+            ),
+            (
+                vec![refused(), job(3, None, Cancelled)],
+                vec![31],
+                true,
+                vec![1],
+            ),
+        ] {
+            let head = CommitSha::parse("0000000000000000000000000000000000000001").unwrap();
+            let mut ci = CiRecord::of(head);
+            let answer = restart(&jobs, &mut ci, |workflow| taken.contains(&workflow));
+            assert_eq!(
+                (answer, ci.restarted.into_iter().collect::<Vec<_>>()),
+                (went_on, restarted),
+                "{jobs:?} where the forge takes {taken:?}"
+            );
+        }
     }
 }

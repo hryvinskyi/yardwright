@@ -117,6 +117,8 @@ fn a_run_the_machine_held_up_tells_why_and_resumes_at_the_same_checks() {
         "{line}"
     );
 
+    // Long enough for a claim that nothing renews to go stale.
+    lab.server.advance(time::Duration::hours(25));
     let resumed = lab.yw(&["run", "resume", &key]);
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));
     assert!(

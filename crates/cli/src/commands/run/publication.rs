@@ -486,7 +486,7 @@ async fn advance_once(
     }
     // A matching remote head can have arrived independently of this run.
     // Only an already identified PR takes the reconciliation path above.
-    if !verify_before_push(journal, record, work, clock)? {
+    if !verify_before_push(journal, record, work, needs_push, clock)? {
         return Ok(());
     }
     if let Err(failure) = clock.account(verify_claims(connection, record).await, record) {
@@ -567,6 +567,7 @@ fn verify_before_push(
     journal: &Journal,
     record: &mut Record,
     work: &Advance<'_>,
+    needs_push: bool,
     clock: &PublicationClock,
 ) -> Result<bool, Failure> {
     let (stage, started) = begin_stage(journal, record, Stage::BeforePush)?;
@@ -600,9 +601,20 @@ fn verify_before_push(
             Ok(true)
         }
         Err((step, _)) => {
-            stop_publication(journal, record, step, Spent::default())?;
+            not_accepted(record, step, needs_push);
+            checkpoint(journal, record)?;
             Ok(false)
         }
+    }
+}
+
+/// Settles a run whose commands before the push did not accept its work. Held up once the forge has
+/// the commit, the run keeps its attempt: nothing else says that the branch there is its own.
+fn not_accepted(record: &mut Record, step: Step, needs_push: bool) {
+    record.progress.run = settle(&record.progress.run, step);
+    record.pending = None;
+    if needs_push || record.progress.run.held_up().is_none() {
+        record.publication = None;
     }
 }
 
@@ -1066,5 +1078,43 @@ mod accounting {
         assert_eq!(run.spent().worked(), Duration::seconds(19));
         clock.charge(&mut run, Duration::seconds(8));
         assert_eq!(run.spent().worked(), Duration::seconds(19));
+    }
+}
+
+#[cfg(test)]
+mod before_push {
+    use super::*;
+
+    #[test]
+    fn only_a_run_held_up_after_its_push_goes_on_with_the_same_publication() {
+        let sha = CommitSha::parse("0000000000000000000000000000000000000001").unwrap();
+        let mut record = super::super::initial_journal::initial()
+            .persist(|_| Ok(()))
+            .unwrap();
+        record.publication = Some(PublicationAttempt {
+            target: PublicationTarget {
+                run: record.progress.run.key().clone(),
+                repository: "acme/api".to_owned(),
+                base: BranchName::parse("release").unwrap(),
+                branch: BranchName::parse("alice/work").unwrap(),
+                head: sha,
+                items: vec![ItemId(1)],
+                issues: Vec::new(),
+                checks: 1,
+                account: None,
+            },
+            phase: PublicationPhase::RetryCreate,
+        });
+        let held_up = || Step::HeldUp("no memory".to_owned());
+        for (step, needs_push, kept) in [
+            (held_up(), false, true),
+            (held_up(), true, false),
+            (Step::Stopped, false, false),
+        ] {
+            let mut record = record.clone();
+            let told = format!("{step:?}, needs_push {needs_push}");
+            not_accepted(&mut record, step, needs_push);
+            assert_eq!(record.publication.is_some(), kept, "{told}");
+        }
     }
 }

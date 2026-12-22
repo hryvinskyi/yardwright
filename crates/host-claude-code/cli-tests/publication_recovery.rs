@@ -2,6 +2,8 @@ use std::fs;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use serde_json::Value;
+
 use super::{Lab, git, lab, text};
 
 #[path = "publication_destination.rs"]
@@ -157,14 +159,32 @@ fn a_resumed_first_push_rechecks_and_reviews_when_its_base_changed() {
 
 #[test]
 fn confirmed_permission_refusal_can_retry_creation_without_repeating_agents() {
+    retries_creation(74, |_| {});
+}
+
+#[test]
+fn a_run_held_up_after_its_push_opens_its_pull_request_once_resumed() {
+    retries_creation(75, |record| {
+        record["pending"] = Value::Null;
+        record["progress"]["run"]["held_up"] = "The check 'evidence' found no disk.".into();
+    });
+}
+
+/// A run whose pull request the forge refused once opens it when resumed, with `meanwhile` done to
+/// its journal before that.
+fn retries_creation(number: u32, meanwhile: impl Fn(&mut Value)) {
     let lab = lab(true);
-    let item = lab.item(74, "Skip refunds of zero");
+    let item = lab.item(number, "Skip refunds of zero");
     let refusal = lab.bin.join("refuse-create");
     fs::write(&refusal, "").unwrap();
     let denied = lab.yw(&["run", &item]);
     assert!(denied.status.success(), "{}", text(&denied.stderr));
     assert_eq!(lab.creates(), 0);
     let key = Lab::key(&denied);
+    let journal = lab.journal(&key);
+    let mut record: Value = serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
+    meanwhile(&mut record);
+    fs::write(&journal, serde_json::to_vec(&record).unwrap()).unwrap();
     fs::remove_file(refusal).unwrap();
     let resumed = lab.yw(&["run", "resume", &key]);
     assert!(

@@ -306,6 +306,7 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
                     "The publication has no recorded run policy.",
                 )
             })?;
+        claim_held_up(&connection, &journal, &mut record, ctx).await?;
         journal.note("resumed");
         let (stop, _signals) = stop_on_signals(&journal);
         return drive(&connection, &journal, record, &settings, None, ctx, stop).await;
@@ -335,6 +336,7 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         println!("Run {key} waits for your answer. {}", how_to_answer(key));
         return Ok(());
     }
+    claim_held_up(&connection, &journal, &mut record, ctx).await?;
     journal.note("resumed");
     let (stop, _signals) = stop_on_signals(&journal);
     drive(
@@ -1302,6 +1304,25 @@ async fn begin_claim(
     record.claim_in_flight = true;
     checkpoint(journal, record)?;
     Ok(session)
+}
+
+/// Claims the item of a run that was held up again: nothing renewed the claim while the run waited
+/// for the person, and no pull request is opened under a stale one.
+async fn claim_held_up(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+    ctx: &Context,
+) -> Result<(), Failure> {
+    if record.progress.run.held_up().is_none() {
+        return Ok(());
+    }
+    confirm_slot(connection, ctx, record).await?;
+    publication::verify_waiting_claims(connection, record).await?;
+    let session = begin_claim(connection, journal, record).await?;
+    let claimed = claim(connection, record, session).await?;
+    remember_claim(connection, record, claimed).await?;
+    checkpoint(journal, record)
 }
 
 /// Claims the run's item, or claims it again, with its areas and the branch of its tree.
@@ -2409,14 +2430,14 @@ fn principal(ctx: &Context) -> Principal {
 mod initial_journal {
     use super::*;
 
-    #[test]
-    fn the_first_write_includes_the_destination_even_if_startup_ends_there() {
+    /// A run as it starts, with nothing done yet.
+    pub(super) fn initial() -> InitialRun {
         let key = RunKey::parse("r-0123456789ab").unwrap();
         let settings = RunSettings::parse(
             "[run]\nbase='origin/release'\n[[run.checks]]\nname='build'\ncommand='true'",
         )
         .unwrap();
-        let initial = InitialRun {
+        InitialRun {
             title: "Adjust totals".into(),
             text: String::new(),
             checkout: PathBuf::from("widgets"),
@@ -2430,9 +2451,13 @@ mod initial_journal {
             },
             related: Vec::new(),
             destination: Destination::new("acme/api", "release"),
-        };
+        }
+    }
+
+    #[test]
+    fn the_first_write_includes_the_destination_even_if_startup_ends_there() {
         let mut first = Vec::new();
-        let result = initial.persist(|record| {
+        let result = initial().persist(|record| {
             first = serde_json::to_vec(record).unwrap();
             Err(std::io::ErrorKind::Interrupted.into())
         });

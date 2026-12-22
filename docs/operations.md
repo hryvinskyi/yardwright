@@ -988,6 +988,13 @@ its claim. `yw run status` shows it as `held up`, with the command and the file 
 the `reason` is `held_up`. Settle the cause, then use `yw run resume <run>`: the run does that step again, and the work,
 its checks and its review from before stay valid. To give the run up, use `yw run stop <run>`.
 
+No process renews the claim or the hold on the worktree meanwhile. Two limits follow:
+
+- The claim goes stale after `stale_after`, and `yw run resume` renews it. If another person took the item over, the run
+  does not resume. A stale claim on a related item is not renewed: claim that item again first.
+- A worktree from the pool stays with the run for 12 hours. After that, `yw run resume` answers `run_pool_lease_lost` and
+  the run cannot go on. The commits it made stay on its branch.
+
 This holds for `[[run.prepare]]`, `[[run.checks]]` and `[[run.before_push]]`. Any other status except 0 means that the
 work does not hold.
 
@@ -1036,8 +1043,10 @@ one. If GitHub cannot merge the two, or the checks refuse the new commit, the ru
 agent's worktree does not hold that merge. The checks named in `person` must also run on the commits of the base. If the
 base gets the fix later, `yw run resume <run>` looks again.
 
-With `bring_in_base` a run also opens its pull request when the base moved right after the push, and GitHub's checks
-judge the two together. Without it such a run ends, and a new one checks and reviews the work on the new base.
+With `bring_in_base` a run also opens its pull request when the base moved right after the push. The checks that GitHub
+runs on the event `pull_request` judge the work merged with the new base. A check that runs on `push` judges the branch
+alone, so name at least one `pull_request` check in `required`. Without `bring_in_base` such a run ends, and a new one
+checks and reviews the work on the new base.
 
 The run goes on with such a merge whoever asked GitHub for it, but only when GitHub signed it and it holds exactly what
 Git on this machine makes of the two commits, without your merge drivers, attributes and rename settings. A merge with a
@@ -1047,8 +1056,8 @@ Git 2.41 or newer.
 `yw run resume <run>` follows `[run.ci]` as it reads now, not as it read when the run started. The other settings stay
 those of the start. You can change `[run.ci]`, the limits of a run and the `timeout` of `[run.implementer_profile]` and
 `[run.reviewer_profile]` while other runs work: they keep what these said when they started. After a change of any other
-setting, a run that has not published yet ends without a pull request. If `run.toml` is not valid, the run does not
-resume. If `[run.ci]` is gone, a run that waited for the checks is left to you.
+setting, a run at work that has not published yet ends without a pull request, and an interrupted one does not resume
+until you take the change back. If `run.toml` is not valid, the run does not resume. If `[run.ci]` is gone, a run that waited for the checks is left to you.
 
 `yw --json run status` says where the checks stand in `ci`: the `commit` they judge, the `outcome` of the last wait and
 whether the comment is posted (`commented`). `outcome` is `accepted`, `refused`, `interrupted`, `timed_out` or

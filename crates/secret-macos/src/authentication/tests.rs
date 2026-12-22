@@ -10,7 +10,11 @@ fn where_the_system_cannot_ask_nobody_is_confirmed() {
     let silent = SystemAuthentication { interaction: false };
 
     assert_eq!(
-        silent.confirm("a yw test", Duration::from_secs(120), &Withdrawal::default()),
+        silent.confirm(
+            "a yw test",
+            Duration::from_secs(120),
+            &Withdrawal::default()
+        ),
         Err(Declined::Refused)
     );
 }
