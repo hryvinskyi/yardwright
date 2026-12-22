@@ -21,6 +21,16 @@ use crate::trees::TreeError;
 const KEPT_LINES: usize = 60;
 const KEPT_BYTES: usize = 8 * 1024;
 
+/// The exit status by which a command says that something other than the work made it fail:
+/// `EX_TEMPFAIL` of sysexits.h, a failure that may be gone when the command runs again.
+const NOT_THE_WORK: i32 = 75;
+
+/// How long such a command is left alone before each further run of it.
+const WAITS: [Duration; 2] = [Duration::from_secs(60), Duration::from_secs(5 * 60)];
+
+/// How often a wait looks whether a person stopped the run.
+const POLL: Duration = Duration::from_millis(50);
+
 /// What became of the checks.
 #[derive(Debug)]
 pub struct Checked {
@@ -39,7 +49,7 @@ pub enum CheckedOutcome {
     OutOfTime,
     /// A person stopped them; the one at work was ended with everything it started.
     Stopped,
-    /// One could not be run; the sentence says why.
+    /// One could not be run, or never judged the work; the sentence says why.
     NotRun(String),
     /// A command changed the assigned tree.
     WorkChanged(String),
@@ -50,6 +60,7 @@ pub struct Checker<'a> {
     environment: Environment<'a>,
     grace: Duration,
     stop: Arc<AtomicBool>,
+    waits: Vec<Duration>,
 }
 
 impl<'a> Checker<'a> {
@@ -60,7 +71,16 @@ impl<'a> Checker<'a> {
             environment,
             grace,
             stop,
+            waits: WAITS.to_vec(),
         }
+    }
+
+    /// Runs a command that says the work is not at fault again after each of `waits`, in place of
+    /// the usual ones.
+    #[must_use]
+    pub fn trying_again_after(mut self, waits: Vec<Duration>) -> Self {
+        self.waits = waits;
+        self
     }
 
     /// Runs every one of `commands` at `place`, the ones after a failed one too, so that an agent
@@ -78,41 +98,73 @@ impl<'a> Checker<'a> {
         verify_tree: impl Fn() -> Result<(), TreeError>,
     ) -> Checked {
         let started = Instant::now();
-        let mut checks = Vec::new();
-        let mut outcome = None;
-        for command in commands {
-            let left = time.saturating_sub(started.elapsed());
+        let left = || time.saturating_sub(started.elapsed());
+        let judged: Result<Vec<Check>, CheckedOutcome> = commands
+            .iter()
+            .map(|command| self.judged(command, place, left, evidence_head, &verify_tree))
+            .collect();
+        Checked {
+            took: started.elapsed(),
+            outcome: match judged.map(Checks::new) {
+                Ok(Ok(checks)) => CheckedOutcome::Ran(checks),
+                Ok(Err(error)) => CheckedOutcome::NotRun(error.to_string()),
+                Err(ended) => ended,
+            },
+        }
+    }
+
+    /// What a command says of the work, run again while it says that the work is not at fault; how
+    /// the checks end when it says nothing of the work.
+    fn judged(
+        &self,
+        command: &CheckCommand,
+        place: Place<'_>,
+        left: impl Fn() -> Duration,
+        evidence_head: Option<&CommitSha>,
+        verify_tree: impl Fn() -> Result<(), TreeError>,
+    ) -> Result<Check, CheckedOutcome> {
+        let mut waits = self.waits.iter();
+        loop {
             if self.stop.load(Ordering::Relaxed) {
-                outcome = Some(CheckedOutcome::Stopped);
-                break;
+                return Err(CheckedOutcome::Stopped);
             }
-            if left.is_zero() {
-                outcome = Some(CheckedOutcome::OutOfTime);
-                break;
+            if left().is_zero() {
+                return Err(CheckedOutcome::OutOfTime);
             }
-            match self.one(command, place, left, evidence_head) {
-                Ok(Ok(check)) => checks.push(check),
-                Ok(Err(ended)) => outcome = Some(ended),
+            let said = self.one(command, place, left(), evidence_head);
+            verify_tree()
+                .map_err(|error| CheckedOutcome::WorkChanged(error.diagnostic().to_owned()))?;
+            let output = match said {
+                Ok(Ok(Said::Judged(check))) => return Ok(check),
+                Ok(Ok(Said::NotTheWork(output))) => output,
+                Ok(Err(ended)) => return Err(ended),
                 Err(error) => {
-                    outcome = Some(CheckedOutcome::NotRun(format!(
+                    return Err(CheckedOutcome::NotRun(format!(
                         "The check '{}' could not be run: {error}",
                         command.name
                     )));
                 }
-            }
-            if let Err(error) = verify_tree() {
-                outcome = Some(CheckedOutcome::WorkChanged(error.diagnostic().to_owned()));
-            }
-            if outcome.is_some() {
+            };
+            let Some(wait) = waits.next() else {
+                return Err(CheckedOutcome::NotRun(format!(
+                    "The check '{}' says each time that something other than the work made it \
+                     fail (exit status {NOT_THE_WORK}):\n{output}",
+                    command.name
+                )));
+            };
+            self.pause((*wait).min(left()));
+        }
+    }
+
+    /// Waits for `time`, or until a person stops the run.
+    fn pause(&self, time: Duration) {
+        let started = Instant::now();
+        while !self.stop.load(Ordering::Relaxed) {
+            let left = time.saturating_sub(started.elapsed());
+            if left.is_zero() {
                 break;
             }
-        }
-        Checked {
-            took: started.elapsed(),
-            outcome: outcome.unwrap_or_else(|| match Checks::new(checks) {
-                Ok(checks) => CheckedOutcome::Ran(checks),
-                Err(error) => CheckedOutcome::NotRun(error.to_string()),
-            }),
+            std::thread::sleep(left.min(POLL));
         }
     }
 
@@ -123,7 +175,7 @@ impl<'a> Checker<'a> {
         place: Place<'_>,
         time: Duration,
         evidence_head: Option<&CommitSha>,
-    ) -> io::Result<Result<Check, CheckedOutcome>> {
+    ) -> io::Result<Result<Said, CheckedOutcome>> {
         let cwd = if evidence_head.is_some() {
             let records = place.records.canonicalize()?;
             if records.starts_with(place.tree.canonicalize()?) {
@@ -157,12 +209,24 @@ impl<'a> Checker<'a> {
             Ended::OutOfTime => return Ok(Err(CheckedOutcome::OutOfTime)),
             Ended::Stopped => return Ok(Err(CheckedOutcome::Stopped)),
         };
-        Ok(Ok(Check {
+        let output = end_of(&log)?;
+        if status.code() == Some(NOT_THE_WORK) {
+            return Ok(Ok(Said::NotTheWork(output)));
+        }
+        Ok(Ok(Said::Judged(Check {
             name: check.name.clone(),
             passed: status.success(),
-            output: end_of(&log)?,
-        }))
+            output,
+        })))
     }
+}
+
+/// What one run of a command says.
+enum Said {
+    /// Whether the work holds.
+    Judged(Check),
+    /// Nothing about the work: something else made the command fail, and these are its last lines.
+    NotTheWork(String),
 }
 
 /// The last lines of what a check printed.

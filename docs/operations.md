@@ -930,6 +930,16 @@ a required result is absent, stale or unsuccessful. A successful command is only
 verifier. An independent process review, a documentation check and a journal entry each need their
 own evidence if required by the project.
 
+### Tell a failure of the machine from a failure of the work
+
+A command can fail for a reason the work has nothing to do with: the machine ran out of memory, or a service the tests
+need is down. Have the command exit with status 75 then (`EX_TEMPFAIL`). The run sends nothing back to the agent and
+spends no fix round. It runs the command again after 1 minute, and once more after another 5. If the command exits with
+75 all three times, the run ends and shows the last lines it printed. The waits count toward `time`.
+
+This holds for `[[run.prepare]]`, `[[run.checks]]` and `[[run.before_push]]`. Any other status except 0 means that the
+work does not hold.
+
 ### Follow the checks on the pull request
 
 By default a run ends its work when the pull request is open. With `[run.ci]` in `.git/yw/run.toml` it also waits
