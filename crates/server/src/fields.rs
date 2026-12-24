@@ -3,10 +3,14 @@
 
 use std::fmt::Display;
 
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
 use yw_app::AppError;
 use yw_app::error::Missing;
 use yw_app::use_cases::EventCursor;
 use yw_domain::ids::{ActionId, EventId, GrantId, HoldId, ItemId, MessageId, SessionId, ThreadId};
+use yw_domain::run::RunKey;
 
 use crate::error::ApiError;
 
@@ -99,6 +103,36 @@ pub fn hold_in_path(text: &str) -> Result<HoldId, ApiError> {
         .and_then(record_id)
         .map(HoldId)
         .ok_or_else(|| not_found_text(&format!("there is no hold '{text}'")))
+}
+
+/// The moment a text in RFC 3339 names, among those a record can hold.
+///
+/// # Errors
+/// What the text should be.
+pub fn time_in_body(text: &str) -> Result<OffsetDateTime, &'static str> {
+    OffsetDateTime::parse(text, &Rfc3339)
+        .ok()
+        .filter(|at| can_be_kept(*at))
+        .ok_or("it is a time in RFC 3339, from the year 1678 to 2261")
+}
+
+/// Whether a record can hold the moment: it is kept as a count of nanoseconds from 1970.
+pub fn can_be_kept(at: OffsetDateTime) -> bool {
+    i64::try_from(at.unix_timestamp_nanos()).is_ok()
+}
+
+/// The run a path segment names, in the form of the keys yw makes.
+///
+/// # Errors
+/// [`ApiError::invalid_field`] for any other text.
+pub fn run_in_path(text: &str) -> Result<RunKey, ApiError> {
+    RunKey::parse(text)
+        .ok()
+        .filter(RunKey::is_made)
+        .ok_or_else(|| {
+            let form = "a run's key is 'r-' and 12 lowercase hexadecimal digits";
+            ApiError::invalid_field("run", &form)
+        })
 }
 
 /// The grant a path segment names. Text that is not an id names no grant.

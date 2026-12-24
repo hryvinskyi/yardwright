@@ -750,6 +750,7 @@ all of this in one transaction, so it happens whole or not at all:
 - each hold of theirs on a slot ends, their places in slot queues and the offers to them go, and a freed slot is offered
   to the next member waiting (`slot_force_released`, cause `member_removed`);
 - each hold of their worktree pools ends (`worktree_released`, cause `member_removed`);
+- what their managed runs did, step by step, is deleted: nobody else may read it;
 - they are marked removed (`member_removed`) and leave `GET /v1/members`;
 - yw tells the project, in one message from yw addressed to everyone, what was released (the first 20 of each
   kind by name, then how many more, however much they held).
@@ -783,7 +784,9 @@ checkpointed.
 |---|---|
 | A conversation and its messages | 180 days after its last message; while it is about a work item that is still open (not done, not dropped), as long as the item is; while it carries an escalation no arbiter has settled, until one does. The link from a claim to its conversation goes with its conversation |
 | An event of an item's history, kept for good: `item_created`, `item_updated`, `item_changed`, `item_moved`, `hold_set`, `hold_lifted`, `note_added`, `linked`, `item_dropped`, `stage_changed`, `evidence_given`, `item_published`, `dependency_added`, `dependency_removed`, and of a claim `claimed`, `taken_over`, `released`, `released_stale`, `force_released`, `completed`, `completed_by_merge`, `completed_by_close`, `review_started`, `review_ended`, `item_reopened`, `areas_handed_on`, and of a pull request `pr_merged`, `pr_closed`, `pr_dropped` | for good |
-| Any other event of the log (a renewal, a grant, a slot, a message, a footprint, a worktree, a report) | 90 days |
+| Any other event of the log (a renewal, a grant, a slot, a message, a footprint, a worktree, a report, a managed run's state) | 90 days |
+| Where a managed run last stood, how it ended and why | for good |
+| What a managed run did, step by step | 30 days after the run ended; 90 days after its last report when it never said that it ended; until its member is removed, when that comes first. In a project that moved to another server too |
 | A day's report of a member's machine | as long as the events of that day (90 days) |
 | What an integration last said of a pull request | 90 days after it last reported the pull request |
 | That a session works in a checkout | an hour after the session last reported it, as long as the report counts; until the session ends, when it ends first |
@@ -797,10 +800,13 @@ checkpointed.
 
 An item's history is the store of record: it is never pruned, so the database grows with the work and its snapshots are
 the only copy of it (see [Snapshots](#snapshots)). Each pass that removed anything appends one `pruned` event with the
-counts (`threads`, `messages`, `events`, `tracker_writes`, `forge_statuses`) to the project's log; a `pruned` event logged before 0.3.0 has no
+counts (`threads`, `messages`, `events`, `tracker_writes`, `forge_statuses`) to the project's log. The steps of runs are
+not counted, and a pass that removed only those appends no event. A `pruned` event logged before 0.3.0 has no
 `tracker_writes` or `forge_statuses`, and reads as 0 for both. A reader whose cursor is behind the events removed — an integration that was off for longer than the log
 keeps — is answered `410 cursor_expired` (`details.pruned_through`, the newest event any pass deleted): it reads the state again, then follows the log from the start
-(`after=0`). An admin deletes a conversation at once with `yw admin thread delete <id>` (a secret pasted by
+(`after=0`). The steps of one managed run take up to about 32 MiB until they are deleted, and each snapshot made meanwhile holds them
+until it is deleted itself: plan the disk for both.
+An admin deletes a conversation at once with `yw admin thread delete <id>` (a secret pasted by
 mistake): its messages go, and the log keeps a `thread_deleted` event with its id alone.
 
 When a project's stored settings no longer parse (a rule kind this build does not know, after a rollback for example),
@@ -1110,7 +1116,14 @@ ownership evidence can remain. Check who holds it before starting a new run.
    works on meanwhile. After 30 minutes without an answer, not counting the time the machine
    slept, it stops with `stop_lease heartbeat_network` or `stop_lease heartbeat_timeout`.
    `stop_lease remote_hold_missing` means the server returned no matching hold. Check the
-   current holder before starting again. Older journals may contain only `stopped`, which does
+   current holder before starting again. `report_unsupported` means that the server takes no word
+   of where the run stands from this machine, and the code after it says why: `server_too_old`
+   (upgrade the server), `client_too_old` (upgrade `yw`), `unauthorized` (sign in again with
+   `yw login`) or `unexpected` (something other than yw answered, for example a proxy).
+   `report_refused` means that the server refused one report, with its code.
+   `steps_unsupported` and `steps_refused` say the same of what its agents did, and
+   `steps_unreadable` that the file `steps.jsonl` beside the run's journal could not be read. The
+   run works on, and the Kanban screen shows less of it. Older journals may contain only `stopped`, which does
    not identify the cause.
    An agent that ends before its answer is started again, in its session if it has one, three
    times in a row at most. Then the run fails with *the agent did not return a usable response*.
@@ -1621,12 +1634,13 @@ board.
 
 **What moves:** the settings, the members with their yw tokens (as hashes, so each member keeps the token they have), the
 items with their fields, holds, notes, links, evidence and dependencies, the claims and grants, the conversations, the
-event log, the slots and worktree holds, what the tracker read and wrote, and the members' GitHub tokens when both keys
-are given. The numbers of items, members and conversations stay the same, so a comment that names item 12 still does.
+event log, the slots and worktree holds, where the managed runs stand, what the tracker read and wrote, and the members'
+GitHub tokens when both keys are given. The numbers of items, members and conversations stay the same, so a comment that names item 12 still does.
 The numbers of events and of tracker actions change.
 
-**What does not:** browser sessions, the members' notification channels with what was sent on them, and the search
-index, which the other server makes again within seconds of the import.
+**What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed
+runs did step by step and why they stopped, which only the member who ran them may read, and the search index, which the
+other server makes again within seconds of the import.
 
 ### Before you start
 
@@ -1716,7 +1730,8 @@ import again.
 3. Point an integration that runs under an `importer` token at the new server; its token stays the same.
 4. Members set their notification channels again, and store their GitHub token again when the import named them.
 
-The copy on the first server stays as it was exported. No sweep, tracker pass, notification or retention runs on it: its
+The copy on the first server stays as it was exported, except for the steps of managed runs: they do not move, and the
+retention deletes them there at their date. No sweep, tracker pass, notification or other retention runs on it: its
 claims and slots stay held, conversations that the new server removes after 180 days remain, and there is no command
 that deletes a project. Search there may miss what changed in the last seconds before the export.
 

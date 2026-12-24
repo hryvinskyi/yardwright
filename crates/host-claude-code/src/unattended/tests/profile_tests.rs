@@ -22,13 +22,16 @@ fn a_profile_configures_fixed_and_resumed_orders_with_supported_effort() {
         cost: None,
     };
     for resume in [None, Some(&session)] {
-        let call = ClaudeCode.invocation(&Order {
-            profile: &profile,
-            ..order(Work::Implement {
-                session: resume,
-                commands: &[],
-            })
-        });
+        let call = ClaudeCode.invocation(
+            &Order {
+                profile: &profile,
+                ..order(Work::Implement {
+                    session: resume,
+                    commands: &[],
+                })
+            },
+            &[],
+        );
         assert_eq!(values(&call, "--model"), ["example-1"]);
         assert_eq!(values(&call, "--effort"), ["high"]);
         assert_eq!(

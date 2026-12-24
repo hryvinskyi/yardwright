@@ -22,7 +22,7 @@
 //! that finds work to do, so nothing yw does on its own reaches it:
 //! [`ProjectRows::live_project_ids`], the four listings of projects and pools, and the three named
 //! for crossing projects. What finds one record by its key still finds that project's: it is read
-//! here as it was.
+//! here as it was. [`ProjectRows::project_ids`] names it too, for what stays here until its date.
 
 use std::collections::BTreeSet;
 
@@ -60,6 +60,7 @@ use yw_domain::worktree::{PoolKey, WorktreePool};
 use super::forge_rows::ForgeRows;
 use super::ingest_rows::TrackerIngestRows;
 use super::outbox::{TrackerActionRows, TrackerStateRows};
+use super::run_rows::RunRows;
 use super::search::ItemIndexRows;
 use super::tracker::TrackerTokenRows;
 use crate::item_facts::ComputedLinks;
@@ -135,6 +136,7 @@ pub trait Tx:
     + EscalationRows
     + SlotRows
     + WorktreeRows
+    + RunRows
     + DeliveryRows
     + RaisedRows
     + NotifyRows
@@ -164,6 +166,8 @@ pub trait ProjectRows: Send {
     async fn project(&mut self, id: ProjectId) -> StoreResult<Option<ProjectRecord>>;
     /// The project of this slug.
     async fn project_by_slug(&mut self, slug: &ProjectSlug) -> StoreResult<Option<ProjectRecord>>;
+    /// Every project, those that moved to another server included, ordered by id.
+    async fn project_ids(&mut self) -> StoreResult<Vec<ProjectId>>;
     /// Every project that has not moved to another server, ordered by id.
     async fn live_project_ids(&mut self) -> StoreResult<Vec<ProjectId>>;
     /// Marks the project as moved to another server, in place of any mark before, or as served

@@ -14,7 +14,7 @@ members `alice` and `bob`.
   names are case-insensitive: `gh:Acme/Widgets#42` and `gh:acme/widgets#42` are one reference, and a `gh` value of
   another shape is refused (`invalid_request`). A reference of another scheme is kept as written.
 - **Caching.** Every answer carries `Cache-Control: no-store` unless its route sets its own.
-- **Limits.** A request body is at most 128 KiB; an import batch (`PUT /v1/items`) at most 2 MiB and 500 items. A request is answered within 10 seconds or refused with `timeout`
+- **Limits.** A request body is at most 128 KiB; an import batch (`PUT /v1/items`) at most 2 MiB and 500 items, the steps of a run (`POST /v1/runs/{run}/steps`) at most 2 MiB and 100 steps. A request is answered within 10 seconds or refused with `timeout`
   (the event stream is bounded only until its answer starts). A message body is at most 16 KiB.
 - **Client versions.** The `yw` client sends `User-Agent: yw/<version>`. When the server sets `YW_MIN_CLIENT`
   (see [operations](operations.md#client-versions)), a client older than it is answered
@@ -167,6 +167,8 @@ cause of an internal failure and answers `internal`.
 | `GET /v1/ready` | any | A page of the work the caller can pick up now, and why the other open items among it wait. |
 | `POST /v1/items/{id}/claim` | people | Claim an item, or renew your claim; with `wide`, a wide claim over many areas; with `kind: "debt"`, debt work a feature may take areas from. |
 | `GET /v1/runs/capabilities` | people | Check whether the server supports managed run claims before taking a worktree. |
+| `PUT /v1/runs/{run}` | people | Report where a managed run of yours stands. |
+| `POST /v1/runs/{run}/steps` | people | Send what a managed run of yours did, step by step. |
 | `POST /v1/items/{id}/claim-for-run` | people | Claim an item under a managed run's session and worktree hold. |
 | `POST /v1/items/{id}/claim/narrow` | people | Give areas of your claim up; one another claim waits for is handed over to it. |
 | `POST /v1/items/{id}/takeover` | people | Take over another member's stale claim. |
@@ -1103,6 +1105,85 @@ and hold a live managed worktree for that item. The response includes `claim.run
 `run_claim_conflict` (`409`) means the request would change a claim's run ownership or move it to another session.
 Use the same run endpoint and session to renew the claim. Two runs of the same member can declare the same areas.
 The overlap radar still compares their branches, and edits from a run session update only its own live claim.
+
+**Where a run stands.** The machine a run works on reports it with `PUT /v1/runs/{run}`, where `{run}` is `r-` and 12
+lowercase hexadecimal digits:
+
+```json
+{
+  "seq": 7,
+  "items": [{ "item": 42, "claimed_at": "2026-03-01T10:03:14Z" }, { "item": 43, "claimed_at": null }],
+  "state": "implementing",
+  "held_up": false,
+  "round": 2,
+  "checks": { "passed": 4, "total": 5 },
+  "reason": null
+}
+```
+
+| Field | Holds |
+|---|---|
+| `seq` | Required. The report's number. Each later report of the run has a higher one. |
+| `items` | Required. The 1 to 20 items the run works on, each once, the one it was started for first. `claimed_at` is `claim.claimed_at` as the server answered the run's claim; leave it out or `null` before there is a claim. |
+| `state` | Required. `preparing`, `implementing`, `checking`, `rechecking`, `reviewing`, `publishing`, `waiting_for_ci`, `waiting_for_answer`, `waiting_for_person`, or one that ends the run: `merged`, `rejected`, `failed`, `stopped`. |
+| `held_up` | `true` when something other than the work stopped the run, until a person has it go on. `false` by default. |
+| `round` | Required. How many times the agent was given the work, the first time included. |
+| `checks` | How many checks passed when they last ran, of how many (1 at least). `null` before they ran. |
+| `reason` | Why the run stopped or waits, one line of 1 to 500 characters. Only the member who runs it can read it back. |
+
+The first report makes the run the caller's. The answer is `{ "seq": 7, "taken": true }`: the number of the report the
+server keeps, and whether that is the one just sent. A report whose `seq` is not higher than the kept one changes
+nothing and answers `taken: false`, so a report can be repeated and can arrive out of order. A report that changes what
+the project sees of the run appends `run_moved`. Refusals: `invalid_request` for a key of another form or a field that
+breaks its rule, `not_found` for an unknown item, for a run another member reported, and for one nobody reported while
+another member holds a claim made under its key.
+
+**What a run did.** The same machine sends the steps of a run it reported with `POST /v1/runs/{run}/steps`, up to 100 at
+a time:
+
+```json
+{
+  "steps": [
+    { "seq": 1, "at": "2026-03-01T10:03:14Z", "agent": null, "kind": "entered", "state": "implementing", "round": 1, "program": "Some Agent" },
+    { "seq": 2, "at": "2026-03-01T10:03:20Z", "agent": null, "kind": "called", "call": "c-1", "tool": "Bash", "does": "run", "title": "cargo test", "input": null },
+    { "seq": 3, "at": "2026-03-01T10:03:41Z", "agent": null, "kind": "answered", "call": "c-1", "failed": true, "exit": 101, "output": { "start": "1 test failed" } }
+  ]
+}
+```
+
+The answer is `{ "after": 3, "full": false }`. `after` is the number of the last step the server took: send on from the
+one that follows it. The server skips a step it took before, and takes nothing after a gap in the numbers, so a batch can
+be repeated. An empty `steps` only asks how far the server is. The server keeps the first 20,000 steps of a run, or 32 MiB
+of them. `full` is `true` once it turned a step away for that: it takes no more.
+
+Every step has `seq`, from 1 and one more each time, `at`, and `agent`, the helper that did it or `null` for the run's
+own agent. `kind` says what else it holds:
+
+| `kind` | Holds |
+|---|---|
+| `entered` | `state` and `round`, as in a report; `program`, the program that works in that state, or `null` |
+| `said` | `text` |
+| `thought` | `text` and `took_ms`, each `null` when the program does not tell |
+| `planned` | `entries`, 1 to 50 of `{ text, state }`: `waiting`, `doing` or `done` |
+| `called` | `call`, `tool`, `does` (`read`, `search`, `edit`, `run`, `web`, `other`), `title`, `input` or `null` |
+| `answered` | `call`, `failed`, `exit` or `null`, `output` |
+| `edited` | `call`, the call that changed the file and that ends with this step, or `null`; `path`, `change` (`added`, `changed`, `deleted`), `diff` or `null` |
+| `helper_started` | `helper`, `call` or `null`, `role`, `title`, `task` |
+| `helper_ended` | `helper`, `state` (`done`, `failed`, `stopped`), `summary` or `null` |
+| `checked` | `name`, `passed`, `output` |
+| `asked` | `text` |
+| `cut_off` | nothing: the agent ended before its answer, and the run starts it again |
+| `lost` | nothing: steps before this one were not written down |
+
+A name of a call or a helper is 1 to 128 visible ASCII characters. `program`, `tool`, `title`, `role`, `path`, `name` and
+an entry's `text` are one line of 1 to 500 characters. Every other text is `{ "start", "left_out", "end" }`, 16 KiB at
+most: `left_out` counts the bytes missing after `start`, and `end` is what follows them, absent when it is not known. Both
+are absent when nothing is missing.
+
+Only the member who runs it reads the steps, in the browser. No event tells of them. Refusals: `invalid_request` for a key
+of another form, a body without `steps`, more than 100 of them, and an `at` outside the years 1678 to 2261; `invalid_json`
+for a step of another shape or with a text that is too long; `not_found` for a run nobody reported and for another
+member's. One refused step refuses the whole batch.
 
 **Taking an area from debt work.** A claim is of a `kind`: `feature` (the default) or `debt`, for work that only pays
 off debt — refactoring, clean-up. The body's `kind` applies to a new claim. A renewal keeps the kind the claim has; one
@@ -2157,13 +2238,14 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `pr_state_reported` | `pr`, `mergeable` |
 | `worktree_taken` | `member` (whose pool), `host`, `worktree`, `holder` (`session`, `agent`), `purpose` |
 | `worktree_released` | as `worktree_taken`, and `cause` (`released`, `silent`, `session_ended`, `member_removed`), `by` (the admin who ended another member's hold or removed the member; else `null`) |
+| `run_moved` | `run`, `member` (who runs it), `items` (the one it was started for first), `state`, `held_up` |
 
 `item_updated` is appended when one of an item's reported facts actually changed; read the item for what it says now.
 `wide_claimed` is appended when a claim becomes wide or its scope grows; a renewal that names nothing new appends none.
 A grant an acknowledgement made ends like any grant, with `grant_revoked` naming its id.
 `acked` is about a conversation, like `thread_started` and `message_posted`: a caller who may not read the conversation
 does not see it, and so is `escalated` of a conversation. A deleted conversation's events are shown to nobody; its
-`thread_deleted` names its id alone. Removing a member appends a `force_released` for each claim of theirs and a
+`thread_deleted` names its id alone. `run_moved` is in no item's history, and never says why a run stopped. Removing a member appends a `force_released` for each claim of theirs and a
 `slot_force_released` (cause `member_removed`) for each hold, place and offer, a `worktree_released` (cause
 `member_removed`) for each worktree hold, then `member_removed`.
 `hook_reported` and `feedback_given` are seen only by the member they name and by
@@ -2400,7 +2482,7 @@ already holds one of them keeps it.
 `DELETE /v1/admin/members/{handle}` removes a member, in one transaction: every token of theirs is revoked and every
 browser session ended; each claim of theirs is released, its item open again; each slot hold of theirs ends, their
 places in slot queues and the offers to them go, and a freed slot is offered on; every hold of their worktree pools
-ends; yw tells the project what was released, in one message to everyone. Their messages and every record that names them stay, and so does their handle.
+ends; the steps of their managed runs are deleted; yw tells the project what was released, in one message to everyone. Their messages and every record that names them stay, and so does their handle.
 Answers
 
 ```json
@@ -2594,6 +2676,8 @@ there is refused.
 | `GET /ui/` | Now: what waits for a person's look, every claim by how long it has been held, and what happened today. |
 | `GET /ui/kanban` | Kanban: the page the board is drawn on. The board itself is read from `GET /ui/api/kanban`. |
 | `GET /ui/kanban/items/{id}` | Kanban, with the window of that item open over it. An address that names no item of the project answers `404` with the board all the same. |
+| `GET /ui/kanban/items/{id}/runs/{run}` | Kanban, with what that run of the item did in the item's window. A member who does not run it is told whose run it is. A run that is not one of the item's answers `404` with the board all the same. |
+| `GET /ui/kanban/items/{id}/runs/{run}/agents/{helper}` | The same, with the steps of a helper of the run. |
 | `GET /ui/claims` | Claims: the live and silent claims by holder. |
 | `GET /ui/claims/{item}` | Claims, with the claim on that work item in the inspector: among what it shows, the conversations about the item that hold a member's message, and how many messages yw wrote about it and how many of those are unread. |
 | `GET /ui/queue` | Queue: the tickets that wait to be claimed. |
@@ -2664,8 +2748,9 @@ in the `x-form-token` header; without it, or with another session's, it is answe
 
 | Route | Answers |
 |---|---|
-| `GET /ui/api/kanban` | The board: the open items and those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), each with its column, its claim and what holds it back, and what a form needs (`forms`: areas, repositories, modules, environments, work types and severities). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. |
-| `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them. |
+| `GET /ui/api/kanban` | The board: the open items and those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), each with its column, its claim, the run that works or last worked under that claim (`run`: its key, `state`, `held_up`, `round` and `checks`, or `null`) and what holds it back, and what a form needs (`forms`: areas, repositories, modules, environments, work types and severities). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. |
+| `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them, and all its `runs`, the one started last first: each as on a card, with its `holder`, `started_at` and `ended_at`, and, when the viewer runs it (`mine`), `reason` and `steps`: `none` when its machine sent none, `kept`, or `removed` once they were deleted, or when the project moved here without them. |
+| `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title` and how it ended (`end`, `null` until then), `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone. Another member's run is `not_found`. |
 | `POST /ui/api/items/{id}/claim` | Claims the item for a person, with `areas` alone in the body. The server keeps one session for the member's browser and claims from it. |
 | `POST /ui/api/items`, `PATCH /ui/api/items/{id}`, `POST /ui/api/items/{id}/move`, `…/dependencies`, `…/holds`, `…/notes`, `…/stage`, `…/drop`, `…/release`, `DELETE /ui/api/items/{id}/holds/{hold}` | What the same route under `/v1` answers: the body, the refusals and the statuses are the same. |
 
@@ -2674,7 +2759,9 @@ which the service reads before it reads what the page shows. A page's script ask
 its stream is refused: `204` while the session lives, `401` once it ended, and `410 cursor_expired` with `details.latest`
 when the retention removed events after its cursor, so the page reads its state again and follows the stream from
 `latest`. A script also records the browser's offset from UTC in the `dibs_tz` cookie, so that *Today* on Now starts at
-the viewer's midnight; UTC's is used without it.
+the viewer's midnight; UTC's is used without it. The steps of a run come by no event: while a window shows them, the script
+asks for new ones every 2 to 10 seconds, and not while the tab is hidden. When the run is over it goes on for about 15
+seconds after the last step it read, because the last steps may come after the end.
 
 **The scripts.** The scripts enhance pages that work without them; only the Kanban board is drawn by its own, which read
 it again after each change and each burst of events. On the other screens they fetch a page of this service and swap its

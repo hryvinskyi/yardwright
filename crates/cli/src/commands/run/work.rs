@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use rand::RngExt as _;
 use serde::Serialize;
+use tokio::sync::OnceCell;
 
 use yw_client::api::{
     ClaimOutcome, ClaimRequest, Claimed, HoldRecorded, Issue, OwnedClaim, ReasonRequest,
@@ -29,7 +30,7 @@ use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_run::{
     Failure as RunFailure, ItemBrief, Limit, Questions, Run, RunKey, Spent, State, Step,
-    Unfinished, commit_message,
+    commit_message,
 };
 use yw_run_local::{
     Agents, CheckedPrStatus, Checker, Environment, GhForge, ObservedPull, Programs, Progress,
@@ -43,6 +44,8 @@ use super::journal::{
     PublicationPending, Record,
 };
 use super::lease::{Lease, UNHEARD_LIMIT};
+use super::report::{LAST_WORD, ReportedWork, is_due};
+use super::wording::{failed, unfinished};
 use crate::commands::check::push::{PushedTo, check_push};
 use crate::commands::work::branch::{self, NamedBranch};
 use crate::context::{Connection, Context};
@@ -163,7 +166,7 @@ pub async fn start(
         destination,
     };
     let journal = Journal::of(connection.state.runs(), &key, principal(ctx));
-    let driving = lock_run(&journal, &key)?;
+    let driving = lock_run(&connection, &journal, &key).await?;
     let record = initial
         .persist(|record| journal.write(record))
         .map_err(|error| unwritable(&key, &error))?;
@@ -256,7 +259,7 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     check_recorded_worktree(key, ctx)?;
     let connection = ctx.connect().await?;
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
-    let _driving = lock_run(&journal, key)?;
+    let _driving = lock_run(&connection, &journal, key).await?;
     let mut record = read(&journal, key)?;
     require_recorded_worktree(&record)?;
     if record.publication.is_some() {
@@ -351,7 +354,8 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     .await
 }
 
-/// Lists the runs on this machine, and settles each whose pull request was merged or closed.
+/// Lists the runs on this machine, settles each whose pull request was merged or closed, and tells
+/// the server where the runs stand of which it has not heard.
 ///
 /// # Errors
 /// A [`Failure`] when local settings or settlement cannot be read or recorded.
@@ -374,7 +378,9 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         Journal::all(state.runs(), &principal(ctx))
     });
     let mut records = Vec::new();
-    let mut connection = None;
+    // Asked for by the first run that needs it, and once: a server away for one is away for all.
+    let connection = OnceCell::new();
+    let mut patience = LAST_WORD;
     for journal in journals {
         let Ok(mut current) = journal.read() else {
             continue;
@@ -382,13 +388,14 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         if journal.driver().is_none() {
             current.interrupt_stage();
         }
-        let can_settle = (current.publication.is_none() && current.standing.is_none())
-            || publication::handoffs_complete(&current);
-        if !matches!(current.progress.run.state(), State::WaitingForPerson(_)) || !can_settle {
+        let can_settle = matches!(current.progress.run.state(), State::WaitingForPerson(_))
+            && ((current.publication.is_none() && current.standing.is_none())
+                || publication::handoffs_complete(&current));
+        if !can_settle && (patience.is_zero() || !is_due(&journal, &current)) {
             records.push(current);
             continue;
         }
-        let _driving = match journal.settle() {
+        let driving = match journal.settle() {
             Ok(Some(driving)) => driving,
             Ok(None) => {
                 records.push(current);
@@ -407,18 +414,17 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
                 continue;
             }
         };
-        if let State::WaitingForPerson(pull_request) = record.progress.run.state().clone() {
-            let connection = match &mut connection {
-                Some(connection) => connection,
-                slot => match ctx.connect().await {
-                    Ok(connected) => slot.insert(connected),
-                    Err(_) => {
-                        records.push(record);
-                        continue;
-                    }
-                },
-            };
-            reconcile_review(connection, &journal, &mut record, &pull_request).await?;
+        record.interrupt_stage();
+        let server = connection.get_or_init(|| async { ctx.connect().await.ok() });
+        if let Some(connection) = server.await {
+            if can_settle
+                && let State::WaitingForPerson(pull_request) = record.progress.run.state().clone()
+            {
+                reconcile_review(connection, &journal, &mut record, &pull_request).await?;
+            }
+            if !patience.is_zero() && is_due(&journal, &record) {
+                patience = ReportedWork::new(connection, &journal, driving).finish(patience);
+            }
         }
         records.push(record);
     }
@@ -524,7 +530,7 @@ pub async fn stop(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     let connection = ctx.connect().await?;
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
     let _driving = match journal.driver() {
-        None => lock_run(&journal, key)?,
+        None => lock_run(&connection, &journal, key).await?,
         Some(process) => match ask_to_stop(key, &journal, process).await? {
             None => return Ok(()),
             Some(driving) => {
@@ -534,7 +540,7 @@ pub async fn stop(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
                     return Ok(());
                 }
                 // The process only watched for an answer, and leaves the run as it found it.
-                driving
+                ReportedWork::new(&connection, &journal, driving)
             }
         },
     };
@@ -854,7 +860,8 @@ async fn drive_once(
             Agents::GRACE,
             Arc::clone(stop),
         )
-        .with_isolations(&programs.isolations);
+        .with_isolations(&programs.isolations)
+        .telling(&**journal.steps());
         let checker = Checker::new(
             Environment::new(&own, &settings.variables),
             Agents::GRACE,
@@ -1080,7 +1087,7 @@ pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), F
     };
     let connection = ctx.connect().await?;
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
-    let _driving = lock_run(&journal, key)?;
+    let _driving = lock_run(&connection, &journal, key).await?;
     let record = read(&journal, key)?;
     let (stop, _signals) = stop_on_signals(&journal);
     answer_record(&connection, &journal, record, answer, ctx, stop).await
@@ -1915,9 +1922,13 @@ fn limit_reached(limit: Limit) -> Step {
     Step::Failed(RunFailure::Limit(limit))
 }
 
-fn lock_run(journal: &Journal, key: &RunKey) -> Result<Driving, Failure> {
-    journal
-        .drive()
+async fn lock_run(
+    connection: &Connection,
+    journal: &Journal,
+    key: &RunKey,
+) -> Result<ReportedWork, Failure> {
+    ReportedWork::take_in_turn(connection, journal)
+        .await
         .map_err(|error| unwritable(key, &error))?
         .ok_or_else(|| driven(key, journal.driver()))
 }
@@ -2347,37 +2358,6 @@ fn describe(record: &Record) -> String {
                 None => state,
             }
         }
-    }
-}
-
-/// Why work ended, as a person reads it. Free text can hold what a program printed, so it is
-/// shown only where the journal is known to keep that out.
-fn failed(failure: &RunFailure, safe: bool) -> String {
-    let why = match failure {
-        RunFailure::Limit(Limit::Time) => "its time was up",
-        RunFailure::Limit(Limit::RoleTime) => "its agent exceeded the role timeout",
-        RunFailure::Limit(Limit::Budget) => "its budget was spent",
-        RunFailure::Limit(Limit::Tokens) => "its token budget was spent",
-        RunFailure::Limit(Limit::UnknownTokens) => "its token usage is unknown",
-        RunFailure::NoRoundsLeft => "the work was still sent back when its fix rounds were spent",
-        RunFailure::ReviewerChangedTheWork => "the reviewer changed the work",
-        RunFailure::AgentFailed => {
-            "the agent did not return a usable response; see its private records"
-        }
-        RunFailure::WorkChanged(why) if safe => {
-            return format!("failed: {why}; the worktree was kept");
-        }
-        RunFailure::Broken(why) if safe => return format!("failed: {why}"),
-        RunFailure::WorkChanged(_) => "the work changed; the worktree was kept",
-        RunFailure::Broken(_) => "see its private records",
-    };
-    format!("failed: {why}")
-}
-
-fn unfinished(why: &Unfinished, record: &Record) -> String {
-    match why {
-        Unfinished::Stopped => "was stopped".to_owned(),
-        Unfinished::Failed(failure) => failed(failure, record.safe_diagnostics),
     }
 }
 

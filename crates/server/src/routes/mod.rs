@@ -21,6 +21,7 @@ pub mod ready;
 pub mod reports;
 pub mod review;
 pub mod run_questions;
+pub mod runs;
 pub mod search;
 pub mod sessions;
 pub mod slots;

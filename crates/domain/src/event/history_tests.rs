@@ -93,7 +93,7 @@ fn an_items_history_is_kept_for_good_and_every_other_kind_is_pruned() {
 }
 
 /// The kinds that name no item.
-const NAME_NONE: [&str; 23] = [
+const NAME_NONE: [&str; 24] = [
     "message_posted",
     "settings_changed",
     "acked",
@@ -117,6 +117,7 @@ const NAME_NONE: [&str; 23] = [
     "pr_state_reported",
     "worktree_taken",
     "worktree_released",
+    "run_moved",
 ];
 
 /// The kinds that name two items: both ends of a link, a dependency, a drop into another item, a

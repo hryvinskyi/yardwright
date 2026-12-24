@@ -206,8 +206,19 @@ esac
 
 /// Gives only the lab's local bare push destination a REST identity, and says it is the version in a
 /// file `git-version` where there is one. All git operations
-/// still run with real git, including resolving every push URL before substituting the fixture.
+/// still run with real git, including resolving every push URL before substituting the fixture. The
+/// settings given before a command reach it through the environment, so every command stands at the
+/// same place.
 const GIT: &str = r#"#!/bin/sh
+if [ "$1" = -c ]; then
+  GIT_CONFIG_COUNT=0
+  while [ "$1" = -c ]; do
+    export "GIT_CONFIG_KEY_$GIT_CONFIG_COUNT=${2%%=*}" "GIT_CONFIG_VALUE_$GIT_CONFIG_COUNT=${2#*=}"
+    GIT_CONFIG_COUNT=$((GIT_CONFIG_COUNT + 1))
+    shift 2
+  done
+  export GIT_CONFIG_COUNT
+fi
 if [ "$1" = -C ] && [ "$3 $4 $5 $6" = 'remote get-url --push --all' ]; then
   here=$(cd "$(dirname "$0")" && pwd)
   target=$(/usr/bin/git "$@") || exit "$?"
@@ -242,7 +253,7 @@ elif [ "$1" = --version ] && [ -f "$(dirname "$0")/git-version" ]; then
   cat "$(dirname "$0")/git-version"
 elif [ "$1" = -C ] && [ "$3" = fetch ] && [ "$6" = --no-write-fetch-head ]; then
   here=$(cd "$(dirname "$0")" && pwd)
-  exec /usr/bin/git -C "$2" fetch --quiet --no-tags --no-write-fetch-head -- "$(dirname "$here")/remote.git" "${10}"
+  exec /usr/bin/git -C "$2" fetch --quiet --no-tags --no-write-fetch-head -- "$(dirname "$here")/remote.git" "$9"
 else
   exec /usr/bin/git "$@"
 fi

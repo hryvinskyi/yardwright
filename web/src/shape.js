@@ -63,6 +63,15 @@ export const text = (value, path) => {
   return value;
 };
 
+/** @type {Parse<Date>} */
+export const instant = (value, path) => {
+  const at = new Date(text(value, path));
+  if (Number.isNaN(at.getTime())) {
+    throw new ContractError(path, 'a time');
+  }
+  return at;
+};
+
 /** @type {Parse<boolean>} */
 export const flag = (value, path) => {
   if (typeof value !== 'boolean') {

@@ -7,7 +7,7 @@
 
 import { ColumnView, Shelf, counted } from './kanban-columns-view.js';
 import { RequestDialog, hasDialog } from './kanban-dialog.js';
-import { NO_FILTER, addressOf, filtered, itemAt, narrows } from './kanban-filter.js';
+import { NO_FILTER, addressOf, filtered, narrows, spotAt } from './kanban-filter.js';
 import { Filters } from './kanban-filters-view.js';
 import { giveFocus } from './kanban-focus.js';
 import { boardKeys } from './kanban-keys.js';
@@ -111,6 +111,7 @@ function useMenuOfButton(menu, setMenu, focusCard) {
  * @property {(text: string) => Promise<void>} copy
  * @property {(link: import('./kanban-references.js').Link) => void} follow opens an address
  * @property {string} origin the address of this service, before a path
+ * @property {() => Date} now
  */
 
 /**
@@ -159,17 +160,17 @@ export function KanbanView({ kanban, state, root, page, now }) {
     },
     follow: (link) => {
       setMenu(null);
-      const item = itemAt(link.href);
-      if (item === null) {
+      const spot = spotAt(link.href);
+      if (spot === null) {
         page.follow(link);
       } else {
-        kanban.open(item);
+        kanban.open(spot.item, spot.session);
       }
     },
     showMoves: () => setMenu(menu === null ? null : { ...menu, kind: 'moves' }),
-    copyLink: (id) => {
+    copyLink: (item, session = null) => {
       setMenu(null);
-      const link = `${page.origin}${addressOf({ filter: NO_FILTER, item: id })}`;
+      const link = `${page.origin}${addressOf({ filter: NO_FILTER, spot: { item, session } })}`;
       page.copy(link).then(() => kanban.say('Link copied.'), () => kanban.say(link));
     },
   };
@@ -232,7 +233,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
       ],
     opened === null
       ? null
-      : h(ItemWindow, { key: 'window', kanban, state, opened, actions, menu, setMenu, now, refusal: h(RefusedMove, { kanban, state }), notice: h(Standing, { kanban, state, inWindow: true }) }),
+      : h(ItemWindow, { key: 'window', kanban, state, opened, actions, menu, setMenu, clock: page.now, now, refusal: h(RefusedMove, { kanban, state }), notice: h(Standing, { kanban, state, inWindow: true }) }),
     asked !== null && hasDialog(asked.ask)
       ? h(RequestDialog, {
         key: `${asked.ask} ${asked.id ?? ''}`,

@@ -6,15 +6,18 @@
 //!
 //! Codex asks for a review's form only from a file, and reports no cost.
 
+use std::path::Path;
+
 use serde::Deserialize;
 use serde_json::Value;
 
 use yw_run::{
     AgentProfile, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
-    Order, ProfileError, REVIEW_SCHEMA, Said, Work, read_report, read_review,
+    Order, ProfileError, REVIEW_SCHEMA, Said, StepReader, Work, read_report, read_review,
 };
 
 use crate::Codex;
+use crate::steps::Steps;
 
 /// What `codex exec` says nobody need be asked about.
 const NEVER_ASK: &str = "approval_policy=\"never\"";
@@ -117,7 +120,7 @@ impl AgentProgram for Codex {
     #[cfg(unix)]
     fn isolation(
         &self,
-        directory: &std::path::Path,
+        directory: &Path,
         lookup: &dyn Fn(&str) -> Option<std::ffi::OsString>,
         timeout: std::time::Duration,
     ) -> Result<Option<yw_run::AgentIsolation>, yw_run::AgentIsolationError> {
@@ -128,7 +131,7 @@ impl AgentProgram for Codex {
         profile.validate_effort(&["none", "minimal", "low", "medium", "high", "xhigh"])
     }
 
-    fn invocation(&self, order: &Order<'_>) -> Invocation {
+    fn invocation(&self, order: &Order<'_>, _options: &[&'static str]) -> Invocation {
         let mut arguments: Vec<Argument> = vec!["exec".into()];
         if let Some(session) = order.work.session() {
             arguments.extend(["resume".into(), session.id.clone().into()]);
@@ -205,6 +208,10 @@ impl AgentProgram for Codex {
             tokens: told.tokens,
             said: said(order, exit, told),
         }
+    }
+
+    fn steps(&self, tree: &Path) -> Box<dyn StepReader> {
+        Box::new(Steps::in_tree(tree))
     }
 
     fn without_hooks(&self) -> &'static str {
@@ -430,10 +437,13 @@ mod tests {
             id: "t-1".to_owned(),
             cost: None,
         };
-        let invocation = Codex.invocation(&order(Work::Implement {
-            session: Some(&session),
-            commands: &[],
-        }));
+        let invocation = Codex.invocation(
+            &order(Work::Implement {
+                session: Some(&session),
+                commands: &[],
+            }),
+            &[],
+        );
         let args = texts(&invocation);
         assert!(args.starts_with(&["exec", "resume", "t-1"]));
         assert!(args.contains(&"approval_policy=\"never\""));
@@ -444,7 +454,7 @@ mod tests {
 
     #[test]
     fn a_reviewer_writes_nothing_and_answers_in_the_reviews_form() {
-        let invocation = Codex.invocation(&order(Work::Review));
+        let invocation = Codex.invocation(&order(Work::Review), &[]);
         assert!(
             texts(&invocation)
                 .windows(2)

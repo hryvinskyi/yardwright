@@ -20,6 +20,9 @@ use crate::ports::{Clock, EventNotifier, Store};
 use crate::records::NotificationState;
 use crate::work::Work;
 
+/// Of how many runs the steps are deleted in one transaction, so that no other writer waits long.
+const RUNS_AT_ONCE: u32 = 20;
+
 /// How long a notification is kept once it was sent, given up or withdrawn.
 pub const NOTIFICATIONS_KEPT: Duration = Duration::days(30);
 
@@ -30,7 +33,8 @@ pub struct PruneReport {
     pub pruned: Vec<(ProjectId, PruneCounts)>,
     /// How many browser sessions past their end went, across every project.
     pub ui_sessions: u64,
-    /// The projects the pass could not apply, each with why; the others were applied all the same.
+    /// The projects the pass could not apply, or whose steps of runs it could not remove, each with
+    /// why; everything else was applied all the same.
     pub failed: Vec<(ProjectId, AppError)>,
 }
 
@@ -48,6 +52,9 @@ pub struct PruneReport {
 /// confirmation code expired. The writes to the tracker made before the hour each token's writes
 /// are counted over go, and so do the commit statuses the forge wrote on commits no open pull
 /// request it keeps has as its head; both count in the `pruned` event.
+/// The steps of managed runs past their date ([`yw_domain::retention::StepsPast`]) go too, a few
+/// runs at a time and without counting in that event: only the run's own member could read them.
+/// They never move with a project, so those of one that moved to another server go as well.
 /// Browser sessions past their end go as well. The service runs it once
 /// a day; it acts for nobody.
 pub struct Prune {
@@ -74,7 +81,8 @@ impl Prune {
     pub async fn execute(&self) -> Result<PruneReport, AppError> {
         let now = self.clock.now();
         let mut tx = self.store.begin().await?;
-        let projects = tx.live_project_ids().await?;
+        let served_here = tx.live_project_ids().await?;
+        let every = tx.project_ids().await?;
         let ui_sessions = tx.delete_expired_ui_sessions(now).await?;
         tx.commit().await?;
         let mut report = PruneReport {
@@ -82,7 +90,7 @@ impl Prune {
             ..PruneReport::default()
         };
         let cutoffs = Cutoffs::at(now);
-        for project in projects {
+        for project in served_here {
             match self.prune(project, &cutoffs).await {
                 Ok(counts) => {
                     if !counts.is_empty() {
@@ -93,7 +101,25 @@ impl Prune {
                 Err(error) => report.failed.push((project, error)),
             }
         }
+        for project in every {
+            if let Err(error) = self.prune_run_steps(project, &cutoffs).await {
+                report.failed.push((project, error));
+            }
+        }
         Ok(report)
+    }
+
+    async fn prune_run_steps(&self, project: ProjectId, cutoffs: &Cutoffs) -> Result<(), AppError> {
+        loop {
+            let mut work = Work::begin_unattended(&*self.store, project).await?;
+            let runs = work
+                .delete_old_run_steps(project, &cutoffs.run_steps, RUNS_AT_ONCE)
+                .await?;
+            work.commit_despite_move().await?;
+            if runs < u64::from(RUNS_AT_ONCE) {
+                return Ok(());
+            }
+        }
     }
 
     async fn prune(&self, project: ProjectId, cutoffs: &Cutoffs) -> Result<PruneCounts, AppError> {

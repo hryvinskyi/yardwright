@@ -17,6 +17,17 @@ pub(crate) fn has_control(value: &str) -> bool {
     value.chars().any(char::is_control)
 }
 
+/// The words of `text` on one line, cut to `max_chars`; `None` when it says nothing.
+pub(crate) fn one_line(text: &str, max_chars: usize) -> Option<String> {
+    let words: Vec<&str> = text
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let line: String = words.join(" ").chars().take(max_chars).collect();
+    let line = line.trim_end();
+    (!line.is_empty()).then(|| line.to_owned())
+}
+
 /// Implements the conversions every validated string type of this crate shares, given that the type
 /// is a tuple struct over `String` with an associated `parse(&str) -> Result<Self, $error>`.
 macro_rules! string_value {

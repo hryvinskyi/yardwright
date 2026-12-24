@@ -85,9 +85,9 @@ pub(crate) fn branch() -> BranchName {
 }
 
 /// Git's own upkeep clears away the record of a worktree that is still being added, so a run that
-/// fetches starts none: here it would do so before the fetch ends.
+/// fetches or commits starts none: here it would do so before the command ends.
 #[test]
-fn fetching_the_base_leaves_a_worktree_somebody_is_still_adding() {
+fn a_run_leaves_a_worktree_somebody_is_still_adding() {
     let bench = Bench::new();
     git(
         &bench.checkout,
@@ -96,11 +96,14 @@ fn fetching_the_base_leaves_a_worktree_somebody_is_still_adding() {
     let half_made = bench.checkout.join(".git/worktrees/somebody");
     fs::create_dir_all(&half_made).unwrap();
 
-    bench
+    let place = bench
         .trees
         .make(&key("r-1"), &branch(), "origin/main")
         .unwrap();
-    assert!(half_made.is_dir());
+    assert!(half_made.is_dir(), "after a fetch");
+    fs::write(place.tree.join("round.rs"), "fn round() {}\n").unwrap();
+    bench.trees.commit(&place.tree, "Round").unwrap();
+    assert!(half_made.is_dir(), "after a commit");
 }
 
 #[test]

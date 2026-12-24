@@ -11,7 +11,8 @@
  * changed meanwhile; a comment being typed survives a change of the item and a read that fails; a
  * form is locked while its request is on its way, also when it is opened again, and says how it
  * ended; one that kept nothing of what was sent says that it waits; the question of a run is answered, never lifted; and nobody is offered to lift a hold of a
- * finished item. An item whose area is held for clean-up is claimed all the same, a held card
+ * finished item. A managed run moves its card for every member, and tells its holder alone why it
+ * stopped. An item whose area is held for clean-up is claimed all the same, a held card
  * dragged to Ready lifts its hold, and a place in the queue that is gone is asked for again.
  * `Escape` and a press beside close only what lies on top, and a form says beforehand what goes to
  * the tracker.
@@ -21,7 +22,7 @@ import { expect, test } from './fixtures.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { applySettings, askFromRun, claimFrom, completeItem, holdItem, importItems, widgetsSettings } from './yw-api.js';
+import { applySettings, askFromRun, claimFrom, completeItem, holdItem, importItems, startRun, widgetsSettings } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 
@@ -723,6 +724,40 @@ test('the question of a run is answered, and nobody is offered to lift it', asyn
   await expect(waits.getByRole('button')).toHaveCount(0);
 });
 
+test('a run moves its card for every member, and why it stopped is told to its holder alone', async ({ page, browser, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', 'r-0123456789ab');
+  const context = await browser.newContext();
+  const teammate = await context.newPage();
+  const tabs = [page, teammate];
+  await openBoard(page, yw.url, yw.adminToken);
+  await openBoard(teammate, yw.url, yw.memberToken);
+  await Promise.all(tabs.map(markDocument));
+
+  await report({ state: 'checking' });
+  for (const tab of tabs) {
+    await expect(column(tab, 'Checks')).toContainText(TITLES.queued);
+  }
+
+  const back = { state: 'implementing', round: 2, checks: { passed: 4, total: 5 } };
+  await report(back);
+  for (const tab of tabs) {
+    await expect(column(tab, 'Working').getByRole('article').filter({ hasText: TITLES.queued })).toContainText('Round 2 · 4 of 5 checks passed');
+  }
+
+  await report({ ...back, held_up: true, reason: 'The disk is full' });
+  for (const tab of tabs) {
+    await column(tab, 'Needs you').getByRole('link', { name: TITLES.queued }).click();
+    await expect(tab.getByRole('dialog')).toContainText('Held up by the machine');
+    await expectSameDocument(tab);
+  }
+  await expect(page.getByRole('dialog')).toContainText('The disk is full');
+  await expect(page.getByRole('dialog')).toContainText('yw run resume r-0123456789ab');
+  await expect(teammate.getByRole('dialog')).not.toContainText('The disk is full');
+  await expect(teammate.getByRole('dialog')).not.toContainText('yw run resume');
+  await context.close();
+});
+
 test.describe('with a finger', () => {
   test.use({ hasTouch: true, viewport: { width: 1366, height: 1024 } });
 
@@ -743,7 +778,7 @@ test.describe('with a finger', () => {
 
     await page.getByRole('button', { name: 'Actions for widgets#1' }).tap();
     await expect(menu).toBeVisible();
-    await tapOver(page, page.getByRole('link', { name: TITLES.queued }));
+    await tapOver(page, page.getByRole('link', { name: TITLES.review }));
     await expect(menu).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Actions for widgets#1' })).toBeFocused();

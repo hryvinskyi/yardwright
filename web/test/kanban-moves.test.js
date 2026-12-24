@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { holdToLift, needsViewer, nextSteps, planMove, queuePlace } from '../src/kanban-moves.js';
-import { areaTaken, bob, card, claim, held } from './kanban-sample.js';
+import { areaTaken, bob, card, claim, held, run } from './kanban-sample.js';
 
 const ready = card();
 const onHold = card({ column: 'waiting', reasons: [held(true)] });
@@ -14,11 +14,21 @@ const inReview = card({ column: 'review', claim: claim() });
 const stuck = card({ column: 'needs_you', claim: claim(), reasons: [held(true)] });
 const theirs = card({ column: 'working', claim: claim({ holder: bob, mine: false }) });
 const silent = card({ column: 'working', claim: claim({ holder: bob, mine: false, silent: true }) });
-const run = card({ column: 'working', claim: claim({ byRun: true }) });
+const byRun = card({ column: 'working', claim: claim({ byRun: true }) });
+const atWork = card({ column: 'working', claim: claim(), run: run() });
+const agentReview = card({ column: 'review', claim: claim({ byRun: true }), run: run({ state: 'reviewing' }) });
+const published = card({ column: 'needs_you', claim: claim({ byRun: true }), run: run({ state: 'waiting_for_person' }) });
+const heldUp = card({ column: 'needs_you', claim: claim({ byRun: true }), run: run({ heldUp: true }) });
+const lost = card({ column: 'working', claim: claim({ silent: true }), run: run() });
+const heldUpLong = card({ column: 'needs_you', claim: claim({ byRun: true, silent: true }), run: run({ heldUp: true }) });
+const lostAtChecks = card({ column: 'checks', claim: claim({ silent: true }), run: run({ state: 'checking' }) });
+const lostAndHeld = card({ column: 'needs_you', claim: claim({ silent: true }), run: run(), reasons: [held(true)] });
+const failed = card({ column: 'working', claim: claim({ byRun: true }), run: run({ state: 'failed' }) });
 const reviewedRun = card({ column: 'review', claim: claim({ byRun: true }) });
 const asks = held(true, { id: 8, question: true });
 const asking = card({ column: 'needs_you', claim: claim({ byRun: true }), question: true, reasons: [asks] });
 const answered = card({ column: 'needs_you', claim: claim({ byRun: true }), reasons: [asks] });
+const answeredLong = card({ ...answered, claim: claim({ byRun: true, silent: true }), run: run({ state: 'waiting_for_answer' }) });
 const stuckRun = card({ column: 'needs_you', claim: claim({ byRun: true }), reasons: [asks, held(true)] });
 const inQa = card({ column: 'qa', claim: claim({ holder: bob, mine: false }) });
 const done = card({ column: 'history', done: { by: bob, at: new Date('2026-03-01T10:00:00Z') } });
@@ -32,11 +42,15 @@ const MADE = [
   ['a held card becomes ready when its hold is lifted', onHold, 'ready', 'lift'],
   ['the viewer releases their own work', mine, 'ready', 'release'],
   ['the viewer hands their own work to QA', mine, 'qa', 'to-qa'],
+  ['work whose run went silent is the viewer’s to release', lost, 'ready', 'release'],
+  ['a decision it waits for keeps nobody from releasing work whose run went silent', lostAndHeld, 'ready', 'release'],
   ['the viewer takes their own work back from review', inReview, 'working', 'to-work'],
   ['work that waits for a person goes on when its hold is lifted', stuck, 'working', 'lift'],
   ['the viewer lifts the hold a person set on the work of their run', stuckRun, 'working', 'lift'],
   ['any member hands the work of another to QA', theirs, 'qa', 'to-qa'],
   ['the work of a run in review is handed to QA', reviewedRun, 'qa', 'to-qa'],
+  ['the pull request a run left to people is handed to QA', published, 'qa', 'to-qa'],
+  ['work whose run is over is released like any other', failed, 'ready', 'release'],
   ['any member takes work back from QA', inQa, 'working', 'from-qa'],
 ];
 
@@ -63,10 +77,17 @@ const REFUSED = [
   ['yw never merges work the viewer holds', mine, 'history', /yw never merges for you/, null],
   ['the work of another is theirs to release', theirs, 'ready', /Ask bob to release it/, '/ui/claims/7'],
   ['silent work leads to the claim, where it is taken over', silent, 'ready', /went silent/, '/ui/claims/7'],
-  ['a run at work moves its card by itself', run, 'ready', /yw run stop/, null],
-  ['a run at work has nothing to check yet', run, 'qa', /a run is still at work/, null],
+  ['nobody puts a card into Checks by hand', ready, 'checks', /Checks are results/, null],
+  ['a run at work moves its card by itself', byRun, 'ready', /yw run stop/, null],
+  ['a run is stopped by its own name, whoever made the claim', atWork, 'ready', /yw run stop r-0123456789ab/, null],
+  ['a run the machine held up goes on from there', heldUp, 'working', /yw run resume r-0123456789ab/, null],
+  ['a run that waits for a person goes on from there however long it was silent', heldUpLong, 'working', /yw run resume r-0123456789ab/, null],
+  ['work whose run went silent at its checks is still in work', lostAtChecks, 'working', /went silent.* yw run resume r-0123456789ab/, 'release'],
+  ['a run whose work an agent reviews has nothing for QA yet', agentReview, 'qa', /a run is still at work/, null],
+  ['a run at work has nothing to check yet', byRun, 'qa', /a run is still at work/, null],
   ['a run that asks is answered first', asking, 'working', /waits for your answer/, '/ui/questions'],
   ['a run that has its answer goes on by itself', answered, 'working', /moves it by itself/, null],
+  ['a run that waited long for its answer is still at work', answeredLong, 'ready', /yw run stop r-0123456789ab/, null],
   ['work in QA only goes back to work', inQa, 'ready', /goes back to Working/, 'from-qa'],
   ['completed work does not come back', done, 'ready', /does not come back/, null],
 ];
@@ -90,13 +111,19 @@ test('the next steps of a card are its likely moves, or the way on where one is 
   assert.deepEqual(steps(cleaned), ['claim']);
   assert.deepEqual(steps(mine), ['to-qa', 'release']);
   assert.deepEqual(steps(theirs), ['/ui/claims/7'], 'the work of another is only looked at');
+  assert.deepEqual(steps(published), ['to-qa']);
+  assert.deepEqual(steps({ ...published, reasons: [held(true)] }), ['lift', 'to-qa']);
   assert.deepEqual(steps(inQa), ['from-qa']);
+  assert.deepEqual(steps({ ...published, column: 'qa' }), ['from-qa'], 'work a run did comes back from QA as any other');
   assert.deepEqual(steps(done), []);
 });
 
-test('a card needs the viewer when its run asks them, or when their own work waits for a person', () => {
+test('a card needs the viewer when their run or their own work waits for a person', () => {
   assert.equal(needsViewer(asking), true);
   assert.equal(needsViewer(stuck), true);
+  assert.equal(needsViewer(published), true);
+  assert.equal(needsViewer(heldUp), true);
+  assert.equal(needsViewer({ ...heldUp, claim: claim({ holder: bob, mine: false }) }), false);
   assert.equal(needsViewer(card({ column: 'needs_you', claim: claim({ holder: bob, mine: false }), reasons: [held(true)] })), false);
   assert.equal(needsViewer(mine), false);
   assert.equal(needsViewer(answered), false, 'they answered; the run has only not read it yet');

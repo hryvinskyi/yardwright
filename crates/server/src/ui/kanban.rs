@@ -1,5 +1,6 @@
 //! `GET /ui/kanban` and `GET /ui/kanban/items/{id}`: the board, and the board with the window of one
-//! item open over it. Unlike the other screens these are drawn by a script: the page carries the
+//! item open over it, which `…/runs/{run}` opens at what a run did and `…/runs/{run}/agents/{helper}`
+//! at what a helper of that run did. Unlike the other screens these are drawn by a script: the page carries the
 //! frame and an empty board, and the script reads the board (`GET /ui/api/kanban`) and an item
 //! (`GET /ui/api/kanban/items/{id}`) as JSON, and changes them through the browser's door to the
 //! API ([`crate::ui::api`]).
@@ -10,6 +11,7 @@
 mod areas;
 mod cards;
 mod forms;
+mod runs;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,7 +20,7 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use time::Duration;
 
 use yw_app::error::Missing;
@@ -31,13 +33,14 @@ use yw_domain::item::{ExternalRef, ItemState, Severity, Stage};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::item_in_path;
+use crate::fields::{item_in_path, run_in_path};
 use crate::http::AppState;
 use crate::ui::item::view::ItemPageView;
 use crate::ui::item::{self, Around};
 use crate::ui::kanban::areas::{TakenArea, taken};
 use crate::ui::kanban::cards::{Card, Reading, askers, cards, cut};
 use crate::ui::kanban::forms::Forms;
+use crate::ui::kanban::runs::RunView;
 use crate::ui::links::{LinkContext, Place, places};
 use crate::ui::render::html;
 use crate::ui::session::{PageSession, UiSession};
@@ -90,6 +93,49 @@ pub async fn inspect(
             Err(error) => return Err(error.into()),
         },
         None => false,
+    };
+    let status = if found {
+        StatusCode::OK
+    } else {
+        StatusCode::NOT_FOUND
+    };
+    draw(&state, &session, &here, status, id).await
+}
+
+/// What the address of a run in the window of its item names; a helper of the run beside them is for
+/// the script to look for.
+#[derive(Deserialize)]
+pub struct RunPath {
+    id: String,
+    run: String,
+}
+
+/// `GET /ui/kanban/items/{id}/runs/{run}` and `…/agents/{helper}`: the board with what a run did
+/// open in the window of its item. An address that names no run of the item answers `404` with the
+/// board all the same.
+///
+/// # Errors
+/// The answer for a use case's failure.
+pub async fn session(
+    State(state): State<AppState>,
+    PageSession(session): PageSession,
+    here: Here,
+    path: Result<Path<RunPath>, PathRejection>,
+) -> Result<Response, ApiError> {
+    let named = path.ok().and_then(|Path(RunPath { id, run })| {
+        Some((item_in_path(&id).ok()?, run_in_path(&run).ok()?))
+    });
+    let (id, found) = match named {
+        Some((id, run)) => {
+            let of_item = BTreeSet::from([id]);
+            let runs = state
+                .app
+                .reported_runs
+                .on_items(session.actor(), &of_item)
+                .await?;
+            (Some(id), runs.iter().any(|named| named.run.run == run))
+        }
+        None => (None, false),
     };
     let status = if found {
         StatusCode::OK
@@ -155,6 +201,10 @@ pub async fn board(
         .run_questions
         .holds(&actor, &askers(&held))
         .await?;
+    let claimed = (status.live.iter().chain(&status.stale))
+        .map(|held| held.claim.claim.item)
+        .collect();
+    let runs = state.app.reported_runs.on_items(&actor, &claimed).await?;
     let links = LinkContext::new(
         me.settings.clone(),
         state.ref_schemes.clone(),
@@ -166,6 +216,7 @@ pub async fn board(
         status: &status,
         held: &held,
         questions: &questions,
+        runs: &runs,
         asking: &asking,
         completed: &completed,
         links: &links,
@@ -229,6 +280,8 @@ struct Item {
     fields: Fields,
     /// What the item's page shows.
     page: ItemPageView,
+    /// The managed runs that work or worked on it, the one started last first.
+    runs: Vec<RunView>,
 }
 
 /// The fields of an item a form edits, as they are stored.
@@ -287,8 +340,15 @@ pub async fn item(
     let shown = item::show(&state, &actor, id, None, around)
         .await?
         .ok_or_else(|| ApiError::from(AppError::NotFound(Missing::Item(id))))?;
+    let now = state.clock.now();
+    let runs = state
+        .app
+        .reported_runs
+        .on_items(&actor, &BTreeSet::from([id]))
+        .await?;
     let answer = Item {
         id,
+        runs: runs::shown(&runs, &me.member.handle, now),
         fields: Fields::of(&shown.state),
         page: shown.view,
     };

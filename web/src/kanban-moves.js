@@ -7,6 +7,7 @@
  */
 
 import { plain } from './kanban-references.js';
+import { SETTLE_FIRST, isAtWork, isHeldUp, isWithPeople, resumeCommand, waitsForPerson } from './kanban-runs.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').ColumnId} ColumnId */
@@ -34,6 +35,7 @@ import { plain } from './kanban-references.js';
 export const COLUMNS = Object.freeze([
   { id: 'ready', name: 'Ready', none: 'Nothing can start now.', shelf: false },
   { id: 'working', name: 'Working', none: 'Nobody is working.', shelf: false },
+  { id: 'checks', name: 'Checks', none: 'No checks are running.', shelf: false },
   { id: 'review', name: 'Review', none: 'Nothing is in review.', shelf: false },
   { id: 'needs_you', name: 'Needs you', none: 'Nothing waits for a person.', shelf: false },
   { id: 'qa', name: 'QA', none: 'Nothing waits for QA.', shelf: false },
@@ -85,12 +87,22 @@ const decision = (card) => liftable(card).find((hold) => hold.needsPerson) ?? nu
 export const holdToLift = (card) => (card.column === 'needs_you' ? decision(card) : liftable(card)[0]) ?? null;
 
 /**
- * Whether a run works on a card: it made the claim, or waits for an answer under it.
+ * Whether a run works on a card. One its machine told of is at work until it is over, or until its
+ * work went silent: its machine is gone then, unless the run waits for a person, which may take long.
+ * Of another run only its claim is known, or the question it waits under.
  * @param {Card} card
  * @returns {boolean}
  */
-const underRun = (card) =>
-  card.claim?.byRun === true || card.reasons.some((reason) => reason.kind === 'hold' && reason.question);
+const underRun = ({ run, claim, reasons }) => (run === null
+  ? claim?.byRun === true || reasons.some((reason) => reason.kind === 'hold' && reason.question)
+  : isAtWork(run.standing) && (claim?.silent !== true || waitsForPerson(run.standing)));
+
+/**
+ * Whether the run on a card did its part, so the work is people's now.
+ * @param {Card} card
+ * @returns {boolean}
+ */
+const handedOver = ({ run, column }) => (run === null ? column === 'review' : isWithPeople(run.standing));
 
 /** @type {WayOn} */
 const CLAIM_IT = { label: 'Claim it…', request: 'claim' };
@@ -164,8 +176,13 @@ function notYet(card) {
 }
 
 /**
+ * A column a person's request may lead to. Checks is none: it holds what the checks judge now.
+ * @typedef {Exclude<ColumnId, 'checks'>} Goal
+ */
+
+/**
  * Where an item nobody holds may go.
- * @type {{ [C in ColumnId]: (card: Card) => Plan }}
+ * @type {{ [C in Goal]: (card: Card) => Plan }}
  */
 const OPEN = {
   ready: (card) => (card.reasons[0]?.kind === 'hold' ? allow('lift', 'Lift the hold…') : notYet(card)),
@@ -187,8 +204,26 @@ const OPEN = {
 };
 
 /**
+ * Where the viewer's own claim goes when they take it back to work. A claim in review is never silent,
+ * so silent work is in work already, and stands elsewhere only because its run was last there.
+ * @param {Card} card
+ * @returns {Plan}
+ */
+function backToWork({ column, claim, run }) {
+  if (column === 'needs_you') {
+    return allow('lift', 'Lift the hold…');
+  }
+  return claim?.silent === true && run !== null
+    ? refuse(
+      `Its run went silent, and the card stands where the run last was. Have it go on there: ${resumeCommand(run.run)}.`,
+      { label: 'Release it…', request: 'release' },
+    )
+    : allow('to-work', 'Take it back to work…');
+}
+
+/**
  * Where the viewer's own claim may go.
- * @type {{ [C in ColumnId]: (card: Card) => Plan }}
+ * @type {{ [C in Goal]: (card: Card) => Plan }}
  */
 const OWN = {
   ready: () => allow('release', 'Release it…'),
@@ -196,9 +231,7 @@ const OWN = {
     `You hold ${card.ticket.label}. Release it first, then put it on hold.`,
     { label: 'Release it…', request: 'release' },
   ),
-  working: (card) => (card.column === 'needs_you'
-    ? allow('lift', 'Lift the hold…')
-    : allow('to-work', 'Take it back to work…')),
+  working: backToWork,
   review: () => refuse('A card reaches review when its pull request is recorded: yw claim review <item> --pr <owner>/<repo>#<number>.'),
   needs_you: () => refuse('yw puts a card here when the work waits for a person.'),
   qa: () => allow('to-qa', 'Hand it to QA…'),
@@ -209,7 +242,7 @@ const OWN = {
  * Where another member's claim may go.
  * @param {Card} card
  * @param {import('./kanban-cards.js').Claim} claim
- * @param {ColumnId} to
+ * @param {Goal} to
  * @returns {Plan}
  */
 function ofAnother(card, claim, to) {
@@ -224,16 +257,28 @@ function ofAnother(card, claim, to) {
 }
 
 /**
+ * Why the viewer's own run is not moved by hand, with the command that does what a move would.
+ * @param {Card} card
+ * @param {Goal} to
+ * @returns {string}
+ */
+function commandFor({ run }, to) {
+  return run !== null && isHeldUp(run.standing) && to === 'working'
+    ? `The machine held its run up. ${SETTLE_FIRST}${resumeCommand(run.run)}.`
+    : `A run is at work on this item and moves it by itself. Stop it on its machine first: yw run stop ${run?.run ?? '<run>'}.`;
+}
+
+/**
  * Where a claim a run works under may go: its checks and its pull request move it, not a hand. Only
  * what a person set on it is a person's to lift.
  * @param {Card} card
  * @param {import('./kanban-cards.js').Claim} claim
- * @param {ColumnId} to
+ * @param {Goal} to
  * @returns {Plan}
  */
 function ofRun(card, claim, to) {
   if (to === 'qa') {
-    return card.column === 'review'
+    return handedOver(card)
       ? allow('to-qa', 'Hand it to QA…')
       : refuse('QA checks finished work, and a run is still at work on this item.');
   }
@@ -241,13 +286,13 @@ function ofRun(card, claim, to) {
     return allow('lift', 'Lift the hold…');
   }
   return claim.mine
-    ? refuse('A run is at work on this item and moves it by itself. Stop it on its machine first: yw run stop <run>.')
+    ? refuse(commandFor(card, to))
     : ofAnother(card, claim, to);
 }
 
 /**
  * What work in QA may do: it only goes back to work, and any member may take it back.
- * @param {ColumnId} to
+ * @param {Goal} to
  * @returns {Plan}
  */
 function ofQa(to) {
@@ -267,6 +312,9 @@ export function planMove(card, to) {
     return to === 'ready'
       ? allow('reorder', 'Move it in the queue…')
       : refuse(`Only Ready has an order you can change. ${columnName(to)} has the order of the work.`);
+  }
+  if (to === 'checks') {
+    return refuse('Checks are results: a card stands here while the checks of its run are at work, and nobody puts it here by hand.');
   }
   if (card.done !== null) {
     return refuse('Completed work does not come back. Create a new item that follows it up.');
@@ -290,13 +338,15 @@ export function planMove(card, to) {
 }
 
 /**
- * Whether the card waits for the viewer: a run of theirs asks them, or their own work needs a
- * decision. A question they answered does not, though its run has yet to read the answer.
+ * Whether the card waits for the viewer: a run of theirs asks them, was held up or left its pull
+ * request to them, or their own work needs a decision. A question they answered does not, though its
+ * run has yet to read the answer.
  * @param {Card} card
  * @returns {boolean}
  */
 export const needsViewer = (card) => card.question
-  || (card.column === 'needs_you' && card.claim?.mine === true && decision(card) !== null);
+  || (card.column === 'needs_you' && card.claim?.mine === true
+    && (decision(card) !== null || (card.run !== null && (isHeldUp(card.run.standing) || isWithPeople(card.run.standing)))));
 
 /**
  * The columns a card's next step leads to, by the column it is in, the likeliest first.
@@ -306,6 +356,7 @@ const ONWARD = Object.freeze({
   ready: ['working'],
   waiting: ['ready'],
   working: ['qa', 'ready'],
+  checks: [],
   review: ['qa'],
   needs_you: ['working'],
   qa: ['working'],
@@ -322,7 +373,11 @@ export function nextSteps(card) {
   if (card.claim !== null && !card.claim.mine && card.column !== 'qa') {
     return [{ label: 'See the claim', link: claimPage(card) }];
   }
-  return ONWARD[card.column].flatMap((to) => {
+  const onward = new Set(ONWARD[card.column]);
+  if (underRun(card) && handedOver(card)) {
+    onward.add('qa');
+  }
+  return [...onward].flatMap((to) => {
     const plan = planMove(card, to);
     if (plan.ok) {
       return [{ label: plan.label, request: plan.request }];

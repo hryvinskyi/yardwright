@@ -6,6 +6,7 @@ mod forge_rows;
 mod ingest_rows;
 mod notify;
 mod outbox;
+mod run_rows;
 mod search;
 mod store;
 mod tracker;
@@ -24,6 +25,7 @@ pub use notify::{
     SendFailure,
 };
 pub use outbox::{PULLS_CURSOR, PassRecord, TrackerActionRows, TrackerStateRows};
+pub use run_rows::{RunRows, StepPage, StepsOf};
 pub use search::{
     EmbedError, Embedder, IndexedText, ItemIndexRows, ItemScope, ItemSimilarity, Meaning, ModelId,
     ModelIdError, SimilarItem, SimilarTo, SimilarityError, TextRole, Vector, VectorError,

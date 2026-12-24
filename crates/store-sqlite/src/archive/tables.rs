@@ -86,9 +86,14 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("projects", LeftBehind),
     ("raised_messages", AS_IT_IS),
     ("reads", AS_IT_IS),
+    ("run_items", AS_IT_IS),
     ("run_question_deliveries", LeftBehind),
     ("run_question_opt_ins", LeftBehind),
     ("run_question_send_times", LeftBehind),
+    // What a run did and why it stopped are for the member who runs it, and an admin exports the
+    // project.
+    ("run_steps", LeftBehind),
+    ("runs", Carried(&[("reason", Emptied)])),
     ("search_cursors", LeftBehind),
     ("session_checkouts", AS_IT_IS),
     ("sessions", AS_IT_IS),

@@ -1,0 +1,217 @@
+use super::*;
+use crate::testing::{ALICE, BOB, at};
+
+const ITEM: ItemId = ItemId(42);
+const RELATED: ItemId = ItemId(43);
+
+fn standing(state: RunState) -> RunStanding {
+    RunStanding {
+        state,
+        held_up: false,
+        round: 1,
+        checks: None,
+    }
+}
+
+fn items(claimed: Option<i64>) -> RunItems {
+    RunItems::new(vec![RunItem {
+        item: ITEM,
+        claimed_at: claimed.map(at),
+    }])
+    .unwrap()
+}
+
+fn report(seq: u64) -> RunReport {
+    RunReport {
+        seq,
+        standing: standing(RunState::Implementing),
+        reason: None,
+        items: items(Some(0)),
+    }
+}
+
+/// A run of `member` that claimed the item `claimed` minutes after the fixed instant.
+fn kept(key: &str, member: MemberId, claimed: i64, started: i64, ended: Option<i64>) -> KeptRun {
+    KeptRun {
+        run: RunKey::parse(key).unwrap(),
+        member,
+        report: RunReport {
+            items: items(Some(claimed)),
+            ..report(1)
+        },
+        started_at: at(started),
+        reported_at: at(started),
+        ended_at: ended.map(at),
+        steps: KeptSteps::default(),
+    }
+}
+
+fn claim_of(member: MemberId, claimed: i64) -> ClaimInstance {
+    ClaimInstance {
+        item: ITEM,
+        member,
+        claimed_at: at(claimed),
+    }
+}
+
+#[test]
+fn a_runs_key_is_a_file_name_everywhere() {
+    let longest = "a".repeat(RunKey::MAX_CHARS);
+    for good in ["r-1", "0", longest.as_str()] {
+        assert!(RunKey::parse(good).is_ok(), "{good}");
+    }
+    let too_long = "a".repeat(RunKey::MAX_CHARS + 1);
+    for bad in ["", "-a", "A", "a b", "a/b", "../a", "a.b", &too_long] {
+        assert_eq!(RunKey::parse(bad), Err(RunKeyError::Malformed), "{bad}");
+    }
+}
+
+#[test]
+fn only_a_key_of_the_form_yw_makes_counts_as_made() {
+    for (key, made) in [
+        ("r-0123456789ab", true),
+        ("r-0123456789a", false),
+        ("r-0123456789abc", false),
+        ("r-0123456789ag", false),
+        ("s-0123456789ab", false),
+        ("capabilities", false),
+    ] {
+        assert_eq!(RunKey::parse(key).unwrap().is_made(), made, "{key}");
+    }
+}
+
+#[test]
+fn a_tally_counts_a_check_at_least_and_no_more_passed_than_ran() {
+    assert!(ChecksTally::new(5, 5).is_ok());
+    assert!(ChecksTally::new(0, 1).is_ok());
+    assert_eq!(ChecksTally::new(6, 5), Err(InvalidTally));
+    assert_eq!(ChecksTally::new(0, 0), Err(InvalidTally));
+}
+
+#[test]
+fn a_reason_made_of_any_text_is_one_line_cut_to_the_longest() {
+    let of = |text: &str| RunReason::of(text).map(String::from);
+    assert_eq!(
+        of("  the disk is full:\n\tno space \u{1b} left\r\n"),
+        Some("the disk is full: no space left".to_owned())
+    );
+    assert_eq!(of(" \n "), None);
+    let long = "é".repeat(RunReason::MAX_CHARS + 1);
+    assert_eq!(
+        of(&long).map(|text| text.chars().count()),
+        Some(RunReason::MAX_CHARS)
+    );
+}
+
+#[test]
+fn a_run_works_on_one_item_at_least_and_names_none_twice() {
+    let some = |ids: std::ops::RangeInclusive<u64>| {
+        let named = ids.map(|id| RunItem {
+            item: ItemId(id),
+            claimed_at: None,
+        });
+        named.collect::<Vec<_>>()
+    };
+    assert!(RunItems::new(some(1..=20)).is_ok());
+    assert_eq!(RunItems::new(some(1..=21)), Err(RunItemsError));
+    assert_eq!(RunItems::new(Vec::new()), Err(RunItemsError));
+    let twice = [some(1..=1), some(1..=1)].concat();
+    assert_eq!(RunItems::new(twice), Err(RunItemsError));
+}
+
+#[test]
+fn a_report_no_later_than_the_one_kept_changes_nothing() {
+    let kept = report(7);
+    let other = |seq| RunReport {
+        standing: standing(RunState::Checking),
+        ..report(seq)
+    };
+    assert_eq!(decide_report(Some(&kept), &other(6)), Reported::Known);
+    assert_eq!(decide_report(Some(&kept), &other(7)), Reported::Known);
+    assert_eq!(
+        decide_report(Some(&kept), &other(8)),
+        Reported::Taken { moved: true }
+    );
+}
+
+#[test]
+fn a_later_report_moves_the_run_when_others_see_it_differ() {
+    let kept = report(1);
+    let moved = |change: fn(&mut RunReport)| {
+        let mut next = report(2);
+        change(&mut next);
+        decide_report(Some(&kept), &next)
+    };
+    let seen: [fn(&mut RunReport); 6] = [
+        |next| next.standing.state = RunState::Checking,
+        |next| next.standing.held_up = true,
+        |next| next.standing.round = 2,
+        |next| next.standing.checks = Some(ChecksTally::new(4, 5).unwrap()),
+        |next| next.items = items(None),
+        |next| {
+            next.items = RunItems::new(vec![
+                RunItem {
+                    item: ITEM,
+                    claimed_at: Some(at(0)),
+                },
+                RunItem {
+                    item: RELATED,
+                    claimed_at: None,
+                },
+            ])
+            .unwrap();
+        },
+    ];
+    for (index, change) in seen.into_iter().enumerate() {
+        assert_eq!(moved(change), Reported::Taken { moved: true }, "{index}");
+    }
+    assert_eq!(
+        moved(|next| next.reason = RunReason::of("the disk is full")),
+        Reported::Taken { moved: false }
+    );
+    assert_eq!(decide_report(None, &kept), Reported::Taken { moved: true });
+}
+
+#[test]
+fn a_claim_belongs_to_the_run_that_took_it_and_to_no_other() {
+    let run = kept("r-1", ALICE, 10, 5, None);
+    let found = |claim: ClaimInstance| run_of_claim(&claim, [&run]).is_some();
+    assert!(found(claim_of(ALICE, 10)));
+    assert!(!found(claim_of(BOB, 10)), "another member took it over");
+    assert!(!found(claim_of(ALICE, 11)), "claimed again later");
+    let of_another_item = ClaimInstance {
+        item: RELATED,
+        ..claim_of(ALICE, 10)
+    };
+    assert!(!found(of_another_item));
+}
+
+#[test]
+fn of_two_runs_under_one_claim_the_one_that_goes_on_is_shown_then_the_last_started() {
+    let shown = |runs: [KeptRun; 2]| {
+        run_of_claim(&claim_of(ALICE, 0), &runs).map(|run| run.run.to_string())
+    };
+    let over = || kept("over", ALICE, 0, 9, Some(12));
+    let earlier = || kept("earlier", ALICE, 0, 3, Some(4));
+    let on = || kept("on", ALICE, 0, 1, None);
+    assert_eq!(shown([over(), on()]).as_deref(), Some("on"));
+    assert_eq!(shown([earlier(), over()]).as_deref(), Some("over"));
+}
+
+#[test]
+fn a_run_ended_when_it_was_first_reported_over() {
+    let reported = |before: Option<&KeptRun>, state, minutes| {
+        let next = RunReport {
+            standing: standing(state),
+            ..report(1)
+        };
+        let key = RunKey::parse("r-1").unwrap();
+        KeptRun::reported(before, key, ALICE, next, at(minutes))
+    };
+    let working = reported(None, RunState::Implementing, 1);
+    assert_eq!((working.started_at, working.ended_at), (at(1), None));
+    let over = reported(Some(&working), RunState::Merged, 5);
+    assert_eq!((over.started_at, over.ended_at), (at(1), Some(at(5))));
+    let again = reported(Some(&over), RunState::Merged, 9);
+    assert_eq!((again.reported_at, again.ended_at), (at(9), Some(at(5))));
+}

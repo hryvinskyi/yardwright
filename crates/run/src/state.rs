@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use yw_domain::review::PrRef;
+use yw_domain::run::RunState;
 
 use crate::limits::Limit;
 use crate::report::Questions;
@@ -72,23 +73,29 @@ impl State {
         matches!(self, Self::Implementing(_) | Self::Reviewing)
     }
 
+    /// The state alone, as others may know it: without what the agent asked, where the pull request
+    /// is or why the run failed.
+    pub const fn plain(&self) -> RunState {
+        match self {
+            Self::Preparing => RunState::Preparing,
+            Self::Implementing(_) => RunState::Implementing,
+            Self::Checking => RunState::Checking,
+            Self::Reviewing => RunState::Reviewing,
+            Self::Publishing => RunState::Publishing,
+            Self::Rechecking => RunState::Rechecking,
+            Self::WaitingForAnswer(_) => RunState::WaitingForAnswer,
+            Self::WaitingForCi(_) => RunState::WaitingForCi,
+            Self::WaitingForPerson(_) => RunState::WaitingForPerson,
+            Self::Merged(_) => RunState::Merged,
+            Self::Rejected(_) => RunState::Rejected,
+            Self::Failed(_) => RunState::Failed,
+            Self::Stopped => RunState::Stopped,
+        }
+    }
+
     /// The stable name.
     pub const fn name(&self) -> &'static str {
-        match self {
-            Self::Preparing => "preparing",
-            Self::Implementing(_) => "implementing",
-            Self::Checking => "checking",
-            Self::Reviewing => "reviewing",
-            Self::Publishing => "publishing",
-            Self::Rechecking => "rechecking",
-            Self::WaitingForAnswer(_) => "waiting_for_answer",
-            Self::WaitingForCi(_) => "waiting_for_ci",
-            Self::WaitingForPerson(_) => "waiting_for_person",
-            Self::Merged(_) => "merged",
-            Self::Rejected(_) => "rejected",
-            Self::Failed(_) => "failed",
-            Self::Stopped => "stopped",
-        }
+        self.plain().name()
     }
 }
 

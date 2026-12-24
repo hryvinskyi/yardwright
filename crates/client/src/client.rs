@@ -56,7 +56,10 @@ use crate::api::{
     MemberRemoved, ReleaseSlotRequest, SlotAnswer, SlotForced, SlotReleased, SlotTakenOver, Slots,
     TakeOverSlotRequest, TakeSlotRequest, ThreadDeleted, Took,
 };
-use crate::api::{RunReviewAcknowledged, RunReviewRequest, RunSettled, RunSettlementRequest};
+use crate::api::{
+    RunReportTaken, RunReviewAcknowledged, RunReviewRequest, RunSettled, RunSettlementRequest,
+    RunStepsTaken,
+};
 use crate::api::{
     TrackerActionAnswer, TrackerCommentRequest, TrackerLabelRequest, TrackerSecret,
     TrackerStatusAnswer, TrackerTokenAnswer, TrackerTokenCleared, TrackerTokens,
@@ -67,6 +70,8 @@ use crate::sse::{Frame, FrameReader};
 use crate::token::Token;
 use time::OffsetDateTime;
 use yw_domain::ids::RunId;
+use yw_domain::run::step::RunStep;
+use yw_domain::run::{RunKey, RunReport};
 use yw_domain::slot::SlotName;
 
 /// The `User-Agent` of every request.
@@ -421,6 +426,48 @@ impl Client {
             Err(ClientError::ServerTooOld { .. }) => Ok(false),
             Err(error) => Err(error),
         }
+    }
+
+    /// `PUT /v1/runs/{run}`: says where a run on the caller's machine stands. Sent again, it changes
+    /// nothing more.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that keeps no runs; [`ClientError`].
+    pub async fn report_run(
+        &self,
+        run: &RunKey,
+        report: &RunReport,
+    ) -> Result<RunReportTaken, ClientError> {
+        let answer = self
+            .send_repeatable(
+                self.request(Method::PUT, &format!("/v1/runs/{run}"))
+                    .json(report),
+            )
+            .await;
+        self.newer_route(answer)
+    }
+
+    /// Sends steps of a run of this member, in the order of their numbers; with none, asks how far
+    /// they were taken.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that keeps no steps; [`ClientError`].
+    pub async fn send_run_steps(
+        &self,
+        run: &RunKey,
+        steps: &[RunStep],
+    ) -> Result<RunStepsTaken, ClientError> {
+        #[derive(Serialize)]
+        struct Steps<'a> {
+            steps: &'a [RunStep],
+        }
+        let answer = self
+            .send_repeatable(
+                self.request(Method::POST, &format!("/v1/runs/{run}/steps"))
+                    .json(&Steps { steps }),
+            )
+            .await;
+        self.newer_route(answer)
     }
 
     /// Claims the item with the session and worktree hold of a managed run.

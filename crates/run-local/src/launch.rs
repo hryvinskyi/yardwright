@@ -7,18 +7,25 @@ use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use yw_run::{
     AgentIsolation, AgentIsolationError, AgentProfile, AgentProgram, Answer, Argument, Exit, Order,
-    RunKey,
+    RunKey, StepReader, StepSink,
 };
 
 use crate::environment::{Environment, RUN_VAR};
 use crate::rounds::HOOKS_SEEN;
-use crate::supervise::{Ended, follow};
+use crate::supervise::{Ended, capture, follow};
+use crate::tail::Tail;
+
+/// How often what a working agent printed is read.
+const READ_EVERY: Duration = Duration::from_millis(250);
+
+/// How long a program has to print its help.
+const HELP_TIME: Duration = Duration::from_secs(10);
 
 /// Where an agent works.
 #[derive(Debug, Clone, Copy)]
@@ -72,6 +79,9 @@ pub struct Agents<'a> {
     grace: Duration,
     stop: Arc<AtomicBool>,
     isolations: Option<&'a BTreeMap<&'static str, AgentIsolation>>,
+    sink: Option<&'a dyn StepSink>,
+    /// Which of its optional options each program has, asked once.
+    options: Mutex<BTreeMap<&'static str, Vec<&'static str>>>,
 }
 
 impl<'a> Agents<'a> {
@@ -86,7 +96,16 @@ impl<'a> Agents<'a> {
             grace,
             stop,
             isolations: None,
+            sink: None,
+            options: Mutex::default(),
         }
+    }
+
+    /// Tells `sink` every step of the agents while they work.
+    #[must_use]
+    pub fn telling(mut self, sink: &'a dyn StepSink) -> Self {
+        self.sink = Some(sink);
+        self
     }
 
     /// Requires every launch to agree with the profiles checked when the run was opened.
@@ -205,7 +224,7 @@ impl<'a> Agents<'a> {
                 }
                 Outcome::Answered(answer)
             }
-            Ok(None) if self.stop.load(std::sync::atomic::Ordering::Relaxed) => Outcome::Stopped,
+            Ok(None) if self.stop.load(Ordering::Relaxed) => Outcome::Stopped,
             Ok(None) if role_time.is_some_and(|role| role < time) => Outcome::RoleTimedOut,
             Ok(None) => Outcome::OutOfTime,
             Err(error)
@@ -231,7 +250,8 @@ impl<'a> Agents<'a> {
         isolation: Option<&AgentIsolation>,
         time: Duration,
     ) -> io::Result<Option<Exit>> {
-        let invocation = program.invocation(order);
+        let options = self.options_of(program, place, isolation)?;
+        let invocation = program.invocation(order, &options);
         let [input, stdout, stderr] =
             ["prompt", "stdout", "stderr"].map(|name| place.records.join(name));
         use std::io::Write as _;
@@ -253,29 +273,20 @@ impl<'a> Agents<'a> {
                 }
             });
         }
-        let mut command = if let Some(isolated) = isolation {
-            (isolated.unchanged)().map_err(io::Error::other)?;
-            let mut command = Command::new(&isolated.program);
-            command
-                .env_clear()
-                .envs(isolated.environment.iter().cloned())
-                .env(RUN_VAR, place.run.as_str());
-            command
-        } else {
-            let mut command = Command::new(&invocation.program);
-            command
-                .env_clear()
-                .envs(self.environment.of_command(place.run, program.variables()));
-            command
-        };
-        let mut child = command
+        let mut child = self
+            .command(program, &invocation.program, place, isolation)?
             .args(&arguments)
-            .current_dir(place.tree)
             .stdin(File::open(&input)?)
             .stdout(private_record(&stdout)?)
             .stderr(private_record(&stderr)?)
             .spawn()?;
-        let Ended::Exited(status) = follow(&mut child, time, self.grace, &self.stop)? else {
+        let ended = match self.sink {
+            None => follow(&mut child, time, self.grace, &self.stop),
+            Some(sink) => while_read(&stdout, program.steps(place.tree), sink, || {
+                follow(&mut child, time, self.grace, &self.stop)
+            }),
+        };
+        let Ended::Exited(status) = ended? else {
             return Ok(None);
         };
         let read = |path| fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
@@ -285,6 +296,99 @@ impl<'a> Agents<'a> {
             stderr: read(&stderr)?,
         }))
     }
+
+    /// The command named `name` of `program`, in the tree and with the variables it works with.
+    fn command(
+        &self,
+        program: &dyn AgentProgram,
+        name: &str,
+        place: Place<'_>,
+        isolation: Option<&AgentIsolation>,
+    ) -> io::Result<Command> {
+        let mut command;
+        if let Some(isolated) = isolation {
+            (isolated.unchanged)().map_err(io::Error::other)?;
+            command = Command::new(&isolated.program);
+            command
+                .env_clear()
+                .envs(isolated.environment.iter().cloned())
+                .env(RUN_VAR, place.run.as_str());
+        } else {
+            command = Command::new(name);
+            command
+                .env_clear()
+                .envs(self.environment.of_command(place.run, program.variables()));
+        }
+        command.current_dir(place.tree);
+        Ok(command)
+    }
+
+    /// Which of its optional options the installed `program` has, as its help names them. None are
+    /// used when nobody hears the steps they add to.
+    fn options_of(
+        &self,
+        program: &dyn AgentProgram,
+        place: Place<'_>,
+        isolation: Option<&AgentIsolation>,
+    ) -> io::Result<Vec<&'static str>> {
+        let wanted = program.optional();
+        if wanted.is_empty() || self.sink.is_none() {
+            return Ok(Vec::new());
+        }
+        let mut known = self.options.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(options) = known.get(program.command()) {
+            return Ok(options.clone());
+        }
+        let mut command = self.command(program, program.command(), place, isolation)?;
+        command.arg("--help");
+        let help = capture(command, None, Instant::now() + HELP_TIME, &self.stop)
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+            .unwrap_or_default();
+        let named: Vec<&str> = help
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            .collect();
+        let options: Vec<_> = wanted
+            .iter()
+            .copied()
+            .filter(|option| named.contains(option))
+            .collect();
+        known.insert(program.command(), options.clone());
+        Ok(options)
+    }
+}
+
+/// Runs `work` while the lines that come to the file at `printed` are read as steps and told to
+/// `sink`. Steps that cannot be read do not stop the work.
+fn while_read<T>(
+    printed: &Path,
+    mut reader: Box<dyn StepReader>,
+    sink: &dyn StepSink,
+    work: impl FnOnce() -> T,
+) -> T {
+    let over = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let reading = scope.spawn(|| {
+            let mut tell = |line: &str| {
+                for step in reader.read(line) {
+                    sink.told(step);
+                }
+            };
+            let read = Tail::of(printed).and_then(|mut tail| {
+                while !over.load(Ordering::Acquire) {
+                    tail.lines(&mut tell)?;
+                    std::thread::park_timeout(READ_EVERY);
+                }
+                tail.finish(&mut tell)
+            });
+            if let Err(error) = read {
+                tracing::debug!(%error, "what the agent printed could not be read while it worked");
+            }
+        });
+        let done = work();
+        over.store(true, Ordering::Release);
+        reading.thread().unpark();
+        done
+    })
 }
 
 pub(crate) fn private_record(path: &Path) -> io::Result<File> {

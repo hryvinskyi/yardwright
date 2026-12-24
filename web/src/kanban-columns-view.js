@@ -9,8 +9,9 @@ import { ageText } from './age-text.js';
 import { addressOf } from './kanban-filter.js';
 import { CardMenu } from './kanban-menu.js';
 import { needsViewer, planMove, queuePlace, reasonText } from './kanban-moves.js';
-import { AreaTag, Avatar, Icon, Priority, Reference } from './kanban-parts.js';
+import { AreaTag, Avatar, Icon, Priority, Reference, RunLine } from './kanban-parts.js';
 import { isPlainClick } from './inspect-input.js';
+import { isHeldUp } from './kanban-runs.js';
 import { h, useState } from './preact.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
@@ -40,14 +41,18 @@ const CARD_AREAS = 2;
  * @param {{ card: Card, now: Date }} props
  */
 function Meta({ card, now }) {
-  const { claim, done } = card;
-  const first = card.reasons[0];
+  const { claim, done, run } = card;
+  const asked = run !== null && run.standing.state === 'waiting_for_answer' && !isHeldUp(run.standing);
+  const first = card.reasons.find((reason) => !(asked && reason.kind === 'hold' && reason.question));
   return [
     card.question ? h('span', { class: 'tag tag--warn' }, 'Waits for your answer') : null,
     claim?.silent === true
       ? h('span', { class: 'state' }, h('i', { class: 's s--stale' }), 'Silent')
       : null,
-    claim?.byRun === true ? h('span', { class: 'state' }, h('i', { class: 's s--working' }), 'Agents at work') : null,
+    run === null && claim?.byRun === true
+      ? h('span', { class: 'state' }, h('i', { class: 's s--working' }), 'Agents at work')
+      : null,
+    run === null || (asked && card.question) ? null : h(RunLine, { run: run.standing }),
     card.closedInTracker ? h('span', { class: 'tag tag--bad' }, 'Closed in the tracker') : null,
     first === undefined || card.question ? null : h('span', { class: 'card__why' }, `It ${reasonText(first)}`),
     claim === null && done === null ? card.areas.slice(0, CARD_AREAS).map((area) => h(AreaTag, { key: area.full, area })) : null,
@@ -115,7 +120,7 @@ function CardView({ card, kanban, writable, opened, menu, setMenu, actions, drag
     ),
     h('a', {
       class: 'card__t',
-      href: addressOf({ filter: kanban.state().filter, item: card.id }),
+      href: addressOf({ filter: kanban.state().filter, spot: { item: card.id, session: null } }),
       'data-card': card.id,
       'aria-describedby': about,
       draggable: false,

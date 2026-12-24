@@ -17,10 +17,13 @@ fn independent_review_uses_its_model_and_supported_effort() {
             })
             .is_err()
     );
-    let call = Codex.invocation(&Order {
-        profile: &profile,
-        ..order(Work::Review)
-    });
+    let call = Codex.invocation(
+        &Order {
+            profile: &profile,
+            ..order(Work::Review)
+        },
+        &[],
+    );
     let args = texts(&call);
     assert!(
         args.windows(2)
@@ -67,7 +70,7 @@ fn the_implementation_schema_distinguishes_questions_from_finished_work() {
     ] {
         assert!(
             Codex
-                .invocation(&order(work))
+                .invocation(&order(work), &[])
                 .arguments
                 .contains(&Argument::File {
                     name: "implement-schema.json",

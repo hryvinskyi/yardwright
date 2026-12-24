@@ -26,6 +26,7 @@ use crate::repo::RepoId;
 use crate::report::{DayCounts, Feedback, FeedbackReason, ReportDay};
 use crate::retention::PruneCounts;
 use crate::review::PrRef;
+use crate::run::{KeptRun, RunKey, RunState};
 use crate::session::HostName;
 use crate::slot::{Purpose, RunExit, SlotName};
 use crate::worktree::{HolderKind, WorktreeName};
@@ -186,6 +187,9 @@ pub enum EventKind {
     WorktreeTaken(WorktreeTaken),
     /// A worktree hold ended. Seen by every member, as every member's board shows the hold.
     WorktreeReleased(WorktreeReleased),
+    /// A managed run got further, was held up or works on other items than before. Seen by every
+    /// member, as every member's board shows where the run stands.
+    RunMoved(RunMoved),
     /// An item's fields changed, each with its value before and after.
     ItemChanged(ItemChanged),
     /// An item moved in the queue.
@@ -272,6 +276,7 @@ impl EventKind {
             Self::PrStateReported(_) => "pr_state_reported",
             Self::WorktreeTaken(_) => "worktree_taken",
             Self::WorktreeReleased(_) => "worktree_released",
+            Self::RunMoved(_) => "run_moved",
             Self::ItemChanged(_) => "item_changed",
             Self::ItemMoved(_) => "item_moved",
             Self::HoldSet(_) => "hold_set",
@@ -363,7 +368,8 @@ impl EventKind {
             | Self::FeedbackGiven(_)
             | Self::PrStateReported(_)
             | Self::WorktreeTaken(_)
-            | Self::WorktreeReleased(_) => Vec::new(),
+            | Self::WorktreeReleased(_)
+            | Self::RunMoved(_) => Vec::new(),
         };
         let mut items = Vec::with_capacity(named.len());
         for item in named {
@@ -450,7 +456,8 @@ impl EventKind {
             | Self::FeedbackGiven(_)
             | Self::PrStateReported(_)
             | Self::WorktreeTaken(_)
-            | Self::WorktreeReleased(_) => false,
+            | Self::WorktreeReleased(_)
+            | Self::RunMoved(_) => false,
         }
     }
 
@@ -530,6 +537,7 @@ impl EventKind {
             Self::FeedbackGiven(e) => vec![Some(e.member)],
             Self::WorktreeTaken(e) => vec![Some(e.member)],
             Self::WorktreeReleased(e) => vec![Some(e.member), e.by],
+            Self::RunMoved(e) => vec![Some(e.member)],
             Self::ItemChanged(e) => vec![Some(e.by)],
             Self::ItemMoved(e) => vec![Some(e.by)],
             Self::HoldSet(e) => vec![Some(e.by)],
@@ -607,6 +615,7 @@ impl EventKind {
             | Self::PrStateReported(_)
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
+            | Self::RunMoved(_)
             | Self::ItemChanged(_)
             | Self::ItemMoved(_)
             | Self::HoldSet(_)
@@ -689,6 +698,7 @@ impl EventKind {
             | Self::PrStateReported(_)
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
+            | Self::RunMoved(_)
             | Self::ItemChanged(_)
             | Self::ItemMoved(_)
             | Self::HoldSet(_)
@@ -729,6 +739,7 @@ impl EventKind {
             Self::FeedbackGiven(e) => Some(e.member),
             Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
+            | Self::RunMoved(_)
             | Self::ItemCreated(_)
             | Self::Claimed(_)
             | Self::Renewed(_)
@@ -1505,6 +1516,37 @@ pub struct WorktreeReleased {
     /// released it, when it ended on its own, or when the service's operator acted from the
     /// server's command line.
     pub by: Option<MemberId>,
+}
+
+/// A managed run stands elsewhere than it was last reported. Carries what every member may know of
+/// the run, and never why it stopped. It is no part of the history of the items it names: a run
+/// moves many times, and what it does to an item is told by the item's own events.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunMoved {
+    /// The run.
+    pub run: RunKey,
+    /// The member who runs it.
+    pub member: MemberId,
+    /// What it works on, the item it was started for first.
+    pub items: Vec<ItemId>,
+    /// Its state.
+    pub state: RunState,
+    /// Whether something other than the work stopped it.
+    pub held_up: bool,
+}
+
+impl RunMoved {
+    /// Where `run` stands now.
+    pub fn of(run: &KeptRun) -> Self {
+        let report = &run.report;
+        Self {
+            run: run.run.clone(),
+            member: run.member,
+            items: report.items.all().iter().map(|item| item.item).collect(),
+            state: report.standing.state,
+            held_up: report.standing.held_up,
+        }
+    }
 }
 
 /// An admin deleted a conversation. Carries the id only.

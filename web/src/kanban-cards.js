@@ -6,9 +6,10 @@
  */
 
 import { area, hold, moment, person, ticket } from './kanban-references.js';
+import { standing } from './kanban-runs.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
-/** @typedef {'ready' | 'waiting' | 'working' | 'review' | 'needs_you' | 'qa' | 'history'} ColumnId */
+/** @typedef {'ready' | 'waiting' | 'working' | 'checks' | 'review' | 'needs_you' | 'qa' | 'history'} ColumnId */
 
 /**
  * The claim on a card.
@@ -18,6 +19,11 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {boolean} byRun whether a run on the holder's machine made it
  * @property {boolean} silent whether nothing of its work has been heard for long
  * @property {Date} since
+ */
+
+/**
+ * The managed run that works under the claim on a card, or worked under it last.
+ * @typedef {{ run: string, standing: import('./kanban-runs.js').Standing }} RunTag
  */
 
 /**
@@ -45,6 +51,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {readonly import('./kanban-references.js').Area[]} areas
  * @property {ColumnId} column
  * @property {Claim | null} claim
+ * @property {RunTag | null} run `null` too when its machine told nothing of it
  * @property {{ by: import('./kanban-references.js').Person, at: Date } | null} done
  * @property {readonly Reason[]} reasons
  * @property {boolean} question whether a run of the viewer's waits for their answer on it
@@ -97,7 +104,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  */
 
 /** @type {readonly ColumnId[]} */
-const COLUMN_IDS = ['ready', 'waiting', 'working', 'review', 'needs_you', 'qa', 'history'];
+const COLUMN_IDS = ['ready', 'waiting', 'working', 'checks', 'review', 'needs_you', 'qa', 'history'];
 
 /** @type {import('./shape.js').Parse<Claim>} */
 const claim = (value, path) => {
@@ -147,6 +154,7 @@ const card = (value, path) => {
     areas: list(area)(raw.areas, `${path}.areas`),
     column: oneOf(COLUMN_IDS)(raw.column, `${path}.column`),
     claim: nullable(claim)(raw.claim, `${path}.claim`),
+    run: nullable((tag, at) => ({ run: text(record(tag, at).run, `${at}.run`), standing: standing(tag, at) }))(raw.run, `${path}.run`),
     done: nullable((tag, at) => {
       const done = record(tag, at);
       return { by: person(done.by, `${at}.by`), at: moment(done.at, `${at}.at`) };

@@ -56,6 +56,7 @@ pub mod channel;
 mod event;
 mod input;
 mod reply;
+mod steps;
 mod unattended;
 
 #[cfg(test)]

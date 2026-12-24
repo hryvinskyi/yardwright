@@ -17,6 +17,7 @@ use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
 use yw_domain::notify::{AddressError, ConfirmRefused};
 use yw_domain::repo::RepoId;
 use yw_domain::review::{DropRefused, ReviewRefused};
+use yw_domain::run::RunKey;
 use yw_domain::settings::{AreaLookupError, SettingsError};
 use yw_domain::slot::{BeatRefused, SlotRefused};
 use yw_domain::tracker::{ActionState, BoardMismatch, CommentKey, TrackerRepo};
@@ -40,6 +41,9 @@ pub enum Missing {
     /// No current run question owned by the caller.
     #[error("there is no current run question at that turn")]
     RunQuestion,
+    /// No run of that key belonging to the caller.
+    #[error("there is no run {0} of yours")]
+    Run(RunKey),
     /// No such thread, or one the caller may not read.
     #[error("there is no thread {0}")]
     Thread(ThreadId),

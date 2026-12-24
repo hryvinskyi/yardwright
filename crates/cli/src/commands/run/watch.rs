@@ -145,7 +145,9 @@ async fn post_question(
     connection: &Connection,
     journal: &Journal,
 ) -> Result<bool, Failure> {
-    let Some(_driving) = journal.drive().map_err(|error| unwritable(key, &error))? else {
+    let Some(_driving) =
+        ReportedWork::take(connection, journal).map_err(|error| unwritable(key, &error))?
+    else {
         return Ok(false);
     };
     let mut record = read(journal, key)?;
@@ -172,7 +174,9 @@ async fn continue_answer(
 ) -> Result<bool, Failure> {
     let original = &observed.progress.run;
     let key = original.key();
-    let Some(_driving) = journal.drive().map_err(|error| unwritable(key, &error))? else {
+    let Some(_driving) =
+        ReportedWork::take(connection, journal).map_err(|error| unwritable(key, &error))?
+    else {
         return Ok(false);
     };
     let mut record = read(journal, key)?;

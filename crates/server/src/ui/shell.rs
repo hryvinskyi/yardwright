@@ -52,6 +52,9 @@ const PROJECT_CHANGES: &str = "item_created item_updated dependency_added depend
 /// deleted by an admin, or removed by the daily retention.
 const MESSAGE_CHANGES: &str = "thread_started message_posted acked thread_deleted pruned";
 
+/// The kinds of event that change where the managed runs stand.
+const RUN_CHANGES: &str = "run_moved";
+
 /// A screen of the pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -134,20 +137,40 @@ impl Screen {
     pub const fn draws_itself(self) -> bool {
         matches!(self, Self::Kanban)
     }
+
+    /// The kinds of event that change this screen alone, and nothing the rail shows.
+    const fn own_changes(self) -> &'static str {
+        match self {
+            Self::Kanban => RUN_CHANGES,
+            Self::Now
+            | Self::Claims
+            | Self::Queue
+            | Self::Areas
+            | Self::Inbox
+            | Self::Questions
+            | Self::Search
+            | Self::Item => "",
+        }
+    }
 }
 
-/// The kinds of event after which a screen reads itself again, space separated, each once: those
-/// that change the claims, the rest of the project and the conversations. Every screen takes them
-/// all, as the rail every screen carries counts the claims, what waits on Now and the unread
-/// conversations.
-fn changed_kinds() -> String {
+/// The kinds of event after which `screen` reads itself again, space separated, each once: those
+/// that change the claims, the rest of the project and the conversations, and its own. Every screen
+/// takes the first three, as the rail every screen carries counts the claims, what waits on Now and
+/// the unread conversations.
+fn changed_kinds(screen: Screen) -> String {
     let mut seen = BTreeSet::new();
-    [STATUS_CHANGES, PROJECT_CHANGES, MESSAGE_CHANGES]
-        .iter()
-        .flat_map(|kinds| kinds.split_whitespace())
-        .filter(|kind| seen.insert(*kind))
-        .collect::<Vec<_>>()
-        .join(" ")
+    [
+        STATUS_CHANGES,
+        PROJECT_CHANGES,
+        MESSAGE_CHANGES,
+        screen.own_changes(),
+    ]
+    .iter()
+    .flat_map(|kinds| kinds.split_whitespace())
+    .filter(|kind| seen.insert(*kind))
+    .collect::<Vec<_>>()
+    .join(" ")
 }
 
 /// Where a page was asked for: its address with its query, and the slot the query opens in the
@@ -427,7 +450,7 @@ pub async fn load(
         rail: RailView::of(&loaded, &links, screen, here.slot.as_deref()),
         after: loaded.after,
         address: here.address.clone(),
-        changed_kinds: changed_kinds(),
+        changed_kinds: changed_kinds(screen),
         moved: loaded.me.project.moved.as_ref().map(|moved| MovedNotice {
             to: moved.to.as_ref().map(|address| address.as_str().to_owned()),
         }),
@@ -616,7 +639,7 @@ mod tests {
 
     #[test]
     fn every_screen_refreshes_on_every_kind_of_event_that_changes_what_it_or_the_rail_shows() {
-        let kinds = changed_kinds();
+        let kinds = changed_kinds(Screen::Kanban);
         let listed: Vec<&str> = kinds.split(' ').collect();
         let refreshing: BTreeSet<&str> = listed.iter().copied().collect();
         assert_eq!(listed.len(), refreshing.len(), "each once: {kinds}");
@@ -642,6 +665,13 @@ mod tests {
             "message_posted",
         ] {
             assert!(refreshing.contains(kind), "{kind}");
+        }
+        for screen in ALL.into_iter().filter(|screen| *screen != Screen::Kanban) {
+            let others = changed_kinds(screen);
+            let missing: Vec<&str> = (listed.iter().copied())
+                .filter(|kind| !others.split(' ').any(|other| other == *kind))
+                .collect();
+            assert_eq!(missing, ["run_moved"], "{}", screen.name());
         }
     }
 

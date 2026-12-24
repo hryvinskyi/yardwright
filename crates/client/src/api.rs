@@ -1195,6 +1195,24 @@ pub enum RunNoteKind {
     Answer,
 }
 
+/// What the server did with a report of where a run stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct RunReportTaken {
+    /// The number of the report it keeps now.
+    pub seq: u64,
+    /// Whether that is the one just sent.
+    pub taken: bool,
+}
+
+/// How far the server took a run's steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct RunStepsTaken {
+    /// The number of the last one it took; the next goes on from it.
+    pub after: u64,
+    /// Whether it takes no more of this run.
+    pub full: bool,
+}
+
 /// Questions the signed-in member can answer.
 #[derive(Debug, Clone, Deserialize)]
 pub struct RunQuestions {

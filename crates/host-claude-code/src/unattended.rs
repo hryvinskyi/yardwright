@@ -1,5 +1,5 @@
-//! Claude Code started by a program, with no person at it: an order as its command line, and the one
-//! JSON object it prints at the end as an answer.
+//! Claude Code started by a program, with no person at it: an order as its command line, and the
+//! last line of what it prints as an answer. The lines before it tell of the work while it goes on.
 //!
 //! The person's own settings stay in force, since they hold the plugin whose hooks guard the run. What
 //! those settings allow is narrowed on the command line, where a refusal wins over any permission:
@@ -9,15 +9,18 @@
 //! An error is told by `is_error`; `subtype` says `success` for a request the provider refused. The
 //! cost printed is the whole session's, so what an order cost is what it adds to it.
 
+use std::path::Path;
+
 use serde::Deserialize;
 use serde_json::Value;
 
 use yw_run::{
     AgentProfile, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
-    Money, Order, ProfileError, REVIEW_SCHEMA, Said, Work, read_report, read_review,
+    Money, Order, ProfileError, REVIEW_SCHEMA, Said, StepReader, Work, read_report, read_review,
 };
 
 use crate::ClaudeCode;
+use crate::steps::Steps;
 
 /// What an agent is never allowed, whatever the person's settings allow.
 const REFUSED: [&str; 4] = [
@@ -27,7 +30,13 @@ const REFUSED: [&str; 4] = [
     "Bash(gh *)",
 ];
 
-/// The object Claude Code prints at its end. Fields nothing here reads are ignored.
+/// The options that say more of the work: without the first, what a helper says is not printed.
+const OPTIONAL: [&str; 1] = ["--forward-subagent-text"];
+
+/// The kind of the line that closes the work.
+const CLOSED: &str = "result";
+
+/// The line Claude Code prints at its end. Fields nothing here reads are ignored.
 #[derive(Deserialize)]
 struct Printed {
     is_error: bool,
@@ -81,11 +90,17 @@ impl AgentProgram for ClaudeCode {
         profile.validate_effort(&["low", "medium", "high", "xhigh", "max"])
     }
 
-    fn invocation(&self, order: &Order<'_>) -> Invocation {
+    fn optional(&self) -> &'static [&'static str] {
+        &OPTIONAL
+    }
+
+    fn invocation(&self, order: &Order<'_>, options: &[&'static str]) -> Invocation {
+        // Without `--verbose` the program refuses to print its work line by line.
         let mut arguments: Vec<String> = [
             "--print",
             "--output-format",
-            "json",
+            "stream-json",
+            "--verbose",
             "--permission-prompts",
             "none",
             "--strict-mcp-config",
@@ -93,6 +108,7 @@ impl AgentProgram for ClaudeCode {
         .map(str::to_owned)
         .to_vec();
         let mut add = |more: &[&str]| arguments.extend(more.iter().map(|&text| text.to_owned()));
+        add(options);
         if let Some(model) = &order.profile.model {
             add(&["--model", model]);
         }
@@ -138,13 +154,17 @@ impl AgentProgram for ClaudeCode {
         }
     }
 
+    fn steps(&self, tree: &Path) -> Box<dyn StepReader> {
+        Box::new(Steps::in_tree(tree))
+    }
+
     fn without_hooks(&self) -> &'static str {
         "Install yw's plugin for Claude Code (claude plugin install yw), and run the item again."
     }
 
     fn reported_model(&self, exit: &Exit) -> Option<String> {
-        let value: Value = serde_json::from_str(&exit.stdout).ok()?;
-        let models = value.get("modelUsage")?.as_object()?;
+        let closing = closing(&exit.stdout)?;
+        let models = closing.get("modelUsage")?.as_object()?;
         if models.len() != 1 {
             return None;
         }
@@ -152,7 +172,8 @@ impl AgentProgram for ClaudeCode {
     }
 
     fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer {
-        let Ok(mut printed) = serde_json::from_str::<Printed>(&exit.stdout) else {
+        let printed = closing(&exit.stdout).and_then(|line| serde_json::from_value(line).ok());
+        let Some::<Printed>(mut printed) = printed else {
             return Answer {
                 session: None,
                 cost: None,
@@ -218,6 +239,15 @@ fn said(order: &Order<'_>, exit: &Exit, printed: Printed) -> Said {
     }
 }
 
+/// The line that closes the work, the last one of its kind.
+fn closing(stdout: &str) -> Option<Value> {
+    stdout
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|line| line.get("type").and_then(Value::as_str) == Some(CLOSED))
+}
+
 /// The first line of `text` that says something.
 fn first_line(text: &str) -> Option<&str> {
     text.lines().map(str::trim).find(|line| !line.is_empty())
@@ -241,6 +271,9 @@ mod tests {
     #[path = "profile_tests.rs"]
     mod profile_tests;
 
+    /// The first line of the work, which names the session too.
+    const STARTED: &str = r#"{"type":"system","subtype":"init","session_id":"s-0"}"#;
+
     const IMPLEMENT: Work<'_> = Work::Implement {
         session: None,
         commands: &[],
@@ -255,7 +288,15 @@ mod tests {
         }
     }
 
-    fn read(work: Work<'_>, success: bool, stdout: &str) -> Answer {
+    /// What the program answers when it closes its work with the object `closing`, after lines that
+    /// tell of the work.
+    fn read(work: Work<'_>, success: bool, closing: &str) -> Answer {
+        let closing = serde_json::from_str::<Value>(closing)
+            .map_or_else(|_| String::new(), |closing| format!("{closing}\n"));
+        read_lines(work, success, &format!("{STARTED}\n{closing}"))
+    }
+
+    fn read_lines(work: Work<'_>, success: bool, stdout: &str) -> Answer {
         ClaudeCode.read(
             &order(work),
             &Exit {
@@ -366,7 +407,35 @@ mod tests {
                 "Claude Code ended without an answer: error: unknown option '--no'".to_owned()
             )
         );
-        assert_eq!(answer.cost, None);
+        assert_eq!((answer.cost, answer.session), (None, None));
+    }
+
+    #[test]
+    fn the_last_closing_line_is_the_answer() {
+        let line = |cost: f64| {
+            format!(
+                r#"{{"type":"result","is_error":false,"session_id":"s-1","total_cost_usd":{cost}}}"#
+            )
+        };
+        let stdout = format!("{}\n{STARTED}\n{}\n{STARTED}\n", line(0.01), line(0.02));
+        let answer = read_lines(IMPLEMENT, true, &stdout);
+        assert_eq!(answer.cost, Some(Money::from_micros(20_000)));
+    }
+
+    /// The whole of a recorded work, with the helper it started.
+    #[test]
+    fn recorded_work_is_answered_by_its_last_line() {
+        let exit = Exit {
+            success: true,
+            stdout: include_str!("../unattended/steps.jsonl").to_owned(),
+            stderr: String::new(),
+        };
+        assert_eq!(
+            ClaudeCode.reported_model(&exit).as_deref(),
+            Some("claude-haiku-5-5")
+        );
+        let answer = ClaudeCode.read(&order(Work::Review), &exit);
+        assert_eq!(answer.cost, Some(Money::from_dollars(0.015834275)));
     }
 
     /// The values that follow `option` on the command line, up to the next option.
@@ -390,13 +459,16 @@ mod tests {
             cost: None,
         };
         let commands = ["cargo test".to_owned()];
-        let invocation = ClaudeCode.invocation(&Order {
-            budget: Some(Money::from_micros(1_500_000)),
-            ..order(Work::Implement {
-                session: Some(&session),
-                commands: &commands,
-            })
-        });
+        let invocation = ClaudeCode.invocation(
+            &Order {
+                budget: Some(Money::from_micros(1_500_000)),
+                ..order(Work::Implement {
+                    session: Some(&session),
+                    commands: &commands,
+                })
+            },
+            &[],
+        );
         assert_eq!(
             values(&invocation, "--allowedTools"),
             ["Bash(cargo test)", "Bash(cargo test *)"]
@@ -416,7 +488,7 @@ mod tests {
 
     #[test]
     fn a_reviewer_is_given_tools_that_only_read() {
-        let invocation = ClaudeCode.invocation(&order(Work::Review));
+        let invocation = ClaudeCode.invocation(&order(Work::Review), &[]);
         assert_eq!(values(&invocation, "--tools"), ["Read,Grep,Glob"]);
         assert_eq!(values(&invocation, "--permission-mode"), ["dontAsk"]);
     }

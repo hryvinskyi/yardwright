@@ -6,20 +6,26 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use tokio::sync::watch;
 
 use yw_client::api::OwnedClaim;
 use yw_client::private_file::{self, Principal};
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId, SessionId};
 use yw_domain::item::ExternalRef;
+use yw_domain::run::RunReport;
 use yw_run::{PublicationAttempt, PublicationTarget, RunKey, Workplace};
 use yw_run_local::{HOOKS_SEEN, Progress, RunSettings, StageEvent, StageMetric, StageResult};
+
+use super::steps::StepLog;
 
 #[path = "pending.rs"]
 mod pending;
@@ -251,26 +257,58 @@ pub struct Policy {
     pub isolations: BTreeMap<String, String>,
 }
 
+/// The latest report of the run this machine made for the server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastReport {
+    /// What it says, with its number.
+    pub report: RunReport,
+    /// What became of it.
+    pub fate: ReportFate,
+}
+
+/// What became of a report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportFate {
+    /// The server has not answered it.
+    Unheard,
+    /// The server keeps it.
+    Taken,
+    /// The server refused it, and would again.
+    Refused,
+}
+
 /// The directory of one run.
 #[derive(Debug, Clone)]
 pub struct Journal {
     dir: PathBuf,
     principal: Principal,
+    /// The run as this journal and its clones last wrote it.
+    written: watch::Sender<Option<Record>>,
+    steps: Arc<StepLog>,
 }
 
 const RUN: &str = "run.json";
+const REPORT: &str = "report.json";
 const LOG: &str = "activity";
 const DRIVER: &str = "driver";
+
+/// How long after a look at who holds a run the next one is.
+const AGAIN: Duration = Duration::from_millis(50);
 
 /// The hold of the one process that does a run's work, kept until it is dropped.
 #[derive(Debug)]
 pub struct Driving {
     file: File,
+    steps: Arc<StepLog>,
 }
 
 impl Drop for Driving {
     fn drop(&mut self) {
+        self.steps.release();
         let _ = self.file.set_len(0);
+        // Closing the file is not enough: a program that is being started has it open until it begins.
+        let _ = self.file.unlock();
     }
 }
 
@@ -282,6 +320,22 @@ impl Journal {
     /// When the hold's file cannot be opened or written.
     pub fn drive(&self) -> io::Result<Option<Driving>> {
         self.lock(Some(std::process::id()))
+    }
+
+    /// The hold [`Journal::drive`] gives. A process that only settles the run, which says so to
+    /// nobody and is soon done, is waited for until `patience` is over.
+    ///
+    /// # Errors
+    /// When the hold's file cannot be opened or written.
+    pub async fn drive_within(&self, patience: Duration) -> io::Result<Option<Driving>> {
+        let from = Instant::now();
+        loop {
+            let driving = self.drive()?;
+            if driving.is_some() || self.driver().is_some() || from.elapsed() >= patience {
+                return Ok(driving);
+            }
+            tokio::time::sleep(AGAIN).await;
+        }
     }
 
     /// Locks settlement without advertising a driver that can receive a stop signal.
@@ -296,11 +350,19 @@ impl Journal {
             Err(TryLockError::WouldBlock) => return Ok(None),
             Err(TryLockError::Error(error)) => return Err(error),
         }
+        // A process that ended its work left nothing in it.
+        let cut_off = file.metadata()?.len() > 0;
         file.set_len(0)?;
         if let Some(pid) = driver {
             writeln!(file, "{pid}")?;
         }
-        Ok(Some(Driving { file }))
+        // Another process may have written the run since this one last did.
+        self.written.send_replace(None);
+        self.steps.hold(cut_off);
+        Ok(Some(Driving {
+            file,
+            steps: Arc::clone(&self.steps),
+        }))
     }
 
     /// The id of the process doing the run's work now; none when no process is.
@@ -335,9 +397,12 @@ impl Journal {
 
     /// The journal of `key` among the runs in `runs`, whether it exists or not.
     pub fn of(runs: &Path, key: &RunKey, principal: Principal) -> Self {
+        let dir = runs.join(key.as_str());
         Self {
-            dir: runs.join(key.as_str()),
+            steps: Arc::new(StepLog::of(&dir)),
+            dir,
             principal,
+            written: watch::Sender::new(None),
         }
     }
 
@@ -384,13 +449,47 @@ impl Journal {
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
 
-    /// Writes the run in one step, private to its user: it holds what the item says.
+    /// Writes the run in one step, private to its user: it holds what the item says. What the run
+    /// came to since it was last written becomes its steps.
     ///
     /// # Errors
     /// An [`io::Error`] when it cannot be written.
     pub fn write(&self, record: &Record) -> io::Result<()> {
-        let text = serde_json::to_string_pretty(record).map_err(io::Error::other)?;
-        private_file::write(&self.dir.join(RUN), &text, &self.principal)
+        let before = self.written.borrow().clone().or_else(|| self.read().ok());
+        self.write_private(RUN, record)?;
+        self.steps.follow(before.as_ref(), record);
+        self.written.send_replace(Some(record.clone()));
+        Ok(())
+    }
+
+    /// The run each time this journal or a clone of it writes it: the latest alone, and none before
+    /// the first.
+    pub fn written(&self) -> watch::Receiver<Option<Record>> {
+        self.written.subscribe()
+    }
+
+    /// What the run did, step by step.
+    pub fn steps(&self) -> &Arc<StepLog> {
+        &self.steps
+    }
+
+    /// The latest report made for the server; none when there was none, or it cannot be read.
+    pub fn last_report(&self) -> Option<LastReport> {
+        let text = private_file::read(&self.dir.join(REPORT), &self.principal).ok()??;
+        serde_json::from_str(&text).ok()
+    }
+
+    /// Writes down a report made for the server.
+    ///
+    /// # Errors
+    /// An [`io::Error`] when it cannot be written.
+    pub fn write_report(&self, report: &LastReport) -> io::Result<()> {
+        self.write_private(REPORT, report)
+    }
+
+    fn write_private(&self, name: &str, content: &impl Serialize) -> io::Result<()> {
+        let text = serde_json::to_string_pretty(content).map_err(io::Error::other)?;
+        private_file::write(&self.dir.join(name), &text, &self.principal)
             .map_err(io::Error::other)?;
         File::open(&self.dir)?.sync_all()
     }
@@ -433,5 +532,45 @@ impl Journal {
         private_file::create(&self.records().join(HOOKS_SEEN), &self.principal)
             .map(|_| ())
             .map_err(io::Error::other)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_run_somebody_only_settles_is_waited_for_and_one_at_work_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = || {
+            let key = RunKey::parse("r-0123456789ab").unwrap();
+            Journal::of(dir.path(), &key, Principal::from_env(&|_| None))
+        };
+        let long = Duration::from_secs(60);
+        let settling = journal().settle().unwrap().unwrap();
+        let settled = async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            drop(settling);
+        };
+        let waiting = journal();
+        let (driving, ()) = tokio::join!(waiting.drive_within(long), settled);
+        let driving = driving.unwrap().unwrap();
+
+        let from = Instant::now();
+        assert!(journal().drive_within(long).await.unwrap().is_none());
+        assert!(from.elapsed() < long);
+        drop(driving);
+    }
+
+    /// A program that is being started has every open file of this process until it begins.
+    #[test]
+    fn a_run_let_go_is_free_at_once_though_a_program_being_started_has_its_file_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = RunKey::parse("r-0123456789ab").unwrap();
+        let journal = Journal::of(dir.path(), &key, Principal::from_env(&|_| None));
+        let driving = journal.drive().unwrap().unwrap();
+        let _started = driving.file.try_clone().unwrap();
+        drop(driving);
+        assert!(journal.drive().unwrap().is_some());
     }
 }

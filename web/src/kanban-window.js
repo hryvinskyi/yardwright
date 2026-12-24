@@ -1,13 +1,15 @@
 // @ts-check
 /**
  * The window of an item over the board: what it is and what can be done with it on the left, what
- * people say about it and its history on the right.
+ * people say about it and its history on the right; or, in their place, what a run of it did.
  */
 
 import { EditForm, NoteForm } from './kanban-item-forms.js';
 import { CardMenu } from './kanban-menu.js';
 import { claimPage, columnName, nextSteps, reasonText } from './kanban-moves.js';
-import { Anchor, AreaTag, Avatar, Icon, Linked, Outside, Priority, Reference, When, Who, plural, useCloseBeside } from './kanban-parts.js';
+import { Anchor, AreaTag, Avatar, Block, Icon, Linked, Outside, Priority, Reference, When, Who, plural, useCloseBeside } from './kanban-parts.js';
+import { Runs } from './kanban-run-view.js';
+import { SessionView } from './kanban-session.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
@@ -22,25 +24,9 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
  * @property {import('./kanban-menu.js').MenuActions} actions
  * @property {import('./kanban-columns-view.js').OpenMenu | null} menu
  * @property {(menu: import('./kanban-columns-view.js').OpenMenu | null) => void} setMenu
+ * @property {() => Date} clock
  * @property {Date} now
  */
-
-/**
- * A titled part of the window.
- * @param {{ title: string, count?: string | null, action?: Children, children: Children }} props
- */
-const Block = ({ title, count = null, action = null, children }) => h(
-  'section',
-  { class: 'blk' },
-  h(
-    'div',
-    { class: 'sec__head' },
-    h('h3', { class: 'label' }, title),
-    count === null ? null : h('span', { class: 'faint' }, count),
-    action,
-  ),
-  children,
-);
 
 /** @param {{ name: string, children: Children }} props */
 const Fact = ({ name, children }) => h('div', {}, h('dt', { class: 'label' }, name), h('dd', {}, children));
@@ -159,7 +145,7 @@ function Waits({ kanban, item, card, writable, now }) {
           h(Linked, { text: hold.text, open: kanban.open }),
           h(
             'span',
-            { class: 'faint wait__more' },
+            { class: 'faint row__more' },
             hold.detail === null ? null : `${hold.detail.replace(/\.$/, '')} · `,
             'since ',
             h(When, { at: hold.set, now }),
@@ -316,6 +302,7 @@ function Body(props) {
         ? h('div', { class: 'callout' }, h('p', {}, h('b', {}, 'The tracker closed it, and a claim still holds it. '), h('a', { class: 'mini', href: claimPage(card).href }, 'See the claim')))
         : null,
       h(Facts, { item, card, now }),
+      h(Runs, { kanban, item, now }),
       h(Waits, { kanban, item, card, writable, now }),
       editing && board !== null
         ? h(EditForm, { kanban, board, item, close: () => setEditing(false) })
@@ -339,14 +326,14 @@ function Body(props) {
 
 /**
  * The window. `Escape`, its close button and a press beside it close it. Its title takes the focus
- * when it first has something to say; a later read of the same item, or one that fails, leaves the
- * focus where the person has it.
+ * when it first has something to say, and again when the window turns to a run and back; a later
+ * read of the same item, or one that fails, leaves the focus where the person has it.
  * @param {WindowProps & { refusal: Children, notice: Children }} props
  */
 export function ItemWindow(props) {
-  const { kanban, state, opened, notice } = props;
+  const { kanban, state, opened, clock, now, notice } = props;
   const box = useRef(/** @type {HTMLDialogElement | null} */ (null));
-  const { item, id } = opened;
+  const { item, id, session } = opened;
   const card = kanban.card(id);
   const beside = useCloseBeside(kanban.close);
 
@@ -362,13 +349,13 @@ export function ItemWindow(props) {
     if (!reading) {
       box.current?.querySelector('h2')?.focus();
     }
-  }, [id, reading, empty]);
+  }, [id, session?.run, session?.helper, reading, empty]);
 
   return h(
     'dialog',
     {
       ref: box,
-      class: 'sheet',
+      class: `sheet${session === null ? '' : ' sheet--session'}`,
       'aria-label': item === null ? `Item #${id}` : `Item ${item.ticket.label}`,
       onCancel: (/** @type {Event} */ event) => {
         event.preventDefault();
@@ -388,13 +375,15 @@ export function ItemWindow(props) {
       h(
         'span',
         { class: 'r' },
-        h('button', { type: 'button', class: 'mini', onClick: () => props.actions.copyLink(id) }, 'Copy link'),
+        h('button', { type: 'button', class: 'mini', onClick: () => props.actions.copyLink(id, session) }, 'Copy link'),
         h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onClick: kanban.close }, '×'),
       ),
     ),
     item === null
       ? h('div', { class: 'notice-page' }, NOTHING[opened.status](id))
-      : h(Body, { ...props, key: id, item, card }),
+      : session === null
+        ? h(Body, { ...props, key: id, item, card })
+        : h(SessionView, { key: `${id} ${session.run}`, kanban, state, item, session, clock, now }),
     notice,
     state.said === '' ? null : h('div', { class: 'toast-region', role: 'status' }, state.said),
   );

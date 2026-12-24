@@ -240,10 +240,7 @@ fn a_remote_lookup_failure_after_making_the_run_tree_does_not_orphan_it() {
         original.replace("base = \"main\"", "base = \"origin/main\""),
     )
     .unwrap();
-    let git_script = lab.bin.join("git");
-    let original = fs::read_to_string(&git_script).unwrap();
-    let fixture = r#"#!/bin/sh
-here=$(cd "$(dirname "$0")" && pwd)
+    let fixture = r#"here=$(cd "$(dirname "$0")" && pwd)
 if [ "$3 $4" = 'worktree add' ]; then
   /usr/bin/git "$@" || exit "$?"
   touch "$here/tree-made"
@@ -254,7 +251,7 @@ if [ "$3" = remote ] && [ "$#" -eq 3 ] && [ -f "$here/tree-made" ]; then
   exit 1
 fi
 "#;
-    fs::write(&git_script, original.replacen("#!/bin/sh\n", fixture, 1)).unwrap();
+    before_git(&lab, fixture);
     let item = lab.item(79, "A worktree must remain recoverable");
     let finished = succeeded(lab.yw(&["run", &item]));
     let key = Lab::key(&finished);

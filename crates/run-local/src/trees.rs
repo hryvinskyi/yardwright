@@ -283,21 +283,19 @@ impl Trees {
         Ok(())
     }
 
-    /// Fetches `base` when it is a remote's branch. Git starts no upkeep of its own behind the
-    /// fetch: it would clear away the record of a worktree that is still being added.
+    /// Fetches `base` when it is a remote's branch.
     fn refresh(&self, base: &str) -> Result<(), TreeError> {
         if let (Some(remote), branch) = self.split(base)? {
             self.git_remote(
                 &self.checkout,
                 "fetch",
-                ["fetch", "--quiet", "--no-auto-maintenance", &remote, branch],
+                ["fetch", "--quiet", &remote, branch],
             )?;
         }
         Ok(())
     }
 
-    /// Brings what `wanted` names at `destination` into `dir`'s repository, and changes no ref. Git
-    /// starts no upkeep behind it, as in [`Trees::refresh`].
+    /// Brings what `wanted` names at `destination` into `dir`'s repository, and changes no ref.
     fn fetch(&self, dir: &Path, destination: &str, wanted: &str) -> Result<(), TreeError> {
         self.git_remote(
             dir,
@@ -307,7 +305,6 @@ impl Trees {
                 "--quiet",
                 "--no-tags",
                 "--no-write-fetch-head",
-                "--no-auto-maintenance",
                 "--",
                 destination,
                 wanted,
@@ -1003,9 +1000,15 @@ pub fn remakes_merges() -> io::Result<bool> {
     Ok((numbers.next(), numbers.next()) >= (Some(2), Some(41)))
 }
 
+/// Git in `dir`, which asks nobody anything. It starts no upkeep of its own behind a fetch, a commit
+/// or a rebase: that would clear away the record of a worktree that is still being added.
 fn git_command(dir: &Path) -> Command {
     let mut command = Command::new("git");
-    command.arg("-C").arg(dir).env("GIT_TERMINAL_PROMPT", "0");
+    command
+        .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
+        .arg("-C")
+        .arg(dir)
+        .env("GIT_TERMINAL_PROMPT", "0");
     command
 }
 

@@ -787,6 +787,19 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
   `Run <run> is at work in process <pid>; yw run stop <run> stops it.`
 
 A run's journal is under the state directory (see [Configuring a client](#configuring-a-client)), in `runs/`.
+While a run is at work, `yw` tells the server its state, whether the machine holds it up, its round, how many checks
+passed and why it stopped. The team sees all but the reason on the Kanban screen, and you alone see the reason. The run
+never waits for the server to hear this: the server hears the latest state once it answers again. A run in a pool
+worktree still stops after 30 minutes without the server (see [Recover a run](docs/operations.md#recover-a-run)). A run
+that ends waits up to 10 seconds for the server, and the next `yw run status` in the project sends what it has not heard.
+
+`yw` also sends the server what the run did, step by step: what its agents and their helpers said, the commands they ran
+and what those printed, the beginning of each file they read, what their searches and other tools answered, the lines
+they changed, and what the checks answered. You read it in the browser: on the Kanban screen, open the item and choose
+*What the agent does* beside the run (*What the agent did* when no agent is at work). Nobody else sees the steps in yw,
+not even an admin of the project. The server keeps the first 20,000 steps of a run or 32 MiB of them, at most 16 KiB of
+each text, until 30 days after its pull request was merged or closed, or the run failed or was stopped. When the server
+never hears of that, they go 90 days after the run's last report. The run's directory on your machine keeps them too.
 
 Use `yw --json run preflight` for local findings, `yw --json run status` for summaries and
 `yw --json run log <run>` for events and stage results. Unknown costs and missing model reports
@@ -1156,8 +1169,9 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   held for more than a week, claims on a branch named after another ticket, and a silent integration. Below them,
   every claim by who holds it and for how long, and what happened today.
 - **Kanban** (`/ui/kanban`): every open item as a card, in the column of how far its work got: *Ready*, *Working*,
-  *Review*, *Needs you* (work that waits for a person's decision or answer) and *QA*. Two shelves under the columns hold
-  what is held back, with the reason, and what was completed in the last 14 days, the latest 200 at most. From here you
+  *Checks* (the checks of a managed run are at work), *Review* (a pull request in review, or a run whose work another
+  agent reviews), *Needs you* (work that waits for a person: a decision, an answer, the review of a run's pull request,
+  or a run its machine holds up) and *QA*. Two shelves under the columns hold what is held back, with the reason, and what was completed in the last 14 days, the latest 200 at most. From here you
   create an item and change one: claim and release it, hold it and lift a hold, change its place in the queue, hand it
   to QA and take it back, edit it, comment on it and drop it. Drag a card, or open its menu: both ask for the same
   thing, and a form names it before anything is sent. A column shows a state yw knows, so a card goes only where a
@@ -1165,8 +1179,12 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   member holds only for clean-up can be claimed all the same, unless another claim already waits for that area: the
   claim waits until they hand the area over. In a project that writes to a tracker, claiming an item that has no issue
   opens one, and so does giving it a severity the project publishes; the form says so before you send it. Dropping an
-  item closes its issue as not planned. A card opens the item in a window over the board. The arrow keys or `h` `j` `k`
-  `l` go from card to card, `Enter` opens one, `m` opens the places it can go to, and `n` starts a new item.
+  item closes its issue as not planned. A [run](#runs-a-work-item-taken-to-a-pull-request) moves its card by itself: the
+  card says where the run stands, which round it is on and how many of its checks passed. A card opens the item in a
+  window over the board, which lists the item's runs. Only you see there why a run of yours stopped, and what its agent
+  did: every step as it happens, with a filter, a search and a line that says what the agent does now. A helper the agent
+  started has its own steps and its own address. The arrow keys or `h` `j` `k` `l` go from card to card, `Enter` opens
+  one, `m` opens the places it can go to, and `n` starts a new item.
 - **Claims** (`/ui/claims`): the live and silent claims by holder, yours first, filtered by how they stand (working,
   in review, silent, held over a week, ticket finished, other ticket's branch), by holder and by words. The inspector
   shows the ticket, the holder, the pull request and the branch, the areas held and the tickets that will touch them,
@@ -1205,7 +1223,8 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   take-over of a silent claim, replying in a conversation, acknowledging a message, answering a run's question,
   turning question alerts on or off, and signing out.
 - **Live**: the screens follow the event stream and read themselves again, rail included, on every event that changes
-  something they show: claims, their branches, pull requests and grants, tickets, slots, worktrees, and conversations
+  something they show: claims, their branches, pull requests and grants, tickets, slots, worktrees, where runs stand
+  (on Kanban), and conversations
   started, answered, acknowledged or deleted; a form you are writing in is kept, and a banner offers a reload
   instead. An open conversation shows new messages as they arrive, those posted while it was opening included.
 
@@ -1262,7 +1281,10 @@ data, to open from a checkout; the server's pages are the source of truth.
 - **Runs (`yw run`).** A run's agent works as you, on your machine, with no container: a command `run.toml` or your
   Claude Code settings allow can do whatever you can. `git push` and `gh` are refused to the agent itself, no GitHub
   token is in its environment, and a person merges every pull request. See
-  [What an agent of a run may do](#what-an-agent-of-a-run-may-do).
+  [What an agent of a run may do](#what-an-agent-of-a-run-may-do). What its agents say, what their commands and tools
+  print, the beginning of each file they read and the lines they change go to the server as the steps of the run, as
+  they are. No setting turns this off. yw shows them to you alone, but whoever operates the server can read them in the
+  database and in a snapshot. Keep secrets out of what a run prints and out of the files its agents can read.
 - **Unsigned binaries.** See [Install](#install) for what that means on macOS and Windows.
 - **Reporting a vulnerability.** Use the repository's private vulnerability reporting (the *Security* tab, then *Report
   a vulnerability*) rather than a public issue.

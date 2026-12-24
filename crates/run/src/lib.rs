@@ -18,6 +18,7 @@ mod publication;
 mod report;
 mod run;
 mod state;
+mod steps;
 
 pub use agent::{
     AgentIsolation, AgentIsolationError, AgentProfile, AgentProgram, AgentSession, Answer,
@@ -36,8 +37,10 @@ pub use publication::{
 pub use report::{
     IMPLEMENT_SCHEMA, Questions, QuestionsError, Report, ReportUnreadable, read_report,
 };
-pub use run::{Exchange, Run, RunKey, RunKeyError, Step, StepRefused, Workplace};
+pub use run::{Exchange, Run, Step, StepRefused, Workplace};
 pub use state::{Assignment, Failure, State, Unfinished};
+pub use steps::{Silent, StepReader, StepSink, ToldStep};
+pub use yw_domain::run::{RunKey, RunKeyError, step};
 
 #[cfg(test)]
 mod tests;

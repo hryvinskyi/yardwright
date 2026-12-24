@@ -32,6 +32,8 @@ mod publication;
 mod reconciliation;
 #[path = "review_claim_recovery.rs"]
 mod review_claim_recovery;
+#[path = "run_reports.rs"]
+mod run_reports;
 #[path = "work_recovery.rs"]
 mod work_recovery;
 
@@ -42,8 +44,10 @@ mod work_recovery;
 /// `ask-implement` has the implementer ask a question instead, once; a file `hang-implement` has
 /// the implementer write the fix and then work on until it is ended. The implementer writes the
 /// text of a file `writes-<n>` on its n-th call where there is one, and answers its reviewer with
-/// that of a file `replies-<n>`.
+/// that of a file `replies-<n>`. What a file `prints-implement` or `prints-review` holds is printed
+/// first, as the events of the agent's work.
 const CLAUDE: &str = r#"#!/bin/sh
+if [ "$1" = --help ]; then echo '  --forward-subagent-text  Print what helpers say too'; exit 0; fi
 here=$(cd "$(dirname "$0")" && pwd)
 case " $* " in *" --tools "*) what=review ;; *) what=implement ;; esac
 n=$(( $(cat "$here/$what-count" 2>/dev/null || echo 0) + 1 ))
@@ -51,6 +55,7 @@ echo $n > "$here/$what-count"
 cat > "$here/$what-prompt-$n"
 echo "$*" > "$here/$what-args-$n"
 echo $what >> "$here/$(basename "$0")-calls"
+if [ -f "$here/prints-$what" ]; then cat "$here/prints-$what"; fi
 if [ -f "$here/crash-$what" ]; then rm "$here/crash-$what"; kill -9 $PPID; exit 1; fi
 [ -f "$here/no-hooks" ] || printf '{"session_id":"s-%s","transcript_path":"/home/alice/s.jsonl","cwd":"%s","permission_mode":"default","hook_event_name":"SessionStart","source":"startup"}' $what "$PWD" | "@YW@" hook claude-code session-start > /dev/null 2>&1
 if [ $what = implement ]; then
@@ -101,6 +106,16 @@ fn report_merge(lab: &Lab) {
     lab.server
         .report_merge(&lab.alice, "acme/api#7", "main", START)
         .unwrap();
+}
+
+/// Has `lines` run before the stand-in for git looks at its command, which is `$3` there.
+fn before_git(lab: &Lab, lines: &str) {
+    let path = lab.bin.join("git");
+    let script = fs::read_to_string(&path).unwrap();
+    let commands = "if [ \"$1\" = -C ]";
+    assert!(script.contains(commands));
+    let with_lines = script.replacen(commands, &format!("{lines}{commands}"), 1);
+    fs::write(path, with_lines).unwrap();
 }
 
 /// The tree of run `key`.

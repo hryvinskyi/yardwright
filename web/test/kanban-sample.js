@@ -20,6 +20,7 @@ export const card = (over = {}) => ({
   areas: [],
   column: 'ready',
   claim: null,
+  run: null,
   done: null,
   reasons: [],
   question: false,
@@ -36,6 +37,12 @@ export const claim = (over = {}) => ({
   since: new Date('2026-03-01T10:00:00Z'),
   ...over,
 });
+
+/** @param {Partial<import('../src/kanban-runs.js').Standing>} [over] @returns {import('../src/kanban-runs.js').Standing} */
+export const standing = (over = {}) => ({ state: 'implementing', heldUp: false, round: 1, checks: null, ...over });
+
+/** @param {Partial<import('../src/kanban-runs.js').Standing>} [over] @returns {import('../src/kanban-cards.js').RunTag} */
+export const run = (over = {}) => ({ run: 'r-0123456789ab', standing: standing(over) });
 
 /**
  * A hold: one a person lifts, or one that lifts when another item is merged.
@@ -72,3 +79,45 @@ export const board = (cards) => ({
   taken: [],
   cards,
 });
+
+/** An open item nobody holds. @param {Partial<import('../src/kanban-item.js').Item>} [over] @returns {import('../src/kanban-item.js').Item} */
+export const item = (over = {}) => ({
+  id: 7,
+  fields: { title: 'Round the totals', priority: 2, severity: null, module: null, environment: null, workType: null, summary: '' },
+  ticket: ticket(over.id ?? 7),
+  title: [{ text: 'Round the totals', link: null }],
+  stage: 'Ready',
+  holding: { kind: 'words', words: 'Nobody' },
+  published: null,
+  details: [],
+  areas: [],
+  createdBy: alice,
+  trackerAuthor: null,
+  created: new Date('2026-03-01T08:00:00Z'),
+  summary: null,
+  holds: [],
+  links: [],
+  pullRequests: [],
+  branches: [],
+  evidence: [],
+  runs: [],
+  notes: [],
+  notesLeftOut: 0,
+  history: [],
+  historyGoesOn: false,
+  ...over,
+});
+
+/** A text of a step that is told whole. @param {string} start @returns {import('../src/kanban-steps.js').StepText} */
+export const text = (start) => ({ start, leftOut: 0, end: '' });
+
+/**
+ * The steps of a run, numbered from 1, each written down a second after the one before.
+ * @param {...object} bodies what happened in each
+ * @returns {import('../src/kanban-steps.js').Step[]}
+ */
+export const stepsOf = (...bodies) => bodies.map((body, at) => ({
+  seq: at + 1,
+  at: new Date(Date.UTC(2026, 2, 1, 10, 0, at + 1)),
+  body: /** @type {import('../src/kanban-steps.js').StepBody} */ (body),
+}));

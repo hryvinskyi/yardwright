@@ -1,0 +1,138 @@
+//! `GET /ui/api/runs/{run}/steps`: what a run of the viewer did, a page of steps at a time, for the
+//! script that draws its session. Nobody reads another member's.
+
+use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde::{Deserialize, Serialize};
+
+use yw_app::ports::{StepPage, StepsOf};
+use yw_domain::run::RunHelper;
+use yw_domain::run::step::{HelperEnd, RunStep, StepId, StepLine};
+
+use crate::auth::Authed;
+use crate::error::ApiError;
+use crate::fields::{MAX_RECORD_ID, parse, run_in_path};
+use crate::http::AppState;
+use crate::views::reply;
+
+/// Which steps are asked for: the latest ones unless a number is named.
+#[derive(Deserialize)]
+pub struct FeedQuery {
+    /// Those after this one.
+    after: Option<u64>,
+    /// Those before this one.
+    before: Option<u64>,
+    /// Those of a helper in place of the run's own agent.
+    agent: Option<String>,
+}
+
+/// The number of a step that `field` names.
+fn number(field: &str, asked: Option<u64>) -> Result<Option<u64>, ApiError> {
+    match asked {
+        Some(seq) if seq > MAX_RECORD_ID => Err(ApiError::invalid_field(
+            field,
+            &"no step has a number this high",
+        )),
+        asked => Ok(asked),
+    }
+}
+
+impl FeedQuery {
+    fn page(&self) -> Result<StepPage, ApiError> {
+        match (number("after", self.after)?, number("before", self.before)?) {
+            (None, None) => Ok(StepPage::Last),
+            (None, Some(seq)) => Ok(StepPage::Before(seq)),
+            (Some(seq), None) => Ok(StepPage::After(seq)),
+            (Some(_), Some(_)) => Err(ApiError::invalid_field(
+                "after",
+                &"a page is before a step or after one, not both",
+            )),
+        }
+    }
+
+    fn whose(&self) -> Result<StepsOf, ApiError> {
+        Ok(match self.agent.as_deref() {
+            None => StepsOf::Agent,
+            Some(text) => StepsOf::Helper(parse("agent", text, StepId::parse)?),
+        })
+    }
+}
+
+#[derive(Serialize)]
+struct FeedAnswer {
+    /// The steps, by their numbers.
+    steps: Vec<RunStep>,
+    /// Whether there are others past them, on the side that was asked for.
+    more: bool,
+    /// Every helper of the run, the one started first first.
+    helpers: Vec<HelperView>,
+    /// Whether the run is over. The last of its steps may come after its end.
+    ended: bool,
+    /// Whether the run did more than is kept of one.
+    full: bool,
+    /// Whether it had steps that are no longer kept here.
+    removed: bool,
+}
+
+/// A helper of a run.
+#[derive(Serialize)]
+struct HelperView {
+    helper: StepId,
+    /// What kind of helper it is.
+    role: StepLine,
+    /// Its task in short.
+    title: StepLine,
+    /// How it ended; `None` while nothing said so.
+    end: Option<HelperEnd>,
+}
+
+impl From<RunHelper> for HelperView {
+    fn from(told: RunHelper) -> Self {
+        let RunHelper {
+            helper,
+            role,
+            title,
+            end,
+        } = told;
+        Self {
+            helper,
+            role,
+            title,
+            end,
+        }
+    }
+}
+
+/// A page of the steps of the viewer's run.
+///
+/// # Errors
+/// `invalid_request` for a key yw does not make and for a page or a helper nobody can name;
+/// `not_found` for a run nobody reported and for another member's.
+pub async fn steps(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    query: Result<Query<FeedQuery>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let Path(segment) = path?;
+    let run = run_in_path(&segment)?;
+    let Query(query) = query?;
+    let feed = state
+        .app
+        .run_steps
+        .read(&actor, run, &query.whose()?, query.page()?)
+        .await?;
+    Ok(reply(
+        StatusCode::OK,
+        &FeedAnswer {
+            steps: feed.steps,
+            more: feed.more,
+            helpers: feed.helpers.into_iter().map(HelperView::from).collect(),
+            ended: feed.run.ended_at.is_some(),
+            full: feed.run.steps.full,
+            removed: feed.run.steps.removed,
+        },
+    ))
+}

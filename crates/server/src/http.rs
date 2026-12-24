@@ -219,9 +219,11 @@ pub fn router(
             "/v1/items/{id}/claim-for-run",
             post(routes::claims::claim_for_run),
         )
+        .route("/v1/runs/capabilities", get(routes::runs::capabilities))
+        .route("/v1/runs/{run}", put(routes::runs::report))
         .route(
-            "/v1/runs/capabilities",
-            get(routes::claims::run_capabilities),
+            "/v1/runs/{run}/steps",
+            post(routes::runs::steps).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
         .route("/v1/items/{id}/claim/narrow", post(routes::claims::narrow))
         .route("/v1/items/{id}/takeover", post(routes::claims::take_over))

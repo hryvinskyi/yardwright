@@ -71,6 +71,7 @@ mod remove_dependency;
 mod remove_member;
 mod reopen_project;
 mod report_pr_state;
+mod reported_runs;
 mod resolve_ui_session;
 mod review;
 mod revoke_grant;
@@ -78,6 +79,7 @@ mod revoke_token;
 mod rotate_token;
 mod run_claim;
 mod run_questions;
+mod run_steps;
 mod sent_status;
 mod set_stage;
 mod slots;
@@ -191,6 +193,7 @@ pub use remove_dependency::RemoveDependency;
 pub use remove_member::{RemoveMember, RemovedMember};
 pub use reopen_project::{ReopenError, ReopenProject};
 pub use report_pr_state::{PrStateReport, ReportPrState};
+pub use reported_runs::{NamedRun, ReportedRuns, RunTaken};
 pub use resolve_ui_session::ResolveUiSession;
 pub use review::{
     AfterPr, DropPr, DropPrInput, PrReport, PrStatusQuery, PrStatusView, ReadPrStatus,
@@ -201,6 +204,7 @@ pub use revoke_grant::RevokeGrant;
 pub use revoke_token::RevokeToken;
 pub use rotate_token::{RotateToken, RotatedToken};
 pub use run_questions::{QuestionChannel, RunQuestion, RunQuestions};
+pub use run_steps::{RunFeed, RunSteps, StepsTaken};
 pub use sent_status::{RecipientStatus, SentStatus, SentStatusView};
 pub use set_stage::{SetStage, SetStageInput, StageSet};
 pub use slots::{
@@ -276,6 +280,10 @@ pub struct UseCases {
     pub hold_item: HoldItem,
     /// See [`LiftHold`].
     pub lift_hold: LiftHold,
+    /// See [`ReportedRuns`].
+    pub reported_runs: ReportedRuns,
+    /// See [`RunSteps`].
+    pub run_steps: RunSteps,
     /// See [`RunQuestions`].
     pub run_questions: RunQuestions,
     /// See [`AddNote`].
@@ -486,6 +494,8 @@ impl UseCases {
             move_item: MoveItem::new(deps),
             hold_item: HoldItem::new(deps),
             lift_hold: LiftHold::new(deps),
+            reported_runs: ReportedRuns::new(deps),
+            run_steps: RunSteps::new(deps),
             run_questions: RunQuestions::new(deps),
             add_note: AddNote::new(deps),
             link_items: LinkItems::new(deps),

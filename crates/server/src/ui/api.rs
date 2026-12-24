@@ -29,6 +29,7 @@ use crate::fields::item_in_path;
 use crate::http::AppState;
 use crate::routes::{claims, dependencies, item_work, items};
 use crate::ui::kanban;
+use crate::ui::run_feed;
 use crate::ui::session::ScriptSession;
 use crate::ui::web_session::browser_session;
 
@@ -40,6 +41,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
     Router::new()
         .route("/ui/api/kanban", get(kanban::board))
         .route("/ui/api/kanban/items/{id}", get(kanban::item))
+        .route("/ui/api/runs/{run}/steps", get(run_feed::steps))
         .route("/ui/api/items", post(items::create))
         .route("/ui/api/items/{id}", patch(item_work::edit))
         .route("/ui/api/items/{id}/move", post(item_work::move_item))

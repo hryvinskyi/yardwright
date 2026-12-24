@@ -5,6 +5,7 @@
  * the reason.
  */
 
+import { pathOf } from './kanban-filter.js';
 import { COLUMNS, nextSteps, planMove } from './kanban-moves.js';
 import { Icon } from './kanban-parts.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
@@ -29,7 +30,8 @@ const GAP = 8;
  * @property {(id: number, to: import('./kanban-cards.js').ColumnId) => void} move
  * @property {(link: import('./kanban-references.js').Link) => void} follow
  * @property {() => void} showMoves turns the menu into the one of the places it can go
- * @property {(id: number) => void} copyLink
+ * @property {(item: number, session?: import('./kanban-filter.js').Session | null) => void} copyLink of an
+ *   item's window
  */
 
 /** @typedef {'actions' | 'moves'} MenuKind */
@@ -43,12 +45,16 @@ const ENTRIES = Object.freeze({
     const { out, main } = card.ticket;
     const tracker = out?.href ?? (main.outside ? main.href : null);
     const open = card.claim === null && card.done === null;
+    const session = card.run !== null && card.claim?.mine === true
+      ? pathOf({ item: card.id, session: { run: card.run.run, helper: null } })
+      : null;
     return [
       { label: 'Move…', key: 'M', run: actions.showMoves },
       ...nextSteps(card).map((step) => ({
         label: step.label,
         run: () => ('request' in step ? actions.ask(step.request, card.id) : actions.follow(step.link)),
       })),
+      ...(session === null ? [] : [{ label: 'What the agent did', run: () => actions.follow({ href: session, outside: false }) }]),
       ...(open ? [{ label: 'Hold it…', run: () => actions.ask('hold', card.id) }] : []),
       { label: 'Copy link', run: () => actions.copyLink(card.id) },
       ...(tracker === null

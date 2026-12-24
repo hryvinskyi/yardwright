@@ -49,7 +49,8 @@ pub struct RemovedMember {
 /// operator of the service, in one transaction: they are marked removed first, so whatever the
 /// rest of the removal tells other members already treats them as gone; every token of theirs is
 /// revoked and every browser session ended; the token they stored for the outside tracker is
-/// deleted, so nothing is done there in their name; their outside channels go and every notification
+/// deleted, so nothing is done there in their name; the steps of their runs, which nobody else may
+/// read, are deleted; their outside channels go and every notification
 /// still to be sent to them is withdrawn, so nothing more reaches them there; each of their claims is released, its item open again
 /// (`force_released`); their holds on slots end and their places in queues and the offers to them
 /// go, the freed slots offered on (`slot_force_released`); every hold of their worktree pools ends
@@ -109,6 +110,7 @@ impl RemoveMember {
         }
         let ui_sessions_ended = work.delete_ui_sessions_of(project, member.id).await?;
         work.delete_channels_of(project, member.id).await?;
+        work.delete_run_steps_of(project, member.id).await?;
         work.delete_tracker_token(project, member.id).await?;
         outbox::block_unfinished(&mut *work, project, member.id, now, MEMBER_REMOVED).await?;
         for notification in work.pending_notifications(project).await? {

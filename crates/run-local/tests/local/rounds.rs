@@ -83,7 +83,7 @@ impl AgentProgram for Scripted {
         &[]
     }
 
-    fn invocation(&self, order: &Order<'_>) -> Invocation {
+    fn invocation(&self, order: &Order<'_>, _options: &[&'static str]) -> Invocation {
         let session = order.work.session().map(|session| session.id.clone());
         Invocation {
             program: "sh".to_owned(),

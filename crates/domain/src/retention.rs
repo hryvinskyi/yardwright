@@ -17,6 +17,21 @@ pub const THREADS_KEPT: Duration = Duration::days(180);
 /// How long an event of the log is kept.
 pub const EVENTS_KEPT: Duration = Duration::days(90);
 
+/// How long the steps of a run are kept after its end.
+pub const RUN_STEPS_KEPT: Duration = Duration::days(30);
+
+/// How long the steps of a run nobody reported over are kept after its latest report.
+pub const SILENT_RUN_STEPS_KEPT: Duration = Duration::days(90);
+
+/// The moments before which a run's steps are past their date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepsPast {
+    /// Those of a run that ended before this.
+    pub ended: OffsetDateTime,
+    /// Those of a run that never ended and was last reported before this.
+    pub silent: OffsetDateTime,
+}
+
 /// The moments before which records are past their date, for a pass at one time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cutoffs {
@@ -26,6 +41,8 @@ pub struct Cutoffs {
     pub events: OffsetDateTime,
     /// A write to the tracker made before this no longer counts against its token's hour.
     pub tracker_writes: OffsetDateTime,
+    /// The steps of the managed runs.
+    pub run_steps: StepsPast,
 }
 
 impl Cutoffs {
@@ -35,6 +52,10 @@ impl Cutoffs {
             threads: now - THREADS_KEPT,
             events: now - EVENTS_KEPT,
             tracker_writes: now - LEDGER_WINDOW,
+            run_steps: StepsPast {
+                ended: now - RUN_STEPS_KEPT,
+                silent: now - SILENT_RUN_STEPS_KEPT,
+            },
         }
     }
 }

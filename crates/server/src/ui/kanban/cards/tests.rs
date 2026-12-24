@@ -17,6 +17,7 @@ use yw_domain::item::{
 };
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::review::{PrRef, Review};
+use yw_domain::run::RunState;
 use yw_domain::session::HostName;
 use yw_domain::settings::{ProjectSettings, SettingsDocument};
 
@@ -199,6 +200,7 @@ impl World {
             status: &self.status,
             held: &self.held,
             questions: &[],
+            runs: &[],
             asking: &self.asking,
             completed: &self.completed,
             links: &LinkContext::new(
@@ -236,11 +238,54 @@ fn a_claimed_item_stands_where_its_stage_and_a_hold_for_a_person_put_it() {
         (Stage::ReadyForQa, vec![for_a_person()], Column::Qa),
     ] {
         assert_eq!(
-            Column::of_claimed(stage, &holds),
+            Column::of_claimed(stage, &holds, None),
             column,
             "{stage:?} {holds:?}"
         );
     }
+}
+
+#[test]
+fn a_run_at_work_says_where_the_item_stands_and_one_that_is_over_says_nothing() {
+    let placed = |stage, holds: &[Hold], state, held_up| {
+        let run = RunStanding {
+            state,
+            held_up,
+            round: 1,
+            checks: None,
+        };
+        Column::of_claimed(stage, holds, Some(&run))
+    };
+    for (state, column) in [
+        (RunState::Preparing, Column::Working),
+        (RunState::Implementing, Column::Working),
+        (RunState::Checking, Column::Checks),
+        (RunState::Rechecking, Column::Checks),
+        (RunState::WaitingForCi, Column::Checks),
+        (RunState::Reviewing, Column::Review),
+        (RunState::Publishing, Column::Review),
+        (RunState::WaitingForAnswer, Column::NeedsYou),
+        (RunState::WaitingForPerson, Column::NeedsYou),
+    ] {
+        assert_eq!(placed(Stage::Claimed, &[], state, false), column, "{state}");
+        let stuck = placed(Stage::Claimed, &[], state, true);
+        assert_eq!(stuck, Column::NeedsYou, "{state}, held up");
+    }
+    for over in [
+        RunState::Merged,
+        RunState::Rejected,
+        RunState::Failed,
+        RunState::Stopped,
+    ] {
+        let left = placed(Stage::InReview, &[], over, true);
+        assert_eq!(left, Column::Review, "{over}");
+    }
+    let checking = |stage, holds: &[Hold]| placed(stage, holds, RunState::Checking, false);
+    assert_eq!(
+        checking(Stage::Claimed, &[for_a_person()]),
+        Column::NeedsYou
+    );
+    assert_eq!(checking(Stage::ReadyForQa, &[]), Column::Qa);
 }
 
 #[test]

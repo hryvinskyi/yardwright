@@ -1,0 +1,92 @@
+//! The managed runs in the window of an item.
+
+use serde::Serialize;
+use time::OffsetDateTime;
+
+use yw_app::use_cases::NamedRun;
+use yw_domain::handle::Handle;
+use yw_domain::run::{KeptSteps, RunKey, RunReason, RunStanding};
+
+use crate::ui::links::PersonView;
+use crate::ui::moments::{Moment, moment};
+
+/// What is kept of what a run did, step by step.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum StepsView {
+    /// Its machine sent none.
+    None,
+    /// What it did, or its beginning when it did more than is kept of one run.
+    Kept,
+    /// It was kept, and is gone: its date passed, or the project moved here without it.
+    Removed,
+}
+
+impl StepsView {
+    fn of(steps: &KeptSteps) -> Self {
+        match steps {
+            KeptSteps { removed: true, .. } => Self::Removed,
+            KeptSteps { through: 0, .. } => Self::None,
+            _ => Self::Kept,
+        }
+    }
+}
+
+/// A run in the window of an item.
+#[derive(Debug, Serialize)]
+pub(super) struct RunView {
+    /// Its key.
+    run: RunKey,
+    /// Who runs it.
+    holder: PersonView,
+    /// Whether that is the viewer.
+    mine: bool,
+    /// Where it stands.
+    #[serde(flatten)]
+    standing: RunStanding,
+    /// Why it stopped or waits; only its own member is told.
+    reason: Option<RunReason>,
+    /// When it was first reported.
+    started_at: Moment,
+    /// When it was over; `None` while it goes on.
+    ended_at: Option<Moment>,
+    /// What is kept of what it did; only its own member is told.
+    steps: Option<StepsView>,
+}
+
+/// The `runs`, as `viewer` sees them at `now`.
+pub(super) fn shown(runs: &[NamedRun], viewer: &Handle, now: OffsetDateTime) -> Vec<RunView> {
+    runs.iter()
+        .map(|named| RunView {
+            run: named.run.run.clone(),
+            holder: PersonView::of(&named.holder),
+            mine: named.holder == *viewer,
+            standing: named.run.report.standing,
+            reason: named.run.report.reason.clone(),
+            started_at: moment(named.run.started_at, now),
+            ended_at: named.run.ended_at.map(|at| moment(at, now)),
+            steps: (named.holder == *viewer).then(|| StepsView::of(&named.run.steps)),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_that_were_kept_and_are_gone_are_told_from_steps_never_sent() {
+        for (through, removed, said) in
+            [(0, false, "none"), (3, false, "kept"), (3, true, "removed")]
+        {
+            let steps = KeptSteps {
+                through,
+                weight: 0,
+                full: false,
+                removed,
+            };
+            let told = serde_json::to_value(StepsView::of(&steps)).unwrap();
+            assert_eq!(told, said, "{steps:?}");
+        }
+    }
+}

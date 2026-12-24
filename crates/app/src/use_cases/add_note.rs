@@ -5,6 +5,7 @@ use std::sync::Arc;
 use thiserror::Error;
 use yw_domain::ids::{ItemId, MemberId, NoteId};
 use yw_domain::item::{Item, Note, NoteText};
+use yw_domain::run::RunKey;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -31,7 +32,7 @@ pub enum RunNoteKind {
 
 /// Identifies one note in a run's question turn.
 pub struct RunNote {
-    run: String,
+    run: RunKey,
     turn: u32,
     kind: RunNoteKind,
 }
@@ -47,19 +48,11 @@ impl RunNote {
     /// # Errors
     /// An invalid run key or a turn of zero.
     pub fn parse(run: &str, turn: u32, kind: RunNoteKind) -> Result<Self, InvalidRunNote> {
-        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
-        if turn == 0
-            || run.len() > 32
-            || !run.starts_with(plain)
-            || !run.chars().all(|c| plain(c) || c == '-')
-        {
+        let run = RunKey::parse(run).map_err(|_| InvalidRunNote)?;
+        if turn == 0 {
             return Err(InvalidRunNote);
         }
-        Ok(Self {
-            run: run.to_owned(),
-            turn,
-            kind,
-        })
+        Ok(Self { run, turn, kind })
     }
 
     pub(super) fn source_key(
@@ -91,10 +84,10 @@ impl RunNote {
 
     fn matches_legacy_question(&self, text: &str) -> bool {
         text.strip_prefix("Run ")
-            .and_then(|text| text.strip_prefix(&self.run))
+            .and_then(|text| text.strip_prefix(self.run.as_str()))
             .and_then(|text| text.strip_prefix(" asks:\n"))
             .and_then(|body| body.rsplit_once("\nAnswer with: yw run answer "))
-            .and_then(|(_, instruction)| instruction.strip_prefix(&self.run))
+            .and_then(|(_, instruction)| instruction.strip_prefix(self.run.as_str()))
             == Some(" \"<your answer>\"")
     }
 

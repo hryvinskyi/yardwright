@@ -251,14 +251,6 @@ pub async fn claim(
     claim_item(&state, &actor, body?.0.input(item)?, None).await
 }
 
-/// Negotiates managed worktree claim support before the caller reserves a worktree.
-/// # Errors
-/// `forbidden` for an integration.
-pub async fn run_capabilities(Authed(actor): Authed) -> Result<Response, ApiError> {
-    actor.require_person()?;
-    Ok(reply(StatusCode::OK, &serde_json::json!({"pool": true})))
-}
-
 /// Claims work under the session and worktree hold of a managed run.
 /// # Errors
 /// The ordinary claim errors and a conflict if the session, hold or existing claim do not match.

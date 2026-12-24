@@ -6,12 +6,16 @@
  * items as an integration does; open a session and claim an item from it, or give areas of a
  * claim up; record a pull request on a claim; send a session's heartbeat from a checkout on a
  * branch; report what a claim's branch changes as an integration does; take a slot; hold an item
- * back and complete one; escalate a work item to the project's arbiters; and ask a member something on behalf of their run. Answers are
- * parsed into the few values a case needs; a body of another shape is an error.
+ * back and complete one; escalate a work item to the project's arbiters; ask a member something on behalf of
+ * their run; and run on an item as a member's machine does, reporting where the run stands and what its
+ * agents did, step by step. Answers are parsed into the few values a case needs; a body of another shape is an error.
  */
 
 /** How long a request may take, in milliseconds. */
 const REQUEST_TIMEOUT_MS = 10_000;
+
+/** How many steps of a run the server takes at once. */
+const STEPS_AT_ONCE = 100;
 
 /**
  * @param {unknown} value
@@ -48,6 +52,22 @@ function idAt(body, key) {
     throw new Error(`the answer holds no ${key}`);
   }
   return id;
+}
+
+/**
+ * The text at `body[key][field]`.
+ * @param {unknown} body
+ * @param {string} key
+ * @param {string} field
+ * @returns {string}
+ */
+function textUnder(body, key, field) {
+  const inner = isRecord(body) ? body[key] : undefined;
+  const text = isRecord(inner) ? inner[field] : undefined;
+  if (typeof text !== 'string') {
+    throw new Error(`the answer holds no ${field} of the ${key}`);
+  }
+  return text;
 }
 
 /**
@@ -165,10 +185,10 @@ export async function openSession(baseUrl, token, host) {
  * @param {number} itemId
  * @param {number} sessionId
  * @param {{ areas?: string[], kind?: 'feature' | 'debt' }} [claim]
- * @returns {Promise<void>}
+ * @returns {Promise<string>} when the claim was taken
  */
 export async function claimItem(baseUrl, token, itemId, sessionId, claim = {}) {
-  await send(
+  const body = await send(
     baseUrl,
     token,
     'POST',
@@ -176,6 +196,7 @@ export async function claimItem(baseUrl, token, itemId, sessionId, claim = {}) {
     { session_id: sessionId, areas: claim.areas ?? [], ...(claim.kind ? { kind: claim.kind } : {}) },
     200,
   );
+  return textUnder(body, 'claim', 'claimed_at');
 }
 
 /**
@@ -373,4 +394,70 @@ export async function askFromRun(baseUrl, token, item, run, text) {
   const turn = 1;
   await post(baseUrl, token, `/v1/items/${item}/notes`, { text, run_note: { run, turn, kind: 'question' } });
   await post(baseUrl, token, `/v1/items/${item}/run-question-hold`, { run, turn });
+}
+
+/**
+ * Where a run stands, as its machine reports it; what is left out reads as a first round at work.
+ * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, reason?: string }} RunStanding
+ */
+
+/**
+ * How a machine reports a run on an item, each report later than the one before.
+ * @param {string} baseUrl
+ * @param {string} token the token of the member who runs it
+ * @param {number} itemId
+ * @param {string} run
+ * @param {string | null} [claimedAt] when the claim was made that it works under
+ * @returns {(standing: RunStanding) => Promise<void>}
+ */
+export function runOn(baseUrl, token, itemId, run, claimedAt = null) {
+  let seq = 0;
+  return async (standing) => {
+    seq += 1;
+    await send(
+      baseUrl,
+      token,
+      'PUT',
+      `/v1/runs/${run}`,
+      { seq, items: [{ item: itemId, claimed_at: claimedAt }], round: 1, ...standing },
+      200,
+    );
+  };
+}
+
+/**
+ * A managed run of a member: claims an item from a session of its own on a machine, and answers how
+ * that machine then reports the run.
+ * @param {string} baseUrl
+ * @param {string} token the member's token
+ * @param {number} itemId
+ * @param {string} host
+ * @param {string} run the run's key
+ * @returns {Promise<(standing: RunStanding) => Promise<void>>}
+ */
+export async function startRun(baseUrl, token, itemId, host, run) {
+  const session = await openSession(baseUrl, token, host);
+  return runOn(baseUrl, token, itemId, run, await claimItem(baseUrl, token, itemId, session));
+}
+
+/**
+ * Sends steps of a run as its machine does, each written down a second after the one before.
+ * @param {string} baseUrl
+ * @param {string} token the bearer token of the member who runs it
+ * @param {string} run
+ * @param {number} from the number of the first of them
+ * @param {readonly Record<string, unknown>[]} steps the kind of each and what it holds, and the helper
+ *   whose step it is under `agent`
+ */
+export async function sendSteps(baseUrl, token, run, from, steps) {
+  const began = Date.now() - steps.length * 1000;
+  for (let sent = 0; sent < steps.length; sent += STEPS_AT_ONCE) {
+    const part = steps.slice(sent, sent + STEPS_AT_ONCE).map((step, at) => ({
+      seq: from + sent + at,
+      at: new Date(began + (sent + at) * 1000).toISOString(),
+      agent: null,
+      ...step,
+    }));
+    await send(baseUrl, token, 'POST', `/v1/runs/${run}/steps`, { steps: part }, 200);
+  }
 }

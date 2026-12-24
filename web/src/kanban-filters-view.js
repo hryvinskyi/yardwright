@@ -15,7 +15,7 @@ function Whose({ filter, kanban }) {
   /** @param {string} who @param {string} words */
   const choice = (who, words) => h('a', {
     key: words,
-    href: addressOf({ filter: { ...filter, who }, item: null }),
+    href: addressOf({ filter: { ...filter, who }, spot: null }),
     'aria-current': filter.who === who ? 'true' : undefined,
     onClick: (/** @type {MouseEvent} */ event) => {
       if (isPlainClick(event)) {

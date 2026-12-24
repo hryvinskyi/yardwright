@@ -4,13 +4,17 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-use yw_run::{AgentProgram, Answer, Exit, Invocation, Order, Report, RunKey, Said, Work};
+use yw_run::step::{RunStepBody, StepText};
+use yw_run::{
+    AgentProgram, Answer, Exit, Invocation, Order, Report, RunKey, Said, StepReader, StepSink,
+    ToldStep, Work,
+};
 use yw_run_local::{Agents, Environment, Launched, Outcome, Place};
 
 #[path = "profile_timeout.rs"]
@@ -32,7 +36,7 @@ impl AgentProgram for Script {
         &["SCRIPT_HOME"]
     }
 
-    fn invocation(&self, order: &Order<'_>) -> Invocation {
+    fn invocation(&self, order: &Order<'_>, _options: &[&'static str]) -> Invocation {
         Invocation {
             program: "sh".to_owned(),
             arguments: vec!["-c".into(), self.0.into()],
@@ -272,7 +276,7 @@ fn a_program_that_is_not_there_is_named() {
         fn variables(&self) -> &'static [&'static str] {
             &[]
         }
-        fn invocation(&self, _order: &Order<'_>) -> Invocation {
+        fn invocation(&self, _order: &Order<'_>, _options: &[&'static str]) -> Invocation {
             Invocation {
                 program: "yw-no-such-program".to_owned(),
                 arguments: Vec::new(),
@@ -292,4 +296,155 @@ fn a_program_that_is_not_there_is_named() {
         matches!(&launched.outcome, Outcome::NotRun(why) if why.starts_with("The missing one could not be run")),
         "{launched:?}"
     );
+}
+
+/// Hears the steps, and lets a script that waits for it go on: each is a file of the tree.
+struct Heard<'a> {
+    tree: &'a Path,
+    said: Mutex<Vec<String>>,
+}
+
+impl StepSink for Heard<'_> {
+    fn told(&self, step: ToldStep) {
+        if let RunStepBody::Said { text } = step.body {
+            fs::write(self.tree.join(text.start()), "").unwrap();
+            self.said.lock().unwrap().push(text.start().to_owned());
+        }
+    }
+}
+
+/// Every line is something the agent said.
+struct Lines;
+
+impl StepReader for Lines {
+    fn read(&mut self, line: &str) -> Vec<ToldStep> {
+        vec![ToldStep {
+            agent: None,
+            body: RunStepBody::Said {
+                text: StepText::of(line),
+            },
+        }]
+    }
+}
+
+/// A program that is a script of its own, and has an option older versions do not have.
+struct Installed {
+    program: &'static str,
+}
+
+impl Installed {
+    /// Puts a program in `tree` whose help is `help` and which works as `works`.
+    fn in_tree(tree: &Path, help: &str, works: &str) -> Self {
+        use std::os::unix::fs::PermissionsExt as _;
+        let program = tree.join("agent");
+        let script =
+            format!("#!/bin/sh\nif [ \"$1\" = --help ]; then echo '{help}'; exit; fi\n{works}\n");
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        Self {
+            program: Box::leak(program.display().to_string().into_boxed_str()),
+        }
+    }
+
+    /// What was heard of it, told `time` to work.
+    fn heard(&self, bench: &Bench, time: Duration) -> (Launched, Vec<String>) {
+        let heard = Heard {
+            tree: bench.tree.path(),
+            said: Mutex::default(),
+        };
+        let own = |name: &str| std::env::var_os(name);
+        let stop = Arc::default();
+        let agents = Agents::new(Environment::new(&own, &[]), Duration::ZERO, stop).telling(&heard);
+        let run = RunKey::parse("r-1").unwrap();
+        let place = Place {
+            run: &run,
+            tree: bench.tree.path(),
+            records: bench.records.path(),
+        };
+        let order = Order {
+            prompt: "Fix the refund",
+            work: Work::Review,
+            budget: None,
+            profile: &yw_run::AgentProfile::DEFAULT,
+        };
+        let launched = agents.launch(self, &order, place, time);
+        (launched, heard.said.into_inner().unwrap())
+    }
+}
+
+impl AgentProgram for Installed {
+    fn name(&self) -> &'static str {
+        "The installed one"
+    }
+
+    fn command(&self) -> &'static str {
+        self.program
+    }
+
+    fn variables(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    fn optional(&self) -> &'static [&'static str] {
+        &["--more"]
+    }
+
+    fn invocation(&self, order: &Order<'_>, options: &[&'static str]) -> Invocation {
+        Invocation {
+            program: self.program.to_owned(),
+            arguments: options.iter().map(|&option| option.into()).collect(),
+            input: order.prompt.to_owned(),
+        }
+    }
+
+    fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer {
+        Script("").read(order, exit)
+    }
+
+    fn steps(&self, _tree: &Path) -> Box<dyn StepReader> {
+        Box::new(Lines)
+    }
+
+    fn without_hooks(&self) -> &'static str {
+        "Give the script yw's hooks."
+    }
+}
+
+/// The program goes on only once its first step was heard.
+#[test]
+fn a_step_is_heard_while_the_agent_still_works() {
+    let bench = Bench::new();
+    let works = "echo first; until [ -f first ]; do sleep 0.05; done; printf last";
+    let agent = Installed::in_tree(bench.tree.path(), "", works);
+    let (launched, heard) = agent.heard(&bench, Duration::from_secs(60));
+    assert!(
+        matches!(launched.outcome, Outcome::Answered(_)),
+        "{launched:?}"
+    );
+    assert_eq!(heard, ["first", "last"]);
+}
+
+#[test]
+fn an_agent_that_is_ended_has_told_what_it_did() {
+    let bench = Bench::new();
+    let agent = Installed::in_tree(bench.tree.path(), "", "echo first; sleep 300");
+    let (launched, heard) = agent.heard(&bench, Duration::from_secs(3));
+    assert!(
+        matches!(launched.outcome, Outcome::OutOfTime),
+        "{launched:?}"
+    );
+    assert_eq!(heard, ["first"]);
+}
+
+#[test]
+fn an_option_is_used_only_when_the_installed_program_names_it() {
+    for (help, heard_of) in [
+        ("  --more  Say more", "with --more"),
+        ("  --more-colors  Paint it", "with "),
+    ] {
+        let bench = Bench::new();
+        let agent = Installed::in_tree(bench.tree.path(), help, "echo \"with $*\"");
+        let (_, heard) = agent.heard(&bench, Duration::from_secs(60));
+        assert_eq!(heard, [heard_of], "{help}");
+    }
 }

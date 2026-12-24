@@ -1,13 +1,15 @@
 // @ts-check
 /**
  * What the board shows and what a person did to it: the board and the open item as last read, the
- * filters, the form asked for, the last refusal. Every change goes to the server and the board is
+ * filters, the form asked for, the last refusal, and the steps of the run a person looks at. Every
+ * change goes to the server and the board is
  * read again; nothing is shown as done before the server says so.
  *
  * Several reads may be under way at once — one for an event, one after the person's own change — so
  * each is numbered, and an answer older than the one shown is dropped.
  */
 
+import { openFeed } from './kanban-feed.js';
 import { pickedIn } from './kanban-filled.js';
 import { addressOf, placeOf } from './kanban-filter.js';
 import { holdToLift, planMove } from './kanban-moves.js';
@@ -17,10 +19,13 @@ import { createSending } from './kanban-sending.js';
 /** How long what was said stays, in milliseconds. */
 const SAID_MS = 5000;
 
+/** @typedef {import('./kanban-filter.js').Session} Session */
+
 /**
  * The item whose window is open: being read, shown, not in this project, or not readable now.
  * @typedef {object} Opened
  * @property {number} id
+ * @property {Session | null} session the run whose steps the window shows, or none
  * @property {'reading' | 'shown' | 'missing' | 'failed'} status
  * @property {import('./kanban-item.js').Item | null} item as last read
  */
@@ -43,6 +48,8 @@ const SAID_MS = 5000;
  * @property {import('./live-stream.js').StreamState} stream
  * @property {import('./kanban-filter.js').Filter} filter
  * @property {Opened | null} opened
+ * @property {import('./kanban-feed.js').FeedState | null} feed the steps of the run in the window;
+ *   `null` until the item says that the run is the viewer's
  * @property {Asked | null} asked
  * @property {Refused | null} refused
  * @property {string} said the last thing done, for a moment
@@ -56,24 +63,45 @@ const SAID_MS = 5000;
  * @property {import('./kanban-gateway.js').KanbanGateway} gateway
  * @property {{ href(): string, push(path: string): void, replace(path: string): void }} address
  * @property {import('./coalesce.js').Timer<H>} timer
+ * @property {() => boolean} hidden whether nobody can see the page
  * @property {() => void} onSignedOut
  */
 
 /** @typedef {ReturnType<typeof createKanban>} Kanban */
 
+/** What an open window shows. @param {Opened | null} opened @returns {import('./kanban-filter.js').Spot | null} */
+const spotOf = (opened) => (opened === null ? null : { item: opened.id, session: opened.session });
+
 /**
  * @template H
  * @param {StoreDeps<H>} deps
  */
-export function createKanban({ gateway, address, timer, onSignedOut }) {
+export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
   const at = placeOf(address.href());
+
+  /**
+   * The window an address opens. What was read of the item stays while its window turns to a run of it
+   * and back.
+   * @param {import('./kanban-filter.js').Spot | null} spot
+   * @param {Opened | null} before
+   * @returns {Opened | null}
+   */
+  const openedAt = (spot, before) => {
+    if (spot === null) {
+      return null;
+    }
+    const { item: id, session } = spot;
+    return before?.id === id ? { ...before, session } : { id, session, status: 'reading', item: null };
+  };
+
   /** @type {KanbanState} */
   let state = {
     board: null,
     failed: false,
     stream: 'live',
     filter: at.filter,
-    opened: at.item === null ? null : { id: at.item, status: 'reading', item: null },
+    opened: openedAt(at.spot, null),
+    feed: null,
     asked: null,
     refused: null,
     said: '',
@@ -84,6 +112,8 @@ export function createKanban({ gateway, address, timer, onSignedOut }) {
   const stopped = new AbortController();
   /** @type {{ handle: H } | null} */
   let saying = null;
+  /** @type {import('./kanban-feed.js').Feed | null} */
+  let feed = null;
   let asked = 0;
   let shown = { board: 0, item: 0 };
 
@@ -94,6 +124,7 @@ export function createKanban({ gateway, address, timer, onSignedOut }) {
   };
 
   const signedOut = () => {
+    feed?.stop();
     set({ stream: 'ended' });
     onSignedOut();
   };
@@ -136,11 +167,41 @@ export function createKanban({ gateway, address, timer, onSignedOut }) {
       return;
     }
     shown = { ...shown, item: turn };
+    const { session, item } = state.opened;
     set({
       opened: answer.kind === 'ok'
-        ? { id, status: 'shown', item: answer.value }
-        : { id, status: answer.kind, item: answer.kind === 'missing' ? null : state.opened.item },
+        ? { id, session, status: 'shown', item: answer.value }
+        : { id, session, status: answer.kind, item: answer.kind === 'missing' ? null : item },
     });
+    const before = feed;
+    watch();
+    if (feed === before) {
+      feed?.news();
+    }
+  };
+
+  /** Reads the steps of the run in the window, once the item says that the run is the viewer's. */
+  const watch = () => {
+    const { opened } = state;
+    const session = opened?.session ?? null;
+    const own = opened?.item?.runs.some(({ run, mine }) => mine && run === session?.run) === true;
+    const whose = own ? session : null;
+    if (feed?.whose.run === whose?.run && feed?.whose.helper === whose?.helper) {
+      return;
+    }
+    feed?.stop();
+    feed = null;
+    if (whose !== null) {
+      const opening = openFeed({
+        read: gateway.steps,
+        timer,
+        hidden,
+        onChange: () => set({ feed: opening.state() }),
+        onSignedOut: signedOut,
+      }, whose);
+      feed = opening;
+    }
+    set({ feed: feed?.state() ?? null });
   };
 
   /** Reads the board and the open item again. */
@@ -152,11 +213,14 @@ export function createKanban({ gateway, address, timer, onSignedOut }) {
   };
 
   /**
-   * The window of an item, or the board alone, with no form left over it.
-   * @param {number | null} id
-   * @returns {Pick<KanbanState, 'opened' | 'asked' | 'refused'>}
+   * Shows the window of an item, or the board alone, with no form left over it.
+   * @param {import('./kanban-filter.js').Spot | null} spot
+   * @param {Partial<KanbanState>} [change] what else changes with it
    */
-  const showing = (id) => ({ opened: id === null ? null : { id, status: 'reading', item: null }, asked: null, refused: null });
+  const show = (spot, change = {}) => {
+    set({ ...change, opened: openedAt(spot, state.opened), asked: null, refused: null });
+    watch();
+  };
 
   /** @param {number} id */
   const read = (id) => {
@@ -212,32 +276,50 @@ export function createKanban({ gateway, address, timer, onSignedOut }) {
 
     /** Shows what the address names, after the browser went back or forward. */
     showAddress() {
-      const place = placeOf(address.href());
-      const moved = place.item !== (state.opened?.id ?? null);
-      set({ filter: place.filter, ...(moved ? showing(place.item) : {}) });
-      return moved && place.item !== null ? read(place.item) : Promise.resolve();
+      const { filter, spot } = placeOf(address.href());
+      if (addressOf({ filter, spot }) === addressOf({ filter, spot: spotOf(state.opened) })) {
+        set({ filter });
+        return Promise.resolve();
+      }
+      show(spot, { filter });
+      return spot === null ? Promise.resolve() : read(spot.item);
     },
 
-    /** Opens the window of an item. @param {number} id */
-    open(id) {
-      address.push(addressOf({ filter: state.filter, item: id }));
-      set(showing(id));
-      return read(id);
+    /**
+     * Opens the window of an item, or what a run of it did in that window.
+     * @param {number} item
+     * @param {Session | null} [session]
+     */
+    open(item, session = null) {
+      const spot = { item, session };
+      address.push(addressOf({ filter: state.filter, spot }));
+      show(spot);
+      return read(item);
     },
 
     /** Closes the window and gives the focus back to the item's card. */
     close() {
       const { opened } = state;
       if (opened !== null) {
-        address.push(addressOf({ filter: state.filter, item: null }));
-        set({ ...showing(null), ...focusOn(opened.id) });
+        address.push(addressOf({ filter: state.filter, spot: null }));
+        show(null, focusOn(opened.id));
       }
+    },
+
+    /** Reads the steps that come before the first one shown. */
+    readOlderSteps() {
+      feed?.readOlder();
+    },
+
+    /** Reads the steps that came since the last one shown, at once. */
+    readNewSteps() {
+      feed?.news();
     },
 
     /** @param {Partial<import('./kanban-filter.js').Filter>} change */
     narrow(change) {
       const filter = { ...state.filter, ...change };
-      address.replace(addressOf({ filter, item: state.opened?.id ?? null }));
+      address.replace(addressOf({ filter, spot: spotOf(state.opened) }));
       set({ filter });
     },
 
@@ -313,6 +395,7 @@ export function createKanban({ gateway, address, timer, onSignedOut }) {
     /** Stops every read under way. */
     stop() {
       stopped.abort();
+      feed?.stop();
       listeners.clear();
       if (saying !== null) {
         timer.clear(saying.handle);

@@ -5,6 +5,7 @@
  */
 
 import { area, branch, hold, linkedText, localPath, moment, person, pullRequest, ticket } from './kanban-references.js';
+import { standing } from './kanban-runs.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
 /**
@@ -45,6 +46,20 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  */
 
 /**
+ * A managed run that works on the item or worked on it.
+ * @typedef {object} Run
+ * @property {string} run
+ * @property {import('./kanban-references.js').Person} holder
+ * @property {boolean} mine whether the viewer runs it
+ * @property {import('./kanban-runs.js').Standing} standing
+ * @property {string | null} reason why it stopped or waits, when the viewer runs it
+ * @property {Date} started
+ * @property {Date | null} ended
+ * @property {'none' | 'kept' | 'removed' | null} steps what is left of what it did, step by step, when
+ *   the viewer runs it
+ */
+
+/**
  * @typedef {object} Item
  * @property {number} id
  * @property {Fields} fields
@@ -69,6 +84,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  *   head: import('./kanban-references.js').LinkedText,
  *   cut: boolean,
  * }[]} evidence
+ * @property {readonly Run[]} runs the one started last first
  * @property {readonly Note[]} notes the newest first
  * @property {number} notesLeftOut
  * @property {readonly Entry[]} history the newest first
@@ -126,6 +142,24 @@ const note = (value, path) => {
     text: linkedText(raw.text, `${path}.text`),
     published: flag(raw.published, `${path}.published`),
     trackerAuthor: nullable(text)(raw.tracker_author, `${path}.tracker_author`),
+  };
+};
+
+/** @type {readonly NonNullable<Run['steps']>[]} */
+const LEFT = ['none', 'kept', 'removed'];
+
+/** @type {import('./shape.js').Parse<Run>} */
+const run = (value, path) => {
+  const raw = record(value, path);
+  return {
+    run: text(raw.run, `${path}.run`),
+    holder: person(raw.holder, `${path}.holder`),
+    mine: flag(raw.mine, `${path}.mine`),
+    standing: standing(raw, path),
+    reason: nullable(text)(raw.reason, `${path}.reason`),
+    started: moment(raw.started_at, `${path}.started_at`),
+    ended: nullable(moment)(raw.ended_at, `${path}.ended_at`),
+    steps: nullable(oneOf(LEFT))(raw.steps, `${path}.steps`),
   };
 };
 
@@ -205,6 +239,7 @@ export function parseItem(body) {
         cut: flag(row.cut, `${path}.cut`),
       };
     })(page.evidence, '$.page.evidence'),
+    runs: list(run)(raw.runs, '$.runs'),
     notes: list(note)(page.notes, '$.page.notes'),
     notesLeftOut: count(page.notes_left_out, '$.page.notes_left_out'),
     history: history === null ? [] : list(entry)(history.rows, '$.page.history.rows'),

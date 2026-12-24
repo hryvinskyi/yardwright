@@ -388,7 +388,7 @@ impl ClaimItem {
         let session = own_session(work, actor, input.session).await?;
         let item = existing_item(work, input.item).await?;
         if let Some(run) = run {
-            if session_run(&session) != Some(run) {
+            if session_run(&session).is_none_or(|own| own.as_str() != run) {
                 return Err(AppError::RunSessionMismatch);
             }
             if !holds_item(work, &session, item.id, now).await? {

@@ -481,13 +481,14 @@ limit writes and tool network use. Use a separate machine account when other fil
 ## Running a host unattended
 
 A program can start a host with a prompt and no person at it. This is what the two hosts do then, observed on Claude
-Code 2.1.352 (`claude -p`) and Codex CLI 0.178.0 (`codex exec`), started with an environment of a few named variables.
+Code 2.1.352 (`claude -p`; the events on 2.1.358) and Codex CLI 0.178.0 (`codex exec`), started with an environment of a
+few named variables.
 What they printed is kept in `crates/host-claude-code/unattended/` and `crates/host-codex/unattended/`, each file with
 the command that made it.
 
 | | Claude Code | Codex CLI |
 |---|---|---|
-| The answer | one JSON object at the end (`--output-format json`) | one JSON event a line (`--json`); the last `agent_message` is the answer |
+| The answer | one JSON object at the end (`--output-format json`); or one JSON event a line (`--output-format stream-json --verbose`), where the last `result` event is that object | one JSON event a line (`--json`); the last `agent_message` is the answer |
 | Success | exit `0` and `is_error: false` | exit `0` and a `turn.completed` event |
 | Failure | exit `1` and `is_error: true`; `terminal_reason` says which | exit `1` and a `turn.failed` event |
 | Cost | `total_cost_usd`, also when the budget ran out | none; `turn.completed` counts tokens |
@@ -495,8 +496,14 @@ the command that made it.
 | The session's id | chosen with `--session-id`, or `session_id` of the answer | `thread_id` of the first event; it cannot be chosen |
 | Going on | `--resume <id>` | `codex exec resume <id>` |
 | An answer to a schema | `structured_output`; absent, with exit `0`, when the agent did not meet it | the text of the last `agent_message`; a schema the provider does not take fails the turn |
-| Ended by `SIGTERM` | exit `143` and no output | exit `1`; the events so far are printed, with no `turn.*` at the end |
+| Ended by `SIGTERM` | exit `143` and no answer; the events so far are printed when they were asked for | exit `1`; the events so far are printed, with no `turn.*` at the end |
 
+- **yw reads the events of both hosts while they work** and keeps them as the steps of the run. For Claude Code that takes
+  `--verbose`, without which it refuses `stream-json` with `--print`. `--forward-subagent-text` adds what its subagents
+  say; yw passes it only to a version whose `--help` names it. Claude Code tells how long its agent thought and not what,
+  and the first 30,000 characters of a longer command output. Codex tells which files changed and not how.
+- **Claude Code can print more than one `result` event**, one each time its agent stops and a subagent's answer starts it
+  again. The last one is the answer.
 - **`subtype` is no verdict.** Claude Code writes `subtype: "success"` with `is_error: true` when its provider refuses
   the request. Read `is_error`.
 - **Claude Code's cost is the whole session's, its budget one command's.** After `--resume`, `total_cost_usd` and
@@ -553,9 +560,12 @@ the command that made it.
    reads as a value (a directory, or a refusal that fails the creation), and the conformance kit checks that the two
    come together, that the terms leave the guard time and keep the host's own worktrees inside the repository, and that
    both replies read back.
-5. Register it: one entry in `crates/cli/src/hosts.rs`. Nothing else in yw changes — not the domain, the server,
+5. If the host can work unattended, implement `AgentProgram` from `yw-run` and add it to the programs of
+   `crates/cli/src/hosts.rs`. `steps` returns what reads the steps of a run out of what the program prints; without it the
+   browser shows none of the agent's. `optional` names the options that older versions of the program do not have.
+6. Register it: one entry in `crates/cli/src/hosts.rs`. Nothing else in yw changes — not the domain, the server,
    the store or the client; the server stores a session's `agent` label and never interprets it.
-6. Package it under `integrations/<host>/`: the host's hook and MCP configuration, and a `workflow.toml` naming the
+7. Package it under `integrations/<host>/`: the host's hook and MCP configuration, and a `workflow.toml` naming the
    files the agents' workflow text goes into. `cargo xtask integrations` renders `docs/agent-workflow.md` into them;
    CI fails when a rendered file differs.
-7. Add a row to the table above and to the README's.
+8. Add a row to the table above and to the README's.

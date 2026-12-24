@@ -71,6 +71,7 @@ export function mountKanban(root, app, { clock, subscribe, window, onSignedOut }
       replace: (path) => history.replaceState(null, '', path),
     },
     timer: TIMER,
+    hidden: () => document.hidden,
     onSignedOut,
   });
   /** @type {import('./kanban-view.js').PagePorts} */
@@ -84,6 +85,7 @@ export function mountKanban(root, app, { clock, subscribe, window, onSignedOut }
       }
     },
     origin: location.origin,
+    now: () => clock.now(),
   };
   const controller = new AbortController();
   const { signal } = controller;
@@ -120,6 +122,7 @@ export function mountKanban(root, app, { clock, subscribe, window, onSignedOut }
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
       refreshes.shown();
+      kanban.readNewSteps();
     }
   }, { signal });
   const ages = setInterval(draw, AGES_MS);

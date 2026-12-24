@@ -24,6 +24,7 @@ const body = (over) => ({
     areas: [],
     column: 'ready',
     claim: null,
+    run: null,
     done: null,
     reasons: [],
     question: false,
@@ -38,6 +39,7 @@ test('an answer of another shape is refused, naming where it differs', () => {
   const broken = [
     [{ column: 'someday' }, '$.cards[0].column'],
     [{ reasons: [{ kind: 'mood' }] }, '$.cards[0].reasons[0].kind'],
+    [{ run: { run: 'r-0123456789ab', state: 'dreaming', held_up: false, round: 1, checks: null } }, '$.cards[0].run.state'],
     [{ areas: [{ label: 'billing', full: 'api:billing', href: 'https://example.com/' }] }, '$.cards[0].areas[0].href'],
     [{ done: { by: { handle: 'bob', initials: 'BO', colour: 2, href: '/ui/claims' }, at: { iso: 'yesterday' } } }, '$.cards[0].done.at.iso'],
   ];

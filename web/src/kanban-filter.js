@@ -28,19 +28,57 @@ const BOARD = '/ui/kanban';
 /** The path of an item's window, before its id. */
 const ITEMS = `${BOARD}/items/`;
 
+/** What follows the id of an item in the path of a run of it, or of a helper of that run. */
+const SESSION = /^([^/]+)(?:\/runs\/([^/]+)(?:\/agents\/([^/]+))?)?$/;
+
 /**
- * The item whose window a path opens; `null` for any other path.
- * @param {string} path
- * @returns {number | null}
+ * Whose steps the window of an item shows: a run's own agent, or a helper of it.
+ * @typedef {{ run: string, helper: string | null }} Session
  */
-export function itemAt(path) {
-  const named = path.startsWith(ITEMS) ? Number(path.slice(ITEMS.length)) : Number.NaN;
-  return Number.isSafeInteger(named) && named > 0 ? named : null;
+
+/**
+ * What the window of an item shows: the item itself, or what a run of it did.
+ * @typedef {{ item: number, session: Session | null }} Spot
+ */
+
+/** @param {string | undefined} part of a path @returns {string | null} */
+function named(part) {
+  try {
+    return part === undefined ? null : decodeURIComponent(part);
+  } catch {
+    return null;
+  }
 }
 
 /**
- * What an address of the board shows: the filters, and the item whose window is open.
- * @typedef {{ filter: Filter, item: number | null }} Place
+ * What the window that a path opens shows; `null` for any other path.
+ * @param {string} path
+ * @returns {Spot | null}
+ */
+export function spotAt(path) {
+  const [, id, runPart, helperPart] = (path.startsWith(ITEMS) ? SESSION.exec(path.slice(ITEMS.length)) : null) ?? [];
+  const item = Number(id);
+  if (!Number.isSafeInteger(item) || item <= 0) {
+    return null;
+  }
+  const run = named(runPart);
+  return { item, session: run === null ? null : { run, helper: named(helperPart) } };
+}
+
+/**
+ * The path of a window.
+ * @param {Spot} spot
+ * @returns {string}
+ */
+export function pathOf({ item, session }) {
+  const own = session === null ? '' : `/runs/${encodeURIComponent(session.run)}`;
+  const helper = session === null || session.helper === null ? '' : `/agents/${encodeURIComponent(session.helper)}`;
+  return `${ITEMS}${item}${own}${helper}`;
+}
+
+/**
+ * What an address of the board shows: the filters, and the window that is open.
+ * @typedef {{ filter: Filter, spot: Spot | null }} Place
  */
 
 /**
@@ -52,7 +90,7 @@ export function placeOf(href) {
   const value = (/** @type {keyof Filter} */ field) => searchParams.get(field) ?? '';
   return {
     filter: { who: value('who'), area: value('area'), pri: value('pri'), q: value('q') },
-    item: itemAt(pathname),
+    spot: spotAt(pathname),
   };
 }
 
@@ -61,9 +99,9 @@ export function placeOf(href) {
  * @param {Place} place
  * @returns {string}
  */
-export function addressOf({ filter, item }) {
+export function addressOf({ filter, spot }) {
   const query = new URLSearchParams(FIELDS.flatMap((field) => (filter[field] === '' ? [] : [[field, filter[field]]])));
-  const path = item === null ? BOARD : `${ITEMS}${item}`;
+  const path = spot === null ? BOARD : pathOf(spot);
   return query.size === 0 ? path : `${path}?${query}`;
 }
 

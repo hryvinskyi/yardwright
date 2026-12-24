@@ -1,0 +1,212 @@
+//! `GET /v1/runs/capabilities`, `PUT /v1/runs/{run}` and `POST /v1/runs/{run}/steps`: what the server
+//! does for the managed runs of members' machines, what a machine reports of one, and the steps of
+//! its agents.
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde::{Deserialize, Serialize};
+
+use yw_domain::run::step::RunStep;
+use yw_domain::run::{
+    ChecksTally, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState,
+};
+
+use crate::auth::Authed;
+use crate::error::ApiError;
+use crate::fields::{
+    MAX_RECORD_ID, can_be_kept, item_in_body, parse, parse_required, required, run_in_path,
+    time_in_body,
+};
+use crate::http::AppState;
+use crate::views::reply;
+
+#[derive(Serialize)]
+struct Capabilities {
+    /// Whether a run can claim work under a worktree of a member's pool.
+    pool: bool,
+}
+
+/// What the server does for a managed run, asked before the run counts on it.
+///
+/// # Errors
+/// `forbidden` for an integration.
+pub async fn capabilities(Authed(actor): Authed) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    Ok(reply(StatusCode::OK, &Capabilities { pool: true }))
+}
+
+/// The body of `PUT /v1/runs/{run}`.
+#[derive(Deserialize)]
+pub struct ReportBody {
+    seq: Option<u64>,
+    items: Option<Vec<ItemBody>>,
+    state: Option<String>,
+    held_up: Option<bool>,
+    round: Option<u32>,
+    checks: Option<ChecksBody>,
+    reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ItemBody {
+    item: Option<u64>,
+    claimed_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ChecksBody {
+    passed: Option<u32>,
+    total: Option<u32>,
+}
+
+impl ItemBody {
+    fn item(&self) -> Result<RunItem, ApiError> {
+        let claimed_at = self
+            .claimed_at
+            .as_deref()
+            .map(|text| parse("items.claimed_at", text, time_in_body))
+            .transpose()?;
+        Ok(RunItem {
+            item: item_in_body("items.item", self.item)?,
+            claimed_at,
+        })
+    }
+}
+
+impl ChecksBody {
+    fn tally(&self) -> Result<ChecksTally, ApiError> {
+        ChecksTally::new(
+            required("checks.passed", self.passed)?,
+            required("checks.total", self.total)?,
+        )
+        .map_err(|error| ApiError::invalid_field("checks", &error))
+    }
+}
+
+impl ReportBody {
+    fn report(self) -> Result<RunReport, ApiError> {
+        let seq = required("seq", self.seq)?;
+        if seq > MAX_RECORD_ID {
+            return Err(ApiError::invalid_field("seq", &"the number is too large"));
+        }
+        let items = required("items", self.items)?
+            .iter()
+            .map(ItemBody::item)
+            .collect::<Result<_, _>>()?;
+        Ok(RunReport {
+            seq,
+            standing: RunStanding {
+                state: parse_required("state", self.state.as_deref(), RunState::parse)?,
+                held_up: self.held_up.unwrap_or(false),
+                round: required("round", self.round)?,
+                checks: self.checks.map(|checks| checks.tally()).transpose()?,
+            },
+            reason: self
+                .reason
+                .as_deref()
+                .map(|text| parse("reason", text, RunReason::parse))
+                .transpose()?,
+            items: RunItems::new(items)
+                .map_err(|error| ApiError::invalid_field("items", &error))?,
+        })
+    }
+}
+
+#[derive(Serialize)]
+struct TakenAnswer {
+    /// The number of the report kept now.
+    seq: u64,
+    /// Whether that is the one just sent.
+    taken: bool,
+}
+
+/// Takes what a member's machine says of a run of theirs.
+///
+/// # Errors
+/// `forbidden` for an integration; `invalid_request` for a key yw does not make and for a field
+/// that breaks its rule; `not_found` for another member's run and for an unknown item.
+pub async fn report(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<ReportBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Path(segment) = path?;
+    let run: RunKey = run_in_path(&segment)?;
+    let Json(body) = body?;
+    let answer = state
+        .app
+        .reported_runs
+        .report(&actor, run, body.report()?)
+        .await?;
+    Ok(reply(
+        StatusCode::OK,
+        &TakenAnswer {
+            seq: answer.seq,
+            taken: answer.taken,
+        },
+    ))
+}
+
+/// The most steps of one request.
+const STEPS_AT_ONCE: usize = 100;
+
+/// The body of `POST /v1/runs/{run}/steps`.
+#[derive(Deserialize)]
+pub struct StepsBody {
+    steps: Option<Vec<RunStep>>,
+}
+
+impl StepsBody {
+    fn steps(self) -> Result<Vec<RunStep>, ApiError> {
+        let steps = required("steps", self.steps)?;
+        if steps.len() > STEPS_AT_ONCE {
+            let most = format!("at most {STEPS_AT_ONCE} steps are sent at once");
+            return Err(ApiError::invalid_field("steps", &most));
+        }
+        if !steps.iter().all(|step| can_be_kept(step.at)) {
+            let when = "a step was done between the years 1678 and 2261";
+            return Err(ApiError::invalid_field("steps.at", &when));
+        }
+        Ok(steps)
+    }
+}
+
+#[derive(Serialize)]
+struct StepsAnswer {
+    /// The number of the last step taken; the next one goes on from it.
+    after: u64,
+    /// Whether no more are taken: the run has as many as are kept of one.
+    full: bool,
+}
+
+/// Takes the steps of a member's run that go on from the last one taken. With none, it answers how
+/// far they were taken.
+///
+/// # Errors
+/// `forbidden` for an integration; `invalid_request` for a key yw does not make, for a step that
+/// breaks a rule and for too many at once; `not_found` for a run nobody reported and for another
+/// member's.
+pub async fn steps(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<StepsBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Path(segment) = path?;
+    let run = run_in_path(&segment)?;
+    let Json(body) = body?;
+    let taken = state.app.run_steps.take(&actor, run, body.steps()?).await?;
+    Ok(reply(
+        StatusCode::OK,
+        &StepsAnswer {
+            after: taken.after,
+            full: taken.full,
+        },
+    ))
+}

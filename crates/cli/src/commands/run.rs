@@ -17,6 +17,12 @@ mod lease_tests;
 #[cfg(unix)]
 mod reconcile;
 #[cfg(unix)]
+mod report;
+#[cfg(unix)]
+mod steps;
+#[cfg(unix)]
+mod wording;
+#[cfg(unix)]
 mod work;
 
 use crate::cli::RunArgs;

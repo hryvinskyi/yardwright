@@ -259,6 +259,70 @@ async fn the_board_tells_the_viewers_work_from_another_members_and_what_was_comp
 }
 
 #[tokio::test]
+async fn a_teammates_run_moves_the_card_and_why_it_stopped_is_told_to_them_alone() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let item = world.item(&desk.alice, None, "Round the bill").await;
+    let session = world.session(&desk.bob, "laptop").await;
+    let claimed = world
+        .post(
+            &desk.bob,
+            &format!("/v1/items/{item}/claim"),
+            json!({"session_id": session, "areas": []}),
+        )
+        .await;
+    let run = "r-0123456789ab";
+    let (bob, claimed_at) = (&desk.bob, &claimed.body["claim"]["claimed_at"]);
+    let report = |seq: u64, state: &'static str, reason: Value| {
+        let body = json!({
+            "seq": seq,
+            "items": [{"item": item, "claimed_at": claimed_at}],
+            "state": state,
+            "held_up": !reason.is_null(),
+            "round": 2,
+            "checks": {"passed": 4, "total": 5},
+            "reason": reason,
+        });
+        async move {
+            let path = format!("/v1/runs/{run}");
+            let answer = world.put(bob, &path, body).await;
+            assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+        }
+    };
+    report(1, "checking", Value::Null).await;
+    let checked = desk.card(item).await;
+    assert_eq!(checked["column"], "checks");
+    assert_eq!(
+        checked["run"],
+        json!({
+            "run": run,
+            "state": "checking",
+            "held_up": false,
+            "round": 2,
+            "checks": {"passed": 4, "total": 5},
+        })
+    );
+
+    report(2, "implementing", json!("The disk is full")).await;
+    let stopped = desk.card(item).await;
+    assert_eq!(stopped["column"], "needs_you");
+    assert_eq!(stopped["run"].get("reason"), None, "{stopped}");
+    let window = format!("{BOARD}/items/{item}");
+    let bobs = sign_in(world, &desk.bob).await;
+    for (browser, mine, reason, steps) in [
+        (&desk.browser, false, Value::Null, Value::Null),
+        (&bobs, true, json!("The disk is full"), json!("none")),
+    ] {
+        let read = browser.script(world, Method::GET, &window, None).await;
+        let shown = &read.body["runs"][0];
+        assert_eq!(shown["holder"]["handle"], "bob", "{}", read.body);
+        assert_eq!((&shown["mine"], &shown["reason"]), (&json!(mine), &reason));
+        assert_eq!(shown["steps"], steps, "what is kept of it is theirs alone");
+        assert_eq!(shown["state"], "implementing");
+    }
+}
+
+#[tokio::test]
 async fn a_question_of_the_viewers_run_marks_the_card_until_they_answer_it() {
     let desk = Desk::new().await;
     let world = &desk.world;
@@ -415,4 +479,34 @@ async fn the_board_page_carries_what_its_script_starts_from() {
     let gone = desk.browser.get(&desk.world, "/ui/kanban/items/999").await;
     assert_eq!(gone.status, StatusCode::NOT_FOUND);
     assert!(gone.text.contains("data-kanban"), "{}", gone.text);
+}
+
+#[tokio::test]
+async fn a_run_and_its_helpers_have_addresses_under_their_item() {
+    let desk = Desk::new().await;
+    let item = desk.world.item(&desk.alice, None, "Round the bill").await;
+    let other = desk.world.item(&desk.alice, None, "Search is slow").await;
+    let run = "r-0123456789ab";
+    let report = json!({
+        "seq": 1, "state": "implementing", "held_up": false, "round": 1, "checks": null,
+        "reason": null, "items": [{"item": item, "claimed_at": null}],
+    });
+    let path = format!("/v1/runs/{run}");
+    let told = desk.world.put(&desk.alice, &path, report).await;
+    assert_eq!(told.status, StatusCode::OK, "{}", told.body);
+
+    let ok = StatusCode::OK;
+    let gone = StatusCode::NOT_FOUND;
+    for (address, status) in [
+        (format!("{item}/runs/{run}"), ok),
+        (format!("{item}/runs/{run}/agents/toolu_1%2F2"), ok),
+        (format!("{other}/runs/{run}"), gone),
+        (format!("{item}/runs/r-ffffffffffff"), gone),
+        (format!("{item}/runs/capabilities"), gone),
+    ] {
+        let page = format!("/ui/kanban/items/{address}");
+        let answer = desk.browser.get(&desk.world, &page).await;
+        assert_eq!(answer.status, status, "{address}");
+        assert!(answer.text.contains("data-kanban"), "{}", answer.text);
+    }
 }

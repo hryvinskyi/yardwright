@@ -590,18 +590,6 @@ fn an_outcome_that_says_nothing_is_refused() {
 }
 
 #[test]
-fn a_run_key_is_a_safe_file_name() {
-    let longest = "a".repeat(RunKey::MAX_CHARS);
-    for good in ["r-7f3a51", "7", longest.as_str()] {
-        assert!(RunKey::parse(good).is_ok(), "{good}");
-    }
-    let too_long = "a".repeat(RunKey::MAX_CHARS + 1);
-    for bad in ["", "-r", "..", "a/b", "A", "a b", "é", too_long.as_str()] {
-        assert_eq!(RunKey::parse(bad), Err(RunKeyError::Malformed), "{bad}");
-    }
-}
-
-#[test]
 fn a_review_is_read_or_refused_and_never_guessed() {
     let finding_json =
         r#"{"file":"src/refund.rs","line":12,"problem":"a refund of zero is charged"}"#;

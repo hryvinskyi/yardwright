@@ -104,6 +104,12 @@ INSERT INTO slot_waiters VALUES ({p}, ~81, 'staging', ~12, 'A check', 1098, 1099
 INSERT INTO worktree_holds VALUES
     ({p}, ~11, '0123456789abcdef0123456789abcdef', 'pool', 'one', ~21, 'helper', 'desktop',
         'The sort', ~51, 1100, 1101, 1);
+INSERT INTO runs VALUES
+    ({p}, 'r-0123456789ab', ~11, 4, 'failed', 1, 2, 3, 4, 'The disk is full', 1102, 1103, 1104, 1, 2,
+        1);
+INSERT INTO run_steps VALUES
+    ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}');
+INSERT INTO run_items VALUES ({p}, 'r-0123456789ab', 0, ~51, 1105);
 INSERT INTO tracker_tokens VALUES
     ({p}, ~11, X'0102030405060708', X'0A0B', X'0C0D{p}', 'alice-gh', 'repo', 1110, 1111, 1112,
         'refused');

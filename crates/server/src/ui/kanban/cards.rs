@@ -9,13 +9,14 @@ use time::OffsetDateTime;
 
 use yw_app::records::ItemRecord;
 use yw_app::use_cases::{
-    CompletedItem, HeldItem, MAX_COMPLETED, NamedNotReady, RunQuestion, StatusView,
+    CompletedItem, HeldItem, MAX_COMPLETED, NamedNotReady, NamedRun, RunQuestion, StatusView,
 };
 use yw_domain::claim::Claim;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, MemberId};
 use yw_domain::item::{Hold, ItemState, Stage};
 use yw_domain::review::ClaimState;
+use yw_domain::run::{RunKey, RunStanding, RunState, run_of_claim};
 
 use crate::ui::claims::classify::finished;
 use crate::ui::item::holds::{HoldRow, needs_person};
@@ -34,9 +35,11 @@ pub(super) enum Column {
     Waiting,
     /// A claim works on it.
     Working,
-    /// Its claim waits in a pull request.
+    /// Checks judge the work of a run.
+    Checks,
+    /// Its claim waits in a pull request, or its run has the work reviewed.
     Review,
-    /// Its claim waits for a person.
+    /// Its claim or its run waits for a person.
     NeedsYou,
     /// Its claim is handed over to QA.
     Qa,
@@ -45,18 +48,37 @@ pub(super) enum Column {
 }
 
 impl Column {
-    /// The column of an item somebody holds. What was handed to QA stays there whatever holds it;
-    /// before that, a hold only a person lifts comes first, as nothing moves until they do.
-    fn of_claimed(stage: Stage, holds: &[Hold]) -> Self {
+    /// The column of an item somebody holds, with the managed run at work on it when there is one.
+    /// What was handed to QA stays there whatever holds it; before that, a hold only a person lifts
+    /// comes first, as nothing moves until they do. A run at work knows better than the claim how
+    /// far it got; one that is over says nothing any more.
+    fn of_claimed(stage: Stage, holds: &[Hold], run: Option<&RunStanding>) -> Self {
         if stage == Stage::ReadyForQa {
             Self::Qa
         } else if holds.iter().any(needs_person) {
             Self::NeedsYou
+        } else if let Some(at_work) = run.and_then(Self::of_run) {
+            at_work
         } else if stage == Stage::InReview {
             Self::Review
         } else {
             Self::Working
         }
+    }
+
+    /// Where a run at work puts its item; `None` for one that is over.
+    const fn of_run(run: &RunStanding) -> Option<Self> {
+        let column = match run.state {
+            RunState::Merged | RunState::Rejected | RunState::Failed | RunState::Stopped => {
+                return None;
+            }
+            _ if run.held_up => Self::NeedsYou,
+            RunState::WaitingForAnswer | RunState::WaitingForPerson => Self::NeedsYou,
+            RunState::Checking | RunState::Rechecking | RunState::WaitingForCi => Self::Checks,
+            RunState::Reviewing | RunState::Publishing => Self::Review,
+            RunState::Preparing | RunState::Implementing => Self::Working,
+        };
+        Some(column)
     }
 }
 
@@ -77,6 +99,8 @@ pub(super) struct Card {
     pub column: Column,
     /// Who holds it.
     pub claim: Option<ClaimTag>,
+    /// The managed run that works under the claim, or worked under it last.
+    pub run: Option<RunTag>,
     /// Who completed it, and when.
     pub done: Option<DoneTag>,
     /// Why it cannot be claimed now, or what holds a claimed item back.
@@ -100,6 +124,16 @@ pub(super) struct ClaimTag {
     pub silent: bool,
     /// When it was taken.
     pub since: Moment,
+}
+
+/// The run on a card, as everybody may know it.
+#[derive(Debug, Serialize)]
+pub(super) struct RunTag {
+    /// Its key.
+    pub run: RunKey,
+    /// Where it stands.
+    #[serde(flatten)]
+    pub standing: RunStanding,
 }
 
 /// The completion on a card.
@@ -153,6 +187,8 @@ pub(super) struct Reading<'a> {
     pub held: &'a BTreeMap<ItemId, ItemState>,
     /// The questions of the viewer's runs.
     pub questions: &'a [RunQuestion],
+    /// The runs that work or worked on the items somebody holds.
+    pub runs: &'a [NamedRun],
     /// The holds with which any member's run waits for an answer.
     pub asking: &'a BTreeSet<HoldId>,
     /// The items completed lately, newest first.
@@ -229,6 +265,7 @@ fn open_card(item: &ItemRecord, column: Column, reading: &Reading<'_>) -> Card {
         areas: item.areas_hint.iter().map(AreaView::of).collect(),
         column,
         claim: None,
+        run: None,
         done: None,
         reasons: Vec::new(),
         question: false,
@@ -245,7 +282,12 @@ fn claimed_card(held: &HeldItem, silent: bool, reading: &Reading<'_>) -> Card {
     let holds = state.map_or(&[][..], |state| state.holds.as_slice());
     let stage = state.map_or_else(|| stage_of(claim), |state| state.stage);
     let areas: Vec<_> = claim.areas.iter().map(AreaView::of).collect();
-    let card = open_card(item, Column::of_claimed(stage, holds), reading);
+    let run = run_of_claim(
+        &claim.instance(),
+        reading.runs.iter().map(|named| &named.run),
+    );
+    let standing = run.map(|run| &run.report.standing);
+    let card = open_card(item, Column::of_claimed(stage, holds, standing), reading);
     Card {
         areas: if areas.is_empty() { card.areas } else { areas },
         claim: Some(ClaimTag {
@@ -254,6 +296,10 @@ fn claimed_card(held: &HeldItem, silent: bool, reading: &Reading<'_>) -> Card {
             by_run: claim.run.is_some(),
             silent,
             since: moment(claim.claimed_at, reading.now),
+        }),
+        run: run.map(|run| RunTag {
+            run: run.run.clone(),
+            standing: run.report.standing,
         }),
         reasons: holds
             .iter()

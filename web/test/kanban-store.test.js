@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { filledWith } from '../src/kanban-filled.js';
 import { createKanban } from '../src/kanban-store.js';
-import { board, card, claim, held } from './kanban-sample.js';
+import { alice, board, bob, card, claim, held, item, standing } from './kanban-sample.js';
 
 /** @template T @typedef {import('../src/kanban-gateway.js').ReadOutcome<T>} ReadOutcome */
 
@@ -23,6 +23,8 @@ function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: '
   const items = [];
   /** @type {import('../src/kanban-gateway.js').Change[]} */
   const sent = [];
+  /** The runs whose steps were asked for, with the helper. @type {string[]} */
+  const read = [];
   const bar = { href };
   const go = (/** @type {string} */ path) => {
     bar.href = new URL(path, bar.href).href;
@@ -32,6 +34,10 @@ function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: '
     gateway: {
       board: () => new Promise((resolve) => boards.push(resolve)),
       item: (id) => new Promise((resolve) => items.push({ id, answer: resolve })),
+      steps: ({ run, helper }) => {
+        read.push(helper === null ? run : `${run} ${helper}`);
+        return new Promise(() => {});
+      },
       send: async (one) => {
         sent.push(one);
         return change;
@@ -39,11 +45,12 @@ function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: '
     },
     address: { href: () => bar.href, push: go, replace: go },
     timer: { set: () => 0, clear: () => {} },
+    hidden: () => false,
     onSignedOut: () => {
       signedOut += 1;
     },
   });
-  return { kanban, boards, items, sent, bar, signedOut: () => signedOut };
+  return { kanban, boards, items, sent, read, bar, signedOut: () => signedOut };
 }
 
 /**
@@ -92,7 +99,7 @@ test('the answer for a window closed or changed meanwhile is not shown', async (
   kanban.open(2);
   items[0]?.answer({ kind: 'missing' });
   await settle();
-  assert.deepEqual(kanban.state().opened, { id: 2, status: 'reading', item: null });
+  assert.deepEqual(kanban.state().opened, { id: 2, session: null, status: 'reading', item: null });
 });
 
 test('opening and closing a window goes through the address and keeps the filters', async () => {
@@ -103,6 +110,59 @@ test('opening and closing a window goes through the address and keeps the filter
   assert.equal(bar.href, 'https://yw.example.com/ui/kanban?who=me');
   assert.equal(kanban.state().opened, null);
   assert.equal(kanban.state().focus.card, 1, 'the focus goes back to its card');
+});
+
+/**
+ * An item with the runs named, each the viewer's unless it is Bob's.
+ * @param {number} id
+ * @param {Readonly<Record<string, 'mine' | 'bobs'>>} runs
+ * @returns {ReadOutcome<import('../src/kanban-item.js').Item>}
+ */
+const withRuns = (id, runs) => ({
+  kind: 'ok',
+  value: item({
+    id,
+    runs: Object.entries(runs).map(([run, whose]) => ({
+      run,
+      holder: whose === 'mine' ? alice : bob,
+      mine: whose === 'mine',
+      standing: standing(),
+      reason: null,
+      started: new Date('2026-03-01T10:00:00Z'),
+      ended: null,
+      steps: whose === 'mine' ? 'kept' : null,
+    })),
+  }),
+});
+
+test('the steps of a run are asked for once its item says that it is the viewer’s', async () => {
+  const { kanban, items, read } = harness({ href: 'https://yw.example.com/ui/kanban/items/1/runs/r-1/agents/h-1' });
+  kanban.refresh();
+  assert.deepEqual(read, []);
+  items[0]?.answer(withRuns(1, { 'r-1': 'mine', 'r-2': 'bobs' }));
+  await settle();
+  assert.deepEqual(read, ['r-1 h-1']);
+  assert.equal(kanban.state().feed?.status, 'reading');
+
+  kanban.open(1, { run: 'r-2', helper: null });
+  assert.equal(kanban.state().feed, null);
+  assert.deepEqual(read, ['r-1 h-1'], 'another member’s are never asked for');
+});
+
+test('a window that turns to a run and back keeps the item it read', async () => {
+  const { kanban, items, bar } = await showing([card({ id: 1 })]);
+  kanban.open(1);
+  items[0]?.answer(withRuns(1, { 'r-1': 'mine' }));
+  await settle();
+  kanban.open(1, { run: 'r-1', helper: null });
+  assert.equal(kanban.state().opened?.item?.id, 1);
+  assert.equal(bar.href, 'https://yw.example.com/ui/kanban/items/1/runs/r-1');
+
+  bar.href = 'https://yw.example.com/ui/kanban/items/1';
+  kanban.showAddress();
+  assert.equal(kanban.state().opened?.session, null);
+  assert.equal(kanban.state().opened?.item?.id, 1);
+  assert.equal(kanban.state().feed, null);
 });
 
 test('going back in the browser closes the window it opened', async () => {

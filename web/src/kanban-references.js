@@ -5,7 +5,7 @@
  * service or a web address: anything else breaks the contract and never becomes a link.
  */
 
-import { ContractError, count, flag, id, list, nullable, record, text } from './shape.js';
+import { ContractError, count, flag, id, instant, list, nullable, record, text } from './shape.js';
 import { isLocalPath } from './view-config.js';
 
 /**
@@ -58,13 +58,7 @@ export const localPath = (value, path) => {
 };
 
 /** @type {import('./shape.js').Parse<Date>} */
-export const moment = (value, path) => {
-  const at = new Date(text(record(value, path).iso, `${path}.iso`));
-  if (Number.isNaN(at.getTime())) {
-    throw new ContractError(`${path}.iso`, 'a time');
-  }
-  return at;
-};
+export const moment = (value, path) => instant(record(value, path).iso, `${path}.iso`);
 
 /**
  * Whether an item is named by a reference, such as an issue of a tracker; one that is not is named by

@@ -9,53 +9,12 @@ use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
+use yw_domain::run::RunKey;
 
 use crate::limits::{Limit, Limits, Spent};
 use crate::outcome::{Checks, Decision, Review};
 use crate::report::Questions;
 use crate::state::{Assignment, Failure, State, Unfinished};
-
-/// A run's key: made on the machine it runs on, given to its agents in their environment, and the
-/// name of its directory there.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct RunKey(String);
-
-/// Why a text is not a run's key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum RunKeyError {
-    /// The text is not 1 to 32 lowercase letters, digits and `-`, starting with a letter or digit.
-    #[error(
-        "a run's key is 1 to 32 lowercase letters, digits and '-', starting with a letter or digit"
-    )]
-    Malformed,
-}
-
-impl RunKey {
-    /// The longest key, in characters.
-    pub const MAX_CHARS: usize = 32;
-
-    /// Parses a key.
-    ///
-    /// # Errors
-    /// [`RunKeyError::Malformed`] for a text that could not be a file name everywhere.
-    pub fn parse(text: &str) -> Result<Self, RunKeyError> {
-        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
-        if text.len() <= Self::MAX_CHARS
-            && text.starts_with(plain)
-            && text.chars().all(|c| plain(c) || c == '-')
-        {
-            Ok(Self(text.to_owned()))
-        } else {
-            Err(RunKeyError::Malformed)
-        }
-    }
-
-    /// The key as text.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
 
 /// Where a run's work is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -490,6 +449,11 @@ impl Run {
         self.cuts > 0
     }
 
+    /// How many agents in a row ended before their answer, since the run came to stand where it does.
+    pub const fn cuts(&self) -> u32 {
+        self.cuts
+    }
+
     /// How many fix rounds it used.
     pub const fn fixes(&self) -> u32 {
         self.fixes
@@ -581,25 +545,5 @@ impl Run {
     /// Where it stands.
     pub const fn state(&self) -> &State {
         &self.state
-    }
-}
-
-impl std::fmt::Display for RunKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl From<RunKey> for String {
-    fn from(key: RunKey) -> Self {
-        key.0
-    }
-}
-
-impl TryFrom<String> for RunKey {
-    type Error = RunKeyError;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        Self::parse(&text)
     }
 }

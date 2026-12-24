@@ -1,0 +1,274 @@
+//! The managed runs of the project's members, as the machines they run on report them.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use yw_domain::event::{EventKind, RunMoved};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, MemberId};
+use yw_domain::run::{KeptRun, Reported, RunKey, RunReport, decide_report};
+
+use crate::actor::Actor;
+use crate::dependencies::Dependencies;
+use crate::error::{AppError, Missing};
+use crate::named::Names;
+use crate::ports::{Clock, EventNotifier, Store};
+use crate::use_cases::common::existing_item;
+use crate::work::Work;
+
+/// What became of a report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunTaken {
+    /// The number of the report kept now.
+    pub seq: u64,
+    /// Whether that is the one just sent.
+    pub taken: bool,
+}
+
+/// A run, with the handle of the member who runs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedRun {
+    /// The run, as the reader may read it.
+    pub run: KeptRun,
+    /// Who runs it.
+    pub holder: Handle,
+}
+
+/// Keeps what members' machines report of their runs, and reads it back.
+pub struct ReportedRuns {
+    store: Arc<dyn Store>,
+    clock: Arc<dyn Clock>,
+    notifier: Arc<dyn EventNotifier>,
+}
+
+impl ReportedRuns {
+    /// Builds the use case.
+    pub fn new(deps: &Dependencies) -> Self {
+        Self {
+            store: deps.store.clone(),
+            clock: deps.clock.clone(),
+            notifier: deps.notifier.clone(),
+        }
+    }
+
+    /// Takes a report of the caller's run. The first one makes the run theirs, unless another
+    /// member holds a claim made under its key; one that is not later than the report kept changes
+    /// nothing.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for another member's run,
+    /// in the words of one that does not exist, and for an unknown item; [`AppError::Store`] when
+    /// the store fails.
+    pub async fn report(
+        &self,
+        actor: &Actor,
+        run: RunKey,
+        report: RunReport,
+    ) -> Result<RunTaken, AppError> {
+        actor.require_person()?;
+        let now = self.clock.now();
+        let mut work = Work::begin_for(&*self.store, actor).await?;
+        let before = work.reported_run(actor.project, &run).await?;
+        let owner = match &before {
+            Some(kept) => Some(kept.member),
+            None => claimed_under(&mut work, &run).await?,
+        };
+        if owner.is_some_and(|owner| owner != actor.member) {
+            return Err(AppError::NotFound(Missing::Run(run)));
+        }
+        let stored = before.as_ref().map(|kept| &kept.report);
+        let moved = match decide_report(stored, &report) {
+            Reported::Taken { moved } => moved,
+            Reported::Known => {
+                return Ok(RunTaken {
+                    seq: stored.map_or(report.seq, |kept| kept.seq),
+                    taken: false,
+                });
+            }
+        };
+        for named in report.items.all() {
+            existing_item(&mut work, named.item).await?;
+        }
+        let kept = KeptRun::reported(before.as_ref(), run, actor.member, report, now);
+        work.save_reported_run(actor.project, &kept).await?;
+        if moved {
+            work.record(now, EventKind::RunMoved(RunMoved::of(&kept)))
+                .await?;
+        }
+        work.commit(&*self.notifier).await?;
+        Ok(RunTaken {
+            seq: kept.report.seq,
+            taken: true,
+        })
+    }
+
+    /// The runs that work or worked on one of `items`, the one started last first. Why one stopped
+    /// is told to the member who runs it alone.
+    ///
+    /// # Errors
+    /// [`AppError::Unauthorized`] when the caller is no longer a member; [`AppError::Store`] when
+    /// the store fails.
+    pub async fn on_items(
+        &self,
+        actor: &Actor,
+        items: &BTreeSet<ItemId>,
+    ) -> Result<Vec<NamedRun>, AppError> {
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        let runs = work.runs_on_items(actor.project, items).await?;
+        let names = Names::load(&mut work).await?;
+        runs.into_iter()
+            .map(|run| {
+                Ok(NamedRun {
+                    holder: names.handle(run.member)?,
+                    run: run.as_read_by(actor.member),
+                })
+            })
+            .collect()
+    }
+}
+
+/// Who holds a claim made under `run`, which every member reads on the claim.
+async fn claimed_under(work: &mut Work, run: &RunKey) -> Result<Option<MemberId>, AppError> {
+    let project = work.project_id();
+    let claims = work.claims(project).await?;
+    let made = claims
+        .iter()
+        .find(|claim| claim.run.as_deref() == Some(run.as_str()));
+    Ok(made.map(|claim| claim.member))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use yw_domain::run::{RunItem, RunItems, RunReason, RunStanding, RunState};
+
+    use super::*;
+    use crate::use_cases::testing::Env;
+    use crate::use_cases::{ClaimItem, ClaimItemInput};
+
+    const RUN: &str = "r-0123456789ab";
+
+    fn key() -> RunKey {
+        RunKey::parse(RUN).unwrap()
+    }
+
+    fn report(seq: u64, state: RunState, item: ItemId) -> RunReport {
+        RunReport {
+            seq,
+            standing: RunStanding {
+                state,
+                held_up: false,
+                round: 1,
+                checks: None,
+            },
+            reason: RunReason::of("the disk is full"),
+            items: RunItems::new(vec![RunItem {
+                item,
+                claimed_at: None,
+            }])
+            .unwrap(),
+        }
+    }
+
+    /// What `reader` reads of the runs on `item`: each run's state, and why it stopped.
+    async fn read(
+        runs: &ReportedRuns,
+        reader: &Actor,
+        item: ItemId,
+    ) -> Vec<(String, RunState, Option<String>)> {
+        let found = runs.on_items(reader, &BTreeSet::from([item])).await;
+        let told = found.unwrap().into_iter().map(|named| {
+            let report = named.run.report;
+            (
+                named.holder.to_string(),
+                report.standing.state,
+                report.reason.map(String::from),
+            )
+        });
+        told.collect()
+    }
+
+    #[tokio::test]
+    async fn only_its_own_member_reports_a_run_and_reads_why_it_stopped() {
+        let env = Env::new().await;
+        let item = env.item("gh:acme/widgets#7").await;
+        let runs = ReportedRuns::new(&env.deps);
+        let bob = &env.bob.actor;
+        let stopped = report(1, RunState::Stopped, item);
+        runs.report(bob, key(), stopped).await.unwrap();
+
+        let admin = &env.alice.actor;
+        let merged = report(2, RunState::Merged, item);
+        assert!(matches!(
+            runs.report(admin, key(), merged).await,
+            Err(AppError::NotFound(Missing::Run(_)))
+        ));
+        assert_eq!(
+            read(&runs, admin, item).await,
+            [("bob".to_owned(), RunState::Stopped, None)]
+        );
+        let why = Some("the disk is full".to_owned());
+        assert_eq!(
+            read(&runs, bob, item).await,
+            [("bob".to_owned(), RunState::Stopped, why)]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_run_nobody_reported_yet_is_the_one_whose_member_holds_the_claim_made_under_it() {
+        let env = Env::new().await;
+        let item = env.item("gh:acme/widgets#7").await;
+        let claim = ClaimItemInput {
+            item,
+            session: env.bob.session,
+            areas: Vec::new(),
+            branches: BTreeMap::new(),
+            wide: None,
+            kind: None,
+        };
+        let bob = &env.bob.actor;
+        let claims = ClaimItem::new(&env.deps);
+        claims.execute(bob, claim).await.unwrap();
+        let mut tx = env.deps.store.begin().await.unwrap();
+        let mut claim = tx.claim(env.project, item).await.unwrap().unwrap();
+        claim.run = Some(RUN.to_owned());
+        tx.save_claim(env.project, &claim).await.unwrap();
+        tx.commit().await.unwrap();
+
+        let runs = ReportedRuns::new(&env.deps);
+        let first = || report(1, RunState::Implementing, item);
+        assert!(matches!(
+            runs.report(&env.alice.actor, key(), first()).await,
+            Err(AppError::NotFound(Missing::Run(_)))
+        ));
+        assert!(runs.report(bob, key(), first()).await.unwrap().taken);
+    }
+
+    #[tokio::test]
+    async fn a_report_is_announced_once_and_only_when_others_see_a_difference() {
+        let env = Env::new().await;
+        let item = env.item("gh:acme/widgets#7").await;
+        let runs = ReportedRuns::new(&env.deps);
+        let bob = &env.bob.actor;
+        let before = env.events().await.len();
+        let checking = report(1, RunState::Checking, item);
+        let told_why = RunReport {
+            reason: None,
+            ..report(2, RunState::Checking, item)
+        };
+        let late = report(1, RunState::Implementing, item);
+        let mut answers = Vec::new();
+        for next in [checking.clone(), checking, told_why, late] {
+            let answer = runs.report(bob, key(), next).await.unwrap();
+            answers.push((answer.seq, answer.taken));
+        }
+        assert_eq!(answers, [(1, true), (1, false), (2, true), (2, false)]);
+        let told = env.kinds_after(before).await;
+        assert!(
+            matches!(&told[..], [EventKind::RunMoved(moved)]
+                if moved.state == RunState::Checking && moved.items == [item]),
+            "{told:?}"
+        );
+    }
+}

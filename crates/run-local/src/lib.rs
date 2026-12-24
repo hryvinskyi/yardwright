@@ -16,6 +16,7 @@ mod publish;
 mod rounds;
 mod settings;
 mod supervise;
+mod tail;
 mod trees;
 mod verification;
 

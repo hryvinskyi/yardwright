@@ -11,7 +11,8 @@
 //!   `GET /ui/queue`, `GET /ui/queue/{item}`, `GET /ui/areas`, `GET /ui/areas/{repo}:{area}`,
 //!   `GET /ui/inbox`, `GET /ui/inbox/{thread}` and `GET /ui/search`: the screens, and the object
 //!   each selects in its inspector;
-//! - `GET /ui/kanban` and `GET /ui/kanban/items/{item}`: the board, and an item's window over it;
+//! - `GET /ui/kanban` and `GET /ui/kanban/items/{item}`: the board, and an item's window over it,
+//!   with `…/runs/{run}` and `…/runs/{run}/agents/{helper}` for what a run and a helper of it did;
 //! - `/ui/api/…`: what the board's script reads, and the changes a person makes to an item from it,
 //!   by the handlers of the same routes under `/v1` ([`api`]);
 //! - `GET /ui/questions` and `POST /ui/questions/{item}/{run}/{turn}/answer`: questions awaiting
@@ -53,6 +54,7 @@ mod now;
 mod questions;
 mod queue;
 mod render;
+mod run_feed;
 mod search;
 mod session;
 mod shell;
@@ -94,6 +96,11 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/", get(now::page))
         .route("/ui/kanban", get(kanban::page))
         .route("/ui/kanban/items/{id}", get(kanban::inspect))
+        .route("/ui/kanban/items/{id}/runs/{run}", get(kanban::session))
+        .route(
+            "/ui/kanban/items/{id}/runs/{run}/agents/{helper}",
+            get(kanban::session),
+        )
         .route("/ui/claims", get(claims::list))
         .route("/ui/claims/{item}", get(claims::inspect))
         .route("/ui/items/{id}", get(item::page))

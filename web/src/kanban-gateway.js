@@ -11,6 +11,7 @@
 import { ContractError, isRecord } from './shape.js';
 import { parseBoard } from './kanban-cards.js';
 import { parseItem } from './kanban-item.js';
+import { parseSteps } from './kanban-steps.js';
 
 /** How long an answer may take, in milliseconds: longer than the server lets a request run. */
 const TIMEOUT_MS = 12_000;
@@ -19,7 +20,7 @@ const TIMEOUT_MS = 12_000;
 const TOKEN_HEADER = 'x-form-token';
 
 /**
- * What a read came to. `missing`: the address names no item of the project.
+ * What a read came to. `missing`: the address names nothing that the viewer may see.
  * @template T
  * @typedef {{ kind: 'ok', value: T } | { kind: 'missing' } | { kind: 'signed-out' } | { kind: 'failed' }} ReadOutcome
  */
@@ -42,6 +43,8 @@ const TOKEN_HEADER = 'x-form-token';
  * @typedef {object} KanbanGateway
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-cards.js').Board>>} board
  * @property {(id: number, signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-item.js').Item>>} item
+ * @property {(whose: import('./kanban-filter.js').Session, side: import('./kanban-feed.js').Side, signal: AbortSignal)
+ *   => Promise<ReadOutcome<import('./kanban-steps.js').StepPage>>} steps
  * @property {(change: Change) => Promise<ChangeOutcome>} send
  */
 
@@ -117,6 +120,11 @@ export function kanbanGateway({ base, token, fetchImpl = fetch, timeoutMs = TIME
   return {
     board: (signal) => read('/kanban', parseBoard, signal),
     item: (id, signal) => read(`/kanban/items/${id}`, parseItem, signal),
+    steps: ({ run, helper }, side, signal) => {
+      const asked = { ...side, ...(helper === null ? {} : { agent: helper }) };
+      const query = new URLSearchParams(Object.entries(asked).map(([name, value]) => [name, String(value)]));
+      return read(`/runs/${encodeURIComponent(run)}/steps?${query}`, parseSteps, signal);
+    },
     send: async ({ method, path, body }) => {
       try {
         const response = await fetchImpl(`${base}${path}`, {

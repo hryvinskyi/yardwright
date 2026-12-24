@@ -8,20 +8,34 @@
 import { ageText } from './age-text.js';
 import { clockText } from './clock-text.js';
 import { isPlainClick } from './inspect-input.js';
-import { itemAt } from './kanban-filter.js';
+import { spotAt } from './kanban-filter.js';
+import { runFacts, runLabel } from './kanban-runs.js';
 import { h, useRef } from './preact.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
+
+/** Opens the window of an item over the board. @typedef {(item: number, session?: import('./kanban-filter.js').Session | null) => void} Open */
 
 /** The drawings of the icons, each a path in a 16 by 16 box. */
 const ICONS = Object.freeze({
   more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
   chevron: 'M6 3.5 10.5 8 6 12.5',
   lock: 'M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7M3.5 7h9v6.5h-9z',
+  back: 'M10 3.5 5.5 8l4.5 4.5',
+  eye: 'M1.8 8S4 4 8 4s6.2 4 6.2 4S12 12 8 12 1.8 8 1.8 8zM8 6.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8',
+  find: 'M7 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8M10 10l3.2 3.2',
+  pen: 'M3 13l.7-3L10.5 3.2l2.3 2.3L6 12.3zM9.3 4.5l2.2 2.2',
+  shell: 'M3 4.5 6.5 8 3 11.5M8 12h5',
+  think: 'M8 2.5a4 4 0 0 1 2.3 7.3V11H5.7V9.8A4 4 0 0 1 8 2.5M6.3 13.3h3.4',
+  globe: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11M2.5 8h11M8 2.5c3 3 3 8 0 11M8 2.5c-3 3-3 8 0 11',
+  tool: 'M3 5h10v8H3zM6 5V3h4v2',
+  check: 'M3.5 8.5 6.5 11.5 12.5 4.5',
 });
 
+/** @typedef {keyof typeof ICONS} IconName */
+
 /**
- * @param {{ name: keyof typeof ICONS }} props
+ * @param {{ name: IconName }} props
  */
 export const Icon = ({ name }) => h(
   'svg',
@@ -46,22 +60,23 @@ export const Hidden = ({ children }) => h('span', { class: 'visually-hidden' }, 
  * opens it over the board.
  * @param {{
  *   link: import('./kanban-references.js').Link,
- *   open: (id: number) => void,
+ *   open: Open,
  *   class?: string,
  *   title?: string,
+ *   'aria-current'?: 'true',
  *   children: Children,
  * }} props
  */
 export function Anchor({ link, open, children, ...rest }) {
-  const item = itemAt(link.href);
+  const spot = spotAt(link.href);
   return h('a', {
     ...rest,
     href: link.href,
     ...(link.outside ? { target: '_blank', rel: 'noopener noreferrer' } : {}),
     onClick: (/** @type {MouseEvent} */ event) => {
-      if (item !== null && isPlainClick(event)) {
+      if (spot !== null && isPlainClick(event)) {
         event.preventDefault();
-        open(item);
+        open(spot.item, spot.session);
       }
     },
   }, children);
@@ -69,7 +84,7 @@ export function Anchor({ link, open, children, ...rest }) {
 
 /**
  * A ticket, a pull request or a branch by its short name, with the arrow to its page outside.
- * @param {{ named: import('./kanban-references.js').Named, open: (id: number) => void }} props
+ * @param {{ named: import('./kanban-references.js').Named, open: Open }} props
  */
 export const Reference = ({ named, open }) => h(
   'span',
@@ -109,7 +124,7 @@ export const Who = ({ person }) => h(
 /** @param {{ area: import('./kanban-references.js').Area }} props */
 export const AreaTag = ({ area }) => h('a', { class: 'area', href: area.href, title: area.full }, area.label);
 
-/** @param {{ text: import('./kanban-references.js').LinkedText, open: (id: number) => void }} props */
+/** @param {{ text: import('./kanban-references.js').LinkedText, open: Open }} props */
 export const Linked = ({ text, open }) => h(
   'span',
   {},
@@ -130,6 +145,38 @@ export function When({ at, now, age = false }) {
     h('time', { dateTime: at.toISOString() }, clockText(at, now)),
     age ? h('span', { class: 'faint' }, ` · ${ago === 'just now' ? ago : `${ago} ago`}`) : null,
   );
+}
+
+/**
+ * A titled part of a window.
+ * @param {{ title: string, count?: string | null, action?: Children, children: Children }} props
+ */
+export const Block = ({ title, count = null, action = null, children }) => h(
+  'section',
+  { class: 'blk' },
+  h(
+    'div',
+    { class: 'sec__head' },
+    h('h3', { class: 'label' }, title),
+    count === null ? null : h('span', { class: 'faint' }, count),
+    action,
+  ),
+  children,
+);
+
+/**
+ * Where a managed run stands, and what is worth knowing beside it.
+ * @param {{ run: import('./kanban-runs.js').Standing }} props
+ */
+export function RunLine({ run }) {
+  const { words, drawn, tone } = runLabel(run);
+  const facts = runFacts(run);
+  return [
+    drawn === 'dot'
+      ? h('span', { class: 'state' }, h('i', { class: `s s--${tone}` }), words)
+      : h('span', { class: `tag${tone === 'plain' ? '' : ` tag--${tone}`}` }, words),
+    facts.length === 0 ? null : h('span', {}, facts.join(' · ')),
+  ];
 }
 
 /** How soon an item should be done. @param {{ priority: number }} props */

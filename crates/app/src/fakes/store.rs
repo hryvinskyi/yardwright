@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use async_lock::{Mutex, MutexGuardArc};
 use async_trait::async_trait;
@@ -47,6 +47,7 @@ mod forge;
 mod index;
 mod ingest;
 mod outbox;
+mod runs;
 mod tracker_tokens;
 
 use arrival::Arriving;
@@ -54,6 +55,7 @@ use forge::ForgeState;
 use index::IndexState;
 use ingest::IngestState;
 use outbox::OutboxState;
+use runs::RunsState;
 use tracker_tokens::TrackerTokenState;
 
 use crate::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, pull_requests};
@@ -128,6 +130,7 @@ struct State {
     escalations: BTreeMap<(ProjectId, MessageId), EscalationRecord>,
     slots: BTreeMap<ProjectId, SlotBoard>,
     worktrees: BTreeMap<(ProjectId, PoolKey), WorktreePool>,
+    runs: RunsState,
     deliveries: BTreeMap<(ProjectId, MemberId, DeliverySubject), Delivery>,
     raised: BTreeMap<(ProjectId, MessageId), (MemberId, OffsetDateTime)>,
     run_question_opt_ins: BTreeSet<(ProjectId, MemberId, ChannelKind)>,
@@ -225,7 +228,8 @@ fn block_key(block: &GrantBlock) -> BlockKey {
 #[derive(Debug, Default)]
 pub struct MemoryStore {
     state: Arc<Mutex<State>>,
-    fail_next_commit: Arc<AtomicBool>,
+    /// Which commit from now on fails; 0 when none does.
+    fail_commit_in: Arc<AtomicU32>,
     listings: Listings,
     footprint_reads: FootprintReads,
     footprint_listings: ProjectCounts,
@@ -257,7 +261,12 @@ async fn counted(counts: &ProjectCounts, project: ProjectId) -> u64 {
 impl MemoryStore {
     /// Makes the next commit fail as a store outage would, keeping nothing of that transaction.
     pub fn fail_next_commit(&self) {
-        self.fail_next_commit.store(true, Ordering::SeqCst);
+        self.fail_commit_in(1);
+    }
+
+    /// Makes the `nth` commit from now on fail in that way, and those before it succeed.
+    pub fn fail_commit_in(&self, nth: u32) {
+        self.fail_commit_in.store(nth, Ordering::SeqCst);
     }
 
     /// Every event of every project, in log order.
@@ -314,7 +323,7 @@ impl MemoryStore {
             guard,
             work,
             arriving,
-            fail_commit: self.fail_next_commit.clone(),
+            fail_commit_in: self.fail_commit_in.clone(),
             listings: self.listings.clone(),
             footprint_reads: self.footprint_reads.clone(),
             footprint_listings: self.footprint_listings.clone(),
@@ -344,7 +353,7 @@ struct MemoryTx {
     guard: Option<MutexGuardArc<State>>,
     work: State,
     arriving: Option<Arriving>,
-    fail_commit: Arc<AtomicBool>,
+    fail_commit_in: Arc<AtomicU32>,
     listings: Listings,
     footprint_reads: FootprintReads,
     footprint_listings: ProjectCounts,
@@ -363,7 +372,7 @@ fn dangling(what: &str) -> StoreError {
 }
 
 impl State {
-    /// Whether the project moved to another server.
+    /// Withdraws the member's wish to hear questions through the channel, and what was sent for it.
     fn remove_question_opt_in(
         &mut self,
         project: ProjectId,
@@ -375,6 +384,7 @@ impl State {
         self.run_question_opt_ins.remove(&(project, member, kind))
     }
 
+    /// Whether the project moved to another server.
     fn has_moved(&self, project: ProjectId) -> bool {
         self.projects
             .get(&project)
@@ -389,7 +399,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 44] = [
+        let checks: [(&'static str, bool); 46] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -569,6 +579,8 @@ impl State {
                         })
                 }),
             ),
+            ("a run", self.runs.members().all(|(p, m)| member(p, m))),
+            ("a run's item", self.runs.items().all(|(p, i)| item(p, i))),
             (
                 "a delivery",
                 self.deliveries.iter().all(|((p, m, _), d)| {
@@ -660,7 +672,9 @@ impl Tx for MemoryTx {
                 "a transaction for reading commits nothing",
             ))));
         };
-        if this.fail_commit.swap(false, Ordering::SeqCst) {
+        let commits = &this.fail_commit_in;
+        let nth = commits.try_update(Ordering::SeqCst, Ordering::SeqCst, |nth| nth.checked_sub(1));
+        if nth == Ok(1) {
             return Err(outage());
         }
         if let Some(what) = this.work.dangling_reference() {
@@ -694,6 +708,10 @@ impl ProjectRows for MemoryTx {
             .values()
             .find(|p| p.slug == *slug)
             .cloned())
+    }
+
+    async fn project_ids(&mut self) -> StoreResult<Vec<ProjectId>> {
+        Ok(self.work.projects.values().map(|p| p.id).collect())
     }
 
     async fn live_project_ids(&mut self) -> StoreResult<Vec<ProjectId>> {

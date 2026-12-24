@@ -39,6 +39,7 @@ pub mod report;
 pub mod reservation;
 pub mod retention;
 pub mod review;
+pub mod run;
 pub mod session;
 pub mod settings;
 pub mod slot;

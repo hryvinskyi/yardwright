@@ -12,6 +12,7 @@ use time::Duration;
 use crate::limits::Money;
 use crate::outcome::Review;
 use crate::report::{Questions, Report};
+use crate::steps::{Silent, StepReader};
 
 /// A program that works as an agent with no person at it.
 pub trait AgentProgram: Send + Sync {
@@ -46,8 +47,16 @@ pub trait AgentProgram: Send + Sync {
         Ok(None)
     }
 
-    /// The command that carries out `order`.
-    fn invocation(&self, order: &Order<'_>) -> Invocation;
+    /// The options that say more of the work, and that older versions of the program do not have. A
+    /// program ends at once on an option it does not know, so each is used only when the program's
+    /// own help names it.
+    fn optional(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The command that carries out `order`. `options` are those of [`Self::optional`] the installed
+    /// program has.
+    fn invocation(&self, order: &Order<'_>, options: &[&'static str]) -> Invocation;
 
     /// What the command that carried out `order` answered.
     fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer;
@@ -55,6 +64,12 @@ pub trait AgentProgram: Send + Sync {
     /// A single model explicitly identified by the command's structured output, when available.
     fn reported_model(&self, _exit: &Exit) -> Option<String> {
         None
+    }
+
+    /// Reads the steps of an agent that works in `tree` out of what the program prints while it
+    /// works.
+    fn steps(&self, _tree: &Path) -> Box<dyn StepReader> {
+        Box::new(Silent)
     }
 
     /// What a person does so that the program runs yw's hooks, told when it worked without them.

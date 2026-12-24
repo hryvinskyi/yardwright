@@ -5072,6 +5072,7 @@ dependencies = [
  "yw-agent-host",
  "yw-client",
  "yw-domain",
+ "yw-fake-endpoints",
  "yw-host-claude-code",
  "yw-host-codex",
  "yw-run",

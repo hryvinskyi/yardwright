@@ -351,6 +351,13 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             cause: WorktreeReleaseCause::Released,
             by: None,
         }),
+        EventKind::RunMoved(RunMoved {
+            run: RunKey::parse("r-0123456789ab").unwrap(),
+            member: ALICE,
+            items: vec![ITEM, OTHER],
+            state: RunState::Checking,
+            held_up: false,
+        }),
         EventKind::ItemChanged(ItemChanged {
             item: ITEM,
             by: ALICE,

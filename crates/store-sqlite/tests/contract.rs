@@ -210,6 +210,7 @@ mod contract {
     mod item_index;
     mod item_reads;
     mod moved_projects;
+    mod runs;
     mod tracker;
     mod tracker_tokens;
     mod work_items;

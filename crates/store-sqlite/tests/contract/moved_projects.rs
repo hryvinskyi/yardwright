@@ -60,6 +60,7 @@ async fn the_mark_that_a_project_moved_is_kept_with_it_and_replaced_whole(store:
 /// `widgets` is still valid.
 #[derive(Debug, PartialEq, Eq)]
 struct Listed {
+    every: Vec<ProjectId>,
     live: Vec<ProjectId>,
     waiting_for_areas: Vec<ProjectId>,
     with_busy_slots: Vec<ProjectId>,
@@ -77,6 +78,7 @@ async fn listed(store: &Arc<dyn Store>) -> Listed {
     let mut tx = store.read().await.unwrap();
     let projects = |groups: Vec<SendGroup>| groups.into_iter().map(|g| g.project).collect();
     Listed {
+        every: tx.project_ids().await.unwrap(),
         live: tx.live_project_ids().await.unwrap(),
         waiting_for_areas: tx.pending_projects().await.unwrap(),
         with_busy_slots: tx.busy_slot_projects().await.unwrap(),
@@ -170,6 +172,7 @@ async fn a_moved_project_is_in_no_listing_of_work_until_its_mark_is_cleared(stor
     .await;
 
     let both = || Listed {
+        every: vec![A, B],
         live: vec![A, B],
         waiting_for_areas: vec![A, B],
         with_busy_slots: vec![A, B],
@@ -187,6 +190,7 @@ async fn a_moved_project_is_in_no_listing_of_work_until_its_mark_is_cleared(stor
     assert_eq!(
         listed(&store).await,
         Listed {
+            every: vec![A, B],
             live: vec![B],
             waiting_for_areas: vec![B],
             with_busy_slots: vec![B],

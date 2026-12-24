@@ -26,6 +26,7 @@ mod notify;
 mod projects;
 mod radar;
 mod reports;
+mod runs;
 mod sessions;
 mod settings;
 mod slots;

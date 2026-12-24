@@ -15,6 +15,7 @@
 //! child process it spawns) or from a runtime of its own. Setting up projects and members goes
 //! through the use cases directly, as no route creates a project.
 
+use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
@@ -33,7 +34,7 @@ use time::{Duration, OffsetDateTime};
 use tokio::runtime::Runtime;
 
 use yw_app::fakes::{Fakes, ScriptedVerifier};
-use yw_app::ports::{Clock, Meaning, TokenTools, TrackerOff, TrackerTokens};
+use yw_app::ports::{Clock, Meaning, StepPage, StepsOf, TokenTools, TrackerOff, TrackerTokens};
 use yw_app::public_url::PublicUrl;
 use yw_app::use_cases::{
     Addressees, ClaimItemInput, CreateMemberInput, FootprintInput, FootprintRecorded,
@@ -50,6 +51,8 @@ use yw_domain::paths::RelPath;
 use yw_domain::project::ProjectSlug;
 use yw_domain::radar::{BranchName, FootprintBase};
 use yw_domain::review::PrRef;
+use yw_domain::run::step::RunStep;
+use yw_domain::run::{RunKey, RunReport};
 use yw_domain::settings::SettingsDocument;
 use yw_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
@@ -778,6 +781,48 @@ impl TestServer {
             .block_on(self.app.report_pr.execute(&importer.actor, report))
             .map_err(failed("the merge is reported"))?;
         Ok(())
+    }
+
+    /// The latest report the server keeps of the run `key`, which works on `item`, as `who` may
+    /// read it.
+    ///
+    /// # Errors
+    /// When nothing was reported of the run, or it cannot be read.
+    pub fn reported_run(&self, who: &Person, item: u64, key: &str) -> Setup<RunReport> {
+        let items = BTreeSet::from([ItemId(item)]);
+        self.runtime
+            .block_on(self.app.reported_runs.on_items(&who.actor, &items))
+            .map_err(failed("the runs are read"))?
+            .into_iter()
+            .map(|named| named.run)
+            .find(|kept| kept.run.as_str() == key)
+            .map(|kept| kept.report)
+            .ok_or_else(|| SetupError(format!("nothing was reported of run {key}")))
+    }
+
+    /// What the server keeps of what `who`'s run `key` did, its helpers' steps left out.
+    ///
+    /// # Errors
+    /// When nobody reported such a run, or the store fails.
+    pub fn run_steps(&self, who: &Person, key: &str) -> Setup<Vec<RunStep>> {
+        let key = RunKey::parse(key).map_err(failed("the run is named"))?;
+        let mut steps: Vec<RunStep> = Vec::new();
+        loop {
+            let after = StepPage::After(steps.last().map_or(0, |step| step.seq));
+            let page = self
+                .runtime
+                .block_on(
+                    self.app
+                        .run_steps
+                        .read(&who.actor, key.clone(), &StepsOf::Agent, after),
+                )
+                .map_err(failed("the steps are read"))?
+                .steps;
+            if page.is_empty() {
+                return Ok(steps);
+            }
+            steps.extend(page);
+        }
     }
 
     /// Reports, as the integration `importer`, that the branch `branch` of the claim on `item`
