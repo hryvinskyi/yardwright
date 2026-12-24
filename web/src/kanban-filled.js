@@ -67,10 +67,12 @@ export const placePicked = (place) => (place.startsWith('after:') ? 'end' : plac
 const PICKED = Object.freeze({
   lift: (filled) => filled.text('hold'),
   reorder: (filled) => placePicked(filled.text('place')),
+  stop: (filled) => filled.text('run'),
+  resume: (filled) => filled.text('run'),
 });
 
 /**
- * What a filled form picked: which hold to lift, or the place in the queue; `''` in any other form.
+ * What a filled form picked: which hold to lift, the place in the queue, or the run; `''` in any other form.
  * @param {Ask} ask
  * @param {Filled} filled
  * @returns {string}

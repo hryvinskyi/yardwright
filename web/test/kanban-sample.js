@@ -41,8 +41,40 @@ export const claim = (over = {}) => ({
 /** @param {Partial<import('../src/kanban-runs.js').Standing>} [over] @returns {import('../src/kanban-runs.js').Standing} */
 export const standing = (over = {}) => ({ state: 'implementing', heldUp: false, round: 1, checks: null, ...over });
 
-/** @param {Partial<import('../src/kanban-runs.js').Standing>} [over] @returns {import('../src/kanban-cards.js').RunTag} */
-export const run = (over = {}) => ({ run: 'r-0123456789ab', standing: standing(over) });
+/** The key of the run the samples are about. */
+export const RUN = 'r-0123456789ab';
+
+/** The machine it works on, as the run names it. */
+export const MAC = { id: '00000000000000000000000000000a11', host: 'alice-mac' };
+
+/**
+ * A run on a card, of which its machine says nothing, unless told otherwise.
+ * @param {Partial<import('../src/kanban-runs.js').Standing>} [over]
+ * @param {Partial<import('../src/kanban-cards.js').RunTag>} [tag]
+ * @returns {import('../src/kanban-cards.js').RunTag}
+ */
+export const run = (over = {}, tag = {}) => ({
+  run: RUN, standing: standing(over), machine: MAC, runner: null, tended: 'unknown', ...tag,
+});
+
+/** A machine that listens, with room. @param {Partial<import('../src/kanban-control.js').Machine>} [over] @returns {import('../src/kanban-control.js').Machine} */
+export const machine = (over = {}) => ({
+  listener: 'a11ce000a11ce000a11ce000a11ce000', id: MAC.id, host: MAC.host, repository: 'api', room: 2, resting: [], ...over,
+});
+
+/** What the viewer asked the machine above to do with item 7. @param {Partial<import('../src/kanban-control.js').Order>} [over] @returns {import('../src/kanban-control.js').Order} */
+export const order = (over = {}) => ({
+  id: 6, kind: 'start', item: 7, run: null, listener: machine().listener, host: MAC.host, standing: 'waiting', why: null, ...over,
+});
+
+/**
+ * What is known of the machines that listen and of what they were asked.
+ * @param {readonly import('../src/kanban-control.js').Machine[]} machines
+ * @param {readonly import('../src/kanban-control.js').Order[]} [orders]
+ * @param {import('../src/kanban-control.js').Known['status']} [status]
+ * @returns {import('../src/kanban-control.js').Known}
+ */
+export const known = (machines, orders = [], status = 'shown') => ({ status, machines, orders });
 
 /**
  * A hold: one a person lifts, or one that lifts when another item is merged.
@@ -83,6 +115,7 @@ export const board = (cards) => ({
 /** An open item nobody holds. @param {Partial<import('../src/kanban-item.js').Item>} [over] @returns {import('../src/kanban-item.js').Item} */
 export const item = (over = {}) => ({
   id: 7,
+  digest: 'd16e5700'.repeat(8),
   fields: { title: 'Round the totals', priority: 2, severity: null, module: null, environment: null, workType: null, summary: '' },
   ticket: ticket(over.id ?? 7),
   title: [{ text: 'Round the totals', link: null }],

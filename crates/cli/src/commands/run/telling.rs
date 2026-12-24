@@ -1,0 +1,179 @@
+//! How a run is told: in one line to a person, and as fields to a program.
+
+use super::super::journal::{PendingCode, PendingNotice, PublicationPending};
+use super::super::wording::{failed, unfinished};
+use super::*;
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum Reason {
+    State(&'static str),
+    Failure(StageResult),
+}
+
+#[derive(Serialize)]
+pub(super) struct Summary<'a> {
+    run: &'a str,
+    item: u64,
+    state: &'static str,
+    reason: Reason,
+    rounds: u32,
+    worked_ms: u64,
+    cost_micros: Option<u64>,
+    known_tokens: u64,
+    tokens_unknown: bool,
+    cleanup: &'static str,
+    publication_http_status: Option<u16>,
+    publication_retry_after_seconds: Option<u64>,
+    publication_pending_detail: Option<PendingNotice>,
+    ci: Option<ci::Followed<'a>>,
+    stages: &'a [StageMetric],
+}
+
+/// What `yw run status` and `yw run log` say of a run to a program.
+pub(super) fn summary(record: &Record) -> Summary<'_> {
+    let run = &record.progress.run;
+    let spent = run.spent();
+    let state = run.state().name();
+    let pending = record
+        .status_read_failure
+        .or_else(|| record.pending.as_ref().map(PublicationPending::notice));
+    let reason = match run.failure() {
+        Some(failure) => Reason::Failure(StageResult::failure(failure)),
+        None if run.held_up().is_some() => Reason::Failure(StageResult::HeldUp),
+        None if pending.is_some() => Reason::State("publication_pending"),
+        None => Reason::State(state),
+    };
+    Summary {
+        run: run.key().as_str(),
+        item: run.item().0,
+        state,
+        reason,
+        rounds: run.fixes(),
+        worked_ms: u64::try_from(spent.worked().whole_milliseconds()).unwrap_or_default(),
+        cost_micros: spent.cost().map(yw_run::Money::micros),
+        known_tokens: spent.known_tokens(),
+        tokens_unknown: spent.tokens_unknown() || !record.safe_diagnostics,
+        cleanup: if record.cleanup_pending {
+            "pending"
+        } else if keep_worktree(run) {
+            "retained"
+        } else {
+            "none_pending"
+        },
+        publication_http_status: pending.and_then(|notice| notice.http_status),
+        publication_retry_after_seconds: pending.and_then(|notice| notice.retry_after_seconds),
+        publication_pending_detail: pending,
+        ci: ci::state(record),
+        stages: &record.stages,
+    }
+}
+
+/// One line for the run: its key, its item, where it stands, what it took.
+pub(super) fn line(record: &Record) -> String {
+    let run = &record.progress.run;
+    let minutes = run.spent().worked().whole_minutes();
+    let cost = run.spent().cost().map_or_else(
+        || "cost unknown".to_owned(),
+        |cost| {
+            format!(
+                "${}.{:02}",
+                cost.micros() / 1_000_000,
+                cost.micros() % 1_000_000 / 10_000
+            )
+        },
+    );
+    let summary = summary(record);
+    let pending = summary
+        .publication_pending_detail
+        .map_or_else(String::new, |notice| {
+            if let Some(seconds) = notice.retry_after_seconds {
+                return format!(" (publication pending, retry after at least {seconds} seconds)");
+            }
+            if let Some(status) = notice.http_status {
+                return format!(" (publication pending, HTTP {status})");
+            }
+            match notice.code {
+                PendingCode::StatusRead => {
+                    " (publication pending, pull request status unavailable)"
+                }
+                PendingCode::CreateUncertain => {
+                    " (publication pending, confirm creation on the forge)"
+                }
+                PendingCode::HandoffInterrupted => " (publication pending, handoff interrupted)",
+                PendingCode::MergeReportPending => {
+                    " (settlement pending, waiting for the project tracker or an authorized merge report)"
+                }
+                PendingCode::SettlementIncomplete => " (settlement pending, the claim could not be settled)",
+                PendingCode::LegacyEvidenceMissing => {
+                    " (settlement needs the original claim and checked commit evidence; review the pull request and work item manually)"
+                }
+                _ => " (publication pending)",
+            }
+            .to_owned()
+        });
+    let tokens = if summary.tokens_unknown {
+        format!("{} known, total unknown", summary.known_tokens)
+    } else {
+        summary.known_tokens.to_string()
+    };
+    let reason = serde_json::to_string(&summary.reason).unwrap_or_default();
+    format!(
+        "{}  #{}  {}{pending}  {minutes} min, {cost}, {} fix rounds, {tokens} tokens, reason {reason}, cleanup {}",
+        run.key().as_str(),
+        run.item(),
+        describe(record),
+        summary.rounds,
+        summary.cleanup,
+    )
+}
+
+/// Adds a line to `text` for each stage of the run, for a program to read.
+pub(super) fn write_stages(text: &mut String, record: &Record) {
+    for metric in &record.stages {
+        if let Ok(metric) = serde_json::to_string(metric) {
+            let _ = writeln!(text, "{metric}");
+        }
+    }
+}
+
+/// Where a run stands, as a person reads it.
+pub(in crate::commands::run) fn describe(record: &Record) -> String {
+    match record.progress.run.state() {
+        State::WaitingForCi(pull_request) => {
+            format!("waits for the checks on {pull_request}")
+        }
+        State::WaitingForPerson(pull_request) => format!(
+            "waits for you on {pull_request}{}{}{}",
+            ci::describe(record),
+            if record.text_of.is_empty() {
+                ""
+            } else {
+                "; its text still tells of an earlier commit, resume to retry"
+            },
+            record
+                .progress
+                .run
+                .unfinished()
+                .map_or_else(String::new, |why| format!(
+                    "; its work {}",
+                    unfinished(why, record)
+                )),
+        ),
+        State::WaitingForAnswer(questions) => match questions.all().len() {
+            1 => "waits for your answer to its question".to_owned(),
+            many => format!("waits for your answer to its {many} questions"),
+        },
+        State::Merged(pull_request) => format!("merged as {pull_request}"),
+        State::Rejected(pull_request) => format!("{pull_request} was closed without a merge"),
+        State::Failed(failure) => failed(failure, record.safe_diagnostics),
+        other => {
+            let state = other.name().replace('_', " ");
+            match record.progress.run.held_up() {
+                Some(why) if record.safe_diagnostics => format!("{state}, held up: {why}"),
+                Some(_) => format!("{state}, held up: see its private records"),
+                None => state,
+            }
+        }
+    }
+}

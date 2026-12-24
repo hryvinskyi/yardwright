@@ -4,17 +4,31 @@
 use yw_client::api::RunQuestion;
 
 use super::super::journal::RemoteAnswer;
+use super::super::patience::{POLL, RETRY, passing};
 use super::*;
 
-const POLL: Duration = Duration::from_secs(2);
-const RETRY: Duration = Duration::from_secs(5);
+/// How many answers a run is watched for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::commands::run) enum Patience {
+    /// Every one, until the run asks nothing more.
+    Endless,
+    /// The one that is there: none is waited for, not even while the server gives no decision.
+    Once,
+}
 
-pub(in crate::commands::run) async fn watch(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
+pub(in crate::commands::run) async fn watch(
+    key: &RunKey,
+    patience: Patience,
+    ctx: &Context,
+) -> Result<(), Failure> {
     check_recorded_worktree(key, ctx)?;
     let connection = ctx.connect().await?.forgetful();
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
     let (stop, _signals) = stop_on_signals(&journal);
-    wait(key, &connection, &journal, ctx, stop, false).await
+    match patience {
+        Patience::Endless => wait(key, &connection, &journal, ctx, stop, false).await,
+        Patience::Once => take_answer(key, &connection, &journal, ctx, stop).await,
+    }
 }
 
 /// Whether the server keeps answers for a run, asked before the run's work would be in vain.
@@ -71,7 +85,11 @@ pub(super) async fn wait(
             break;
         }
         if !record.told {
-            if !post_question(key, connection, journal).await? {
+            let posted = match post_question(key, connection, journal).await {
+                Ok(posted) => posted,
+                Err(failure) => passing(failure).map(|()| false)?,
+            };
+            if !posted {
                 tokio::time::sleep(RETRY).await;
             }
             continue;
@@ -81,19 +99,13 @@ pub(super) async fn wait(
             (announced, driven) = (true, false);
         }
 
-        let answer = match &record.remote_answer {
-            Some(saved) if saved.turn == run.asked() => Some(saved.clone()),
-            _ => match connection.client.run_questions().await {
-                Ok(list) => list
-                    .questions
-                    .into_iter()
-                    .find_map(|question| matching_answer(run, question)),
-                Err(error) => {
-                    passing(connection.failed(error))?;
-                    tokio::time::sleep(RETRY).await;
-                    continue;
-                }
-            },
+        let answer = match answer_to(&record, connection).await {
+            Ok(answer) => answer,
+            Err(failure) => {
+                passing(failure)?;
+                tokio::time::sleep(RETRY).await;
+                continue;
+            }
         };
         if let Some(answer) = answer
             && !stop.load(Ordering::Relaxed)
@@ -121,25 +133,63 @@ pub(super) async fn wait(
     Ok(())
 }
 
-/// Lets a failure pass that the same request may not meet a moment later: the server gave no
-/// decision, or takes no more requests from this address for now.
-fn passing(failure: Failure) -> Result<(), Failure> {
-    let passes = match failure.code.as_str() {
-        "client_too_old" | "server_too_old" => false,
-        "too_many_attempts" => true,
-        _ => failure.kind == Kind::Unreachable,
-    };
-    if !passes {
-        return Err(failure);
+/// Goes on with the run by the answer that is there, until it asks again or is over. A question that
+/// is not on its item yet is put there, and no more: the answer is for the next time. Without an
+/// answer, and while another process drives the run, it does nothing.
+///
+/// # Errors
+/// A [`Failure`] when the question cannot be put on its item, or the answer cannot be read or the run
+/// cannot go on with it.
+async fn take_answer(
+    key: &RunKey,
+    connection: &Connection,
+    journal: &Journal,
+    ctx: &Context,
+    stop: Arc<AtomicBool>,
+) -> Result<(), Failure> {
+    let record = read(journal, key)?;
+    if journal.driver().is_some() {
+        return Ok(());
     }
-    tracing::debug!(
-        code = failure.code,
-        "the server gave no decision; trying again"
-    );
+    if !record.told && matches!(record.progress.run.state(), State::WaitingForAnswer(_)) {
+        return post_question(key, connection, journal).await.map(|_| ());
+    }
+    if let Some(answer) = answer_to(&record, connection).await? {
+        continue_answer(connection, journal, &record, answer, ctx, &stop).await?;
+    }
     Ok(())
 }
 
-/// Puts the question on its item when the run could not at the time it asked. Whether it is there.
+/// The answer to what the run asks now: the one it began to go on with, or the one the server has.
+///
+/// # Errors
+/// The failure to ask the server.
+async fn answer_to(
+    record: &Record,
+    connection: &Connection,
+) -> Result<Option<RemoteAnswer>, Failure> {
+    let run = &record.progress.run;
+    if let Some(saved) = &record.remote_answer
+        && saved.turn == run.asked()
+    {
+        return Ok(Some(saved.clone()));
+    }
+    let list = connection
+        .client
+        .run_questions()
+        .await
+        .map_err(|error| connection.failed(error))?;
+    Ok(list
+        .questions
+        .into_iter()
+        .find_map(|question| matching_answer(run, question)))
+}
+
+/// Puts the question on its item when the run could not at the time it asked. Whether it is there;
+/// it is not while another process drives the run.
+///
+/// # Errors
+/// The failure to tell the server or to write the run down.
 async fn post_question(
     key: &RunKey,
     connection: &Connection,
@@ -155,9 +205,7 @@ async fn post_question(
         return Ok(true);
     };
     if !record.told {
-        if let Err(failure) = ask(connection, journal, &mut record, &questions).await {
-            return passing(failure).map(|()| false);
-        }
+        ask(connection, journal, &mut record, &questions).await?;
         record.told = true;
         checkpoint(journal, &record)?;
     }
@@ -206,7 +254,11 @@ async fn continue_answer(
     record.remote_answer = Some(answer);
     checkpoint(journal, &record)?;
     println!("Run {key} goes on with the answer. Press Ctrl-C to stop the run.");
-    answer_record(connection, journal, record, response, ctx, Arc::clone(stop)).await?;
+    let caller = Caller {
+        stop: Arc::clone(stop),
+        order: None,
+    };
+    answer_record(connection, journal, record, response, ctx, &caller).await?;
     Ok(true)
 }
 

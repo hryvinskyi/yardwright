@@ -9,6 +9,7 @@
 import { runningText } from './amount-text.js';
 import { doingNow, entriesOf, groupSizes, isNarrowed, seenOf } from './kanban-entries.js';
 import { EntryView } from './kanban-entry-view.js';
+import { tending } from './kanban-control.js';
 import { pathOf } from './kanban-filter.js';
 import { Anchor, Hidden, Icon, Linked, RunLine, When, plural } from './kanban-parts.js';
 import { useReadingPlace } from './kanban-reading-place.js';
@@ -185,6 +186,7 @@ function useEntries(steps, helper) {
  *   run: Run,
  *   session: Session,
  *   feed: FeedState,
+ *   control: import('./kanban-control.js').Known,
  *   live: boolean,
  *   working: boolean,
  *   folds: Map<number, boolean>,
@@ -192,7 +194,7 @@ function useEntries(steps, helper) {
  *   now: Date,
  * }} props
  */
-function Steps({ kanban, item, run, session, feed, live, working, folds, clock, now }) {
+function Steps({ kanban, item, run, session, feed, control, live, working, folds, clock, now }) {
   const [asked, setAsked] = useState(/** @type {import('./kanban-entries.js').Asked} */ ({ group: 'all', find: '' }));
   const entries = useEntries(feed.steps, session.helper);
   const seen = seenOf(entries, asked);
@@ -246,7 +248,7 @@ function Steps({ kanban, item, run, session, feed, live, working, folds, clock, 
         entries.length > 0 && seen.length === 0 ? h('p', { class: 'dim', role: 'status' }, 'No step matches.') : null,
         seen.map(({ seq, at, what }) => h(EntryView, { key: seq, seq, at, what, drawing })),
         feed.full ? h('p', { class: 'entry entry--note' }, 'The run did more than is kept of one run. What came after this is only on its machine.') : null,
-        session.helper === null ? h(RunWhy, { run }) : null,
+        session.helper === null ? h(RunWhy, { run, control }) : null,
       ),
     ),
     h(
@@ -290,8 +292,9 @@ export function SessionView({ kanban, state, item, session, clock, now }) {
       text: h('span', {}, h('span', { class: 'mono' }, session.run), ' may have worked on another one.'),
     }));
   }
-  const { feed } = state;
-  const working = hasAgentAtWork(run.standing) && run.ended === null;
+  const { feed, control } = state;
+  const tended = tending(control, run);
+  const working = hasAgentAtWork(run.standing, tended) && run.ended === null;
   const helper = session.helper === null ? null : feed?.helpers.find((one) => one.helper === session.helper) ?? null;
   return h(
     'div',
@@ -304,7 +307,7 @@ export function SessionView({ kanban, state, item, session, clock, now }) {
       h(
         'p',
         { class: 'run__line' },
-        helper === null ? h(RunLine, { run: run.standing }) : [h(StateMark, { state: helperStateOf(helper.end, working) }), h('span', { class: 'faint' }, `Helper · ${helper.role}`)],
+        helper === null ? h(RunLine, { run: run.standing, tended }) : [h(StateMark, { state: helperStateOf(helper.end, working) }), h('span', { class: 'faint' }, `Helper · ${helper.role}`)],
         h('span', { class: 'faint' }, h('span', { class: 'mono' }, run.run), ' · started ', h(When, { at: run.started, now }), run.ended === null ? null : [' · ended ', h(When, { at: run.ended, now })]),
       ),
       run.mine && feed !== null ? h(Crew, { kanban, item: item.id, session, feed, working }) : null,
@@ -317,6 +320,7 @@ export function SessionView({ kanban, state, item, session, clock, now }) {
         run,
         session,
         feed: feed ?? NOT_READ,
+        control,
         live: state.stream === 'live' && feed?.status !== 'failed',
         working,
         folds: folds.current,

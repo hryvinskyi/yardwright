@@ -13,7 +13,7 @@ use time::format_description::well_known::Rfc3339;
 
 use yw_app::error::Duplicate;
 use yw_app::named::Refusal;
-use yw_app::{AppError, TrackerRefused, TrackerTokenRefused};
+use yw_app::{AppError, RunOrderRefused, TrackerRefused, TrackerTokenRefused};
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
 use yw_domain::delivery::DeliveryRefused;
 use yw_domain::dependency::DependencyRefused;
@@ -372,6 +372,17 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::ForceRelease(ForceReleaseRefused::NoClaim)
         | AppError::RunSessionMismatch
         | AppError::RunWorktreeRequired
+        | AppError::RunOrder(
+            RunOrderRefused::NobodyListens { .. }
+            | RunOrderRefused::Open { .. }
+            | RunOrderRefused::RunOver { .. }
+            | RunOrderRefused::Taken { .. }
+            | RunOrderRefused::Gone
+            | RunOrderRefused::Held { .. }
+            | RunOrderRefused::OwnClaim
+            | RunOrderRefused::AtWork { .. }
+            | RunOrderRefused::Changed,
+        )
         | AppError::RunNoteChanged
         | AppError::RunReviewChanged
         | AppError::RunMergePending
@@ -429,6 +440,7 @@ fn status_of(error: &AppError) -> StatusCode {
         )
         | AppError::UnlistedRepository { .. }
         | AppError::BranchNamedTwice { .. }
+        | AppError::RunOrder(RunOrderRefused::Key)
         | AppError::Review(Refusal {
             reason: ReviewRefused::UnknownRepository { .. },
             ..
@@ -697,6 +709,7 @@ fn details_of(error: &AppError) -> Map<String, Value> {
             details.put("area", area);
         }
         AppError::ItemClosed { status } => details.put("status", status),
+        AppError::RunOrder(RunOrderRefused::Key) => details.put("field", "run"),
         AppError::Area(AreaLookupError::Ambiguous { candidates, .. }) => {
             details.put("candidates", candidates);
         }
@@ -1025,6 +1038,15 @@ mod tests {
             Value::Object(answer.details().clone()),
             json!({"area": "api:billing", "holder": "alice", "item": 9, "item_ref": "gh:acme/web#12"})
         );
+    }
+
+    #[test]
+    fn an_order_taken_without_its_key_is_a_bad_request_and_every_other_refusal_a_conflict() {
+        let gone = ApiError::from(AppError::RunOrder(RunOrderRefused::Gone));
+        assert_eq!(gone.status(), StatusCode::CONFLICT);
+        let key = ApiError::from(AppError::RunOrder(RunOrderRefused::Key));
+        assert_eq!(key.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(key.details()["field"], "run");
     }
 
     #[test]

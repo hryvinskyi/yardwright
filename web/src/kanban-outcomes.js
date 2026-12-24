@@ -49,6 +49,14 @@ const awaited = (pending) => {
 };
 
 /**
+ * What is said of a request a machine was asked to do.
+ * @param {unknown} order
+ * @param {string} does
+ * @returns {string}
+ */
+const asked = (order, does) => `${text(record(order, '$.order').host, '$.order.host')} ${does}.`;
+
+/**
  * What the board says once a change is made.
  * @type {Readonly<{ [A in Ask]: (subject: Subject, body: Record<string, unknown>) => string }>}
  */
@@ -61,7 +69,12 @@ const SAID = Object.freeze({
   },
   edit: () => 'Saved.',
   note: () => 'Comment added.',
-  claim: ({ label }, body) => `You hold ${label}.${awaited(body.pending)}${issued(body.issue)}`,
+  claim: ({ label }, body) => (body.order === undefined
+    ? `You hold ${label}.${awaited(body.pending)}${issued(body.issue)}`
+    : asked(body.order, `starts ${label}`)),
+  stop: ({ label }, body) => asked(body.order, `stops the run of ${label}`),
+  resume: ({ label }, body) => asked(body.order, `goes on with ${label}`),
+  withdraw: () => 'The request is cleared.',
   hold: ({ label }, body) => (body.blocked_by === undefined
     ? `${label} is on hold.`
     : `${label} waits until that item is done.`),
@@ -90,6 +103,9 @@ export const saidOf = (ask, subject, body) => SAID[ask](subject, isRecord(body) 
  */
 export const createdItem = (body) => parseId(record(record(body, '$').item, '$.item').id, '$.item.id');
 
+/** The refusal of a start whose item says something else than the person who asked read. */
+export const ITEM_CHANGED = 'run_item_changed';
+
 /**
  * The refusals the board words itself, by code; any other reads as the server words it, and so does
  * one these words do not fit.
@@ -102,6 +118,7 @@ const REFUSALS = Object.freeze({
     ? undefined
     : `${String(holder)} holds ${String(area)}. Leave it out, or ask them to give it up.`),
   held: (details) => `${String(details.holder)} claimed it a moment ago.`,
+  [ITEM_CHANGED]: () => 'Somebody changed the item after this form was opened. Read what it says now, then ask again.',
   project_moved: () => 'This project moved to another server. Here it can only be read.',
 });
 

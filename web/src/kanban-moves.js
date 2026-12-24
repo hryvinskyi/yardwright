@@ -1,20 +1,22 @@
 // @ts-check
 /**
  * What moving a card to a column means. A column shows how far the work got, so a move is either a
- * request the server knows — claim, hold, lift, release, another stage, another place in the queue —
- * or a refusal that says why and, where there is one, the way on. Nothing here changes a card: the
+ * request the server knows — claim, hold, lift, release, another stage, another place in the queue,
+ * having a run go on — or a refusal that says why and, where there is one, the way on. Nothing here changes a card: the
  * server answers the request, and the board is read again.
  */
 
+import { ownRun } from './kanban-cards.js';
 import { plain } from './kanban-references.js';
-import { SETTLE_FIRST, isAtWork, isHeldUp, isWithPeople, resumeCommand, waitsForPerson } from './kanban-runs.js';
+import { canGoOn, canStop, isAtWork, isHeldUp, isWithPeople, waitsForPerson } from './kanban-runs.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').ColumnId} ColumnId */
 
 /**
  * A request a person can make about a card, by name.
- * @typedef {'claim' | 'hold' | 'lift' | 'release' | 'reorder' | 'to-qa' | 'from-qa' | 'to-work' | 'drop'} Request
+ * @typedef {'claim' | 'hold' | 'lift' | 'release' | 'reorder' | 'to-qa' | 'from-qa' | 'to-work' | 'drop'
+ *   | 'stop' | 'resume'} Request
  */
 
 /**
@@ -104,8 +106,34 @@ const underRun = ({ run, claim, reasons }) => (run === null
  */
 const handedOver = ({ run, column }) => (run === null ? column === 'review' : isWithPeople(run.standing));
 
-/** @type {WayOn} */
+/** @type {{ label: string, request: Request }} */
 const CLAIM_IT = { label: 'Claim it…', request: 'claim' };
+
+/** @type {{ label: string, request: Request }} */
+const STOP_IT = { label: 'Stop the run…', request: 'stop' };
+
+/** @type {{ label: string, request: Request }} */
+const GO_ON = { label: 'Have it go on…', request: 'resume' };
+
+/**
+ * Whether a run of the viewer's on a card stands still until they have it go on.
+ * @param {Card} card
+ * @returns {boolean}
+ */
+function standsStill(card) {
+  const run = ownRun(card);
+  return run !== null && canGoOn(run, card.claim?.silent === true);
+}
+
+/**
+ * Whether a run of the viewer's on a card can be stopped now.
+ * @param {Card} card
+ * @returns {boolean}
+ */
+const stoppable = (card) => canStop(ownRun(card)?.standing ?? OVER);
+
+/** Where a run stands that nothing more happens in. @type {import('./kanban-runs.js').Standing} */
+const OVER = { state: 'stopped', heldUp: false, round: 1, checks: null };
 
 /**
  * The page of the claim on a card, where its conversation is and, once it went silent, the way to
@@ -157,6 +185,19 @@ const claimable = ({ column, reasons }) => column === 'ready'
   || (reasons.length > 0 && reasons.every((reason) => reason.kind === 'area' && reason.handsOver));
 
 /**
+ * The way on with an item nobody holds: claiming it, or stopping the viewer's run that is being made
+ * ready for it, which claims it itself.
+ * @param {Card} card
+ * @returns {WayOn | null}
+ */
+function wayIn(card) {
+  if (ownRun(card) !== null) {
+    return stoppable(card) ? STOP_IT : null;
+  }
+  return claimable(card) ? CLAIM_IT : null;
+}
+
+/**
  * Why a card cannot start now, with the way on from its first reason.
  * @param {Card} card
  * @returns {Plan}
@@ -187,16 +228,15 @@ function notYet(card) {
 const OPEN = {
   ready: (card) => (card.reasons[0]?.kind === 'hold' ? allow('lift', 'Lift the hold…') : notYet(card)),
   waiting: () => allow('hold', 'Hold it…'),
-  working: (card) => (claimable(card) ? allow('claim', 'Claim it…') : notYet(card)),
-  review: (card) => refuse(
-    'Nobody has claimed this item, so there is no pull request to review.',
-    claimable(card) ? CLAIM_IT : null,
-  ),
+  working: (card) => {
+    if (ownRun(card) !== null) {
+      return refuse('A run of yours is being prepared for this item, and claims it by itself.', wayIn(card));
+    }
+    return claimable(card) ? allow(CLAIM_IT.request, CLAIM_IT.label) : notYet(card);
+  },
+  review: (card) => refuse('Nobody has claimed this item, so there is no pull request to review.', wayIn(card)),
   needs_you: () => refuse('yw puts a card here when work somebody claimed waits for a person.'),
-  qa: (card) => refuse(
-    'QA checks finished work, and nobody has claimed this item.',
-    claimable(card) ? CLAIM_IT : null,
-  ),
+  qa: (card) => refuse('QA checks finished work, and nobody has claimed this item.', wayIn(card)),
   history: () => refuse(
     'Only a merge, a completion or a drop ends work, and yw never merges for you.',
     { label: 'Drop it…', request: 'drop' },
@@ -215,7 +255,7 @@ function backToWork({ column, claim, run }) {
   }
   return claim?.silent === true && run !== null
     ? refuse(
-      `Its run went silent, and the card stands where the run last was. Have it go on there: ${resumeCommand(run.run)}.`,
+      'Its run went silent, and the card stands where the run last was.',
       { label: 'Release it…', request: 'release' },
     )
     : allow('to-work', 'Take it back to work…');
@@ -257,15 +297,27 @@ function ofAnother(card, claim, to) {
 }
 
 /**
- * Why the viewer's own run is not moved by hand, with the command that does what a move would.
+ * Why the viewer's own run is not moved by hand, and the way on. A run of which only its claim is
+ * known has no key to ask its machine by, so it is stopped by a command there.
  * @param {Card} card
- * @param {Goal} to
- * @returns {string}
+ * @returns {Plan}
  */
-function commandFor({ run }, to) {
-  return run !== null && isHeldUp(run.standing) && to === 'working'
-    ? `The machine held its run up. ${SETTLE_FIRST}${resumeCommand(run.run)}.`
-    : `A run is at work on this item and moves it by itself. Stop it on its machine first: yw run stop ${run?.run ?? '<run>'}.`;
+function byItself(card) {
+  if (card.run === null) {
+    return refuse('A run is at work on this item and moves it by itself. Stop it on its machine first: yw run stop <run>.');
+  }
+  if (isWithPeople(card.run.standing)) {
+    return refuse(
+      'Its run left its pull request to you, and the card moves once that is merged or closed.',
+      { label: 'Hand it to QA…', request: 'to-qa' },
+    );
+  }
+  if (standsStill(card)) {
+    return refuse('Its run stands still, and the card stays with it until it goes on or is stopped.', stoppable(card) ? STOP_IT : GO_ON);
+  }
+  return stoppable(card)
+    ? refuse('A run is at work on this item and moves it by itself.', STOP_IT)
+    : refuse('Its run opens the pull request now and cannot be stopped. The card moves by itself.');
 }
 
 /**
@@ -285,9 +337,7 @@ function ofRun(card, claim, to) {
   if (claim.mine && to === 'working' && decision(card) !== null) {
     return allow('lift', 'Lift the hold…');
   }
-  return claim.mine
-    ? refuse(commandFor(card, to))
-    : ofAnother(card, claim, to);
+  return claim.mine ? byItself(card) : ofAnother(card, claim, to);
 }
 
 /**
@@ -331,6 +381,9 @@ export function planMove(card, to) {
       link: { href: '/ui/questions', outside: false },
     });
   }
+  if (to === 'working' && decision(card) === null && standsStill(card)) {
+    return allow(GO_ON.request, GO_ON.label);
+  }
   if (underRun(card)) {
     return ofRun(card, card.claim, to);
   }
@@ -364,8 +417,9 @@ const ONWARD = Object.freeze({
 });
 
 /**
- * What the viewer can do next with a card, the likeliest first: the moves they may make, or the way
- * on where a move is refused. With another member's work that is only looking at their claim.
+ * What the viewer can do next with a card, the likeliest first: having a run go on that stands still,
+ * the moves they may make, or the way on where a move is refused, and stopping their run last. With
+ * another member's work that is only looking at their claim.
  * @param {Card} card
  * @returns {readonly WayOn[]}
  */
@@ -377,14 +431,38 @@ export function nextSteps(card) {
   if (underRun(card) && handedOver(card)) {
     onward.add('qa');
   }
-  return [...onward].flatMap((to) => {
+  const moves = [...onward].flatMap((to) => {
     const plan = planMove(card, to);
     if (plan.ok) {
       return [{ label: plan.label, request: plan.request }];
     }
     return plan.next === null ? [] : [plan.next];
   });
+  const steps = [
+    ...(standsStill(card) && decision(card) === null ? [GO_ON] : []),
+    ...moves.filter(({ label }) => label !== STOP_IT.label),
+    ...(stoppable(card) ? [STOP_IT] : []),
+  ];
+  return steps.filter(({ label }, at) => steps.findIndex((step) => step.label === label) === at);
 }
+
+/**
+ * Whether each thing a machine can be asked for is possible with a card.
+ * @type {Readonly<Record<import('./kanban-control.js').OrderKind, (card: Card) => boolean>>}
+ */
+const POSSIBLE = Object.freeze({
+  start: (card) => card.claim === null && card.done === null && ownRun(card) === null && claimable(card),
+  stop: stoppable,
+  resume: standsStill,
+});
+
+/**
+ * Whether the viewer may ask a machine for this with a card now.
+ * @param {Card} card
+ * @param {import('./kanban-control.js').OrderKind} kind
+ * @returns {boolean}
+ */
+export const mayAsk = (card, kind) => POSSIBLE[kind](card);
 
 /**
  * Where in the queue a card dropped inside Ready goes, as its form names the place: before the card

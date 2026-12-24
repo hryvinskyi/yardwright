@@ -29,6 +29,7 @@ use yw_domain::radar::{BranchName, OverlapKind};
 use yw_domain::repo::{RemoteUrl, RepoId};
 use yw_domain::report::{Feedback, FeedbackReason, MachineId, RefusalId, ReportDay, Tally};
 use yw_domain::review::PrRef;
+use yw_domain::run::order::ItemDigest;
 use yw_domain::session::{AgentLabel, CheckoutToken, HostName};
 use yw_domain::settings::{ProjectSettings, SettingsDocument, SettingsError};
 use yw_domain::slot::SlotName;
@@ -37,12 +38,16 @@ use yw_domain::worktree::{PoolId, WorktreeName};
 use crate::token::Token;
 
 mod notify;
+mod run_orders;
 mod slots;
 mod tracker;
 mod worktrees;
 
 pub use notify::{
     ConfirmAnswer, ConfirmChannel, NotifyChannel, NotifyChannels, SetChannel, SetChannelAnswer,
+};
+pub use run_orders::{
+    EndRunOrder, GivenRunOrder, ListenRequest, RunOrderWork, RunOrdersGiven, TakeRunOrder,
 };
 pub use slots::{
     ForceReleaseSlotRequest, HoldMode, PendingOffer, ReleaseSlotRequest, Slot, SlotAnswer,
@@ -886,6 +891,10 @@ pub struct ItemDetail {
     pub item: Item,
     /// Its claim.
     pub claim: Option<Claim>,
+    /// The digest of what it says to do, which the order of a run names too. `None` from a server
+    /// that takes no such orders. It is for yw alone, so it is not among what yw prints.
+    #[serde(default, skip_serializing)]
+    pub digest: Option<ItemDigest>,
     /// What an agent reads to work on it; `None` from a server older than the item's context.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<ItemContext>,

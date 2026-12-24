@@ -1,0 +1,80 @@
+/** A board over a server whose answers a test gives, for the tests of what the board shows. */
+
+import { filledWith } from '../src/kanban-filled.js';
+import { createKanban } from '../src/kanban-store.js';
+import { board } from './kanban-sample.js';
+
+/** @template T @typedef {import('../src/kanban-gateway.js').ReadOutcome<T>} ReadOutcome */
+
+/** Lets every settled promise run its handlers. */
+export const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+export const NOTHING = filledWith([]);
+
+/**
+ * A board over a server whose answers the test gives, one read at a time, and an address bar.
+ * @param {{ href?: string, change?: import('../src/kanban-gateway.js').ChangeOutcome }} [given]
+ */
+export function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: 'ok', body: {} } } = {}) {
+  /** @type {((answer: ReadOutcome<import('../src/kanban-cards.js').Board>) => void)[]} */
+  const boards = [];
+  /** @type {{ id: number, answer: (answer: ReadOutcome<import('../src/kanban-item.js').Item>) => void }[]} */
+  const items = [];
+  /** @type {import('../src/kanban-gateway.js').Change[]} */
+  const sent = [];
+  /** The runs whose steps were asked for, with the helper. @type {string[]} */
+  const read = [];
+  /** @type {((answer: ReadOutcome<import('../src/kanban-steps.js').StepPage>) => void)[]} */
+  const steps = [];
+  /** What the next reads of the machines find, at once or later; the last answer stands. @type {(ReadOutcome<import('../src/kanban-control.js').Control> | Promise<ReadOutcome<import('../src/kanban-control.js').Control>>)[]} */
+  const controls = [{ kind: 'ok', value: { machines: [], orders: [] } }];
+  const reads = { control: 0 };
+  /** What the board is to do later, none of it done by itself. @type {{ run: () => void, ms: number }[]} */
+  const timers = [];
+  const bar = { href };
+  const go = (/** @type {string} */ path) => {
+    bar.href = new URL(path, bar.href).href;
+  };
+  let signedOut = 0;
+  const kanban = createKanban({
+    gateway: {
+      board: () => new Promise((resolve) => boards.push(resolve)),
+      item: (id) => new Promise((resolve) => items.push({ id, answer: resolve })),
+      steps: ({ run, helper }) => {
+        read.push(helper === null ? run : `${run} ${helper}`);
+        return new Promise((resolve) => steps.push(resolve));
+      },
+      control: async () => {
+        reads.control += 1;
+        const answer = controls.length > 1 ? controls.shift() : controls[0];
+        return answer ?? { kind: 'failed' };
+      },
+      send: async (one) => {
+        sent.push(one);
+        return change;
+      },
+    },
+    address: { href: () => bar.href, push: go, replace: go },
+    timer: { set: (run, ms) => timers.push({ run, ms }), clear: () => {} },
+    hidden: () => false,
+    onSignedOut: () => {
+      signedOut += 1;
+    },
+  });
+  return { kanban, boards, items, sent, read, steps, controls, reads, timers, bar, signedOut: () => signedOut };
+}
+
+/**
+ * @param {readonly import('../src/kanban-cards.js').Card[]} cards
+ * @returns {ReadOutcome<import('../src/kanban-cards.js').Board>}
+ */
+export const shown = (cards) => ({ kind: 'ok', value: board(cards) });
+
+/** A board that shows the cards given. @param {readonly import('../src/kanban-cards.js').Card[]} cards @param {Parameters<typeof harness>[0]} [given] */
+export async function showing(cards, given) {
+  const all = harness(given);
+  const read = all.kanban.refresh();
+  all.boards.shift()?.(shown(cards));
+  await read;
+  return all;
+}

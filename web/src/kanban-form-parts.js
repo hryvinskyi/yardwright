@@ -8,6 +8,16 @@ import { h } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 
+/** The id of what says why a form cannot be sent, for its button to name. */
+export const STOPS_ID = 'kb-stops';
+
+/**
+ * Why a form cannot be sent as it is. Its place stays when nothing stands in the way, so a reason that
+ * comes while the form is open is announced.
+ * @param {{ why: string | null }} props
+ */
+export const Stops = ({ why }) => h('p', { id: STOPS_ID, class: 'form-stops', role: 'status' }, why);
+
 /** The priorities an item can have. */
 const PRIORITIES = ['0', '1', '2', '3', '4'];
 

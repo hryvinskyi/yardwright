@@ -6,7 +6,7 @@
  */
 
 import { area, hold, moment, person, ticket } from './kanban-references.js';
-import { standing } from './kanban-runs.js';
+import { isAtWork, runMachine, standing, waitsForPerson } from './kanban-runs.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
 /** @typedef {'ready' | 'waiting' | 'working' | 'checks' | 'review' | 'needs_you' | 'qa' | 'history'} ColumnId */
@@ -22,8 +22,17 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  */
 
 /**
- * The managed run that works under the claim on a card, or worked under it last.
- * @typedef {{ run: string, standing: import('./kanban-runs.js').Standing }} RunTag
+ * The managed run that works under the claim on a card, or worked under it last; or the one that is
+ * being made ready for an item nobody has claimed yet.
+ * @typedef {object} RunTag
+ * @property {string} run
+ * @property {import('./kanban-runs.js').Standing} standing
+ * @property {import('./kanban-runs.js').RunMachine | null} machine when the viewer runs it and the
+ *   machine said which one it is
+ * @property {{ holder: import('./kanban-references.js').Person, mine: boolean } | null} runner whose it
+ *   is while nobody has claimed the item; on a claimed one the claim says it
+ * @property {import('./kanban-runs.js').Tended} tended what its machine says of it, which the board
+ *   itself does not tell
  */
 
 /**
@@ -143,6 +152,20 @@ const reason = (value, path) => {
   return REASONS[oneOf(REASON_KINDS)(raw.kind, `${path}.kind`)](raw, path);
 };
 
+/** @type {import('./shape.js').Parse<RunTag>} */
+const runTag = (value, path) => {
+  const raw = record(value, path);
+  return {
+    run: text(raw.run, `${path}.run`),
+    standing: standing(raw, path),
+    machine: nullable(runMachine)(raw.machine, `${path}.machine`),
+    runner: raw.holder === undefined
+      ? null
+      : { holder: person(raw.holder, `${path}.holder`), mine: flag(raw.mine, `${path}.mine`) },
+    tended: 'unknown',
+  };
+};
+
 /** @type {import('./shape.js').Parse<Card>} */
 const card = (value, path) => {
   const raw = record(value, path);
@@ -154,7 +177,7 @@ const card = (value, path) => {
     areas: list(area)(raw.areas, `${path}.areas`),
     column: oneOf(COLUMN_IDS)(raw.column, `${path}.column`),
     claim: nullable(claim)(raw.claim, `${path}.claim`),
-    run: nullable((tag, at) => ({ run: text(record(tag, at).run, `${at}.run`), standing: standing(tag, at) }))(raw.run, `${path}.run`),
+    run: nullable(runTag)(raw.run, `${path}.run`),
     done: nullable((tag, at) => {
       const done = record(tag, at);
       return { by: person(done.by, `${at}.by`), at: moment(done.at, `${at}.at`) };
@@ -220,6 +243,23 @@ export function parseBoard(body) {
     taken: list(takenArea)(raw.taken, '$.taken'),
     cards: list(card)(raw.cards, '$.cards'),
   };
+}
+
+/**
+ * The run on a card, when the viewer runs it.
+ * @param {Card} card
+ * @returns {RunTag | null}
+ */
+export const ownRun = ({ claim: held, run }) => ((held?.mine ?? run?.runner?.mine) === true ? run : null);
+
+/**
+ * Whether the viewer runs a run on the card that goes on only as long as a process does its work.
+ * @param {Card} card
+ * @returns {boolean}
+ */
+export function hasOwnRunAtWork(card) {
+  const run = ownRun(card);
+  return run !== null && isAtWork(run.standing) && !waitsForPerson(run.standing);
 }
 
 /**

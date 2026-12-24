@@ -752,8 +752,9 @@ on the card. Email replies do not reach the agent.
 
 **Answer saved** means the server has your reply. The original machine must pick it up before
 the agent continues. If the waiting process exited, run `yw run watch <run>` in that project's
-checkout on the same machine. The first saved reply stands for that turn. A later question gets
-its own answer. You can still answer directly in the terminal.
+checkout on the same machine, or leave [`yw run listen`](#start-stop-and-resume-runs-from-the-browser) running there:
+it picks up the replies to every run of the project on that machine. The first saved reply stands for that turn. A later
+question gets its own answer. You can still answer directly in the terminal.
 
 ### Follow, stop and pick up runs
 
@@ -801,13 +802,61 @@ not even an admin of the project. The server keeps the first 20,000 steps of a r
 each text, until 30 days after its pull request was merged or closed, or the run failed or was stopped. When the server
 never hears of that, they go 90 days after the run's last report. The run's directory on your machine keeps them too.
 
+### Start, stop and resume runs from the browser
+
+Let a machine of yours listen, then ask for runs on the Kanban screen. In the checkout the runs are to start from, as
+yourself:
+
+```sh
+yw run preflight
+yw run listen
+```
+
+```text
+Listening on alice-mac for widgets, as alice. Start, stop and resume runs from the board; press Ctrl-C to stop listening.
+#12: run r-3f9c0a1b2d4e started.
+```
+
+`yw run listen` stays in the foreground and prints a line for each thing it was asked to do. A run it starts is the one
+`yw run 12` starts: the same `run.toml`, checks, limits and rules, on the same machine, as you.
+
+- **Start.** On the Kanban screen open a card and choose *Claim it…*, then *My agents*. With several machines or
+  checkouts that listen, choose one. The form shows the description your agents will work by. The run takes the areas the
+  item names and those you add. It starts only on an item that nobody holds, you included, and that still says what you
+  read: when somebody changed the title, the description or the areas since, it does not start. Read the item again and
+  ask again.
+- **Stop** with *Stop the run…*. It does what `yw run stop` does. It is not offered while the run opens its pull request.
+- **Resume** with *Have it go on…*, for a run its machine holds up and for one that nothing works on, as after a restart
+  of the machine. It does what `yw run resume` does.
+- **Questions.** Answers you give on **Questions** are picked up without `--wait-for-answers`. A question a run could not
+  put on its item, as when the server was away, is put there by the listener. The listener also tells the server how a run
+  ended when the server could not be told at that moment.
+- **How many at once.** `--at-once <1 to 16>` (3 when not given) limits the project's runs at work on the machine, those
+  started in a terminal included. Runs of another project are not counted: a listener in a checkout of that project has a
+  limit of its own. A run beyond the limit waits for its turn, and the card says so. A stop never waits.
+- **When a request cannot be carried out**, the card says so and the window of the item gives the reason. *Take it back*
+  removes a request the machine has not taken. A machine has 12 hours to take a request. When it took one and says
+  nothing for 10 minutes, the card says that too: look at that machine before you ask again, because the run may have
+  begun.
+- **Ending it.** Ctrl-C, `SIGTERM` or `SIGHUP` ends the listening and no run. The last line names the runs that go on.
+  Closing the browser ends neither.
+
+One checkout has one listener. Only you see your machines and your requests, and only you can ask them for anything.
+Whoever has your yw token can sign in as you and ask them too: see
+[Who can start a run on your machine](docs/operations.md#who-can-start-a-run-on-your-machine).
+
+### Read the results in a script
+
 Use `yw --json run preflight` for local findings, `yw --json run status` for summaries and
 `yw --json run log <run>` for events and stage results. Unknown costs and missing model reports
 appear as `null`. Status can update claims. Use the log to inspect one run without settling it.
 `yw run` exits 0
 once the run has ended, whatever the end: its last line says how. It exits 2 when the run cannot start (no checkout, no
 `run.toml`, an invalid one, no agent program it may start), 1 when the run is at work in another process or `yw run
-answer` names a run that asks nothing, and 3 when the server cannot be reached.
+answer` names a run that asks nothing, and 3 when the server cannot be reached. `yw run listen` exits 0 when a signal
+ended it, 1 when the checkout listens already, 2 when no run could start in the checkout or your token was revoked, and
+3 when the server is too old for it or cannot be reached as it starts. Once it listens, it waits out a server that does
+not answer.
 
 ### What an agent of a run may do
 
@@ -1087,6 +1136,7 @@ yw run status                                   # the runs of this project on th
 yw run log <run>                                # what a run did; `yw run stop <run>` and `yw run resume <run>` too
 yw run answer <run> "No fee."                   # answer what a run's agent asked, and go on with the run
 yw run watch <run>                              # pick up browser answers on the run's machine
+yw run listen [--at-once 3]                     # start, stop and resume runs here as you ask on the Kanban screen
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
 yw hook <host> <event>                          # answer an agent host's hook
 yw doctor                                       # the agent hosts this build supports
@@ -1183,7 +1233,9 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   card says where the run stands, which round it is on and how many of its checks passed. A card opens the item in a
   window over the board, which lists the item's runs. Only you see there why a run of yours stopped, and what its agent
   did: every step as it happens, with a filter, a search and a line that says what the agent does now. A helper the agent
-  started has its own steps and its own address. The arrow keys or `h` `j` `k` `l` go from card to card, `Enter` opens
+  started has its own steps and its own address. While a machine of yours
+  [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have it go on.
+  The arrow keys or `h` `j` `k` `l` go from card to card, `Enter` opens
   one, `m` opens the places it can go to, and `n` starts a new item.
 - **Claims** (`/ui/claims`): the live and silent claims by holder, yours first, filtered by how they stand (working,
   in review, silent, held over a week, ticket finished, other ticket's branch), by holder and by words. The inspector
@@ -1219,7 +1271,8 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   cannot be built leads to the search for its name.
 - **Addresses**: every screen, filter and object has an address, so a link reproduces the list and the selection. The
   old Board and Threads addresses lead to Claims and Inbox.
-- **What can be changed**: work items on the Kanban screen. The other screens are for watching and finding, and keep the
+- **What can be changed**: work items on the Kanban screen, and your own runs through a machine of yours that listens.
+  The other screens are for watching and finding, and keep the
   take-over of a silent claim, replying in a conversation, acknowledging a message, answering a run's question,
   turning question alerts on or off, and signing out.
 - **Live**: the screens follow the event stream and read themselves again, rail included, on every event that changes
@@ -1284,7 +1337,9 @@ data, to open from a checkout; the server's pages are the source of truth.
   [What an agent of a run may do](#what-an-agent-of-a-run-may-do). What its agents say, what their commands and tools
   print, the beginning of each file they read and the lines they change go to the server as the steps of the run, as
   they are. No setting turns this off. yw shows them to you alone, but whoever operates the server can read them in the
-  database and in a snapshot. Keep secrets out of what a run prints and out of the files its agents can read.
+  database and in a snapshot. Keep secrets out of what a run prints and out of the files its agents can read. A machine
+  starts runs for the browser only while `yw run listen` runs on it, and then for whoever is signed in as you: see
+  [Who can start a run on your machine](docs/operations.md#who-can-start-a-run-on-your-machine).
 - **Unsigned binaries.** See [Install](#install) for what that means on macOS and Windows.
 - **Reporting a vulnerability.** Use the repository's private vulnerability reporting (the *Security* tab, then *Report
   a vulnerability*) rather than a public issue.

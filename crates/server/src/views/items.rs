@@ -9,12 +9,13 @@
 use serde::Serialize;
 use time::OffsetDateTime;
 
+use yw_app::AppError;
 use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::named::NamedEvent;
 use yw_app::paging::{HistoryCursor, QueueCursor};
 use yw_app::use_cases::{
     EvidenceExcerpt, HistoryPage, ItemContext, ItemView as ItemWithClaim, ItemsPage, ListedItem,
-    NamedNote, ReadyPage, SimilarCandidate,
+    NamedNote, ReadyPage, SimilarCandidate, digest_of_item,
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
@@ -27,6 +28,7 @@ use yw_domain::member::ExternalLogin;
 use yw_domain::radar::{BranchName, Footprint};
 use yw_domain::repo::RepoId;
 use yw_domain::review::PrRef;
+use yw_domain::run::order::ItemDigest;
 
 use crate::views::{ClaimView, EventView, ExcludedItemView, ItemView, NotReadyView, ReadyItemView};
 
@@ -49,18 +51,24 @@ pub struct ItemAnswer {
     pub item: ItemView,
     /// Its claim, live or stale.
     pub claim: Option<ClaimView>,
+    /// What its title, its summary and its areas say, in short: another text, another digest.
+    pub digest: ItemDigest,
     /// What an agent reads to work on it.
     pub context: ContextView,
 }
 
 impl ItemAnswer {
     /// The answer of an item, its claim and its context.
-    pub fn of(item: ItemWithClaim, context: ItemContext) -> Self {
-        Self {
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when what the item says cannot be put into its digest.
+    pub fn of(item: ItemWithClaim, context: ItemContext) -> Result<Self, AppError> {
+        Ok(Self {
             item: ItemView::of(item.item),
             claim: item.claim.map(ClaimView::of),
+            digest: digest_of_item(&context.state)?,
             context: ContextView::of(context),
-        }
+        })
     }
 
     /// Leaves out what matters least, one entry at a time, until the answer holds at most `limit`

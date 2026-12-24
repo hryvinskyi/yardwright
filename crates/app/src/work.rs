@@ -292,8 +292,9 @@ impl Work {
     /// of change may use it, and everything else goes through the commits that refuse:
     ///
     /// - a change of what belongs to this server and never moves: browser sessions, so members go
-    ///   on signing in to the pages and out of them, what became of a notice that was sent, and the
-    ///   steps of managed runs, which go at their date;
+    ///   on signing in to the pages and out of them, what became of a notice that was sent, the
+    ///   steps of managed runs, which go at their date, and the end of what was asked of a member's
+    ///   machine or of its listening;
     /// - a member taking back what they gave this server: the token or the address they stored.
     ///
     /// The change records no event, so nobody is woken and nothing is written to the tracker.

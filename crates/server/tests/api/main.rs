@@ -48,6 +48,8 @@ mod roles;
 #[cfg(test)]
 mod run_claims;
 #[cfg(test)]
+mod run_orders;
+#[cfg(test)]
 mod runs;
 #[cfg(test)]
 mod search;

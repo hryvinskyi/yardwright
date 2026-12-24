@@ -6,7 +6,7 @@
 
 import { formValues, touched } from './kanban-filled.js';
 
-/** @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note'} Ask */
+/** @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'withdraw'} Ask */
 
 /**
  * The item a request is about: its id, its short name, and, for an edit, its fields as the form
@@ -101,6 +101,30 @@ const toStage = ({ id }, stage, from, filled) => ({
 });
 
 /**
+ * The claim of an item, by who works on it. For the person's agents a machine of theirs is asked to
+ * start a run, which claims the item itself, with the areas it names and those added; the request
+ * names what the item said to the person.
+ * @type {Readonly<Record<import('./kanban-start.js').Who, (subject: Subject, filled: Filled) => Change>>}
+ */
+const CLAIMED_FOR = Object.freeze({
+  agents: ({ id }, filled) => ({
+    method: 'POST',
+    path: '/run-orders',
+    body: { kind: 'start', item: id, areas: filled.all('area'), listener: filled.text('listener'), seen: filled.text('seen') },
+  }),
+  me: ({ id }, filled) => ({ method: 'POST', path: `/items/${id}/claim`, body: { areas: filled.all('area') } }),
+});
+
+/**
+ * What is asked of the machine of a run; nothing without the run.
+ * @param {import('./kanban-run-ask.js').RunAsking} kind
+ * @returns {(subject: Subject, filled: Filled) => Change | null}
+ */
+const ofRun = (kind) => (_, filled) => (filled.text('run') === ''
+  ? null
+  : { method: 'POST', path: '/run-orders', body: { kind, run: filled.text('run') } });
+
+/**
  * The change each request makes; `null` when the form changes nothing.
  * @type {Readonly<{ [A in Ask]: (subject: Subject, filled: Filled, similar: readonly Similar[]) => Change | null }>}
  */
@@ -128,7 +152,13 @@ const CHANGES = Object.freeze({
     path: `/items/${id}/notes`,
     body: { text: filled.text('text'), ...(filled.text('publish') === '' ? {} : { publish: true }) },
   }),
-  claim: ({ id }, filled) => ({ method: 'POST', path: `/items/${id}/claim`, body: { areas: filled.all('area') } }),
+  claim: (subject, filled) => {
+    const who = filled.text('who');
+    return who === 'agents' || who === 'me' ? CLAIMED_FOR[who](subject, filled) : null;
+  },
+  stop: ofRun('stop'),
+  resume: ofRun('resume'),
+  withdraw: (_, filled) => ({ method: 'DELETE', path: `/run-orders/${filled.text('order')}` }),
   hold: ({ id }, filled) => (filled.text('until') === 'until_item' && filled.text('reaches') === 'done'
     ? { method: 'POST', path: `/items/${id}/dependencies`, body: { blocked_by: Number(filled.text('item')) } }
     : {

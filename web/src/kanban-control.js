@@ -1,0 +1,134 @@
+// @ts-check
+/**
+ * What the viewer's own machines do for the board (`GET /ui/api/run-control`), parsed: which of them
+ * listen, what each was asked to do — start a run of an item, stop one, or have it go on — and how
+ * that stands, and what a machine says of a run. Pure: nothing here reads or draws.
+ */
+
+import { count, id, list, nullable, oneOf, record, text } from './shape.js';
+
+/** @typedef {import('./kanban-cards.js').Card} Card */
+/** @typedef {import('./kanban-cards.js').RunTag} RunTag */
+
+/**
+ * A checkout on one of the viewer's machines that listens for what is asked on the board.
+ * @typedef {object} Machine
+ * @property {string} listener the checkout, which a request names
+ * @property {string} id the machine, as its runs name it
+ * @property {string} host
+ * @property {string} repository
+ * @property {number} room how many more runs it takes now
+ * @property {readonly string[]} resting the runs of that machine that no process carries
+ */
+
+/** What a machine is asked to do. @typedef {'start' | 'stop' | 'resume'} OrderKind */
+
+/**
+ * How a request stands: it waits for its machine; the machine took it; the machine refused it; no
+ * machine took it in time; or the machine took it and never said what came of it.
+ * @typedef {'waiting' | 'taken' | 'refused' | 'lapsed' | 'unheard'} OrderStanding
+ */
+
+/**
+ * A request the viewer made of a machine.
+ * @typedef {object} Order
+ * @property {number} id
+ * @property {OrderKind} kind
+ * @property {number} item
+ * @property {string | null} run the run it is about; for a start, the one it began, once it was taken
+ * @property {string} listener the checkout that was asked
+ * @property {string} host
+ * @property {OrderStanding} standing
+ * @property {string | null} why why the machine refused it, in its own words
+ */
+
+/** @typedef {{ machines: readonly Machine[], orders: readonly Order[] }} Control */
+
+/**
+ * What the page knows of the machines: as last read, and whether that read is the last one made.
+ * @typedef {Control & { status: 'reading' | 'shown' | 'failed' }} Known
+ */
+
+/** @type {Readonly<Known>} */
+export const NOT_KNOWN = Object.freeze({ status: 'reading', machines: [], orders: [] });
+
+/** The command that has a checkout listen for what is asked on the board. */
+export const LISTEN = 'yw run listen';
+
+/** @type {readonly OrderKind[]} */
+const KINDS = ['start', 'stop', 'resume'];
+
+/** @type {readonly OrderStanding[]} */
+const STANDINGS = ['waiting', 'taken', 'refused', 'lapsed', 'unheard'];
+
+/** @type {import('./shape.js').Parse<Machine>} */
+const machine = (value, path) => {
+  const raw = record(value, path);
+  return {
+    listener: text(raw.listener, `${path}.listener`),
+    id: text(raw.machine, `${path}.machine`),
+    host: text(raw.host, `${path}.host`),
+    repository: text(raw.repository, `${path}.repository`),
+    room: count(raw.room, `${path}.room`),
+    resting: list(text)(raw.resting, `${path}.resting`),
+  };
+};
+
+/** @type {import('./shape.js').Parse<Order>} */
+const order = (value, path) => {
+  const raw = record(value, path);
+  return {
+    id: id(raw.id, `${path}.id`),
+    kind: oneOf(KINDS)(raw.kind, `${path}.kind`),
+    item: id(raw.item, `${path}.item`),
+    run: nullable(text)(raw.run, `${path}.run`),
+    listener: text(raw.listener, `${path}.listener`),
+    host: text(raw.host, `${path}.host`),
+    standing: oneOf(STANDINGS)(raw.standing, `${path}.standing`),
+    why: nullable(text)(raw.why, `${path}.why`),
+  };
+};
+
+/**
+ * The machines and the requests an answer holds, the request made last first.
+ * @param {unknown} body the parsed JSON
+ * @returns {Control}
+ * @throws {import('./shape.js').ContractError} when the answer is not of their shape
+ */
+export function parseControl(body) {
+  const raw = record(body, '$');
+  return {
+    machines: list(machine)(raw.listeners, '$.listeners'),
+    orders: list(order)(raw.orders, '$.orders'),
+  };
+}
+
+/**
+ * Whether something may still come of a request by itself.
+ * @param {Order} order
+ * @returns {boolean}
+ */
+export const isOpen = ({ standing }) => standing === 'waiting' || standing === 'taken';
+
+/**
+ * What the machine of a run says of it.
+ * @param {Control} control
+ * @param {Pick<RunTag, 'run' | 'machine'>} run
+ * @returns {import('./kanban-runs.js').Tended}
+ */
+export function tending({ machines }, { run, machine: works }) {
+  const there = machines.filter((one) => one.id === works?.id);
+  if (there.length === 0) {
+    return 'unknown';
+  }
+  return there.some(({ resting }) => resting.includes(run)) ? 'resting' : 'carried';
+}
+
+/**
+ * The cards, each run on them with what its machine says of it.
+ * @param {readonly Card[]} cards
+ * @param {Control} control
+ * @returns {readonly Card[]}
+ */
+export const withTending = (cards, control) =>
+  cards.map((card) => (card.run === null ? card : { ...card, run: { ...card.run, tended: tending(control, card.run) } }));

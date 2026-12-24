@@ -1,0 +1,28 @@
+// @ts-check
+/**
+ * The forms about a run of the viewer's: stopping it, and having it go on. Each names the machine the
+ * run works on; while that machine cannot be asked, it says why and what to run there instead.
+ */
+
+import { Stops } from './kanban-form-parts.js';
+import { runAsk } from './kanban-run-ask.js';
+import { h } from './preact.js';
+
+/**
+ * The fields of a form about the run it was opened for.
+ * @param {import('./kanban-run-ask.js').RunAsking} kind
+ * @returns {(props: import('./kanban-dialog.js').BodyProps) => import('./kanban-dialog.js').Fields}
+ */
+export const aboutRun = (kind) => ({ card, pick, control }) => {
+  const { host, says, stops, ways } = runAsk(kind, card, pick, control);
+  return {
+    stops,
+    fields: [
+      says === '' ? null : h('p', { class: 'dim' }, says),
+      host === null ? null : h('p', { class: 'run__why' }, 'Its machine is ', h('b', {}, host), '.'),
+      h('input', { type: 'hidden', name: 'run', value: pick }),
+      h(Stops, { why: stops }),
+      ways.map(({ words, command }) => h('p', { class: 'hint', key: command }, `${words} `, h('span', { class: 'mono run__command' }, command))),
+    ],
+  };
+};

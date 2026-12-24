@@ -4,7 +4,7 @@
  * for that. Why a run stopped is told to its holder alone, in the window of its item.
  */
 
-import { count, flag, nullable, oneOf, record } from './shape.js';
+import { count, flag, nullable, oneOf, record, text } from './shape.js';
 
 /**
  * @typedef {'preparing' | 'implementing' | 'checking' | 'rechecking' | 'reviewing' | 'publishing'
@@ -20,6 +20,14 @@ import { count, flag, nullable, oneOf, record } from './shape.js';
  *   go on
  * @property {number} round how many times its agent was given the work, the first time included
  * @property {{ passed: number, total: number } | null} checks how the checks ended when they last ran
+ */
+
+/** The machine a run works on, as it names itself. @typedef {{ id: string, host: string }} RunMachine */
+
+/**
+ * What the machine of a run says of it: that some process carries it there, that none does and it
+ * stands still, or nothing, because the machine does not listen or did not say which one it is.
+ * @typedef {'carried' | 'resting' | 'unknown'} Tended
  */
 
 /**
@@ -48,6 +56,9 @@ const LABELS = Object.freeze({
 /** @type {Label} */
 const HELD_UP = Object.freeze({ words: 'Held up by the machine', drawn: 'tag', tone: 'warn' });
 
+/** @type {Label} */
+const RESTS = Object.freeze({ words: 'Nothing works on it now', drawn: 'tag', tone: 'warn' });
+
 /** The states after which nothing more happens in a run. @type {ReadonlySet<RunState>} */
 const OVER = new Set(/** @type {const} */ (['merged', 'rejected', 'failed', 'stopped']));
 
@@ -59,6 +70,15 @@ const WAITING = new Set(/** @type {const} */ (['waiting_for_answer', 'waiting_fo
 
 /** The states in which an agent works on the run. @type {ReadonlySet<RunState>} */
 const AGENTS_WORK = new Set(/** @type {const} */ (['implementing', 'reviewing']));
+
+/**
+ * The states a run can be stopped in from elsewhere. While its pull request is being opened the work
+ * may be on its way out already, and after that the work is people's.
+ * @type {ReadonlySet<RunState>}
+ */
+const STOPPABLE = new Set(/** @type {const} */ ([
+  'preparing', 'implementing', 'checking', 'rechecking', 'reviewing', 'waiting_for_ci', 'waiting_for_answer',
+]));
 
 /** Every state a run can be in. @type {readonly RunState[]} */
 export const RUN_STATES = /** @type {RunState[]} */ (Object.keys(LABELS));
@@ -75,6 +95,12 @@ export const standing = (value, path) => {
       return { passed: count(passed, `${at}.passed`), total: count(total, `${at}.total`) };
     })(raw.checks, `${path}.checks`),
   };
+};
+
+/** @type {import('./shape.js').Parse<RunMachine>} */
+export const runMachine = (value, path) => {
+  const raw = record(value, path);
+  return { id: text(raw.id, `${path}.id`), host: text(raw.host, `${path}.host`) };
 };
 
 /**
@@ -109,26 +135,42 @@ export const waitsForPerson = (run) => WAITING.has(run.state) || isHeldUp(run);
 /**
  * Whether an agent of the run is at work, and not a check, the tracker or a person.
  * @param {Standing} run
+ * @param {Tended} [tended]
  * @returns {boolean}
  */
-export const hasAgentAtWork = (run) => AGENTS_WORK.has(run.state) && !isHeldUp(run);
-
-/** What the holder of a run the machine held up does, up to the command that has it go on. */
-export const SETTLE_FIRST = 'Settle the cause, then have it go on there: ';
+export const hasAgentAtWork = (run, tended = 'unknown') => AGENTS_WORK.has(run.state) && !isHeldUp(run) && tended !== 'resting';
 
 /**
- * The command that has a run go on, on the machine it works on.
- * @param {string} run its key
- * @returns {string}
- */
-export const resumeCommand = (run) => `yw run resume ${run}`;
-
-/**
- * Where the run stands, in words. One the machine held up says that, whatever it was at.
+ * Whether the run can be stopped now.
  * @param {Standing} run
+ * @returns {boolean}
+ */
+export const canStop = ({ state }) => STOPPABLE.has(state);
+
+/**
+ * Whether the run stands still until somebody has it go on: the machine held it up, or no process
+ * carries it. One whose machine says nothing counts once its work went silent for long, unless it
+ * waits for a person.
+ * @param {{ standing: Standing, tended: Tended }} run
+ * @param {boolean} silent whether nothing of its work was heard for long
+ * @returns {boolean}
+ */
+export const canGoOn = ({ standing: run, tended }, silent) => isHeldUp(run)
+  || (isAtWork(run) && !isWithPeople(run) && (tended === 'resting' || (silent && tended === 'unknown' && !waitsForPerson(run))));
+
+/**
+ * Where the run stands, in words. One the machine held up says that, whatever it was at, and so does
+ * one that nothing works on.
+ * @param {Standing} run
+ * @param {Tended} [tended]
  * @returns {Label}
  */
-export const runLabel = (run) => (isHeldUp(run) ? HELD_UP : LABELS[run.state]);
+export function runLabel(run, tended = 'unknown') {
+  if (isHeldUp(run)) {
+    return HELD_UP;
+  }
+  return tended === 'resting' && isAtWork(run) ? RESTS : LABELS[run.state];
+}
 
 /** A state in words alone. @param {RunState} state @returns {string} */
 export const stateWords = (state) => LABELS[state].words;

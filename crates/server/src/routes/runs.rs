@@ -17,8 +17,8 @@ use yw_domain::run::{
 use crate::auth::Authed;
 use crate::error::ApiError;
 use crate::fields::{
-    MAX_RECORD_ID, can_be_kept, item_in_body, parse, parse_required, required, run_in_path,
-    time_in_body,
+    MAX_RECORD_ID, MachineBody, can_be_kept, item_in_body, parse, parse_required, required,
+    run_in_path, time_in_body,
 };
 use crate::http::AppState;
 use crate::views::reply;
@@ -48,6 +48,7 @@ pub struct ReportBody {
     round: Option<u32>,
     checks: Option<ChecksBody>,
     reason: Option<String>,
+    machine: Option<MachineBody>,
 }
 
 #[derive(Deserialize)]
@@ -111,6 +112,11 @@ impl ReportBody {
                 .transpose()?,
             items: RunItems::new(items)
                 .map_err(|error| ApiError::invalid_field("items", &error))?,
+            machine: self
+                .machine
+                .as_ref()
+                .map(MachineBody::machine)
+                .transpose()?,
         })
     }
 }

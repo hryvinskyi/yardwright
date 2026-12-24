@@ -84,7 +84,12 @@ impl RunQuestions {
         Ok(found)
     }
 
-    async fn questions(work: &mut Work, member: MemberId) -> Result<Vec<RunQuestion>, AppError> {
+    /// The questions the runs of `member` wait on, read inside `work`: an answered one stays among
+    /// them until its run has read the answer.
+    pub(super) async fn questions(
+        work: &mut Work,
+        member: MemberId,
+    ) -> Result<Vec<RunQuestion>, AppError> {
         let project = work.project_id();
         let scope = SourceKey::run_question_member_scope(member);
         let holds = work.keyed_holds_by_member(project, member, &scope).await?;

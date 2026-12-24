@@ -1,0 +1,130 @@
+//! What a machine that listens for its member says and is told: the orders its member gave in the
+//! browser, and how it takes and ends one.
+
+use std::collections::BTreeSet;
+
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+
+use yw_domain::area::QualifiedArea;
+use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::repo::RepoId;
+use yw_domain::run::listener::{RestingRuns, RunMachine};
+use yw_domain::run::order::ItemDigest;
+use yw_domain::run::{RunKey, RunReason};
+use yw_domain::session::CheckoutToken;
+
+/// What a listening checkout says of itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListenRequest {
+    /// The machine it is on.
+    pub machine: RunMachine,
+    /// The repository checked out.
+    pub repository: RepoId,
+    /// How many more runs may begin there now.
+    pub room: u32,
+    /// The runs that rest there.
+    pub resting: RestingRuns,
+}
+
+/// What a listening checkout is told. An order this client cannot read is left out of it, so that
+/// one of a kind a newer server gives keeps no other from being carried out.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RunOrdersGiven {
+    /// What it was asked and has not taken, the one asked first first.
+    #[serde(deserialize_with = "readable")]
+    pub waiting: Vec<GivenRunOrder>,
+    /// What it took and has not said how it went.
+    #[serde(deserialize_with = "readable")]
+    pub taken: Vec<GivenRunOrder>,
+    /// The member's runs whose question has an answer they have not read.
+    pub answered: BTreeSet<RunKey>,
+}
+
+/// An order.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GivenRunOrder {
+    /// Its id, never given to another order.
+    pub id: RunOrderId,
+    /// What is to be done.
+    #[serde(flatten)]
+    pub work: RunOrderWork,
+}
+
+/// What an order asks. The run it names always has the form of the keys yw makes.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RunOrderWork {
+    /// Begin a run of an item.
+    Start {
+        /// The item.
+        item: ItemId,
+        /// The areas the run is to claim.
+        areas: BTreeSet<QualifiedArea>,
+        /// What the item said to the member who asked: the run works by no other text.
+        seen: ItemDigest,
+        /// The run that was begun; `None` until the order is taken.
+        #[serde(default, deserialize_with = "made_unless_absent")]
+        run: Option<RunKey>,
+    },
+    /// Stop a run.
+    Stop {
+        /// The run.
+        #[serde(deserialize_with = "made")]
+        run: RunKey,
+    },
+    /// Have a run that rests go on.
+    Resume {
+        /// The run.
+        #[serde(deserialize_with = "made")]
+        run: RunKey,
+    },
+}
+
+/// Says that a checkout carries an order out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TakeRunOrder {
+    /// The checkout.
+    pub listener: CheckoutToken,
+    /// The run it begins; `None` for an order about a run there is.
+    pub run: Option<RunKey>,
+}
+
+/// Says how an order ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EndRunOrder {
+    /// The checkout that carried it out.
+    pub listener: CheckoutToken,
+    /// Why it was not carried out; `None` when it was.
+    pub refused: Option<RunReason>,
+}
+
+fn readable<'de, D: Deserializer<'de>>(given: D) -> Result<Vec<GivenRunOrder>, D::Error> {
+    let orders = Vec::<Value>::deserialize(given)?;
+    Ok(orders
+        .into_iter()
+        .filter_map(|order| {
+            serde_json::from_value(order)
+                .inspect_err(|error| tracing::debug!(%error, "an order cannot be read"))
+                .ok()
+        })
+        .collect())
+}
+
+/// A key names a directory of the machine that reads it, so only one yw made is taken.
+fn made<'de, D: Deserializer<'de>>(given: D) -> Result<RunKey, D::Error> {
+    let run = RunKey::deserialize(given)?;
+    if run.is_made() {
+        Ok(run)
+    } else {
+        Err(D::Error::custom("the run is not named by a key yw made"))
+    }
+}
+
+fn made_unless_absent<'de, D: Deserializer<'de>>(given: D) -> Result<Option<RunKey>, D::Error> {
+    #[derive(Deserialize)]
+    struct Made(#[serde(deserialize_with = "made")] RunKey);
+
+    Ok(Option::<Made>::deserialize(given)?.map(|Made(run)| run))
+}

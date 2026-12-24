@@ -1,0 +1,141 @@
+// @ts-check
+/**
+ * What the form of a stop, or of going on, may ask of the machine of a run: what comes of it, why it
+ * cannot be asked for now, and what to run on that machine instead. Pure: the form only draws it.
+ */
+
+import { ownRun } from './kanban-cards.js';
+import { LISTEN, isOpen, tending } from './kanban-control.js';
+import { canGoOn, canStop, isAtWork, isHeldUp } from './kanban-runs.js';
+
+/** @typedef {import('./kanban-cards.js').Card} Card */
+/** @typedef {import('./kanban-control.js').Control} Control */
+/** @typedef {import('./kanban-control.js').OrderKind} OrderKind */
+/** @typedef {import('./kanban-control.js').Known} Known */
+/** @typedef {import('./kanban-cards.js').RunTag} RunTag */
+
+/** What is asked of the machine of a run. @typedef {Exclude<OrderKind, 'start'>} RunAsking */
+
+/**
+ * What the form of a stop, or of going on, has to say.
+ * @typedef {object} RunAsk
+ * @property {string | null} host the machine the run works on
+ * @property {string} says what comes of it
+ * @property {string | null} stops why it cannot be asked for now
+ * @property {readonly { words: string, command: string }[]} ways what to run on that machine instead
+ */
+
+/**
+ * What becomes of a run that is stopped. A claim the person made themselves stays theirs.
+ * @param {Card} card
+ * @param {RunTag} run
+ * @returns {string}
+ */
+function afterStop({ claim }, { standing: { state } }) {
+  if (state === 'waiting_for_ci') {
+    return 'The run ends. Its pull request stays, and the card waits for you.';
+  }
+  if (claim === null) {
+    return 'The run ends. It has not claimed the item yet.';
+  }
+  return claim.byRun
+    ? 'The agent stops. Its work stays on its branch, and its claim is released.'
+    : 'The agent stops. Its work stays on its branch.';
+}
+
+/**
+ * What comes of each request about a run.
+ * @type {Readonly<Record<RunAsking, (card: Card, run: RunTag) => string>>}
+ */
+const SAYS = Object.freeze({
+  stop: afterStop,
+  resume: (_, { standing }) => (isHeldUp(standing)
+    ? 'It goes on from where it stopped. Settle what held it up first.'
+    : 'It goes on from where it stopped.'),
+});
+
+/**
+ * Why a run cannot be asked for this where it stands; `null` when it can.
+ * @type {Readonly<Record<RunAsking, (card: Card, run: RunTag) => string | null>>}
+ */
+const STANDS_IN_THE_WAY = Object.freeze({
+  stop: (_, { standing }) => {
+    if (canStop(standing)) {
+      return null;
+    }
+    return standing.state === 'publishing'
+      ? 'It opens its pull request now and cannot be stopped.'
+      : 'Its work is done, and its pull request waits for you.';
+  },
+  resume: ({ claim }, run) => (canGoOn(run, claim?.silent === true) ? null : 'It is at work already.'),
+});
+
+/**
+ * Why a machine that listens cannot be asked for this now, for what it was asked before.
+ * @param {RunAsking} kind
+ * @param {string} run
+ * @param {Control} control
+ * @returns {string | null}
+ */
+function askedBefore(kind, run, { orders }) {
+  const open = orders.filter((order) => order.run === run && isOpen(order));
+  const same = open.find((order) => order.kind === kind);
+  if (same !== undefined) {
+    return `${same.host} is asked already.`;
+  }
+  const stop = open.find((order) => order.kind === 'stop');
+  return stop === undefined ? null : `You asked ${stop.host} to stop it. Take that back first.`;
+}
+
+/**
+ * Why nothing can be asked of a machine while it is not known to listen.
+ * @type {Readonly<Record<Known['status'], (host: string) => string>>}
+ */
+const UNHEARD_OF = Object.freeze({
+  reading: (host) => `Looking whether ${host} listens…`,
+  shown: (host) => `${host} does not listen now.`,
+  failed: (host) => `Whether ${host} listens is not known now.`,
+});
+
+/**
+ * What the form of a stop, or of going on, has to say about the run it was opened for, whatever became
+ * of that run and its card meanwhile.
+ * @param {RunAsking} kind
+ * @param {Card | null} card
+ * @param {string} key the run
+ * @param {Known} known
+ * @returns {RunAsk}
+ */
+export function runAsk(kind, card, key, known) {
+  const run = card === null ? null : ownRun(card);
+  if (card === null || run === null || run.run !== key || !isAtWork(run.standing)) {
+    return { host: null, says: '', stops: 'That run is over already.', ways: [] };
+  }
+  const host = run.machine?.host ?? null;
+  const says = SAYS[kind](card, run);
+  const inTheWay = STANDS_IN_THE_WAY[kind](card, run);
+  if (inTheWay !== null) {
+    return { host, says: '', stops: inTheWay, ways: [] };
+  }
+  const command = `yw run ${kind} ${key}`;
+  if (run.machine === null) {
+    return {
+      host,
+      says,
+      stops: 'The run did not say which machine it works on, so none can be asked.',
+      ways: [{ words: 'Run this on the machine it works on:', command }],
+    };
+  }
+  if (known.status !== 'shown' || tending(known, run) === 'unknown') {
+    return {
+      host,
+      says,
+      stops: UNHEARD_OF[known.status](run.machine.host),
+      ways: [
+        ...(known.status === 'shown' ? [{ words: 'To ask it from here, run there:', command: LISTEN }] : []),
+        { words: 'Or do it there yourself:', command },
+      ],
+    };
+  }
+  return { host, says, stops: askedBefore(kind, key, known), ways: [] };
+}

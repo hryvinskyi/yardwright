@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 
 use crate::commit::CommitSha;
+use crate::run::order::RunOrder;
 use crate::tracker::{LEDGER_WINDOW, TrackerRepo};
 
 /// How long a conversation is kept after its last message (or its start, when it has none).
@@ -32,6 +33,24 @@ pub struct StepsPast {
     pub silent: OffsetDateTime,
 }
 
+/// How long an order a member placed for their machine is kept once it is no longer open, and a
+/// listener once it was last heard.
+pub const RUN_ORDERS_KEPT: Duration = Duration::days(7);
+
+/// The moments before which the orders for members' machines, and their listeners, are past their
+/// date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunOrdersPast {
+    /// One that waited and was placed before this: no machine took it in time.
+    pub placed: OffsetDateTime,
+    /// One taken before this: no machine said how it went.
+    pub taken: OffsetDateTime,
+    /// One refused before this.
+    pub refused: OffsetDateTime,
+    /// A listener last heard before this.
+    pub heard: OffsetDateTime,
+}
+
 /// The moments before which records are past their date, for a pass at one time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cutoffs {
@@ -43,6 +62,8 @@ pub struct Cutoffs {
     pub tracker_writes: OffsetDateTime,
     /// The steps of the managed runs.
     pub run_steps: StepsPast,
+    /// The orders for members' machines, and their listeners.
+    pub run_orders: RunOrdersPast,
 }
 
 impl Cutoffs {
@@ -55,6 +76,12 @@ impl Cutoffs {
             run_steps: StepsPast {
                 ended: now - RUN_STEPS_KEPT,
                 silent: now - SILENT_RUN_STEPS_KEPT,
+            },
+            run_orders: RunOrdersPast {
+                placed: now - RUN_ORDERS_KEPT - RunOrder::WAITS,
+                taken: now - RUN_ORDERS_KEPT - RunOrder::ANSWERS,
+                refused: now - RUN_ORDERS_KEPT,
+                heard: now - RUN_ORDERS_KEPT,
             },
         }
     }

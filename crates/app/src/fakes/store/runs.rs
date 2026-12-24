@@ -29,6 +29,11 @@ impl RunsState {
         run
     }
 
+    /// Whether the project has a run of that key.
+    pub(super) fn has(&self, project: ProjectId, run: &RunKey) -> bool {
+        self.runs.contains_key(&(project, run.clone()))
+    }
+
     /// The member every run belongs to.
     pub(super) fn members(&self) -> impl Iterator<Item = (ProjectId, MemberId)> + '_ {
         self.runs.iter().map(|((p, _), run)| (*p, run.member))

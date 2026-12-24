@@ -7,8 +7,8 @@
  * claim up; record a pull request on a claim; send a session's heartbeat from a checkout on a
  * branch; report what a claim's branch changes as an integration does; take a slot; hold an item
  * back and complete one; escalate a work item to the project's arbiters; ask a member something on behalf of
- * their run; and run on an item as a member's machine does, reporting where the run stands and what its
- * agents did, step by step. Answers are parsed into the few values a case needs; a body of another shape is an error.
+ * their run; run on an item as a member's machine does, reporting where the run stands and what its
+ * agents did, step by step; and listen for what the board asks of that machine, take it and answer it. Answers are parsed into the few values a case needs; a body of another shape is an error.
  */
 
 /** How long a request may take, in milliseconds. */
@@ -73,7 +73,7 @@ function textUnder(body, key, field) {
 /**
  * @param {string} baseUrl
  * @param {string} token a member's bearer token
- * @param {'POST' | 'PUT'} method
+ * @param {'PATCH' | 'POST' | 'PUT'} method
  * @param {string} path
  * @param {unknown} payload
  * @param {number} expected the status a success answers
@@ -370,6 +370,18 @@ export async function holdItem(baseUrl, token, itemId, text) {
 }
 
 /**
+ * Changes what an item says to do.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {number} itemId
+ * @param {string} summary
+ * @returns {Promise<void>}
+ */
+export async function describeItem(baseUrl, token, itemId, summary) {
+  await send(baseUrl, token, 'PATCH', `/v1/items/${itemId}`, { summary, reason: 'More is known now.' }, 200);
+}
+
+/**
  * Completes the caller's claim of an item.
  * @param {string} baseUrl
  * @param {string} token the holder's token
@@ -396,9 +408,59 @@ export async function askFromRun(baseUrl, token, item, run, text) {
   await post(baseUrl, token, `/v1/items/${item}/run-question-hold`, { run, turn });
 }
 
+/** A machine as it names itself: 32 lowercase hexadecimal characters, and its host name. @typedef {{ id: string, host: string }} Machine */
+
+/** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], run?: string }} Order */
+
+/**
+ * Says that a checkout of `api` on a machine listens for what its member asks on the board, as the
+ * machine does every other second.
+ * @param {string} baseUrl
+ * @param {string} token the member's token
+ * @param {string} checkout
+ * @param {Machine} machine
+ * @param {{ room?: number, resting?: string[], repository?: string }} [over]
+ * @returns {Promise<Order[]>} what waits for that checkout
+ */
+export async function listenForRuns(baseUrl, token, checkout, machine, over = {}) {
+  const says = { machine, repository: 'api', room: 2, resting: [], ...over };
+  const body = await send(baseUrl, token, 'PUT', `/v1/run-listeners/${checkout}`, says, 200);
+  if (!isRecord(body) || !Array.isArray(body.waiting)) {
+    throw new Error('the answer says nothing of what waits');
+  }
+  return body.waiting;
+}
+
+/**
+ * Takes what the board asked, as the machine does before it begins; `run` is the key it made for a
+ * start, and none for anything else.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {number} order
+ * @param {string} checkout
+ * @param {string | null} [run]
+ * @returns {Promise<void>}
+ */
+export async function takeOrder(baseUrl, token, order, checkout, run = null) {
+  await send(baseUrl, token, 'POST', `/v1/run-orders/${order}/take`, { listener: checkout, run }, 200);
+}
+
+/**
+ * Answers what the board asked: done, or refused in the machine's own words.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {number} order
+ * @param {string} checkout
+ * @param {string | null} [refused]
+ * @returns {Promise<void>}
+ */
+export async function endOrder(baseUrl, token, order, checkout, refused = null) {
+  await send(baseUrl, token, 'POST', `/v1/run-orders/${order}/end`, { listener: checkout, refused }, 200);
+}
+
 /**
  * Where a run stands, as its machine reports it; what is left out reads as a first round at work.
- * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, reason?: string }} RunStanding
+ * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, reason?: string, machine?: Machine }} RunStanding
  */
 
 /**

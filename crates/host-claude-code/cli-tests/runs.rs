@@ -20,6 +20,8 @@ mod checks;
 mod ci;
 #[path = "diagnostics.rs"]
 mod diagnostics;
+#[path = "listen.rs"]
+mod listen;
 #[path = "managed_guest.rs"]
 mod managed_guest;
 #[path = "managed_hooks.rs"]

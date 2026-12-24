@@ -1,19 +1,21 @@
 // @ts-check
 /**
  * What the board shows and what a person did to it: the board and the open item as last read, the
- * filters, the form asked for, the last refusal, and the steps of the run a person looks at. Every
- * change goes to the server and the board is
- * read again; nothing is shown as done before the server says so.
- *
- * Several reads may be under way at once — one for an event, one after the person's own change — so
- * each is numbered, and an answer older than the one shown is dropped.
+ * filters, the form asked for, the last refusal, the steps of the run a person looks at, and what the
+ * person's machines do for the board. Every change goes to the server and the board is read again;
+ * nothing is shown as done before the server says so. The machines are read apart from the board, so
+ * a fault of theirs leaves it as it is.
  */
 
-import { openFeed } from './kanban-feed.js';
+import { UNREAD, createBrief } from './kanban-brief.js';
+import { hasOwnRunAtWork, ownRun } from './kanban-cards.js';
+import { withTending } from './kanban-control.js';
+import { openControlFeed } from './kanban-control-feed.js';
 import { pickedIn } from './kanban-filled.js';
 import { addressOf, placeOf } from './kanban-filter.js';
 import { holdToLift, planMove } from './kanban-moves.js';
-import { createdItem } from './kanban-outcomes.js';
+import { ITEM_CHANGED, createdItem } from './kanban-outcomes.js';
+import { createReads } from './kanban-reads.js';
 import { createSending } from './kanban-sending.js';
 
 /** How long what was said stays, in milliseconds. */
@@ -32,7 +34,7 @@ const SAID_MS = 5000;
 
 /**
  * A form a person asked for: about which item, and what they picked with it — where in the queue a
- * dragged card was dropped, or which hold to lift.
+ * dragged card was dropped, which hold to lift, or which run is meant.
  * @typedef {{ ask: import('./kanban-requests.js').Ask, id: number | null, pick: string }} Asked
  */
 
@@ -50,7 +52,10 @@ const SAID_MS = 5000;
  * @property {Opened | null} opened
  * @property {import('./kanban-feed.js').FeedState | null} feed the steps of the run in the window;
  *   `null` until the item says that the run is the viewer's
+ * @property {import('./kanban-control.js').Known} control what the viewer's machines do for the board
  * @property {Asked | null} asked
+ * @property {boolean} looked whether the machines were read since the form that is open asked for them
+ * @property {import('./kanban-brief.js').Brief} brief what the item of the last form of a claim says to do
  * @property {Refused | null} refused
  * @property {string} said the last thing done, for a moment
  * @property {{ card: number, turn: number }} focus the card to give the focus to, once per turn; an
@@ -68,6 +73,20 @@ const SAID_MS = 5000;
  */
 
 /** @typedef {ReturnType<typeof createKanban>} Kanban */
+
+/** The requests a machine of the viewer's is asked for. @type {ReadonlySet<import('./kanban-requests.js').Ask>} */
+const ASKS_MACHINE = new Set(/** @type {const} */ (['claim', 'stop', 'resume']));
+
+/**
+ * What each request is about when nothing was picked with it, for those that depend on what the card
+ * shows as the form opens: the hold that keeps the card where it is, or the run on it.
+ * @type {Readonly<Partial<Record<import('./kanban-requests.js').Ask, (card: import('./kanban-cards.js').Card) => string>>>}
+ */
+const MEANT = Object.freeze({
+  lift: (card) => String(holdToLift(card)?.id ?? ''),
+  stop: (card) => ownRun(card)?.run ?? '',
+  resume: (card) => ownRun(card)?.run ?? '',
+});
 
 /** What an open window shows. @param {Opened | null} opened @returns {import('./kanban-filter.js').Spot | null} */
 const spotOf = (opened) => (opened === null ? null : { item: opened.id, session: opened.session });
@@ -94,6 +113,16 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
     return before?.id === id ? { ...before, session } : { id, session, status: 'reading', item: null };
   };
 
+  const control = openControlFeed({
+    read: gateway.control,
+    timer,
+    hidden,
+    held: () => state.asked !== null && ASKS_MACHINE.has(state.asked.ask),
+    works: () => state.board?.cards.some(hasOwnRunAtWork) ?? false,
+    onChange: () => set({ control: control.state(), board: state.board === null ? null : tended(state.board) }),
+    onSignedOut: () => signedOut(),
+  });
+
   /** @type {KanbanState} */
   let state = {
     board: null,
@@ -102,29 +131,41 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
     filter: at.filter,
     opened: openedAt(at.spot, null),
     feed: null,
+    control: control.state(),
     asked: null,
+    looked: false,
+    brief: UNREAD,
     refused: null,
     said: '',
     focus: { card: 0, turn: 0 },
   };
   /** @type {Set<() => void>} */
   const listeners = new Set();
-  const stopped = new AbortController();
   /** @type {{ handle: H } | null} */
   let saying = null;
-  /** @type {import('./kanban-feed.js').Feed | null} */
-  let feed = null;
-  let asked = 0;
-  let shown = { board: 0, item: 0 };
 
   /** @param {Partial<KanbanState>} change */
   const set = (change) => {
     state = { ...state, ...change };
+    if (change.board) {
+      control.wake();
+    }
     listeners.forEach((listener) => listener());
   };
 
+  /**
+   * The board, each run on it with what its machine says of it.
+   * @param {import('./kanban-cards.js').Board} board
+   */
+  const tended = (board) => ({ ...board, cards: withTending(board.cards, control.state()) });
+
+  /** The page is told once, whichever of the reads under way finds it first. */
   const signedOut = () => {
-    feed?.stop();
+    if (state.stream === 'ended') {
+      return;
+    }
+    reads.leaveRun();
+    control.stop();
     set({ stream: 'ended' });
     onSignedOut();
   };
@@ -138,78 +179,36 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
     set({ said: words });
   };
 
-  /** @param {number} turn */
-  const readBoard = async (turn) => {
-    const answer = await gateway.board(stopped.signal);
-    if (turn < shown.board) {
-      return;
-    }
-    if (answer.kind === 'signed-out') {
-      signedOut();
-      return;
-    }
-    if (answer.kind === 'ok') {
-      shown = { ...shown, board: turn };
-      set({ board: answer.value, failed: false });
-      return;
-    }
-    set({ failed: true });
+  const reads = createReads({
+    read: {
+      ...gateway,
+      board: async (signal) => {
+        const answer = await gateway.board(signal);
+        return answer.kind === 'ok' ? { kind: 'ok', value: tended(answer.value) } : answer;
+      },
+    },
+    timer,
+    hidden,
+    state: () => state,
+    set,
+    onSignedOut: signedOut,
+  });
+
+  const brief = createBrief({ read: gateway.item, onChange: (read) => set({ brief: read }), onSignedOut: signedOut });
+
+  /** Reads the board and the open item again, and beside them what the machines do. */
+  const refresh = () => {
+    control.news();
+    return reads.all();
   };
 
-  /** @param {number} turn @param {number} id */
-  const readItem = async (turn, id) => {
-    const answer = await gateway.item(id, stopped.signal);
-    if (state.opened?.id !== id || turn < shown.item) {
-      return;
-    }
-    if (answer.kind === 'signed-out') {
-      signedOut();
-      return;
-    }
-    shown = { ...shown, item: turn };
-    const { session, item } = state.opened;
-    set({
-      opened: answer.kind === 'ok'
-        ? { id, session, status: 'shown', item: answer.value }
-        : { id, session, status: answer.kind, item: answer.kind === 'missing' ? null : item },
-    });
-    const before = feed;
-    watch();
-    if (feed === before) {
-      feed?.news();
-    }
-  };
-
-  /** Reads the steps of the run in the window, once the item says that the run is the viewer's. */
-  const watch = () => {
-    const { opened } = state;
-    const session = opened?.session ?? null;
-    const own = opened?.item?.runs.some(({ run, mine }) => mine && run === session?.run) === true;
-    const whose = own ? session : null;
-    if (feed?.whose.run === whose?.run && feed?.whose.helper === whose?.helper) {
-      return;
-    }
-    feed?.stop();
-    feed = null;
-    if (whose !== null) {
-      const opening = openFeed({
-        read: gateway.steps,
-        timer,
-        hidden,
-        onChange: () => set({ feed: opening.state() }),
-        onSignedOut: signedOut,
-      }, whose);
-      feed = opening;
-    }
-    set({ feed: feed?.state() ?? null });
-  };
-
-  /** Reads the board and the open item again. */
-  const refresh = async () => {
-    asked += 1;
-    const turn = asked;
-    const { opened } = state;
-    await Promise.all([readBoard(turn), ...(opened === null ? [] : [readItem(turn, opened.id)])]);
+  /**
+   * Reads again what shows that a request was made.
+   * @param {import('./kanban-requests.js').Ask} ask
+   */
+  const readBack = async (ask) => {
+    const machines = control.news();
+    await Promise.all([reads.all(), ...(ASKS_MACHINE.has(ask) || ask === 'withdraw' ? [machines] : [])]);
   };
 
   /**
@@ -219,13 +218,7 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
    */
   const show = (spot, change = {}) => {
     set({ ...change, opened: openedAt(spot, state.opened), asked: null, refused: null });
-    watch();
-  };
-
-  /** @param {number} id */
-  const read = (id) => {
-    asked += 1;
-    return readItem(asked, id);
+    reads.watch();
   };
 
   /** @param {number} id @returns {import('./kanban-cards.js').Card | null} */
@@ -235,22 +228,46 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
   const focusOn = (id) => ({ focus: { card: id, turn: state.focus.turn + 1 } });
 
   /**
-   * The form of a request. Which hold is lifted is settled here, so the form never turns to another
-   * when somebody else lifts it meanwhile: the one that was picked, or else the one that keeps the
-   * card where it is.
+   * The form of a request. Which hold it lifts, or which run it is about, is settled here, so the form
+   * never turns to another when the card does meanwhile: the one that was picked, or else the one the
+   * card shows now. What an item says is forgotten before the form of its claim is first drawn. What
+   * the machines do is not: until `looked`, the state has it as it was read for something else.
    * @param {import('./kanban-requests.js').Ask} ask
    * @param {number | null} id
    * @param {string} pick
-   * @returns {Pick<KanbanState, 'asked' | 'refused'>}
    */
-  const asking = (ask, id, pick) => {
-    const about = ask === 'lift' && pick === '' && id !== null ? card(id) : null;
-    return { asked: { ask, id, pick: about === null ? pick : String(holdToLift(about)?.id ?? '') }, refused: null };
+  const openForm = (ask, id, pick) => {
+    const about = pick === '' && id !== null ? card(id) : null;
+    if (ask === 'claim' && id !== null) {
+      brief.open(id);
+    }
+    const asked = { ask, id, pick: about === null ? pick : MEANT[ask]?.(about) ?? pick };
+    set({ asked, looked: false, refused: null });
+    if (ASKS_MACHINE.has(ask)) {
+      control.news().then(() => {
+        if (state.asked === asked) {
+          set({ looked: true });
+        }
+      });
+    }
+  };
+
+  /**
+   * Sends a change. When the item says something else than the person read, what it says now is read
+   * for them.
+   * @param {import('./kanban-gateway.js').Change} change
+   */
+  const deliver = async (change) => {
+    const answer = await gateway.send(change);
+    if (answer.kind === 'refused' && answer.code === ITEM_CHANGED) {
+      brief.again();
+    }
+    return answer;
   };
 
   const requests = createSending({
-    deliver: gateway.send,
-    readBack: refresh,
+    deliver,
+    readBack,
     say,
     redraw: () => set({}),
     onSignedOut: signedOut,
@@ -282,7 +299,7 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
         return Promise.resolve();
       }
       show(spot, { filter });
-      return spot === null ? Promise.resolve() : read(spot.item);
+      return spot === null ? Promise.resolve() : reads.item(spot.item);
     },
 
     /**
@@ -294,7 +311,7 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
       const spot = { item, session };
       address.push(addressOf({ filter: state.filter, spot }));
       show(spot);
-      return read(item);
+      return reads.item(item);
     },
 
     /** Closes the window and gives the focus back to the item's card. */
@@ -308,12 +325,18 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
 
     /** Reads the steps that come before the first one shown. */
     readOlderSteps() {
-      feed?.readOlder();
+      reads.olderSteps();
     },
 
     /** Reads the steps that came since the last one shown, at once. */
     readNewSteps() {
-      feed?.news();
+      reads.newSteps();
+    },
+
+    /** Reads at once what is not read while nobody can see the page: the steps and the machines. */
+    seenAgain() {
+      reads.newSteps();
+      control.news();
     },
 
     /** @param {Partial<import('./kanban-filter.js').Filter>} change */
@@ -330,7 +353,7 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
      * @param {string} [pick]
      */
     ask(ask, id, pick = '') {
-      set(asking(ask, id, pick));
+      openForm(ask, id, pick);
     },
 
     /** Closes the form and gives the focus back to the card it was about. */
@@ -352,9 +375,16 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
       }
       const plan = planMove(moved, to);
       if (plan.ok) {
-        set(asking(plan.request, id, plan.request === 'reorder' ? place : ''));
+        openForm(plan.request, id, plan.request === 'reorder' ? place : '');
       } else {
         set({ asked: null, refused: { id, why: plan.why, next: plan.next } });
+      }
+    },
+
+    /** Keeps the focus in the window of an item after what had it there is gone. @param {number} id */
+    keepFocus(id) {
+      if (state.opened?.id === id) {
+        set(focusOn(id));
       }
     },
 
@@ -394,8 +424,9 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
 
     /** Stops every read under way. */
     stop() {
-      stopped.abort();
-      feed?.stop();
+      reads.stop();
+      control.stop();
+      brief.stop();
       listeners.clear();
       if (saying !== null) {
         timer.clear(saying.handle);

@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use serde_json::json;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use yw_domain::report::MachineId;
 use yw_domain::run::step::{RunStep, RunStepBody};
 use yw_domain::run::{ChecksTally, RunReport, RunState};
 
@@ -112,7 +113,17 @@ fn the_server_hears_where_a_run_stands_until_its_pull_request_is_merged() {
     let claimed = &lab.item_json(&item)["claim"]["claimed_at"];
     let claimed = OffsetDateTime::parse(claimed.as_str().unwrap(), &Rfc3339).unwrap();
     assert_eq!(waits.items.all()[0].claimed_at, Some(claimed));
-    let numbers: Vec<_> = sent(&lab, &key).iter().map(|report| report.seq).collect();
+    let state = lab.journal(&key).ancestors().nth(4).unwrap().to_owned();
+    let id = fs::read(state.join("machine-id")).unwrap();
+    let id: MachineId = serde_json::from_slice(&id).unwrap();
+    let works_on = |report: &RunReport| report.machine.as_ref().map(|machine| machine.id.clone());
+    let reports = sent(&lab, &key);
+    assert!(
+        reports
+            .iter()
+            .all(|report| works_on(report) == Some(id.clone()))
+    );
+    let numbers: Vec<_> = reports.iter().map(|report| report.seq).collect();
     assert!(numbers.is_sorted_by(|a, b| a < b), "{numbers:?}");
     let mut done = vec![
         "preparing 1",

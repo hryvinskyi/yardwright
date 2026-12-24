@@ -751,6 +751,7 @@ all of this in one transaction, so it happens whole or not at all:
   to the next member waiting (`slot_force_released`, cause `member_removed`);
 - each hold of their worktree pools ends (`worktree_released`, cause `member_removed`);
 - what their managed runs did, step by step, is deleted: nobody else may read it;
+- what they asked of their machines in the browser is deleted, and their machines no longer count as listening;
 - they are marked removed (`member_removed`) and leave `GET /v1/members`;
 - yw tells the project, in one message from yw addressed to everyone, what was released (the first 20 of each
   kind by name, then how many more, however much they held).
@@ -770,9 +771,12 @@ docker compose exec yw /yw-server admin token rotate widgets bob
 ```
 
 This revokes every token of the member, ends the browser sessions those tokens opened, unlinks the member's
-notification channels, and prints one new token. The member signs in again with `yw login` and confirms each channel
-again with `yw notify`. The channels go because whoever held an old token could have linked a chat of their own, and a
-linked chat can answer the member's questions. Revoking one token by its prefix unlinks the channels of its member too.
+notification channels, forgets what was asked of the member's machines on the Kanban screen, and prints one new token.
+The member signs in again with `yw login`, confirms each channel again with `yw notify` and starts `yw run listen` again.
+The channels go because whoever held an old token could have linked a chat of their own, and a linked chat can answer the
+member's questions. The requests go because whoever held it could have asked for a run that no machine took yet. A run
+that began already goes on: the member stops it with `yw run stop`. Revoking one token by its prefix does the same to the
+channels and the requests of its member.
 
 ## How long records are kept
 
@@ -787,6 +791,7 @@ checkpointed.
 | Any other event of the log (a renewal, a grant, a slot, a message, a footprint, a worktree, a report, a managed run's state) | 90 days |
 | Where a managed run last stood, how it ended and why | for good |
 | What a managed run did, step by step | 30 days after the run ended; 90 days after its last report when it never said that it ended; until its member is removed, when that comes first. In a project that moved to another server too |
+| What a member asked of their machine in the browser | until it is carried out or its member puts it away; when it came to nothing, 7 days after it was refused or could no longer be taken or answered for. In a project that moved to another server too |
 | A day's report of a member's machine | as long as the events of that day (90 days) |
 | What an integration last said of a pull request | 90 days after it last reported the pull request |
 | That a session works in a checkout | an hour after the session last reported it, as long as the report counts; until the session ends, when it ends first |
@@ -950,6 +955,9 @@ can wait while the machine is offline. If the process has exited, start
 The web server records a reply and leaves the hold in place until the local handoff.
 Closing the browser does not cancel a run.
 
+`yw run listen` in the checkout does the same for every run of the project on that machine, and carries out what its
+member asks for on the Kanban screen (see [Runs asked for in the browser](#runs-asked-for-in-the-browser)).
+
 Browser alerts require permission on a secure origin and an open tab with live updates.
 They are independent of the delivery channels in `yw notify`. If a member reports a
 missing alert, check the Questions page, browser permission and the tab's alert setting.
@@ -958,6 +966,49 @@ After a delivering merge, `yw run status` waits for the project tracker to recor
 settlement. For a project without a tracker, an authorized importer or admin reports the verified merge via
 `POST /v1/prs/merged` with the forge's merge timestamp. Run `yw run status` again to record the checked evidence
 and finish settlement.
+
+### Runs asked for in the browser
+
+A member runs `yw run listen` on their own machine, in the checkout the runs are to start from
+(see [Start, stop and resume runs from the browser](../README.md#start-stop-and-resume-runs-from-the-browser)). It asks
+the server every 2 seconds what to do, and begins a separate `yw run` process for each thing. The server never connects
+to the machine.
+
+- **When it counts as listening.** From its first answer until it ends, or until the server has heard nothing of it for
+  45 seconds.
+- **One request, one process.** A request begins one process at most, also when the listener or the machine goes down in
+  between. The next listener says how a request went that the last one left. When it cannot tell, it refuses the request
+  and begins nothing: ask again.
+- **What it keeps.** `run-orders/` in the state directory, readable by the member alone, holds a directory for each
+  request under way. It is cleared once the server knows how the request went. When a process ends without a reason, the
+  refusal names the file with what it printed, and that file stays for 7 days. No line of it goes to the server.
+- **After a restart of the machine** start `yw run listen` again. It goes on with no run by itself: a run that nothing
+  works on says so on its card, and *Have it go on…* resumes it.
+- **An update of yw** (`yw self-update`) takes effect for the next process it begins. The listener itself stays on the
+  old version until you start it again.
+
+#### Who can start a run on your machine
+
+While `yw run listen` runs, whoever is signed in to the web pages as you can start, stop and resume runs in that
+checkout. Your yw token is enough to sign in there, and it lies in the credential store of every machine you ran
+`yw login` on. No other member can do it, an admin included, unless they have a token of yours. An admin can make a new
+token for you with `yw admin token rotate`, and whoever operates the server can change its database.
+
+What a request can say is limited to the item, a digest of what the item said to whoever asked, areas to add, the
+checkout and the key of a run. The digest can only stop a start: an item that says something else by then is not started.
+A request carries no command, no path and no setting. The item's title and text reach the agent as they do with
+`yw run`. What a run may do is decided on the machine, by `.git/yw/run.toml` and the settings of the agent's program
+(see [What an agent of a run may do](../README.md#what-an-agent-of-a-run-may-do)).
+
+To limit what can happen:
+
+- run `yw run listen` only while you want runs from the browser, with `--at-once` as low as you need: it counts the runs
+  of one project, so listeners of two projects allow twice as many;
+- keep `time` and `budget_usd` in `run.toml` at what one run may cost you: they hold for each run, not for all of them;
+- read the terminal: every request the machine took has a line there;
+- if a token may have leaked, stop the listener and have an admin rotate the token (see
+  [Rotating a token](#rotating-a-token)). That also forgets every request no run began for. A listener with a revoked
+  token ends by itself. Look at `yw run status` for runs you did not ask for.
 
 ### Require evidence before a push
 
@@ -1562,8 +1613,10 @@ reads, page by page, so reading them holds up no heartbeat or edit check.
   report the machine sends carries it.
 - **The machine's id.** The first report makes a random 128-bit id for the machine and keeps it in the state directory
   as `machine-id`; the server keeps each report by member, machine id and day, so a renamed machine keeps one report a
-  day and two machines of one name keep two. The id travels with the reports only and nobody is shown it. Deleting the
-  file makes the machine a new one.
+  day and two machines of one name keep two. The id also goes with each report of a managed run and with what
+  `yw run listen` says, so that the Kanban screen finds the machine a run works on. Only the member themselves can read
+  it there. Deleting the file makes the machine a new one: until a run reports again, the board does not know that this
+  machine works on it.
 - **The checkout key.** The first heartbeat or edit check that names a checkout makes 32 random bytes and keeps them in
   the state directory as `checkout-key`, readable by its user only. The checkout tokens the client sends are keyed with
   it, and it never leaves the machine. A key file other users can read is not used, so no checkout is named until its
@@ -1634,13 +1687,13 @@ board.
 
 **What moves:** the settings, the members with their yw tokens (as hashes, so each member keeps the token they have), the
 items with their fields, holds, notes, links, evidence and dependencies, the claims and grants, the conversations, the
-event log, the slots and worktree holds, where the managed runs stand, what the tracker read and wrote, and the members'
-GitHub tokens when both keys are given. The numbers of items, members and conversations stay the same, so a comment that names item 12 still does.
+event log, the slots and worktree holds, where the managed runs stand and the id and name of the machine each is on,
+what the tracker read and wrote, and the members' GitHub tokens when both keys are given. The numbers of items, members and conversations stay the same, so a comment that names item 12 still does.
 The numbers of events and of tracker actions change.
 
 **What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed
-runs did step by step and why they stopped, which only the member who ran them may read, and the search index, which the
-other server makes again within seconds of the import.
+runs did step by step and why they stopped, which only the member who ran them may read, what members asked of their
+machines in the browser, and the search index, which the other server makes again within seconds of the import.
 
 ### Before you start
 

@@ -10,6 +10,8 @@
 //! for it. The event stream is the one long-lived request; it has no total limit, notices a silent
 //! connection by its read limit, and reconnects where it left off.
 
+mod run_orders;
+
 use std::collections::VecDeque;
 use std::error::Error as _;
 use std::time::Duration;
@@ -179,7 +181,7 @@ struct EventsQuery {
     limit: Option<usize>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct Empty {}
 
 #[derive(Serialize)]

@@ -164,17 +164,19 @@ export const Block = ({ title, count = null, action = null, children }) => h(
   children,
 );
 
+/** A state in words, as a dot with them or as a tag. @param {{ label: import('./kanban-runs.js').Label }} props */
+export const StateLabel = ({ label: { words, drawn, tone } }) => (drawn === 'dot'
+  ? h('span', { class: 'state' }, h('i', { class: `s s--${tone}` }), words)
+  : h('span', { class: `tag${tone === 'plain' ? '' : ` tag--${tone}`}` }, words));
+
 /**
  * Where a managed run stands, and what is worth knowing beside it.
- * @param {{ run: import('./kanban-runs.js').Standing }} props
+ * @param {{ run: import('./kanban-runs.js').Standing, tended: import('./kanban-runs.js').Tended }} props
  */
-export function RunLine({ run }) {
-  const { words, drawn, tone } = runLabel(run);
+export function RunLine({ run, tended }) {
   const facts = runFacts(run);
   return [
-    drawn === 'dot'
-      ? h('span', { class: 'state' }, h('i', { class: `s s--${tone}` }), words)
-      : h('span', { class: `tag${tone === 'plain' ? '' : ` tag--${tone}`}` }, words),
+    h(StateLabel, { label: runLabel(run, tended) }),
     facts.length === 0 ? null : h('span', {}, facts.join(' · ')),
   ];
 }

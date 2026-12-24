@@ -1,0 +1,163 @@
+//! `PUT` and `DELETE /v1/run-listeners/{checkout}`: a checkout says that its machine listens for what
+//! its member asks from the browser, and hears what was asked; and that it listens no more.
+
+use std::collections::BTreeSet;
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde::{Deserialize, Serialize};
+
+use yw_app::use_cases::{ListenInput, ListenerOrders};
+use yw_domain::area::QualifiedArea;
+use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::repo::RepoId;
+use yw_domain::run::RunKey;
+use yw_domain::run::listener::RestingRuns;
+use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
+use yw_domain::session::CheckoutToken;
+
+use crate::auth::Authed;
+use crate::error::ApiError;
+use crate::fields::{MachineBody, checkout_in_path, made_run, parse, parse_required, required};
+use crate::http::AppState;
+use crate::views::{Done, reply};
+
+/// The body of `PUT /v1/run-listeners/{checkout}`.
+#[derive(Deserialize)]
+pub struct ListenBody {
+    machine: Option<MachineBody>,
+    repository: Option<String>,
+    room: Option<u32>,
+    resting: Option<Vec<String>>,
+}
+
+impl ListenBody {
+    fn input(self, checkout: CheckoutToken) -> Result<ListenInput, ApiError> {
+        let resting = required("resting", self.resting)?
+            .iter()
+            .map(|run| parse("resting", run, made_run))
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        Ok(ListenInput {
+            checkout,
+            machine: required("machine", self.machine)?.machine()?,
+            repository: parse_required("repository", self.repository.as_deref(), RepoId::parse)?,
+            room: required("room", self.room)?,
+            resting: RestingRuns::new(resting)
+                .map_err(|error| ApiError::invalid_field("resting", &error))?,
+        })
+    }
+}
+
+/// What a machine is told that listens.
+#[derive(Serialize)]
+struct ListenerAnswer {
+    /// What it was asked and has not taken, the one asked first first.
+    waiting: Vec<GivenOrder>,
+    /// What it took and has not said how it went.
+    taken: Vec<GivenOrder>,
+    /// The member's runs whose question has an answer they have not read.
+    answered: BTreeSet<RunKey>,
+}
+
+/// An order, as the machine that carries it out reads it.
+#[derive(Serialize)]
+struct GivenOrder {
+    id: RunOrderId,
+    #[serde(flatten)]
+    work: OrderedWork,
+}
+
+/// What is to be done.
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum OrderedWork {
+    Start {
+        item: ItemId,
+        /// The areas the run is to claim.
+        areas: BTreeSet<QualifiedArea>,
+        /// What the item said to the member who asked.
+        seen: ItemDigest,
+        /// The run that was begun; absent until the order is taken.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        run: Option<RunKey>,
+    },
+    Stop {
+        run: RunKey,
+    },
+    Resume {
+        run: RunKey,
+    },
+}
+
+impl GivenOrder {
+    fn of(order: RunOrder) -> Self {
+        let begun = match order.state {
+            OrderState::Taken { run, .. } => run,
+            OrderState::Waiting | OrderState::Refused { .. } => None,
+        };
+        Self {
+            id: order.id,
+            work: match order.wanted {
+                Wanted::Start { item, areas, seen } => OrderedWork::Start {
+                    item,
+                    areas,
+                    seen,
+                    run: begun,
+                },
+                Wanted::Stop { run } => OrderedWork::Stop { run },
+                Wanted::Resume { run } => OrderedWork::Resume { run },
+            },
+        }
+    }
+}
+
+impl ListenerAnswer {
+    fn of(orders: ListenerOrders) -> Self {
+        let given = |orders: Vec<RunOrder>| orders.into_iter().map(GivenOrder::of).collect();
+        Self {
+            waiting: given(orders.waiting),
+            taken: given(orders.taken),
+            answered: orders.answered,
+        }
+    }
+}
+
+/// Hears that a checkout of the caller's listens, and answers what it was asked.
+///
+/// # Errors
+/// `forbidden` for an integration; `invalid_request` for a segment that is no checkout token and
+/// for a field that breaks its rule; the answer for the use case's failure.
+pub async fn listen(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<ListenBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Path(segment) = path?;
+    let checkout = checkout_in_path(&segment)?;
+    let Json(body) = body?;
+    let input = body.input(checkout)?;
+    let orders = state.app.run_listeners.listen(&actor, input).await?;
+    Ok(reply(StatusCode::OK, &ListenerAnswer::of(orders)))
+}
+
+/// Hears that a checkout of the caller's listens no more; said again, it changes nothing.
+///
+/// # Errors
+/// `forbidden` for an integration; `invalid_request` for a segment that is no checkout token; the
+/// answer for the use case's failure.
+pub async fn leave(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Path(segment) = path?;
+    let checkout = checkout_in_path(&segment)?;
+    state.app.run_listeners.leave(&actor, &checkout).await?;
+    Ok(reply(StatusCode::OK, &Done {}))
+}

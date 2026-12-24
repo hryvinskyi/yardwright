@@ -5,6 +5,7 @@ use time::OffsetDateTime;
 
 use yw_app::use_cases::NamedRun;
 use yw_domain::handle::Handle;
+use yw_domain::run::listener::RunMachine;
 use yw_domain::run::{KeptSteps, RunKey, RunReason, RunStanding};
 
 use crate::ui::links::PersonView;
@@ -46,6 +47,8 @@ pub(super) struct RunView {
     standing: RunStanding,
     /// Why it stopped or waits; only its own member is told.
     reason: Option<RunReason>,
+    /// The machine it works on; only its own member is told.
+    machine: Option<RunMachine>,
     /// When it was first reported.
     started_at: Moment,
     /// When it was over; `None` while it goes on.
@@ -63,6 +66,7 @@ pub(super) fn shown(runs: &[NamedRun], viewer: &Handle, now: OffsetDateTime) -> 
             mine: named.holder == *viewer,
             standing: named.run.report.standing,
             reason: named.run.report.reason.clone(),
+            machine: named.run.report.machine.clone(),
             started_at: moment(named.run.started_at, now),
             ended_at: named.run.ended_at.map(|at| moment(at, now)),
             steps: (named.holder == *viewer).then(|| StepsView::of(&named.run.steps)),

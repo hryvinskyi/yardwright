@@ -422,7 +422,7 @@ a.sq:hover { transform: scale(1.2); }
 .board-top { position: static; background: none; backdrop-filter: none; }
 .board-new { margin-left: auto; }
 .icon { flex: none; width: 16px; height: 16px; }
-.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn:is(:disabled, [aria-disabled="true"]) { opacity: .5; cursor: not-allowed; }
 .btn--icon { width: 30px; padding: 0; }
 .btn--bad { background: var(--danger); border-color: var(--danger); color: var(--surface); font-weight: 600; }
 .board .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
@@ -518,12 +518,22 @@ a.sq:hover { transform: scale(1.2); }
 .choices, .similar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .choices legend, .similar legend { padding: 0 0 6px; font-size: 13px; font-weight: 500; }
 .choices .check:has(:disabled) { color: var(--text-3); }
-.choice { display: flex; gap: 10px; padding: 9px 12px; border: 1px solid var(--line-2); border-radius: 8px; font-size: 13px; cursor: pointer; }
+.choice { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; border: 1px solid var(--line-2); border-radius: 8px; font-size: 13px; cursor: pointer; }
 .choice:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .choice:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .choice input { margin: 2px 0 0; accent-color: var(--accent); outline: none; }
 .choice b { font-weight: 500; }
 .choice small { display: block; font-size: 12px; color: var(--text-2); }
+.choices > .hint { color: var(--text-2); }
+.choice > span { min-width: 0; overflow-wrap: anywhere; }
+.choice:has(:disabled) { color: var(--text-3); cursor: not-allowed; }
+.choice:has(:disabled) small { color: var(--text-3); }
+.brief { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.brief h3 { font-size: 13px; font-weight: 500; }
+/* The shades lie still at the edges and their covers move with the text, so a shade shows where the text goes on. */
+.brief__text { max-height: 180px; padding: 10px 12px; border-radius: 8px; background: linear-gradient(var(--sunk) 50%, transparent) top / 100% 32px no-repeat local, linear-gradient(transparent, var(--sunk) 50%) bottom / 100% 32px no-repeat local, linear-gradient(var(--line-2), transparent) top / 100% 14px no-repeat, linear-gradient(transparent, var(--line-2)) bottom / 100% 14px no-repeat, var(--sunk); font-size: 13px; color: var(--text-2); overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.form-stops { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.form-stops:empty { position: absolute; }
 .similar__row { display: grid; grid-template-columns: minmax(0, 1fr) 150px; align-items: center; gap: 10px; font-size: 13px; }
 
 .sheet { width: min(1080px, calc(100vw - 48px)); max-width: none; height: fit-content; min-height: min(600px, calc(100vh - 80px)); max-height: calc(100vh - 80px); margin: 56px auto 24px; padding: 0; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: var(--float); overflow: hidden; }
@@ -548,6 +558,12 @@ a.sq:hover { transform: scale(1.2); }
 .run__line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .run__why { overflow-wrap: anywhere; }
 .run__command { white-space: nowrap; }
+.order { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.order + .rowlist { margin-top: 10px; }
+.order .state { font-weight: 500; }
+:is(.card__meta, .run__line) :is(.tag, .state) { min-width: 0; border-radius: 10px; white-space: normal; overflow-wrap: anywhere; }
+:is(.card__meta, .run__line) .tag { padding-block: 2px; line-height: 1.4; }
+:is(.card__meta, .run__line) .state .s { flex: none; }
 .prose { max-width: 68ch; color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; text-wrap: pretty; }
 .edit { gap: 14px; }
 .msg__in .tag { margin-left: 6px; }

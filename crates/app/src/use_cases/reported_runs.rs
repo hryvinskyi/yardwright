@@ -168,6 +168,7 @@ mod tests {
                 claimed_at: None,
             }])
             .unwrap(),
+            machine: None,
         }
     }
 

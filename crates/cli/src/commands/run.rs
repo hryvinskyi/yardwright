@@ -15,9 +15,20 @@ mod lease;
 #[path = "run/lease/tests.rs"]
 mod lease_tests;
 #[cfg(unix)]
+mod listen;
+#[cfg(unix)]
+mod lock;
+#[cfg(unix)]
+mod order;
+#[cfg(unix)]
+mod patience;
+#[cfg(unix)]
 mod reconcile;
 #[cfg(unix)]
 mod report;
+#[cfg(test)]
+#[cfg(unix)]
+mod sample;
 #[cfg(unix)]
 mod steps;
 #[cfg(unix)]
@@ -44,10 +55,34 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
         }
         Some(RunAction::Status) => work::status(ctx).await,
         Some(RunAction::Reconcile { run }) => reconcile::run(&run, ctx).await,
-        Some(RunAction::Resume { run }) => work::resume(&run, ctx).await,
-        Some(RunAction::Stop { run }) => work::stop(&run, ctx).await,
+        Some(RunAction::Listen { at_once }) => listen::listen(at_once, ctx).await,
+        Some(RunAction::Resume { run, order: None }) => work::resume(&run, None, ctx).await,
+        Some(RunAction::Resume {
+            order: Some(order), ..
+        }) => {
+            order::carry_out(&order, ctx, async |order| {
+                work::resume_as_ordered(order, ctx).await
+            })
+            .await
+        }
+        Some(RunAction::Stop { run, order: None }) => work::stop(&run, ctx).await,
+        Some(RunAction::Stop {
+            order: Some(order), ..
+        }) => {
+            order::carry_out(&order, ctx, async |order| {
+                work::stop_as_ordered(order, ctx).await
+            })
+            .await
+        }
         Some(RunAction::Log { run }) => work::log(&run, ctx),
-        Some(RunAction::Watch { run }) => work::watch(&run, ctx).await,
+        Some(RunAction::Watch { run, once }) => {
+            let patience = if once {
+                work::Patience::Once
+            } else {
+                work::Patience::Endless
+            };
+            work::watch(&run, patience, ctx).await
+        }
         Some(RunAction::Answer { run, answer }) => work::answer(&run, answer, ctx).await,
         None => {
             let key = args.key.ok_or_else(|| {
@@ -56,7 +91,16 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
                     "Name the work item to run: yw run <item>.",
                 )
             })?;
-            work::start(&key, args.areas, args.related, args.wait_for_answers, ctx).await
+            let (areas, related, waits) = (args.areas, args.related, args.wait_for_answers);
+            match args.order {
+                None => work::start(&key, areas, related, waits, None, ctx).await,
+                Some(order) => {
+                    order::carry_out(&order, ctx, async |order| {
+                        work::start(&key, areas, related, waits, Some(order), ctx).await
+                    })
+                    .await
+                }
+            }
         }
     }
 }

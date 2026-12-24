@@ -1,0 +1,121 @@
+//! A checkout whose machine listens for what its member asks from the browser.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use time::{Duration, OffsetDateTime};
+
+use super::RunKey;
+use crate::ids::MemberId;
+use crate::repo::RepoId;
+use crate::report::MachineId;
+use crate::session::{CheckoutToken, HostName};
+
+/// The machine a run works on or a checkout is on, for its own member alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunMachine {
+    /// Its id, which tells it from another machine of the same name.
+    pub id: MachineId,
+    /// Its name, for a person to read.
+    pub host: HostName,
+}
+
+/// The runs that rest on a machine: no process there drives them, and an order can have one go on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "BTreeSet<RunKey>", into = "BTreeSet<RunKey>")]
+pub struct RestingRuns(BTreeSet<RunKey>);
+
+/// Why a list is not the runs that rest on a machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum RestingRunsError {
+    /// There are more than a listener may name.
+    #[error("a listener names 50 resting runs at most")]
+    TooMany,
+    /// A key does not have the form of those yw makes.
+    #[error("a resting run is named by a key yw made")]
+    NotMade,
+}
+
+impl RestingRuns {
+    /// The most runs a listener names.
+    pub const MAX: usize = 50;
+
+    /// The runs of these keys.
+    ///
+    /// # Errors
+    /// [`RestingRunsError`] for more than [`Self::MAX`] keys, and for one yw does not make.
+    pub fn new(runs: BTreeSet<RunKey>) -> Result<Self, RestingRunsError> {
+        if runs.len() > Self::MAX {
+            return Err(RestingRunsError::TooMany);
+        }
+        if !runs.iter().all(RunKey::is_made) {
+            return Err(RestingRunsError::NotMade);
+        }
+        Ok(Self(runs))
+    }
+
+    /// Every key.
+    pub fn all(&self) -> &BTreeSet<RunKey> {
+        &self.0
+    }
+}
+
+impl TryFrom<BTreeSet<RunKey>> for RestingRuns {
+    type Error = RestingRunsError;
+
+    fn try_from(runs: BTreeSet<RunKey>) -> Result<Self, Self::Error> {
+        Self::new(runs)
+    }
+}
+
+impl From<RestingRuns> for BTreeSet<RunKey> {
+    fn from(runs: RestingRuns) -> Self {
+        runs.0
+    }
+}
+
+/// What a listening checkout last said of itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunListener {
+    /// The member whose machine it is: the only one who sees it and asks anything of it.
+    pub member: MemberId,
+    /// The checkout, which tells it from the member's other listeners.
+    pub checkout: CheckoutToken,
+    /// The machine the checkout is on.
+    pub machine: RunMachine,
+    /// The repository checked out.
+    pub repository: RepoId,
+    /// How many more runs may begin there now.
+    pub room: u32,
+    /// The runs that rest there.
+    pub resting: RestingRuns,
+    /// When it was last heard.
+    pub seen_at: OffsetDateTime,
+}
+
+impl RunListener {
+    /// How long a listener that says nothing still counts as listening.
+    pub const SILENT: Duration = Duration::seconds(45);
+
+    /// How old the last word written down may grow while a listener repeats itself: well under
+    /// [`Self::SILENT`], so that one that goes on repeating itself never seems to have left.
+    pub const TOLD_EVERY: Duration = Duration::seconds(15);
+
+    /// Whether it listens at `now`.
+    pub fn is_listening(&self, now: OffsetDateTime) -> bool {
+        now - self.seen_at <= Self::SILENT
+    }
+
+    /// Whether this word is worth writing down over `kept`, the one written of the same checkout:
+    /// it says something else, or that one has grown old.
+    pub fn is_news(&self, kept: Option<&Self>) -> bool {
+        kept.is_none_or(|kept| {
+            self.machine != kept.machine
+                || self.repository != kept.repository
+                || self.room != kept.room
+                || self.resting != kept.resting
+                || self.seen_at - kept.seen_at > Self::TOLD_EVERY
+        })
+    }
+}

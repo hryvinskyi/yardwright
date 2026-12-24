@@ -16,7 +16,8 @@ use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, MemberId};
 use yw_domain::item::{Hold, ItemState, Stage};
 use yw_domain::review::ClaimState;
-use yw_domain::run::{RunKey, RunStanding, RunState, run_of_claim};
+use yw_domain::run::listener::RunMachine;
+use yw_domain::run::{KeptRun, RunKey, RunStanding, RunState, run_of_claim};
 
 use crate::ui::claims::classify::finished;
 use crate::ui::item::holds::{HoldRow, needs_person};
@@ -99,7 +100,8 @@ pub(super) struct Card {
     pub column: Column,
     /// Who holds it.
     pub claim: Option<ClaimTag>,
-    /// The managed run that works under the claim, or worked under it last.
+    /// The managed run that works under the claim, or worked under it last; on an item nobody holds,
+    /// one that is being made ready.
     pub run: Option<RunTag>,
     /// Who completed it, and when.
     pub done: Option<DoneTag>,
@@ -134,6 +136,31 @@ pub(super) struct RunTag {
     /// Where it stands.
     #[serde(flatten)]
     pub standing: RunStanding,
+    /// The machine it works on; only its own member is told.
+    pub machine: Option<RunMachine>,
+    /// Whose it is, where there is no claim to say it.
+    #[serde(flatten)]
+    pub runner: Option<RunnerTag>,
+}
+
+/// The member who runs a run.
+#[derive(Debug, Serialize)]
+pub(super) struct RunnerTag {
+    /// The member.
+    pub holder: PersonView,
+    /// Whether that is the viewer.
+    pub mine: bool,
+}
+
+impl RunTag {
+    fn of(run: &KeptRun, runner: Option<RunnerTag>) -> Self {
+        Self {
+            run: run.run.clone(),
+            standing: run.report.standing,
+            machine: run.report.machine.clone(),
+            runner,
+        }
+    }
 }
 
 /// The completion on a card.
@@ -187,7 +214,7 @@ pub(super) struct Reading<'a> {
     pub held: &'a BTreeMap<ItemId, ItemState>,
     /// The questions of the viewer's runs.
     pub questions: &'a [RunQuestion],
-    /// The runs that work or worked on the items somebody holds.
+    /// The runs that work or worked on the items somebody holds and on those that wait to be claimed.
     pub runs: &'a [NamedRun],
     /// The holds with which any member's run waits for an answer.
     pub asking: &'a BTreeSet<HoldId>,
@@ -237,6 +264,7 @@ pub(super) fn cards(reading: &Reading<'_>) -> Vec<Card> {
         };
         Card {
             reasons,
+            run: being_made_ready(entry.item.id, reading),
             ..open_card(entry.item, column, reading)
         }
     });
@@ -253,6 +281,26 @@ pub(super) fn cards(reading: &Reading<'_>) -> Vec<Card> {
         .chain(completed)
         .filter(|card| seen.insert(card.id))
         .collect()
+}
+
+/// The run being made ready for an item nobody holds: it claims the item only once its worktree
+/// stands. Of several it is the viewer's own, and among those the one started last.
+fn being_made_ready(item: ItemId, reading: &Reading<'_>) -> Option<RunTag> {
+    reading
+        .runs
+        .iter()
+        .filter(|named| {
+            let report = &named.run.report;
+            report.standing.state == RunState::Preparing
+                && report.items.all().iter().any(|of| of.item == item)
+                && named.run.is_at_work(None, reading.now)
+        })
+        .map(|named| (named.holder == *reading.viewer, named))
+        .max_by_key(|(mine, named)| (*mine, named.run.started_at))
+        .map(|(mine, named)| {
+            let holder = PersonView::of(&named.holder);
+            RunTag::of(&named.run, Some(RunnerTag { holder, mine }))
+        })
 }
 
 /// The card of an item nobody holds.
@@ -297,10 +345,7 @@ fn claimed_card(held: &HeldItem, silent: bool, reading: &Reading<'_>) -> Card {
             silent,
             since: moment(claim.claimed_at, reading.now),
         }),
-        run: run.map(|run| RunTag {
-            run: run.run.clone(),
-            standing: run.report.standing,
-        }),
+        run: run.map(|run| RunTag::of(run, None)),
         reasons: holds
             .iter()
             .map(|hold| Reason::Hold {

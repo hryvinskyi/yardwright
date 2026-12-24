@@ -47,6 +47,7 @@ mod forge;
 mod index;
 mod ingest;
 mod outbox;
+mod run_orders;
 mod runs;
 mod tracker_tokens;
 
@@ -55,6 +56,7 @@ use forge::ForgeState;
 use index::IndexState;
 use ingest::IngestState;
 use outbox::OutboxState;
+use run_orders::RunOrdersState;
 use runs::RunsState;
 use tracker_tokens::TrackerTokenState;
 
@@ -131,6 +133,7 @@ struct State {
     slots: BTreeMap<ProjectId, SlotBoard>,
     worktrees: BTreeMap<(ProjectId, PoolKey), WorktreePool>,
     runs: RunsState,
+    run_orders: RunOrdersState,
     deliveries: BTreeMap<(ProjectId, MemberId, DeliverySubject), Delivery>,
     raised: BTreeMap<(ProjectId, MessageId), (MemberId, OffsetDateTime)>,
     run_question_opt_ins: BTreeSet<(ProjectId, MemberId, ChannelKind)>,
@@ -399,7 +402,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 46] = [
+        let checks: [(&'static str, bool); 49] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -581,6 +584,18 @@ impl State {
             ),
             ("a run", self.runs.members().all(|(p, m)| member(p, m))),
             ("a run's item", self.runs.items().all(|(p, i)| item(p, i))),
+            (
+                "a listener's or an order's member",
+                self.run_orders.members().all(|(p, m)| member(p, m)),
+            ),
+            (
+                "an order's item",
+                self.run_orders.items().all(|(p, i)| item(p, i)),
+            ),
+            (
+                "an order's run",
+                self.run_orders.runs().all(|(p, run)| self.runs.has(p, run)),
+            ),
             (
                 "a delivery",
                 self.deliveries.iter().all(|((p, m, _), d)| {

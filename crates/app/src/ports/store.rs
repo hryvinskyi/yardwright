@@ -60,6 +60,7 @@ use yw_domain::worktree::{PoolKey, WorktreePool};
 use super::forge_rows::ForgeRows;
 use super::ingest_rows::TrackerIngestRows;
 use super::outbox::{TrackerActionRows, TrackerStateRows};
+use super::run_orders::RunOrderRows;
 use super::run_rows::RunRows;
 use super::search::ItemIndexRows;
 use super::tracker::TrackerTokenRows;
@@ -137,6 +138,7 @@ pub trait Tx:
     + SlotRows
     + WorktreeRows
     + RunRows
+    + RunOrderRows
     + DeliveryRows
     + RaisedRows
     + NotifyRows

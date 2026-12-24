@@ -14,11 +14,18 @@ use crate::text::{has_control, is_slug, one_line, string_value};
 
 mod helpers;
 mod kept_steps;
+pub mod listener;
+pub mod order;
 pub mod step;
 
 pub use helpers::{HelperNews, HelperWord, RunHelper};
 pub use kept_steps::KeptSteps;
+use listener::RunMachine;
 
+#[cfg(test)]
+mod listener_tests;
+#[cfg(test)]
+mod order_tests;
 #[cfg(test)]
 mod tests;
 
@@ -349,6 +356,10 @@ pub struct RunReport {
     pub reason: Option<RunReason>,
     /// What it works on.
     pub items: RunItems,
+    /// The machine it works on, for the person who runs it alone; `None` from a yw that does not
+    /// name it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<RunMachine>,
 }
 
 /// What becomes of a report.
@@ -430,12 +441,13 @@ impl KeptRun {
         }
     }
 
-    /// The run as `viewer` may read it: why it stopped, and how far its steps go, is for the member
-    /// who runs it alone.
+    /// The run as `viewer` may read it: why it stopped, which machine it works on and how far its
+    /// steps go are for the member who runs it alone.
     #[must_use]
     pub fn as_read_by(mut self, viewer: MemberId) -> Self {
         if viewer != self.member {
             self.report.reason = None;
+            self.report.machine = None;
             self.steps = KeptSteps::default();
         }
         self

@@ -14,7 +14,8 @@
 //! - `GET /ui/kanban` and `GET /ui/kanban/items/{item}`: the board, and an item's window over it,
 //!   with `…/runs/{run}` and `…/runs/{run}/agents/{helper}` for what a run and a helper of it did;
 //! - `/ui/api/…`: what the board's script reads, and the changes a person makes to an item from it,
-//!   by the handlers of the same routes under `/v1` ([`api`]);
+//!   by the handlers of the same routes under `/v1`, and what they ask of a machine of theirs that
+//!   listens ([`api`]);
 //! - `GET /ui/questions` and `POST /ui/questions/{item}/{run}/{turn}/answer`: questions awaiting
 //!   the member and the answer to one turn;
 //! - `POST /ui/questions/alerts/{kind}`: opt into or out of alerts on a confirmed channel;
@@ -54,6 +55,7 @@ mod now;
 mod questions;
 mod queue;
 mod render;
+mod run_control;
 mod run_feed;
 mod search;
 mod session;

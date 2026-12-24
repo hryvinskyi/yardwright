@@ -259,7 +259,8 @@ async fn the_board_tells_the_viewers_work_from_another_members_and_what_was_comp
 }
 
 #[tokio::test]
-async fn a_teammates_run_moves_the_card_and_why_it_stopped_is_told_to_them_alone() {
+async fn a_teammates_run_moves_the_card_and_why_it_stopped_and_where_it_works_is_told_to_them_alone()
+ {
     let desk = Desk::new().await;
     let world = &desk.world;
     let item = world.item(&desk.alice, None, "Round the bill").await;
@@ -272,6 +273,7 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_is_told_to_them_alone
         )
         .await;
     let run = "r-0123456789ab";
+    let machine = json!({"id": "00000000000000000000000000000b0b", "host": "bob-mac"});
     let (bob, claimed_at) = (&desk.bob, &claimed.body["claim"]["claimed_at"]);
     let report = |seq: u64, state: &'static str, reason: Value| {
         let body = json!({
@@ -282,6 +284,7 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_is_told_to_them_alone
             "round": 2,
             "checks": {"passed": 4, "total": 5},
             "reason": reason,
+            "machine": machine,
         });
         async move {
             let path = format!("/v1/runs/{run}");
@@ -300,6 +303,7 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_is_told_to_them_alone
             "held_up": false,
             "round": 2,
             "checks": {"passed": 4, "total": 5},
+            "machine": null,
         })
     );
 
@@ -309,16 +313,70 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_is_told_to_them_alone
     assert_eq!(stopped["run"].get("reason"), None, "{stopped}");
     let window = format!("{BOARD}/items/{item}");
     let bobs = sign_in(world, &desk.bob).await;
-    for (browser, mine, reason, steps) in [
-        (&desk.browser, false, Value::Null, Value::Null),
-        (&bobs, true, json!("The disk is full"), json!("none")),
+    let board = bobs.script(world, Method::GET, BOARD, None).await;
+    let theirs = card(&board.body, item).unwrap();
+    assert_eq!(theirs["run"]["machine"], machine, "{theirs}");
+    for (browser, mine, reason, steps, works_on) in [
+        (&desk.browser, false, Value::Null, Value::Null, &Value::Null),
+        (
+            &bobs,
+            true,
+            json!("The disk is full"),
+            json!("none"),
+            &machine,
+        ),
     ] {
         let read = browser.script(world, Method::GET, &window, None).await;
         let shown = &read.body["runs"][0];
         assert_eq!(shown["holder"]["handle"], "bob", "{}", read.body);
         assert_eq!((&shown["mine"], &shown["reason"]), (&json!(mine), &reason));
         assert_eq!(shown["steps"], steps, "what is kept of it is theirs alone");
+        assert_eq!(&shown["machine"], works_on);
         assert_eq!(shown["state"], "implementing");
+    }
+}
+
+#[tokio::test]
+async fn a_run_being_made_ready_is_on_the_card_of_its_item_before_there_is_a_claim() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let item = world.item(&desk.alice, None, "Round the bill").await;
+    let run = "r-0123456789ab";
+    let machine = json!({"id": "00000000000000000000000000000b0b", "host": "bob-mac"});
+    let report = json!({
+        "seq": 1, "items": [{"item": item}], "state": "preparing", "round": 1, "machine": machine,
+    });
+    let path = format!("/v1/runs/{run}");
+    let told = world.put(&desk.bob, &path, report).await;
+    assert_eq!(told.status, StatusCode::OK, "{}", told.body);
+
+    let bobs = sign_in(world, &desk.bob).await;
+    for (browser, mine, works_on) in [
+        (&desk.browser, false, &Value::Null),
+        (&bobs, true, &machine),
+    ] {
+        let board = browser.script(world, Method::GET, BOARD, None).await;
+        let card = card(&board.body, item).unwrap();
+        assert_eq!(
+            (&card["column"], &card["claim"]),
+            (&json!("ready"), &Value::Null)
+        );
+        let shown = &card["run"];
+        let holder = &shown["holder"];
+        assert_eq!(holder["handle"], "bob", "{card}");
+        assert_eq!(
+            shown,
+            &json!({
+                "run": run,
+                "state": "preparing",
+                "held_up": false,
+                "round": 1,
+                "checks": null,
+                "machine": works_on,
+                "holder": holder,
+                "mine": mine,
+            })
+        );
     }
 }
 

@@ -1,0 +1,49 @@
+use yw_run::{Questions, Step};
+
+use super::*;
+use crate::commands::run::sample::record;
+
+fn answered() -> Step {
+    Step::Answered("Zero.".to_owned())
+}
+
+/// A run that has asked `turns` times, the last question with its answer still to come.
+fn asking(turns: u32, told: bool) -> Record {
+    let question = || Questions::new(vec!["Which rate?".to_owned()]).unwrap();
+    let mut steps = vec![Step::Asked(question())];
+    for _ in 1..turns {
+        steps.extend([answered(), Step::Asked(question())]);
+    }
+    let mut record = record(steps, true);
+    record.told = told;
+    record
+}
+
+fn after(step: Step) -> Record {
+    record(
+        vec![
+            Step::Asked(Questions::new(vec!["Which rate?".to_owned()]).unwrap()),
+            answered(),
+            step,
+        ],
+        true,
+    )
+}
+
+#[test]
+fn a_run_that_the_answer_ended_is_told_to_be_over_and_not_to_go_on() {
+    let told = |now: &Record| became(Aim::Answer, 1, now);
+    assert_eq!(told(&asking(1, true)), None);
+    assert_eq!(told(&after(Step::Implemented)), Some(News::GoesOn));
+    assert_eq!(told(&asking(2, false)), Some(News::GoesOn));
+    let stopped = Some(News::Over("stopped".to_owned()));
+    assert_eq!(told(&after(Step::Stopped)), stopped);
+}
+
+#[test]
+fn a_question_is_told_to_be_on_its_item_once_it_is() {
+    let asked = |now: &Record| became(Aim::Ask, 1, now);
+    assert_eq!(asked(&asking(1, false)), None);
+    assert_eq!(asked(&asking(1, true)), Some(News::Asked));
+    assert_eq!(asked(&after(Step::Implemented)), None);
+}

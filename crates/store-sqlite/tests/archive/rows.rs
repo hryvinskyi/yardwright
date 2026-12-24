@@ -106,7 +106,13 @@ INSERT INTO worktree_holds VALUES
         'The sort', ~51, 1100, 1101, 1);
 INSERT INTO runs VALUES
     ({p}, 'r-0123456789ab', ~11, 4, 'failed', 1, 2, 3, 4, 'The disk is full', 1102, 1103, 1104, 1, 2,
-        1);
+        1, 'fedcba9876543210fedcba9876543210', 'desktop');
+INSERT INTO run_listeners VALUES
+    ({p}, ~11, '0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210', 'desktop',
+        'default', 3, '["r-0123456789ab"]', 1107);
+INSERT INTO run_orders VALUES
+    (~1, {p}, ~11, '0123456789abcdef0123456789abcdef', 'desktop', 'stop', NULL, 'r-0123456789ab',
+        '[]', NULL, 1108, NULL, NULL, NULL, NULL);
 INSERT INTO run_steps VALUES
     ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}');
 INSERT INTO run_items VALUES ({p}, 'r-0123456789ab', 0, ~51, 1105);

@@ -15,6 +15,8 @@
 //! child process it spawns) or from a runtime of its own. Setting up projects and members goes
 //! through the use cases directly, as no route creates a project.
 
+mod browser;
+
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
@@ -38,8 +40,8 @@ use yw_app::ports::{Clock, Meaning, StepPage, StepsOf, TokenTools, TrackerOff, T
 use yw_app::public_url::PublicUrl;
 use yw_app::use_cases::{
     Addressees, ClaimItemInput, CreateMemberInput, FootprintInput, FootprintRecorded,
-    InitProjectInput, LinkReport, NewMember, NotifySweep, PrReport, ReportedEnd, SendReport,
-    StartThreadInput, UseCases,
+    InitProjectInput, ItemContextInput, LinkReport, NewMember, NotifySweep, PrReport, ReportedEnd,
+    RunOrderAsk, SendReport, StartThreadInput, UseCases, digest_of_item,
 };
 use yw_app::{Actor, Dependencies};
 use yw_domain::commit::CommitSha;
@@ -53,6 +55,7 @@ use yw_domain::radar::{BranchName, FootprintBase};
 use yw_domain::review::PrRef;
 use yw_domain::run::step::RunStep;
 use yw_domain::run::{RunKey, RunReport};
+use yw_domain::session::CheckoutToken;
 use yw_domain::settings::SettingsDocument;
 use yw_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
@@ -66,6 +69,7 @@ use yw_server::versions::ClientVersions;
 use yw_store_sqlite::SqliteStore;
 use yw_token_cipher::{OsNonces, TokenKey, XChaChaSealer};
 
+pub use browser::Browser;
 pub use yw_fake_endpoints::Mail;
 
 /// When every test server's clock starts.
@@ -823,6 +827,38 @@ impl TestServer {
             }
             steps.extend(page);
         }
+    }
+
+    /// Asks, as `who` does in the browser, for a run of `item` over `areas` in their checkout
+    /// `listener`, which listens. Answers the order's id.
+    ///
+    /// # Errors
+    /// When the checkout is malformed, the item cannot be read, or the order is refused.
+    pub fn ask_to_start(
+        &self,
+        who: &Person,
+        item: u64,
+        areas: &[&str],
+        listener: &str,
+    ) -> Setup<u64> {
+        let asked = ItemContextInput {
+            item: ItemId(item),
+            notes_budget: 0,
+        };
+        let read = self
+            .runtime
+            .block_on(self.app.item_context.execute(&who.actor, asked))
+            .map_err(failed("the item is read"))?;
+        let ask = RunOrderAsk::Start {
+            seen: digest_of_item(&read.state).map_err(failed("the item is read"))?,
+            item: ItemId(item),
+            areas: areas.iter().map(|area| (*area).to_owned()).collect(),
+            listener: CheckoutToken::parse(listener).map_err(failed("the checkout is named"))?,
+        };
+        self.runtime
+            .block_on(self.app.run_orders.place(&who.actor, ask))
+            .map(|placed| placed.order.id.0)
+            .map_err(failed("the run is asked for"))
     }
 
     /// Reports, as the integration `importer`, that the branch `branch` of the claim on `item`

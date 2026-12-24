@@ -604,7 +604,7 @@ pub async fn get(
             },
         )
         .await?;
-    let mut answer = ItemAnswer::of(view, context);
+    let mut answer = ItemAnswer::of(view, context)?;
     answer.fit(ITEM_ANSWER_LIMIT);
     Ok(reply(StatusCode::OK, &answer))
 }

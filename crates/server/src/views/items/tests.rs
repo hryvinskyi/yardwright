@@ -63,6 +63,7 @@ fn answer(notes: Vec<NoteView>, evidence: Vec<EvidenceView>) -> ItemAnswer {
     ItemAnswer {
         item: item(),
         claim: None,
+        digest: ItemDigest::parse(&"a".repeat(64)).unwrap(),
         context: ContextView {
             stage: Stage::Open,
             severity: None,

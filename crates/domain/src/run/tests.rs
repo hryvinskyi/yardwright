@@ -1,4 +1,7 @@
+use super::listener::RunMachine;
 use super::*;
+use crate::report::MachineId;
+use crate::session::HostName;
 use crate::testing::{ALICE, BOB, at};
 
 const ITEM: ItemId = ItemId(42);
@@ -27,6 +30,14 @@ fn report(seq: u64) -> RunReport {
         standing: standing(RunState::Implementing),
         reason: None,
         items: items(Some(0)),
+        machine: None,
+    }
+}
+
+fn alice_mac() -> RunMachine {
+    RunMachine {
+        id: MachineId::from_bits(1),
+        host: HostName::parse("alice-mac").unwrap(),
     }
 }
 
@@ -165,11 +176,32 @@ fn a_later_report_moves_the_run_when_others_see_it_differ() {
     for (index, change) in seen.into_iter().enumerate() {
         assert_eq!(moved(change), Reported::Taken { moved: true }, "{index}");
     }
-    assert_eq!(
-        moved(|next| next.reason = RunReason::of("the disk is full")),
-        Reported::Taken { moved: false }
-    );
+    let unseen: [fn(&mut RunReport); 2] = [
+        |next| next.reason = RunReason::of("the disk is full"),
+        |next| next.machine = Some(alice_mac()),
+    ];
+    for (index, change) in unseen.into_iter().enumerate() {
+        assert_eq!(moved(change), Reported::Taken { moved: false }, "{index}");
+    }
     assert_eq!(decide_report(None, &kept), Reported::Taken { moved: true });
+}
+
+#[test]
+fn the_machine_a_run_works_on_is_told_to_its_own_member_alone() {
+    let mut run = kept("r-1", ALICE, 0, 0, None);
+    run.report.machine = Some(alice_mac());
+    assert_eq!(run.clone().as_read_by(BOB).report.machine, None);
+    assert_eq!(run.as_read_by(ALICE).report.machine, Some(alice_mac()));
+}
+
+#[test]
+fn a_report_that_names_no_machine_is_read_and_written_without_one() {
+    let written = serde_json::to_value(report(1)).unwrap();
+    assert_eq!(written.get("machine"), None);
+    assert_eq!(
+        serde_json::from_value::<RunReport>(written).unwrap(),
+        report(1)
+    );
 }
 
 #[test]

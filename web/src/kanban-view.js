@@ -177,7 +177,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
   const narrowed = narrows(state.filter);
   const seen = filtered(board.cards, state.filter);
   /** @type {Drawing} */
-  const drawing = { kanban, writable, opened: opened?.id ?? null, menu, setMenu, actions, drag, setDrag, now };
+  const drawing = { kanban, writable, control: state.control, opened: opened?.id ?? null, menu, setMenu, actions, drag, setDrag, now };
   const columns = COLUMNS.map((column) => ({
     column,
     cards: seen.filter((card) => card.column === column.id),
@@ -239,6 +239,9 @@ export function KanbanView({ kanban, state, root, page, now }) {
         key: `${asked.ask} ${asked.id ?? ''}`,
         kanban,
         board,
+        control: state.control,
+        looked: state.looked,
+        brief: state.brief,
         ask: asked.ask,
         id: asked.id,
         pick: asked.pick,

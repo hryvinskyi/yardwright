@@ -14,9 +14,10 @@ mod use_cases {
     use yw_app::ports::Store;
     use yw_app::use_cases::{
         Addressees, ClaimItemInput, ClaimMade, CreateItemInput, CreateMemberInput, DeliveryAsk,
-        EventCursor, HoldMode, InitProjectInput, ItemQuery, NarrowClaimInput, NewMember,
-        RegisterSessionInput, ReleaseSlotInput, StartThreadInput, TakeOverInput, TakeSlotInput,
-        TookKind, TookSlot, UseCases,
+        EventCursor, HoldMode, InitProjectInput, ItemContextInput, ItemQuery, ListenInput,
+        NarrowClaimInput, NewMember, RegisterSessionInput, ReleaseSlotInput, RunOrderAsk,
+        StartThreadInput, TakeOverInput, TakeSlotInput, TookKind, TookSlot, UseCases,
+        digest_of_item,
     };
     use yw_app::{Actor, AppError, Dependencies};
     use yw_domain::claim::{ClaimOutcome, ClaimRefused, TakeoverRefused};
@@ -27,6 +28,11 @@ mod use_cases {
     use yw_domain::member::{DisplayName, Role};
     use yw_domain::message::{Body, SessionLabel, Subject};
     use yw_domain::project::ProjectSlug;
+    use yw_domain::repo::RepoId;
+    use yw_domain::report::MachineId;
+    use yw_domain::run::RunKey;
+    use yw_domain::run::listener::{RestingRuns, RunMachine};
+    use yw_domain::run::order::ItemDigest;
     use yw_domain::session::{AgentLabel, HostName};
     use yw_domain::settings::SettingsDocument;
     use yw_domain::slot::{Purpose, SlotName};
@@ -138,6 +144,16 @@ mod use_cases {
             .item
             .item
             .id
+    }
+
+    /// What the item says to do now, as a member who asks for a run of it names it.
+    async fn said_by(app: &UseCases, actor: &Actor, item: ItemId) -> ItemDigest {
+        let asked = ItemContextInput {
+            item,
+            notes_budget: 0,
+        };
+        let read = app.item_context.execute(actor, asked).await.unwrap();
+        digest_of_item(&read.state).unwrap()
     }
 
     struct Racer {
@@ -729,6 +745,55 @@ mod use_cases {
                 .iter()
                 .all(|e| e.event.project == alice.project)
         );
+    }
+
+    /// Two processes of one checkout that take the same order at the same moment, each with the key
+    /// of a run of its own: the one that is told no begins nothing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn an_order_taken_twice_at_once_is_given_once() {
+        let race = Race::new().await;
+        let (app, admin) = (&race.world.app, &race.admin);
+        let item = create_item(app, admin, 1).await;
+        let said = ListenInput {
+            checkout: checkout('a'),
+            machine: RunMachine {
+                id: MachineId::from_bits(1),
+                host: HostName::parse("alice-mac").unwrap(),
+            },
+            repository: RepoId::parse("default").unwrap(),
+            room: 3,
+            resting: RestingRuns::default(),
+        };
+        app.run_listeners.listen(admin, said).await.unwrap();
+        let ask = RunOrderAsk::Start {
+            item,
+            areas: Vec::new(),
+            listener: checkout('a'),
+            seen: said_by(app, admin, item).await,
+        };
+        let order = app.run_orders.place(admin, ask).await.unwrap().order.id;
+        let mut tasks = Vec::new();
+        for n in 0..RACERS {
+            let race = race.clone();
+            tasks.push(tokio::spawn(async move {
+                let run = RunKey::parse(&format!("r-{n:012x}")).unwrap();
+                let listeners = &race.world.app.run_listeners;
+                let here = checkout('a');
+                let given = listeners.take(&race.admin, order, &here, Some(run.clone()));
+                (run, given.await)
+            }));
+        }
+        let mut winners = Vec::new();
+        for task in tasks {
+            let (run, given) = task.await.unwrap();
+            match given {
+                Ok(()) => winners.push(run),
+                Err(refused) => assert_eq!(refused.code(), "run_order_gone"),
+            }
+        }
+        let shown = app.run_orders.shown(admin).await.unwrap().orders;
+        assert_eq!(winners.len(), 1, "{winners:?}");
+        assert_eq!(shown[0].run.as_ref(), winners.first());
     }
 
     #[tokio::test]

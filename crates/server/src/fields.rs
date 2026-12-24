@@ -3,14 +3,20 @@
 
 use std::fmt::Display;
 
+use serde::Deserialize;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use yw_app::AppError;
 use yw_app::error::Missing;
 use yw_app::use_cases::EventCursor;
-use yw_domain::ids::{ActionId, EventId, GrantId, HoldId, ItemId, MessageId, SessionId, ThreadId};
+use yw_domain::ids::{
+    ActionId, EventId, GrantId, HoldId, ItemId, MessageId, RunOrderId, SessionId, ThreadId,
+};
+use yw_domain::report::MachineId;
 use yw_domain::run::RunKey;
+use yw_domain::run::listener::RunMachine;
+use yw_domain::session::{CheckoutToken, HostName};
 
 use crate::error::ApiError;
 
@@ -69,16 +75,22 @@ fn record_id(number: u64) -> Option<u64> {
     (1..=MAX_RECORD_ID).contains(&number).then_some(number)
 }
 
+/// The record a path segment names by its id. Text that is not an id names none, and the refusal calls
+/// it `what`.
+fn record_in_path<T>(text: &str, record: fn(u64) -> T, what: &str) -> Result<T, ApiError> {
+    let number = text.parse::<u64>().ok().and_then(record_id);
+    number.map(record).ok_or_else(|| {
+        let missing = format!("there is no {what} '{text}'");
+        ApiError::new(axum::http::StatusCode::NOT_FOUND, "not_found", &missing)
+    })
+}
+
 /// The item a path segment names. Text that is not an id names no item.
 ///
 /// # Errors
 /// The not-found refusal for text that is not an id.
 pub fn item_in_path(text: &str) -> Result<ItemId, ApiError> {
-    text.parse::<u64>()
-        .ok()
-        .and_then(record_id)
-        .map(ItemId)
-        .ok_or_else(|| not_found_text(&format!("there is no work item '{text}'")))
+    record_in_path(text, ItemId, "work item")
 }
 
 /// The tracker action a path segment names. Text that is not an id names no action.
@@ -86,11 +98,7 @@ pub fn item_in_path(text: &str) -> Result<ItemId, ApiError> {
 /// # Errors
 /// The not-found refusal for text that is not an id.
 pub fn action_in_path(text: &str) -> Result<ActionId, ApiError> {
-    text.parse::<u64>()
-        .ok()
-        .and_then(record_id)
-        .map(ActionId)
-        .ok_or_else(|| not_found_text(&format!("there is no tracker action '{text}'")))
+    record_in_path(text, ActionId, "tracker action")
 }
 
 /// The hold a path segment names. Text that is not an id names no hold.
@@ -98,11 +106,7 @@ pub fn action_in_path(text: &str) -> Result<ActionId, ApiError> {
 /// # Errors
 /// The not-found refusal for text that is not an id.
 pub fn hold_in_path(text: &str) -> Result<HoldId, ApiError> {
-    text.parse::<u64>()
-        .ok()
-        .and_then(record_id)
-        .map(HoldId)
-        .ok_or_else(|| not_found_text(&format!("there is no hold '{text}'")))
+    record_in_path(text, HoldId, "hold")
 }
 
 /// The moment a text in RFC 3339 names, among those a record can hold.
@@ -126,13 +130,54 @@ pub fn can_be_kept(at: OffsetDateTime) -> bool {
 /// # Errors
 /// [`ApiError::invalid_field`] for any other text.
 pub fn run_in_path(text: &str) -> Result<RunKey, ApiError> {
+    parse("run", text, made_run)
+}
+
+/// The run a text names, in the form of the keys yw makes.
+///
+/// # Errors
+/// What the text should be.
+pub fn made_run(text: &str) -> Result<RunKey, &'static str> {
     RunKey::parse(text)
         .ok()
         .filter(RunKey::is_made)
-        .ok_or_else(|| {
-            let form = "a run's key is 'r-' and 12 lowercase hexadecimal digits";
-            ApiError::invalid_field("run", &form)
+        .ok_or("a run's key is 'r-' and 12 lowercase hexadecimal digits")
+}
+
+/// The checkout a path segment names.
+///
+/// # Errors
+/// [`ApiError::invalid_field`] for text that is no checkout token.
+pub fn checkout_in_path(text: &str) -> Result<CheckoutToken, ApiError> {
+    parse("checkout", text, CheckoutToken::parse)
+}
+
+/// The run order a path segment names. Text that is not an id names none of the caller's.
+///
+/// # Errors
+/// The not-found refusal for text that is not an id.
+pub fn run_order_in_path(text: &str) -> Result<RunOrderId, ApiError> {
+    record_in_path(text, RunOrderId, "run order")
+}
+
+/// The field `machine` of a body: the machine a run works on, or a listening checkout is on.
+#[derive(Deserialize)]
+pub struct MachineBody {
+    id: Option<String>,
+    host: Option<String>,
+}
+
+impl MachineBody {
+    /// The machine it names.
+    ///
+    /// # Errors
+    /// The refusal naming `machine.id` or `machine.host`, absent or malformed.
+    pub fn machine(&self) -> Result<RunMachine, ApiError> {
+        Ok(RunMachine {
+            id: parse_required("machine.id", self.id.as_deref(), MachineId::parse)?,
+            host: parse_required("machine.host", self.host.as_deref(), HostName::parse)?,
         })
+    }
 }
 
 /// The grant a path segment names. Text that is not an id names no grant.
@@ -140,11 +185,7 @@ pub fn run_in_path(text: &str) -> Result<RunKey, ApiError> {
 /// # Errors
 /// The not-found refusal for text that is not an id.
 pub fn grant_in_path(text: &str) -> Result<GrantId, ApiError> {
-    text.parse::<u64>()
-        .ok()
-        .and_then(record_id)
-        .map(GrantId)
-        .ok_or_else(|| not_found_text(&format!("there is no grant '{text}'")))
+    record_in_path(text, GrantId, "grant")
 }
 
 /// The thread a path segment names. Text that is not an id names no thread.
@@ -152,11 +193,7 @@ pub fn grant_in_path(text: &str) -> Result<GrantId, ApiError> {
 /// # Errors
 /// The not-found refusal for text that is not an id.
 pub fn thread_in_path(text: &str) -> Result<ThreadId, ApiError> {
-    text.parse::<u64>()
-        .ok()
-        .and_then(record_id)
-        .map(ThreadId)
-        .ok_or_else(|| not_found_text(&format!("there is no thread '{text}'")))
+    record_in_path(text, ThreadId, "thread")
 }
 
 /// The session a path segment names. Text that is not an id names none of the caller's sessions.
@@ -164,11 +201,7 @@ pub fn thread_in_path(text: &str) -> Result<ThreadId, ApiError> {
 /// # Errors
 /// The not-found refusal for text that is not an id.
 pub fn session_in_path(text: &str) -> Result<SessionId, ApiError> {
-    text.parse::<u64>()
-        .ok()
-        .and_then(record_id)
-        .map(SessionId)
-        .ok_or_else(|| not_found_text(&format!("there is no session '{text}'")))
+    record_in_path(text, SessionId, "session")
 }
 
 /// The message a path names; text that is not an id names no message.
@@ -176,11 +209,7 @@ pub fn session_in_path(text: &str) -> Result<SessionId, ApiError> {
 /// # Errors
 /// The not-found refusal for text that is not an id.
 pub fn message_in_path(text: &str) -> Result<MessageId, ApiError> {
-    text.parse::<u64>()
-        .ok()
-        .and_then(record_id)
-        .map(MessageId)
-        .ok_or_else(|| not_found_text(&format!("there is no message '{text}'")))
+    record_in_path(text, MessageId, "message")
 }
 
 /// A record id written in a query string or a header.
@@ -254,10 +283,6 @@ pub fn thread_in_body(field: &str, value: Option<u64>) -> Result<ThreadId, ApiEr
     record_id(number)
         .map(ThreadId)
         .ok_or_else(|| AppError::NotFound(Missing::Thread(ThreadId(number))).into())
-}
-
-fn not_found_text(message: &str) -> ApiError {
-    ApiError::new(axum::http::StatusCode::NOT_FOUND, "not_found", message)
 }
 
 #[cfg(test)]

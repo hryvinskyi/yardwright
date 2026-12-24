@@ -7,6 +7,8 @@ mod migrations {
     mod issue_labels;
     #[path = "run_claims.rs"]
     mod run_claims;
+    #[path = "run_orders.rs"]
+    mod run_orders;
     #[path = "run_question_deliveries.rs"]
     mod run_question_deliveries;
 

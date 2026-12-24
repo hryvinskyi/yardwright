@@ -2,71 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { filledWith } from '../src/kanban-filled.js';
-import { createKanban } from '../src/kanban-store.js';
-import { alice, board, bob, card, claim, held, item, standing } from './kanban-sample.js';
+import { NOTHING, harness, settle, showing, shown } from './kanban-harness.js';
+import { RUN, alice, bob, card, claim, held, item, standing } from './kanban-sample.js';
 
 /** @template T @typedef {import('../src/kanban-gateway.js').ReadOutcome<T>} ReadOutcome */
-
-/** Lets every settled promise run its handlers. */
-const settle = () => new Promise((resolve) => setImmediate(resolve));
-
-const NOTHING = filledWith([]);
-
-/**
- * A board over a server whose answers the test gives, one read at a time, and an address bar.
- * @param {{ href?: string, change?: import('../src/kanban-gateway.js').ChangeOutcome }} [given]
- */
-function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: 'ok', body: {} } } = {}) {
-  /** @type {((answer: ReadOutcome<import('../src/kanban-cards.js').Board>) => void)[]} */
-  const boards = [];
-  /** @type {{ id: number, answer: (answer: ReadOutcome<import('../src/kanban-item.js').Item>) => void }[]} */
-  const items = [];
-  /** @type {import('../src/kanban-gateway.js').Change[]} */
-  const sent = [];
-  /** The runs whose steps were asked for, with the helper. @type {string[]} */
-  const read = [];
-  const bar = { href };
-  const go = (/** @type {string} */ path) => {
-    bar.href = new URL(path, bar.href).href;
-  };
-  let signedOut = 0;
-  const kanban = createKanban({
-    gateway: {
-      board: () => new Promise((resolve) => boards.push(resolve)),
-      item: (id) => new Promise((resolve) => items.push({ id, answer: resolve })),
-      steps: ({ run, helper }) => {
-        read.push(helper === null ? run : `${run} ${helper}`);
-        return new Promise(() => {});
-      },
-      send: async (one) => {
-        sent.push(one);
-        return change;
-      },
-    },
-    address: { href: () => bar.href, push: go, replace: go },
-    timer: { set: () => 0, clear: () => {} },
-    hidden: () => false,
-    onSignedOut: () => {
-      signedOut += 1;
-    },
-  });
-  return { kanban, boards, items, sent, read, bar, signedOut: () => signedOut };
-}
-
-/**
- * @param {readonly import('../src/kanban-cards.js').Card[]} cards
- * @returns {ReadOutcome<import('../src/kanban-cards.js').Board>}
- */
-const shown = (cards) => ({ kind: 'ok', value: board(cards) });
-
-/** A board that shows the cards given. @param {readonly import('../src/kanban-cards.js').Card[]} cards @param {Parameters<typeof harness>[0]} [given] */
-async function showing(cards, given) {
-  const all = harness(given);
-  const read = all.kanban.refresh();
-  all.boards.shift()?.(shown(cards));
-  await read;
-  return all;
-}
 
 test('an older answer that arrives late does not replace a newer board', async () => {
   const { kanban, boards } = harness();
@@ -131,6 +70,7 @@ const withRuns = (id, runs) => ({
       started: new Date('2026-03-01T10:00:00Z'),
       ended: null,
       steps: whose === 'mine' ? 'kept' : null,
+      machine: null,
     })),
   }),
 });
@@ -147,6 +87,22 @@ test('the steps of a run are asked for once its item says that it is the viewerâ
   kanban.open(1, { run: 'r-2', helper: null });
   assert.equal(kanban.state().feed, null);
   assert.deepEqual(read, ['r-1 h-1'], 'another memberâ€™s are never asked for');
+});
+
+test('word of a change to the item has the steps of the run in its window read at once', async () => {
+  const { kanban, boards, items, read, steps } = harness({ href: 'https://yw.example.com/ui/kanban/items/1/runs/r-1' });
+  kanban.refresh();
+  items[0]?.answer(withRuns(1, { 'r-1': 'mine' }));
+  await settle();
+  steps[0]?.({ kind: 'ok', value: { steps: [], more: false, helpers: [], ended: false, full: false, removed: false } });
+  await settle();
+  assert.deepEqual(read, ['r-1'], 'the next read is due later');
+
+  kanban.refresh();
+  items[1]?.answer(withRuns(1, { 'r-1': 'mine' }));
+  await settle();
+  assert.deepEqual(read, ['r-1', 'r-1']);
+  assert.equal(boards.length, 2);
 });
 
 test('a window that turns to a run and back keeps the item it read', async () => {
@@ -404,10 +360,28 @@ test('the form of a move closes once the move is made, also when another place w
 });
 
 test('an ended session stops the board and is told once to the page', async () => {
-  const { kanban, boards, signedOut } = await showing([card({ id: 1 })]);
+  const { kanban, boards, controls, signedOut } = await showing([card({ id: 1 })]);
+  controls.unshift({ kind: 'signed-out' });
   kanban.refresh();
   boards.shift()?.({ kind: 'signed-out' });
   await settle();
   assert.equal(kanban.state().stream, 'ended');
   assert.equal(signedOut(), 1);
+});
+
+test('a stop is on its way until the machines were read again, so its form never closes on what was asked before', async () => {
+  const { kanban, boards, controls } = await showing([card({ id: 1 })], { change: { kind: 'ok', body: { order: { host: 'alice-mac' } } } });
+  /** @type {() => void} */
+  let tell = () => {};
+  controls.unshift(new Promise((resolve) => {
+    tell = () => resolve({ kind: 'ok', value: { machines: [], orders: [] } });
+  }));
+  const sending = kanban.send('stop', { id: 1, label: '#1' }, filledWith([['run', RUN]]), [], RUN);
+  await settle();
+  boards.shift()?.(shown([card({ id: 1 })]));
+  await settle();
+  assert.equal(kanban.progress('stop', 1, RUN).sending, true);
+  tell();
+  await sending;
+  assert.equal(kanban.progress('stop', 1, RUN).sending, false);
 });

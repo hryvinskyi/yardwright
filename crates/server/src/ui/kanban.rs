@@ -25,11 +25,12 @@ use time::Duration;
 
 use yw_app::error::Missing;
 use yw_app::paging::{Page, PageSize};
-use yw_app::use_cases::{ItemListQuery, StatusView};
+use yw_app::use_cases::{ItemListQuery, StatusView, digest_of_item};
 use yw_app::{Actor, AppError};
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{ExternalRef, ItemState, Severity, Stage};
+use yw_domain::run::order::ItemDigest;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
@@ -42,6 +43,7 @@ use crate::ui::kanban::cards::{Card, Reading, askers, cards, cut};
 use crate::ui::kanban::forms::Forms;
 use crate::ui::kanban::runs::RunView;
 use crate::ui::links::{LinkContext, Place, places};
+use crate::ui::queue::listing::listed;
 use crate::ui::render::html;
 use crate::ui::session::{PageSession, UiSession};
 use crate::ui::shell::{self, Here, Screen, ShellView};
@@ -201,10 +203,11 @@ pub async fn board(
         .run_questions
         .holds(&actor, &askers(&held))
         .await?;
-    let claimed = (status.live.iter().chain(&status.stale))
+    let shown = (status.live.iter().chain(&status.stale))
         .map(|held| held.claim.claim.item)
+        .chain(listed(&status).map(|entry| entry.item.id))
         .collect();
-    let runs = state.app.reported_runs.on_items(&actor, &claimed).await?;
+    let runs = state.app.reported_runs.on_items(&actor, &shown).await?;
     let links = LinkContext::new(
         me.settings.clone(),
         state.ref_schemes.clone(),
@@ -276,6 +279,8 @@ fn on_the_board(status: &StatusView) -> Vec<(ItemId, Option<ExternalRef>, Place)
 #[derive(Serialize)]
 struct Item {
     id: ItemId,
+    /// What it says to do, as a digest: whoever asks for a run of it names the one they read.
+    digest: ItemDigest,
     /// What a member may change, as it is stored.
     fields: Fields,
     /// What the item's page shows.
@@ -348,6 +353,7 @@ pub async fn item(
         .await?;
     let answer = Item {
         id,
+        digest: digest_of_item(&shown.state)?,
         runs: runs::shown(&runs, &me.member.handle, now),
         fields: Fields::of(&shown.state),
         page: shown.view,

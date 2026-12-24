@@ -5,7 +5,7 @@
  */
 
 import { area, branch, hold, linkedText, localPath, moment, person, pullRequest, ticket } from './kanban-references.js';
-import { standing } from './kanban-runs.js';
+import { runMachine, standing } from './kanban-runs.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
 /**
@@ -52,6 +52,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {import('./kanban-references.js').Person} holder
  * @property {boolean} mine whether the viewer runs it
  * @property {import('./kanban-runs.js').Standing} standing
+ * @property {import('./kanban-runs.js').RunMachine | null} machine when the viewer runs it and the
+ *   machine said which one it is
  * @property {string | null} reason why it stopped or waits, when the viewer runs it
  * @property {Date} started
  * @property {Date | null} ended
@@ -62,6 +64,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
 /**
  * @typedef {object} Item
  * @property {number} id
+ * @property {string} digest what it says to do, for whoever asks for a run of it to name what they read
  * @property {Fields} fields
  * @property {import('./kanban-references.js').Named} ticket
  * @property {import('./kanban-references.js').LinkedText} title
@@ -156,6 +159,7 @@ const run = (value, path) => {
     holder: person(raw.holder, `${path}.holder`),
     mine: flag(raw.mine, `${path}.mine`),
     standing: standing(raw, path),
+    machine: nullable(runMachine)(raw.machine, `${path}.machine`),
     reason: nullable(text)(raw.reason, `${path}.reason`),
     started: moment(raw.started_at, `${path}.started_at`),
     ended: nullable(moment)(raw.ended_at, `${path}.ended_at`),
@@ -194,6 +198,7 @@ export function parseItem(body) {
   const history = nullable(record)(page.history, '$.page.history');
   return {
     id: id(raw.id, '$.id'),
+    digest: text(raw.digest, '$.digest'),
     fields: fields(raw.fields, '$.fields'),
     ticket: ticket(page.ticket, '$.page.ticket'),
     title: linkedText(page.title, '$.page.title'),

@@ -122,7 +122,7 @@ export function mountKanban(root, app, { clock, subscribe, window, onSignedOut }
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
       refreshes.shown();
-      kanban.readNewSteps();
+      kanban.seenAgain();
     }
   }, { signal });
   const ages = setInterval(draw, AGES_MS);

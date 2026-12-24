@@ -225,6 +225,12 @@ pub fn router(
             "/v1/runs/{run}/steps",
             post(routes::runs::steps).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
+        .route(
+            "/v1/run-listeners/{checkout}",
+            put(routes::run_listeners::listen).delete(routes::run_listeners::leave),
+        )
+        .route("/v1/run-orders/{id}/take", post(routes::run_orders::take))
+        .route("/v1/run-orders/{id}/end", post(routes::run_orders::end))
         .route("/v1/items/{id}/claim/narrow", post(routes::claims::narrow))
         .route("/v1/items/{id}/takeover", post(routes::claims::take_over))
         .route("/v1/items/{id}/release", post(routes::claims::release))

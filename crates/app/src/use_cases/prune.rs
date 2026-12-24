@@ -33,8 +33,8 @@ pub struct PruneReport {
     pub pruned: Vec<(ProjectId, PruneCounts)>,
     /// How many browser sessions past their end went, across every project.
     pub ui_sessions: u64,
-    /// The projects the pass could not apply, or whose steps of runs it could not remove, each with
-    /// why; everything else was applied all the same.
+    /// The projects the pass could not apply, or whose steps of runs or orders for runs it could not
+    /// remove, each with why; everything else was applied all the same.
     pub failed: Vec<(ProjectId, AppError)>,
 }
 
@@ -54,7 +54,9 @@ pub struct PruneReport {
 /// request it keeps has as its head; both count in the `pruned` event.
 /// The steps of managed runs past their date ([`yw_domain::retention::StepsPast`]) go too, a few
 /// runs at a time and without counting in that event: only the run's own member could read them.
-/// They never move with a project, so those of one that moved to another server go as well.
+/// So do the orders members placed for their machines and the listeners on those, past their own
+/// date ([`yw_domain::retention::RunOrdersPast`]). None of these moves with a project, so those of
+/// one that moved to another server go as well.
 /// Browser sessions past their end go as well. The service runs it once
 /// a day; it acts for nobody.
 pub struct Prune {
@@ -102,7 +104,9 @@ impl Prune {
             }
         }
         for project in every {
-            if let Err(error) = self.prune_run_steps(project, &cutoffs).await {
+            let steps = self.prune_run_steps(project, &cutoffs).await;
+            let orders = self.prune_run_orders(project, &cutoffs).await;
+            if let Err(error) = steps.and(orders) {
                 report.failed.push((project, error));
             }
         }
@@ -120,6 +124,17 @@ impl Prune {
                 return Ok(());
             }
         }
+    }
+
+    async fn prune_run_orders(
+        &self,
+        project: ProjectId,
+        cutoffs: &Cutoffs,
+    ) -> Result<(), AppError> {
+        let mut work = Work::begin_unattended(&*self.store, project).await?;
+        work.delete_old_run_orders(project, &cutoffs.run_orders)
+            .await?;
+        work.commit_despite_move().await
     }
 
     async fn prune(&self, project: ProjectId, cutoffs: &Cutoffs) -> Result<PruneCounts, AppError> {

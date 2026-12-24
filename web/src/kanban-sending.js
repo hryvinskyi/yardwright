@@ -40,7 +40,8 @@ const BROKEN = 'Something went wrong here. Reload the page and look at the board
 /**
  * @typedef {object} SendingDeps
  * @property {(change: import('./kanban-gateway.js').Change) => Promise<import('./kanban-gateway.js').ChangeOutcome>} deliver
- * @property {() => Promise<void>} readBack reads the board again
+ * @property {(ask: Ask) => Promise<void>} readBack reads the board again, and whatever else shows what
+ *   the request did
  * @property {(words: string) => void} say
  * @property {() => void} redraw
  * @property {() => void} onSignedOut
@@ -50,13 +51,20 @@ const BROKEN = 'Something went wrong here. Reload the page and look at the board
 const UNSENT = Object.freeze({ sending: false, refusal: null, done: 0 });
 
 /**
- * The request a form is about. Each hold of an item is lifted by a request of its own; of any other
- * an item has one at a time, whatever was picked with it.
+ * The requests that are about what was picked with them: one hold of an item, one run of it, or one
+ * request to a machine.
+ * @type {ReadonlySet<Ask>}
+ */
+const OF_PICK = new Set(/** @type {const} */ (['lift', 'stop', 'resume', 'withdraw']));
+
+/**
+ * The request a form is about. Each hold of an item is lifted by a request of its own, and so are its
+ * runs stopped; of any other an item has one at a time, whatever was picked with it.
  * @param {Ask} ask
  * @param {number | null} id the item it is about; none for a new one
- * @param {string} [pick] which hold to lift
+ * @param {string} [pick] what was picked with it
  */
-const keyOf = (ask, id, pick = '') => `${ask} ${id ?? ''} ${ask === 'lift' ? pick : ''}`;
+const keyOf = (ask, id, pick = '') => `${ask} ${id ?? ''} ${OF_PICK.has(ask) ? pick : ''}`;
 
 /** @param {SendingDeps} deps */
 export function createSending({ deliver, readBack, say, redraw, onSignedOut }) {
@@ -132,11 +140,11 @@ export function createSending({ deliver, readBack, say, redraw, onSignedOut }) {
           return refuse(key, { why: refusalText(answer), similar: askedAbout(similar, similarIn(answer.details)) });
         }
         if (answer.kind === 'unknown') {
-          readBack();
+          readBack(ask);
           return refuse(key, { why: UNKNOWN, similar });
         }
         say(saidOf(ask, about, answer.body));
-        await readBack();
+        await readBack(ask);
         drafts.delete(key);
         go(key, { sending: false, refusal: null, done: progressOf(key).done + 1 });
         return { kind: 'done', body: answer.body };

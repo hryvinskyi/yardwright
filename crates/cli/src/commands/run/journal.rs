@@ -25,6 +25,7 @@ use yw_domain::run::RunReport;
 use yw_run::{PublicationAttempt, PublicationTarget, RunKey, Workplace};
 use yw_run_local::{HOOKS_SEEN, Progress, RunSettings, StageEvent, StageMetric, StageResult};
 
+use super::lock::release_named;
 use super::steps::StepLog;
 
 #[path = "pending.rs"]
@@ -281,6 +282,7 @@ pub enum ReportFate {
 /// The directory of one run.
 #[derive(Debug, Clone)]
 pub struct Journal {
+    key: RunKey,
     dir: PathBuf,
     principal: Principal,
     /// The run as this journal and its clones last wrote it.
@@ -306,9 +308,7 @@ pub struct Driving {
 impl Drop for Driving {
     fn drop(&mut self) {
         self.steps.release();
-        let _ = self.file.set_len(0);
-        // Closing the file is not enough: a program that is being started has it open until it begins.
-        let _ = self.file.unlock();
+        release_named(&self.file);
     }
 }
 
@@ -399,6 +399,7 @@ impl Journal {
     pub fn of(runs: &Path, key: &RunKey, principal: Principal) -> Self {
         let dir = runs.join(key.as_str());
         Self {
+            key: key.clone(),
             steps: Arc::new(StepLog::of(&dir)),
             dir,
             principal,
@@ -435,6 +436,11 @@ impl Journal {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// The run it is of.
+    pub fn key(&self) -> &RunKey {
+        &self.key
     }
 
     /// The run as it was last written.

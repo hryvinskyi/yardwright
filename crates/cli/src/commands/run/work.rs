@@ -24,7 +24,7 @@ use yw_client::private_file::Principal;
 use yw_client::state::StateDir;
 use yw_client::worktree_pool::{marker_file, read_settings};
 use yw_domain::commit::CommitSha;
-use yw_domain::ids::SessionId;
+use yw_domain::ids::{ItemId, SessionId};
 use yw_domain::item::{ItemKey, NoteText};
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
@@ -44,8 +44,9 @@ use super::journal::{
     PublicationPending, Record,
 };
 use super::lease::{Lease, UNHEARD_LIMIT};
+use super::order::{Carrying, for_the_server, may_begin, places};
 use super::report::{LAST_WORD, ReportedWork, is_due};
-use super::wording::{failed, unfinished};
+use super::wording::why;
 use crate::commands::check::push::{PushedTo, check_push};
 use crate::commands::work::branch::{self, NamedBranch};
 use crate::context::{Connection, Context};
@@ -58,13 +59,87 @@ const GH: &str = "gh";
 mod ci;
 #[path = "legacy_review.rs"]
 mod legacy_review;
+#[path = "ordered.rs"]
+mod ordered;
 #[path = "publication.rs"]
 mod publication;
+#[path = "stop.rs"]
+mod stop;
+#[path = "telling.rs"]
+mod telling;
 #[path = "watch.rs"]
 mod watch;
-pub(super) use watch::watch;
+pub(super) use ordered::{resume_as_ordered, stop_as_ordered};
+pub(super) use stop::stop;
+use stop::stop_on_signals;
+pub(super) use telling::describe;
+use telling::{line, summary, write_stages};
+pub(super) use watch::{Patience, watch};
 
-/// Starts a run of the item `key`, its claim declaring the item's areas and `areas`.
+/// Who had a run worked on, as far as its work heeds them.
+struct Caller<'a> {
+    /// Set when somebody asks for the work to stop.
+    stop: Arc<AtomicBool>,
+    /// The order the work carries out, when it does.
+    order: Option<&'a Carrying>,
+}
+
+impl Caller<'_> {
+    /// Says that the run is at its work, to whoever ordered that.
+    fn begun(&self) {
+        if let Some(order) = self.order {
+            order.begun();
+        }
+    }
+}
+
+/// What a run of a checkout works with, checked before anything is asked of the server.
+struct Means {
+    checkout: PathBuf,
+    settings: RunSettings,
+    programs: Programs<'static>,
+    destination: Destination,
+}
+
+impl Means {
+    fn here(ctx: &Context) -> Result<Self, Failure> {
+        let dirs = GitDirs::around(&ctx.cwd).ok_or_else(|| {
+            Failure::config(
+                "no_checkout",
+                "Run yw run in a checkout of the repository the item is about.",
+            )
+        })?;
+        let checkout = dirs
+            .main_work_tree()
+            .unwrap_or_else(|| dirs.work_tree().to_path_buf());
+        let settings = usable_settings(&dirs)?;
+        require_pool(&dirs, settings.worktree)?;
+        let programs = programs(&settings, ctx)?;
+        let trees = Trees::new(&checkout, &runs_root(&checkout));
+        let forge = checkout_forge(&trees, &settings)?;
+        let (repository, base) = forge.target().map_err(publication::forge_failure)?;
+        let destination = Destination::new(repository, base);
+        Ok(Self {
+            checkout,
+            settings,
+            programs,
+            destination,
+        })
+    }
+}
+
+/// Makes the checks of [`start`] that need no item, and answers the checkout a run would work from.
+///
+/// # Errors
+/// The [`Failure`] every run started here would end with.
+pub(super) fn ready(ctx: &Context) -> Result<PathBuf, Failure> {
+    Means::here(ctx).map(|means| means.checkout)
+}
+
+/// Starts a run of the item `key`, its claim declaring the item's areas and `areas`. One that an
+/// `order` asks for takes the order's key and begins only on an item that says what it said to
+/// whoever asked, that nobody holds and that no run of this machine is at; when it cannot begin, it
+/// is over.
 ///
 /// # Errors
 /// A [`Failure`] when the run cannot start; one that started ends in its journal instead.
@@ -73,24 +148,15 @@ pub async fn start(
     areas: Vec<String>,
     related: Vec<ItemKey>,
     wait_for_answers: bool,
+    order: Option<&Carrying>,
     ctx: &Context,
 ) -> Result<(), Failure> {
-    let dirs = GitDirs::around(&ctx.cwd).ok_or_else(|| {
-        Failure::config(
-            "no_checkout",
-            "Run yw run in a checkout of the repository the item is about.",
-        )
-    })?;
-    let checkout = dirs
-        .main_work_tree()
-        .unwrap_or_else(|| dirs.work_tree().to_path_buf());
-    let settings = usable_settings(&dirs)?;
-    require_pool(&dirs, settings.worktree)?;
-    let programs = programs(&settings, ctx)?;
-    let trees = Trees::new(&checkout, &runs_root(&checkout));
-    let forge = checkout_forge(&trees, &settings)?;
-    let (repository, base) = forge.target().map_err(publication::forge_failure)?;
-    let destination = Destination::new(repository, base);
+    let Means {
+        checkout,
+        settings,
+        programs,
+        destination,
+    } = Means::here(ctx)?;
     let connection = ctx.connect().await?;
     if wait_for_answers {
         watch::supported(&connection).await?;
@@ -101,6 +167,9 @@ pub async fn start(
         .item(item)
         .await
         .map_err(|error| connection.failed(error))?;
+    if let Some(order) = order {
+        order.unchanged(detail.digest.as_ref())?;
+    }
     let mut seen = BTreeSet::from([item]);
     let mut linked = Vec::new();
     let live = if related.is_empty() {
@@ -146,11 +215,18 @@ pub async fn start(
         .map(ToString::to_string)
         .chain(areas)
         .collect();
-    let key = RunKey::parse(&format!(
-        "r-{:012x}",
-        rand::rng().random::<u64>() & 0xffff_ffff_ffff
-    ))
-    .map_err(|error| Failure::config("no_run_key", sentence(&error.to_string())))?;
+    let key = match order {
+        Some(order) => {
+            let runs = Journal::all(connection.state.runs(), &principal(ctx));
+            let runs: Vec<Run> = runs
+                .iter()
+                .filter_map(|journal| Some(journal.read().ok()?.progress.run))
+                .collect();
+            may_begin(&runs, order.run(), item)?;
+            order.run().clone()
+        }
+        None => new_key()?,
+    };
     let initial = InitialRun {
         title: detail.item.title.to_string(),
         text: detail
@@ -173,22 +249,91 @@ pub async fn start(
     journal.note(&format!("started for #{item}"));
     println!("Run {key} of #{item} started; yw run log {key} shows what it does.");
     let (stop, _signals) = stop_on_signals(&journal);
-    drive(
+    let caller = Caller {
+        stop: Arc::clone(&stop),
+        order,
+    };
+    let driven = drive(
         &connection,
         &journal,
         record,
         &settings,
         Some(programs),
         ctx,
-        Arc::clone(&stop),
+        &caller,
     )
-    .await?;
+    .await;
+    if let Some(order) = order.filter(|order| !order.is_said()) {
+        let failure = driven.as_ref().err();
+        let ended = end_unbegun(&connection, &journal, failure, order, ctx).await;
+        return driven.and(ended);
+    }
+    driven?;
     drop(driving);
     if wait_for_answers {
         let connection = connection.forgetful();
         watch::wait(&key, &connection, &journal, ctx, stop, true).await?;
     }
     Ok(())
+}
+
+/// The key of a run that begins.
+///
+/// # Errors
+/// A [`Failure`] when the key made has no form a run's key may have.
+pub(super) fn new_key() -> Result<RunKey, Failure> {
+    let key = format!("r-{:012x}", rand::rng().random::<u64>() & 0xffff_ffff_ffff);
+    RunKey::parse(&key).map_err(|error| Failure::config("no_run_key", sentence(&error.to_string())))
+}
+
+/// Says why an ordered run did not begin. One that `failure` left as it was is ended, as it would
+/// otherwise stand in the way of the next one asked for.
+async fn end_unbegun(
+    connection: &Connection,
+    journal: &Journal,
+    failure: Option<&Failure>,
+    order: &Carrying,
+    ctx: &Context,
+) -> Result<(), Failure> {
+    let failure = failure.map(|failure| for_the_server(failure, &places(ctx)));
+    let mut record = journal
+        .read()
+        .map_err(|error| unwritable(order.run(), &error))?;
+    // Read before the run is ended: what held it up is not told any more after that.
+    let noted = order
+        .why()
+        .or(failure)
+        .or_else(|| why(&record).map(|why| sentence(&why)));
+    let ended = if record.progress.run.state().is_open() {
+        let why = noted
+            .clone()
+            .unwrap_or_else(|| "it ended before it began".to_owned());
+        end_here(connection, journal, &mut record, broken(why), ctx).await
+    } else {
+        Ok(())
+    };
+    let why = noted.unwrap_or_else(|| "The run was stopped before it began.".to_owned());
+    order.refused(&why);
+    ended
+}
+
+/// Ends an open run that no process is at by `step`, and lets go of what it holds.
+async fn end_here(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+    step: Step,
+    ctx: &Context,
+) -> Result<(), Failure> {
+    record.interrupt_stage();
+    if record.progress.run.state().is_open() {
+        record.progress.run = settle(&record.progress.run, step);
+        record.told = false;
+        checkpoint(journal, record)?;
+    }
+    let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
+    tell(connection, &trees, journal, record, ctx).await?;
+    checkpoint(journal, record)
 }
 
 // A new run always has a destination. Only a journal from an older client can lack one.
@@ -251,11 +396,11 @@ impl InitialRun {
     }
 }
 
-/// Goes on with the run `key` where it stopped.
+/// Goes on with the run `key` where it stopped, as somebody typed or as an `order` asks.
 ///
 /// # Errors
 /// A [`Failure`] when there is no such run, or it cannot go on.
-pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
+pub async fn resume(key: &RunKey, order: Option<&Carrying>, ctx: &Context) -> Result<(), Failure> {
     check_recorded_worktree(key, ctx)?;
     let connection = ctx.connect().await?;
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
@@ -312,7 +457,8 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         claim_held_up(&connection, &journal, &mut record, ctx).await?;
         journal.note("resumed");
         let (stop, _signals) = stop_on_signals(&journal);
-        return drive(&connection, &journal, record, &settings, None, ctx, stop).await;
+        let caller = Caller { stop, order };
+        return drive(&connection, &journal, record, &settings, None, ctx, &caller).await;
     }
     if let State::WaitingForPerson(pull) = record.progress.run.state().clone()
         && !ended_on_standing(&record)
@@ -342,6 +488,7 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     claim_held_up(&connection, &journal, &mut record, ctx).await?;
     journal.note("resumed");
     let (stop, _signals) = stop_on_signals(&journal);
+    let caller = Caller { stop, order };
     drive(
         &connection,
         &journal,
@@ -349,7 +496,7 @@ pub async fn resume(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
         &settings,
         programs,
         ctx,
-        stop,
+        &caller,
     )
     .await
 }
@@ -521,141 +668,6 @@ pub fn log(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Stops a run: the process at its work is asked to end it, or, with none at it, it is ended here.
-///
-/// # Errors
-/// A [`Failure`] when the server cannot be reached, the run does not exist, or its process cannot
-/// be asked.
-pub async fn stop(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
-    let connection = ctx.connect().await?;
-    let journal = Journal::of(connection.state.runs(), key, principal(ctx));
-    let _driving = match journal.driver() {
-        None => lock_run(&connection, &journal, key).await?,
-        Some(process) => match ask_to_stop(key, &journal, process).await? {
-            None => return Ok(()),
-            Some(driving) => {
-                let record = read(&journal, key)?;
-                if !matches!(record.progress.run.state(), State::WaitingForAnswer(_)) {
-                    println!("{}", line(&record));
-                    return Ok(());
-                }
-                // The process only watched for an answer, and leaves the run as it found it.
-                ReportedWork::new(&connection, &journal, driving)
-            }
-        },
-    };
-    let mut record = read(&journal, key)?;
-    let state = record.progress.run.state().clone();
-    if record.publication.is_some() && !matches!(state, State::WaitingForCi(_)) {
-        return Err(Failure::refused(
-            "publication_already_started",
-            "Publication may already have reached the forge. Resume the run to reconcile it.",
-        ));
-    }
-    if !state.is_open() && record.told && !record.cleanup_pending {
-        println!("Run {key} is {}: there is nothing to stop.", state.name());
-        return Ok(());
-    }
-    journal.note("stopped with no process at its work");
-    record.interrupt_stage();
-    if state.is_open() {
-        record.progress.run = settle(&record.progress.run, Step::Stopped);
-        record.told = false;
-        checkpoint(&journal, &record)?;
-    }
-    let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
-    tell(&connection, &trees, &journal, &mut record, ctx).await?;
-    checkpoint(&journal, &record)?;
-    println!("{}", line(&record));
-    Ok(())
-}
-
-/// How long `yw run stop` waits, beyond the grace an agent has, for the process at a run's work to
-/// end it.
-const STOP_WAIT: Duration = Duration::from_secs(30);
-
-/// Asks `process`, at the run's work, to stop it, and waits for it to. The lock it left, or none
-/// while it still holds it.
-async fn ask_to_stop(
-    key: &RunKey,
-    journal: &Journal,
-    process: u32,
-) -> Result<Option<Driving>, Failure> {
-    use nix::sys::signal::{Signal, kill};
-    use nix::unistd::Pid;
-    let pid = i32::try_from(process).map_err(|_| driven(key, Some(process)))?;
-    kill(Pid::from_raw(pid), Signal::SIGTERM).map_err(|error| {
-        Failure::config(
-            "unstoppable_run",
-            sentence(&format!(
-                "process {process} at the work of run {key} cannot be asked to stop it: {error}"
-            )),
-        )
-    })?;
-    journal.note(&format!("process {process} was asked to stop it"));
-    let deadline = Instant::now() + Agents::GRACE + STOP_WAIT;
-    while Instant::now() < deadline {
-        if let Ok(Some(ended)) = journal.drive() {
-            return Ok(Some(ended));
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    println!(
-        "Run {key} was asked to stop; process {process} has not ended it yet. yw run status shows when it has."
-    );
-    Ok(None)
-}
-
-// Signal handlers only set atomics. Write the activity entry on the driver thread,
-// including on early returns, and remove both registrations when the driver exits.
-struct SignalLog<'a> {
-    journal: &'a Journal,
-    received: Arc<std::sync::atomic::AtomicUsize>,
-    registrations: Vec<signal_hook::SigId>,
-}
-
-impl Drop for SignalLog<'_> {
-    fn drop(&mut self) {
-        use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-        for id in self.registrations.drain(..) {
-            signal_hook::low_level::unregister(id);
-        }
-        let name = match i32::try_from(self.received.load(Ordering::SeqCst)) {
-            Ok(SIGTERM) => "SIGTERM",
-            Ok(SIGINT) => "SIGINT",
-            Ok(SIGHUP) => "SIGHUP",
-            _ => return,
-        };
-        self.journal.note(&format!("stop_signal {name}"));
-    }
-}
-
-fn stop_on_signals(journal: &Journal) -> (Arc<AtomicBool>, SignalLog<'_>) {
-    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-    use signal_hook::flag;
-    let stop = Arc::new(AtomicBool::new(false));
-    let mut log = SignalLog {
-        journal,
-        received: Arc::default(),
-        registrations: Vec::new(),
-    };
-    for signal in [SIGTERM, SIGINT, SIGHUP] {
-        let value = usize::try_from(signal).unwrap_or_default();
-        for registration in [
-            flag::register(signal, Arc::clone(&stop)),
-            flag::register_usize(signal, Arc::clone(&log.received), value),
-        ] {
-            match registration {
-                Ok(id) => log.registrations.push(id),
-                Err(error) => {
-                    tracing::debug!(error = %error, "could not register run signal handler")
-                }
-            }
-        }
-    }
-    (stop, log)
-}
-
 fn checkout_forge(trees: &Trees, settings: &RunSettings) -> Result<GhForge, Failure> {
     GhForge::for_base(Path::new(GH), trees, &settings.base)
         .map_err(|error| Failure::config("forge_target", sentence(&error.to_string())))
@@ -701,12 +713,12 @@ async fn drive(
     settings: &RunSettings,
     mut programs: Option<Programs<'_>>,
     ctx: &Context,
-    stop: Arc<AtomicBool>,
+    caller: &Caller<'_>,
 ) -> Result<(), Failure> {
     // One signal for every round: a stop between two of them ends the run too.
     loop {
         let work = programs.take();
-        let driven = drive_once(connection, journal, record, settings, work, &stop, ctx).await?;
+        let driven = drive_once(connection, journal, record, settings, work, caller, ctx).await?;
         let Driven::SentBack(sent_back) = driven else {
             return Ok(());
         };
@@ -730,9 +742,10 @@ async fn drive_once(
     mut record: Record,
     settings: &RunSettings,
     programs: Option<Programs<'_>>,
-    stop: &Arc<AtomicBool>,
+    caller: &Caller<'_>,
     ctx: &Context,
 ) -> Result<Driven, Failure> {
+    let stop = &caller.stop;
     let key = record.progress.run.key().clone();
     record.interrupt_stage();
     record.progress.run.go_on();
@@ -804,7 +817,17 @@ async fn drive_once(
             let step = if stop.load(Ordering::Relaxed) {
                 Step::Stopped
             } else {
-                prepare(connection, &trees, journal, &mut record, settings, ctx).await?
+                let order = caller.order;
+                prepare(
+                    connection,
+                    &trees,
+                    journal,
+                    &mut record,
+                    settings,
+                    order,
+                    ctx,
+                )
+                .await?
             };
             record.stage(StageEvent::Finished(
                 stage.finished(started.elapsed(), StageResult::step(&step)),
@@ -819,6 +842,10 @@ async fn drive_once(
         }
         if let Some(place) = record.progress.run.workplace() {
             owned_tree(&record, &place.tree, ctx)?;
+        }
+        if record.progress.run.goes_on() {
+            // It holds its item. What it does from here, long as it takes, its reports tell.
+            caller.begun();
         }
         if record.progress.run.state().is_working() && record.primary.is_none() {
             let detail = connection
@@ -936,6 +963,7 @@ async fn drive_once(
             checkpoint(journal, &record)?;
         }
         confirm_slot(connection, ctx, &record).await?;
+        caller.begun();
         let forge = GhForge::for_base(Path::new(GH), &trees, &settings.base)
             .map_err(publication::forge_failure)?
             .with_budget(deadline, Arc::clone(stop));
@@ -1014,6 +1042,7 @@ async fn drive_once(
                             place.is_some_and(|place| place.tree.exists())
                         },
                 };
+                caller.begun();
                 ci::follow(connection, journal, &mut record, &follower).await?;
                 if record.progress.run.state().is_working() {
                     return Ok(Driven::SentBack(Box::new(record)));
@@ -1090,7 +1119,8 @@ pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), F
     let _driving = lock_run(&connection, &journal, key).await?;
     let record = read(&journal, key)?;
     let (stop, _signals) = stop_on_signals(&journal);
-    answer_record(&connection, &journal, record, answer, ctx, stop).await
+    let caller = Caller { stop, order: None };
+    answer_record(&connection, &journal, record, answer, ctx, &caller).await
 }
 
 async fn answer_record(
@@ -1099,7 +1129,7 @@ async fn answer_record(
     mut record: Record,
     answer: String,
     ctx: &Context,
-    stop: Arc<AtomicBool>,
+    caller: &Caller<'_>,
 ) -> Result<(), Failure> {
     let key = record.progress.run.key().clone();
     let answer = answer.trim().to_owned();
@@ -1127,7 +1157,7 @@ async fn answer_record(
             ),
         ));
     }
-    if stop.load(Ordering::Relaxed) {
+    if caller.stop.load(Ordering::Relaxed) {
         return Ok(());
     }
     let dirs = checkout_of(&record)?;
@@ -1143,7 +1173,7 @@ async fn answer_record(
         record.progress.run = settle(&record.progress.run, limit_reached(limit));
         record.told = false;
         checkpoint(journal, &record)?;
-        return drive(connection, journal, record, &settings, None, ctx, stop).await;
+        return drive(connection, journal, record, &settings, None, ctx, caller).await;
     }
     let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
     checked_work_forge(&trees, &settings, &record)?;
@@ -1179,7 +1209,10 @@ async fn answer_record(
     record.progress.run = settle(&record.progress.run, step);
     record.told = false;
     checkpoint(journal, &record)?;
-    drive(connection, journal, record, &settings, programs, ctx, stop).await
+    drive(
+        connection, journal, record, &settings, programs, ctx, caller,
+    )
+    .await
 }
 
 /// The command that answers run `key`.
@@ -1208,6 +1241,7 @@ async fn prepare(
     journal: &Journal,
     record: &mut Record,
     settings: &RunSettings,
+    order: Option<&Carrying>,
     ctx: &Context,
 ) -> Result<Step, Failure> {
     let run = &record.progress.run;
@@ -1271,25 +1305,77 @@ async fn prepare(
         remote: Some(&remote),
         url: None,
     };
+    // Whoever ordered the run reads why it did not begin in the browser, where it has no log.
+    let refused = |failure: &Failure| {
+        if let Some(order) = order {
+            order.because(for_the_server(failure, &places(ctx)));
+        }
+    };
     if let Err(refusal) = check_push(&push, to, ctx).await {
+        refused(&refusal);
         tracing::debug!(code = refusal.code, "the branch cannot be pushed");
         return Ok(broken("its branch cannot be pushed".to_owned()));
     }
+    // A run that goes on may have its claim already, by an answer that never arrived.
+    let begins = order.is_some_and(Carrying::begins);
+    if begins && let Err(failure) = unclaimed(connection, record.item()).await {
+        refused(&failure);
+        return Ok(broken("the item could not be claimed".to_owned()));
+    }
     let session = begin_claim(connection, journal, record).await?;
     let step = match claim_on(connection, record, &place.branch, session).await {
-        Ok(claimed) => match remember_claim(connection, record, claimed).await {
-            Ok(()) => Step::Assigned(place),
-            Err(failure) => {
-                tracing::debug!(code = failure.code, "the claim could not be recorded");
-                broken("the claim could not be recorded".to_owned())
+        Ok(claimed) => {
+            let is_new = claimed.outcome == ClaimOutcome::New;
+            match remember_claim(connection, record, claimed).await {
+                Ok(()) if begins && !is_new => {
+                    refused(&held_already());
+                    broken("the item was claimed meanwhile".to_owned())
+                }
+                Ok(()) => Step::Assigned(place),
+                Err(failure) => {
+                    tracing::debug!(code = failure.code, "the claim could not be recorded");
+                    broken("the claim could not be recorded".to_owned())
+                }
             }
-        },
+        }
         Err(failure) => {
             tracing::debug!(code = failure.code, "the item could not be claimed");
+            refused(&failure);
             broken("the item could not be claimed".to_owned())
         }
     };
     Ok(step)
+}
+
+/// Whether nobody holds the item. To the server a second claim of one member is a renewal, so a run
+/// that nobody watches start asks before it claims.
+///
+/// # Errors
+/// The refusal that names the holder, or the failure to ask.
+async fn unclaimed(connection: &Connection, item: ItemId) -> Result<(), Failure> {
+    let detail = connection
+        .client
+        .item(item)
+        .await
+        .map_err(|error| connection.failed(error))?;
+    match detail.claim {
+        None => Ok(()),
+        Some(claim) if claim.holder == connection.me.member.handle => Err(held_already()),
+        Some(claim) => Err(Failure::refused(
+            "run_item_held",
+            format!(
+                "{} holds this item, so no run was started on it.",
+                claim.holder
+            ),
+        )),
+    }
+}
+
+fn held_already() -> Failure {
+    Failure::refused(
+        "run_item_held",
+        "You hold this item yourself, so no run was started on it; release it first.",
+    )
 }
 
 /// Saves the session before a request can open a claim whose response might be lost.
@@ -2175,129 +2261,6 @@ fn runs_root(checkout: &Path) -> PathBuf {
     checkout.with_file_name(name)
 }
 
-#[derive(Serialize)]
-#[serde(untagged)]
-enum Reason {
-    State(&'static str),
-    Failure(StageResult),
-}
-
-#[derive(Serialize)]
-struct Summary<'a> {
-    run: &'a str,
-    item: u64,
-    state: &'static str,
-    reason: Reason,
-    rounds: u32,
-    worked_ms: u64,
-    cost_micros: Option<u64>,
-    known_tokens: u64,
-    tokens_unknown: bool,
-    cleanup: &'static str,
-    publication_http_status: Option<u16>,
-    publication_retry_after_seconds: Option<u64>,
-    publication_pending_detail: Option<PendingNotice>,
-    ci: Option<ci::Followed<'a>>,
-    stages: &'a [StageMetric],
-}
-
-fn summary(record: &Record) -> Summary<'_> {
-    let run = &record.progress.run;
-    let spent = run.spent();
-    let state = run.state().name();
-    let pending = record
-        .status_read_failure
-        .or_else(|| record.pending.as_ref().map(PublicationPending::notice));
-    let reason = match run.failure() {
-        Some(failure) => Reason::Failure(StageResult::failure(failure)),
-        None if run.held_up().is_some() => Reason::Failure(StageResult::HeldUp),
-        None if pending.is_some() => Reason::State("publication_pending"),
-        None => Reason::State(state),
-    };
-    Summary {
-        run: run.key().as_str(),
-        item: run.item().0,
-        state,
-        reason,
-        rounds: run.fixes(),
-        worked_ms: u64::try_from(spent.worked().whole_milliseconds()).unwrap_or_default(),
-        cost_micros: spent.cost().map(yw_run::Money::micros),
-        known_tokens: spent.known_tokens(),
-        tokens_unknown: spent.tokens_unknown() || !record.safe_diagnostics,
-        cleanup: if record.cleanup_pending {
-            "pending"
-        } else if keep_worktree(run) {
-            "retained"
-        } else {
-            "none_pending"
-        },
-        publication_http_status: pending.and_then(|notice| notice.http_status),
-        publication_retry_after_seconds: pending.and_then(|notice| notice.retry_after_seconds),
-        publication_pending_detail: pending,
-        ci: ci::state(record),
-        stages: &record.stages,
-    }
-}
-
-/// One line for the run: its key, its item, where it stands, what it took.
-fn line(record: &Record) -> String {
-    let run = &record.progress.run;
-    let minutes = run.spent().worked().whole_minutes();
-    let cost = run.spent().cost().map_or_else(
-        || "cost unknown".to_owned(),
-        |cost| {
-            format!(
-                "${}.{:02}",
-                cost.micros() / 1_000_000,
-                cost.micros() % 1_000_000 / 10_000
-            )
-        },
-    );
-    let summary = summary(record);
-    let pending = summary
-        .publication_pending_detail
-        .map_or_else(String::new, |notice| {
-            if let Some(seconds) = notice.retry_after_seconds {
-                return format!(" (publication pending, retry after at least {seconds} seconds)");
-            }
-            if let Some(status) = notice.http_status {
-                return format!(" (publication pending, HTTP {status})");
-            }
-            match notice.code {
-                PendingCode::StatusRead => {
-                    " (publication pending, pull request status unavailable)"
-                }
-                PendingCode::CreateUncertain => {
-                    " (publication pending, confirm creation on the forge)"
-                }
-                PendingCode::HandoffInterrupted => " (publication pending, handoff interrupted)",
-                PendingCode::MergeReportPending => {
-                    " (settlement pending, waiting for the project tracker or an authorized merge report)"
-                }
-                PendingCode::SettlementIncomplete => " (settlement pending, the claim could not be settled)",
-                PendingCode::LegacyEvidenceMissing => {
-                    " (settlement needs the original claim and checked commit evidence; review the pull request and work item manually)"
-                }
-                _ => " (publication pending)",
-            }
-            .to_owned()
-        });
-    let tokens = if summary.tokens_unknown {
-        format!("{} known, total unknown", summary.known_tokens)
-    } else {
-        summary.known_tokens.to_string()
-    };
-    let reason = serde_json::to_string(&summary.reason).unwrap_or_default();
-    format!(
-        "{}  #{}  {}{pending}  {minutes} min, {cost}, {} fix rounds, {tokens} tokens, reason {reason}, cleanup {}",
-        run.key().as_str(),
-        run.item(),
-        describe(record),
-        summary.rounds,
-        summary.cleanup,
-    )
-}
-
 fn clear_status_read_failure(journal: &Journal, record: &mut Record) -> Result<(), Failure> {
     let clear_legacy = record
         .pending
@@ -2310,55 +2273,6 @@ fn clear_status_read_failure(journal: &Journal, record: &mut Record) -> Result<(
         checkpoint(journal, record)?;
     }
     Ok(())
-}
-
-fn write_stages(text: &mut String, record: &Record) {
-    for metric in &record.stages {
-        if let Ok(metric) = serde_json::to_string(metric) {
-            let _ = writeln!(text, "{metric}");
-        }
-    }
-}
-
-/// Where a run stands, as a person reads it.
-fn describe(record: &Record) -> String {
-    match record.progress.run.state() {
-        State::WaitingForCi(pull_request) => {
-            format!("waits for the checks on {pull_request}")
-        }
-        State::WaitingForPerson(pull_request) => format!(
-            "waits for you on {pull_request}{}{}{}",
-            ci::describe(record),
-            if record.text_of.is_empty() {
-                ""
-            } else {
-                "; its text still tells of an earlier commit, resume to retry"
-            },
-            record
-                .progress
-                .run
-                .unfinished()
-                .map_or_else(String::new, |why| format!(
-                    "; its work {}",
-                    unfinished(why, record)
-                )),
-        ),
-        State::WaitingForAnswer(questions) => match questions.all().len() {
-            1 => "waits for your answer to its question".to_owned(),
-            many => format!("waits for your answer to its {many} questions"),
-        },
-        State::Merged(pull_request) => format!("merged as {pull_request}"),
-        State::Rejected(pull_request) => format!("{pull_request} was closed without a merge"),
-        State::Failed(failure) => failed(failure, record.safe_diagnostics),
-        other => {
-            let state = other.name().replace('_', " ");
-            match record.progress.run.held_up() {
-                Some(why) if record.safe_diagnostics => format!("{state}, held up: {why}"),
-                Some(_) => format!("{state}, held up: see its private records"),
-                None => state,
-            }
-        }
-    }
 }
 
 fn read(journal: &Journal, key: &RunKey) -> Result<Record, Failure> {

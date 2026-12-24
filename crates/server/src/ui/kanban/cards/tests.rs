@@ -17,7 +17,7 @@ use yw_domain::item::{
 };
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::review::{PrRef, Review};
-use yw_domain::run::RunState;
+use yw_domain::run::{KeptRun, KeptSteps, RunItem, RunItems, RunReport};
 use yw_domain::session::HostName;
 use yw_domain::settings::{ProjectSettings, SettingsDocument};
 
@@ -159,11 +159,43 @@ fn completed(id: u64, member: &str, ago: Duration) -> CompletedItem {
     }
 }
 
+/// `holder`'s run of item 1, started that many minutes ago and reported `heard` minutes ago.
+fn run(holder: &str, state: RunState, started: i64, heard: i64) -> NamedRun {
+    let of_item = RunItem {
+        item: ItemId(1),
+        claimed_at: None,
+    };
+    NamedRun {
+        run: KeptRun {
+            run: RunKey::parse(&format!("{holder}-{started}")).unwrap(),
+            member: MemberId(1),
+            report: RunReport {
+                seq: 1,
+                standing: RunStanding {
+                    state,
+                    held_up: false,
+                    round: 1,
+                    checks: None,
+                },
+                reason: None,
+                items: RunItems::new(vec![of_item]).unwrap(),
+                machine: None,
+            },
+            started_at: NOW - Duration::minutes(started),
+            reported_at: NOW - Duration::minutes(heard),
+            ended_at: None,
+            steps: KeptSteps::default(),
+        },
+        holder: handle(holder),
+    }
+}
+
 /// The board alice looks at.
 struct World {
     status: StatusView,
     held: BTreeMap<ItemId, ItemState>,
     asking: BTreeSet<HoldId>,
+    runs: Vec<NamedRun>,
     completed: Vec<CompletedItem>,
 }
 
@@ -187,6 +219,7 @@ impl World {
             },
             held: BTreeMap::new(),
             asking: BTreeSet::new(),
+            runs: Vec::new(),
             completed: Vec::new(),
         }
     }
@@ -200,7 +233,7 @@ impl World {
             status: &self.status,
             held: &self.held,
             questions: &[],
-            runs: &[],
+            runs: &self.runs,
             asking: &self.asking,
             completed: &self.completed,
             links: &LinkContext::new(
@@ -518,4 +551,36 @@ fn a_claimed_card_shows_the_areas_its_claim_holds_and_the_likely_ones_when_it_ho
         .map(|card| card.areas.into_iter().map(|area| area.full).collect())
         .collect();
     assert_eq!(areas, [["api:search"], ["api:billing"]]);
+}
+
+#[test]
+fn a_free_card_shows_the_viewers_run_being_made_ready_and_else_the_one_started_last() {
+    let preparing = |holder, started| run(holder, RunState::Preparing, started, 1);
+    for (runs, shown) in [
+        (vec![preparing("bob", 9), preparing("carol", 5)], "carol-5"),
+        (vec![preparing("bob", 5), preparing("alice", 9)], "alice-9"),
+        (vec![run("alice", RunState::Implementing, 5, 1)], "none"),
+        (vec![run("alice", RunState::Preparing, 50, 31)], "none"),
+    ] {
+        let mut world = World::new();
+        world.runs = runs;
+        world.status.ready.ready = vec![ready(1), ready(2)];
+        let keys = |world: &World| {
+            let key = |card: Card| card.run.map(|run| run.run.to_string());
+            let keys = world.cards().into_iter().map(key);
+            keys.map(|key| key.unwrap_or("none".to_owned()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(keys(&world), [shown, "none"]);
+
+        world.status.ready.ready = Vec::new();
+        world.status.ready.excluded = vec![ExcludedEntry {
+            item: named(1, 2),
+            link: None,
+            reasons: vec![NamedNotReady::BlockedBy {
+                items: vec![name(5)],
+            }],
+        }];
+        assert_eq!(keys(&world), [shown], "an item that waits");
+    }
 }

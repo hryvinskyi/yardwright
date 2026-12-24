@@ -32,7 +32,8 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 const Fact = ({ name, children }) => h('div', {}, h('dt', { class: 'label' }, name), h('dd', {}, children));
 
 /**
- * What can be done with the item now: the likeliest step first, then everything else in the menus.
+ * What can be done with the item now: the likeliest step first, then everything else in the menus. The
+ * first stands out unless it only undoes work: taking it back from QA, or stopping a run.
  * @param {WindowProps & { card: Card }} props
  */
 function Steps({ kanban, card, actions, menu, setMenu }) {
@@ -49,7 +50,7 @@ function Steps({ kanban, card, actions, menu, setMenu }) {
       ? h('button', {
         key: step.label,
         type: 'button',
-        class: `btn${at === 0 && card.column !== 'qa' ? ' btn--pri' : ''}`,
+        class: `btn${at === 0 && card.column !== 'qa' && step.request !== 'stop' ? ' btn--pri' : ''}`,
         onClick: () => kanban.ask(step.request, card.id),
       }, step.label)
       : h(Anchor, { key: step.label, link: step.link, open: kanban.open, class: `btn${card.question ? ' btn--pri' : ''}`, children: step.label }))),
@@ -302,7 +303,7 @@ function Body(props) {
         ? h('div', { class: 'callout' }, h('p', {}, h('b', {}, 'The tracker closed it, and a claim still holds it. '), h('a', { class: 'mini', href: claimPage(card).href }, 'See the claim')))
         : null,
       h(Facts, { item, card, now }),
-      h(Runs, { kanban, item, now }),
+      h(Runs, { kanban, item, card, control: state.control, writable, now }),
       h(Waits, { kanban, item, card, writable, now }),
       editing && board !== null
         ? h(EditForm, { kanban, board, item, close: () => setEditing(false) })

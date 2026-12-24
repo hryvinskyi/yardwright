@@ -1,0 +1,136 @@
+// @ts-check
+/**
+ * What a card tells of a request the viewer made of a machine: which request it tells of, in which
+ * words, and whether it can be taken back. Pure: nothing here reads or draws.
+ */
+
+import { ownRun } from './kanban-cards.js';
+import { LISTEN, isOpen } from './kanban-control.js';
+import { isAtWork, isHeldUp } from './kanban-runs.js';
+
+/** @typedef {import('./kanban-cards.js').Card} Card */
+/** @typedef {import('./kanban-control.js').Control} Control */
+/** @typedef {import('./kanban-control.js').Order} Order */
+/** @typedef {import('./kanban-control.js').OrderKind} OrderKind */
+/** @typedef {import('./kanban-control.js').OrderStanding} OrderStanding */
+
+/**
+ * Whether a request is about the run on a card that still goes on.
+ * @param {Order} order
+ * @param {Card} card
+ * @returns {boolean}
+ */
+const isOfRun = (order, { run }) => run !== null && order.run === run.run && isAtWork(run.standing);
+
+/**
+ * Whether a card tells of a request, by what was asked for. A start tells nothing once its run is on
+ * the card; one that came to nothing tells nothing either once somebody claimed the item or a later run
+ * of the viewer's is on it, unless it may have begun. Going on, once it came to nothing, is no news of a run that goes on all the same.
+ * @type {Readonly<Record<OrderKind, (order: Order, card: Card) => boolean>>}
+ */
+const TELLS = Object.freeze({
+  start: (order, card) => order.item === card.id && card.done === null
+    && (order.run === null || order.run !== card.run?.run)
+    && (isOpen(order) || order.standing === 'unheard' || (card.claim === null && ownRun(card) === null)),
+  stop: isOfRun,
+  resume: (order, card) => isOfRun(order, card)
+    && (isOpen(order) || card.run?.tended !== 'carried' || isHeldUp(card.run.standing)),
+});
+
+/**
+ * The request a card tells of: the last one made of those that are about it.
+ * @param {Card} card
+ * @param {Control} control
+ * @returns {Order | null}
+ */
+export const orderOn = (card, { orders }) => orders.find((order) => TELLS[order.kind](order, card)) ?? null;
+
+/**
+ * How a request stands, told apart where the words differ: one that waits says whether its machine
+ * listens and has room for it.
+ * @typedef {'going' | 'full' | 'deaf' | Exclude<OrderStanding, 'waiting' | 'taken'>} Situation
+ */
+
+/**
+ * @param {Order} order
+ * @param {Control} control
+ * @returns {Situation}
+ */
+function situationOf({ standing, kind, listener }, { machines }) {
+  if (standing !== 'waiting') {
+    return standing === 'taken' ? 'going' : standing;
+  }
+  const asked = machines.find((one) => one.listener === listener);
+  if (asked === undefined) {
+    return 'deaf';
+  }
+  return asked.room === 0 && kind !== 'stop' ? 'full' : 'going';
+}
+
+/** @type {Readonly<Record<OrderKind, (host: string) => string>>} */
+const GOING = Object.freeze({
+  start: (host) => `Starts on ${host}`,
+  stop: () => 'Stops…',
+  resume: () => 'Goes on…',
+});
+
+/** @type {Readonly<Record<OrderKind, string>>} */
+const DID_NOT = Object.freeze({ start: 'Did not start', stop: 'Did not stop', resume: 'Did not go on' });
+
+/**
+ * What is said of a request in each situation, how it is drawn, what else the person needs to know,
+ * and the words of taking it away, where it can be.
+ * @typedef {object} OrderLine
+ * @property {import('./kanban-runs.js').Label} label
+ * @property {string | null} note
+ * @property {string | null} command what to run on the machine
+ * @property {string | null} undo
+ */
+
+/** @type {Readonly<Record<Situation, (order: Order) => OrderLine>>} */
+const LINES = Object.freeze({
+  going: ({ kind, host, standing }) => ({
+    label: { words: GOING[kind](host), drawn: 'dot', tone: 'working' },
+    note: null,
+    command: null,
+    undo: standing === 'waiting' ? 'Take it back' : null,
+  }),
+  full: ({ host }) => ({
+    label: { words: `Waits: ${host} has no room`, drawn: 'tag', tone: 'plain' },
+    note: null,
+    command: null,
+    undo: 'Take it back',
+  }),
+  deaf: ({ host }) => ({
+    label: { words: `Waits: ${host} does not listen`, drawn: 'tag', tone: 'warn' },
+    note: 'To have it listen, run there:',
+    command: LISTEN,
+    undo: 'Take it back',
+  }),
+  refused: ({ kind, why }) => ({
+    label: { words: DID_NOT[kind], drawn: 'tag', tone: 'bad' },
+    note: why,
+    command: null,
+    undo: 'Put away',
+  }),
+  lapsed: ({ host }) => ({
+    label: { words: `${host} did not take it`, drawn: 'tag', tone: 'warn' },
+    note: null,
+    command: null,
+    undo: 'Put away',
+  }),
+  unheard: ({ host }) => ({
+    label: { words: `${host} said nothing`, drawn: 'tag', tone: 'warn' },
+    note: `It may have begun. Look at ${host} first.`,
+    command: null,
+    undo: 'Put away',
+  }),
+});
+
+/**
+ * What is said of a request.
+ * @param {Order} order
+ * @param {Control} control
+ * @returns {OrderLine}
+ */
+export const orderLine = (order, control) => LINES[situationOf(order, control)](order);

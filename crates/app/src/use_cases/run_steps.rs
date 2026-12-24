@@ -157,6 +157,7 @@ mod tests {
                 claimed_at: None,
             }])
             .unwrap(),
+            machine: None,
         };
         let bob = &env.bob.actor;
         let runs = ReportedRuns::new(&env.deps);

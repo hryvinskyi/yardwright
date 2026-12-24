@@ -78,7 +78,10 @@ mod revoke_grant;
 mod revoke_token;
 mod rotate_token;
 mod run_claim;
+mod run_listeners;
+mod run_orders;
 mod run_questions;
+mod run_start;
 mod run_steps;
 mod sent_status;
 mod set_stage;
@@ -105,8 +108,11 @@ mod writing;
 #[cfg(test)]
 mod moved_mid_pass_tests;
 #[cfg(test)]
+mod run_orders_tests;
+#[cfg(test)]
 pub(crate) mod testing;
 
+pub use crate::evidence::digest_of_item;
 pub use crate::publishing::IssueState;
 pub use ack::{AckMessage, Acknowledged};
 pub use add_dependency::{AddDependency, DependencyChange, DependencyInput};
@@ -203,6 +209,8 @@ pub use review::{
 pub use revoke_grant::RevokeGrant;
 pub use revoke_token::RevokeToken;
 pub use rotate_token::{RotateToken, RotatedToken};
+pub use run_listeners::{ListenInput, ListenerOrders, RunListeners};
+pub use run_orders::{RunControl, RunOrderAsk, RunOrders, ShownOrder};
 pub use run_questions::{QuestionChannel, RunQuestion, RunQuestions};
 pub use run_steps::{RunFeed, RunSteps, StepsTaken};
 pub use sent_status::{RecipientStatus, SentStatus, SentStatusView};
@@ -284,6 +292,10 @@ pub struct UseCases {
     pub reported_runs: ReportedRuns,
     /// See [`RunSteps`].
     pub run_steps: RunSteps,
+    /// See [`RunListeners`].
+    pub run_listeners: RunListeners,
+    /// See [`RunOrders`].
+    pub run_orders: RunOrders,
     /// See [`RunQuestions`].
     pub run_questions: RunQuestions,
     /// See [`AddNote`].
@@ -496,6 +508,8 @@ impl UseCases {
             lift_hold: LiftHold::new(deps),
             reported_runs: ReportedRuns::new(deps),
             run_steps: RunSteps::new(deps),
+            run_listeners: RunListeners::new(deps),
+            run_orders: RunOrders::new(deps),
             run_questions: RunQuestions::new(deps),
             add_note: AddNote::new(deps),
             link_items: LinkItems::new(deps),

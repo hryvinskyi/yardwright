@@ -87,12 +87,16 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("raised_messages", AS_IT_IS),
     ("reads", AS_IT_IS),
     ("run_items", AS_IT_IS),
+    // What a member asked of their machines is for the server those machines listen to.
+    ("run_listeners", LeftBehind),
+    ("run_orders", LeftBehind),
     ("run_question_deliveries", LeftBehind),
     ("run_question_opt_ins", LeftBehind),
     ("run_question_send_times", LeftBehind),
     // What a run did and why it stopped are for the member who runs it, and an admin exports the
     // project.
     ("run_steps", LeftBehind),
+    // The machine a run is on goes along: by it the other server finds the one to stop the run.
     ("runs", Carried(&[("reason", Emptied)])),
     ("search_cursors", LeftBehind),
     ("session_checkouts", AS_IT_IS),

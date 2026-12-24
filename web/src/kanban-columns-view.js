@@ -7,9 +7,10 @@
 
 import { ageText } from './age-text.js';
 import { addressOf } from './kanban-filter.js';
+import { orderLine, orderOn } from './kanban-orders.js';
 import { CardMenu } from './kanban-menu.js';
 import { needsViewer, planMove, queuePlace, reasonText } from './kanban-moves.js';
-import { AreaTag, Avatar, Icon, Priority, Reference, RunLine } from './kanban-parts.js';
+import { AreaTag, Avatar, Icon, Priority, Reference, RunLine, StateLabel } from './kanban-parts.js';
 import { isPlainClick } from './inspect-input.js';
 import { isHeldUp } from './kanban-runs.js';
 import { h, useState } from './preact.js';
@@ -38,10 +39,12 @@ const CARD_AREAS = 2;
 
 /**
  * What a card says under its title, by what matters most where it stands.
- * @param {{ card: Card, now: Date }} props
+ * @param {{ card: Card, control: import('./kanban-control.js').Known, now: Date }} props
  */
-function Meta({ card, now }) {
+function Meta({ card, control, now }) {
   const { claim, done, run } = card;
+  const order = orderOn(card, control);
+  const holder = claim?.holder ?? run?.runner?.holder ?? null;
   const asked = run !== null && run.standing.state === 'waiting_for_answer' && !isHeldUp(run.standing);
   const first = card.reasons.find((reason) => !(asked && reason.kind === 'hold' && reason.question));
   return [
@@ -52,13 +55,14 @@ function Meta({ card, now }) {
     run === null && claim?.byRun === true
       ? h('span', { class: 'state' }, h('i', { class: 's s--working' }), 'Agents at work')
       : null,
-    run === null || (asked && card.question) ? null : h(RunLine, { run: run.standing }),
+    run === null || (asked && card.question) ? null : h(RunLine, { run: run.standing, tended: run.tended }),
+    order === null ? null : h(StateLabel, { label: orderLine(order, control).label }),
     card.closedInTracker ? h('span', { class: 'tag tag--bad' }, 'Closed in the tracker') : null,
     first === undefined || card.question ? null : h('span', { class: 'card__why' }, `It ${reasonText(first)}`),
     claim === null && done === null ? card.areas.slice(0, CARD_AREAS).map((area) => h(AreaTag, { key: area.full, area })) : null,
-    claim === null
+    holder === null
       ? null
-      : h('span', { class: 'card__who' }, h(Avatar, { person: claim.holder }), claim.holder.handle, ` · ${ageText(claim.since, now)}`),
+      : h('span', { class: 'card__who' }, h(Avatar, { person: holder }), holder.handle, claim === null ? null : ` · ${ageText(claim.since, now)}`),
     done === null
       ? null
       : h('span', { class: 'card__who' }, h(Avatar, { person: done.by }), done.by.handle, ` · ${ageText(done.at, now)}`),
@@ -70,6 +74,7 @@ function Meta({ card, now }) {
  * @typedef {object} Drawing
  * @property {Kanban} kanban
  * @property {boolean} writable
+ * @property {import('./kanban-control.js').Known} control
  * @property {number | null} opened the item whose window is open
  * @property {OpenMenu | null} menu
  * @property {(menu: OpenMenu | null) => void} setMenu
@@ -80,7 +85,7 @@ function Meta({ card, now }) {
  */
 
 /** @param {Drawing & { card: Card }} props */
-function CardView({ card, kanban, writable, opened, menu, setMenu, actions, drag, setDrag, now }) {
+function CardView({ card, kanban, writable, control, opened, menu, setMenu, actions, drag, setDrag, now }) {
   const about = `card-${card.id}-meta`;
   const mine = menu?.id === card.id && opened === null ? menu : null;
   return h(
@@ -131,7 +136,7 @@ function CardView({ card, kanban, writable, opened, menu, setMenu, actions, drag
         }
       },
     }, card.title),
-    h('div', { class: 'card__meta', id: about }, h(Meta, { card, now })),
+    h('div', { class: 'card__meta', id: about }, h(Meta, { card, control, now })),
     mine === null
       ? null
       : h(CardMenu, { card, kind: mine.kind, button: mine.button, actions, close: () => setMenu(null) }),

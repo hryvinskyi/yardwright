@@ -1,0 +1,229 @@
+//! `GET /ui/api/run-control`, `POST /ui/api/run-orders` and `DELETE /ui/api/run-orders/{id}`: the
+//! checkouts of the member that listen, and what the member asks of them. Each member reads and
+//! changes their own alone.
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+
+use yw_app::use_cases::{RunControl, RunOrderAsk, ShownOrder};
+use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::repo::RepoId;
+use yw_domain::report::MachineId;
+use yw_domain::run::RunKey;
+use yw_domain::run::listener::{RestingRuns, RunListener};
+use yw_domain::run::order::{ItemDigest, OrderState, Wanted};
+use yw_domain::session::{CheckoutToken, HostName};
+
+use crate::auth::Authed;
+use crate::error::{ApiError, sentence};
+use crate::fields::{item_in_body, made_run, parse, run_order_in_path};
+use crate::http::AppState;
+use crate::views::{Done, reply};
+
+/// The answer of `GET /ui/api/run-control`.
+#[derive(Serialize)]
+struct ControlView {
+    /// The checkouts that listen now.
+    listeners: Vec<ListenerView>,
+    /// What was asked and is not done, the latest first.
+    orders: Vec<OrderView>,
+}
+
+/// A checkout that listens.
+#[derive(Serialize)]
+struct ListenerView {
+    /// What an order names it by.
+    listener: CheckoutToken,
+    /// The machine it is on.
+    machine: MachineId,
+    /// The machine's name.
+    host: HostName,
+    /// The repository checked out.
+    repository: RepoId,
+    /// How many more runs may begin there now.
+    room: u32,
+    /// The runs that rest there.
+    resting: RestingRuns,
+}
+
+/// An order.
+#[derive(Serialize)]
+struct OrderView {
+    id: RunOrderId,
+    /// `start`, `stop` or `resume`.
+    kind: &'static str,
+    /// The item it is about, or the one its run was started for.
+    item: ItemId,
+    /// The run it is about, or the one it began.
+    run: Option<RunKey>,
+    /// The checkout it is for.
+    listener: CheckoutToken,
+    /// The name of that checkout's machine.
+    host: HostName,
+    /// `waiting`, `lapsed`, `taken`, `unheard` or `refused`.
+    standing: &'static str,
+    /// Why it was not carried out, a sentence; `None` unless it was refused.
+    why: Option<String>,
+    /// When it was asked.
+    #[serde(serialize_with = "time::serde::rfc3339::serialize")]
+    placed_at: OffsetDateTime,
+}
+
+/// The answer of `POST /ui/api/run-orders`.
+#[derive(Serialize)]
+struct PlacedView {
+    order: OrderView,
+}
+
+impl ListenerView {
+    fn of(listener: RunListener) -> Self {
+        Self {
+            listener: listener.checkout,
+            machine: listener.machine.id,
+            host: listener.machine.host,
+            repository: listener.repository,
+            room: listener.room,
+            resting: listener.resting,
+        }
+    }
+}
+
+impl OrderView {
+    fn of(shown: ShownOrder) -> Self {
+        let order = shown.order;
+        Self {
+            id: order.id,
+            kind: match order.wanted {
+                Wanted::Start { .. } => "start",
+                Wanted::Stop { .. } => "stop",
+                Wanted::Resume { .. } => "resume",
+            },
+            item: shown.item,
+            run: shown.run,
+            listener: order.listener,
+            host: order.host,
+            standing: shown.standing.name(),
+            why: match order.state {
+                OrderState::Refused { why, .. } => Some(sentence(why.as_str())),
+                OrderState::Waiting | OrderState::Taken { .. } => None,
+            },
+            placed_at: order.placed_at,
+        }
+    }
+}
+
+impl ControlView {
+    fn of(control: RunControl) -> Self {
+        Self {
+            listeners: control
+                .listeners
+                .into_iter()
+                .map(ListenerView::of)
+                .collect(),
+            orders: control.orders.into_iter().map(OrderView::of).collect(),
+        }
+    }
+}
+
+/// The body of `POST /ui/api/run-orders`. It names what is to be done and nothing of how: a machine
+/// is never handed a command, a path or a setting from here.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum OrderBody {
+    /// Begin a run of an item.
+    Start {
+        /// The item.
+        item: u64,
+        /// The areas the run is to claim, `repo:area`.
+        areas: Vec<String>,
+        /// The checkout to run it in.
+        listener: String,
+        /// The digest of the item as the member read it.
+        seen: String,
+    },
+    /// Stop a run.
+    Stop {
+        /// Its key.
+        run: String,
+    },
+    /// Have a run that rests go on.
+    Resume {
+        /// Its key.
+        run: String,
+    },
+}
+
+impl OrderBody {
+    fn ask(self) -> Result<RunOrderAsk, ApiError> {
+        Ok(match self {
+            Self::Start {
+                item,
+                areas,
+                listener,
+                seen,
+            } => RunOrderAsk::Start {
+                item: item_in_body("item", Some(item))?,
+                areas,
+                listener: parse("listener", &listener, CheckoutToken::parse)?,
+                seen: parse("seen", &seen, ItemDigest::parse)?,
+            },
+            Self::Stop { run } => RunOrderAsk::Stop {
+                run: parse("run", &run, made_run)?,
+            },
+            Self::Resume { run } => RunOrderAsk::Resume {
+                run: parse("run", &run, made_run)?,
+            },
+        })
+    }
+}
+
+/// `GET /ui/api/run-control`: the member's checkouts that listen, and what the member asked.
+///
+/// # Errors
+/// The answer for the use case's failure.
+pub async fn control(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+) -> Result<Response, ApiError> {
+    let control = state.app.run_orders.shown(&actor).await?;
+    Ok(reply(StatusCode::OK, &ControlView::of(control)))
+}
+
+/// `POST /ui/api/run-orders`: asks a machine of the member's to start a run, to stop one or to have
+/// one go on.
+///
+/// # Errors
+/// `invalid_request` for a field that breaks its rule; `not_found` for an unknown item, for a run
+/// there is not and for another member's; the answer for the use case's refusal.
+pub async fn place(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    body: Result<Json<OrderBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let Json(body) = body?;
+    let placed = state.app.run_orders.place(&actor, body.ask()?).await?;
+    let order = OrderView::of(placed);
+    Ok(reply(StatusCode::CREATED, &PlacedView { order }))
+}
+
+/// `DELETE /ui/api/run-orders/{id}`: takes back what no machine has taken, or puts away what came to
+/// nothing.
+///
+/// # Errors
+/// `not_found` for an order there is not and for another member's; `run_order_taken` while its
+/// machine carries it out; the answer for the use case's failure.
+pub async fn withdraw(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Response, ApiError> {
+    let Path(segment) = path?;
+    let id = run_order_in_path(&segment)?;
+    state.app.run_orders.withdraw(&actor, id).await?;
+    Ok(reply(StatusCode::OK, &Done {}))
+}

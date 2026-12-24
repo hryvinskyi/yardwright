@@ -7,7 +7,12 @@
 //! changes anything must carry the session's form token in the [`FORM_TOKEN_HEADER`], which another
 //! site can neither read nor send.
 //!
-//! The door opens only what a person does with a work item. The routes of an admin, of the tokens
+//! What a member asks of their own machine (`/ui/api/run-orders`) is the exception: no route under
+//! `/v1` places an order. An order has a program run on the member's machine under their name, and a
+//! bearer token lies in files and environments that agents read; so only somebody signed in to the
+//! browser gives one, and what that machine says of an order comes back under `/v1`.
+//!
+//! The door opens only what a person does with a work item and its runs. The routes of an admin, of the tokens
 //! and of the integrations are not behind it.
 
 use std::collections::BTreeMap;
@@ -29,6 +34,7 @@ use crate::fields::item_in_path;
 use crate::http::AppState;
 use crate::routes::{claims, dependencies, item_work, items};
 use crate::ui::kanban;
+use crate::ui::run_control;
 use crate::ui::run_feed;
 use crate::ui::session::ScriptSession;
 use crate::ui::web_session::browser_session;
@@ -42,6 +48,9 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/api/kanban", get(kanban::board))
         .route("/ui/api/kanban/items/{id}", get(kanban::item))
         .route("/ui/api/runs/{run}/steps", get(run_feed::steps))
+        .route("/ui/api/run-control", get(run_control::control))
+        .route("/ui/api/run-orders", post(run_control::place))
+        .route("/ui/api/run-orders/{id}", delete(run_control::withdraw))
         .route("/ui/api/items", post(items::create))
         .route("/ui/api/items/{id}", patch(item_work::edit))
         .route("/ui/api/items/{id}/move", post(item_work::move_item))

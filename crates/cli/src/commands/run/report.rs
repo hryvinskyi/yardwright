@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 use yw_client::{Client, ClientError, ClientOptions};
+use yw_domain::run::listener::RunMachine;
 use yw_domain::run::{ChecksTally, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding};
 
 use super::journal::{Driving, Journal, LastReport, Record, ReportFate};
@@ -99,23 +100,39 @@ impl ReportedWork {
 }
 
 /// Whether the server has yet to hear where the run stands or what it did. A run that was over
-/// before anything was reported of it is no news.
+/// before anything was reported of it is no news. One that goes on and whose machine was not named
+/// is due, as this may be the time it can be.
 pub(super) fn is_due(journal: &Journal, record: &Record) -> bool {
+    let goes_on = || !record.progress.run.state().plain().is_over();
     match journal.last_report() {
         Some(last) => {
+            let machine = last.report.machine.as_ref();
             last.fate == ReportFate::Unheard
-                || news(Some(&last), record).is_some()
+                || (machine.is_none() && goes_on())
+                || news(Some(&last), record, machine).is_some()
                 || journal.steps().is_due()
         }
-        None => !record.progress.run.state().plain().is_over(),
+        None => goes_on(),
     }
 }
 
-/// The next report of the run, when it says anything `last` did not.
-fn news(last: Option<&LastReport>, record: &Record) -> Option<LastReport> {
+/// The next report of the run, when it says anything `last` did not. The machine alone is no news of
+/// a run that is over: nobody asks anything more of it there.
+fn news(
+    last: Option<&LastReport>,
+    record: &Record,
+    machine: Option<&RunMachine>,
+) -> Option<LastReport> {
     let said = last.map(|last| &last.report);
-    let mut report = report(record, said.map_or(0, |said| said.seq))?;
-    if said == Some(&report) {
+    let mut report = report(record, said.map_or(0, |said| said.seq), machine)?;
+    let heard = said.is_some_and(|said| {
+        let mut said = said.clone();
+        if report.standing.state.is_over() {
+            said.machine.clone_from(&report.machine);
+        }
+        said == report
+    });
+    if heard {
         return None;
     }
     report.seq += 1;
@@ -125,8 +142,8 @@ fn news(last: Option<&LastReport>, record: &Record) -> Option<LastReport> {
     })
 }
 
-/// What the machine says of the run, under the number `seq`.
-fn report(record: &Record, seq: u64) -> Option<RunReport> {
+/// What `machine`, when it can be named, says of the run under the number `seq`.
+fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) -> Option<RunReport> {
     let run = &record.progress.run;
     let first = RunItem {
         item: run.item(),
@@ -157,6 +174,7 @@ fn report(record: &Record, seq: u64) -> Option<RunReport> {
         },
         reason: why(record).as_deref().and_then(RunReason::of),
         items: RunItems::new(items).ok()?,
+        machine: machine.cloned(),
     })
 }
 
@@ -178,7 +196,10 @@ impl Teller {
             .enable_all()
             .build()?;
         let (leave, leaving) = watch::channel(None);
-        let telling = Telling::new(client, journal, leaving.clone());
+        let telling = Telling {
+            machine: connection.machine(),
+            ..Telling::new(client, journal, leaving.clone())
+        };
         let thread = thread::Builder::new()
             .name("yw-run-reports".to_owned())
             .spawn(move || {
@@ -236,6 +257,8 @@ async fn over(mut leaving: watch::Receiver<Option<Instant>>) {
 
 struct Telling {
     client: Client,
+    /// The machine the run is on; the reports name none when it cannot be told.
+    machine: Option<RunMachine>,
     journal: Journal,
     written: watch::Receiver<Option<Record>>,
     steps: watch::Receiver<u64>,
@@ -272,6 +295,7 @@ impl Telling {
     fn new(client: Client, journal: &Journal, leaving: watch::Receiver<Option<Instant>>) -> Self {
         Self {
             client,
+            machine: None,
             written: journal.written(),
             steps: journal.steps().written(),
             journal: journal.clone(),
@@ -293,7 +317,7 @@ impl Telling {
             let record = record.or_else(|| self.journal.read().ok());
             if let Some(news) = record
                 .as_ref()
-                .and_then(|record| news(last.as_ref(), record))
+                .and_then(|record| news(last.as_ref(), record, self.machine.as_ref()))
             {
                 self.keep(&news);
                 last = Some(news);
@@ -483,40 +507,15 @@ mod tests {
     use yw_client::private_file::Principal;
     use yw_client::server_url::ServerUrl;
     use yw_client::token::Token;
-    use yw_domain::commit::CommitSha;
     use yw_domain::ids::ItemId;
-    use yw_domain::radar::BranchName;
+    use yw_domain::report::MachineId;
     use yw_domain::run::RunState;
     use yw_domain::run::step::{HelperEnd, RunStepBody, StepId, StepLine, StepText};
     use yw_fake_endpoints::{FakeHttp, HttpAnswer, HttpRequest};
-    use yw_run::{
-        Check, Checks, Failure, Limits, Run, RunKey, Spent, Step, StepSink, ToldStep, Workplace,
-    };
+    use yw_run::{Check, Checks, Failure, RunKey, Step, StepSink, ToldStep};
 
     use super::*;
-
-    /// The record of a run of item 1, with item 2 beside it, after `steps`.
-    fn record(steps: Vec<Step>, safe: bool) -> Record {
-        let limits = Limits::new(time::Duration::HOUR, 3, None).unwrap();
-        let place = Step::Prepared(Workplace {
-            tree: "tree".into(),
-            branch: BranchName::parse("alice/1-work").unwrap(),
-            base: CommitSha::parse(&"a".repeat(40)).unwrap(),
-        });
-        let new = Run::new(RunKey::parse("r-0123456789ab").unwrap(), ItemId(1), limits);
-        let run = std::iter::once(place)
-            .chain(steps)
-            .fold(new, |run, step| run.after(step, Spent::default()).unwrap());
-        let claim =
-            |item: u64| json!({"item": item, "issue": null, "claimed_at": "2026-01-02T03:04:05Z"});
-        serde_json::from_value(json!({
-            "title": "Round the bill", "text": "", "checkout": "widgets", "areas": [],
-            "told": false, "safe_diagnostics": safe,
-            "progress": {"run": run, "session": null, "summary": ""},
-            "primary": claim(1), "related": [claim(2)],
-        }))
-        .unwrap()
-    }
+    use crate::commands::run::sample::record;
 
     fn checked(results: &[bool]) -> Step {
         let check = |passed: &bool| Check {
@@ -631,7 +630,7 @@ mod tests {
     #[test]
     fn work_the_checks_sent_back_is_on_its_second_round_with_the_tally_that_sent_it_back() {
         let sent_back = record(vec![Step::Implemented, checked(&[true, false, true])], true);
-        let report = report(&sent_back, 4).unwrap();
+        let report = report(&sent_back, 4, None).unwrap();
         assert_eq!(report.seq, 4);
         assert_eq!(report.standing.state, RunState::Implementing);
         assert_eq!(report.standing.round, 2);
@@ -646,6 +645,31 @@ mod tests {
                 .iter()
                 .all(|item| item.claimed_at.is_some())
         );
+    }
+
+    #[test]
+    fn a_machine_named_for_the_first_time_is_news_of_a_run_that_goes_on_and_not_of_one_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = RunKey::parse("r-0123456789ab").unwrap();
+        let journal = Journal::of(dir.path(), &key, Principal::from_env(&|_| None));
+        let _driving = journal.drive().unwrap().unwrap();
+        let machine = RunMachine {
+            id: MachineId::from_bits(7),
+            host: "alice-mac".parse().unwrap(),
+        };
+        let broken = Step::Failed(Failure::Broken("the disk is full".to_owned()));
+        for (step, goes_on) in [(Step::Implemented, true), (broken, false)] {
+            let record = record(vec![step], true);
+            let unnamed = LastReport {
+                fate: ReportFate::Taken,
+                ..news(None, &record, None).unwrap()
+            };
+            journal.write_report(&unnamed).unwrap();
+            assert_eq!(is_due(&journal, &record), goes_on);
+            let named = news(Some(&unnamed), &record, Some(&machine));
+            let named = named.map(|news| (news.report.seq, news.report.machine));
+            assert_eq!(named, goes_on.then(|| (2, Some(machine.clone()))));
+        }
     }
 
     #[test]
@@ -670,7 +694,7 @@ mod tests {
                 "see its private records",
             ),
         ] {
-            let report = report(&record(vec![Step::Implemented, step], safe), 1).unwrap();
+            let report = report(&record(vec![Step::Implemented, step], safe), 1, None).unwrap();
             assert_eq!(report.standing.state, state);
             assert_eq!(report.standing.held_up, held_up);
             assert_eq!(report.reason, RunReason::of(reason));

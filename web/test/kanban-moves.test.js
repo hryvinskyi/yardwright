@@ -15,20 +15,16 @@ const stuck = card({ column: 'needs_you', claim: claim(), reasons: [held(true)] 
 const theirs = card({ column: 'working', claim: claim({ holder: bob, mine: false }) });
 const silent = card({ column: 'working', claim: claim({ holder: bob, mine: false, silent: true }) });
 const byRun = card({ column: 'working', claim: claim({ byRun: true }) });
-const atWork = card({ column: 'working', claim: claim(), run: run() });
 const agentReview = card({ column: 'review', claim: claim({ byRun: true }), run: run({ state: 'reviewing' }) });
 const published = card({ column: 'needs_you', claim: claim({ byRun: true }), run: run({ state: 'waiting_for_person' }) });
 const heldUp = card({ column: 'needs_you', claim: claim({ byRun: true }), run: run({ heldUp: true }) });
 const lost = card({ column: 'working', claim: claim({ silent: true }), run: run() });
-const heldUpLong = card({ column: 'needs_you', claim: claim({ byRun: true, silent: true }), run: run({ heldUp: true }) });
-const lostAtChecks = card({ column: 'checks', claim: claim({ silent: true }), run: run({ state: 'checking' }) });
 const lostAndHeld = card({ column: 'needs_you', claim: claim({ silent: true }), run: run(), reasons: [held(true)] });
 const failed = card({ column: 'working', claim: claim({ byRun: true }), run: run({ state: 'failed' }) });
 const reviewedRun = card({ column: 'review', claim: claim({ byRun: true }) });
 const asks = held(true, { id: 8, question: true });
 const asking = card({ column: 'needs_you', claim: claim({ byRun: true }), question: true, reasons: [asks] });
 const answered = card({ column: 'needs_you', claim: claim({ byRun: true }), reasons: [asks] });
-const answeredLong = card({ ...answered, claim: claim({ byRun: true, silent: true }), run: run({ state: 'waiting_for_answer' }) });
 const stuckRun = card({ column: 'needs_you', claim: claim({ byRun: true }), reasons: [asks, held(true)] });
 const inQa = card({ column: 'qa', claim: claim({ holder: bob, mine: false }) });
 const done = card({ column: 'history', done: { by: bob, at: new Date('2026-03-01T10:00:00Z') } });
@@ -78,16 +74,10 @@ const REFUSED = [
   ['the work of another is theirs to release', theirs, 'ready', /Ask bob to release it/, '/ui/claims/7'],
   ['silent work leads to the claim, where it is taken over', silent, 'ready', /went silent/, '/ui/claims/7'],
   ['nobody puts a card into Checks by hand', ready, 'checks', /Checks are results/, null],
-  ['a run at work moves its card by itself', byRun, 'ready', /yw run stop/, null],
-  ['a run is stopped by its own name, whoever made the claim', atWork, 'ready', /yw run stop r-0123456789ab/, null],
-  ['a run the machine held up goes on from there', heldUp, 'working', /yw run resume r-0123456789ab/, null],
-  ['a run that waits for a person goes on from there however long it was silent', heldUpLong, 'working', /yw run resume r-0123456789ab/, null],
-  ['work whose run went silent at its checks is still in work', lostAtChecks, 'working', /went silent.* yw run resume r-0123456789ab/, 'release'],
   ['a run whose work an agent reviews has nothing for QA yet', agentReview, 'qa', /a run is still at work/, null],
   ['a run at work has nothing to check yet', byRun, 'qa', /a run is still at work/, null],
   ['a run that asks is answered first', asking, 'working', /waits for your answer/, '/ui/questions'],
   ['a run that has its answer goes on by itself', answered, 'working', /moves it by itself/, null],
-  ['a run that waited long for its answer is still at work', answeredLong, 'ready', /yw run stop r-0123456789ab/, null],
   ['work in QA only goes back to work', inQa, 'ready', /goes back to Working/, 'from-qa'],
   ['completed work does not come back', done, 'ready', /does not come back/, null],
 ];

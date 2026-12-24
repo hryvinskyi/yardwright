@@ -7,12 +7,16 @@ use sqlx::sqlite::SqliteRow;
 
 use yw_app::ports::{RunRows, StepPage, StepsOf, StoreResult};
 use yw_domain::ids::{ItemId, MemberId, ProjectId};
+use yw_domain::report::MachineId;
 use yw_domain::retention::StepsPast;
+use yw_domain::run::listener::RunMachine;
 use yw_domain::run::step::{RunStep, StepId, StepLine};
 use yw_domain::run::{
     ChecksTally, HelperNews, HelperWord, KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason,
     RunReport, RunStanding, RunState,
 };
+
+use yw_domain::session::HostName;
 
 use crate::SqliteTx;
 use crate::codec::{Fields, from_name, int, json, nanos, opt_nanos};
@@ -25,7 +29,7 @@ const STEPS: &str = "run_steps";
 macro_rules! run_columns {
     () => {
         "run, member_id, seq, state, held_up, round, checks_passed, checks_total, reason, \
-         started_at, reported_at, ended_at, steps_through, steps_weight, steps_full, \
+         machine, host, started_at, reported_at, ended_at, steps_through, steps_weight, steps_full, \
          steps_through > 0 AND NOT EXISTS (SELECT 1 FROM run_steps s \
          WHERE s.project_id = runs.project_id AND s.run = runs.run) AS steps_removed"
     };
@@ -87,6 +91,17 @@ fn checks(f: &Fields<'_>) -> StoreResult<Option<ChecksTally>> {
     }
 }
 
+fn machine(f: &Fields<'_>) -> StoreResult<Option<RunMachine>> {
+    match (
+        f.opt_parse("machine", MachineId::parse)?,
+        f.opt_parse("host", HostName::parse)?,
+    ) {
+        (Some(id), Some(host)) => Ok(Some(RunMachine { id, host })),
+        (None, None) => Ok(None),
+        _ => Err(f.bad("host", "a machine is an id and a name")),
+    }
+}
+
 /// The run of a row of `runs`, given the items it works on.
 fn kept(row: &SqliteRow, items: Vec<RunItem>) -> StoreResult<KeptRun> {
     let f = Fields::of(row, RUNS);
@@ -104,6 +119,7 @@ fn kept(row: &SqliteRow, items: Vec<RunItem>) -> StoreResult<KeptRun> {
             },
             reason: f.opt_parse("reason", RunReason::parse)?,
             items: RunItems::new(items).map_err(|error| f.bad("run", error))?,
+            machine: machine(&f)?,
         },
         started_at: f.time("started_at")?,
         reported_at: f.time("reported_at")?,
@@ -181,18 +197,21 @@ impl RunRows for SqliteTx {
 
     async fn save_reported_run(&mut self, project: ProjectId, run: &KeptRun) -> StoreResult<()> {
         let standing = &run.report.standing;
+        let machine = run.report.machine.as_ref();
         let statement = sqlx::query(
             "INSERT INTO runs (project_id, run, member_id, seq, state, held_up, round, \
              checks_passed, checks_total, reason, started_at, reported_at, ended_at, \
-             steps_through, steps_weight, steps_full) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) \
+             steps_through, steps_weight, steps_full, machine, host) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+             ?17, ?18) \
              ON CONFLICT (project_id, run) DO UPDATE SET member_id = excluded.member_id, \
              seq = excluded.seq, state = excluded.state, held_up = excluded.held_up, \
              round = excluded.round, checks_passed = excluded.checks_passed, \
              checks_total = excluded.checks_total, reason = excluded.reason, \
              started_at = excluded.started_at, reported_at = excluded.reported_at, \
              ended_at = excluded.ended_at, steps_through = excluded.steps_through, \
-             steps_weight = excluded.steps_weight, steps_full = excluded.steps_full",
+             steps_weight = excluded.steps_weight, steps_full = excluded.steps_full, \
+             machine = excluded.machine, host = excluded.host",
         )
         .bind(int(project.get())?)
         .bind(run.run.as_str())
@@ -209,7 +228,9 @@ impl RunRows for SqliteTx {
         .bind(opt_nanos(run.ended_at)?)
         .bind(int(run.steps.through)?)
         .bind(int(run.steps.weight)?)
-        .bind(i64::from(run.steps.full));
+        .bind(i64::from(run.steps.full))
+        .bind(machine.map(|machine| machine.id.as_str()))
+        .bind(machine.map(|machine| machine.host.as_str()));
         self.run(statement).await?;
         let gone = sqlx::query("DELETE FROM run_items WHERE project_id = ?1 AND run = ?2")
             .bind(int(project.get())?)

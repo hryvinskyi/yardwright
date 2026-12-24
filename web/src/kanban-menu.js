@@ -5,6 +5,7 @@
  * the reason.
  */
 
+import { ownRun } from './kanban-cards.js';
 import { pathOf } from './kanban-filter.js';
 import { COLUMNS, nextSteps, planMove } from './kanban-moves.js';
 import { Icon } from './kanban-parts.js';
@@ -45,9 +46,8 @@ const ENTRIES = Object.freeze({
     const { out, main } = card.ticket;
     const tracker = out?.href ?? (main.outside ? main.href : null);
     const open = card.claim === null && card.done === null;
-    const session = card.run !== null && card.claim?.mine === true
-      ? pathOf({ item: card.id, session: { run: card.run.run, helper: null } })
-      : null;
+    const run = ownRun(card);
+    const session = run === null ? null : pathOf({ item: card.id, session: { run: run.run, helper: null } });
     return [
       { label: 'Move…', key: 'M', run: actions.showMoves },
       ...nextSteps(card).map((step) => ({

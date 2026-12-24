@@ -4,7 +4,9 @@
 use super::*;
 
 use yw_app::ports::{StepPage, StepsOf};
+use yw_domain::report::MachineId;
 use yw_domain::retention::StepsPast;
+use yw_domain::run::listener::RunMachine;
 use yw_domain::run::step::{HelperEnd, RunStep, RunStepBody, StepId, StepLine, StepText};
 use yw_domain::run::{
     ChecksTally, HelperWord, KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport,
@@ -43,6 +45,10 @@ fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
             },
             reason: RunReason::of("the disk is full"),
             items: RunItems::new(named.collect()).unwrap(),
+            machine: Some(RunMachine {
+                id: MachineId::from_bits(7),
+                host: HostName::parse("alice-mac").unwrap(),
+            }),
         },
         started_at: at(started),
         reported_at: at(started + 1),
@@ -91,6 +97,7 @@ async fn a_run_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
                 claimed_at: None,
             }])
             .unwrap(),
+            machine: None,
         },
         ended_at: None,
         ..first

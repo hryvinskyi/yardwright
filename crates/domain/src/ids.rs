@@ -54,6 +54,10 @@ id_type!(
     NoteId
 );
 id_type!(
+    /// Something a member asked of their own machine from the browser.
+    RunOrderId
+);
+id_type!(
     /// A conversation.
     ThreadId
 );

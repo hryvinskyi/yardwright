@@ -17,7 +17,7 @@ const SENT = [
     [['title', ' Export orders '], ['summary', ''], ['priority', '1'], ['severity', ''], ['module', 'billing'], ['publish', 'yes']],
     { method: 'POST', path: '/items', body: { title: 'Export orders', summary: '', priority: 1, module: 'billing', publish: true } },
   ],
-  ['a claim takes every area ticked', 'claim', [['area', 'api:billing'], ['area', 'web:cart']], { method: 'POST', path: '/items/7/claim', body: { areas: ['api:billing', 'web:cart'] } }],
+  ['a claim takes every area ticked', 'claim', [['who', 'me'], ['area', 'api:billing'], ['area', 'web:cart']], { method: 'POST', path: '/items/7/claim', body: { areas: ['api:billing', 'web:cart'] } }],
   [
     'a hold waits for a person',
     'hold',

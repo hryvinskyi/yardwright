@@ -1,0 +1,280 @@
+//! The checkouts that listen for what their member asks from the browser: they say that they are
+//! there, are given what is asked of them, and say how it went.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::RunOrderId;
+use yw_domain::repo::RepoId;
+use yw_domain::run::listener::{RestingRuns, RunListener, RunMachine};
+use yw_domain::run::order::{OrderState, RunOrder, Wanted};
+use yw_domain::run::{RunKey, RunReason};
+use yw_domain::session::CheckoutToken;
+
+use crate::actor::Actor;
+use crate::dependencies::Dependencies;
+use crate::error::{AppError, RunOrderRefused};
+use crate::ports::{Clock, Store, StoreError};
+use crate::use_cases::RunQuestions;
+use crate::use_cases::run_orders::own_order;
+use crate::use_cases::run_start::StartScene;
+use crate::work::Work;
+
+/// What a listening checkout says of itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListenInput {
+    /// The checkout.
+    pub checkout: CheckoutToken,
+    /// The machine it is on.
+    pub machine: RunMachine,
+    /// The repository checked out.
+    pub repository: RepoId,
+    /// How many more runs may begin there now.
+    pub room: u32,
+    /// The runs that rest there.
+    pub resting: RestingRuns,
+}
+
+/// What a listening checkout is told.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListenerOrders {
+    /// The orders that wait for it, the one placed first first.
+    pub waiting: Vec<RunOrder>,
+    /// The orders it took and has not said the end of, however long ago, in the same order.
+    pub taken: Vec<RunOrder>,
+    /// The member's runs that asked something and have not read the answer that is there.
+    pub answered: BTreeSet<RunKey>,
+}
+
+/// Serves the checkouts of a member that listen.
+pub struct RunListeners {
+    store: Arc<dyn Store>,
+    clock: Arc<dyn Clock>,
+    hot_rules: Arc<HotRuleRegistry>,
+}
+
+impl RunListeners {
+    /// Builds the use case.
+    pub fn new(deps: &Dependencies) -> Self {
+        Self {
+            store: deps.store.clone(),
+            clock: deps.clock.clone(),
+            hot_rules: deps.hot_rules.clone(),
+        }
+    }
+
+    /// Hears that a checkout of the caller listens, and tells it what is asked of it. A listener
+    /// repeats itself every few seconds, so its word is written down only when it is news
+    /// ([`RunListener::is_news`]) and nothing else waits for the store meanwhile. What waits for a
+    /// checkout that listens no more, and this one can do, is passed on to it
+    /// ([`RunOrder::pass_on`]).
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] for an integration; [`AppError::Unauthorized`] when the caller is no
+    /// longer a member; [`AppError::ProjectMoved`] when there is news of a project that moved to
+    /// another server; [`AppError::Store`] when the store fails.
+    pub async fn listen(
+        &self,
+        actor: &Actor,
+        input: ListenInput,
+    ) -> Result<ListenerOrders, AppError> {
+        actor.require_person()?;
+        let (project, member) = (actor.project, actor.member);
+        let now = self.clock.now();
+        let said = RunListener {
+            member,
+            checkout: input.checkout,
+            machine: input.machine,
+            repository: input.repository,
+            room: input.room,
+            resting: input.resting,
+            seen_at: now,
+        };
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        let kept = work.run_listeners_of(project, member).await?;
+        let mut told = ListenerOrders {
+            waiting: Vec::new(),
+            taken: Vec::new(),
+            answered: answered(&mut work, actor).await?,
+        };
+        let orders = work.run_orders_of(project, member).await?;
+        let passes = !passed_on(&mut work, &kept, &orders, &said)
+            .await?
+            .is_empty();
+        for order in orders {
+            if order.listener != said.checkout {
+                continue;
+            }
+            match &order.state {
+                OrderState::Waiting if order.is_open(now) => told.waiting.push(order),
+                OrderState::Taken { .. } => told.taken.push(order),
+                OrderState::Waiting | OrderState::Refused { .. } => {}
+            }
+        }
+        drop(work);
+        let kept = kept.iter().find(|kept| kept.checkout == said.checkout);
+        let is_news = said.is_news(kept);
+        if is_news || passes {
+            let mut work = Work::begin_for(&*self.store, actor).await?;
+            // Judged anew: another listener may have been given them, or the first may be back.
+            let heard = work.run_listeners_of(project, member).await?;
+            let orders = work.run_orders_of(project, member).await?;
+            let passed = passed_on(&mut work, &heard, &orders, &said).await?;
+            for order in &passed {
+                work.save_run_order(project, order).await?;
+            }
+            if is_news {
+                work.save_run_listener(project, &said).await?;
+            }
+            work.commit_quietly().await?;
+            told.waiting.extend(passed);
+            told.waiting
+                .sort_by_key(|order| (order.placed_at, order.id));
+        }
+        Ok(told)
+    }
+
+    /// Forgets that a checkout of the caller listens. What was asked of it stays.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] for an integration; [`AppError::Unauthorized`] when the caller is no
+    /// longer a member; [`AppError::Store`] when the store fails.
+    pub async fn leave(&self, actor: &Actor, checkout: &CheckoutToken) -> Result<(), AppError> {
+        actor.require_person()?;
+        let mut work = Work::begin_for(&*self.store, actor).await?;
+        work.delete_run_listener(actor.project, actor.member, checkout)
+            .await?;
+        work.commit_despite_move().await
+    }
+
+    /// Gives an order to the checkout it was placed for, which begins `run` for it when it is a
+    /// start. The same request made again goes through while an answer is still awaited, and is not
+    /// weighed anew: the run at work on the item by then is its own. A start something stands in
+    /// the way of now is kept refused, with that refusal as its reason.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for an order there is not
+    /// and for another member's; [`AppError::RunOrder`] when it is not this checkout's to take or no
+    /// longer, when `run` does not go with it, and for what stands in the way of a start;
+    /// [`AppError::ItemClosed`] when its item closed; [`AppError::ProjectMoved`] when the project
+    /// moved to another server; [`AppError::Store`] when the store fails.
+    pub async fn take(
+        &self,
+        actor: &Actor,
+        id: RunOrderId,
+        checkout: &CheckoutToken,
+        run: Option<RunKey>,
+    ) -> Result<(), AppError> {
+        actor.require_person()?;
+        let now = self.clock.now();
+        let mut work = Work::begin_for(&*self.store, actor).await?;
+        let kept = own_order(&mut work, actor, id).await?;
+        let mut order = kept.clone();
+        order
+            .take(checkout, run, now)
+            .map_err(|refusal| RunOrderRefused::of(refusal, &kept))?;
+        if order == kept {
+            return Ok(());
+        }
+        let refused = match &order.wanted {
+            Wanted::Start { item, seen, .. } => {
+                StartScene::read(&mut work, &self.hot_rules, actor.member, *item)
+                    .await?
+                    .refusal(seen, now)
+            }
+            Wanted::Stop { .. } | Wanted::Resume { .. } => None,
+        };
+        if let Some(refused) = &refused {
+            let at = now;
+            let why = reason(refused)?;
+            order.state = OrderState::Refused { at, why };
+        }
+        work.save_run_order(actor.project, &order).await?;
+        work.commit_quietly().await?;
+        refused.map_or(Ok(()), Err)
+    }
+
+    /// Hears from a checkout how an order it was given went, however late: one that was carried out
+    /// is deleted, since the run itself tells the rest, and one that was not is kept with the
+    /// reason.
+    ///
+    /// # Errors
+    /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for an order there is not
+    /// and for another member's; [`AppError::RunOrder`] when it was placed for another checkout;
+    /// [`AppError::Store`] when the store fails.
+    pub async fn end(
+        &self,
+        actor: &Actor,
+        id: RunOrderId,
+        checkout: &CheckoutToken,
+        refused: Option<RunReason>,
+    ) -> Result<(), AppError> {
+        actor.require_person()?;
+        let now = self.clock.now();
+        let mut work = Work::begin_for(&*self.store, actor).await?;
+        let kept = own_order(&mut work, actor, id).await?;
+        let not_its_own = |refusal| RunOrderRefused::of(refusal, &kept);
+        match refused {
+            Some(why) => {
+                let mut order = kept.clone();
+                order.refuse(checkout, why, now).map_err(not_its_own)?;
+                work.save_run_order(actor.project, &order).await?;
+            }
+            None => {
+                kept.finish(checkout).map_err(not_its_own)?;
+                work.delete_run_order(actor.project, id).await?;
+            }
+        }
+        work.commit_despite_move().await
+    }
+}
+
+/// Those of a member's `orders` that go to the listener `to` instead of the one of `heard` they were
+/// placed for, as they are then.
+async fn passed_on(
+    work: &mut Work,
+    heard: &[RunListener],
+    orders: &[RunOrder],
+    to: &RunListener,
+) -> Result<Vec<RunOrder>, AppError> {
+    let project = work.project_id();
+    let mut passed = Vec::new();
+    for order in orders.iter().filter(|order| order.listener != to.checkout) {
+        let run = match &order.wanted {
+            Wanted::Stop { run } | Wanted::Resume { run } => run,
+            Wanted::Start { .. } => continue,
+        };
+        let kept = work.reported_run(project, run).await?;
+        let Some(on) = kept.and_then(|kept| kept.report.machine) else {
+            continue;
+        };
+        let chosen = heard.iter().find(|one| one.checkout == order.listener);
+        let mut order = order.clone();
+        if order.pass_on(chosen, &on, to, to.seen_at) {
+            passed.push(order);
+        }
+    }
+    Ok(passed)
+}
+
+/// The caller's runs whose question has an answer they have not read.
+async fn answered(work: &mut Work, actor: &Actor) -> Result<BTreeSet<RunKey>, AppError> {
+    let questions = RunQuestions::questions(work, actor.member).await?;
+    questions
+        .into_iter()
+        .filter(|question| question.answer.is_some())
+        .map(|question| RunKey::parse(&question.run).map_err(|error| unreadable(&error)))
+        .collect()
+}
+
+/// The refusal as the reason the order keeps, in the words the machine is told.
+fn reason(refused: &AppError) -> Result<RunReason, AppError> {
+    RunReason::parse(&refused.to_string()).map_err(|error| unreadable(&error))
+}
+
+fn unreadable(error: &dyn std::error::Error) -> AppError {
+    AppError::Store(StoreError::Corrupt {
+        what: error.to_string(),
+    })
+}

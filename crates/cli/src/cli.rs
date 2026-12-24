@@ -697,6 +697,9 @@ pub struct RunArgs {
     /// Stay running and continue when you answer the agent in the web interface.
     #[arg(long)]
     pub wait_for_answers: bool,
+    /// The order this run carries out, as `yw run listen` wrote it down.
+    #[arg(long, hide = true, conflicts_with_all = ["related", "wait_for_answers"])]
+    pub order: Option<PathBuf>,
 }
 
 /// What `yw run` does with runs on this machine.
@@ -706,6 +709,14 @@ pub enum RunAction {
     Preflight,
     /// List the runs, and settle the ones whose pull request was merged or closed.
     Status,
+    /// Start, stop and resume runs in this checkout as you ask in the browser, until Ctrl-C. A run
+    /// goes on when you answer its question there, and when the listening ends.
+    Listen {
+        /// How many runs of this project may be at work on this machine at once, those started in a
+        /// terminal included. What is asked beyond that waits.
+        #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..=16))]
+        at_once: u32,
+    },
     /// Verify and queue opted-in issue labels for a run's recorded pull request.
     Reconcile {
         /// The run's key.
@@ -717,6 +728,9 @@ pub enum RunAction {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
+        /// The order this carries out, as `yw run listen` wrote it down.
+        #[arg(long, hide = true)]
+        order: Option<PathBuf>,
     },
     /// Stop an agent or check. Save edits before stopping if the tree is still being assigned.
     /// Only claims the run can prove it acquired are released. Check the item afterward.
@@ -724,6 +738,9 @@ pub enum RunAction {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
+        /// The order this carries out, as `yw run listen` wrote it down.
+        #[arg(long, hide = true)]
+        order: Option<PathBuf>,
     },
     /// Show what a run did, step by step.
     Log {
@@ -736,6 +753,9 @@ pub enum RunAction {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
+        /// Take the answer that is there and wait for no other, as `yw run listen` does.
+        #[arg(long, hide = true)]
+        once: bool,
     },
     /// Answer what a run's agent asked, and go on with the run.
     Answer {

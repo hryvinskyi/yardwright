@@ -19,6 +19,7 @@
  */
 
 import { expect, test } from './fixtures.js';
+import { holdBack } from './hold-back.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
@@ -57,26 +58,6 @@ async function withTracker(page, tracker) {
     const body = await answer.json();
     await route.fulfill({ response: answer, json: { ...body, page: { ...body.page, published: body.page.ticket } } });
   });
-}
-
-/**
- * Holds back what the page sends to `address` from now on.
- * @param {Page} page
- * @param {string} address a glob
- * @param {(route: import('@playwright/test').Route) => Promise<void>} [end] what becomes of it then
- * @returns {Promise<() => void>} lets it through
- */
-async function holdBack(page, address, end = (route) => route.continue()) {
-  /** @type {() => void} */
-  let release = () => {};
-  const held = new Promise((resolve) => {
-    release = () => resolve(undefined);
-  });
-  await page.route(address, async (route) => {
-    await held;
-    await end(route);
-  });
-  return release;
 }
 
 /**

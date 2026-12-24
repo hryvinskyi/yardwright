@@ -72,6 +72,11 @@ async fn a_report_that_breaks_a_rule_is_refused_naming_the_field() {
             "checks",
         ),
         (RUN, with("reason", json!("two\nlines")), "reason"),
+        (
+            RUN,
+            with("machine", json!({"id": "alice-mac", "host": "alice-mac"})),
+            "machine.id",
+        ),
     ] {
         let answer = world.put(&alice, path, body).await;
         assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
