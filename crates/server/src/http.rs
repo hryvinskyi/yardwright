@@ -333,7 +333,7 @@ pub fn router(
             "/v1/admin/worktrees/force-release",
             post(routes::worktrees::force_release),
         )
-        .merge(ui::routes())
+        .merge(ui::routes(state.clone()))
         .fallback(no_route)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state)

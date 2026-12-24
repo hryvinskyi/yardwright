@@ -30,7 +30,7 @@
   <form class="rail__foot" method="post" action="/ui/logout"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><span>Signed in as {{ shell.handle }}</span><button class="btn btn--small" type="submit">Sign out</button></form>
 </aside>
 <main id="main" class="main{% if shell.screen.has_inspector() %} split{% endif %}">
-<div class="pane" data-region="list">{% if let Some(moved) = shell.moved %}<div class="banner banner--warn banner--standing" role="note"><span class="banner__icon" aria-hidden="true">→</span>{% if let Some(to) = moved.to %}<p class="banner__text">This project moved to {{ to }}. Here it can only be read.</p><a class="banner__action" href="{{ to }}" rel="noopener noreferrer">Open it there</a>{% else %}<p class="banner__text">This project moved to another server. Here it can only be read.</p>{% endif %}</div>{% endif %}{% block list %}{% endblock %}</div>
+<div class="pane{% if shell.screen.draws_itself() %} pane--board{% endif %}" data-region="list"{% if shell.screen.draws_itself() %} data-live="own"{% endif %}>{% if let Some(moved) = shell.moved %}<div class="banner banner--warn banner--standing" role="note"><span class="banner__icon" aria-hidden="true">→</span>{% if let Some(to) = moved.to %}<p class="banner__text">This project moved to {{ to }}. Here it can only be read.</p><a class="banner__action" href="{{ to }}" rel="noopener noreferrer">Open it there</a>{% else %}<p class="banner__text">This project moved to another server. Here it can only be read.</p>{% endif %}</div>{% endif %}{% block list %}{% endblock %}</div>
 {% block inspector %}{% endblock %}
 </main>
 </div>

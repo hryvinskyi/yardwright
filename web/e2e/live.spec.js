@@ -3,12 +3,13 @@
  * The screens kept live in a real browser, without a reload: an item claimed through the API
  * shows on Claims; a take-over reason being typed in a silent claim's inspector stays while the
  * list follows the events, the page saying that something changed, and the inspector catches up
- * once the form is left; a click on another row while a refresh is on its way keeps the row
- * clicked; on a phone the rail stays collapsed across a refresh; a slot taken shows as held in the
- * rail; an overlap reported shows as a card on Now; a feature claim's wait for an area debt work
- * holds shows on the claim, and goes once the area is handed over; a reply in an existing
- * conversation raises the rail's Inbox count on Claims; and a branch a heartbeat records replaces
- * the claim's branch on an open Claims page.
+ * once the form is left; a heading that has the focus keeps it across a refresh, which moves the
+ * focus to nothing else when nothing stands for the element that had it; a click on another row while
+ * a refresh is on its way keeps the row clicked; on a phone the rail stays collapsed across a refresh;
+ * a slot taken shows as held in the rail; an overlap reported shows as a card on Now; a feature
+ * claim's wait for an area debt work holds shows on the claim, and goes once the area is handed over;
+ * a reply in an existing conversation raises the rail's Inbox count on Claims; and a branch a
+ * heartbeat records replaces the claim's branch on an open Claims page.
  */
 
 import { ageClaim } from './claim-age.js';
@@ -133,6 +134,48 @@ test('a half-typed take-over reason survives an event while the list follows, an
   await expectReplaced(inspector(page));
   await expect(changed(page)).toBeHidden();
   await expectSameDocument(page);
+});
+
+test('a heading that has the focus keeps it when its region is refreshed', async ({ page, yw }) => {
+  await applySettings(yw.url, yw.adminToken, widgetsSettings());
+  const ids = await importItems(yw.url, yw.adminToken, [
+    { ref: 'gh:acme/widgets#1', title: 'Shown in the inspector' },
+    { ref: 'gh:acme/widgets#2', title: 'Claimed first' },
+    { ref: 'gh:acme/widgets#3', title: 'Claimed second' },
+  ]);
+  const session = await claimFrom(yw.url, yw.adminToken, itemAt(ids, 0), 'alice-laptop');
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/claims/${itemAt(ids, 0)}`);
+
+  for (const { heading, claimed } of [
+    { heading: list(page).getByRole('heading', { level: 1 }), claimed: itemAt(ids, 1) },
+    { heading: inspector(page).locator('[data-inspector-heading]'), claimed: itemAt(ids, 2) },
+  ]) {
+    await heading.focus();
+    await markElement(heading);
+    await claimItem(yw.url, yw.adminToken, claimed, session);
+    await expectReplaced(heading);
+    await expect(heading).toBeFocused();
+  }
+});
+
+test('a refresh gives the focus to nothing else when nothing stands for the element that had it', async ({ page, yw }) => {
+  await applySettings(yw.url, yw.adminToken, widgetsSettings());
+  const ids = await importItems(yw.url, yw.adminToken, [
+    { ref: 'gh:acme/widgets#1', title: 'Shown in the inspector' },
+    { ref: 'gh:acme/widgets#2', title: 'Claimed meanwhile' },
+  ]);
+  const session = await claimFrom(yw.url, yw.adminToken, itemAt(ids, 0), 'alice-laptop');
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/claims/${itemAt(ids, 0)}`);
+  const button = inspector(page).getByRole('button', { name: 'Copy link' });
+
+  await button.focus();
+  await expect(button).toBeFocused();
+  await markElement(inspector(page));
+  await claimItem(yw.url, yw.adminToken, itemAt(ids, 1), session);
+  await expectReplaced(inspector(page));
+  await expect(page.locator('body')).toBeFocused();
 });
 
 test('a click on another row while a refresh is on its way keeps the row clicked', async ({ page, yw }) => {

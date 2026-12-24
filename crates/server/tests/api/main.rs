@@ -84,6 +84,8 @@ mod ui_inbox;
 #[cfg(test)]
 mod ui_item;
 #[cfg(test)]
+mod ui_kanban;
+#[cfg(test)]
 mod ui_now;
 #[cfg(test)]
 mod ui_queue;

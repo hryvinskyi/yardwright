@@ -3,6 +3,10 @@
 //! A missing, malformed, unknown or revoked token is refused with one answer, the same for every
 //! cause. Each refusal spends from the client address's bucket of failed sign-ins; while that bucket
 //! is empty the request is turned away with `429` before its token is looked at.
+//!
+//! A layer in front of a route may have established the caller by other means, such as the session
+//! cookie of a signed-in browser. It leaves the member as a [`Caller`] on the request, and the
+//! route takes them as it takes a token's member.
 
 use std::convert::Infallible;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -24,10 +28,18 @@ use crate::rate_limit::retry_after_secs;
 #[derive(Debug, Clone)]
 pub struct Authed(pub Actor);
 
+/// The caller a layer in front of a route established. No part of a request sets it: only code of
+/// this service puts it among the request's extensions.
+#[derive(Debug, Clone)]
+pub struct Caller(pub Actor);
+
 impl FromRequestParts<AppState> for Authed {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        if let Some(Caller(actor)) = parts.extensions.get::<Caller>() {
+            return Ok(Self(actor.clone()));
+        }
         let client = client_address(parts, state);
         state
             .limiter

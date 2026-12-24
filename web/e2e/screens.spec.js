@@ -28,6 +28,7 @@ import { signIn } from './sign-in.js';
 /** @type {readonly ScreenCase[]} */
 const SCREENS = [
   { name: 'Now', address: '/ui/', nav: '/ui/', inspect: null },
+  { name: 'Kanban', address: '/ui/kanban', nav: '/ui/kanban', inspect: null },
   { name: 'Claims', address: '/ui/claims', nav: '/ui/claims', inspect: (seeded) => `/ui/claims/${seeded.review}` },
   { name: 'Queue', address: '/ui/queue', nav: '/ui/queue', inspect: (seeded) => `/ui/queue/${seeded.queued}` },
   { name: 'Areas', address: '/ui/areas', nav: '/ui/areas', inspect: () => '/ui/areas/api:billing' },

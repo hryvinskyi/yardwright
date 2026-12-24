@@ -6,15 +6,11 @@
  * opened again. Pure, so a test reaches it without a page.
  */
 
+import { isRecord } from './shape.js';
+
 /**
  * @typedef {{ kind: 'ended' } | { kind: 'resync', from: number } | { kind: 'retry' }} SessionVerdict
  */
-
-/**
- * @param {unknown} value
- * @returns {value is Record<string, unknown>}
- */
-const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * The newest event an expired-cursor answer names, at `error.details.latest`; 0, the start of

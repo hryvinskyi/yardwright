@@ -113,6 +113,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
+      - name: The vendored bundle is what its packages build
+        run: npm --prefix web run vendor && git diff --exit-code -- web/src/preact.js
       - run: npm --prefix web run typecheck
       - run: npm --prefix web test
 

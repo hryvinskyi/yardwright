@@ -1,8 +1,10 @@
-//! What the item page shows, as plain data the template prints: the fields, the claim, the
-//! summary, and a row for each hold, link, pull request, branch, piece of evidence and note.
+//! What the item page shows, as plain data: the fields, the claim, the summary, and a row for each
+//! hold, link, pull request, branch, piece of evidence and note. The page's template prints it, and
+//! the Kanban screen's item window reads it as JSON.
 
 use std::collections::BTreeSet;
 
+use serde::Serialize;
 use time::OffsetDateTime;
 
 use yw_app::item_facts::{PrState, ReportedPr};
@@ -20,8 +22,8 @@ use crate::ui::links::{
 use crate::ui::moments::{Moment, moment};
 
 /// The item page.
-#[derive(Debug)]
-pub(super) struct ItemPageView {
+#[derive(Debug, Serialize)]
+pub(in crate::ui) struct ItemPageView {
     /// The title with the references in it linked.
     pub title: LinkedText,
     /// The title alone.
@@ -67,8 +69,9 @@ pub(super) struct ItemPageView {
 }
 
 /// Who holds the item, or where it stands.
-#[derive(Debug)]
-pub(super) enum ClaimLine {
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", content = "claim", rename_all = "snake_case")]
+pub(in crate::ui) enum ClaimLine {
     /// A member's claim.
     Held {
         /// The holder.
@@ -85,8 +88,8 @@ pub(super) enum ClaimLine {
 }
 
 /// A field of the item.
-#[derive(Debug)]
-pub(super) struct FieldRow {
+#[derive(Debug, Serialize)]
+pub(in crate::ui) struct FieldRow {
     /// The field's name.
     pub label: &'static str,
     /// Its value.
@@ -96,8 +99,8 @@ pub(super) struct FieldRow {
 }
 
 /// A pull request of the item.
-#[derive(Debug)]
-pub(super) struct PullRequestRow {
+#[derive(Debug, Serialize)]
+pub(in crate::ui) struct PullRequestRow {
     /// The pull request.
     pub pr: PullRequestView,
     /// `open`, `merged` or `closed`.
@@ -109,8 +112,8 @@ pub(super) struct PullRequestRow {
 }
 
 /// What a branch of the claim changes.
-#[derive(Debug)]
-pub(super) struct BranchRow {
+#[derive(Debug, Serialize)]
+pub(in crate::ui) struct BranchRow {
     /// The branch.
     pub branch: BranchView,
     /// How many paths it changes.
@@ -120,8 +123,8 @@ pub(super) struct BranchRow {
 }
 
 /// A piece of evidence.
-#[derive(Debug)]
-pub(super) struct EvidenceRow {
+#[derive(Debug, Serialize)]
+pub(in crate::ui) struct EvidenceRow {
     /// Who gave it.
     pub by: PersonView,
     /// When.
@@ -135,8 +138,8 @@ pub(super) struct EvidenceRow {
 }
 
 /// A note.
-#[derive(Debug)]
-pub(super) struct NoteRow {
+#[derive(Debug, Serialize)]
+pub(in crate::ui) struct NoteRow {
     /// Who wrote it.
     pub author: PersonView,
     /// When.

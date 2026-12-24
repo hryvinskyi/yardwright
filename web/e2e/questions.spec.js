@@ -5,6 +5,7 @@ import { startServer } from './server-process.js';
 import { expect, serverBinary, test } from './fixtures.js';
 import { seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
+import { askFromRun } from './yw-api.js';
 
 /**
  * @param {import('./server-process.js').RunningServer} yw
@@ -12,20 +13,7 @@ import { signIn } from './sign-in.js';
  * @param {string} run
  * @param {string} text
  */
-async function ask(yw, item, run, text) {
-  const turn = 1;
-  for (const [path, body] of [
-    ['notes', { text, run_note: { run, turn, kind: 'question' } }],
-    ['run-question-hold', { run, turn }],
-  ]) {
-    const response = await fetch(`${yw.url}/v1/items/${item}/${path}`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${yw.adminToken}`, 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    expect(response.status).toBe(201);
-  }
-}
+const ask = (yw, item, run, text) => askFromRun(yw.url, yw.adminToken, item, run, text);
 
 test('live questions preserve a draft and only the answered turn leaves the badge', async ({ yw, page }) => {
   const { queued, working } = await seedWidgets(yw);

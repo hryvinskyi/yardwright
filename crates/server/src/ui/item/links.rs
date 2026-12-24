@@ -1,14 +1,16 @@
 //! The links of an item as the page lists them: the other item and how it relates to this one,
 //! worded for the direction the link was recorded in.
 
+use serde::Serialize;
+
 use yw_domain::ids::ItemId;
 use yw_domain::item::{Link, LinkKind};
 
 use crate::ui::links::{LinkContext, TicketView};
 
 /// A link of the item.
-#[derive(Debug)]
-pub(super) struct LinkRow {
+#[derive(Debug, Serialize)]
+pub(in crate::ui) struct LinkRow {
     /// How the other item relates to this one.
     pub relation: &'static str,
     /// The other item.

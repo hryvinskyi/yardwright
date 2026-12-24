@@ -1,8 +1,8 @@
 //! The browser pages for people: sign-in with a token; the frame every screen is drawn in — a rail
-//! with the screens, the people, the slots and the worktrees held — around Now, Questions,
+//! with the screens, the people, the slots and the worktrees held — around Now, Kanban, Questions,
 //! Claims, Queue, Areas and Inbox (the last four with inspectors),
 //! the search and the page of one item; the forms a page posts; the event stream over the session
-//! cookie; and the static bundle.
+//! cookie; the door to the API for the scripts of a signed-in page; and the static bundle.
 //!
 //! The routes:
 //!
@@ -11,6 +11,9 @@
 //!   `GET /ui/queue`, `GET /ui/queue/{item}`, `GET /ui/areas`, `GET /ui/areas/{repo}:{area}`,
 //!   `GET /ui/inbox`, `GET /ui/inbox/{thread}` and `GET /ui/search`: the screens, and the object
 //!   each selects in its inspector;
+//! - `GET /ui/kanban` and `GET /ui/kanban/items/{item}`: the board, and an item's window over it;
+//! - `/ui/api/…`: what the board's script reads, and the changes a person makes to an item from it,
+//!   by the handlers of the same routes under `/v1` ([`api`]);
 //! - `GET /ui/questions` and `POST /ui/questions/{item}/{run}/{turn}/answer`: questions awaiting
 //!   the member and the answer to one turn;
 //! - `POST /ui/questions/alerts/{kind}`: opt into or out of alerts on a confirmed channel;
@@ -26,11 +29,13 @@
 //!   as `who`), to Inbox, and to that conversation in Inbox.
 //!
 //! Pages are rendered on the server from the templates, which hold every word a page shows; the
-//! scripts only enhance them. Every answer carries a content security policy that allows nothing but
+//! scripts only enhance them. Kanban alone is drawn by its script, from the JSON the door answers;
+//! without scripts it leads to the screens that show the same. Every answer carries a content security policy that allows nothing but
 //! this service's own scripts, styles, fonts and connections, so no inline script, style or handler
 //! runs. Every form posts a token of the session it was rendered for, and the session cookie is
 //! `SameSite=Strict`. Every text a person or an agent wrote is escaped by the templates.
 
+mod api;
 mod areas;
 mod assets;
 mod claims;
@@ -38,6 +43,7 @@ mod conversation;
 mod cookies;
 mod inbox;
 mod item;
+mod kanban;
 mod links;
 mod live;
 mod matching;
@@ -55,6 +61,7 @@ mod slots;
 mod takeover;
 mod text_query;
 mod threads;
+mod web_session;
 mod zone;
 
 use axum::Router;
@@ -69,6 +76,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::http::AppState;
 use crate::ui::links::query_value;
 
+pub use api::FORM_TOKEN_HEADER;
 pub use assets::BUNDLE_HASH;
 pub use session::SESSION_COOKIE;
 pub use sign_in::LOGIN_COOKIE;
@@ -80,10 +88,12 @@ use session::UiSession;
 pub const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
 /// The routes of the pages, with the headers every answer of theirs carries.
-pub fn routes() -> Router<AppState> {
+pub fn routes(state: AppState) -> Router<AppState> {
     Router::new()
         .route("/ui", get(to_now))
         .route("/ui/", get(now::page))
+        .route("/ui/kanban", get(kanban::page))
+        .route("/ui/kanban/items/{id}", get(kanban::inspect))
         .route("/ui/claims", get(claims::list))
         .route("/ui/claims/{item}", get(claims::inspect))
         .route("/ui/items/{id}", get(item::page))
@@ -114,6 +124,7 @@ pub fn routes() -> Router<AppState> {
         .route("/ui/events/stream", get(live::stream))
         .route("/ui/session", get(live::session))
         .route("/ui/static/{hash}/{name}", get(assets::file))
+        .merge(api::routes(state))
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(CONTENT_SECURITY_POLICY),

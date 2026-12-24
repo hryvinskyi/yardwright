@@ -2,15 +2,18 @@
 /**
  * The search palette in a real browser: the command key with K and `/` open it, and so does typing
  * in the rail's search box, while tabbing onto that box does not; `Escape` closes it and gives the
- * focus back to where it was; a pull request's number finds the pull request first, its outside
- * link going to GitHub, and Enter opens its claim; a word of a claim's title finds the claim; a
- * search that fails for a new query leaves no hit of the earlier one to open and says it failed
- * until the next answer.
+ * focus back to where it was, and scrolls nothing; after a refresh of the page meanwhile the focus
+ * goes to what stands in that place now, or else to the heading of its region, or else to the rail's
+ * search box; a pull request's number finds the pull request first, its outside link leading to its
+ * own page, and Enter opens its claim; a word of a claim's title finds the claim; a search that fails
+ * for a new query leaves no hit of the earlier one to open and says it failed until the next answer.
  */
 
 import { expect, test } from './fixtures.js';
+import { expectReplaced, markElement } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
+import { claimFrom } from './yw-api.js';
 
 /**
  * The palette's dialog.
@@ -65,6 +68,94 @@ test('the command key with K and / open the palette, and Escape gives the focus 
   await expect(page.locator('input[data-palette-input]')).toHaveValue('');
   await page.keyboard.press('Escape');
   await expect(palette(page)).toBeHidden();
+  await expect(heading).toBeFocused();
+});
+
+test('a palette closed after the page under it was refreshed gives the focus to what stands where it was', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/claims`);
+  const link = page.locator('[data-region="list"]').getByRole('link', { name: TITLES.review });
+
+  await link.focus();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(palette(page)).toBeVisible();
+  await markElement(link);
+  await claimFrom(yw.url, yw.memberToken, seeded.queued, 'bob-laptop');
+  await expectReplaced(link);
+  await page.keyboard.press('Escape');
+  await expect(palette(page)).toBeHidden();
+  await expect(link).toBeFocused();
+});
+
+test('a palette closed when nothing stands where the focus was gives it to the heading there, and scrolls nothing', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.setViewportSize({ width: 1280, height: 320 });
+  await page.goto(`${yw.url}/ui/claims/${seeded.review}`);
+  const inspector = page.locator('[data-region="inspector"]');
+  const scrolled = () => inspector.evaluate((element) => element.scrollTop);
+
+  await inspector.getByRole('button', { name: 'Copy link' }).focus();
+  await inspector.evaluate((element) => element.scrollTo(0, 150));
+  await expect.poll(scrolled).toBe(150);
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(palette(page)).toBeVisible();
+  await markElement(inspector);
+  await claimFrom(yw.url, yw.memberToken, seeded.queued, 'bob-laptop');
+  await expectReplaced(inspector);
+  await page.keyboard.press('Escape');
+  await expect(palette(page)).toBeHidden();
+  await expect(inspector.locator('[data-inspector-heading]')).toBeFocused();
+  expect(await scrolled()).toBe(150);
+});
+
+test("a palette closed when nothing in the rail stands where the focus was gives it to the rail's search box", async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/claims`);
+  const rail = page.locator('#rail');
+
+  await rail.getByRole('button', { name: 'Sign out' }).focus();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(palette(page)).toBeVisible();
+  await markElement(rail);
+  await claimFrom(yw.url, yw.memberToken, seeded.queued, 'bob-laptop');
+  await expectReplaced(rail);
+  await page.keyboard.press('Escape');
+  await expect(palette(page)).toBeHidden();
+  await expect(railSearch(page)).toBeFocused();
+});
+
+test('a palette opened and closed again before its first closing is handled gives the focus back to where it was', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/claims`);
+  const heading = page.getByRole('heading', { level: 1 });
+  await heading.focus();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(palette(page)).toBeVisible();
+
+  // The browser gives the focus back by itself to an element that is still there, so the page is
+  // refreshed first.
+  await markElement(heading);
+  await claimFrom(yw.url, yw.memberToken, seeded.queued, 'bob-laptop');
+  await expectReplaced(heading);
+
+  // The keys reach the page in one task, as keys queued behind a busy page do, so both closings are
+  // handled only after the last of them.
+  await palette(page).evaluate((dialog) => new Promise((resolve) => {
+    let handled = 0;
+    dialog.addEventListener('close', () => {
+      handled += 1;
+      if (handled === 2) {
+        resolve(undefined);
+      }
+    });
+    for (const key of ['Escape', '/', 'Escape']) {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    }
+  }));
   await expect(heading).toBeFocused();
 });
 
@@ -123,7 +214,7 @@ test('a palette opened again before its closing is handled keeps what is typed i
   await expect(palette(page).locator('[data-hit]').filter({ hasText: TITLES.review }).first()).toBeVisible();
 });
 
-test("a pull request's number finds it first, its outside link is GitHub's, and Enter opens its claim", async ({
+test("a pull request's number finds it first, its outside link leads to its own page, and Enter opens its claim", async ({
   page,
   yw,
 }) => {

@@ -1,0 +1,476 @@
+use std::sync::Arc;
+
+use time::Duration;
+use time::macros::datetime;
+
+use yw_app::named::{ItemName, NamedClaim, NamedItem};
+use yw_app::use_cases::{ExcludedEntry, ReadyEntry, ReadyView};
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::ClaimAreas;
+use yw_domain::forge::ForgeRegistry;
+use yw_domain::handover::{ClaimKind, PendingArea};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{HoldId, MemberId, SessionId};
+use yw_domain::item::{
+    HoldKind, HoldText, ItemMilestone, ItemRepository, ItemStatus, NeedsPerson, Priority, Rank,
+    Summary, Title, UntilItem,
+};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::review::{PrRef, Review};
+use yw_domain::session::HostName;
+use yw_domain::settings::{ProjectSettings, SettingsDocument};
+
+use super::*;
+
+const NOW: OffsetDateTime = datetime!(2026-03-10 12:00:00 UTC);
+
+fn handle(text: &str) -> Handle {
+    Handle::parse(text).unwrap()
+}
+
+fn area(text: &str) -> QualifiedArea {
+    QualifiedArea::parse(text).unwrap()
+}
+
+fn named(id: u64, priority: u8) -> NamedItem {
+    let mut item = ItemRecord::new(
+        ItemId(id),
+        None,
+        Title::parse(&format!("Item {id}")).unwrap(),
+        ItemRepository::Unnamed,
+        MemberId(1),
+        NOW - Duration::days(60),
+    );
+    item.priority = Priority::new(priority).unwrap();
+    NamedItem {
+        item,
+        created_by: handle("alice"),
+    }
+}
+
+fn name(id: u64) -> ItemName {
+    ItemName {
+        id: ItemId(id),
+        external_ref: None,
+        title: Title::parse("Other work").unwrap(),
+        link: None,
+    }
+}
+
+/// `holder`'s claim on item `id`, taken `held` before now.
+fn held(id: u64, holder: &str, held: Duration) -> HeldItem {
+    HeldItem {
+        claim: NamedClaim {
+            claim: Claim {
+                item: ItemId(id),
+                member: MemberId(1),
+                session: SessionId(1),
+                run: None,
+                host: HostName::parse("laptop").unwrap(),
+                areas: ClaimAreas::default(),
+                wide: None,
+                claimed_at: NOW - held,
+                renewed_at: NOW - held,
+                last_seen: NOW,
+                state: ClaimState::Working,
+                branches: BTreeMap::new(),
+                kind: ClaimKind::Feature,
+                pending: BTreeMap::new(),
+            },
+            holder: handle(holder),
+        },
+        item: named(id, 2),
+        link: None,
+    }
+}
+
+fn in_review(mut held: HeldItem) -> HeldItem {
+    let prs = BTreeSet::from([PrRef::parse("acme/widgets#12").unwrap()]);
+    held.claim.claim.state = ClaimState::InReview(Review::new(prs, NOW, false).unwrap());
+    held
+}
+
+fn hold(id: u64, kind: HoldKind) -> Hold {
+    Hold {
+        id: HoldId(id),
+        kind,
+        text: HoldText::parse("Which rounding?").unwrap(),
+        set_by: MemberId(1),
+        set_at: NOW,
+    }
+}
+
+fn for_a_person() -> Hold {
+    hold(1, HoldKind::NeedsPerson(NeedsPerson {}))
+}
+
+fn until_merged(item: u64) -> Hold {
+    hold(
+        2,
+        HoldKind::UntilItem(UntilItem {
+            item: ItemId(item),
+            reaches: ItemMilestone::Merged,
+        }),
+    )
+}
+
+fn state(id: u64, stage: Stage, holds: Vec<Hold>) -> ItemState {
+    ItemState {
+        id: ItemId(id),
+        external_ref: None,
+        title: Title::parse("Work").unwrap(),
+        status: ItemStatus::Claimed,
+        repository: ItemRepository::Unnamed,
+        areas_hint: BTreeSet::new(),
+        priority: Priority::default(),
+        source_status: None,
+        closed: false,
+        source: None,
+        created_by: MemberId(1),
+        tracker_author: None,
+        created_at: NOW,
+        severity: None,
+        module: None,
+        environment: None,
+        work_type: None,
+        summary: Summary::default(),
+        rank: Rank::between(None, None).unwrap(),
+        holds,
+        stage,
+        evidence: BTreeSet::new(),
+    }
+}
+
+fn ready(id: u64) -> ReadyEntry {
+    ReadyEntry {
+        item: named(id, 2),
+        link: None,
+        stale_holder: None,
+    }
+}
+
+fn completed(id: u64, member: &str, ago: Duration) -> CompletedItem {
+    CompletedItem {
+        item: named(id, 2),
+        member: handle(member),
+        at: NOW - ago,
+        link: None,
+    }
+}
+
+/// The board alice looks at.
+struct World {
+    status: StatusView,
+    held: BTreeMap<ItemId, ItemState>,
+    asking: BTreeSet<HoldId>,
+    completed: Vec<CompletedItem>,
+}
+
+impl World {
+    fn new() -> Self {
+        Self {
+            status: StatusView {
+                live: Vec::new(),
+                stale: Vec::new(),
+                holds: Vec::new(),
+                wide: Vec::new(),
+                ready: ReadyView {
+                    ready: Vec::new(),
+                    excluded: Vec::new(),
+                },
+                slots: Vec::new(),
+                worktrees: Vec::new(),
+                escalations: Vec::new(),
+                integration_silent_since: None,
+                overlaps: Vec::new(),
+            },
+            held: BTreeMap::new(),
+            asking: BTreeSet::new(),
+            completed: Vec::new(),
+        }
+    }
+
+    fn cards(&self) -> Vec<Card> {
+        let settings =
+            ProjectSettings::parse(&SettingsDocument::default(), &HotRuleRegistry::standard())
+                .unwrap();
+        cards(&Reading {
+            viewer: &handle("alice"),
+            status: &self.status,
+            held: &self.held,
+            questions: &[],
+            asking: &self.asking,
+            completed: &self.completed,
+            links: &LinkContext::new(
+                settings,
+                Arc::new(RefSchemeRegistry::standard()),
+                Arc::new(ForgeRegistry::standard()),
+                Vec::new(),
+            ),
+            now: NOW,
+        })
+    }
+
+    /// Each card's item and column.
+    fn places(&self) -> Vec<(u64, Column)> {
+        self.cards()
+            .iter()
+            .map(|card| (card.id.0, card.column))
+            .collect()
+    }
+}
+
+#[test]
+fn a_claimed_item_stands_where_its_stage_and_a_hold_for_a_person_put_it() {
+    for (stage, holds, column) in [
+        (Stage::Claimed, vec![], Column::Working),
+        (Stage::Claimed, vec![until_merged(9)], Column::Working),
+        (Stage::Claimed, vec![for_a_person()], Column::NeedsYou),
+        (Stage::InReview, vec![], Column::Review),
+        (
+            Stage::InReview,
+            vec![until_merged(9), for_a_person()],
+            Column::NeedsYou,
+        ),
+        (Stage::ReadyForQa, vec![], Column::Qa),
+        (Stage::ReadyForQa, vec![for_a_person()], Column::Qa),
+    ] {
+        assert_eq!(
+            Column::of_claimed(stage, &holds),
+            column,
+            "{stage:?} {holds:?}"
+        );
+    }
+}
+
+#[test]
+fn a_claim_taken_back_from_review_is_working_and_one_not_read_yet_stands_where_its_claim_says() {
+    let mut world = World::new();
+    world.status.live = vec![
+        in_review(held(1, "bob", Duration::hours(3))),
+        in_review(held(2, "bob", Duration::hours(2))),
+        held(3, "bob", Duration::hours(1)),
+    ];
+    world
+        .held
+        .insert(ItemId(1), state(1, Stage::Claimed, Vec::new()));
+    assert_eq!(
+        world.places(),
+        [
+            (1, Column::Working),
+            (2, Column::Review),
+            (3, Column::Working)
+        ]
+    );
+}
+
+#[test]
+fn an_item_is_on_the_board_once_as_what_it_is_now() {
+    let mut world = World::new();
+    world.status.stale = vec![held(1, "bob", Duration::hours(30))];
+    world.status.ready.ready = vec![ready(1), ready(2)];
+    world.completed = vec![
+        completed(2, "alice", Duration::hours(1)),
+        completed(3, "alice", Duration::hours(2)),
+        completed(3, "bob", Duration::hours(9)),
+    ];
+    let cards = world.cards();
+    let shown: Vec<_> = cards
+        .iter()
+        .map(|card| {
+            (
+                card.id.0,
+                card.column,
+                card.claim.as_ref().map(|claim| claim.silent),
+                card.done.as_ref().map(|done| done.by.handle.as_str()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (1, Column::Working, Some(true), None),
+            (2, Column::Ready, None, None),
+            (3, Column::History, None, Some("alice")),
+        ]
+    );
+}
+
+#[test]
+fn the_board_says_when_the_oldest_completed_items_are_left_out() {
+    let lately: Vec<_> = (0..MAX_COMPLETED as u64)
+        .map(|id| completed(id + 1, "alice", Duration::hours(1)))
+        .collect();
+    assert!(cut(&lately));
+    assert!(!cut(&lately[1..]));
+}
+
+#[test]
+fn claimed_cards_come_by_priority_and_then_the_longest_held() {
+    let mut world = World::new();
+    let mut urgent = held(1, "bob", Duration::hours(1));
+    urgent.item = named(1, 0);
+    world.status.live = vec![
+        held(2, "alice", Duration::hours(2)),
+        held(3, "bob", Duration::hours(5)),
+        urgent,
+    ];
+    let order: Vec<_> = world.cards().iter().map(|card| card.id.0).collect();
+    assert_eq!(order, [1, 3, 2]);
+}
+
+#[test]
+fn a_waiting_card_names_each_thing_that_holds_it_back_and_a_run_that_left_asks_nothing() {
+    let mut world = World::new();
+    world.asking = BTreeSet::from([HoldId(1)]);
+    world.status.ready.excluded = vec![ExcludedEntry {
+        item: named(1, 2),
+        link: None,
+        reasons: vec![
+            NamedNotReady::Held {
+                holds: vec![for_a_person(), until_merged(9)],
+            },
+            NamedNotReady::BlockedBy {
+                items: vec![name(5), name(6)],
+            },
+            NamedNotReady::AreaHeld {
+                area: area("api:billing"),
+                holder: handle("bob"),
+                item: name(7),
+            },
+        ],
+    }];
+    let cards = world.cards();
+    assert_eq!(cards[0].column, Column::Waiting);
+    let named: Vec<_> = cards[0]
+        .reasons
+        .iter()
+        .map(|reason| match reason {
+            Reason::Hold { hold, question } => format!(
+                "hold {} person={} question={question}",
+                hold.id, hold.needs_person
+            ),
+            Reason::Item { ticket } => format!("item {}", ticket.title),
+            Reason::Area {
+                area,
+                holder,
+                ticket,
+                ..
+            } => format!("{} {} {}", area.full, holder.handle, ticket.title),
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [
+            "hold 1 person=true question=false",
+            "hold 2 person=false question=false",
+            "item #5",
+            "item #6",
+            "api:billing bob #7",
+        ]
+    );
+}
+
+#[test]
+fn a_question_is_its_runs_only_while_the_member_who_set_it_holds_the_item() {
+    let mut world = World::new();
+    world.asking = BTreeSet::from([HoldId(1)]);
+    let mut taken_over = held(2, "carol", Duration::hours(1));
+    taken_over.claim.claim.member = MemberId(3);
+    world.status.live = vec![held(1, "alice", Duration::hours(2)), taken_over];
+    for id in [1, 2] {
+        world
+            .held
+            .insert(ItemId(id), state(id, Stage::Claimed, vec![for_a_person()]));
+    }
+    let questions: Vec<_> = world
+        .cards()
+        .iter()
+        .flat_map(|card| &card.reasons)
+        .map(|reason| matches!(reason, Reason::Hold { question: true, .. }))
+        .collect();
+    assert_eq!(questions, [true, false]);
+}
+
+#[test]
+fn an_area_is_kept_waited_for_already_or_handed_over_and_a_card_offers_to_wait_for_the_last_alone()
+{
+    let billing = area("api:billing");
+    let holding = |id, holder, kind| {
+        let mut held = held(id, holder, Duration::hours(1));
+        held.claim.claim.areas = ClaimAreas::declared([billing.clone()], NOW);
+        held.claim.claim.kind = kind;
+        held
+    };
+    let waiting = |id, holder| {
+        let mut held = held(id, holder, Duration::hours(1));
+        held.claim.claim.pending =
+            BTreeMap::from([(billing.clone(), PendingArea::waiting_for(ItemId(2)))]);
+        held
+    };
+    let feature = |id, holder| holding(id, holder, ClaimKind::Feature);
+    let clean_up = || holding(2, "bob", ClaimKind::Debt);
+    for (live, stale, stands) in [
+        (vec![feature(1, "alice")], vec![feature(2, "bob")], None),
+        (vec![feature(2, "bob")], vec![], Some((Way::Held, 2))),
+        (vec![clean_up()], vec![], Some((Way::HandedOver, 2))),
+        (
+            vec![clean_up(), feature(4, "carol")],
+            vec![],
+            Some((Way::Held, 4)),
+        ),
+        (
+            vec![clean_up(), waiting(5, "carol")],
+            vec![],
+            Some((Way::Waited, 5)),
+        ),
+        (
+            vec![clean_up()],
+            vec![waiting(5, "alice")],
+            Some((Way::Waited, 5)),
+        ),
+    ] {
+        let mut world = World::new();
+        world.status.live = live;
+        world.status.stale = stale;
+        world.status.ready.excluded = vec![ExcludedEntry {
+            item: named(3, 2),
+            link: None,
+            reasons: vec![NamedNotReady::AreaHeld {
+                area: billing.clone(),
+                holder: handle("bob"),
+                item: name(2),
+            }],
+        }];
+
+        let found = way(&billing, &world.status, &handle("alice"));
+        assert_eq!(found.map(|(way, held)| (way, held.item.item.id.0)), stands);
+        let offers = world.cards().iter().any(|card| {
+            matches!(
+                card.reasons[..],
+                [Reason::Area {
+                    hands_over: true,
+                    ..
+                }]
+            )
+        });
+        assert_eq!(offers, matches!(stands, Some((Way::HandedOver, _))));
+    }
+}
+
+#[test]
+fn a_claimed_card_shows_the_areas_its_claim_holds_and_the_likely_ones_when_it_holds_none() {
+    let mut world = World::new();
+    let mut declared = held(1, "alice", Duration::hours(2));
+    declared.item.item.areas_hint = BTreeSet::from([area("api:billing")]);
+    declared.claim.claim.areas = ClaimAreas::declared([area("api:search")], NOW);
+    let mut bare = held(2, "alice", Duration::hours(1));
+    bare.item.item.areas_hint = BTreeSet::from([area("api:billing")]);
+    world.status.live = vec![declared, bare];
+    let areas: Vec<Vec<_>> = world
+        .cards()
+        .into_iter()
+        .map(|card| card.areas.into_iter().map(|area| area.full).collect())
+        .collect();
+    assert_eq!(areas, [["api:search"], ["api:billing"]]);
+}

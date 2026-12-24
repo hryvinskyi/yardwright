@@ -5,7 +5,7 @@
  * of change the screen refreshes on. Pure, so a test reaches it without a page.
  */
 
-import { ContractError } from './events.js';
+import { ContractError } from './shape.js';
 import { isLocalPath } from './view-config.js';
 
 /**

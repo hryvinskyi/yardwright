@@ -218,7 +218,8 @@ async fn every_question_about_a_moved_project_is_answered_and_stores_nothing() {
 }
 
 #[tokio::test]
-async fn the_pages_of_a_moved_project_sign_a_member_in_show_a_conversation_and_sign_them_out() {
+async fn the_pages_of_a_moved_project_sign_a_member_in_show_a_conversation_and_a_board_to_read_and_sign_them_out()
+ {
     let team = team().await;
     team.move_away(None).await;
     let before = team.stored().await;
@@ -229,6 +230,11 @@ async fn the_pages_of_a_moved_project_sign_a_member_in_show_a_conversation_and_s
         .await;
     assert_eq!(shown.status, StatusCode::OK, "{}", shown.text);
     assert!(shown.text.contains("The totals are off."), "{}", shown.text);
+    let board = browser
+        .script(&team.world, Method::GET, "/ui/api/kanban", None)
+        .await;
+    assert_eq!(board.status, StatusCode::OK, "{}", board.body);
+    assert_eq!(board.body["writable"], false);
     assert_eq!(team.stored().await, before);
 
     let out = browser

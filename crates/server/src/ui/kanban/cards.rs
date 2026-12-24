@@ -1,0 +1,314 @@
+//! The cards of the board: one for each item somebody holds, one for each that waits to be claimed,
+//! and one for each completed lately. A card stands in one column, and the column says how far the
+//! work got as yw knows it — never what a person dragged.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::Serialize;
+use time::OffsetDateTime;
+
+use yw_app::records::ItemRecord;
+use yw_app::use_cases::{
+    CompletedItem, HeldItem, MAX_COMPLETED, NamedNotReady, RunQuestion, StatusView,
+};
+use yw_domain::claim::Claim;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{HoldId, ItemId, MemberId};
+use yw_domain::item::{Hold, ItemState, Stage};
+use yw_domain::review::ClaimState;
+
+use crate::ui::claims::classify::finished;
+use crate::ui::item::holds::{HoldRow, needs_person};
+use crate::ui::kanban::areas::{Way, way};
+use crate::ui::links::{AreaView, LinkContext, PersonView, TicketView};
+use crate::ui::moments::{Moment, moment};
+use crate::ui::queue::listing::{Standing, listed};
+
+/// Where a card stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Column {
+    /// It can be claimed now.
+    Ready,
+    /// It cannot be claimed now.
+    Waiting,
+    /// A claim works on it.
+    Working,
+    /// Its claim waits in a pull request.
+    Review,
+    /// Its claim waits for a person.
+    NeedsYou,
+    /// Its claim is handed over to QA.
+    Qa,
+    /// It is completed.
+    History,
+}
+
+impl Column {
+    /// The column of an item somebody holds. What was handed to QA stays there whatever holds it;
+    /// before that, a hold only a person lifts comes first, as nothing moves until they do.
+    fn of_claimed(stage: Stage, holds: &[Hold]) -> Self {
+        if stage == Stage::ReadyForQa {
+            Self::Qa
+        } else if holds.iter().any(needs_person) {
+            Self::NeedsYou
+        } else if stage == Stage::InReview {
+            Self::Review
+        } else {
+            Self::Working
+        }
+    }
+}
+
+/// A card.
+#[derive(Debug, Serialize)]
+pub(super) struct Card {
+    /// The item's id.
+    pub id: ItemId,
+    /// The item as a ticket.
+    pub ticket: TicketView,
+    /// Its title.
+    pub title: String,
+    /// How soon it should be done, 0 to 4; lower is sooner.
+    pub priority: u8,
+    /// The areas its claim holds, or the ones the work will probably touch.
+    pub areas: Vec<AreaView>,
+    /// Where it stands.
+    pub column: Column,
+    /// Who holds it.
+    pub claim: Option<ClaimTag>,
+    /// Who completed it, and when.
+    pub done: Option<DoneTag>,
+    /// Why it cannot be claimed now, or what holds a claimed item back.
+    pub reasons: Vec<Reason>,
+    /// Whether a run of the viewer's waits for their answer on it.
+    pub question: bool,
+    /// Whether the tracker closed it while a claim still holds it.
+    pub closed_in_tracker: bool,
+}
+
+/// The claim on a card.
+#[derive(Debug, Serialize)]
+pub(super) struct ClaimTag {
+    /// The holder.
+    pub holder: PersonView,
+    /// Whether that is the viewer.
+    pub mine: bool,
+    /// Whether a managed run made it.
+    pub by_run: bool,
+    /// Whether it went silent.
+    pub silent: bool,
+    /// When it was taken.
+    pub since: Moment,
+}
+
+/// The completion on a card.
+#[derive(Debug, Serialize)]
+pub(super) struct DoneTag {
+    /// The member whose claim completed it.
+    pub by: PersonView,
+    /// When.
+    pub at: Moment,
+}
+
+/// Something that holds an item back.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(super) enum Reason {
+    /// A hold somebody set.
+    Hold {
+        /// The hold.
+        hold: HoldRow,
+        /// Whether a run at work on the item set it to ask its holder something. The run lifts it
+        /// itself once it has read the answer; lifted by anyone else, the question is gone and the
+        /// run waits on. Once another member holds the item, that run is not at work on it any more
+        /// and its hold is like any other.
+        question: bool,
+    },
+    /// Another item that must be finished first.
+    Item {
+        /// That item.
+        ticket: TicketView,
+    },
+    /// An area it will touch that another member's claim holds.
+    Area {
+        /// The area.
+        area: AreaView,
+        /// The member holding it.
+        holder: PersonView,
+        /// The ticket of the holder's claim.
+        ticket: TicketView,
+        /// Whether a claim made on the board can take the area too and wait for it.
+        hands_over: bool,
+    },
+}
+
+/// What the cards are made from.
+pub(super) struct Reading<'a> {
+    /// The member looking.
+    pub viewer: &'a Handle,
+    /// The claims, and what waits to be claimed.
+    pub status: &'a StatusView,
+    /// The items somebody holds, with their stages and holds.
+    pub held: &'a BTreeMap<ItemId, ItemState>,
+    /// The questions of the viewer's runs.
+    pub questions: &'a [RunQuestion],
+    /// The holds with which any member's run waits for an answer.
+    pub asking: &'a BTreeSet<HoldId>,
+    /// The items completed lately, newest first.
+    pub completed: &'a [CompletedItem],
+    /// Where names lead.
+    pub links: &'a LinkContext,
+    /// The time.
+    pub now: OffsetDateTime,
+}
+
+/// The members who set a hold that waits for a person on an item somebody holds: those whose runs may
+/// be asking.
+pub(super) fn askers(held: &BTreeMap<ItemId, ItemState>) -> BTreeSet<MemberId> {
+    held.values()
+        .flat_map(|state| &state.holds)
+        .filter(|hold| needs_person(hold))
+        .map(|hold| hold.set_by)
+        .collect()
+}
+
+/// Whether more may have been completed than one reading answers, so the oldest are left out.
+pub(super) fn cut(completed: &[CompletedItem]) -> bool {
+    completed.len() >= MAX_COMPLETED
+}
+
+/// The cards, each item once: the claimed ones by priority and then the longest held, those that wait
+/// to be claimed in the order of the queue, and the completed ones newest first. A claimed item the
+/// queue also lists, because its claim went silent, is on the board as claimed, and an item
+/// completed and opened again as what it is now.
+pub(super) fn cards(reading: &Reading<'_>) -> Vec<Card> {
+    let status = reading.status;
+    let mut claimed: Vec<_> = (status.live.iter().map(|held| (held, false)))
+        .chain(status.stale.iter().map(|held| (held, true)))
+        .collect();
+    claimed.sort_by_key(|(held, _)| {
+        let claim = &held.claim.claim;
+        (held.item.item.priority.get(), claim.claimed_at, claim.item)
+    });
+    let claimed = claimed
+        .into_iter()
+        .map(|(held, silent)| claimed_card(held, silent, reading));
+    let queued = listed(status).map(|entry| {
+        let (column, reasons) = match entry.standing {
+            Standing::Ready { .. } => (Column::Ready, Vec::new()),
+            Standing::NotReady { reasons } => (Column::Waiting, reasons_of(reasons, reading)),
+        };
+        Card {
+            reasons,
+            ..open_card(entry.item, column, reading)
+        }
+    });
+    let completed = reading.completed.iter().map(|completed| Card {
+        done: Some(DoneTag {
+            by: PersonView::of(&completed.member),
+            at: moment(completed.at, reading.now),
+        }),
+        ..open_card(&completed.item.item, Column::History, reading)
+    });
+    let mut seen = BTreeSet::new();
+    claimed
+        .chain(queued)
+        .chain(completed)
+        .filter(|card| seen.insert(card.id))
+        .collect()
+}
+
+/// The card of an item nobody holds.
+fn open_card(item: &ItemRecord, column: Column, reading: &Reading<'_>) -> Card {
+    Card {
+        id: item.id,
+        ticket: TicketView::of(item.id, item.external_ref.as_ref(), reading.links),
+        title: item.title.as_str().to_owned(),
+        priority: item.priority.get(),
+        areas: item.areas_hint.iter().map(AreaView::of).collect(),
+        column,
+        claim: None,
+        done: None,
+        reasons: Vec::new(),
+        question: false,
+        closed_in_tracker: false,
+    }
+}
+
+/// The card of an item somebody holds. A claim made between the readings has no state yet; it
+/// stands where its claim alone puts it.
+fn claimed_card(held: &HeldItem, silent: bool, reading: &Reading<'_>) -> Card {
+    let claim = &held.claim.claim;
+    let item = &held.item.item;
+    let state = reading.held.get(&item.id);
+    let holds = state.map_or(&[][..], |state| state.holds.as_slice());
+    let stage = state.map_or_else(|| stage_of(claim), |state| state.stage);
+    let areas: Vec<_> = claim.areas.iter().map(AreaView::of).collect();
+    let card = open_card(item, Column::of_claimed(stage, holds), reading);
+    Card {
+        areas: if areas.is_empty() { card.areas } else { areas },
+        claim: Some(ClaimTag {
+            holder: PersonView::of(&held.claim.holder),
+            mine: held.claim.holder == *reading.viewer,
+            by_run: claim.run.is_some(),
+            silent,
+            since: moment(claim.claimed_at, reading.now),
+        }),
+        reasons: holds
+            .iter()
+            .map(|hold| Reason::Hold {
+                hold: HoldRow::of(hold, reading.links, reading.now),
+                question: hold.set_by == claim.member && reading.asking.contains(&hold.id),
+            })
+            .collect(),
+        question: reading
+            .questions
+            .iter()
+            .any(|question| question.item == item.id && question.answer.is_none()),
+        closed_in_tracker: finished(item),
+        ..card
+    }
+}
+
+/// How far the work got as the claim alone says it.
+fn stage_of(claim: &Claim) -> Stage {
+    match claim.state {
+        ClaimState::InReview(_) => Stage::InReview,
+        ClaimState::Working => Stage::Claimed,
+    }
+}
+
+/// What holds back an item nobody holds, in the order the status gives.
+fn reasons_of(reasons: &[NamedNotReady], reading: &Reading<'_>) -> Vec<Reason> {
+    let links = reading.links;
+    reasons
+        .iter()
+        .flat_map(|reason| match reason {
+            NamedNotReady::Claimed { .. } => Vec::new(),
+            NamedNotReady::Held { holds } => holds
+                .iter()
+                .map(|hold| Reason::Hold {
+                    hold: HoldRow::of(hold, links, reading.now),
+                    question: false,
+                })
+                .collect(),
+            NamedNotReady::BlockedBy { items } => items
+                .iter()
+                .map(|item| Reason::Item {
+                    ticket: TicketView::of(item.id, item.external_ref.as_ref(), links),
+                })
+                .collect(),
+            NamedNotReady::AreaHeld { area, holder, item } => vec![Reason::Area {
+                area: AreaView::of(area),
+                holder: PersonView::of(holder),
+                ticket: TicketView::of(item.id, item.external_ref.as_ref(), links),
+                hands_over: way(area, reading.status, reading.viewer)
+                    .is_some_and(|(way, _)| way == Way::HandedOver),
+            }],
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

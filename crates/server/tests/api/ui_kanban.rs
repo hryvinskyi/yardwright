@@ -1,0 +1,418 @@
+//! The board (`/ui/kanban`) and the browser's door to the API (`/ui/api`) through the real router:
+//! who the door lets in and what a change must carry, a person's work on an item from its creation
+//! to QA done from the browser and read back from the board, and what an item's window reads.
+
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+
+use yw_domain::member::Role;
+
+use crate::support::{Answer, PEER, Person, World, assert_error, request};
+use crate::ui_support::{Browser, claim, sign_in};
+
+const BOARD: &str = "/ui/api/kanban";
+
+/// alice (admin) and bob, each with a browser, in a project with an area and names for the fields.
+struct Desk {
+    world: World,
+    alice: Person,
+    bob: Person,
+    browser: Browser,
+}
+
+impl Desk {
+    async fn new() -> Self {
+        let world = World::new().await;
+        let alice = world.project("acme", "alice").await;
+        let bob = world.member(&alice, "bob", Role::Member).await;
+        world
+            .settings(
+                &alice,
+                json!({
+                    "repos": [{
+                        "id": "api",
+                        "remote": "https://github.com/acme/widgets",
+                        "areas": [
+                            {"name": "billing", "paths": ["src/billing/**"]},
+                            {"name": "search", "paths": ["src/search/**"]}
+                        ]
+                    }],
+                    "lists": {
+                        "modules": ["invoices"],
+                        "environments": ["staging"],
+                        "work_types": ["code"]
+                    }
+                }),
+            )
+            .await;
+        let browser = sign_in(&world, &alice).await;
+        Self {
+            world,
+            alice,
+            bob,
+            browser,
+        }
+    }
+
+    /// Sends a change from alice's browser and answers its body.
+    async fn change(&self, method: Method, path: &str, body: Option<Value>) -> Value {
+        let answer = self.browser.script(&self.world, method, path, body).await;
+        assert!(answer.status.is_success(), "{path}: {}", answer.body);
+        answer.body
+    }
+
+    /// The board as alice's browser reads it.
+    async fn board(&self) -> Value {
+        let answer = self
+            .browser
+            .script(&self.world, Method::GET, BOARD, None)
+            .await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+        answer.body
+    }
+
+    /// The card of `item` on the board.
+    async fn card(&self, item: u64) -> Value {
+        card(&self.board().await, item)
+            .unwrap_or_else(|| panic!("no card of {item}"))
+            .clone()
+    }
+}
+
+fn card(board: &Value, item: u64) -> Option<&Value> {
+    board["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|card| card["id"] == item)
+}
+
+#[tokio::test]
+async fn the_door_opens_for_a_live_session_alone_and_a_change_must_carry_its_form_token() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let item = world.item(&desk.alice, None, "Refund rounding").await;
+    let notes = format!("/ui/api/items/{item}/notes");
+    let note = || Some(json!({"text": "Half up."}));
+
+    let bearer = request(Method::GET, BOARD, Some(&desk.alice.token), None);
+    let bearer = world.send(bearer, PEER).await;
+    assert_error(&bearer, StatusCode::UNAUTHORIZED, "unauthorized");
+
+    let bobs = sign_in(world, &desk.bob).await;
+    for token in [None, Some(bobs.token.as_str())] {
+        let refused = desk
+            .browser
+            .script_as(world, Method::POST, &notes, note(), token)
+            .await;
+        assert_error(&refused, StatusCode::FORBIDDEN, "form_expired");
+    }
+    let read = desk
+        .browser
+        .script_as(world, Method::GET, BOARD, None, None)
+        .await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+
+    let made = bobs.script(world, Method::POST, &notes, note()).await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let window = format!("/ui/api/kanban/items/{item}");
+    let shown = desk.change(Method::GET, &window, None).await;
+    let written: Vec<_> = shown["page"]["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["author"]["handle"].clone())
+        .collect();
+    assert_eq!(written, ["bob"]);
+
+    desk.browser
+        .post(world, "/ui/logout", &[("csrf", &desk.browser.token)])
+        .await;
+    let ended: Answer = desk.browser.script(world, Method::GET, BOARD, None).await;
+    assert_error(&ended, StatusCode::UNAUTHORIZED, "unauthorized");
+}
+
+#[tokio::test]
+async fn an_item_is_worked_on_from_the_browser_from_its_creation_to_qa() {
+    let desk = Desk::new().await;
+    let made = desk
+        .change(
+            Method::POST,
+            "/ui/api/items",
+            Some(json!({"title": "Refund rounding", "priority": 2, "repo": "api"})),
+        )
+        .await;
+    let item = made["item"]["id"].as_u64().unwrap();
+    let at = |rest: &str| format!("/ui/api/items/{item}{rest}");
+    assert_eq!(desk.card(item).await["column"], "ready");
+
+    desk.change(
+        Method::PATCH,
+        &at(""),
+        Some(json!({"title": "Refunds round down", "module": "invoices", "reason": "clearer"})),
+    )
+    .await;
+    let other = desk.world.item(&desk.alice, None, "Search is slow").await;
+    desk.change(
+        Method::POST,
+        &at("/move"),
+        Some(json!({"after": other, "reason": "search first"})),
+    )
+    .await;
+    let board = desk.board().await;
+    let order: Vec<_> = board["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|card| {
+            (
+                card["id"].as_u64().unwrap(),
+                card["title"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        order,
+        [(other, "Search is slow"), (item, "Refunds round down")]
+    );
+
+    let held = desk
+        .change(
+            Method::POST,
+            &at("/holds"),
+            Some(json!({"until": {"kind": "needs_person"}, "text": "Which rounding?"})),
+        )
+        .await;
+    let waiting = desk.card(item).await;
+    assert_eq!(waiting["column"], "waiting");
+    let hold = &waiting["reasons"][0]["hold"];
+    assert_eq!(hold["id"], held["hold"]["id"]);
+    assert_eq!(hold["text"]["pieces"][0]["text"], "Which rounding?");
+    desk.change(
+        Method::DELETE,
+        &at(&format!("/holds/{}?reason=down", hold["id"])),
+        None,
+    )
+    .await;
+
+    desk.change(
+        Method::POST,
+        &at("/claim"),
+        Some(json!({"areas": ["api:billing"]})),
+    )
+    .await;
+    let working = desk.card(item).await;
+    assert_eq!(working["column"], "working");
+    assert_eq!(working["claim"]["holder"]["handle"], "alice");
+    assert_eq!(working["claim"]["mine"], true);
+    assert_eq!(working["areas"][0]["full"], "api:billing");
+
+    let stage = |to: &str| Some(json!({"stage": to, "reason": "checked"}));
+    desk.change(Method::POST, &at("/stage"), stage("ready_for_qa"))
+        .await;
+    assert_eq!(desk.card(item).await["column"], "qa");
+    desk.change(Method::POST, &at("/stage"), stage("claimed"))
+        .await;
+    desk.change(Method::POST, &at("/release"), Some(json!({})))
+        .await;
+    assert_eq!(desk.card(item).await["column"], "ready");
+
+    desk.change(
+        Method::POST,
+        &at("/drop"),
+        Some(json!({"reason": "not needed"})),
+    )
+    .await;
+    let board = desk.board().await;
+    assert!(card(&board, item).is_none(), "{board}");
+    assert!(card(&board, other).is_some(), "{board}");
+}
+
+#[tokio::test]
+async fn the_board_tells_the_viewers_work_from_another_members_and_what_was_completed_lately() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let bobs = world.item(&desk.alice, None, "Search is slow").await;
+    let done = world.item(&desk.alice, None, "Refund rounding").await;
+    let session = world.session(&desk.bob, "laptop").await;
+    claim(world, &desk.bob, session, bobs, json!([])).await;
+    claim(world, &desk.bob, session, done, json!([])).await;
+    let ended = world
+        .post(&desk.bob, &format!("/v1/items/{done}/done"), json!({}))
+        .await;
+    assert_eq!(ended.status, StatusCode::OK, "{}", ended.body);
+
+    let board = desk.board().await;
+    assert_eq!(board["me"], "alice");
+    assert_eq!(board["writable"], true);
+    assert_eq!(board["forms"]["modules"], json!(["invoices"]));
+    assert_eq!(
+        board["forms"]["areas"],
+        json!(["api:billing", "api:search"])
+    );
+    let working = card(&board, bobs).unwrap();
+    assert_eq!(working["claim"]["holder"]["handle"], "bob");
+    assert_eq!(working["claim"]["mine"], false);
+    let history = card(&board, done).unwrap();
+    assert_eq!(history["column"], "history");
+    assert_eq!(history["done"]["by"]["handle"], "bob");
+}
+
+#[tokio::test]
+async fn a_question_of_the_viewers_run_marks_the_card_until_they_answer_it() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let item = world.item(&desk.alice, None, "Round the bill").await;
+    let session = world.session(&desk.alice, "laptop").await;
+    claim(world, &desk.alice, session, item, json!([])).await;
+    let run = "r-question";
+    for (path, body) in [
+        (
+            format!("/v1/items/{item}/notes"),
+            json!({
+                "text": format!(
+                    "Run {run} asks:\n1. Which rate?\n\nAnswer with: yw run answer {run} \"<your answer>\"\n\nQuestion turn 1."
+                ),
+                "run_note": {"run": run, "turn": 1, "kind": "question"}
+            }),
+        ),
+        (
+            format!("/v1/items/{item}/run-question-hold"),
+            json!({"run": run, "turn": 1}),
+        ),
+    ] {
+        let made = world.post(&desk.alice, &path, body).await;
+        assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    }
+    let asked = desk.card(item).await;
+    assert_eq!(asked["column"], "needs_you");
+    assert_eq!(asked["question"], true);
+    let decision = desk
+        .change(
+            Method::POST,
+            &format!("/ui/api/items/{item}/holds"),
+            Some(json!({"until": {"kind": "needs_person"}, "text": "Which rounding?"})),
+        )
+        .await;
+    let bobs = sign_in(world, &desk.bob).await;
+    let seen = bobs.script(world, Method::GET, BOARD, None).await;
+    let seen = card(&seen.body, item).unwrap();
+    assert_eq!(seen["question"], false);
+    let asked_by_run: Vec<_> = seen["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|reason| {
+            (
+                reason["hold"]["id"] == decision["hold"]["id"],
+                reason["question"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(asked_by_run, [(false, json!(true)), (true, json!(false))]);
+
+    let answered = world
+        .post(
+            &desk.alice,
+            &format!("/v1/run-questions/{item}/{run}/1/answer"),
+            json!({"answer": "20 percent"}),
+        )
+        .await;
+    assert_eq!(answered.status, StatusCode::OK, "{}", answered.body);
+    let answered = desk.card(item).await;
+    assert_eq!(answered["question"], false);
+    assert_eq!(
+        answered["reasons"][0]["question"], true,
+        "its run lifts the hold once it has read the answer: {answered}"
+    );
+}
+
+#[tokio::test]
+async fn an_items_window_reads_its_stored_fields_and_its_links_lead_to_other_windows() {
+    let desk = Desk::new().await;
+    let blocker = desk.world.item(&desk.alice, None, "Rates table").await;
+    let item = desk.world.item(&desk.alice, None, "Refund rounding").await;
+    let path = format!("/ui/api/items/{item}");
+    desk.change(
+        Method::PATCH,
+        &path,
+        Some(json!({"severity": "S2", "summary": "Cents get lost.", "reason": "triage"})),
+    )
+    .await;
+    desk.change(
+        Method::POST,
+        &format!("{path}/holds"),
+        Some(json!({
+            "until": {"kind": "until_item", "item": blocker, "reaches": "merged"},
+            "text": "Needs the rates"
+        })),
+    )
+    .await;
+
+    let window = format!("/ui/api/kanban/items/{item}");
+    let shown = desk.change(Method::GET, &window, None).await;
+    assert_eq!(shown["fields"]["severity"], "S2");
+    assert_eq!(shown["fields"]["module"], Value::Null);
+    assert_eq!(shown["fields"]["summary"], "Cents get lost.");
+    assert_eq!(
+        shown["page"]["holds"][0]["wait"]["item"]["main"]["href"],
+        format!("/ui/kanban/items/{blocker}")
+    );
+    assert_eq!(
+        shown["page"]["history"]["rows"][1]["reason"], "triage",
+        "{shown}"
+    );
+
+    let depends = desk
+        .change(
+            Method::POST,
+            &format!("{path}/dependencies"),
+            Some(json!({"blocked_by": blocker})),
+        )
+        .await;
+    assert_eq!(depends["changed"], true);
+    let waiting = desk.card(item).await;
+    assert_eq!(
+        waiting["reasons"][1]["ticket"]["main"]["href"],
+        format!("/ui/kanban/items/{blocker}"),
+        "{waiting}"
+    );
+
+    let missing = desk
+        .browser
+        .script(&desk.world, Method::GET, "/ui/api/kanban/items/999", None)
+        .await;
+    assert_error(&missing, StatusCode::NOT_FOUND, "not_found");
+}
+
+#[tokio::test]
+async fn the_board_page_carries_what_its_script_starts_from() {
+    let desk = Desk::new().await;
+    let item = desk.world.item(&desk.alice, None, "Refund rounding").await;
+    let board = desk.browser.get(&desk.world, "/ui/kanban").await;
+    assert_eq!(board.status, StatusCode::OK);
+    assert!(
+        board.text.contains(&format!(
+            r#"data-kanban data-api="/ui/api" data-form-token="{}">"#,
+            desk.browser.token
+        )),
+        "{}",
+        board.text
+    );
+    assert!(
+        board
+            .text
+            .contains(r#"<a href="/ui/kanban" aria-current="page">Kanban</a>"#),
+        "{}",
+        board.text
+    );
+
+    let open = format!("/ui/kanban/items/{item}");
+    let window = desk.browser.get(&desk.world, &open).await;
+    assert_eq!(window.status, StatusCode::OK);
+    assert!(window.text.contains("data-kanban"), "{}", window.text);
+
+    let gone = desk.browser.get(&desk.world, "/ui/kanban/items/999").await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+    assert!(gone.text.contains("data-kanban"), "{}", gone.text);
+}

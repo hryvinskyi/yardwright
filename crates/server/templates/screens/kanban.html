@@ -1,0 +1,4 @@
+{% extends "shell.html" %}
+{% block title %}Kanban{% endblock %}
+{% block list %}<div class="board" data-kanban data-api="/ui/api" data-form-token="{{ shell.csrf }}"><div class="bar-top"><h1 tabindex="-1">Kanban</h1></div>
+<noscript><p class="note">The board needs scripts. Without them, <a class="lnk" href="/ui/queue">Queue</a> shows what waits and <a class="lnk" href="/ui/claims">Claims</a> who works on what{% if let Some(id) = open %}, and the item has <a class="lnk" href="/ui/items/{{ id }}">its own page</a>{% endif %}.</p></noscript></div>{% endblock %}

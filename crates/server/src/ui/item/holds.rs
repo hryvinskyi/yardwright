@@ -1,21 +1,26 @@
 //! The holds of an item as the page lists them. Each kind of hold words what it waits for itself,
 //! behind one trait, so a new kind is a new implementation and not a branch here.
 
+use serde::Serialize;
+use time::OffsetDateTime;
+
 use yw_domain::commit::CommitSha;
-use yw_domain::ids::ItemId;
+use yw_domain::ids::{HoldId, ItemId};
 use yw_domain::item::{Hold, HoldKind, ItemMilestone, NeedsPerson, UntilCommit, UntilItem};
 
 use crate::ui::links::{LinkContext, LinkedText, TicketView};
 use crate::ui::moments::{Moment, moment};
 
-use time::OffsetDateTime;
-
 /// How many characters of a commit the page names it by.
 const SHORT_COMMIT: usize = 7;
 
 /// A hold of the item.
-#[derive(Debug)]
-pub(super) struct HoldRow {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(in crate::ui) struct HoldRow {
+    /// Its id, which lifting it names.
+    pub id: HoldId,
+    /// Whether it waits for a person, who alone lifts it.
+    pub needs_person: bool,
     /// What it waits for.
     pub wait: Wait,
     /// What its writer said.
@@ -25,8 +30,8 @@ pub(super) struct HoldRow {
 }
 
 /// What a hold waits for, in words.
-#[derive(Debug)]
-pub(super) struct Wait {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(in crate::ui) struct Wait {
     /// The kind of wait, as a heading.
     pub label: String,
     /// The item waited for, when it waits for one.
@@ -43,6 +48,11 @@ trait Waiting {
     /// The item the hold waits for, when it waits for one.
     fn waits_on(&self) -> Option<ItemId> {
         None
+    }
+
+    /// Whether it waits for a person, who alone lifts it.
+    fn needs_person(&self) -> bool {
+        false
     }
 }
 
@@ -84,6 +94,10 @@ impl Waiting for NeedsPerson {
             detail: Some("Only a member lifts it.".to_owned()),
         }
     }
+
+    fn needs_person(&self) -> bool {
+        true
+    }
 }
 
 /// The kind's own words.
@@ -105,10 +119,17 @@ pub(super) fn waits_on(hold: &Hold) -> Option<ItemId> {
     waiting(&hold.kind).waits_on()
 }
 
+/// Whether the hold waits for a person.
+pub(in crate::ui) fn needs_person(hold: &Hold) -> bool {
+    waiting(&hold.kind).needs_person()
+}
+
 impl HoldRow {
     /// The row of `hold`, seen at `now`.
     pub fn of(hold: &Hold, links: &LinkContext, now: OffsetDateTime) -> Self {
         Self {
+            id: hold.id,
+            needs_person: needs_person(hold),
             wait: waiting(&hold.kind).wait(links),
             text: LinkedText::of(hold.text.as_str(), None, links),
             set: moment(hold.set_at, now),

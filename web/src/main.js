@@ -4,9 +4,11 @@
  * page drawn in the frame (its `.app` element), it also makes the rail a menu on narrow screens,
  * serves the copy buttons, keeps the screen's regions current from the page's one event stream,
  * swaps the inspector in place, opens the search palette and keeps each conversation live on that
- * same stream. Each region swapped in is localized, its copy buttons shown, the rail's menu state
- * applied, and the conversation in it mounted, while the one of the region it replaced is torn down.
- * Whatever finds the session ended shows the page's session-ended notice.
+ * same stream. The board, on the page that has one, draws and refreshes itself, and moves through
+ * its own addresses in place of the inspector. Each region swapped in is localized, its copy
+ * buttons shown, the rail's menu state applied, and the conversation in it mounted, while the one
+ * of the region it replaced is torn down. Whatever finds the session ended shows the page's
+ * session-ended notice.
  */
 
 import { mountCopy } from './copy.js';
@@ -50,6 +52,22 @@ function showSignedOut(doc) {
       element.hidden = false;
     }
   });
+}
+
+/**
+ * Draws the board of the page that has one. Its modules are loaded by that page alone.
+ * @param {HTMLElement} board
+ * @param {HTMLElement} app
+ * @param {import('./stream-catch-up.js').SubscribeAfter} subscribe
+ * @param {() => void} onSignedOut
+ * @returns {void}
+ */
+function startBoard(board, app, subscribe, onSignedOut) {
+  import('./kanban.js')
+    .then(({ mountKanban }) => mountKanban(board, app, { clock, subscribe, window, onSignedOut }))
+    .catch((error) => {
+      console.error('yw: the board could not be drawn', error);
+    });
 }
 
 /**
@@ -113,15 +131,20 @@ function startScreen(app) {
 
   const screen = mountScreen(app, { fetchRegions: pages, location: window.location, onSwap, backgroundAlerts: notifications.active });
   subscribe = catchingUp(screen.subscribe, CATCH_UP_EVENTS);
-  mountInspector(app, {
-    address,
-    fetchRegions: pages,
-    history: window.history,
-    location: window.location,
-    onSwap,
-    onNavigate: screen.onNavigate,
-    showSignedOut: signedOut,
-  });
+  const board = app.querySelector('[data-kanban]');
+  if (board instanceof HTMLElement) {
+    startBoard(board, app, subscribe, signedOut);
+  } else {
+    mountInspector(app, {
+      address,
+      fetchRegions: pages,
+      history: window.history,
+      location: window.location,
+      onSwap,
+      onNavigate: screen.onNavigate,
+      showSignedOut: signedOut,
+    });
+  }
   mountPalette(doc, app, {
     fetchRegions: pages,
     location: window.location,

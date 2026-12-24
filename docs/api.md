@@ -2574,23 +2574,26 @@ only they and the admins read.
 
 ## The web pages
 
-The pages under `/ui` are for people in a browser. They are rendered on the server from templates, are not part of the
-API, and carry a content security policy that allows only the server's own scripts, styles, images, fonts and
-connections. A page needs the session cookie (`dibs_ui`, `HttpOnly`, `Secure`, `SameSite=Strict`, scoped to `/ui`).
-Without one a page answers `303` to `/ui/login`; with one whose session ended it answers `401` with a page that says so
-and removes the cookie. A session ends 12 hours after the page last used it.
+The pages under `/ui` are for people in a browser. They are rendered on the server from templates, all but the Kanban
+board, which its script draws. They are not part of the API, and carry a content security policy that allows only the
+server's own scripts, styles, images, fonts and connections. A page needs the session cookie (`dibs_ui`, `HttpOnly`,
+`Secure`, `SameSite=Strict`, scoped to `/ui`). Without one a page answers `303` to `/ui/login`; with one whose session
+ended it answers `401` with a page that says so and removes the cookie. A session ends 12 hours after the page last used
+it.
 
-Every page of a signed-in browser is drawn in one frame: a rail (the project, the search box, the five screens with
-their counts, the people with their claims, the slots and the worktrees held, and the sign-out form) and a main area
-holding the screen's list and, on four screens, an inspector for the object the address selects. On every page of a
-project that moved to another server, a notice above the list says so and links to its address when that is known; a
-form posted there is refused.
+Every page of a signed-in browser is drawn in one frame: a rail (the project, the search box, the screens with their
+counts, the people with their claims, the slots and the worktrees held, and the sign-out form) and a main area holding
+the screen's list and, on four screens, an inspector for the object the address selects. On every page of a project that
+moved to another server, a notice above the list says so and links to its address when that is known; a form posted
+there is refused.
 
 | Route | Answers |
 |---|---|
 | `GET /ui/login` | The sign-in form, with a one-hour cookie (`dibs_login`) tying the form to this browser. |
 | `GET /ui` | `308` to `/ui/`. |
 | `GET /ui/` | Now: what waits for a person's look, every claim by how long it has been held, and what happened today. |
+| `GET /ui/kanban` | Kanban: the page the board is drawn on. The board itself is read from `GET /ui/api/kanban`. |
+| `GET /ui/kanban/items/{id}` | Kanban, with the window of that item open over it. An address that names no item of the project answers `404` with the board all the same. |
 | `GET /ui/claims` | Claims: the live and silent claims by holder. |
 | `GET /ui/claims/{item}` | Claims, with the claim on that work item in the inspector: among what it shows, the conversations about the item that hold a member's message, and how many messages yw wrote about it and how many of those are unread. |
 | `GET /ui/queue` | Queue: the tickets that wait to be claimed. |
@@ -2608,6 +2611,7 @@ form posted there is refused.
 | `POST /ui/threads/{thread}/messages/{message}/ack` | Acknowledges a message. |
 | `GET /ui/events/stream` | The project's log as server-sent events, as `GET /v1/events/stream` sends it to the signed-in member. |
 | `GET /ui/session` | `204` while the session lives, `401` once it ended. |
+| `/ui/api/…` | What the scripts of the Kanban screen read and change the project through, described below. |
 | `GET /ui/static/{hash}/{name}` | A file of the bundle: the stylesheet, the scripts and the fonts. Only the current `hash` serves; the file is cached for a year. |
 
 The old addresses stay and lead to the screens that took their place, whether or not a session exists. All answer `308`:
@@ -2616,16 +2620,19 @@ The old addresses stay and lead to the screens that took their place, whether or
 exists.
 
 **What an address keeps.** Each list keeps its state in the query, so an address reproduces the list and the selection,
-and a value that does not read means the default:
+and a value that does not read means the default. Kanban compares `who`, `area` and `pri` as they are written, so a value
+that matches nothing shows no cards:
 
 | Parameter | On | Meaning |
 |---|---|---|
 | `filter` | Claims | `all` (the default), `working`, `review`, `silent`, `held` (held over a week), `finished` (its ticket is finished) or `branch` (the recorded branch is named after another ticket, and is neither a pull request's head nor a branch the holder named). |
-| `who` | Claims | A member's handle: only that member's claims. |
+| `who` | Claims, Kanban | A member's handle: only that member's claims, and on Kanban the items they completed too. Kanban also reads `me` (your claims) and `needs` (what waits for you). |
 | `q` | Claims, Queue, Areas, Inbox, Search | Words, each of which must occur in a row's text, whatever the case and the order; a leading `#` on a word is dropped. On Search, one number (`42` or `#42`) also brings the entries of that number first. |
+| `q` | Kanban | A phrase that must occur, whatever the case, in a card's number, ticket, title or areas, or in the name of its holder or of who completed it. |
 | `all` | Queue, Areas | `1` lists every row. By default Queue lists the first 25 rows of each group, and Areas leaves out the free areas of a repository that declares more than 80; a `q` lists every match. |
 | `kept_by` | Queue | A work item's local id: only the tickets that wait for an area the claim on that item holds. A narrowed list shows every row. |
-| `area` | Queue | An area as yw writes it (`api:billing`): only the tickets whose area hints name it. With `kept_by`, a ticket must match both. |
+| `area` | Queue, Kanban | An area as yw writes it (`api:billing`): on Queue, only the tickets whose area hints name it, and with `kept_by` a ticket must match both. On Kanban, only the cards that show it: the areas a claim holds, or the item's area hints when no claim holds any. |
+| `pri` | Kanban | A priority, `0` to `4`: only the items of that priority. |
 | `tab` | Inbox | `people` (the default), `grants` (grant requests waiting for the viewer's decision) or `dibs` (what yw reported, one row per ticket). With a conversation selected and no `tab`, the list opens on the tab the conversation belongs to. |
 | `slot` | any page | A slot's name: that slot is open in the rail. |
 | `palette` | Search | `1`: the answer is the results alone, without the frame, with at most 5 hits per kind instead of 50. |
@@ -2650,6 +2657,18 @@ session's, is answered `403` with a page that says the form expired. The sign-in
 Any other refusal of the service, such as a claim that went live again before its take-over, is shown in the frame of the
 screen the form came from, with the service's reason and a way back, under the refusal's status.
 
+**The board's requests.** The scripts of the Kanban screen speak JSON with the server under `/ui/api`. These routes
+serve the pages and may change with them; an integration uses `/v1`. They take the session cookie, never a bearer token:
+a request without a live session is answered `401`. A request that changes anything also carries the page's form token
+in the `x-form-token` header; without it, or with another session's, it is answered `403 form_expired`.
+
+| Route | Answers |
+|---|---|
+| `GET /ui/api/kanban` | The board: the open items and those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), each with its column, its claim and what holds it back, and what a form needs (`forms`: areas, repositories, modules, environments, work types and severities). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. |
+| `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them. |
+| `POST /ui/api/items/{id}/claim` | Claims the item for a person, with `areas` alone in the body. The server keeps one session for the member's browser and claims from it. |
+| `POST /ui/api/items`, `PATCH /ui/api/items/{id}`, `POST /ui/api/items/{id}/move`, `…/dependencies`, `…/holds`, `…/notes`, `…/stage`, `…/drop`, `…/release`, `DELETE /ui/api/items/{id}/holds/{hold}` | What the same route under `/v1` answers: the body, the refusals and the statuses are the same. |
+
 **The stream and the session check.** The pages follow `GET /ui/events/stream` from the position they were rendered at,
 which the service reads before it reads what the page shows. A page's script asks `GET /ui/session?after=<cursor>` when
 its stream is refused: `204` while the session lives, `401` once it ended, and `410 cursor_expired` with `details.latest`
@@ -2657,9 +2676,10 @@ when the retention removed events after its cursor, so the page reads its state 
 `latest`. A script also records the browser's offset from UTC in the `dibs_tz` cookie, so that *Today* on Now starts at
 the viewer's midnight; UTC's is used without it.
 
-**The scripts.** The scripts enhance pages that work without them. They fetch a page of this service and swap its named
-regions (`data-region`: `rail`, `list`, `inspector`, `results`) into the page shown, and read nothing else out of an
-answer. A click on a link that selects an object loads the page at its address and swaps the inspector in place; the
+**The scripts.** The scripts enhance pages that work without them; only the Kanban board is drawn by its own, which read
+it again after each change and each burst of events. On the other screens they fetch a page of this service and swap its
+named regions (`data-region`: `rail`, `list`, `inspector`, `results`) into the page shown, and read nothing else out of
+an answer. A click on a link that selects an object loads the page at its address and swaps the inspector in place; the
 address goes into the browser's history, and `Escape` closes the inspector. After an event of a kind the screen shows,
 the screen fetches its own address again, once per burst of events and not while the tab is hidden. A region the person
 is writing in is left as it is and a banner offers a reload, and a conversation follows the stream by itself. The search

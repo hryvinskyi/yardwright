@@ -1,0 +1,143 @@
+// @ts-check
+/**
+ * The labelled fields the forms of the board share, and the box that sends something to the tracker as
+ * well.
+ */
+
+import { h } from './preact.js';
+
+/** @typedef {import('./kanban-parts.js').Children} Children */
+
+/** The priorities an item can have. */
+const PRIORITIES = ['0', '1', '2', '3', '4'];
+
+/**
+ * A labelled field.
+ * @param {{ id: string, label: string, hint?: string, children: Children }} props
+ */
+export const Field = ({ id, label, hint, children }) => h(
+  'div',
+  { class: 'field' },
+  h('label', { for: id }, label),
+  children,
+  hint === undefined ? null : h('p', { class: 'hint', id: `${id}-hint` }, hint),
+);
+
+/**
+ * Why somebody changes something, which the item's history keeps. A dialog may stand over the form of
+ * an edit, so each names its field itself.
+ * @param {{ id: string, value?: string }} props
+ */
+export const Why = ({ id, value = '' }) => h(Field, {
+  id,
+  label: 'Why',
+  hint: 'Everyone sees it in the history of the item.',
+  children: h('input', {
+    class: 'input',
+    id,
+    name: 'reason',
+    required: true,
+    autocomplete: 'off',
+    defaultValue: value,
+    'aria-describedby': `${id}-hint`,
+  }),
+});
+
+/**
+ * A choice of one name out of a list; `none` words the empty choice.
+ * @param {{
+ *   id: string,
+ *   name: string,
+ *   label: string,
+ *   names: readonly string[],
+ *   value: string,
+ *   none: string,
+ *   onPick?: (value: string) => void,
+ * }} props
+ */
+export const Choice = ({ id, name, label, names, value, none, onPick }) => h(Field, {
+  id,
+  label,
+  children: h(
+    'select',
+    {
+      class: 'input',
+      id,
+      name,
+      onChange: (/** @type {Event} */ { currentTarget }) => {
+        if (currentTarget instanceof HTMLSelectElement) {
+          onPick?.(currentTarget.value);
+        }
+      },
+    },
+    h('option', { value: '', selected: value === '' }, none),
+    (names.includes(value) || value === '' ? names : [value, ...names])
+      .map((one) => h('option', { key: one, value: one, selected: one === value }, one)),
+  ),
+});
+
+/** @param {{ id: string, value: string }} props */
+const PriorityChoice = ({ id, value }) => h(Field, {
+  id,
+  label: 'Priority',
+  children: h(
+    'select',
+    { class: 'input', id, name: 'priority' },
+    PRIORITIES.map((one) => h('option', { key: one, value: one, selected: one === value }, `P${one}`)),
+  ),
+});
+
+/**
+ * The fields that sort an item, those the project lists names for.
+ * @param {{
+ *   id: string,
+ *   board: import('./kanban-cards.js').Board,
+ *   value: (name: string) => string,
+ *   onSeverity: (severity: string) => void,
+ * }} props
+ */
+export const Sorting = ({ id, board: { choices }, value, onSeverity }) => h(
+  'div',
+  { class: 'fields' },
+  h(PriorityChoice, { id: `${id}-priority`, value: value('priority') }),
+  [
+    { name: 'severity', label: 'Severity', names: choices.severities, onPick: onSeverity },
+    { name: 'module', label: 'Module', names: choices.modules },
+    { name: 'environment', label: 'Environment', names: choices.environments },
+    { name: 'work_type', label: 'Work type', names: choices.workTypes },
+  ]
+    .filter(({ name, names }) => names.length > 0 || value(name) !== '')
+    .map(({ name, ...choice }) => h(Choice, {
+      key: name,
+      id: `${id}-${name}`,
+      name,
+      value: value(name),
+      none: 'Not set',
+      ...choice,
+    })),
+);
+
+/**
+ * The box that sends something to the tracker as well. Where it goes there whatever a person ticks,
+ * `because` says so in its place: the box is ticked and cannot be unticked, and what the person
+ * ticked before is kept for when they can choose again.
+ * @param {{ words: string, ticked: boolean, onTick: (ticked: boolean) => void, because?: string | null }} props
+ */
+export const Publish = ({ words, ticked, onTick, because = null }) => h(
+  'label',
+  { class: 'check' },
+  h('input', {
+    type: 'checkbox',
+    name: 'publish',
+    value: 'yes',
+    checked: ticked || because !== null,
+    disabled: because !== null,
+    onChange: (/** @type {Event} */ { currentTarget }) => {
+      if (currentTarget instanceof HTMLInputElement) {
+        onTick(currentTarget.checked);
+      }
+    },
+  }),
+  because !== null && ticked ? h('input', { type: 'hidden', name: 'publish', value: 'yes' }) : null,
+  because ?? words,
+);

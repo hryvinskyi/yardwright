@@ -7,9 +7,9 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 
 use yw_domain::member::Role;
-use yw_server::ui::{LOGIN_COOKIE, SESSION_COOKIE};
+use yw_server::ui::{FORM_TOKEN_HEADER, LOGIN_COOKIE, SESSION_COOKIE};
 
-use crate::support::{Person, World, two_repositories};
+use crate::support::{Answer, PEER, Person, World, request, two_repositories};
 
 /// An answer read as text.
 pub(crate) struct Page {
@@ -129,6 +129,36 @@ impl Browser {
             Some(form(pairs)),
         )
         .await
+    }
+
+    /// What a script of a page of this browser sends: JSON, with the page's form token.
+    pub(crate) async fn script(
+        &self,
+        world: &World,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Answer {
+        self.script_as(world, method, path, body, Some(&self.token))
+            .await
+    }
+
+    /// As [`Browser::script`], with `token` in the place of the page's.
+    pub(crate) async fn script_as(
+        &self,
+        world: &World,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        token: Option<&str>,
+    ) -> Answer {
+        let mut request = request(method, path, None, body.map(|body| body.to_string()));
+        let headers = request.headers_mut();
+        headers.insert(header::COOKIE, self.cookie.parse().unwrap());
+        if let Some(token) = token {
+            headers.insert(FORM_TOKEN_HEADER, token.parse().unwrap());
+        }
+        world.send(request, PEER).await
     }
 }
 

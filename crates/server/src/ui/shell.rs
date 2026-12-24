@@ -57,6 +57,8 @@ const MESSAGE_CHANGES: &str = "thread_started message_posted acked thread_delete
 pub enum Screen {
     /// What needs the viewer now.
     Now,
+    /// The board of everybody's work.
+    Kanban,
     /// The claims.
     Claims,
     /// What waits to be claimed.
@@ -78,6 +80,7 @@ impl Screen {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Now => "now",
+            Self::Kanban => "kanban",
             Self::Claims => "claims",
             Self::Queue => "queue",
             Self::Areas => "areas",
@@ -92,6 +95,7 @@ impl Screen {
     pub const fn path(self) -> &'static str {
         match self {
             Self::Now => "/ui/",
+            Self::Kanban => "/ui/kanban",
             Self::Claims => "/ui/claims",
             Self::Queue => "/ui/queue",
             Self::Areas => "/ui/areas",
@@ -106,6 +110,7 @@ impl Screen {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Now => "Now",
+            Self::Kanban => "Kanban",
             Self::Claims => "Claims",
             Self::Queue => "Queue",
             Self::Areas => "Areas",
@@ -120,8 +125,14 @@ impl Screen {
     pub const fn has_inspector(self) -> bool {
         !matches!(
             self,
-            Self::Now | Self::Questions | Self::Search | Self::Item
+            Self::Now | Self::Kanban | Self::Questions | Self::Search | Self::Item
         )
+    }
+
+    /// Whether a script of its own draws the screen and keeps it current, so the refresh that
+    /// swaps the other screens' regions leaves its region as it is.
+    pub const fn draws_itself(self) -> bool {
+        matches!(self, Self::Kanban)
     }
 }
 
@@ -446,6 +457,7 @@ impl RailView {
         Self {
             nav: vec![
                 entry(Screen::Now, Some(NavCount::Waiting(now::count(loaded)))),
+                entry(Screen::Kanban, None),
                 entry(
                     Screen::Claims,
                     Some(NavCount::Plain(status.live.len() + status.stale.len())),
@@ -578,8 +590,9 @@ mod tests {
             .collect()
     }
 
-    const ALL: [Screen; 8] = [
+    const ALL: [Screen; 9] = [
         Screen::Now,
+        Screen::Kanban,
         Screen::Claims,
         Screen::Queue,
         Screen::Areas,

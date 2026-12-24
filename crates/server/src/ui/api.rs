@@ -1,0 +1,118 @@
+//! The browser's door to the API: the routes under `/ui/api`, which the scripts of a signed-in page
+//! read and change the project through.
+//!
+//! A change is made by the very handler that makes it under `/v1`, so the two answer alike and one
+//! place holds each rule. What differs is who is asking: here it is the member of the browser's
+//! session, never a bearer token. A request without a live session is answered `401`, and one that
+//! changes anything must carry the session's form token in the [`FORM_TOKEN_HEADER`], which another
+//! site can neither read nor send.
+//!
+//! The door opens only what a person does with a work item. The routes of an admin, of the tokens
+//! and of the integrations are not behind it.
+
+use std::collections::BTreeMap;
+
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Path, Request, State};
+use axum::http::{StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, patch, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+
+use yw_app::use_cases::ClaimItemInput;
+
+use crate::auth::{Authed, Caller};
+use crate::error::ApiError;
+use crate::fields::item_in_path;
+use crate::http::AppState;
+use crate::routes::{claims, dependencies, item_work, items};
+use crate::ui::kanban;
+use crate::ui::session::ScriptSession;
+use crate::ui::web_session::browser_session;
+
+/// The header a script sends the page's form token in.
+pub const FORM_TOKEN_HEADER: &str = "x-form-token";
+
+/// The routes behind the door.
+pub fn routes(state: AppState) -> Router<AppState> {
+    Router::new()
+        .route("/ui/api/kanban", get(kanban::board))
+        .route("/ui/api/kanban/items/{id}", get(kanban::item))
+        .route("/ui/api/items", post(items::create))
+        .route("/ui/api/items/{id}", patch(item_work::edit))
+        .route("/ui/api/items/{id}/move", post(item_work::move_item))
+        .route("/ui/api/items/{id}/dependencies", post(dependencies::add))
+        .route("/ui/api/items/{id}/holds", post(item_work::hold))
+        .route("/ui/api/items/{id}/holds/{hold}", delete(item_work::lift))
+        .route("/ui/api/items/{id}/notes", post(item_work::note))
+        .route("/ui/api/items/{id}/stage", post(item_work::stage))
+        .route("/ui/api/items/{id}/drop", post(item_work::drop))
+        .route("/ui/api/items/{id}/claim", post(claim))
+        .route("/ui/api/items/{id}/release", post(claims::release))
+        .route_layer(middleware::from_fn_with_state(state, admit))
+}
+
+/// Lets a request of a signed-in browser through as its member, and keeps the browser's cookie as
+/// long as the session it moved forward.
+async fn admit(
+    ScriptSession(session): ScriptSession,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    let token = request
+        .headers()
+        .get(FORM_TOKEN_HEADER)
+        .and_then(|value| value.to_str().ok());
+    if !request.method().is_safe() && !session.accepts(token) {
+        return ApiError::new(
+            StatusCode::FORBIDDEN,
+            "form_expired",
+            "this page was opened under another session; reload it and try again",
+        )
+        .into_response();
+    }
+    request
+        .extensions_mut()
+        .insert(Caller(session.actor().clone()));
+    let mut response = next.run(request).await;
+    if let Some(cookie) = session.cookie() {
+        response.headers_mut().append(header::SET_COOKIE, cookie);
+    }
+    response
+}
+
+/// The body of a claim made in the browser.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimBody {
+    /// The areas to hold, `repo:area`.
+    areas: Vec<String>,
+}
+
+/// `POST /ui/api/items/{id}/claim`: claims the item from the person's browser session, holding the
+/// areas named, and answers what `POST /v1/items/{id}/claim` answers.
+///
+/// # Errors
+/// As the claim under `/v1`.
+async fn claim(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<ClaimBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Path(id) = path?;
+    let item = item_in_path(&id)?;
+    let Json(body) = body?;
+    let input = ClaimItemInput {
+        item,
+        session: browser_session(&state, &actor).await?,
+        areas: body.areas,
+        wide: None,
+        kind: None,
+        branches: BTreeMap::new(),
+    };
+    claims::claim_item(&state, &actor, input, None).await
+}

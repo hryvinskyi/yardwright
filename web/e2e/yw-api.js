@@ -5,9 +5,9 @@
  * optionally raised in importance or asking to be acknowledged; acknowledge a message; import
  * items as an integration does; open a session and claim an item from it, or give areas of a
  * claim up; record a pull request on a claim; send a session's heartbeat from a checkout on a
- * branch; report what a claim's branch changes as an integration does; take a slot; and escalate
- * a work item to the project's arbiters. Answers are parsed into the few values a case needs; a
- * body of another shape is an error.
+ * branch; report what a claim's branch changes as an integration does; take a slot; hold an item
+ * back and complete one; escalate a work item to the project's arbiters; and ask a member something on behalf of their run. Answers are
+ * parsed into the few values a case needs; a body of another shape is an error.
  */
 
 /** How long a request may take, in milliseconds. */
@@ -334,4 +334,43 @@ export async function escalateItem(baseUrl, token, itemId, reason) {
   const body = await post(baseUrl, token, '/v1/escalations', { item: itemId, reason });
   const escalation = isRecord(body) ? body.escalation : undefined;
   return { threadId: idAt(escalation, 'thread_id'), messageId: idAt(escalation, 'message_id') };
+}
+
+/**
+ * Holds an item back until a person decides, and says what it waits for.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {number} itemId
+ * @param {string} text
+ * @returns {Promise<void>}
+ */
+export async function holdItem(baseUrl, token, itemId, text) {
+  await post(baseUrl, token, `/v1/items/${itemId}/holds`, { until: { kind: 'needs_person' }, text });
+}
+
+/**
+ * Completes the caller's claim of an item.
+ * @param {string} baseUrl
+ * @param {string} token the holder's token
+ * @param {number} itemId
+ * @returns {Promise<void>}
+ */
+export async function completeItem(baseUrl, token, itemId) {
+  await send(baseUrl, token, 'POST', `/v1/items/${itemId}/done`, {}, 200);
+}
+
+/**
+ * Asks the member of `token` something as a run of theirs does: its question as a note, and the hold
+ * under which the run waits for the answer.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {number} item
+ * @param {string} run
+ * @param {string} text
+ * @returns {Promise<void>}
+ */
+export async function askFromRun(baseUrl, token, item, run, text) {
+  const turn = 1;
+  await post(baseUrl, token, `/v1/items/${item}/notes`, { text, run_note: { run, turn, kind: 'question' } });
+  await post(baseUrl, token, `/v1/items/${item}/run-question-hold`, { run, turn });
 }

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ContractError, ackOf, createSeen, isChange, messageOf, parseEvent } from '../src/events.js';
+import { ackOf, createSeen, isChange, messageOf, parseEvent } from '../src/events.js';
+import { ContractError } from '../src/shape.js';
 
 const posted = {
   id: 12,

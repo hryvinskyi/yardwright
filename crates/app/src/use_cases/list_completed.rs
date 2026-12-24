@@ -1,5 +1,6 @@
 //! The items completed since a moment.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use time::OffsetDateTime;
@@ -57,31 +58,35 @@ impl ListCompleted {
         since: OffsetDateTime,
     ) -> Result<Vec<CompletedItem>, AppError> {
         let project = actor.project;
-        let mut work = Work::begin_for(&*self.store, actor).await?;
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
         let completions = work
             .completions_since(project, since, MAX_COMPLETED)
             .await?;
         let names = Names::load(&mut work).await?;
-        let mut completed = Vec::with_capacity(completions.len());
-        for completion in completions {
-            let item =
-                work.item(project, completion.item)
-                    .await?
+        let ids = completions.iter().map(|done| done.item).collect();
+        let items: BTreeMap<_, _> = (work.items_of(project, &ids).await?)
+            .into_iter()
+            .map(|item| (item.id, item))
+            .collect();
+        completions
+            .into_iter()
+            .map(|completion| {
+                let item = items
+                    .get(&completion.item)
                     .ok_or_else(|| StoreError::Corrupt {
                         what: format!(
                             "a completion of item {} that does not exist",
                             completion.item
                         ),
                     })?;
-            let link = ItemName::of(&item, &self.ref_schemes).link;
-            completed.push(CompletedItem {
-                item: names.item(item)?,
-                member: names.handle(completion.member)?,
-                at: completion.at,
-                link,
-            });
-        }
-        Ok(completed)
+                Ok(CompletedItem {
+                    item: names.item(item.clone())?,
+                    member: names.handle(completion.member)?,
+                    at: completion.at,
+                    link: ItemName::of(item, &self.ref_schemes).link,
+                })
+            })
+            .collect()
     }
 }
 

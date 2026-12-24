@@ -4,7 +4,7 @@
  * attributes are strings the server printed; a missing or malformed one is a `ContractError`.
  */
 
-import { ContractError } from './events.js';
+import { ContractError } from './shape.js';
 
 /**
  * The attributes of an element, as `HTMLElement.dataset` holds them.

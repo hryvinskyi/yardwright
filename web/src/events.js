@@ -5,19 +5,7 @@
  * a page shows, and a bounded memory of the event ids already handled.
  */
 
-/** A frame whose data does not have the shape the stream promises. */
-export class ContractError extends Error {
-  /**
-   * @param {string} path where in the data the shape broke
-   * @param {string} expected what was expected there
-   */
-  constructor(path, expected) {
-    super(`${path}: expected ${expected}`);
-    this.name = 'ContractError';
-    /** @readonly */
-    this.path = path;
-  }
-}
+import { ContractError, flag, id, oneOf, record, text } from './shape.js';
 
 /**
  * How much a message asks for its readers' attention.
@@ -38,12 +26,8 @@ export class ContractError extends Error {
  * @property {string} createdAt an RFC 3339 time
  */
 
-/** @type {ReadonlyMap<string, Importance>} */
-const IMPORTANCES = new Map([
-  ['normal', 'normal'],
-  ['high', 'high'],
-  ['urgent', 'urgent'],
-]);
+/** @type {readonly Importance[]} */
+const IMPORTANCES = ['normal', 'high', 'urgent'];
 
 /**
  * A recipient's acknowledgement of a message, as an `acked` event tells it.
@@ -67,78 +51,21 @@ const ACKED = 'acked';
  */
 
 /**
- * @param {unknown} value
- * @returns {value is Record<string, unknown>}
- */
-const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/**
- * @param {unknown} value
- * @param {string} path
- * @returns {number}
- */
-const id = (value, path) => {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
-    throw new ContractError(path, 'a positive integer');
-  }
-  return value;
-};
-
-/**
- * @param {unknown} value
- * @param {string} path
- * @returns {string}
- */
-const text = (value, path) => {
-  if (typeof value !== 'string') {
-    throw new ContractError(path, 'a string');
-  }
-  return value;
-};
-
-/**
- * @param {unknown} value
- * @param {string} path
- * @returns {Importance}
- */
-const importance = (value, path) => {
-  const known = typeof value === 'string' ? IMPORTANCES.get(value) : undefined;
-  if (known === undefined) {
-    throw new ContractError(path, 'normal, high or urgent');
-  }
-  return known;
-};
-
-/**
- * @param {unknown} value
- * @param {string} path
- * @returns {boolean}
- */
-const flag = (value, path) => {
-  if (typeof value !== 'boolean') {
-    throw new ContractError(path, 'true or false');
-  }
-  return value;
-};
-
-/**
  * @param {unknown} raw
  * @returns {StreamMessage}
  */
 function parseMessage(raw) {
-  if (!isRecord(raw)) {
-    throw new ContractError('$.message', 'an object');
-  }
+  const message = record(raw, '$.message');
   return {
-    id: id(raw.id, '$.message.id'),
-    thread: id(raw.thread, '$.message.thread'),
-    author: text(raw.author, '$.message.author'),
-    system: flag(raw.system, '$.message.system'),
-    label: text(raw.label, '$.message.label'),
-    body: text(raw.body, '$.message.body'),
-    importance: importance(raw.importance, '$.message.importance'),
-    ackRequired: flag(raw.ack_required, '$.message.ack_required'),
-    createdAt: text(raw.created_at, '$.message.created_at'),
+    id: id(message.id, '$.message.id'),
+    thread: id(message.thread, '$.message.thread'),
+    author: text(message.author, '$.message.author'),
+    system: flag(message.system, '$.message.system'),
+    label: text(message.label, '$.message.label'),
+    body: text(message.body, '$.message.body'),
+    importance: oneOf(IMPORTANCES)(message.importance, '$.message.importance'),
+    ackRequired: flag(message.ack_required, '$.message.ack_required'),
+    createdAt: text(message.created_at, '$.message.created_at'),
   };
 }
 
@@ -149,15 +76,9 @@ function parseMessage(raw) {
  * @returns {StreamAck}
  */
 function parseAck(raw) {
-  const payload = raw.payload;
-  if (!isRecord(payload)) {
-    throw new ContractError('$.payload', 'an object');
-  }
+  const payload = record(raw.payload, '$.payload');
   const by = id(payload.by, '$.payload.by');
-  const members = raw.members;
-  if (!isRecord(members)) {
-    throw new ContractError('$.members', 'an object');
-  }
+  const members = record(raw.members, '$.members');
   return {
     thread: id(payload.thread, '$.payload.thread'),
     message: id(payload.message, '$.payload.message'),
@@ -177,15 +98,13 @@ export function parseEvent(data) {
     throw new ContractError('$', 'JSON text');
   }
   /** @type {unknown} */
-  let raw;
+  let parsed;
   try {
-    raw = JSON.parse(data);
+    parsed = JSON.parse(data);
   } catch {
     throw new ContractError('$', 'JSON text');
   }
-  if (!isRecord(raw)) {
-    throw new ContractError('$', 'an object');
-  }
+  const raw = record(parsed, '$');
   const kind = text(raw.kind, '$.kind');
   if (kind === '') {
     throw new ContractError('$.kind', 'a name');

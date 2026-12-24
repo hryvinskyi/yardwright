@@ -1143,7 +1143,7 @@ itself, so it refuses what an importer and an outside pull-request job send (`tr
 
 The server also serves pages for people at `/ui`, where you sign in with your token. Every page is drawn in one frame:
 
-- **The rail**: the project, one search (`⌘K`, `Ctrl+K` or `/`), the five screens with their counts, the people with
+- **The rail**: the project, one search (`⌘K`, `Ctrl+K` or `/`), the screens with their counts, the people with
   their claims and how many of them are silent, the slots and the worktrees held. Each slot is marked free, held,
   queued, stalled (its run stopped sending heartbeats) or offered, with its holder, and opens to show the hold's
   purpose, when its holder was last seen and until when it lasts, who it is offered to, who waits for it, its note and
@@ -1155,6 +1155,18 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   for an arbiter, claims that touch the same code, claims whose ticket is already finished, claims gone silent, claims
   held for more than a week, claims on a branch named after another ticket, and a silent integration. Below them,
   every claim by who holds it and for how long, and what happened today.
+- **Kanban** (`/ui/kanban`): every open item as a card, in the column of how far its work got: *Ready*, *Working*,
+  *Review*, *Needs you* (work that waits for a person's decision or answer) and *QA*. Two shelves under the columns hold
+  what is held back, with the reason, and what was completed in the last 14 days, the latest 200 at most. From here you
+  create an item and change one: claim and release it, hold it and lift a hold, change its place in the queue, hand it
+  to QA and take it back, edit it, comment on it and drop it. Drag a card, or open its menu: both ask for the same
+  thing, and a form names it before anything is sent. A column shows a state yw knows, so a card goes only where a
+  person can put it; yw says why it refuses the rest, and it never merges or deploys for you. An item whose area another
+  member holds only for clean-up can be claimed all the same, unless another claim already waits for that area: the
+  claim waits until they hand the area over. In a project that writes to a tracker, claiming an item that has no issue
+  opens one, and so does giving it a severity the project publishes; the form says so before you send it. Dropping an
+  item closes its issue as not planned. A card opens the item in a window over the board. The arrow keys or `h` `j` `k`
+  `l` go from card to card, `Enter` opens one, `m` opens the places it can go to, and `n` starts a new item.
 - **Claims** (`/ui/claims`): the live and silent claims by holder, yours first, filtered by how they stand (working,
   in review, silent, held over a week, ticket finished, other ticket's branch), by holder and by words. The inspector
   shows the ticket, the holder, the pull request and the branch, the areas held and the tickets that will touch them,
@@ -1189,14 +1201,16 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   cannot be built leads to the search for its name.
 - **Addresses**: every screen, filter and object has an address, so a link reproduces the list and the selection. The
   old Board and Threads addresses lead to Claims and Inbox.
-- **What the pages do not do**: they are for watching and finding. Decisions are the agents' and the server's, and the
-  pages keep only the take-over of a silent claim, replying in a conversation, acknowledging a message and signing out.
+- **What can be changed**: work items on the Kanban screen. The other screens are for watching and finding, and keep the
+  take-over of a silent claim, replying in a conversation, acknowledging a message, answering a run's question,
+  turning question alerts on or off, and signing out.
 - **Live**: the screens follow the event stream and read themselves again, rail included, on every event that changes
   something they show: claims, their branches, pull requests and grants, tickets, slots, worktrees, and conversations
   started, answered, acknowledged or deleted; a form you are writing in is kept, and a banner offers a reload
   instead. An open conversation shows new messages as they arrive, those posted while it was opening included.
 
-The pages are rendered on the server and enhanced by a few scripts of its own, so every page also works without them.
+The pages are rendered on the server and enhanced by a few scripts of its own, so every page but Kanban also works
+without them; Kanban is drawn by its scripts, and says so when they are off.
 Light and dark follow the system. The fonts, IBM Plex Sans and Mono, are served by the server itself under the SIL
 Open Font License 1.1 (`web/fonts/LICENSE.txt`). The session cookie is `Secure`, so use the pages over HTTPS (or on
 `localhost`). [`docs/design/prototype.html`](docs/design/prototype.html) is a static copy of their design over made-up

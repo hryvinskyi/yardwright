@@ -1,0 +1,78 @@
+// @ts-check
+/**
+ * What a form of the board was filled with: its fields by name, what a person changed in an edit, and
+ * what they picked. Pure, so a test reads a form without a page.
+ */
+
+/** @typedef {import('./kanban-requests.js').Ask} Ask */
+
+/** The names and values of a form's fields. @typedef {readonly (readonly [string, string])[]} Entries */
+
+/**
+ * What a form was filled with.
+ * @typedef {object} Filled
+ * @property {(name: string) => string} text the value of a field, trimmed; `''` without one
+ * @property {(name: string) => readonly string[]} all every value given under a name
+ */
+
+/**
+ * @param {Entries} entries
+ * @returns {Filled}
+ */
+export function filledWith(entries) {
+  const all = (/** @type {string} */ name) => entries.flatMap(([field, value]) => (field === name ? [value.trim()] : []));
+  return { all, text: (name) => all(name)[0] ?? '' };
+}
+
+/**
+ * The fields of an item as its form holds them, by name; an optional one that is not set is `''`.
+ * @param {import('./kanban-item.js').Fields} fields
+ * @returns {Readonly<Record<string, string>>}
+ */
+export const formValues = (fields) => ({
+  title: fields.title,
+  summary: fields.summary,
+  priority: String(fields.priority),
+  severity: fields.severity ?? '',
+  module: fields.module ?? '',
+  environment: fields.environment ?? '',
+  work_type: fields.workType ?? '',
+});
+
+/**
+ * What a person changed in an edit's form, and their reason: the entries that differ from the fields
+ * the form was opened with. Whatever somebody else changes in the other fields stands, whether the
+ * form is sent now or closed and opened again.
+ * @param {Entries} entries
+ * @param {import('./kanban-item.js').Fields} fields
+ * @returns {Entries}
+ */
+export function touched(entries, fields) {
+  const before = formValues(fields);
+  return entries.filter(([name, value]) => value.trim() !== (before[name] ?? '').trim());
+}
+
+/**
+ * A place in the queue as it was picked: the one after the last item is `end`, whichever item is last
+ * by then.
+ * @param {string} place as a form names it
+ * @returns {string}
+ */
+export const placePicked = (place) => (place.startsWith('after:') ? 'end' : place);
+
+/**
+ * What a filled form picked of what its request can be asked for with, for those that can.
+ * @type {Readonly<Partial<Record<Ask, (filled: Filled) => string>>>}
+ */
+const PICKED = Object.freeze({
+  lift: (filled) => filled.text('hold'),
+  reorder: (filled) => placePicked(filled.text('place')),
+});
+
+/**
+ * What a filled form picked: which hold to lift, or the place in the queue; `''` in any other form.
+ * @param {Ask} ask
+ * @param {Filled} filled
+ * @returns {string}
+ */
+export const pickedIn = (ask, filled) => PICKED[ask]?.(filled) ?? '';

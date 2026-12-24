@@ -1,0 +1,165 @@
+// @ts-check
+/**
+ * What a person can ask for on the board, and the change each filled form makes. Pure, so every form
+ * is proven without a page.
+ */
+
+import { formValues, touched } from './kanban-filled.js';
+
+/** @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note'} Ask */
+
+/**
+ * The item a request is about: its id, its short name, and, for an edit, its fields as the form
+ * was opened with them.
+ * @typedef {{ id: number, label: string, fields?: import('./kanban-item.js').Fields }} Subject
+ */
+
+/** An open item that looks like the one being created. @typedef {{ id: number, title: string }} Similar */
+
+/** @typedef {import('./kanban-filled.js').Filled} Filled */
+/** @typedef {import('./kanban-gateway.js').Change} Change */
+
+/** The start of the name of the field that answers how an item relates to a similar one. */
+export const ANSWER = 'answer-';
+
+/**
+ * The optional fields of an item, by their name in a form and in a request, that hold a value.
+ * @param {Filled} filled
+ * @returns {Record<string, string>}
+ */
+const named = (filled) => Object.fromEntries(
+  ['severity', 'module', 'environment', 'work_type', 'repo'].flatMap((name) => {
+    const value = filled.text(name);
+    return value === '' ? [] : [[name, value]];
+  }),
+);
+
+/**
+ * How an item relates to each similar one, as the form's answers say.
+ * @param {readonly (readonly [string, string])[]} pairs the similar items' ids and the answers
+ * @returns {Record<string, unknown>}
+ */
+const answered = (pairs) => (pairs.length === 0
+  ? {}
+  : { answers: pairs.map(([item, kind]) => ({ item: Number(item), kind })) });
+
+/**
+ * A place in the queue as a form names it: `top`, `bottom`, `before:12` or `after:12`.
+ * @param {string} place
+ * @returns {Record<string, unknown>}
+ */
+function placed(place) {
+  const [side = '', item] = place.split(':');
+  return { [side]: item === undefined ? true : Number(item) };
+}
+
+/**
+ * What a hold waits for, by the kind the form names.
+ * @type {Readonly<Record<string, (filled: Filled) => Record<string, unknown>>>}
+ */
+const WAITS = Object.freeze({
+  needs_person: () => ({ kind: 'needs_person' }),
+  until_item: (filled) => ({
+    kind: 'until_item',
+    item: Number(filled.text('item')),
+    reaches: filled.text('reaches'),
+  }),
+});
+
+/**
+ * How a request writes the fields of an edit that are always set; an optional one emptied is cleared.
+ * @type {Readonly<Record<string, (value: string) => unknown>>}
+ */
+const WRITTEN = Object.freeze({
+  title: String,
+  summary: String,
+  priority: Number,
+});
+
+/**
+ * The fields of an edit that changed, as a request writes them.
+ * @param {Filled} filled
+ * @param {import('./kanban-item.js').Fields} was the fields the form was opened with
+ * @returns {Record<string, unknown>}
+ */
+const edited = (filled, was) => Object.fromEntries(
+  touched(Object.keys(formValues(was)).map((name) => /** @type {const} */ ([name, filled.text(name)])), was)
+    .map(([name, value]) => [name, Object.hasOwn(WRITTEN, name) ? WRITTEN[name]?.(value) : value || null]),
+);
+
+/**
+ * @param {Subject} subject
+ * @param {string} stage
+ * @param {readonly string[]} from the stages it may move from: at another, somebody moved it meanwhile
+ * @param {Filled} filled
+ * @returns {Change}
+ */
+const toStage = ({ id }, stage, from, filled) => ({
+  method: 'POST',
+  path: `/items/${id}/stage`,
+  body: { stage, reason: filled.text('reason'), only_from: from },
+});
+
+/**
+ * The change each request makes; `null` when the form changes nothing.
+ * @type {Readonly<{ [A in Ask]: (subject: Subject, filled: Filled, similar: readonly Similar[]) => Change | null }>}
+ */
+const CHANGES = Object.freeze({
+  new: (_, filled, similar) => ({
+    method: 'POST',
+    path: '/items',
+    body: {
+      title: filled.text('title'),
+      summary: filled.text('summary'),
+      priority: Number(filled.text('priority')),
+      ...named(filled),
+      ...(filled.text('publish') === '' ? {} : { publish: true }),
+      ...answered(similar.map((item) => [String(item.id), filled.text(`${ANSWER}${item.id}`)])),
+    },
+  }),
+  edit: (subject, filled) => {
+    const changes = subject.fields === undefined ? {} : edited(filled, subject.fields);
+    return Object.keys(changes).length === 0
+      ? null
+      : { method: 'PATCH', path: `/items/${subject.id}`, body: { ...changes, reason: filled.text('reason') } };
+  },
+  note: ({ id }, filled) => ({
+    method: 'POST',
+    path: `/items/${id}/notes`,
+    body: { text: filled.text('text'), ...(filled.text('publish') === '' ? {} : { publish: true }) },
+  }),
+  claim: ({ id }, filled) => ({ method: 'POST', path: `/items/${id}/claim`, body: { areas: filled.all('area') } }),
+  hold: ({ id }, filled) => (filled.text('until') === 'until_item' && filled.text('reaches') === 'done'
+    ? { method: 'POST', path: `/items/${id}/dependencies`, body: { blocked_by: Number(filled.text('item')) } }
+    : {
+      method: 'POST',
+      path: `/items/${id}/holds`,
+      body: { until: WAITS[filled.text('until')]?.(filled), text: filled.text('text') },
+    }),
+  lift: ({ id }, filled) => (filled.text('hold') === ''
+    ? null
+    : {
+      method: 'DELETE',
+      path: `/items/${id}/holds/${filled.text('hold')}?${new URLSearchParams({ reason: filled.text('reason') })}`,
+    }),
+  release: ({ id }) => ({ method: 'POST', path: `/items/${id}/release`, body: {} }),
+  reorder: ({ id }, filled) => ({
+    method: 'POST',
+    path: `/items/${id}/move`,
+    body: { ...placed(filled.text('place')), reason: filled.text('reason') },
+  }),
+  'to-qa': (subject, filled) => toStage(subject, 'ready_for_qa', ['claimed', 'in_review'], filled),
+  'from-qa': (subject, filled) => toStage(subject, 'claimed', ['ready_for_qa'], filled),
+  'to-work': (subject, filled) => toStage(subject, 'claimed', ['in_review'], filled),
+  drop: ({ id }, filled) => ({ method: 'POST', path: `/items/${id}/drop`, body: { reason: filled.text('reason') } }),
+});
+
+/**
+ * The change a filled form makes; `null` when it changes nothing.
+ * @param {Ask} ask
+ * @param {Subject} subject
+ * @param {Filled} filled
+ * @param {readonly Similar[]} similar the items the form was asked to answer about
+ * @returns {Change | null}
+ */
+export const changeOf = (ask, subject, filled, similar) => CHANGES[ask](subject, filled, similar);

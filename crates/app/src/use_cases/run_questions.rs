@@ -1,6 +1,6 @@
 //! The questions a member's runs are currently waiting on.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use yw_domain::ids::{HoldId, ItemId, MemberId};
@@ -61,6 +61,27 @@ impl RunQuestions {
         actor.require_person()?;
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
         Self::questions(&mut work, actor.member).await
+    }
+
+    /// The holds with which the runs of `members` wait for an answer, whoever reads them. An answered
+    /// one stays among them until its run has read the answer and lifts it.
+    ///
+    /// # Errors
+    /// The caller is no longer a member, or the store failed.
+    pub async fn holds(
+        &self,
+        actor: &Actor,
+        members: &BTreeSet<MemberId>,
+    ) -> Result<BTreeSet<HoldId>, AppError> {
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        let project = work.project_id();
+        let mut found = BTreeSet::new();
+        for member in members {
+            let scope = SourceKey::run_question_member_scope(*member);
+            let holds = work.keyed_holds_by_member(project, *member, &scope).await?;
+            found.extend(holds.into_iter().map(|(_, hold, _)| hold.id));
+        }
+        Ok(found)
     }
 
     async fn questions(work: &mut Work, member: MemberId) -> Result<Vec<RunQuestion>, AppError> {

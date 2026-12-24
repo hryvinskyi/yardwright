@@ -1,0 +1,213 @@
+// @ts-check
+/**
+ * What the window of an item shows, as the server answers it (`GET /ui/api/kanban/items/{id}`),
+ * parsed.
+ */
+
+import { area, branch, hold, linkedText, localPath, moment, person, pullRequest, ticket } from './kanban-references.js';
+import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
+
+/**
+ * The fields a member may change, as they are stored.
+ * @typedef {object} Fields
+ * @property {string} title
+ * @property {number} priority
+ * @property {string | null} severity
+ * @property {string | null} module
+ * @property {string | null} environment
+ * @property {string | null} workType
+ * @property {string} summary
+ */
+
+/**
+ * Who holds the item, or in words where it stands when nobody does.
+ * @typedef {{ kind: 'held', holder: import('./kanban-references.js').Person, host: string, since: Date, href: string }
+ *   | { kind: 'words', words: string }} Holding
+ */
+
+/**
+ * @typedef {object} Note
+ * @property {import('./kanban-references.js').Person} author
+ * @property {Date} at
+ * @property {import('./kanban-references.js').LinkedText} text
+ * @property {boolean} published whether it is also on the item's issue
+ * @property {string | null} trackerAuthor the login it was written under there, when no member's
+ */
+
+/**
+ * An entry of the item's history.
+ * @typedef {object} Entry
+ * @property {Date} at
+ * @property {import('./kanban-references.js').Person | null} who
+ * @property {string} label
+ * @property {string | null} reason
+ * @property {readonly { field: string, before: string, after: string }[]} changes
+ */
+
+/**
+ * @typedef {object} Item
+ * @property {number} id
+ * @property {Fields} fields
+ * @property {import('./kanban-references.js').Named} ticket
+ * @property {import('./kanban-references.js').LinkedText} title
+ * @property {string} stage how far it got, in words
+ * @property {Holding} holding
+ * @property {import('./kanban-references.js').Named | null} published its issue in the tracker
+ * @property {readonly { label: string, value: string | null }[]} details
+ * @property {readonly import('./kanban-references.js').Area[]} areas
+ * @property {import('./kanban-references.js').Person} createdBy
+ * @property {string | null} trackerAuthor
+ * @property {Date} created
+ * @property {import('./kanban-references.js').LinkedText | null} summary
+ * @property {readonly import('./kanban-references.js').Hold[]} holds
+ * @property {readonly { relation: string, other: import('./kanban-references.js').Named }[]} links
+ * @property {readonly { pr: import('./kanban-references.js').Named, state: string, deployedTo: readonly string[] }[]} pullRequests
+ * @property {readonly { branch: import('./kanban-references.js').Named, paths: number, truncated: boolean }[]} branches
+ * @property {readonly {
+ *   by: import('./kanban-references.js').Person,
+ *   at: Date,
+ *   head: import('./kanban-references.js').LinkedText,
+ *   cut: boolean,
+ * }[]} evidence
+ * @property {readonly Note[]} notes the newest first
+ * @property {number} notesLeftOut
+ * @property {readonly Entry[]} history the newest first
+ * @property {boolean} historyGoesOn whether older entries exist
+ */
+
+/** @type {import('./shape.js').Parse<Fields>} */
+const fields = (value, path) => {
+  const raw = record(value, path);
+  const named = (/** @type {string} */ field) => nullable(text)(raw[field], `${path}.${field}`);
+  return {
+    title: text(raw.title, `${path}.title`),
+    priority: count(raw.priority, `${path}.priority`),
+    severity: named('severity'),
+    module: named('module'),
+    environment: named('environment'),
+    workType: named('work_type'),
+    summary: text(raw.summary, `${path}.summary`),
+  };
+};
+
+/**
+ * How each kind of holding is parsed.
+ * @type {{ [K in Holding['kind']]: (value: unknown, path: string) => Extract<Holding, { kind: K }> }}
+ */
+const HOLDINGS = {
+  held: (value, path) => {
+    const raw = record(value, path);
+    return {
+      kind: 'held',
+      holder: person(raw.holder, `${path}.holder`),
+      host: text(raw.host, `${path}.host`),
+      since: moment(raw.since, `${path}.since`),
+      href: localPath(raw.href, `${path}.href`),
+    };
+  },
+  words: (value, path) => ({ kind: 'words', words: text(value, path) }),
+};
+
+/** @type {readonly Holding['kind'][]} */
+const HOLDING_KINDS = ['held', 'words'];
+
+/** @type {import('./shape.js').Parse<Holding>} */
+const holding = (value, path) => {
+  const raw = record(value, path);
+  return HOLDINGS[oneOf(HOLDING_KINDS)(raw.kind, `${path}.kind`)](raw.claim, `${path}.claim`);
+};
+
+/** @type {import('./shape.js').Parse<Note>} */
+const note = (value, path) => {
+  const raw = record(value, path);
+  return {
+    author: person(raw.author, `${path}.author`),
+    at: moment(raw.at, `${path}.at`),
+    text: linkedText(raw.text, `${path}.text`),
+    published: flag(raw.published, `${path}.published`),
+    trackerAuthor: nullable(text)(raw.tracker_author, `${path}.tracker_author`),
+  };
+};
+
+/** @type {import('./shape.js').Parse<Entry>} */
+const entry = (value, path) => {
+  const raw = record(value, path);
+  return {
+    at: moment(raw.at, `${path}.at`),
+    who: nullable(person)(raw.who, `${path}.who`),
+    label: text(raw.label, `${path}.label`),
+    reason: nullable(text)(raw.reason, `${path}.reason`),
+    changes: list((change, at) => {
+      const one = record(change, at);
+      return {
+        field: text(one.field, `${at}.field`),
+        before: text(one.before, `${at}.before`),
+        after: text(one.after, `${at}.after`),
+      };
+    })(raw.changes, `${path}.changes`),
+  };
+};
+
+/**
+ * The item an answer holds.
+ * @param {unknown} body the parsed JSON
+ * @returns {Item}
+ * @throws {import('./shape.js').ContractError} when the answer is not of the item's shape
+ */
+export function parseItem(body) {
+  const raw = record(body, '$');
+  const page = record(raw.page, '$.page');
+  const history = nullable(record)(page.history, '$.page.history');
+  return {
+    id: id(raw.id, '$.id'),
+    fields: fields(raw.fields, '$.fields'),
+    ticket: ticket(page.ticket, '$.page.ticket'),
+    title: linkedText(page.title, '$.page.title'),
+    stage: text(page.stage, '$.page.stage'),
+    holding: holding(page.claim, '$.page.claim'),
+    published: nullable(ticket)(page.published, '$.page.published'),
+    details: list((value, path) => {
+      const field = record(value, path);
+      return { label: text(field.label, `${path}.label`), value: nullable(text)(field.value, `${path}.value`) };
+    })(page.fields, '$.page.fields'),
+    areas: list(area)(page.areas, '$.page.areas'),
+    createdBy: person(page.created_by, '$.page.created_by'),
+    trackerAuthor: nullable(text)(page.tracker_author, '$.page.tracker_author'),
+    created: moment(page.created, '$.page.created'),
+    summary: nullable(linkedText)(page.summary, '$.page.summary'),
+    holds: list(hold)(page.holds, '$.page.holds'),
+    links: list((value, path) => {
+      const row = record(value, path);
+      return { relation: text(row.relation, `${path}.relation`), other: ticket(row.other, `${path}.other`) };
+    })(page.links, '$.page.links'),
+    pullRequests: list((value, path) => {
+      const row = record(value, path);
+      return {
+        pr: pullRequest(row.pr, `${path}.pr`),
+        state: text(row.state, `${path}.state`),
+        deployedTo: list(text)(row.deployed_to, `${path}.deployed_to`),
+      };
+    })(page.pull_requests, '$.page.pull_requests'),
+    branches: list((value, path) => {
+      const row = record(value, path);
+      return {
+        branch: branch(row.branch, `${path}.branch`),
+        paths: count(row.paths, `${path}.paths`),
+        truncated: flag(row.truncated, `${path}.truncated`),
+      };
+    })(page.branches, '$.page.branches'),
+    evidence: list((value, path) => {
+      const row = record(value, path);
+      return {
+        by: person(row.by, `${path}.by`),
+        at: moment(row.at, `${path}.at`),
+        head: linkedText(row.head, `${path}.head`),
+        cut: flag(row.cut, `${path}.cut`),
+      };
+    })(page.evidence, '$.page.evidence'),
+    notes: list(note)(page.notes, '$.page.notes'),
+    notesLeftOut: count(page.notes_left_out, '$.page.notes_left_out'),
+    history: history === null ? [] : list(entry)(history.rows, '$.page.history.rows'),
+    historyGoesOn: history !== null && history.older !== null && history.older !== undefined,
+  };
+}

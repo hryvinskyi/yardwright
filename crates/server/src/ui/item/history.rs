@@ -2,6 +2,7 @@
 //! each field that changed. An event is read as the API publishes it — its kind and its payload —
 //! so a kind the page has no wording for still shows, under its own name.
 
+use serde::Serialize;
 use serde_json::Value;
 use time::OffsetDateTime;
 
@@ -19,8 +20,8 @@ use crate::ui::moments::{Moment, moment};
 const NOTHING: &str = "not set";
 
 /// A page of the history.
-#[derive(Debug)]
-pub(super) struct HistoryView {
+#[derive(Debug, Serialize)]
+pub(in crate::ui) struct HistoryView {
     /// The events, newest first.
     pub rows: Vec<HistoryRow>,
     /// The address of the page of older events, when there is one.
@@ -30,8 +31,8 @@ pub(super) struct HistoryView {
 }
 
 /// An event of the history.
-#[derive(Debug)]
-pub(super) struct HistoryRow {
+#[derive(Debug, Serialize)]
+pub(in crate::ui) struct HistoryRow {
     /// When it happened.
     pub at: Moment,
     /// The member who did it; none for what yw did on its own.
@@ -45,8 +46,8 @@ pub(super) struct HistoryRow {
 }
 
 /// A field an event changed, in text.
-#[derive(Debug)]
-pub(super) struct ChangeRow {
+#[derive(Debug, Serialize)]
+pub(in crate::ui) struct ChangeRow {
     /// The field's name.
     pub field: &'static str,
     /// Its value before.

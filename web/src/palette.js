@@ -3,17 +3,19 @@
  * The search palette: a dialog over the page that searches the project as the person types and
  * opens a hit here or outside, from the keyboard. It opens on `⌘K` or `Ctrl K`, on `/` outside a
  * field, and on a click or a character typed in the rail's search box, carrying what was typed
- * there; focus alone never opens it, since closing it gives the focus back to where it was. The
- * hits are the server's: after a pause in the typing the palette asks the search for its compact
- * answer and shows a copy of its results region. The rail's search box still submits without
- * scripts, and so does the palette's when it has no hit to act on. What it lists always answers
- * the query in its box: a search that fails, or is still being asked, leaves no hit to open, and a
- * failed one says so in place of the hint, politely announced, until the next answer.
+ * there; focus alone never opens it, since closing it gives the focus back to where it was, or to
+ * what stands there when the page was refreshed meanwhile. The hits are the server's: after a pause
+ * in the typing the palette asks the search for its compact answer and shows a copy of its results
+ * region. The rail's search box still submits without scripts, and so does the palette's when it has
+ * no hit to act on. What it lists always answers the query in its box: a search that fails, or is
+ * still being asked, leaves no hit to open, and a failed one says so in place of the hint, politely
+ * announced, until the next answer.
  *
  * Every word shown comes from the markup; off a Mac, the keys' labels that name the command key
  * are rewritten with their `data-kbd-other` text.
  */
 
+import { standIn } from './region-swap.js';
 import { findRegion } from './regions.js';
 import { isMac, next } from './palette-keys.js';
 import { offerFor, offered } from './palette-offer.js';
@@ -228,7 +230,8 @@ export function mountPalette(doc, app, { fetchRegions, location, open, onSignedO
     if (dialog.open) {
       return;
     }
-    returnTo = doc.activeElement;
+    // A closing that is not handled yet has not given the focus back, so what it goes back to stands.
+    returnTo ??= doc.activeElement;
     dialog.showModal();
     input.value = text;
     showHint();
@@ -333,16 +336,17 @@ export function mountPalette(doc, app, { fetchRegions, location, open, onSignedO
   }, { signal });
 
   dialog.addEventListener('close', () => {
-    // The close event arrives after the keys already queued behind the closing key; a palette one of
-    // them opened again is left as it is.
-    if (dialog.open) {
+    // The close event arrives after the keys already queued behind the closing key. A palette one of
+    // them opened again is left as it is, and one closed again by then has given the focus back at
+    // the first of its close events.
+    if (dialog.open || returnTo === null) {
       return;
     }
     halt();
-    const back = returnTo !== null && returnTo.isConnected ? returnTo : railInput();
+    const back = standIn(app, returnTo) ?? railInput();
     returnTo = null;
     if (back instanceof HTMLElement) {
-      back.focus();
+      back.focus({ preventScroll: true });
     }
   }, { signal });
 
