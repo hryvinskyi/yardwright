@@ -33,6 +33,7 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
     let checkout = root.path().join("checkout");
     fs::create_dir(&checkout).unwrap();
     git(&checkout, &["init", "-qb", "main"]);
+    git(&checkout, &["config", "maintenance.auto", "false"]);
     git(
         &checkout,
         &[

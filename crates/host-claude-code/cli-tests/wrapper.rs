@@ -386,7 +386,8 @@ fn through_the_wrapper_the_real_binary_answers_and_a_broken_configuration_exits_
     );
 }
 
-/// A git repository with one commit, outside every checkout yw governs.
+/// A git repository with one commit, outside every checkout yw governs. Git starts no upkeep of its
+/// own in it: behind a commit it clears away the record of a worktree that is still being added.
 fn repository() -> TempDir {
     let dir = tempfile::tempdir().unwrap();
     for args in [
@@ -394,6 +395,7 @@ fn repository() -> TempDir {
         &["config", "user.name", "Bob"],
         &["config", "user.email", "bob@example.com"],
         &["config", "commit.gpgsign", "false"],
+        &["config", "maintenance.auto", "false"],
         &["commit", "-q", "--allow-empty", "-m", "start"],
     ] {
         git(dir.path(), args);

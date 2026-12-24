@@ -129,7 +129,8 @@ impl Setup {
     }
 
     /// A git checkout at `root/<name>` with `origin` and a `.yw.toml` naming `server`, the
-    /// project and `repo`, one commit made.
+    /// project and `repo`, one commit made. Git starts no upkeep of its own in it: behind a commit
+    /// it clears away the record of a worktree that is still being added.
     pub fn checkout_on(&self, name: &str, server: &str, repo: Option<&str>) -> PathBuf {
         let dir = self.root.path().join(name);
         fs::create_dir_all(&dir).unwrap();
@@ -138,6 +139,7 @@ impl Setup {
             &["config", "user.name", "Bob"],
             &["config", "user.email", "bob@example.com"],
             &["config", "commit.gpgsign", "false"],
+            &["config", "maintenance.auto", "false"],
             &["remote", "add", "origin", API_REMOTE],
         ] {
             git(&dir, args);

@@ -283,19 +283,21 @@ impl Trees {
         Ok(())
     }
 
-    /// Fetches `base` when it is a remote's branch.
+    /// Fetches `base` when it is a remote's branch. Git starts no upkeep of its own behind the
+    /// fetch: it would clear away the record of a worktree that is still being added.
     fn refresh(&self, base: &str) -> Result<(), TreeError> {
         if let (Some(remote), branch) = self.split(base)? {
             self.git_remote(
                 &self.checkout,
                 "fetch",
-                ["fetch", "--quiet", &remote, branch],
+                ["fetch", "--quiet", "--no-auto-maintenance", &remote, branch],
             )?;
         }
         Ok(())
     }
 
-    /// Brings what `wanted` names at `destination` into `dir`'s repository, and changes no ref.
+    /// Brings what `wanted` names at `destination` into `dir`'s repository, and changes no ref. Git
+    /// starts no upkeep behind it, as in [`Trees::refresh`].
     fn fetch(&self, dir: &Path, destination: &str, wanted: &str) -> Result<(), TreeError> {
         self.git_remote(
             dir,
@@ -305,6 +307,7 @@ impl Trees {
                 "--quiet",
                 "--no-tags",
                 "--no-write-fetch-head",
+                "--no-auto-maintenance",
                 "--",
                 destination,
                 wanted,

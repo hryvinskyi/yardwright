@@ -449,11 +449,14 @@ mod tests {
         );
     }
 
-    /// A repository `widgets` with a committed `.yw.toml`, one commit made.
+    /// A repository `widgets` with a committed `.yw.toml`, one commit made, where git starts no
+    /// upkeep of its own: behind a commit it clears away the record of a worktree that is still
+    /// being added.
     fn repository(dir: &Path) -> PathBuf {
         let main = canonical(dir).unwrap().join("widgets");
         fs::create_dir_all(&main).unwrap();
         git(&main, &["init", "-q", "-b", "main"]);
+        git(&main, &["config", "maintenance.auto", "false"]);
         fs::write(
             main.join(FILE_NAME),
             "server = \"https://yw.example.com\"\nproject = \"widgets\"\n",

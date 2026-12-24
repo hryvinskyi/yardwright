@@ -81,7 +81,9 @@ impl Setup {
         out
     }
 
-    /// A checkout of `api` lending a pool of two worktrees, both prepared.
+    /// A checkout of `api` lending a pool of two worktrees, both prepared. Git starts no upkeep of
+    /// its own in it: behind a commit it clears away the record of a worktree that is still being
+    /// added.
     pub fn pool(&self) -> PathBuf {
         let checkout = self.root.path().join("widgets");
         fs::create_dir_all(&checkout).unwrap();
@@ -98,6 +100,7 @@ impl Setup {
         git(&["config", "user.name", "Bob"]);
         git(&["config", "user.email", "bob@example.com"]);
         git(&["config", "commit.gpgsign", "false"]);
+        git(&["config", "maintenance.auto", "false"]);
         git(&["remote", "add", "origin", "https://github.com/acme/api.git"]);
         git(&["commit", "-q", "--allow-empty", "-m", "start"]);
         fs::write(

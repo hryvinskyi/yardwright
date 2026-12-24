@@ -84,6 +84,25 @@ pub(crate) fn branch() -> BranchName {
     BranchName::parse("alice/42-refund").unwrap()
 }
 
+/// Git's own upkeep clears away the record of a worktree that is still being added, so a run that
+/// fetches starts none: here it would do so before the fetch ends.
+#[test]
+fn fetching_the_base_leaves_a_worktree_somebody_is_still_adding() {
+    let bench = Bench::new();
+    git(
+        &bench.checkout,
+        &["config", "maintenance.autoDetach", "false"],
+    );
+    let half_made = bench.checkout.join(".git/worktrees/somebody");
+    fs::create_dir_all(&half_made).unwrap();
+
+    bench
+        .trees
+        .make(&key("r-1"), &branch(), "origin/main")
+        .unwrap();
+    assert!(half_made.is_dir());
+}
+
 #[test]
 fn a_tree_starts_from_the_base_as_its_remote_has_it_now() {
     let bench = Bench::new();

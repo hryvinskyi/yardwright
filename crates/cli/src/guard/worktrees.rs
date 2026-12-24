@@ -569,12 +569,15 @@ mod tests {
         ));
     }
 
+    /// A repository `widgets` with one commit, where git starts no upkeep of its own: behind a
+    /// commit it clears away the record of a worktree that is still being added.
     fn repository() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let repo = canonical(dir.path()).unwrap().join("widgets");
         fs::create_dir_all(&repo).unwrap();
         for args in [
             &["init", "-q"][..],
+            &["config", "maintenance.auto", "false"],
             &[
                 "-c",
                 "user.name=a",

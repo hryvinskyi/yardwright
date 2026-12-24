@@ -242,7 +242,7 @@ elif [ "$1" = --version ] && [ -f "$(dirname "$0")/git-version" ]; then
   cat "$(dirname "$0")/git-version"
 elif [ "$1" = -C ] && [ "$3" = fetch ] && [ "$6" = --no-write-fetch-head ]; then
   here=$(cd "$(dirname "$0")" && pwd)
-  exec /usr/bin/git -C "$2" fetch --quiet --no-tags --no-write-fetch-head -- "$(dirname "$here")/remote.git" "$9"
+  exec /usr/bin/git -C "$2" fetch --quiet --no-tags --no-write-fetch-head -- "$(dirname "$here")/remote.git" "${10}"
 else
   exec /usr/bin/git "$@"
 fi
@@ -349,6 +349,7 @@ impl Lab {
             &["config", "user.name", "Alice"],
             &["config", "user.email", "alice@example.com"],
             &["config", "commit.gpgsign", "false"],
+            &["config", "maintenance.auto", "false"],
             &["remote", "add", "origin", API_REMOTE],
         ] {
             git(&self.api, args);

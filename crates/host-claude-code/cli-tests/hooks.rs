@@ -754,6 +754,7 @@ fn where_no_pool_lends_a_worktree_yw_makes_claude_codes_own_and_says_why() {
     fs::create_dir_all(&plain).unwrap();
     for args in [
         &["init", "-q", "-b", "main"][..],
+        &["config", "maintenance.auto", "false"],
         &[
             "-c",
             "user.name=Bob",
