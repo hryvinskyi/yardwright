@@ -80,6 +80,12 @@ export const ticket = (value, path) => {
   };
 };
 
+/** How many subtasks of an item are done. @type {import('./shape.js').Parse<{ done: number, of: number }>} */
+export const subtaskCount = (value, path) => {
+  const raw = record(value, path);
+  return { done: count(raw.done, `${path}.done`), of: count(raw.of, `${path}.of`) };
+};
+
 /** @type {import('./shape.js').Parse<Named>} */
 export const pullRequest = (value, path) => {
   const raw = record(value, path);

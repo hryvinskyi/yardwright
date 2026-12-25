@@ -166,6 +166,8 @@ revokes their tokens and releases everything they held at once. With the Claude 
 - **Dependency.** "This item is blocked by that one", recorded by a person (`yw dep add`) or reported by the importer.
   An item is *blocked* while one of its blockers is neither done nor closed. A cycle is refused. An import replaces only
   the edges it reported, never a person's.
+- **Subtask.** An item that is part of another one (`yw new --parent`, `yw edit --parent`). It groups work and orders
+  nothing: neither of the two waits for the other. Record a dependency where one has to.
 - **Ready work.** The open items you can pick up now: nobody holds them live, nothing unfinished blocks them, and no
   other member holds an area they will probably touch. Soonest first; every other open item comes with why it waits.
 - **Area.** A named set of paths in a repository (`billing`: `packages/billing/**`), written `repo:area` when a project
@@ -1071,14 +1073,16 @@ limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in all) 
 yw login [--server <url>] [--keychain]          # sign in; the token comes from standard input
 yw whoami                                       # who the stored token signs in as, and where
 yw status                                       # live and stale claims, the areas held, the wide claims
-yw items [--mine] [--holder bob] [--status open|claimed|done|dropped] [--stage open,claimed] [--published|--unpublished] [--limit 20] [--cursor C]
-yw item 12                                      # one item as an agent reads it: fields, summary, claim, holds, links, evidence, newest notes
+yw items [--mine] [--holder bob] [--status open|claimed|done|dropped] [--stage open,claimed] [--published|--unpublished] [--parent 40] [--limit 20] [--cursor C]
+yw item 12                                      # one item as an agent reads it: fields, summary, claim, holds, parent and subtasks, links, evidence, newest notes
 yw edit 12 --reason "triage" --severity S2 --module billing [--title … --priority 1 --environment production --work-type code --summary …]   # `none` takes a severity, module, environment or work type away
+yw edit 12 --reason "one piece of the refund work" --parent 40   # 12 is part of 40; --parent none takes it out again
 yw move 12 --reason "the audit needs it first" --top   # or --bottom, --before 40, --after 40
 yw hold 12 --text "Finance decides the rule" --needs-person   # or --until-item 40 [--reaches done|merged|deployed:<env>], --until-commit <repo>@<sha> --env <env>
 yw lift 12 <hold id> --reason "Finance decided"      # take a hold off
 yw note 12 "The rounding runs per line, not per order." [--publish]   # --publish posts it on the item's issue too
 yw link 12 40 follow_up                         # 12 is a follow_up of 40; same, sibling, twin, found_at and differs also
+yw unlink 12 40 follow_up --reason "unrelated after all"   # take a link back; a same link stays
 yw stage 12 in_review --reason "PR is up" [--if-stage claimed]   # move a claimed item between claimed, in_review and ready_for_qa
 yw drop 12 --reason "the customer withdrew it"  # give up an item nobody claimed
 yw publish 12                                   # open its issue in the project's tracker at once
@@ -1086,7 +1090,7 @@ yw history 12 [--limit 20] [--cursor C]         # every change, who made it and 
 yw ready                                        # what you can pick up now, soonest first, and why the rest waits
 yw dep add gh:acme/widgets#42 --blocked-by gh:acme/widgets#40   # record a dependency; dep rm removes it
 yw new gh:acme/widgets#42 --title "Refund rounding"      # create an item, or show the one that exists
-yw new "Refund rounding" --summary "…" [--repo api] [--publish]   # a local item; it first lists the open items like it
+yw new "Refund rounding" --summary "…" [--repo api] [--parent 40] [--publish]   # a local item; it first lists the open items like it
 yw new "Refund rounding" --differs 40 --follow-up 41     # say how it relates to each: --same, --follow-up, --sibling, --twin, --differs
 yw search "refund rounding" [--limit 10]               # items by their words and, with a model, their meaning
 yw claim gh:acme/widgets#42 --area billing --area search # claim, or renew your claim
@@ -1155,9 +1159,9 @@ yw admin slot force-release deploy:prod --reason "the release is cancelled"
 ```
 
 An item is named by its local id (`12`) or its reference (`gh:acme/widgets#42`). The same operations are the MCP tools
-`yw_item`, `yw_edit`, `yw_move`, `yw_hold`, `yw_lift`, `yw_note`, `yw_link`, `yw_stage`, `yw_drop`, `yw_publish`,
-`yw_history`, `yw_search`, `yw_new` and `yw_tracker`. Setting a GitHub token is the person's own command and has no tool:
-`yw_tracker_token` only reports and clears it.
+`yw_item`, `yw_edit`, `yw_move`, `yw_hold`, `yw_lift`, `yw_note`, `yw_link`, `yw_unlink`, `yw_stage`, `yw_drop`,
+`yw_publish`, `yw_history`, `yw_search`, `yw_new` and `yw_tracker`. Setting a GitHub token is the person's own command
+and has no tool: `yw_tracker_token` only reports and clears it.
 
 `yw slot run` passes `SIGTERM` and `SIGHUP` to the command, waits for it, and records the signal as the release's
 exit; it exits with the command's status. Ctrl-C reaches the command from the terminal: the wrapper does not send it
@@ -1221,30 +1225,34 @@ The server also serves pages for people at `/ui`, where you sign in with your to
 - **Kanban** (`/ui/kanban`): every open item as a card, in the column of how far its work got: *Ready*, *Working*,
   *Checks* (the checks of a managed run are at work), *Review* (a pull request in review, or a run whose work another
   agent reviews), *Needs you* (work that waits for a person: a decision, an answer, the review of a run's pull request,
-  or a run its machine holds up) and *QA*. Two shelves under the columns hold what is held back, with the reason, and what was completed in the last 14 days, the latest 200 at most. From here you
-  create an item and change one: claim and release it, hold it and lift a hold, change its place in the queue, hand it
-  to QA and take it back, edit it, comment on it and drop it. Drag a card, or open its menu: both ask for the same
-  thing, and a form names it before anything is sent. A column shows a state yw knows, so a card goes only where a
-  person can put it; yw says why it refuses the rest, and it never merges or deploys for you. An item whose area another
-  member holds only for clean-up can be claimed all the same, unless another claim already waits for that area: the
-  claim waits until they hand the area over. In a project that writes to a tracker, claiming an item that has no issue
-  opens one, and so does giving it a severity the project publishes; the form says so before you send it. Dropping an
-  item closes its issue as not planned. A [run](#runs-a-work-item-taken-to-a-pull-request) moves its card by itself: the
-  card says where the run stands, which round it is on and how many of its checks passed. A card opens the item in a
-  window over the board, which lists the item's runs. Only you see there why a run of yours stopped, and what its agent
-  did: every step as it happens, with a filter, a search and a line that says what the agent does now. A helper the agent
-  started has its own steps and its own address. While a machine of yours
-  [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have it go on.
-  The arrow keys or `h` `j` `k` `l` go from card to card, `Enter` opens
-  one, `m` opens the places it can go to, and `n` starts a new item.
+  or a run its machine holds up) and *QA*. Two shelves under the columns hold what is held back, with the reason, and
+  what was completed in the last 14 days, the latest 200 at most. From here you create an item, a subtask or a copy of
+  an item, and change one: claim and release it, hold it and lift a hold, change its place in the queue, record a pull
+  request on your claim, hand it to QA and take it back, edit it, comment on it and drop it. You can also write to the
+  member who holds it. Drag a card, or open its menu: both ask for the same thing, and a form names it before anything
+  is sent. A column shows a state yw knows, so a card goes only where a person can put it; yw says why it refuses the
+  rest, and it never merges or deploys for you. An item whose area another member holds only for clean-up can be claimed
+  all the same, unless another claim already waits for that area: the claim waits until they hand the area over. In a
+  project that writes to a tracker, claiming an item that has no issue opens one, and so does giving it a severity the
+  project publishes; the form says so before you send it. Dropping an item closes its issue as not planned. A
+  [run](#runs-a-work-item-taken-to-a-pull-request) moves its card by itself: the card says where the run stands, which
+  round it is on and how many of its checks passed. A card opens the item in a window over the board. There you also
+  change what the item is part of, its subtasks, what it waits for and its links, and you see its runs. Only you see
+  there why a run of yours stopped, and what its agent did: every step as it happens, with a filter, a search and a line
+  that says what the agent does now. A helper the agent started has its own steps and its own address. While a machine
+  of yours [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have
+  it go on. *List* shows the same cards as rows, under their column, area, person, priority or parent, in the order you
+  choose; the address keeps both, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to card, `Enter`
+  opens one, `m` opens the places it can go to, and `n` starts a new item.
 - **Claims** (`/ui/claims`): the live and silent claims by holder, yours first, filtered by how they stand (working,
   in review, silent, held over a week, ticket finished, other ticket's branch), by holder and by words. The inspector
   shows the ticket, the holder, the pull request and the branch, the areas held and the tickets that will touch them,
   the overlaps with other claims, the conversations about it, and, for another member's silent claim, a form to take
   it over, with an optional reason its holder is sent.
 - **Item** (`/ui/items/{id}`): one work item, read-only: its fields and stage, its issue, the claim that holds it, its
-  summary, holds, links, pull requests, branches, evidence and notes, and its history a page at a time. The title in a
-  claim's, a ticket's or a search hit's inspector opens it.
+  summary, holds, links, what it is part of, its subtasks, what it waits for and holds back, pull requests, branches,
+  evidence and notes, and its history a page at a time. The title in a claim's, a ticket's or a search hit's inspector
+  opens it.
 - **Queue** (`/ui/queue`): the tickets that wait to be claimed, the ready ones in queue order (the order `yw ready`
   lists, each row with its priority), then those that are not and why (a blocker, or an area someone holds). The
   inspector shows the areas a ticket will probably touch, who holds them, and the `yw claim` command to copy, its words

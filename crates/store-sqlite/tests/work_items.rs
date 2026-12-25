@@ -4,6 +4,11 @@
 
 #[cfg(test)]
 mod work_items {
+    #[path = "subtasks.rs"]
+    mod subtasks;
+    #[path = "unlinking.rs"]
+    mod unlinking;
+
     use std::collections::BTreeSet;
     use std::sync::Arc;
 

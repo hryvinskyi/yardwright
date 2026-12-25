@@ -1,0 +1,157 @@
+// @ts-check
+/**
+ * What a card of the board and a row of the list have in common: the title that opens its window,
+ * what the card says of itself, what it is part of, and the button of its menu.
+ */
+
+import { ageText } from './age-text.js';
+import { isPlainClick } from './inspect-input.js';
+import { addressOf } from './kanban-filter.js';
+import { CardMenu } from './kanban-menu.js';
+import { reasonText } from './kanban-card-work.js';
+import { orderLine, orderOn } from './kanban-orders.js';
+import { Anchor, Avatar, Icon, RunLine, StateLabel } from './kanban-parts.js';
+import { isHeldUp } from './kanban-runs.js';
+import { h } from './preact.js';
+
+/** @typedef {import('./kanban-cards.js').Card} Card */
+/** @typedef {import('./kanban-store.js').Kanban} Kanban */
+
+/** How many cards a column or a group shows at first, and how many more each press adds. */
+export const PAGE = 20;
+
+/**
+ * The menu open, by the item it is about, the row of the list it belongs to, `''` when it belongs to
+ * none, and the button it hangs from.
+ * @typedef {{ id: number, row: string, kind: import('./kanban-menu.js').MenuKind, button: HTMLElement }} OpenMenu
+ */
+
+/**
+ * What every card and row is drawn with.
+ * @typedef {object} CardDrawing
+ * @property {Kanban} kanban
+ * @property {boolean} writable
+ * @property {import('./kanban-control.js').Known} control
+ * @property {number | null} opened the item whose window is open
+ * @property {OpenMenu | null} menu
+ * @property {(menu: OpenMenu | null) => void} setMenu
+ * @property {import('./kanban-menu.js').MenuActions} actions
+ * @property {Date} now
+ */
+
+/**
+ * What a card says of itself, by what matters most where it stands.
+ * @param {{ card: Card, control: import('./kanban-control.js').Known, now: Date }} props
+ */
+export function Meta({ card, control, now }) {
+  const { claim, done, run } = card;
+  const order = orderOn(card, control);
+  const holder = claim?.holder ?? run?.runner?.holder ?? null;
+  const asked = run !== null && run.standing.state === 'waiting_for_answer' && !isHeldUp(run.standing);
+  const first = card.reasons.find((reason) => !(asked && reason.kind === 'hold' && reason.question));
+  return [
+    card.question ? h('span', { class: 'tag tag--warn' }, 'Waits for your answer') : null,
+    claim?.silent === true
+      ? h('span', { class: 'state' }, h('i', { class: 's s--stale' }), 'Silent')
+      : null,
+    run === null && claim?.byRun === true
+      ? h('span', { class: 'state' }, h('i', { class: 's s--working' }), 'Agents at work')
+      : null,
+    run === null || (asked && card.question) ? null : h(RunLine, { run: run.standing, tended: run.tended }),
+    order === null ? null : h(StateLabel, { label: orderLine(order, control).label }),
+    card.closedInTracker ? h('span', { class: 'tag tag--bad' }, 'Closed in the tracker') : null,
+    first === undefined || card.question ? null : h('span', { class: 'card__why' }, `It ${reasonText(first)}`),
+    card.subtasks === null ? null : h('span', {}, `${card.subtasks.done} of ${card.subtasks.of} subtasks done`),
+    holder === null
+      ? null
+      : h('span', { class: 'card__who' }, h(Avatar, { person: holder }), holder.handle, claim === null ? null : ` · ${ageText(claim.since, now)}`),
+    done === null
+      ? null
+      : h('span', { class: 'card__who' }, h(Avatar, { person: done.by }), done.by.handle, ` · ${ageText(done.at, now)}`),
+  ];
+}
+
+/**
+ * The title of a card, which stands for the card and opens its window.
+ * @param {{
+ *   card: Card,
+ *   kanban: Kanban,
+ *   row?: string,
+ *   about: string,
+ *   class: string,
+ *   children: import('./kanban-parts.js').Children,
+ * }} props `about` is the id of the element that says the rest of the card
+ */
+export const TitleLink = ({ card, kanban, row, about, class: drawn, children }) => h('a', {
+  class: drawn,
+  href: addressOf({ ...kanban.state(), spot: { item: card.id, session: null } }),
+  'data-card': card.id,
+  'data-row': row,
+  'aria-describedby': about,
+  draggable: false,
+  onClick: (/** @type {MouseEvent} */ event) => {
+    if (isPlainClick(event)) {
+      event.preventDefault();
+      kanban.open(card.id);
+    }
+  },
+}, children);
+
+/**
+ * What the item is part of, with the way to its window.
+ * @param {{ parent: import('./kanban-cards.js').ParentTag | null, open: import('./kanban-parts.js').Open }} props
+ */
+export const PartOf = ({ parent, open }) => (parent === null
+  ? null
+  : h('span', { class: 'part-of' }, 'in ', h(Anchor, { link: parent.ticket.main, open, title: parent.title, children: parent.ticket.label })));
+
+/**
+ * The menu that hangs from a card, or from this row of it; `null` when none does.
+ * @param {Card} card
+ * @param {string} row
+ * @param {Pick<CardDrawing, 'menu' | 'opened'>} drawing
+ * @returns {OpenMenu | null}
+ */
+export const menuOf = ({ id }, row, { menu, opened }) => (menu?.id === id && menu.row === row && opened === null ? menu : null);
+
+/**
+ * The button of a card's menu, for a member who may change something.
+ * @param {CardDrawing & { card: Card, row?: string }} props
+ */
+export function MoreButton({ card, row = '', writable, setMenu, ...drawing }) {
+  const mine = menuOf(card, row, drawing);
+  return !writable ? null : h('button', {
+    type: 'button',
+    class: 'card__more',
+    'aria-label': `Actions for ${card.ticket.label}`,
+    'aria-haspopup': 'menu',
+    'aria-expanded': String(mine !== null),
+    onClick: (/** @type {MouseEvent} */ event) => {
+      if (event.currentTarget instanceof HTMLElement) {
+        setMenu(mine === null ? { id: card.id, row, kind: 'actions', button: event.currentTarget } : null);
+      }
+    },
+  }, h(Icon, { name: 'more' }));
+}
+
+/**
+ * The open menu of a card.
+ * @param {CardDrawing & { card: Card, row?: string }} props
+ */
+export function OpenCardMenu({ card, row = '', actions, setMenu, ...drawing }) {
+  const mine = menuOf(card, row, drawing);
+  return mine === null ? null : h(CardMenu, { card, kind: mine.kind, button: mine.button, actions, close: () => setMenu(null) });
+}
+
+/**
+ * How many cards there are; with a filter, how many of them it left.
+ * @param {readonly Card[]} cards
+ * @param {number} total
+ * @returns {string}
+ */
+export const counted = (cards, total) => (cards.length === total ? String(total) : `${cards.length} of ${total}`);
+
+/** The button that shows more of the cards, when some are left. @param {{ shown: number, of: number, more: () => void }} props */
+export const ShowMore = ({ shown, of, more }) => (of <= shown
+  ? null
+  : h('button', { type: 'button', class: 'more col__more', onClick: more }, `Show ${Math.min(PAGE, of - shown)} more of ${of}`));

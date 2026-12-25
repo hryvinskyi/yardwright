@@ -241,8 +241,17 @@ async fn the_board_tells_the_viewers_work_from_another_members_and_what_was_comp
         .post(&desk.bob, &format!("/v1/items/{done}/done"), json!({}))
         .await;
     assert_eq!(ended.status, StatusCode::OK, "{}", ended.body);
+    let free = world.item(&desk.alice, None, "Export totals").await;
+    let first = Some(json!({"top": true, "reason": "before the release"}));
+    let to_the_top = format!("/ui/api/items/{free}/move");
+    desk.change(Method::POST, &to_the_top, first).await;
 
     let board = desk.board().await;
+    let place = |item| card(&board, item).unwrap()["place"].as_u64().unwrap();
+    assert!(
+        place(free) < place(bobs),
+        "a card has its place in the queue also while somebody holds it: {board}"
+    );
     assert_eq!(board["me"], "alice");
     assert_eq!(board["writable"], true);
     assert_eq!(board["forms"]["modules"], json!(["invoices"]));
@@ -505,6 +514,175 @@ async fn an_items_window_reads_its_stored_fields_and_its_links_lead_to_other_win
         .script(&desk.world, Method::GET, "/ui/api/kanban/items/999", None)
         .await;
     assert_error(&missing, StatusCode::NOT_FOUND, "not_found");
+}
+
+impl Desk {
+    /// What the window of `item` reads of its page.
+    async fn window(&self, item: u64) -> Value {
+        let path = format!("/ui/api/kanban/items/{item}");
+        self.change(Method::GET, &path, None).await["page"].take()
+    }
+
+    /// An item alice makes in her browser as part of `parent`.
+    async fn part(&self, parent: u64, title: &str) -> u64 {
+        let body = json!({"title": title, "parent": parent});
+        let made = self.change(Method::POST, "/ui/api/items", Some(body)).await;
+        assert_eq!(made["parent"], parent);
+        made["item"]["id"].as_u64().unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_card_and_a_window_say_what_the_item_is_part_of_and_how_far_its_subtasks_got() {
+    let desk = Desk::new().await;
+    let refunds = desk.world.item(&desk.alice, None, "Refunds").await;
+    let rounding = desk.part(refunds, "Round each line").await;
+    let export = desk.part(refunds, "Export the totals").await;
+    let vague = desk.part(refunds, "Something else").await;
+    let half = desk.part(rounding, "Half up").await;
+    let dropped = Some(json!({"reason": "not needed"}));
+    for item in [vague, refunds] {
+        let path = format!("/ui/api/items/{item}/drop");
+        desk.change(Method::POST, &path, dropped.clone()).await;
+    }
+
+    let board = desk.board().await;
+    assert!(card(&board, refunds).is_none(), "{board}");
+    let shown = card(&board, rounding).unwrap();
+    assert_eq!(shown["parent"]["title"], "Refunds");
+    assert_eq!(
+        shown["parent"]["ticket"]["main"]["href"],
+        format!("/ui/kanban/items/{refunds}"),
+        "its window opens though it has no card"
+    );
+    assert_eq!(shown["subtasks"], json!({"done": 0, "of": 1}));
+    assert_eq!(card(&board, half).unwrap()["subtasks"], Value::Null);
+
+    let window = desk.window(refunds).await;
+    let rows: Vec<_> = window["subtasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row["id"].as_u64().unwrap(), row["state"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        rows,
+        [(rounding, "Open"), (export, "Open"), (vague, "Dropped")]
+    );
+    assert_eq!(window["subtask_count"], json!({"done": 0, "of": 2}));
+    assert_eq!(desk.window(half).await["parent"]["id"], rounding);
+}
+
+#[tokio::test]
+async fn a_free_item_waits_as_long_as_it_depends_on_unfinished_work_and_a_claimed_one_stays_put() {
+    let desk = Desk::new().await;
+    let rates = desk.world.item(&desk.alice, None, "Rates table").await;
+    let refunds = desk.world.item(&desk.alice, None, "Refund rounding").await;
+    let depend = |item: u64, on: u64| {
+        let path = format!("/ui/api/items/{item}/dependencies");
+        (path, Some(json!({"blocked_by": on})))
+    };
+    let (path, body) = depend(refunds, rates);
+    desk.change(Method::POST, &path, body).await;
+    assert_eq!(desk.card(refunds).await["column"], "waiting");
+    let waiting = desk.window(refunds).await;
+    assert_eq!(waiting["waits_for"][0]["id"], rates);
+    assert_eq!(waiting["waits_for"][0]["imported"], false);
+    assert_eq!(desk.window(rates).await["holds_back"][0]["id"], refunds);
+
+    let (back, body) = depend(rates, refunds);
+    let circle = desk
+        .browser
+        .script(&desk.world, Method::POST, &back, body)
+        .await;
+    assert_error(&circle, StatusCode::CONFLICT, "dependency_cycle");
+
+    let gone = format!("{path}?blocked_by={rates}");
+    desk.change(Method::DELETE, &gone, None).await;
+    assert_eq!(desk.card(refunds).await["column"], "ready");
+    assert_eq!(desk.window(refunds).await["waits_for"], json!([]));
+
+    let claim = format!("/ui/api/items/{refunds}/claim");
+    desk.change(Method::POST, &claim, Some(json!({"areas": []})))
+        .await;
+    let (path, body) = depend(refunds, rates);
+    desk.change(Method::POST, &path, body).await;
+    assert_eq!(desk.card(refunds).await["column"], "working");
+    assert_eq!(desk.window(refunds).await["waits_for"][0]["id"], rates);
+}
+
+#[tokio::test]
+async fn a_window_offers_to_take_back_every_link_but_a_same_one_and_the_door_takes_it_back() {
+    let desk = Desk::new().await;
+    let one = desk.world.item(&desk.alice, None, "Refund rounding").await;
+    let two = desk.world.item(&desk.alice, None, "Export totals").await;
+    for kind in ["follow_up", "same"] {
+        let path = format!("/ui/api/items/{two}/links");
+        desk.change(Method::POST, &path, Some(json!({"to": one, "kind": kind})))
+            .await;
+    }
+    let shown = desk.window(one).await;
+    let link = &shown["links"][0];
+    assert_eq!(link["title"], "Export totals");
+    assert_eq!(
+        [
+            &link["from"],
+            &link["to"],
+            &link["kind"],
+            &link["removable"]
+        ],
+        [&json!(two), &json!(one), &json!("follow_up"), &json!(true)]
+    );
+    assert_eq!(shown["links"][1]["removable"], false);
+    let path = format!("/ui/api/items/{two}/links?to={one}&kind=follow_up&reason=other");
+    assert_eq!(
+        desk.change(Method::DELETE, &path, None).await["removed"],
+        true
+    );
+    let left = desk.window(two).await;
+    assert_eq!(left["links"].as_array().unwrap().len(), 1, "{left}");
+}
+
+#[tokio::test]
+async fn a_holder_records_and_takes_back_a_pull_request_from_the_browser() {
+    let desk = Desk::new().await;
+    let item = desk.world.item(&desk.alice, None, "Refund rounding").await;
+    let at = |rest: &str| format!("/ui/api/items/{item}{rest}");
+    desk.change(Method::POST, &at("/claim"), Some(json!({"areas": []})))
+        .await;
+    let pull = || Some(json!({"pr": "acme/widgets#73"}));
+    desk.change(Method::POST, &at("/review"), pull()).await;
+    assert_eq!(desk.card(item).await["column"], "review");
+    desk.change(Method::POST, &at("/review/drop"), pull()).await;
+    assert_eq!(desk.card(item).await["column"], "working");
+}
+
+#[tokio::test]
+async fn a_message_written_on_the_board_reaches_the_members_inbox_and_names_the_item() {
+    let desk = Desk::new().await;
+    let item = desk.world.item(&desk.alice, None, "Refund rounding").await;
+    let message = json!({
+        "item": item, "to": "bob", "subject": "Refund rounding", "body": "Half up?"
+    });
+    let started = desk
+        .change(Method::POST, "/ui/api/threads", Some(message))
+        .await;
+    assert_eq!(started["message"]["label"], "web");
+    let inbox = desk.world.get(&desk.bob, "/v1/inbox?unread=true").await;
+    let thread = &inbox.body["threads"][0]["thread"];
+    assert_eq!(thread["id"], started["thread"]["id"], "{}", inbox.body);
+    assert_eq!(thread["item"], item);
+
+    let nobody = desk
+        .browser
+        .script(
+            &desk.world,
+            Method::POST,
+            "/ui/api/threads",
+            Some(json!({"item": item, "subject": "Refunds", "body": "Half up?"})),
+        )
+        .await;
+    assert_error(&nobody, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
 }
 
 #[tokio::test]

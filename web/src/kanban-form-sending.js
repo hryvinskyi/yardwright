@@ -50,7 +50,7 @@ export function useSending({ kanban, ask, subject, pick }, onDone = () => {}) {
   const sent = useRef(/** @type {{ form: HTMLFormElement, focus: Element | null } | null} */ (null));
   const seen = useRef(done);
   const stands = useRef(true);
-  const waits = useRef(sending && kanban.draft(ask, id).length === 0);
+  const waits = useRef(sending && kanban.draft(ask, id, pick).length === 0);
   waits.current &&= sending;
   useLayoutEffect(() => () => {
     stands.current = false;

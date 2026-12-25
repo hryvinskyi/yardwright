@@ -10,6 +10,7 @@ mod run_orders;
 mod run_rows;
 mod search;
 mod store;
+mod subtasks;
 mod tracker;
 mod tracker_reads;
 mod tracker_writes;
@@ -39,6 +40,7 @@ pub use store::{
     SlotRows, Store, StoreError, StoreResult, ThreadRows, TokenRows, Tx, UiSessionRows,
     WideAskRows, WorktreeRows,
 };
+pub use subtasks::SubtaskRows;
 pub use tracker::{
     CredentialsError, KeyId, RefusedReason, SealError, SealedToken, StoredTrackerToken, TokenOwner,
     TokenRefusal, TokenSealer, TokenStamp, TokenTools, TokenVerifier, TrackerCredentials,

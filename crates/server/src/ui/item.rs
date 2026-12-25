@@ -9,6 +9,7 @@
 mod history;
 pub(in crate::ui) mod holds;
 mod links;
+mod relations;
 pub(in crate::ui) mod view;
 
 use askama::Template;
@@ -151,17 +152,13 @@ pub(in crate::ui) async fn show(
         None => Page::first(PageSize::default()),
     };
     let history = state.app.item_history.execute(actor, id, page).await?;
-    let mut related = Vec::new();
-    for other in view::related(&context) {
-        if let Some(named) = shown(state.app.get_item.execute(actor, other).await)? {
-            related.push((other, named.item.item.external_ref, around.related));
-        }
-    }
+    let related =
+        view::related(&context).map(|item| (item.id, item.external_ref.clone(), around.related));
     let links = LinkContext::new(
         around.settings.clone(),
         state.ref_schemes.clone(),
         state.forges.clone(),
-        related.into_iter().chain(around.places),
+        related.chain(around.places),
     );
     let history = HistoryView::of(&history, id, cursor.is_some(), around.now);
     let view = ItemPageView::of(&context, held.claim.as_ref(), &links, around.now);

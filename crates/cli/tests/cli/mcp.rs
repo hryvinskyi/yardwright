@@ -16,7 +16,7 @@ use crate::support::{API_REMOTE, Setup, make_checkout, status, text};
 const WAIT: Duration = Duration::from_secs(30);
 
 /// The tools the server offers, by name.
-const TOOLS: [&str; 43] = [
+const TOOLS: [&str; 44] = [
     "yw_ack",
     "yw_ask_grant",
     "yw_check",
@@ -57,6 +57,7 @@ const TOOLS: [&str; 43] = [
     "yw_thread",
     "yw_tracker",
     "yw_tracker_token",
+    "yw_unlink",
     "yw_worktree_release",
     "yw_worktree_take",
     "yw_worktrees",
@@ -308,6 +309,46 @@ fn a_claim_is_taken_in_the_members_name_and_the_command_line_sees_it() {
     assert_eq!(done.ok()["claim"]["holder"], "alice");
     let finished = mcp.tool("yw_items", json!({"status": "done"}));
     assert_eq!(finished.ok()["items"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_tool_makes_an_item_part_of_another_lists_its_parts_takes_it_out_and_takes_a_link_back() {
+    let setup = Setup::new();
+    let api = setup.checkout("api", Some("api"), API_REMOTE);
+    let mut mcp = Mcp::start(&setup, "alice", &api);
+    let parent = "gh:acme/api#1";
+    mcp.tool("yw_new", json!({"ref": parent, "title": "Refunds"}))
+        .ok();
+    let part = mcp.tool(
+        "yw_new",
+        json!({"ref": "gh:acme/api#2", "title": "Round lines", "parent": parent}),
+    );
+    let of = part.ok()["parent"].clone();
+    assert!(of.is_u64(), "{}", part.text);
+    let parts = mcp.tool("yw_items", json!({"parent": parent}));
+    assert_eq!(parts.ok()["items"].as_array().unwrap().len(), 1);
+    assert_eq!(parts.ok()["items"][0]["parent"], of);
+    let out = mcp.tool(
+        "yw_edit",
+        json!({"key": "gh:acme/api#2", "parent": "none", "reason": "work of its own"}),
+    );
+    assert_eq!(out.ok()["item"]["parent"], Value::Null);
+    let back = mcp.tool(
+        "yw_edit",
+        json!({"key": "gh:acme/api#2", "parent": parent, "reason": "part of it after all"}),
+    );
+    assert_eq!(back.ok()["item"]["parent"], of);
+
+    mcp.tool(
+        "yw_link",
+        json!({"key": "gh:acme/api#2", "other": parent, "kind": "sibling"}),
+    )
+    .ok();
+    let taken = mcp.tool(
+        "yw_unlink",
+        json!({"key": parent, "other": "gh:acme/api#2", "kind": "sibling", "reason": "a slip"}),
+    );
+    assert_eq!(taken.ok()["removed"], true);
 }
 
 #[test]

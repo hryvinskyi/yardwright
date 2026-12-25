@@ -5,7 +5,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+use super::ChangeReason;
 use super::error::ItemError;
+use crate::event::{EventKind, Unlinked};
 use crate::ids::{ItemId, MemberId};
 
 /// How one item relates to another.
@@ -65,6 +67,15 @@ impl LinkKind {
         match self {
             Self::Same => true,
             Self::FollowUp | Self::Sibling | Self::Twin | Self::FoundAt | Self::Differs => false,
+        }
+    }
+
+    /// Whether a link of this kind may be taken back. A `same` link closed one of the two items,
+    /// which stays closed, so what says why stays too.
+    pub const fn may_be_removed(self) -> bool {
+        match self {
+            Self::Same => false,
+            Self::FollowUp | Self::Sibling | Self::Twin | Self::FoundAt | Self::Differs => true,
         }
     }
 
@@ -168,6 +179,23 @@ pub struct Link {
 }
 
 impl Link {
+    /// Takes the link back, by `by` for `reason`, and answers the event of it.
+    ///
+    /// # Errors
+    /// [`ItemError::LinkStays`] for a kind that may not be taken back.
+    pub fn take_back(&self, by: MemberId, reason: ChangeReason) -> Result<EventKind, ItemError> {
+        if !self.kind.may_be_removed() {
+            return Err(ItemError::LinkStays);
+        }
+        Ok(EventKind::Unlinked(Unlinked {
+            from: self.from,
+            to: self.to,
+            kind: self.kind,
+            by,
+            reason,
+        }))
+    }
+
     /// Whether the link answers how `from` relates to `to`: a link from one to the other does,
     /// and a `differs` link answers the pair both ways.
     pub fn answers(&self, from: ItemId, to: ItemId) -> bool {

@@ -33,9 +33,9 @@ for (const [name, ask, entries, change] of SENT) {
 
 test('what a request came to is said of the machine that does it, and never that the person holds the item', () => {
   const body = { order: { id: 6, host: 'alice-mac' } };
-  assert.equal(saidOf('claim', SUBJECT, body), 'alice-mac starts widgets#7.');
-  assert.equal(saidOf('stop', SUBJECT, body), 'alice-mac stops the run of widgets#7.');
-  assert.equal(saidOf('resume', SUBJECT, body), 'alice-mac goes on with widgets#7.');
+  assert.equal(saidOf('claim', SUBJECT, body, filledWith([]), String), 'alice-mac starts widgets#7.');
+  assert.equal(saidOf('stop', SUBJECT, body, filledWith([]), String), 'alice-mac stops the run of widgets#7.');
+  assert.equal(saidOf('resume', SUBJECT, body, filledWith([]), String), 'alice-mac goes on with widgets#7.');
 });
 
 test('a card names the machine of its run to the member who runs it, and whose run it is while nobody has claimed the item', () => {
@@ -52,6 +52,10 @@ test('a card names the machine of its run to the member who runs it, and whose r
       ticket: { label: '#7', title: '#7', main: { href: '/ui/kanban/items/7', outside: false }, out: null, out_name: '' },
       title: 'Round the totals',
       priority: 2,
+      place: 0,
+      created: { iso: '2026-03-01T08:00:00Z' },
+      parent: null,
+      subtasks: null,
       areas: [],
       column: 'ready',
       claim: null,

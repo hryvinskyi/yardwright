@@ -397,6 +397,50 @@ async fn a_link_of_each_kind_names_the_other_item_in_the_direction_it_was_record
 }
 
 #[tokio::test]
+async fn the_page_lists_what_the_item_is_part_of_its_subtasks_and_what_waits_on_either_side() {
+    let desk = Desk::new().await;
+    let refunds = desk.ticket(70, "Refunds").await;
+    let rates = desk.ticket(71, "Rates table").await;
+    let made = desk
+        .ok(
+            &desk.alice,
+            "/v1/items",
+            json!({"ref": "gh:acme/widgets#72", "title": "Round each line", "parent": refunds}),
+        )
+        .await;
+    let rounding = made["item"]["id"].as_u64().unwrap();
+    desk.ok(
+        &desk.alice,
+        &format!("/v1/items/{rounding}/dependencies"),
+        json!({"blocked_by": rates}),
+    )
+    .await;
+
+    let part = desk.page(rounding).await;
+    assert_sees(
+        &part,
+        &[
+            "Part of widgets#70 ↗ Refunds",
+            "Waits for · 1 widgets#71 ↗ Rates table Open",
+            "alice created the item as part of #",
+        ],
+    );
+    assert_sees(
+        &desk.page(refunds).await,
+        &["Subtasks · 0 of 1 done widgets#72 ↗ Round each line Open"],
+    );
+    let blocker = desk.page(rates).await;
+    assert_sees(
+        &blocker,
+        &["Holds back · 1 widgets#72 ↗ Round each line Open"],
+    );
+    let shown = visible(&blocker);
+    for absent in ["Part of", "Subtasks", "Waits for"] {
+        assert!(!shown.contains(absent), "{absent}: {shown}");
+    }
+}
+
+#[tokio::test]
 async fn what_members_wrote_is_printed_as_text_and_never_as_markup() {
     let desk = Desk::new().await;
     let item = desk.ticket(70, "Rates <b>bold</b> & more").await;

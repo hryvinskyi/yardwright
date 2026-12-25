@@ -4,11 +4,14 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use yw_client::api::NewItem;
+use serde_json::json;
+
+use yw_client::api::{EditRequest, HistoryEvent, ItemsQuery, NewItem, PageRequest, UnlinkRequest};
 use yw_client::server_url::ServerUrl;
 use yw_client::token::Token;
 use yw_client::{Client, ClientError, ClientOptions};
-use yw_domain::item::ExternalRef;
+use yw_domain::ids::ItemId;
+use yw_domain::item::{ExternalRef, LinkKind};
 
 use crate::support::{World, client, run};
 
@@ -280,4 +283,105 @@ fn revoking_ones_own_token_answers_that_it_is_revoked() {
         matches!(after, ClientError::Unauthorized { .. }),
         "the revoked token signs in no more: {after:?}"
     );
+}
+
+#[test]
+fn a_server_before_subtasks_is_named_too_old_only_where_it_was_asked_about_one() {
+    let answer = |status: u16, body: &str| {
+        yw_test_server::fixed_answer(status, "application/json", body).unwrap()
+    };
+    let refusal = |code: &str| format!(r#"{{"error":{{"code":"{code}","message":"No."}}}}"#);
+    let unread = answer(400, &refusal("invalid_json"));
+    let parent = ItemId(40);
+    let part = NewItem {
+        parent: Some(parent),
+        ..NewItem::new(None, "Rounding".parse().unwrap())
+    };
+    let whole = NewItem::new(None, "Rounding".parse().unwrap());
+    let out_of_it = EditRequest {
+        parent: Some(None),
+        ..EditRequest::default()
+    };
+    let link = UnlinkRequest {
+        to: parent,
+        kind: LinkKind::Twin,
+        reason: "a slip".to_owned(),
+    };
+    let subtasks = ItemsQuery {
+        parent: Some(parent),
+        ..ItemsQuery::default()
+    };
+    run(async {
+        let old = client(&unread, "yw_token");
+        let made = old.create_item(&part).await.unwrap_err();
+        assert_eq!(made.code(), "server_too_old", "{made:?}");
+        let edited = old.edit_item(ItemId(42), &out_of_it).await.unwrap_err();
+        assert_eq!(edited.code(), "server_too_old", "{edited:?}");
+        let plain = old.create_item(&whole).await.unwrap_err();
+        assert_eq!(plain.code(), "invalid_json", "{plain:?}");
+
+        let no_method = answer(405, &refusal("method_not_allowed"));
+        let unlinked = client(&no_method, "yw_token")
+            .unlink(ItemId(42), &link)
+            .await;
+        assert_eq!(unlinked.unwrap_err().code(), "server_too_old");
+
+        let everything = answer(
+            200,
+            r#"{"items":[{"id":7,"ref":null,"title":"Export totals","status":"open","repo":null,
+                "unlisted_remote":null,"created_by":"alice","created_at":"2026-03-02T09:00:00Z",
+                "stage":"open","severity":null,"module":null,"environment":null,"work_type":null,
+                "holds":[],"link":null}],"next":null,"shrunk":false}"#,
+        );
+        let listing = client(&everything, "yw_token");
+        let listed = listing.items_page(&subtasks).await;
+        assert_eq!(listed.unwrap_err().code(), "server_too_old");
+        let all = listing.items_page(&ItemsQuery::default()).await.unwrap();
+        assert_eq!(all.items.len(), 1);
+    });
+}
+
+#[test]
+fn an_event_only_a_newer_client_reads_is_named_and_kept_as_it_was_sent() {
+    let sent = json!({
+        "events": [
+            {"id": 12, "at": "2026-03-02T09:03:00Z", "kind": "item_praised",
+             "payload": {"item": 7, "stars": 5}, "members": {"2": "alice"}},
+            {"id": 11, "at": "2026-03-02T09:02:00Z", "kind": "item_changed",
+             "payload": {"item": 7, "by": 2, "reason": "louder",
+                         "changes": [{"field": "volume", "before": null, "after": "11"}]},
+             "members": {"2": "alice"}},
+            {"id": 10, "at": "2026-03-02T09:01:00Z", "kind": "item_changed",
+             "payload": {"item": 7, "by": 2, "reason": "clearer",
+                         "changes": [{"field": "title", "before": "A", "after": "B"}]},
+             "members": {"2": "alice"}},
+            {"id": 9, "at": "2026-03-02T09:00:30Z", "kind": "item_changed",
+             "payload": {"item": 7, "by": 2, "reason": "clearer",
+                         "changes": [{"field": "title", "before": null, "after": "A", "words": 1}]},
+             "members": {"2": "alice"}},
+            {"id": 8, "at": "2026-03-02T09:00:00Z", "kind": "item_created",
+             "payload": {"item": 7, "external_ref": null, "title": "A", "by": 2, "estimate": null},
+             "members": {"2": "alice"}}
+        ],
+        "next": null, "shrunk": false
+    });
+    let url = yw_test_server::fixed_answer(200, "application/json", &sent.to_string()).unwrap();
+    let history = run(client(&url, "yw_token").history(ItemId(7), &PageRequest::default()));
+    let history = history.unwrap();
+    let read: Vec<(&str, bool)> = history
+        .events
+        .iter()
+        .map(|event| (event.name(), matches!(event, HistoryEvent::Known(_))))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("item_praised", false),
+            ("item_changed", false),
+            ("item_changed", true),
+            ("item_changed", false),
+            ("item_created", false)
+        ]
+    );
+    assert_eq!(serde_json::to_value(&history).unwrap(), sent);
 }

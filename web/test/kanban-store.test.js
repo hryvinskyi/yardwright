@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { filledWith } from '../src/kanban-filled.js';
 import { NOTHING, harness, settle, showing, shown } from './kanban-harness.js';
-import { RUN, alice, bob, card, claim, held, item, standing } from './kanban-sample.js';
+import { RUN, alice, bob, card, claim, held, item, standing, ticket } from './kanban-sample.js';
 
 /** @template T @typedef {import('../src/kanban-gateway.js').ReadOutcome<T>} ReadOutcome */
 
@@ -129,6 +129,56 @@ test('going back in the browser closes the window it opened', async () => {
   assert.equal(kanban.state().opened, null);
 });
 
+test('turning the board into a list is a step to go back from, and other groups of it are not', async () => {
+  const { kanban, bar } = await showing([card({ id: 1 })], { href: 'https://yw.example.com/ui/kanban?who=me' });
+  kanban.arrange({ view: 'list' });
+  assert.equal(bar.href, 'https://yw.example.com/ui/kanban?view=list&who=me');
+  assert.equal(bar.steps, 1);
+  kanban.arrange({ group: 'area' });
+  assert.equal(bar.href, 'https://yw.example.com/ui/kanban?view=list&group=area&who=me');
+  assert.equal(bar.steps, 1);
+  kanban.open(1);
+  kanban.close();
+  assert.equal(bar.href, 'https://yw.example.com/ui/kanban?view=list&group=area&who=me', 'a window closes into the list');
+
+  bar.href = 'https://yw.example.com/ui/kanban?who=me';
+  await kanban.showAddress();
+  assert.equal(kanban.state().layout.view, 'board');
+  assert.equal(kanban.state().filter.who, 'me');
+});
+
+test('a subtask being written keeps its own text, apart from a new item and from the subtask of another', async () => {
+  const { kanban, sent } = await showing([card({ id: 40 })], { change: { kind: 'ok', body: { item: { id: 9, title: 'Round the tax' }, parent: 40, created: true } } });
+  kanban.keep('new', null, [['title', 'Export orders']]);
+  kanban.keep('new', null, [['title', 'Round the tax']], 'part-of:40');
+  assert.deepEqual(kanban.draft('new', null), [['title', 'Export orders']]);
+  assert.deepEqual(kanban.draft('new', null, 'part-of:41'), []);
+
+  kanban.ask('new', null, 'part-of:40');
+  const subtask = filledWith([['pick', 'part-of:40'], ['parent', '40'], ['title', 'Round the tax'], ['priority', '2']]);
+  const sending = kanban.send('new', null, subtask, [], 'part-of:40');
+  kanban.dismiss();
+  kanban.ask('new', null);
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.equal(kanban.progress('new', null).sending, false, 'the new item is not on its way');
+  assert.equal(kanban.progress('new', null, 'part-of:40').sending, true);
+  void sending;
+});
+
+test('the form of a new item opened while a subtask is made stays open', async () => {
+  const { kanban, boards } = await showing([card({ id: 40 })], { change: { kind: 'ok', body: { item: { id: 9, title: 'Round the tax' }, parent: 40, created: true } } });
+  kanban.ask('new', null, 'part-of:40');
+  const sending = kanban.send('new', null, filledWith([['pick', 'part-of:40'], ['parent', '40'], ['title', 'Round the tax']]), [], 'part-of:40');
+  kanban.dismiss();
+  kanban.ask('new', null);
+  await settle();
+  boards.shift()?.(shown([card({ id: 40 }), card({ id: 9 })]));
+  await sending;
+  assert.equal(kanban.state().asked?.ask, 'new');
+  assert.equal(kanban.state().asked?.pick, '');
+});
+
 test('going back to an item closes the form that lay over the board, which keeps what was typed', async () => {
   const { kanban, bar, items } = await showing([card({ id: 1 })]);
   kanban.ask('new', null);
@@ -234,6 +284,12 @@ test('a form closed unsent gives the focus back to the card it was about', async
   kanban.ask('new', null);
   kanban.dismiss();
   assert.equal(kanban.state().focus.turn, turn, 'a form about no card leaves the focus to the page');
+
+  for (const [pick, id] of /** @type {const} */ ([['part-of:40', 40], ['copy:42', 42]])) {
+    kanban.ask('new', null, pick);
+    kanban.dismiss();
+    assert.equal(kanban.state().focus.card, id, pick);
+  }
 });
 
 test('a change made without a dialog, or after its dialog was closed, moves no focus', async () => {
@@ -253,6 +309,43 @@ test('a change without an answer is not called done, and the board is read to se
   assert.match(answer.kind === 'refused' ? answer.why : '', /may or may not be done/);
   assert.equal(sent.length, 1);
   assert.equal(boards.length, 1);
+});
+
+test('a message without an answer is looked for in the Inbox, and is not sent again by itself', async () => {
+  const { kanban, sent } = await showing([card({ id: 1 })], { change: { kind: 'unknown' } });
+  const typed = /** @type {const} */ ([['to', 'bob'], ['subject', '#1'], ['body', 'Half up?']]);
+  kanban.keep('write', 1, typed, 'bob');
+  const answer = await kanban.send('write', { id: 1, label: '#1' }, filledWith(typed), [], 'bob');
+  assert.match(answer.kind === 'refused' ? answer.why : '', /look for it in your Inbox/i);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(kanban.draft('write', 1, 'bob'), typed);
+  assert.deepEqual(kanban.draft('write', 1, 'carol'), [], 'what was written to one is not offered to another');
+});
+
+test('an item that a link closed is named as the form named it, though it left the board before the answer came', async () => {
+  const tracked = (/** @type {number} */ id, /** @type {string} */ label) => card({ id, ticket: { ...ticket(id), label } });
+  const answers = /** @type {((answer: import('../src/kanban-gateway.js').ChangeOutcome) => void)[]} */ ([]);
+  const { kanban, boards } = await showing([tracked(1, 'widgets#43'), tracked(2, 'widgets#44')], {
+    change: new Promise((resolve) => answers.push(resolve)),
+  });
+  const sending = kanban.send('link', { id: 1, label: 'widgets#43' }, filledWith([['item', '2'], ['kind', 'same']]), []);
+  const reading = kanban.refresh();
+  boards.shift()?.(shown([tracked(1, 'widgets#43')]));
+  await reading;
+  answers.shift()?.({ kind: 'ok', body: { dropped: 2, existing: false } });
+  await settle();
+  assert.equal(kanban.state().said, 'widgets#44 is closed: it is the same work as widgets#43.');
+  boards.shift()?.(shown([tracked(1, 'widgets#43')]));
+  await sending;
+});
+
+test('the form of a copy reads the item it is filled in from, and only then', async () => {
+  const { kanban, items } = await showing([card({ id: 42 })]);
+  kanban.ask('new', null);
+  assert.equal(items.length, 0);
+  kanban.ask('new', null, 'copy:42');
+  assert.deepEqual(items.map(({ id }) => id), [42]);
+  assert.equal(kanban.state().brief.status, 'reading');
 });
 
 test('a form that changes nothing is not sent', async () => {
@@ -325,6 +418,20 @@ test('a dialog closed and opened again is about the request on its way and close
     await sending;
     assert.equal(kanban.state().asked === null, same, `hold ${again}`);
   }
+});
+
+test('the form that takes an item out closes with its request when it was closed and opened again meanwhile', async () => {
+  const { kanban, boards } = await showing([card({ id: 7 })], { change: { kind: 'ok', body: { item: { id: 7 }, changes: [{ field: 'parent' }] } } });
+  kanban.ask('apart', 7, '40');
+  const sending = kanban.send('apart', { id: 7, label: '#7' }, filledWith([['parent', '40'], ['reason', 'On its own']]), [], '40');
+  kanban.dismiss();
+  kanban.ask('apart', 7, '40');
+  await settle();
+  assert.equal(kanban.progress('apart', 7, '40').sending, true);
+  assert.equal(kanban.progress('apart', 7, '50').sending, false, 'taking it out of another item is another request');
+  boards.shift()?.(shown([card({ id: 7 })]));
+  await sending;
+  assert.equal(kanban.state().asked, null);
 });
 
 test('a card dropped again while its last move is on its way waits for it, and is asked about its place unless it was sent there', async () => {

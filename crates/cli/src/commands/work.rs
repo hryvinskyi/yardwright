@@ -14,6 +14,7 @@ use yw_client::api::{
     TakeOverRequest, WideAreaState, WideClaim, WideRequest,
 };
 use yw_domain::grant::GrantDecision;
+use yw_domain::ids::ItemId;
 use yw_domain::message::Body;
 use yw_domain::wide::WideReason;
 
@@ -120,6 +121,10 @@ pub async fn items(args: ItemsArgs, ctx: &Context) -> Result<(), Failure> {
                 .join(",")
         }),
         published: (args.published || args.unpublished).then_some(args.published),
+        parent: match &args.parent {
+            Some(parent) => Some(connection.resolve(parent).await?),
+            None => None,
+        },
         holder: if args.mine {
             Some(connection.me.member.handle.clone())
         } else {
@@ -171,6 +176,10 @@ pub async fn new(args: NewArgs, ctx: &Context) -> Result<(), Failure> {
             kind,
         });
     }
+    let parent = match &args.parent {
+        Some(parent) => Some(connection.resolve(parent).await?),
+        None => None,
+    };
     let item = NewItem {
         summary: args.summary.clone(),
         severity: args.severity,
@@ -179,6 +188,7 @@ pub async fn new(args: NewArgs, ctx: &Context) -> Result<(), Failure> {
         work_type: args.work_type.clone(),
         priority: args.priority,
         repo: args.repo.clone(),
+        parent,
         publish: args.publish,
         answers,
         ..NewItem::new(external_ref, title)
@@ -191,13 +201,28 @@ pub async fn new(args: NewArgs, ctx: &Context) -> Result<(), Failure> {
         .map_err(|failure| asked_about_similar(failure, &args))?;
     ctx.printer.show(&created, || {
         let line = item_line(&created.item);
-        match created.outcome {
+        let mut text = match created.outcome {
             Some(CreateOutcome::Same) => format!("Nothing created: the same work is {line}."),
             _ if created.created => format!("Created {line}."),
             _ => format!("Already there: {line}."),
+        };
+        if let Some(asked) = parent.filter(|_| !created.created) {
+            text.push_str(&found_part_of(asked, created.parent));
         }
+        text
     });
     Ok(())
+}
+
+/// What a creation that found an item says of the item it was asked to be part of.
+fn found_part_of(asked: ItemId, parent: Option<ItemId>) -> String {
+    match parent {
+        Some(parent) if parent == asked => format!(" It is part of #{parent}."),
+        Some(parent) => {
+            format!(" It did not become part of #{asked}: it is part of #{parent}.")
+        }
+        None => format!(" It did not become part of #{asked}."),
+    }
 }
 
 /// The failure, with the similar open items it names listed and the command that answers them,
@@ -256,6 +281,7 @@ fn retry_command(args: &NewArgs, ids: &[String]) -> String {
         args.priority.map(|priority| priority.to_string()),
     );
     flag("repo", args.repo.clone());
+    flag("parent", args.parent.as_ref().map(ToString::to_string));
     if args.publish {
         words.push("--publish".to_owned());
     }

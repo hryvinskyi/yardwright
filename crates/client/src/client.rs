@@ -36,11 +36,11 @@ use crate::api::{
     Acked, AddDependency, ClaimRequest, Claimed, CreatedItem, Delivered, DependencyChange,
     DropPrRequest, EditCheck, EditCheckRequest, Ended, Enrolled, Event, EventPage, GrantAskRequest,
     GrantAsked, GrantRequest, Granted, Heartbeat, Inbox, InboxRequest, Item, ItemDetail,
-    ItemFilter, Items, MarkedRead, Me, Member, MessageStatus, NarrowRequest, Narrowed, NewItem,
-    NewMember, OnBranch, PostMessage, Posted, ReadTogether, ReadTogetherBody, ReadyList,
+    ItemFilter, Items, ListedItem, MarkedRead, Me, Member, MessageStatus, NarrowRequest, Narrowed,
+    NewItem, NewMember, OnBranch, PostMessage, Posted, ReadTogether, ReadTogetherBody, ReadyList,
     RegisterSession, ReviewRequest, Reviewed, Revoked, SearchFound, SearchRequest, Session,
     SettingsApplied, StartThread, StartThreadBody, Started, Status, TakeOverRequest, TakenOver,
-    ThreadDetail, Threads, TokenRevoked, Versions,
+    ThreadDetail, Threads, TokenRevoked, UnlinkRequest, Unlinked, Versions,
 };
 use crate::api::{
     BeatWorktreesRequest, ForceReleaseWorktreeRequest, ReleaseWorktreeRequest, SessionEnded,
@@ -344,10 +344,17 @@ impl Client {
     /// order.
     ///
     /// # Errors
-    /// [`ClientError`].
+    /// [`ClientError::ServerTooOld`] from a server that does not know what an item is part of when
+    /// the query asks for the parts of one: it answers every item; [`ClientError`].
     pub async fn items_page(&self, query: &ItemsQuery) -> Result<ItemsPage, ClientError> {
-        self.send(self.request(Method::GET, "/v1/items").query(query))
-            .await
+        let page: ItemsPage = self
+            .send(self.request(Method::GET, "/v1/items").query(query))
+            .await?;
+        let asked = |listed: &ListedItem| query.parent.is_none() || listed.parent == query.parent;
+        if !page.items.iter().all(asked) {
+            return Err(self.too_old());
+        }
+        Ok(page)
     }
 
     /// The item carrying this reference, if one does.
@@ -390,14 +397,16 @@ impl Client {
     /// `POST /v1/items`: creates an item, or answers the one its reference already names.
     ///
     /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that takes no parent when the item names one;
     /// [`ClientError`].
     pub async fn create_item(&self, item: &NewItem) -> Result<CreatedItem, ClientError> {
         let request = self.request(Method::POST, "/v1/items").json(item);
-        if item.external_ref.is_some() {
+        let answer = if item.external_ref.is_some() {
             self.send_repeatable(request).await
         } else {
             self.send(request).await
-        }
+        };
+        self.newer_field(item.parent.is_some(), answer)
     }
 
     /// `POST /v1/items/{id}/claim`: claims the item, or renews the caller's own claim.
@@ -635,13 +644,16 @@ impl Client {
     /// `PATCH /v1/items/{id}`: changes the item's fields, for a reason.
     ///
     /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that takes no parent when the edit names one;
     /// [`ClientError`].
     pub async fn edit_item(&self, id: ItemId, edit: &EditRequest) -> Result<Edited, ClientError> {
-        self.send(
-            self.request(Method::PATCH, &format!("/v1/items/{id}"))
-                .json(edit),
-        )
-        .await
+        let answer = self
+            .send(
+                self.request(Method::PATCH, &format!("/v1/items/{id}"))
+                    .json(edit),
+            )
+            .await;
+        self.newer_field(edit.parent.is_some(), answer)
     }
 
     /// `POST /v1/items/{id}/move`: moves the item in the queue, for a reason.
@@ -817,6 +829,21 @@ impl Client {
                 .json(link),
         )
         .await
+    }
+
+    /// `DELETE /v1/items/{id}/links`: takes back how the item relates to another, for a reason.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that takes no link back; `link_stays` for a
+    /// `same` link; [`ClientError`].
+    pub async fn unlink(&self, id: ItemId, link: &UnlinkRequest) -> Result<Unlinked, ClientError> {
+        let answer = self
+            .send_repeatable(
+                self.request(Method::DELETE, &format!("/v1/items/{id}/links"))
+                    .query(link),
+            )
+            .await;
+        self.newer_route(answer)
     }
 
     /// `GET /v1/items/{id}/history`: a page of the item's history, newest first.
@@ -1625,6 +1652,28 @@ impl Client {
     /// The answer of a route newer servers added, a server without it named too old.
     fn newer_route<T>(&self, answer: Result<T, ClientError>) -> Result<T, ClientError> {
         answer.map_err(|error| error.of_newer_route(self.server.as_str()))
+    }
+
+    /// The answer to a body that, when `holds_newer`, holds a field newer servers added: a server
+    /// that cannot read it named too old.
+    fn newer_field<T>(
+        &self,
+        holds_newer: bool,
+        answer: Result<T, ClientError>,
+    ) -> Result<T, ClientError> {
+        answer.map_err(|error| {
+            if holds_newer {
+                error.of_newer_field(self.server.as_str())
+            } else {
+                error
+            }
+        })
+    }
+
+    fn too_old(&self) -> ClientError {
+        ClientError::ServerTooOld {
+            server: self.server.as_str().to_owned(),
+        }
     }
 
     fn request(&self, method: Method, path: &str) -> RequestBuilder {

@@ -10,6 +10,7 @@ use time::OffsetDateTime;
 use yw_app::records::ItemRecord;
 use yw_app::use_cases::{
     CompletedItem, HeldItem, MAX_COMPLETED, NamedNotReady, NamedRun, RunQuestion, StatusView,
+    SubtaskOverview,
 };
 use yw_domain::claim::Claim;
 use yw_domain::handle::Handle;
@@ -25,6 +26,7 @@ use crate::ui::kanban::areas::{Way, way};
 use crate::ui::links::{AreaView, LinkContext, PersonView, TicketView};
 use crate::ui::moments::{Moment, moment};
 use crate::ui::queue::listing::{Standing, listed};
+use crate::views::items::SubtaskCountView;
 
 /// Where a card stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -94,6 +96,14 @@ pub(super) struct Card {
     pub title: String,
     /// How soon it should be done, 0 to 4; lower is sooner.
     pub priority: u8,
+    /// Its place in the queue, whoever holds it: the smaller is sooner.
+    pub place: usize,
+    /// When it was created.
+    pub created: Moment,
+    /// The item it is part of, on the board or not.
+    pub parent: Option<ParentTag>,
+    /// How many of its subtasks are done; none when there is none to count.
+    pub subtasks: Option<SubtaskCountView>,
     /// The areas its claim holds, or the ones the work will probably touch.
     pub areas: Vec<AreaView>,
     /// Where it stands.
@@ -111,6 +121,27 @@ pub(super) struct Card {
     pub question: bool,
     /// Whether the tracker closed it while a claim still holds it.
     pub closed_in_tracker: bool,
+}
+
+/// The item another one is part of.
+#[derive(Debug, Serialize)]
+pub(super) struct ParentTag {
+    /// Its id.
+    pub id: ItemId,
+    /// The item as a ticket.
+    pub ticket: TicketView,
+    /// Its title.
+    pub title: String,
+}
+
+impl ParentTag {
+    fn of(item: &ItemRecord, links: &LinkContext) -> Self {
+        Self {
+            id: item.id,
+            ticket: TicketView::of(item.id, item.external_ref.as_ref(), links),
+            title: item.title.as_str().to_owned(),
+        }
+    }
 }
 
 /// The claim on a card.
@@ -220,6 +251,10 @@ pub(super) struct Reading<'a> {
     pub asking: &'a BTreeSet<HoldId>,
     /// The items completed lately, newest first.
     pub completed: &'a [CompletedItem],
+    /// How the items of the board belong together.
+    pub subtasks: &'a SubtaskOverview,
+    /// The place of every item in the queue.
+    pub places: &'a BTreeMap<ItemId, usize>,
     /// Where names lead.
     pub links: &'a LinkContext,
     /// The time.
@@ -234,6 +269,12 @@ pub(super) fn askers(held: &BTreeMap<ItemId, ItemState>) -> BTreeSet<MemberId> {
         .filter(|hold| needs_person(hold))
         .map(|hold| hold.set_by)
         .collect()
+}
+
+/// How many items stand before each one in the queue.
+pub(super) fn places_of(status: &StatusView) -> BTreeMap<ItemId, usize> {
+    let queue = status.ready.queue.iter().enumerate();
+    queue.map(|(place, item)| (*item, place)).collect()
 }
 
 /// Whether more may have been completed than one reading answers, so the oldest are left out.
@@ -310,6 +351,23 @@ fn open_card(item: &ItemRecord, column: Column, reading: &Reading<'_>) -> Card {
         ticket: TicketView::of(item.id, item.external_ref.as_ref(), reading.links),
         title: item.title.as_str().to_owned(),
         priority: item.priority.get(),
+        place: reading
+            .places
+            .get(&item.id)
+            .copied()
+            .unwrap_or(reading.places.len()),
+        created: moment(item.created_at, reading.now),
+        parent: reading
+            .subtasks
+            .parents
+            .get(&item.id)
+            .map(|parent| ParentTag::of(parent, reading.links)),
+        subtasks: reading
+            .subtasks
+            .counts
+            .get(&item.id)
+            .copied()
+            .map(SubtaskCountView::of),
         areas: item.areas_hint.iter().map(AreaView::of).collect(),
         column,
         claim: None,

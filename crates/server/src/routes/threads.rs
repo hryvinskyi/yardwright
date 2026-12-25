@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
+use yw_app::Actor;
 use yw_app::use_cases::{Addressees, InboxQuery, PostMessageInput, ReadTogether, StartThreadInput};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, ThreadId};
@@ -78,7 +79,19 @@ pub async fn start(
         importance: importance(body.importance.as_deref())?,
         ack_required: body.ack_required.unwrap_or(false),
     };
-    let started = state.app.start_thread.execute(&actor, input).await?;
+    start_with(&state, &actor, input).await
+}
+
+/// Starts the thread `input` describes and answers as `POST /v1/threads` does.
+///
+/// # Errors
+/// The answer for the use case's failure.
+pub async fn start_with(
+    state: &AppState,
+    actor: &Actor,
+    input: StartThreadInput,
+) -> Result<Response, ApiError> {
+    let started = state.app.start_thread.execute(actor, input).await?;
     let answer = StartedAnswer {
         thread: ThreadView::of(started.thread),
         message: MessageView::of(started.message),

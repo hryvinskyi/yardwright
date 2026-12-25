@@ -15,7 +15,8 @@
  * stopped. An item whose area is held for clean-up is claimed all the same, a held card
  * dragged to Ready lifts its hold, and a place in the queue that is gone is asked for again.
  * `Escape` and a press beside close only what lies on top, and a form says beforehand what goes to
- * the tracker.
+ * the tracker. The same cards stand as a list, in groups, at an address of its own; the keys walk its
+ * rows, and what another member does moves neither the focus nor what is folded.
  */
 
 import { expect, test } from './fixtures.js';
@@ -71,6 +72,18 @@ async function openBoard(page, url, token, path = '/ui/kanban') {
   await signIn(page, url, token);
   await page.goto(`${url}${path}`);
   await expect(page.getByRole('article').first()).toBeAttached();
+}
+
+/**
+ * Signs alice in and opens an address of the board as a list, and waits for its rows.
+ * @param {Page} page
+ * @param {import('./server-process.js').RunningServer} yw
+ * @param {string} path
+ */
+async function openList(page, yw, path) {
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}${path}`);
+  await expect(page.locator('[data-rows] [data-card]').first()).toBeVisible();
 }
 
 /**
@@ -299,16 +312,19 @@ test('an item like an open one is created once it is said how the two relate', a
   await expect(relation).toHaveCount(0);
 });
 
-test('the window of a finished item still names its hold, and nobody is offered to lift it', async ({ page, yw }) => {
+test('the window of a finished item still names its hold, and nobody is offered to lift it or to relate the item to others', async ({ page, yw }) => {
   const seeded = await seedWidgets(yw);
   await holdItem(yw.url, yw.adminToken, seeded.review, 'Which refund rate counts?');
   await openBoard(page, yw.url, yw.memberToken, `/ui/kanban/items/${seeded.review}`);
   const window = page.getByRole('dialog', { name: 'Item widgets#2' });
   const hold = window.getByRole('listitem').filter({ hasText: 'Which refund rate counts?' });
+  const relate = window.getByRole('button', { name: /^(Add a subtask|Make it part of|Say what it waits for|Link it)…$/ });
   await expect(hold.getByRole('button', { name: 'Lift…' })).toBeVisible();
+  await expect(relate).toHaveCount(4);
 
   await completeItem(yw.url, yw.memberToken, seeded.review);
   await expect(hold.getByRole('button', { name: 'Lift…' })).toHaveCount(0);
+  await expect(relate).toHaveCount(0);
   await expect(hold).toBeVisible();
 });
 
@@ -790,6 +806,129 @@ test.describe('with a finger', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page).toHaveURL(`${yw.url}/ui/kanban`);
   });
+});
+
+/**
+ * A group of the list by its name.
+ * @param {Page} page
+ * @param {string} name
+ */
+const group = (page, name) => page.getByRole('region', { name, exact: true });
+
+test('the list shows the filtered cards of the board, opens again by its address, and goes back to the board', async ({ page, yw }) => {
+  await seedWidgets(yw);
+  await openBoard(page, yw.url, yw.adminToken, '/ui/kanban?q=invoice');
+  await markDocument(page);
+  const view = page.getByRole('navigation', { name: 'View' });
+
+  await view.getByRole('link', { name: 'List' }).click();
+  await expect(view.getByRole('link', { name: 'List' })).toHaveAttribute('aria-current', 'true');
+  await expect(group(page, 'Ready').getByRole('link', { name: `widgets#3 ${TITLES.queued}` })).toBeVisible();
+  await expect(group(page, 'Working')).toContainText(TITLES.working);
+  await expect(page.getByText(TITLES.review)).toHaveCount(0);
+  await page.getByLabel('Group the rows').selectOption('Group by area');
+  await expect(group(page, 'api:billing').locator('[data-card]')).toHaveCount(2);
+  const address = page.url();
+
+  await page.goBack();
+  await expect(view.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'true');
+  await expect(column(page, 'Ready')).toContainText(TITLES.queued);
+  await expect(card(page, TITLES.review), 'the filter stayed').toHaveCount(0);
+  await expectSameDocument(page);
+
+  await page.goto(address);
+  await expect(group(page, 'api:billing').locator('[data-card]')).toHaveCount(2);
+  await expect(page.getByRole('searchbox', { name: 'Find a card' })).toHaveValue('invoice');
+});
+
+test('the keys walk the rows, also those of one item, and its window closes onto the row it was opened from', async ({ page, yw }) => {
+  await applySettings(yw.url, yw.adminToken, widgetsSettings());
+  const [exported = 0, printed = 0] = await importItems(yw.url, yw.adminToken, [
+    { ref: 'gh:acme/widgets#4', title: 'Export orders', areas_hint: ['api:billing', 'api:search'] },
+    { ref: 'gh:acme/widgets#5', title: 'Print a packing slip', areas_hint: ['api:billing'] },
+  ]);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/kanban?view=list&group=area`);
+  const row = (/** @type {string} */ area, /** @type {number} */ item) => group(page, area).locator(`[data-card="${item}"]`);
+  await expect(row('api:search', exported)).toBeVisible();
+
+  await page.keyboard.press('j');
+  await expect(row('api:billing', exported)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(row('api:billing', printed)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(row('api:search', exported)).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  const window = page.getByRole('dialog', { name: 'Item widgets#4' });
+  await expect(window.getByRole('heading', { name: 'Export orders' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(window).toBeHidden();
+  await expect(row('api:search', exported)).toBeFocused();
+
+  await page.keyboard.press('m');
+  await expect(page.getByRole('menu', { name: 'Move widgets#4' })).toHaveCount(1);
+  await page.getByRole('menuitem', { name: 'Working' }).click();
+  await expect(page.getByRole('dialog', { name: 'Claim widgets#4' })).toBeVisible();
+});
+
+test('a window closes onto the new row of its item when the item changed its group meanwhile', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  await openList(page, yw, '/ui/kanban?view=list');
+  const row = (/** @type {string} */ column) => group(page, column).locator(`[data-card="${seeded.queued}"]`);
+  await row('Ready').focus();
+  await page.keyboard.press('Enter');
+  const window = page.getByRole('dialog', { name: 'Item widgets#3' });
+  await expect(window).toBeVisible();
+
+  await claimFrom(yw.url, yw.memberToken, seeded.queued, 'bob-desk');
+  await expect(row('Working')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(window).toBeHidden();
+  await expect(row('Working')).toBeFocused();
+});
+
+test('what another member does leaves a folded group folded and the focus with the row', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  await openList(page, yw, '/ui/kanban?view=list');
+  const working = page.getByRole('button', { name: /^Working/ });
+  await working.click();
+  await expect(working).toHaveAttribute('aria-expanded', 'false');
+  await group(page, 'Ready').locator(`[data-card="${seeded.queued}"]`).focus();
+
+  await importItems(yw.url, yw.adminToken, [{ ref: 'gh:acme/widgets#4', title: 'Export orders', priority: 0 }]);
+  await expect(group(page, 'Ready')).toContainText('Export orders');
+  await expect(group(page, 'Ready').locator(`[data-card="${seeded.queued}"]`)).toBeFocused();
+
+  await claimFrom(yw.url, yw.memberToken, seeded.queued, 'bob-desk');
+  await expect(working).toContainText('2');
+  await expect(working).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('heading', { name: 'Kanban' }), 'its row is in the folded group').toBeFocused();
+});
+
+test('a list the filters leave empty says so and clears them, and keeps its groups', async ({ page, yw }) => {
+  await seedWidgets(yw);
+  await openList(page, yw, '/ui/kanban?view=list&group=priority');
+  const priorities = page.getByRole('group', { name: 'Priority' });
+  await priorities.getByRole('button', { name: 'P2' }).click();
+  await expect(page.locator('[data-card]')).toHaveCount(1);
+  await priorities.getByRole('button', { name: 'P1' }).click();
+  await expect(page.locator('[data-card]')).toHaveCount(3);
+  await page.getByLabel('Anyone').selectOption('Nobody');
+  await expect(page.locator('[data-card]')).toHaveCount(1);
+
+  await page.getByRole('searchbox', { name: 'Find a card' }).fill('nothing like it');
+  await expect(page.getByText('No card matches the filters.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(page.locator('[data-card]')).toHaveCount(3);
+  await expect(group(page, 'Priority 1').locator('[data-card]')).toHaveCount(2);
+});
+
+test('on a phone the list reads without scrolling sideways', async ({ page, yw }) => {
+  await seedWidgets(yw);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openList(page, yw, '/ui/kanban?view=list');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
 });
 
 test('on a phone the board shows one column at a time and does not scroll sideways', async ({ page, yw }) => {

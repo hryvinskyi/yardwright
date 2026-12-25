@@ -1,25 +1,28 @@
 // @ts-check
 /**
- * The board: its filters, a column for each step of the work, the shelves of what waits and what
- * was completed, the window of an item and the form asked for. It draws the state it is given; what
- * a person does goes to the store.
+ * The board: its filters, a column for each step of the work and the shelves of what waits and what
+ * was completed, or the same cards as a list, the window of an item and the form asked for. It draws
+ * the state it is given; what a person does goes to the store.
  */
 
-import { ColumnView, Shelf, counted } from './kanban-columns-view.js';
+import { counted } from './kanban-card-parts.js';
+import { ColumnView, Shelf } from './kanban-columns-view.js';
+import { COLUMNS } from './kanban-columns.js';
 import { RequestDialog, hasDialog } from './kanban-dialog.js';
-import { NO_FILTER, addressOf, filtered, narrows, spotAt } from './kanban-filter.js';
-import { Filters } from './kanban-filters-view.js';
-import { giveFocus } from './kanban-focus.js';
+import { NO_FILTER, filtered, narrows, pathOf, spotAt } from './kanban-filter.js';
+import { Filters, ViewSwitch } from './kanban-filters-view.js';
+import { focusedLink, giveFocus, itemOf } from './kanban-focus.js';
 import { boardKeys } from './kanban-keys.js';
-import { COLUMNS, needsViewer } from './kanban-moves.js';
+import { FOLDED_AT_FIRST, grouped } from './kanban-list.js';
+import { ListView } from './kanban-list-view.js';
+import { needsViewer } from './kanban-next-steps.js';
 import { Anchor, Hidden, plural } from './kanban-parts.js';
 import { ItemWindow } from './kanban-window.js';
 import { h, useEffect, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-cards.js').ColumnId} ColumnId */
 /** @typedef {import('./kanban-columns-view.js').Drag} Drag */
-/** @typedef {import('./kanban-columns-view.js').Drawing} Drawing */
-/** @typedef {import('./kanban-columns-view.js').OpenMenu} OpenMenu */
+/** @typedef {import('./kanban-card-parts.js').OpenMenu} OpenMenu */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 /** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
 
@@ -31,7 +34,7 @@ function RefusedMove({ kanban, state: { refused } }) {
     { class: 'banner banner--warn refusal' },
     h('p', { class: 'banner__text' }, refused.why),
     next === null ? null : 'request' in next
-      ? h('button', { type: 'button', class: 'banner__action', onClick: () => kanban.ask(next.request, refused.id) }, next.label)
+      ? h('button', { type: 'button', class: 'banner__action', onClick: () => kanban.ask(next.request, refused.id, next.pick) }, next.label)
       : h(Anchor, { link: next.link, open: kanban.open, class: 'banner__action', children: next.label }),
     h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onClick: kanban.settle }, '×'),
   ));
@@ -82,25 +85,32 @@ const historyNote = ({ historyDays, historyCut }) => (historyCut
   : `Completed in the last ${historyDays} days.`);
 
 /**
- * Closes a menu whose button left the page: its card was drawn again elsewhere or is gone. The focus
- * the menu had goes to the card.
+ * Closes a menu whose button left the page: its card was drawn again elsewhere or is gone.
  * @param {OpenMenu | null} menu
  * @param {(menu: null) => void} setMenu
+ * @returns {void}
+ */
+function useMenuOfButton(menu, setMenu) {
+  useLayoutEffect(() => {
+    if (menu !== null && !menu.button.isConnected) {
+      setMenu(null);
+    }
+  });
+}
+
+/**
+ * Keeps the focus with the card that had it, also in its menu, when the card is drawn again elsewhere
+ * or is gone; and in the open window, when what had it there is gone.
+ * @param {number | null} opened the item of the open window
  * @param {(id: number) => void} focusCard
  * @returns {void}
  */
-function useMenuOfButton(menu, setMenu, focusCard) {
-  const left = useRef(/** @type {number | null} */ (null));
+function useKeptFocus(opened, focusCard) {
+  const link = focusedLink();
+  const had = document.activeElement?.closest('.sheet') ? opened : link && itemOf(link);
   useLayoutEffect(() => {
-    if (menu !== null && !menu.button.isConnected) {
-      left.current = menu.id;
-      setMenu(null);
-    } else if (left.current !== null) {
-      const id = left.current;
-      left.current = null;
-      if (document.activeElement === document.body) {
-        focusCard(id);
-      }
+    if (had !== null && document.activeElement === document.body) {
+      focusCard(had);
     }
   });
 }
@@ -122,12 +132,15 @@ export function KanbanView({ kanban, state, root, page, now }) {
   const [menu, setMenu] = useState(/** @type {OpenMenu | null} */ (null));
   const [drag, setDrag] = useState(/** @type {Drag | null} */ (null));
   const [phone, setPhone] = useState(/** @type {ColumnId} */ ('ready'));
+  const [folded, setFolded] = useState(/** @type {ReadonlySet<string>} */ (new Set(FOLDED_AT_FIRST)));
   const heading = useRef(/** @type {HTMLHeadingElement | null} */ (null));
+  const row = useRef('');
   const writable = board?.writable === true && state.stream !== 'ended';
+  const focusCard = (/** @type {number} */ id) => giveFocus(root, { id, row: row.current }, heading.current);
 
   useEffect(() => {
     if (focus.turn > 0) {
-      giveFocus(root, focus.card, heading.current);
+      focusCard(focus.card);
     }
   }, [focus.turn]);
 
@@ -137,7 +150,8 @@ export function KanbanView({ kanban, state, root, page, now }) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [writable]);
 
-  useMenuOfButton(menu, setMenu, (id) => giveFocus(root, id, heading.current));
+  useMenuOfButton(menu, setMenu);
+  useKeptFocus(opened?.id ?? null, focusCard);
 
   if (board === null) {
     return [
@@ -150,9 +164,9 @@ export function KanbanView({ kanban, state, root, page, now }) {
 
   /** @type {import('./kanban-menu.js').MenuActions} */
   const actions = {
-    ask: (ask, id) => {
+    ask: (ask, id, pick) => {
       setMenu(null);
-      kanban.ask(ask, id);
+      kanban.ask(ask, id, pick);
     },
     move: (id, to) => {
       setMenu(null);
@@ -170,20 +184,27 @@ export function KanbanView({ kanban, state, root, page, now }) {
     showMoves: () => setMenu(menu === null ? null : { ...menu, kind: 'moves' }),
     copyLink: (item, session = null) => {
       setMenu(null);
-      const link = `${page.origin}${addressOf({ filter: NO_FILTER, spot: { item, session } })}`;
+      const link = `${page.origin}${pathOf({ item, session })}`;
       page.copy(link).then(() => kanban.say('Link copied.'), () => kanban.say(link));
     },
   };
   const narrowed = narrows(state.filter);
   const seen = filtered(board.cards, state.filter);
-  /** @type {Drawing} */
-  const drawing = { kanban, writable, control: state.control, opened: opened?.id ?? null, menu, setMenu, actions, drag, setDrag, now };
-  const columns = COLUMNS.map((column) => ({
+  const clear = () => {
+    kanban.narrow(NO_FILTER);
+    root.querySelector('input')?.focus();
+  };
+  /** @type {import('./kanban-card-parts.js').CardDrawing} */
+  const drawing = { kanban, writable, control: state.control, opened: opened?.id ?? null, menu, setMenu, actions, now };
+  const asList = state.layout.view === 'list';
+  const columns = asList ? [] : COLUMNS.map((column) => ({
     column,
     cards: seen.filter((card) => card.column === column.id),
     total: board.cards.filter((card) => card.column === column.id).length,
     narrowed,
     onPhone: column.id === phone,
+    drag,
+    setDrag,
     ...drawing,
   }));
   const waiting = board.cards.filter(needsViewer).length;
@@ -197,6 +218,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
         'div',
         { class: 'bar-top board-top' },
         h('h1', { tabIndex: -1, ref: heading }, 'Kanban'),
+        h(ViewSwitch, { kanban, state }),
         waiting === 0
           ? null
           : h('button', { type: 'button', class: 'needs-count', onClick: () => kanban.narrow({ who: 'needs' }) }, 'Needs you ', h('b', {}, String(waiting))),
@@ -204,10 +226,10 @@ export function KanbanView({ kanban, state, root, page, now }) {
         writable
           ? h('button', { type: 'button', class: 'btn btn--pri board-new', onClick: () => kanban.ask('new', null) }, 'New item')
           : null,
-        h(Filters, { kanban, state, cards: board.cards, seen: seen.length }),
+        h(Filters, { kanban, state, cards: board.cards, seen: seen.length, clear }),
       ),
       opened === null ? notices : null,
-      h(
+      asList ? null : h(
         'label',
         { class: 'phone-switch' },
         h(Hidden, { children: 'Column' }),
@@ -225,8 +247,20 @@ export function KanbanView({ kanban, state, root, page, now }) {
         ),
       ),
     ),
-    board.cards.length === 0
-      ? h(NoItems, { kanban, writable })
+    board.cards.length === 0 ? h(NoItems, { kanban, writable }) : asList
+      ? h(ListView, {
+        groups: grouped(seen, state.layout, board.me),
+        totals: new Map(grouped(board.cards, state.layout, board.me).map(({ key, cards }) => [key, cards.length])),
+        notes: { 'column-history': historyNote(board) },
+        folded,
+        setFolded,
+        clear,
+        byColumn: state.layout.group === 'column',
+        onRow: (to) => {
+          row.current = to;
+        },
+        ...drawing,
+      })
       : [
         h('div', { class: 'cols' }, columns.filter(({ column }) => !column.shelf).map((props) => h(ColumnView, { key: props.column.id, ...props }))),
         h('div', { class: 'shelves' }, columns.filter(({ column }) => column.shelf).map((props) => h(Shelf, { key: props.column.id, note: props.column.id === 'history' ? historyNote(board) : '', ...props }))),
@@ -236,9 +270,10 @@ export function KanbanView({ kanban, state, root, page, now }) {
       : h(ItemWindow, { key: 'window', kanban, state, opened, actions, menu, setMenu, clock: page.now, now, refusal: h(RefusedMove, { kanban, state }), notice: h(Standing, { kanban, state, inWindow: true }) }),
     asked !== null && hasDialog(asked.ask)
       ? h(RequestDialog, {
-        key: `${asked.ask} ${asked.id ?? ''}`,
+        key: `${asked.ask} ${asked.id ?? ''} ${asked.pick}`,
         kanban,
         board,
+        item: opened?.item ?? null,
         control: state.control,
         looked: state.looked,
         brief: state.brief,

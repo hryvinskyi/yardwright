@@ -40,7 +40,7 @@ export function HoldItem({ board, card }) {
     h('span', {}, h('b', {}, title), h('small', {}, note)),
   );
   return [
-    h('p', { class: 'dim' }, 'Nobody can start a held item.'),
+    h('p', { class: 'dim' }, 'A held item leaves Ready.'),
     h(
       'fieldset',
       { class: 'choices' },

@@ -8,7 +8,7 @@ import { isOpen } from './kanban-control.js';
 import { orderLine } from './kanban-orders.js';
 import { filledWith } from './kanban-filled.js';
 import { Refusal } from './kanban-form-sending.js';
-import { mayAsk } from './kanban-moves.js';
+import { mayAsk } from './kanban-next-steps.js';
 import { StateLabel } from './kanban-parts.js';
 import { h } from './preact.js';
 
@@ -30,19 +30,11 @@ export function OrderView({ kanban, card, order, control, writable }) {
   const { sending, refusal } = kanban.progress('withdraw', card.id, pick);
   const again = !isOpen(order) && mayAsk(card, order.kind);
 
-  /** The line goes with its buttons, so the focus they had goes to the window's title. */
   const takeAway = () => {
-    if (sending) {
-      return;
+    if (!sending) {
+      kanban.send('withdraw', { id: card.id, label: card.ticket.label }, filledWith([['order', pick]]), [], pick)
+        .catch((error) => console.error('yw: a request could not be taken away', error));
     }
-    kanban.send('withdraw', { id: card.id, label: card.ticket.label }, filledWith([['order', pick]]), [], pick).then(
-      ({ kind }) => {
-        if (kind === 'done') {
-          kanban.keepFocus(card.id);
-        }
-      },
-      (error) => console.error('yw: a request could not be taken away', error),
-    );
   };
 
   return h(

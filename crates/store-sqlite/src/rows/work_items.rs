@@ -137,7 +137,7 @@ impl ItemAggregateRows for SqliteTx {
             sqlx::query(
                 "UPDATE items SET title = ?3, status = ?4, areas_hint = ?5, priority = ?6, \
                  severity = ?7, module = ?8, environment = ?9, work_type = ?10, summary = ?11, \
-                 rank = ?12, stage = ?13 WHERE project_id = ?1 AND id = ?2",
+                 rank = ?12, stage = ?13, parent = ?14 WHERE project_id = ?1 AND id = ?2",
             )
             .bind(project)
             .bind(id)
@@ -151,7 +151,8 @@ impl ItemAggregateRows for SqliteTx {
             .bind(item.work_type.as_ref().map(|w| w.as_str().to_owned()))
             .bind(item.summary.as_str().to_owned())
             .bind(item.rank.as_str().to_owned())
-            .bind(item.stage.as_str()),
+            .bind(item.stage.as_str())
+            .bind(item.parent.map(|parent| int(parent.get())).transpose()?),
         )
         .await?;
         let kept = item
@@ -479,6 +480,19 @@ impl ItemAggregateRows for SqliteTx {
         Ok(true)
     }
 
+    async fn delete_link(&mut self, project: ProjectId, link: &Link) -> StoreResult<()> {
+        let statement = sqlx::query(
+            "DELETE FROM item_links \
+             WHERE project_id = ?1 AND from_id = ?2 AND to_id = ?3 AND kind = ?4",
+        )
+        .bind(int(project.get())?)
+        .bind(int(link.from.get())?)
+        .bind(int(link.to.get())?)
+        .bind(link.kind.as_str());
+        self.run(statement).await?;
+        Ok(())
+    }
+
     async fn links_of(&mut self, project: ProjectId, item: ItemId) -> StoreResult<Vec<Link>> {
         let statement = sqlx::query(concat!(
             "SELECT ",
@@ -541,7 +555,8 @@ impl ItemAggregateRows for SqliteTx {
             .bind(after.map(|place| int(place.id.get())).transpose()?)
             .bind(i64::try_from(limit).unwrap_or(i64::MAX))
             .bind(published.as_ref().map(|(prefixes, _)| prefixes.clone()))
-            .bind(published.map(|(_, wanted)| wanted));
+            .bind(published.map(|(_, wanted)| wanted))
+            .bind(filter.parent.map(|parent| int(parent.get())).transpose()?);
         let rows = self.all(statement).await?;
         let mut states = Vec::with_capacity(rows.len());
         for row in &rows {

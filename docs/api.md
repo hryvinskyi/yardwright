@@ -31,7 +31,9 @@ members `alice` and `bob`.
   `recipe`, so `GET /v1/me` serves it the settings without them (the hot-file rules stay, without their recipes). A
   client older than 0.3.0 (a pre-release of 0.3.0 reads them) cannot read `lists`, the names an item's module,
   environment and work type take, so `GET /v1/me` serves it the settings without them. Every
-  other caller gets them whole.
+  other caller gets them whole. A client older than 0.8.0 (a pre-release of 0.8.0 reads them) cannot read that an
+  item's parent changed or that a link was taken back, so `GET /v1/items/{id}/history` serves it a page without these
+  events and without the change of a parent in the others.
 - **Retries.** The `yw` command line, run by a person, gives each sending of a request 5 seconds to connect and 20
   seconds in all, so a request sent once more may take up to 40 seconds. It sends once more: a read (`GET`) whose connection timed out opening or was reset; and, only when its connection timed
 out opening so that nothing reached the server, registering a session, applying the settings, acknowledging a message,
@@ -110,11 +112,11 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `project_moved` (`moved_to` when the address is known) |
+| `409` | `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `project_moved` (`moved_to` when the address is known) |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large` |
 | `415` | `unsupported_media_type` |
-| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `link_to_itself`, `repository_differs_from_ref` (`repo`), `invalid_severity`, `invalid_name`, `invalid_summary`, `invalid_note`, `invalid_reason`, `invalid_evidence`, `invalid_environment`, `invalid_hold_text`, `invalid_milestone`, `invalid_link_kind`, `invalid_answer`, `invalid_stage`, `invalid_rank`, `ranks_out_of_order`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value), `repo_unreadable` (`repo`) |
+| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `own_parent`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `link_to_itself`, `repository_differs_from_ref` (`repo`), `invalid_severity`, `invalid_name`, `invalid_summary`, `invalid_note`, `invalid_reason`, `invalid_evidence`, `invalid_environment`, `invalid_hold_text`, `invalid_milestone`, `invalid_link_kind`, `invalid_answer`, `invalid_stage`, `invalid_rank`, `ranks_out_of_order`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value), `repo_unreadable` (`repo`) |
 | `426` | `client_too_old` (details: `min_client`) |
 | `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`) |
 | `500` | `internal`, `stage_mismatch` (an item whose stage and status disagree in the store) |
@@ -161,6 +163,7 @@ cause of an internal failure and answers `internal`.
 | `POST /v1/items/{id}/publish` | people | Open the item's issue in the project's tracker now, under your own token. |
 | `POST /v1/items/{id}/evidence` | people | Give evidence to a completed item. |
 | `POST /v1/items/{id}/links` | people | Link an item to another. |
+| `DELETE /v1/items/{id}/links` | people | Take a link back, for a reason. |
 | `GET /v1/items/{id}/history` | any | A page of an item's history, newest first. |
 | `POST /v1/items/{id}/dependencies` | people | Record that the item is blocked by another. |
 | `DELETE /v1/items/{id}/dependencies` | people | Remove that the item is blocked by another. |
@@ -570,21 +573,22 @@ by pool and worktree, empty when it held nothing, so it may be sent again. `not_
 
 ### Items
 
-`GET /v1/items?ref=gh%3Aacme%2Fwidgets%2342` looks one reference up: it answers `{ "items": [item] }`, or no item.
-A request that asks for no page — no `limit`, no `cursor`, and no filter but `status` and `holder` — from a caller
-that does not read pages (a `yw` client before 0.3.0, or any caller whose `User-Agent` names no `yw` version) is
-answered as before pages: every item that matches `status` and `holder`, by id, as `{ "items": [item, …] }`, with no
-other key. Otherwise it answers a page of the items in queue order (by rank, then id), every filter given matching: `stage` (one stage or several, comma-separated: `open`, `claimed`, `in_review`, `ready_for_qa`,
-`closed`), `status` (`open`, `claimed`, `done`, `dropped`), `module`, `severity`, `holder` (a handle; one no member has
-matches nothing), `held` (`true` or `false`) and `published` (`true`: only items whose issue is published in the
-project's tracker; `false`: only the others). `limit` is the number of items a page holds, 1 to 100, 20 unless given;
-`cursor` is the `next` of the page before.
+`GET /v1/items?ref=gh%3Aacme%2Fwidgets%2342` looks one reference up: it answers `{ "items": [item] }`, or no item. A
+request that asks for no page — no `limit`, no `cursor`, and no filter but `status` and `holder` — from a caller that
+does not read pages (a `yw` client before 0.3.0, or any caller whose `User-Agent` names no `yw` version) is answered as
+before pages: every item that matches `status` and `holder`, by id, as `{ "items": [item, …] }`, with no other key.
+Otherwise it answers a page of the items in queue order (by rank, then id), every filter given matching: `stage` (one
+stage or several, comma-separated: `open`, `claimed`, `in_review`, `ready_for_qa`, `closed`), `status` (`open`,
+`claimed`, `done`, `dropped`), `module`, `severity`, `holder` (a handle; one no member has matches nothing), `held`
+(`true` or `false`), `published` (`true`: only items whose issue is published in the project's tracker; `false`: only
+the others) and `parent` (a local id: only the items that are part of that one). `limit` is the number of items a page
+holds, 1 to 100, 20 unless given; `cursor` is the `next` of the page before.
 
 ```json
 {
   "items": [
     { …item, "stage": "claimed", "severity": "S2", "module": "billing", "environment": null, "work_type": null,
-      "holds": ["Finance decides the rule"], "link": "https://github.com/acme/widgets/issues/42" }
+      "holds": ["Finance decides the rule"], "link": "https://github.com/acme/widgets/issues/42", "parent": 40 }
   ],
   "next": "a0.42",
   "shrunk": false
@@ -595,7 +599,8 @@ Each entry is an item with every key it has always had, and beside them its work
 page; a cursor is opaque: pass it on as it came. A page never holds more than 16 KiB: one that would holds fewer items,
 says `"shrunk": true`, and its cursor continues after the last item it holds. `status=done` and `status=dropped` both
 read the `closed` stage, so such a page may hold fewer items than `limit` and still have a `next`. Refusals:
-`invalid_request` naming `stage`, `status`, `severity`, `held`, `published`, `limit` or `cursor`; `unknown_module`.
+`invalid_request` naming `stage`, `status`, `severity`, `held`, `published`, `parent`, `limit` or `cursor`;
+`unknown_module`.
 
 `POST /v1/items`, body `{ "ref": "gh:acme/widgets#42", "title": "Refund rounding" }` (`title` required, the rest
 optional; an item without a reference is local). It also takes `priority` (0 to 4, default 2; it places the item in
@@ -610,7 +615,9 @@ reference that names a repository the project does not list is refused with `unl
 never opens a second item beside the real one); an integration is not refused. `repo` names the listed repository the
 item belongs to, by its id (`api`) or its remote's path (`acme/api`): a name the project does not list is refused with
 `unlisted_repository` (`422`, `details.repo` the name as written), and one that is not the repository the reference
-names with `repository_differs_from_ref` (`422`, `details.repo`). `publish: true` asks for the item to be published in
+names with `repository_differs_from_ref` (`422`, `details.repo`). `parent` is the local id of the item the new one is
+part of (`not_found` when there is none). The answer carries the item's `parent` too: an item that was there already
+stays where it is, so its `parent` may be another one, or `null`. `publish: true` asks for the item to be published in
 the tracker at once. In a project that writes to a tracker (see [Publishing to the tracker](#publishing-to-the-tracker)),
 a creation the project's rule publishes at once answers with `issue`: `{ "ref": "gh:acme/widgets#7", "number": 7 }`
 when its issue was opened before the answer, or `"pending"` when it is being opened and follows; an item that is not
@@ -667,6 +674,15 @@ that would be larger than 16 KiB holds fewer items and says `"shrunk": true`.
     "pull_requests": [{ "pr": "acme/widgets#7", "state": "merged", "merge_commit": "2222…", "deployed_to": ["staging"] },
                       { "pr": "acme/widgets#8", "state": "open" }],
     "pull_requests_left_out": 0,
+    "parent": { "id": 40, "ref": null, "title": "Refunds arrive a week late", "status": "open", "closed": false },
+    "subtask_count": { "done": 1, "of": 2 },
+    "subtasks": [{ "id": 43, "ref": null, "title": "Round each line", "status": "done", "closed": false },
+                 { "id": 44, "ref": null, "title": "Round the total", "status": "open", "closed": false }],
+    "subtasks_left_out": 0,
+    "waits_for": [{ "id": 38, "ref": null, "title": "Name the rounding rule", "status": "done", "closed": false }],
+    "waits_for_left_out": 0,
+    "holds_back": [],
+    "holds_back_left_out": 0,
     "links": [{ "from": 42, "to": 40, "kind": "follow_up", "at": "…" }],
     "links_left_out": 0,
     "footprints": [{ "repo": "default", "branch": "bob/42-refunds", "path_count": 3, "truncated": false }],
@@ -683,31 +699,44 @@ that would be larger than 16 KiB holds fewer items and says `"shrunk": true`.
 summary and the areas of the item, and with nothing else. A hold's `kind` is `until_item` (with `item` and `reaches`,
 `merged` or `deployed:<environment>`), `until_commit` (`repo`, `commit`, `environment`) or `needs_person`. A pull
 request is `open` until it is reported merged or closed. In a project that reads its tracker, a merged one gains
-`merge_commit` once the ingest has read it from GitHub, and `deployed_to` names the environments a successful
-deployment of a commit containing it reached; both are worked out when the item is read, and left out while there is
-none. A note written on GitHub by
-someone who is no member carries `tracker_author`, their GitHub login, and its `author` is the project's tracker
-reader; the key is left out otherwise. `evidence` holds the first 1,000 bytes of each piece and its
-whole `size`, oldest first; `notes` are the newest first. The answer never holds more than 8 KiB: it leaves out the
-oldest notes first, then the oldest evidence, the last footprints, the last links, the oldest pull requests and the last
-holds, one at a time until it fits, and each `…_left_out` says how many of its list were left out.
+`merge_commit` once the ingest has read it from GitHub, and `deployed_to` names the environments a successful deployment
+of a commit containing it reached; both are worked out when the item is read, and left out while there is none. `parent`
+is the item this one is part of, or `null`. `subtasks` are the items that are part of this one, in queue order.
+`subtask_count` says how many of them are done or closed by their tracker (`done`), of all but the dropped ones (`of`),
+whatever the list left out; it is `null` when there is none to count. `waits_for` are the items that block this one,
+finished ones among them, and `holds_back` those this one blocks. A note written on GitHub by someone who is no member
+carries `tracker_author`, their GitHub login, and its `author` is the project's tracker reader; the key is left out
+otherwise. `evidence` holds the first 1,000 bytes of each piece and its whole `size`, oldest first; `notes` are the
+newest first. The answer never holds more than 8 KiB: it leaves out the oldest notes first, then the oldest evidence,
+the last footprints, the last links, the last items it holds back, its last subtasks, the last items it waits for, the
+oldest pull requests and the last holds, one at a time until it fits, and each `…_left_out` says how many of its list
+were left out.
 
 `PATCH /v1/items/{id}`, body `{ "severity": "S2", "module": "billing", "summary": "…", "reason": "triage" }`, changes the
 fields given: `title`, `priority`, `severity`, `module`, `environment`, `work_type` (each of the last four `null` to
-take the value away) and `summary` (an empty one takes it away). `reason`, one line of up to 300 characters, is
-required. A name off the project's lists is refused (`unknown_module`, …, naming the allowed names) and nothing changes;
-an unknown field is refused with `invalid_json`. It answers the item's fields and each field that changed:
+take the value away), `summary` (an empty one takes it away) and `parent` (the local id of the item this one is part
+of, `null` to take it out of that one). With `only_from_parent`, the local id of the item the caller saw it under,
+`parent` changes only while the item is part of that one: otherwise it is left as it is, and the other fields change all
+the same. `reason`, one line of up to 300 characters, is required. A name off the project's lists is refused
+(`unknown_module`, …, naming the allowed names) and nothing changes; an unknown field is refused with `invalid_json`. It
+answers the item's fields and each field that changed:
 
 ```json
 {
   "item": { "id": 42, "title": "Refund rounding", "priority": 2, "stage": "open", "severity": "S2",
-            "module": "billing", "environment": null, "work_type": null, "summary": "…" },
+            "module": "billing", "environment": null, "work_type": null, "summary": "…", "parent": null },
   "changes": [{ "field": "module", "before": null, "after": "billing" }]
 }
 ```
 
-The change is one event `item_edited` with the reason and each value before and after; an edit that changes nothing
+The change is one event `item_changed` with the reason and each value before and after; an edit that changes nothing
 records nothing.
+
+**Subtasks.** An item is part of one other at most, and that one may itself be part of another. An item cannot be part
+of itself (`own_parent`, `422`) or of an item that is part of it, directly or through others (`parent_cycle`, `409`).
+Being part of an item orders nothing: the parent is claimed, completed and dropped whatever its subtasks are at, and a
+subtask is ready whatever its parent is at. Record a dependency where one has to wait for the other. A finished or
+dropped item keeps its subtasks and can get new ones.
 
 `POST /v1/items/{id}/move`, body with one place — `{ "before": 40 }`, `{ "after": 40 }`, `{ "top": true }` or
 `{ "bottom": true }` — and `reason`, moves an open item in the queue. It answers `{ "item": 42, "moved": true }`, with
@@ -789,7 +818,14 @@ the dropped item reaches a point now waits for the older one to reach that point
 id). A hold is lifted instead (a `hold_lifted` event with cause `item_dropped`) when it would make the older item wait
 for itself, when it would repeat another hold of its item, or when the older item already got where it waited for, so
 the fact it waits for will not come: the older item was dropped, or the hold waits for a merge and the older item is
-done or a pull request of it was merged.
+done or a pull request of it was merged. The subtasks of the dropped item become part of the older one. When the older
+item is itself one of them, or part of one of them, that subtask takes the place of the dropped item: it becomes part
+of what the dropped item was part of, or of nothing. Each such move is an `item_changed` event.
+
+`DELETE /v1/items/{id}/links?to=40&kind=follow_up&reason=Unrelated%20after%20all` takes a link back, whichever of the
+two items it was recorded on, and answers `{ "removed": true }`, or `false` when the two are not linked so. `reason`,
+one line of up to 300 characters, is required. A `same` link is `link_stays` (`409`): it dropped an item and moved what
+waited for it.
 
 `GET /v1/items/{id}/history?limit=20&cursor=…` answers a page of the item's events, newest first:
 `{ "events": [event, …], "next": "118" | null, "shrunk": false }`. Each event is shaped as in the event log
@@ -2241,7 +2277,7 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 
 | `kind` | `payload` |
 |---|---|
-| `item_created` | `item`, `external_ref`, `title`, `by` |
+| `item_created` | `item`, `external_ref`, `title`, `by`, `parent` (the item it was created as a part of; absent when there was none) |
 | `claimed`, `renewed` | `item`, `member`, `session`, `host`, `areas` |
 | `taken_over` | `item`, `member`, `previous`, `session`, `host`, `areas` |
 | `released`, `completed` | `item`, `member` |
@@ -2257,12 +2293,13 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `message_posted` | `thread`, `message`, `author` (`null` for yw) |
 | `settings_changed` | `by` |
 | `item_updated` | `item`, `by` |
-| `item_changed` | `item`, `by`, `reason`, `changes` (each changed field as `{ "field", "before", "after" }`, in the order title, priority, severity, module, environment, work type, summary, areas hint) |
+| `item_changed` | `item`, `by`, `reason`, `changes` (each changed field as `{ "field", "before", "after" }`, in the order title, priority, severity, module, environment, work type, summary, parent, areas hint; a parent is written `#40`) |
 | `item_moved` | `item`, `by`, `reason`, `before`, `after` (the item's place in the queue, as the rank strings of `GET /v1/items`) |
 | `hold_set` | `item`, `hold`, `kind` (`{ "kind": "needs_person" }`, `{ "kind": "until_item", … }` or `{ "kind": "until_commit", … }`), `text`, `by`. A `hold_set` for a hold id already set means that hold now waits for the new `kind`: when an item is linked as `same` and dropped into an older one, each hold that waited for it moves to the older item this way, unless it would wait for the older item itself, repeat another hold, or wait for a point the older item already reached, when it is lifted with cause `item_dropped` instead |
 | `hold_lifted` | `item`, `hold`, `by` (`null` when a fact met the hold), `reason`, tagged by `cause`: `{ "cause": "member", "reason": "…" }`, or, when the thing the hold waited for happened, `{ "cause": "item_completed", "item" }`, `{ "cause": "pr_merged", "item", "pr" }`, `{ "cause": "item_dropped", "item" }` or `{ "cause": "deployed", "repo", "environment", "commit" }` |
 | `note_added` | `item`, `note`, `by`, `publish` (`true` when the note is also posted on the item's issue) |
 | `linked` | `from`, `to`, `kind`, `by` |
+| `unlinked` | `from`, `to` (as the link was recorded), `kind`, `by`, `reason` |
 | `item_dropped` | `item`, `by`, `into` (the older item a `same` link dropped it into; else `null`), `reason` (a member's own drop; else `null`) |
 | `stage_changed` | `item`, `by`, `reason`, `from`, `to` |
 | `evidence_given` | `item`, `by`, `digest` |
@@ -2739,7 +2776,7 @@ there is refused.
 | `GET /ui/claims/{item}` | Claims, with the claim on that work item in the inspector: among what it shows, the conversations about the item that hold a member's message, and how many messages yw wrote about it and how many of those are unread. |
 | `GET /ui/queue` | Queue: the tickets that wait to be claimed. |
 | `GET /ui/queue/{item}` | Queue, with that ticket in the inspector. |
-| `GET /ui/items/{id}` | One work item, read-only: its fields and stage, whether it is published, the claim that holds it, its summary, holds, links, pull requests, branches, evidence and notes, and its history, newest first, a page at a time (`?cursor=`, the cursor the history route answers). Reached from the title in the inspector of a claim, a ticket and a search hit. An address that names no item of the project answers `404` with the whole page saying so. |
+| `GET /ui/items/{id}` | One work item, read-only: its fields and stage, whether it is published, the claim that holds it, its summary, holds, links, pull requests, branches, evidence and notes, and its history, newest first, a page at a time (`?cursor=`, the cursor the history route answers), with what it is part of, its subtasks, what it waits for and what it holds back. Reached from the title in the inspector of a claim, a ticket and a search hit. An address that names no item of the project answers `404` with the whole page saying so. |
 | `GET /ui/areas` | Areas: the project's areas by repository. |
 | `GET /ui/areas/{repo}:{area}` | Areas, with that area, written as yw writes it (`api:billing`), in the inspector. |
 | `GET /ui/inbox` | Inbox: the conversations. People lists those from people: holding a message a member wrote, or one waiting for your acknowledgement; Grants, the grant requests waiting for your decision; From yw, every other one, one row per item with how many messages yw wrote and how many are unread. People's count and the rail's are the conversations with unread messages from people. |
@@ -2761,19 +2798,22 @@ The old addresses stay and lead to the screens that took their place, whether or
 exists.
 
 **What an address keeps.** Each list keeps its state in the query, so an address reproduces the list and the selection,
-and a value that does not read means the default. Kanban compares `who`, `area` and `pri` as they are written, so a value
-that matches nothing shows no cards:
+and a value that does not read means the default. Kanban compares `who` and `area` as they are written, so a value that
+matches nothing shows no cards; it leaves out what is no priority of `pri`, and shows every card when nothing is left:
 
 | Parameter | On | Meaning |
 |---|---|---|
 | `filter` | Claims | `all` (the default), `working`, `review`, `silent`, `held` (held over a week), `finished` (its ticket is finished) or `branch` (the recorded branch is named after another ticket, and is neither a pull request's head nor a branch the holder named). |
-| `who` | Claims, Kanban | A member's handle: only that member's claims, and on Kanban the items they completed too. Kanban also reads `me` (your claims) and `needs` (what waits for you). |
+| `who` | Claims, Kanban | A member's handle: only that member's claims, and on Kanban the items they completed too. Kanban also reads `me` (your claims), `needs` (what waits for you) and `nobody` (what nobody holds). |
 | `q` | Claims, Queue, Areas, Inbox, Search | Words, each of which must occur in a row's text, whatever the case and the order; a leading `#` on a word is dropped. On Search, one number (`42` or `#42`) also brings the entries of that number first. |
 | `q` | Kanban | A phrase that must occur, whatever the case, in a card's number, ticket, title or areas, or in the name of its holder or of who completed it. |
 | `all` | Queue, Areas | `1` lists every row. By default Queue lists the first 25 rows of each group, and Areas leaves out the free areas of a repository that declares more than 80; a `q` lists every match. |
 | `kept_by` | Queue | A work item's local id: only the tickets that wait for an area the claim on that item holds. A narrowed list shows every row. |
 | `area` | Queue, Kanban | An area as yw writes it (`api:billing`): on Queue, only the tickets whose area hints name it, and with `kept_by` a ticket must match both. On Kanban, only the cards that show it: the areas a claim holds, or the item's area hints when no claim holds any. |
-| `pri` | Kanban | A priority, `0` to `4`: only the items of that priority. |
+| `pri` | Kanban | Priorities, `0` to `4`, with a comma between them (`0,1`): only the items of these. |
+| `view` | Kanban | `list` shows the cards as rows under headings; anything else shows the columns. |
+| `group` | Kanban | What the rows of the list stand under: `column` (the default), `area`, `person`, `priority` or `parent`. An item of several areas stands under each. |
+| `sort` | Kanban | The order of the rows under a heading: `queue` (the default: the open items as the queue has them, whoever holds them, then the finished ones), `priority`, `newest` or `title`. |
 | `tab` | Inbox | `people` (the default), `grants` (grant requests waiting for the viewer's decision) or `dibs` (what yw reported, one row per ticket). With a conversation selected and no `tab`, the list opens on the tab the conversation belongs to. |
 | `slot` | any page | A slot's name: that slot is open in the rail. |
 | `palette` | Search | `1`: the answer is the results alone, without the frame, with at most 5 hits per kind instead of 50. |
@@ -2805,14 +2845,15 @@ in the `x-form-token` header; without it, or with another session's, it is answe
 
 | Route | Answers |
 |---|---|
-| `GET /ui/api/kanban` | The board: the open items and those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), each with its column, its claim, the run that works or last worked under that claim (`run`: its key, `state`, `held_up`, `round`, `checks` and `machine`, or `null`) and what holds it back, and what a form needs (`forms`: areas, repositories, modules, environments, work types and severities). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. The `machine` of a run is its `id` and `host`; it is `null` for a run of another member and for one whose machine did not say which it is. On an item nobody claimed, `run` is a run that is being made ready, with its `runner`: the `holder` and whether it is the viewer (`mine`). |
+| `GET /ui/api/kanban` | The board: the open items and those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), each with its column, its claim, the run that works or last worked under that claim (`run`: its key, `state`, `held_up`, `round`, `checks` and `machine`, or `null`), what holds it back, its `place` in the queue (a number, whoever holds it: the smaller is sooner), when it was `created`, the item it is part of (`parent`) and how many of its subtasks are done (`subtasks`: `done` and `of`, or `null`), and what a form needs (`forms`: areas, repositories, modules, environments, work types and severities). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. The `machine` of a run is its `id` and `host`; it is `null` for a run of another member and for one whose machine did not say which it is. On an item nobody claimed, `run` is a run that is being made ready, with its `runner`: the `holder` and whether it is the viewer (`mine`). |
 | `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them, the `digest` of its title, description and areas, which a request to start a run names, and all its `runs`, the one started last first: each as on a card, `machine` included, with its `holder`, `started_at` and `ended_at`, and, when the viewer runs it (`mine`), `reason` and `steps`: `none` when its machine sent none, `kept`, or `removed` once they were deleted, or when the project moved here without them. |
 | `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title` and how it ended (`end`, `null` until then), `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone. Another member's run is `not_found`. |
 | `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room` and `resting`. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
 | `POST /ui/api/run-orders` | Asks a machine of the viewer's: `{ "kind": "start", "item": 42, "areas": ["web:orders"], "listener": "…", "seen": "…" }` with the `digest` of the item as the member read it in `seen`, or `{ "kind": "stop", "run": "r-…" }`, or the same with `resume`. A field it does not know is refused. Answers `201` with `order`, as above. Refusals: `nobody_listens`, `run_order_open` (the same is asked already, or the run is asked to stop), `run_over`, `run_item_held`, `run_at_work`, `run_item_changed` (the item says something else than what `seen` names), `item_closed`, `unknown_area`, `ambiguous_area`, `not_found`. |
 | `DELETE /ui/api/run-orders/{id}` | Takes a request back, or puts away one that came to nothing. `run_order_taken` while its machine carries it out. |
 | `POST /ui/api/items/{id}/claim` | Claims the item for a person, with `areas` alone in the body. The server keeps one session for the member's browser and claims from it. |
-| `POST /ui/api/items`, `PATCH /ui/api/items/{id}`, `POST /ui/api/items/{id}/move`, `…/dependencies`, `…/holds`, `…/notes`, `…/stage`, `…/drop`, `…/release`, `DELETE /ui/api/items/{id}/holds/{hold}` | What the same route under `/v1` answers: the body, the refusals and the statuses are the same. |
+| `POST /ui/api/threads` | Writes to one member about an item: `{ "item": 42, "to": "bob", "subject": "…", "body": "…" }`. Answers and refuses as `POST /v1/threads`; `item` and `to` are required. |
+| `POST /ui/api/items`, `PATCH /ui/api/items/{id}`, `POST /ui/api/items/{id}/move`, `…/dependencies`, `…/links`, `…/holds`, `…/notes`, `…/stage`, `…/drop`, `…/release`, `…/review`, `…/review/drop`, `DELETE /ui/api/items/{id}/holds/{hold}`, `…/dependencies`, `…/links` | What the same route under `/v1` answers: the body, the refusals and the statuses are the same. |
 
 **The stream and the session check.** The pages follow `GET /ui/events/stream` from the position they were rendered at,
 which the service reads before it reads what the page shows. A page's script asks `GET /ui/session?after=<cursor>` when

@@ -202,6 +202,8 @@ pub enum EventKind {
     NoteAdded(NoteAdded),
     /// A member linked one item to another.
     Linked(Linked),
+    /// A member took a link between two items back.
+    Unlinked(Unlinked),
     /// An item was dropped.
     ItemDropped(ItemDropped),
     /// A member moved a claimed item's stage.
@@ -283,6 +285,7 @@ impl EventKind {
             Self::HoldLifted(_) => "hold_lifted",
             Self::NoteAdded(_) => "note_added",
             Self::Linked(_) => "linked",
+            Self::Unlinked(_) => "unlinked",
             Self::ItemDropped(_) => "item_dropped",
             Self::StageChanged(_) => "stage_changed",
             Self::EvidenceGiven(_) => "evidence_given",
@@ -339,6 +342,7 @@ impl EventKind {
                 item, blocked_by, ..
             }) => vec![*item, *blocked_by],
             Self::Linked(e) => vec![e.from, e.to],
+            Self::Unlinked(e) => vec![e.from, e.to],
             Self::ItemDropped(e) => [Some(e.item), e.into].into_iter().flatten().collect(),
             Self::OverlapFound(OverlapFound { items, .. })
             | Self::OverlapOrdered(OverlapOrdered { items, .. }) => items.iter().copied().collect(),
@@ -395,6 +399,7 @@ impl EventKind {
             | Self::HoldLifted(_)
             | Self::NoteAdded(_)
             | Self::Linked(_)
+            | Self::Unlinked(_)
             | Self::ItemDropped(_)
             | Self::StageChanged(_)
             | Self::EvidenceGiven(_)
@@ -544,6 +549,7 @@ impl EventKind {
             Self::HoldLifted(e) => vec![e.by],
             Self::NoteAdded(e) => vec![Some(e.by)],
             Self::Linked(e) => vec![Some(e.by)],
+            Self::Unlinked(e) => vec![Some(e.by)],
             Self::ItemDropped(e) => vec![Some(e.by)],
             Self::StageChanged(e) => vec![Some(e.by)],
             Self::EvidenceGiven(e) => vec![Some(e.by)],
@@ -622,6 +628,7 @@ impl EventKind {
             | Self::HoldLifted(_)
             | Self::NoteAdded(_)
             | Self::Linked(_)
+            | Self::Unlinked(_)
             | Self::ItemDropped(_)
             | Self::StageChanged(_)
             | Self::EvidenceGiven(_)
@@ -705,6 +712,7 @@ impl EventKind {
             | Self::HoldLifted(_)
             | Self::NoteAdded(_)
             | Self::Linked(_)
+            | Self::Unlinked(_)
             | Self::ItemDropped(_)
             | Self::StageChanged(_)
             | Self::EvidenceGiven(_)
@@ -802,6 +810,7 @@ impl EventKind {
             | Self::HoldLifted(_)
             | Self::NoteAdded(_)
             | Self::Linked(_)
+            | Self::Unlinked(_)
             | Self::ItemDropped(_)
             | Self::StageChanged(_)
             | Self::EvidenceGiven(_)
@@ -826,6 +835,10 @@ pub struct ItemCreated {
     /// creations could skip the question reads as one that asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub similar_unchecked: Option<ChangeReason>,
+    /// The item it was created as a part of. A creation stored before items had parts reads as one
+    /// of an item on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ItemId>,
 }
 
 /// A member claimed a free item.
@@ -1641,6 +1654,21 @@ pub struct Linked {
     pub by: MemberId,
 }
 
+/// A member took a link between two items back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unlinked {
+    /// The item the link was recorded on.
+    pub from: ItemId,
+    /// The item it pointed to.
+    pub to: ItemId,
+    /// How it related them.
+    pub kind: LinkKind,
+    /// Who took it back.
+    pub by: MemberId,
+    /// Why.
+    pub reason: ChangeReason,
+}
+
 /// An item was dropped: by a member with a reason, or into the older item it is the same work
 /// as.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1717,6 +1745,7 @@ mod tests {
                 title: Title::parse("Rounding in invoices").unwrap(),
                 by: ALICE,
                 similar_unchecked: None,
+                parent: Some(ItemId(3)),
             }),
             EventKind::Claimed(Claimed {
                 item,

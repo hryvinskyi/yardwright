@@ -4,10 +4,13 @@
  * people say about it and its history on the right; or, in their place, what a run of it did.
  */
 
+import { claimPage } from './kanban-card-work.js';
+import { columnName } from './kanban-columns.js';
 import { EditForm, NoteForm } from './kanban-item-forms.js';
 import { CardMenu } from './kanban-menu.js';
-import { claimPage, columnName, nextSteps, reasonText } from './kanban-moves.js';
-import { Anchor, AreaTag, Avatar, Block, Icon, Linked, Outside, Priority, Reference, When, Who, plural, useCloseBeside } from './kanban-parts.js';
+import { nextSteps, recordsPulls } from './kanban-next-steps.js';
+import { Anchor, AreaTag, Avatar, Block, Hidden, Icon, Linked, Outside, Priority, Reference, When, Who, plural, useCloseBeside } from './kanban-parts.js';
+import { Parent, Relations, Waits } from './kanban-relations-view.js';
 import { Runs } from './kanban-run-view.js';
 import { SessionView } from './kanban-session.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
@@ -22,8 +25,8 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
  * @property {import('./kanban-store.js').KanbanState} state
  * @property {import('./kanban-store.js').Opened} opened
  * @property {import('./kanban-menu.js').MenuActions} actions
- * @property {import('./kanban-columns-view.js').OpenMenu | null} menu
- * @property {(menu: import('./kanban-columns-view.js').OpenMenu | null) => void} setMenu
+ * @property {import('./kanban-card-parts.js').OpenMenu | null} menu
+ * @property {(menu: import('./kanban-card-parts.js').OpenMenu | null) => void} setMenu
  * @property {() => Date} clock
  * @property {Date} now
  */
@@ -40,7 +43,7 @@ function Steps({ kanban, card, actions, menu, setMenu }) {
   /** @param {import('./kanban-menu.js').MenuKind} kind */
   const menuButton = (kind) => (/** @type {MouseEvent} */ event) => {
     if (event.currentTarget instanceof HTMLElement) {
-      setMenu(menu === null ? { id: card.id, kind, button: event.currentTarget } : null);
+      setMenu(menu === null ? { id: card.id, row: '', kind, button: event.currentTarget } : null);
     }
   };
   return h(
@@ -51,7 +54,7 @@ function Steps({ kanban, card, actions, menu, setMenu }) {
         key: step.label,
         type: 'button',
         class: `btn${at === 0 && card.column !== 'qa' && step.request !== 'stop' ? ' btn--pri' : ''}`,
-        onClick: () => kanban.ask(step.request, card.id),
+        onClick: () => kanban.ask(step.request, card.id, step.pick),
       }, step.label)
       : h(Anchor, { key: step.label, link: step.link, open: kanban.open, class: `btn${card.question ? ' btn--pri' : ''}`, children: step.label }))),
     h('button', { type: 'button', class: 'btn', 'aria-haspopup': 'menu', onClick: menuButton('moves') }, 'Move…'),
@@ -68,13 +71,14 @@ function Steps({ kanban, card, actions, menu, setMenu }) {
   );
 }
 
-/** @param {{ item: Item, card: Card | null, now: Date }} props */
-function Facts({ item, card, now }) {
+/** @param {{ kanban: import('./kanban-store.js').Kanban, item: Item, card: Card | null, writable: boolean, now: Date }} props */
+function Facts({ kanban, item, card, writable, now }) {
   const { holding } = item;
   return h(
     'dl',
     { class: 'item-facts' },
     h(Fact, { name: 'Stage', children: item.stage }),
+    item.parent === null ? null : h(Fact, { name: 'Part of', children: h(Parent, { kanban, item, writable }) }),
     holding.kind === 'held'
       ? h(Fact, {
         name: 'Held by',
@@ -104,86 +108,37 @@ function Facts({ item, card, now }) {
 }
 
 /**
- * What a person can do about a hold: lift it, or answer the run that asked. A run's own question is
- * never lifted here, as the run would wait on for an answer nobody could give any more.
- * @param {{ kanban: import('./kanban-store.js').Kanban, card: Card, hold: import('./kanban-references.js').Hold }} props
+ * The pull requests of the item. Whoever works on it by hand records another here, and takes back one
+ * that is still open.
+ * @param {{ kanban: import('./kanban-store.js').Kanban, item: Item, records: boolean }} props
  */
-function HoldStep({ kanban, card, hold }) {
-  const asked = card.reasons.some((reason) => reason.kind === 'hold' && reason.question && reason.hold.id === hold.id);
-  if (!asked) {
-    return h('button', { type: 'button', class: 'mini r', onClick: () => kanban.ask('lift', card.id, String(hold.id)) }, 'Lift…');
-  }
-  if (card.question) {
-    return h('a', { class: 'mini r', href: '/ui/questions' }, 'Answer it');
-  }
-  return card.claim?.mine === true ? h('span', { class: 'faint r' }, 'Answered') : null;
-}
-
-/**
- * What holds the item back: its holds, each with what can be done about it, and the items and areas it
- * waits for.
- * @param {{ kanban: import('./kanban-store.js').Kanban, item: Item, card: Card | null, writable: boolean, now: Date }} props
- */
-function Waits({ kanban, item, card, writable, now }) {
-  const others = card?.reasons.filter((reason) => reason.kind !== 'hold') ?? [];
-  if (item.holds.length + others.length === 0) {
-    return null;
-  }
-  return h(Block, {
-    title: 'Waits for',
-    children: h(
-      'ul',
-      { class: 'rowlist' },
-      item.holds.map((hold) => h(
-        'li',
-        { key: hold.id },
-        h(
-          'span',
-          {},
-          h('b', {}, hold.label),
-          hold.item === null ? null : [' ', h(Reference, { named: hold.item, open: kanban.open })],
-          ': ',
-          h(Linked, { text: hold.text, open: kanban.open }),
-          h(
-            'span',
-            { class: 'faint row__more' },
-            hold.detail === null ? null : `${hold.detail.replace(/\.$/, '')} · `,
-            'since ',
-            h(When, { at: hold.set, now }),
-          ),
-        ),
-        writable && card !== null && card.done === null ? h(HoldStep, { kanban, card, hold }) : null,
-      )),
-      others.map((reason, at) => h('li', { key: `other-${at}` }, h('span', {}, `It ${reasonText(reason)}.`))),
-    ),
-  });
-}
+const Pulls = ({ kanban, item: { id, pullRequests }, records }) => (pullRequests.length === 0
+  ? null
+  : h(Block, {
+    title: 'Pull requests',
+    action: records
+      ? h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('record-pr', id) }, 'Record another…')
+      : null,
+    children: h('ul', { class: 'rowlist' }, pullRequests.map(({ pr, state, deployedTo }) => h(
+      'li',
+      { key: pr.title },
+      h(Reference, { named: pr, open: kanban.open }),
+      h('span', { class: `tag${state === 'open' ? ' tag--review' : ''}` }, state),
+      deployedTo.length === 0 ? null : h('span', { class: 'r' }, `on ${deployedTo.join(', ')}`),
+      records && state === 'open'
+        ? h(
+          'button',
+          { type: 'button', class: 'mini r', onClick: () => kanban.ask('drop-pr', id, pr.title) },
+          'Take back',
+          h(Hidden, { children: ` ${pr.label}` }),
+          '…',
+        )
+        : null,
+    ))),
+  }));
 
 /** @param {{ item: Item, open: (id: number) => void }} props */
 const Work = ({ item, open }) => [
-  item.links.length === 0
-    ? null
-    : h(Block, {
-      title: 'Links',
-      children: h('ul', { class: 'rowlist' }, item.links.map(({ relation, other }, at) => h(
-        'li',
-        { key: at },
-        h('span', { class: 'faint' }, relation),
-        h(Reference, { named: other, open }),
-      ))),
-    }),
-  item.pullRequests.length === 0
-    ? null
-    : h(Block, {
-      title: 'Pull requests',
-      children: h('ul', { class: 'rowlist' }, item.pullRequests.map(({ pr, state, deployedTo }) => h(
-        'li',
-        { key: pr.title },
-        h(Reference, { named: pr, open }),
-        h('span', { class: `tag${state === 'open' ? ' tag--review' : ''}` }, state),
-        deployedTo.length === 0 ? null : h('span', { class: 'r' }, `on ${deployedTo.join(', ')}`),
-      ))),
-    }),
   item.branches.length === 0
     ? null
     : h(Block, {
@@ -302,7 +257,7 @@ function Body(props) {
       card?.closedInTracker === true
         ? h('div', { class: 'callout' }, h('p', {}, h('b', {}, 'The tracker closed it, and a claim still holds it. '), h('a', { class: 'mini', href: claimPage(card).href }, 'See the claim')))
         : null,
-      h(Facts, { item, card, now }),
+      h(Facts, { kanban, item, card, writable, now }),
       h(Runs, { kanban, item, card, control: state.control, writable, now }),
       h(Waits, { kanban, item, card, writable, now }),
       editing && board !== null
@@ -314,6 +269,8 @@ function Body(props) {
             : null,
           children: h('p', { class: 'prose' }, item.summary === null ? 'Nobody described it yet.' : h(Linked, { text: item.summary, open: kanban.open })),
         }),
+      h(Relations, { kanban, item, writable, open }),
+      h(Pulls, { kanban, item, records: writable && card !== null && recordsPulls(card) }),
       h(Work, { item, open: kanban.open }),
     ),
     h(

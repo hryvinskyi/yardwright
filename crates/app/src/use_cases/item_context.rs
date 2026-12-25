@@ -1,13 +1,15 @@
 //! An item as an agent reads it: its fields, holds, links, evidence and newest notes, and what yw
 //! computes about it, in an answer whose notes fit the budget the reader gives.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use time::OffsetDateTime;
 
+use yw_domain::dependency::DependencySource;
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
-use yw_domain::item::{ExternalRef, ItemState, Link, Note};
+use yw_domain::item::{ExternalRef, ItemState, Link, Note, Subtask, SubtaskCount};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::settings::TrackerSettings;
 use yw_domain::tracker::{IssueNumber, TrackerRepo};
@@ -18,6 +20,7 @@ use crate::error::{AppError, Missing};
 use crate::item_facts::ComputedLinks;
 use crate::named::Names;
 use crate::ports::Store;
+use crate::records::ItemRecord;
 use crate::work::Work;
 
 /// The most bytes of one piece of evidence the context shows.
@@ -44,8 +47,20 @@ pub struct ItemContext {
     /// The issue yw writes the item to, when its reference names one of a repository the project
     /// tracks.
     pub published: Option<ExternalRef>,
+    /// The item it is part of.
+    pub parent: Option<ItemRecord>,
+    /// What is part of it, in queue order.
+    pub subtasks: Vec<ItemRecord>,
+    /// How many of its subtasks are done; `None` when there is none to count.
+    pub subtask_count: Option<SubtaskCount>,
+    /// What it is blocked by, finished items among them, ordered by id.
+    pub waits_for: Vec<Blocker>,
+    /// What is blocked by it, ordered by id.
+    pub holds_back: Vec<ItemRecord>,
     /// Every link from or to it, in the order they were recorded.
     pub links: Vec<Link>,
+    /// The other items its links and its holds name, by id.
+    pub mentioned: BTreeMap<ItemId, ItemRecord>,
     /// The evidence given on it, in the order it was given.
     pub evidence: Vec<EvidenceExcerpt>,
     /// Its newest notes, newest first, as many as the budget holds.
@@ -54,6 +69,15 @@ pub struct ItemContext {
     pub notes_left_out: usize,
     /// Its pull requests and footprints.
     pub computed: ComputedLinks,
+}
+
+/// An item that another one is blocked by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocker {
+    /// The item.
+    pub item: ItemRecord,
+    /// Who recorded that the other waits for it.
+    pub source: DependencySource,
 }
 
 /// The start of a piece of evidence, and its whole size.
@@ -110,7 +134,49 @@ impl GetItemContext {
             .item_state(project, id)
             .await?
             .ok_or(AppError::NotFound(Missing::Item(id)))?;
+        let subtasks: Vec<Subtask> = work
+            .subtasks(project)
+            .await?
+            .into_iter()
+            .filter(|part| part.parent == id)
+            .collect();
+        let edges = work.dependencies(project).await?;
+        let parts: Vec<ItemId> = subtasks.iter().map(|part| part.item).collect();
+        let blockers: Vec<(ItemId, DependencySource)> = edges
+            .iter()
+            .filter(|edge| edge.item == id)
+            .map(|edge| (edge.blocked_by, edge.source))
+            .collect();
+        let waiting: Vec<ItemId> = edges
+            .iter()
+            .filter(|edge| edge.blocked_by == id)
+            .map(|edge| edge.item)
+            .collect();
         let links = work.links_of(project, id).await?;
+        let mentioned: BTreeSet<ItemId> = links
+            .iter()
+            .map(|link| if link.from == id { link.to } else { link.from })
+            .chain(state.holds.iter().filter_map(|hold| hold.kind.waits_for()))
+            .collect();
+        let related: BTreeSet<ItemId> = parts
+            .iter()
+            .chain(&waiting)
+            .copied()
+            .chain(blockers.iter().map(|(blocker, _)| *blocker))
+            .chain(state.parent)
+            .chain(mentioned.iter().copied())
+            .collect();
+        let related: BTreeMap<ItemId, ItemRecord> = work
+            .items_of(project, &related)
+            .await?
+            .into_iter()
+            .map(|item| (item.id, item))
+            .collect();
+        let named = |ids: &[ItemId]| -> Vec<ItemRecord> {
+            ids.iter()
+                .filter_map(|id| related.get(id).cloned())
+                .collect()
+        };
         let given = work.evidence_given(project, id).await?;
         let notes = work.notes_of(project, id).await?;
         let mut computed = work.computed_links(project, id).await?;
@@ -170,7 +236,25 @@ impl GetItemContext {
                 .as_ref()
                 .and_then(|reference| self.ref_schemes.link(reference)),
             published,
+            parent: state.parent.and_then(|id| related.get(&id).cloned()),
+            subtasks: named(&parts),
+            subtask_count: SubtaskCount::of(&subtasks),
+            waits_for: blockers
+                .iter()
+                .filter_map(|(id, source)| {
+                    let item = related.get(id)?.clone();
+                    Some(Blocker {
+                        item,
+                        source: *source,
+                    })
+                })
+                .collect(),
+            holds_back: named(&waiting),
             state,
+            mentioned: mentioned
+                .iter()
+                .filter_map(|id| Some((*id, related.get(id)?.clone())))
+                .collect(),
             links,
             evidence,
             notes,

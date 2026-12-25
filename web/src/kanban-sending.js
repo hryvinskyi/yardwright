@@ -6,15 +6,12 @@
  * its way its forms are locked, so what was kept is what was sent, and is forgotten once it is made.
  */
 
-import { askedAbout, refusalText, saidOf, similarIn } from './kanban-outcomes.js';
+import { askedAbout, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
 import { changeOf } from './kanban-requests.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
 /** @typedef {import('./kanban-filled.js').Entries} Entries */
 /** @typedef {import('./kanban-requests.js').Similar} Similar */
-
-/** What a person reads when a change got no answer. */
-const UNKNOWN = 'No answer came, so this may or may not be done. Look at the board before you send it again.';
 
 /** What a person reads when a form would change nothing. */
 const UNCHANGED = 'Nothing is changed yet.';
@@ -42,6 +39,8 @@ const BROKEN = 'Something went wrong here. Reload the page and look at the board
  * @property {(change: import('./kanban-gateway.js').Change) => Promise<import('./kanban-gateway.js').ChangeOutcome>} deliver
  * @property {(ask: Ask) => Promise<void>} readBack reads the board again, and whatever else shows what
  *   the request did
+ * @property {() => import('./kanban-outcomes.js').NameOf} namesNow the names items go by at this moment: a
+ *   change can take one off the board before its answer comes
  * @property {(words: string) => void} say
  * @property {() => void} redraw
  * @property {() => void} onSignedOut
@@ -51,11 +50,12 @@ const BROKEN = 'Something went wrong here. Reload the page and look at the board
 const UNSENT = Object.freeze({ sending: false, refusal: null, done: 0 });
 
 /**
- * The requests that are about what was picked with them: one hold of an item, one run of it, or one
- * request to a machine.
+ * The requests that are about what was picked with them: one hold of an item, one run of it, one
+ * request to a machine, the item it is taken out of, one thing it waits for, one link, one pull request,
+ * whom a message goes to, or what a new item is started from.
  * @type {ReadonlySet<Ask>}
  */
-const OF_PICK = new Set(/** @type {const} */ (['lift', 'stop', 'resume', 'withdraw']));
+const OF_PICK = new Set(/** @type {const} */ (['new', 'lift', 'stop', 'resume', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write']));
 
 /**
  * The request a form is about. Each hold of an item is lifted by a request of its own, and so are its
@@ -67,7 +67,7 @@ const OF_PICK = new Set(/** @type {const} */ (['lift', 'stop', 'resume', 'withdr
 const keyOf = (ask, id, pick = '') => `${ask} ${id ?? ''} ${OF_PICK.has(ask) ? pick : ''}`;
 
 /** @param {SendingDeps} deps */
-export function createSending({ deliver, readBack, say, redraw, onSignedOut }) {
+export function createSending({ deliver, readBack, namesNow, say, redraw, onSignedOut }) {
   /** @type {Map<string, Entries>} */
   const drafts = new Map();
   /** @type {Map<string, Progress>} */
@@ -98,17 +98,34 @@ export function createSending({ deliver, readBack, say, redraw, onSignedOut }) {
     /** @param {Ask} ask @param {number | null} id @param {string} [pick] */
     progress: (ask, id, pick) => progressOf(keyOf(ask, id, pick)),
 
-    /** What was typed into a form and is not made yet. @param {Ask} ask @param {number | null} id @returns {Entries} */
-    draft: (ask, id) => drafts.get(keyOf(ask, id)) ?? [],
+    /**
+     * What was typed into a form and is not made yet.
+     * @param {Ask} ask
+     * @param {number | null} id
+     * @param {string} [pick]
+     * @returns {Entries}
+     */
+    draft: (ask, id, pick) => drafts.get(keyOf(ask, id, pick)) ?? [],
 
-    /** Keeps what is typed into a form until it is made. @param {Ask} ask @param {number | null} id @param {Entries} entries */
-    keep(ask, id, entries) {
-      drafts.set(keyOf(ask, id), entries);
+    /**
+     * Keeps what is typed into a form until it is made.
+     * @param {Ask} ask
+     * @param {number | null} id
+     * @param {Entries} entries
+     * @param {string} [pick]
+     */
+    keep(ask, id, entries, pick) {
+      drafts.set(keyOf(ask, id, pick), entries);
     },
 
-    /** Forgets what was typed into a form, and what was refused of it. @param {Ask} ask @param {number | null} id */
-    forget(ask, id) {
-      const key = keyOf(ask, id);
+    /**
+     * Forgets what was typed into a form, and what was refused of it.
+     * @param {Ask} ask
+     * @param {number | null} id
+     * @param {string} [pick]
+     */
+    forget(ask, id, pick) {
+      const key = keyOf(ask, id, pick);
       drafts.delete(key);
       requests.set(key, { ...progressOf(key), refusal: null });
     },
@@ -129,6 +146,7 @@ export function createSending({ deliver, readBack, say, redraw, onSignedOut }) {
       if (change === null) {
         return refuse(key, { why: UNCHANGED, similar });
       }
+      const nameOf = namesNow();
       go(key, { sending: true });
       try {
         const answer = await deliver(change);
@@ -141,9 +159,9 @@ export function createSending({ deliver, readBack, say, redraw, onSignedOut }) {
         }
         if (answer.kind === 'unknown') {
           readBack(ask);
-          return refuse(key, { why: UNKNOWN, similar });
+          return refuse(key, { why: unansweredText(ask), similar });
         }
-        say(saidOf(ask, about, answer.body));
+        say(saidOf(ask, about, answer.body, filled, nameOf));
         await readBack(ask);
         drafts.delete(key);
         go(key, { sending: false, refusal: null, done: progressOf(key).done + 1 });

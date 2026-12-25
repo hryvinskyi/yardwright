@@ -5,7 +5,7 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 use yw_domain::commit::CommitSha;
-use yw_domain::ids::{HoldId, ItemId};
+use yw_domain::ids::HoldId;
 use yw_domain::item::{Hold, HoldKind, ItemMilestone, NeedsPerson, UntilCommit, UntilItem};
 
 use crate::ui::links::{LinkContext, LinkedText, TicketView};
@@ -45,11 +45,6 @@ trait Waiting {
     /// The words for the wait.
     fn wait(&self, links: &LinkContext) -> Wait;
 
-    /// The item the hold waits for, when it waits for one.
-    fn waits_on(&self) -> Option<ItemId> {
-        None
-    }
-
     /// Whether it waits for a person, who alone lifts it.
     fn needs_person(&self) -> bool {
         false
@@ -69,10 +64,6 @@ impl Waiting for UntilItem {
             item: Some(TicketView::of_item(self.item, links)),
             detail: None,
         }
-    }
-
-    fn waits_on(&self) -> Option<ItemId> {
-        Some(self.item)
     }
 }
 
@@ -112,11 +103,6 @@ fn waiting(kind: &HoldKind) -> &dyn Waiting {
 /// The first characters of a commit's name.
 pub(super) fn short(commit: &CommitSha) -> String {
     commit.as_str().chars().take(SHORT_COMMIT).collect()
-}
-
-/// The item a hold waits for, when it waits for one.
-pub(super) fn waits_on(hold: &Hold) -> Option<ItemId> {
-    waiting(&hold.kind).waits_on()
 }
 
 /// Whether the hold waits for a person.

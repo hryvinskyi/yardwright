@@ -13,6 +13,7 @@ use yw_client::api::{
 };
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
+use yw_domain::item::ItemStatus;
 use yw_domain::program::Sender;
 use yw_domain::radar::OverlapKind;
 use yw_domain::review::PrRef;
@@ -145,12 +146,16 @@ pub fn item_line(item: &Item) -> String {
     if let Some(reference) = &item.external_ref {
         let _ = write!(line, " {reference}");
     }
-    let status = serde_json::to_value(item.status)
+    let _ = write!(line, " {} [{}]", item.title, status_word(item.status));
+    line
+}
+
+/// The word a line says an item's claim state with, the one every answer uses.
+pub fn status_word(status: ItemStatus) -> String {
+    serde_json::to_value(status)
         .ok()
         .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_default();
-    let _ = write!(line, " {} [{status}]", item.title);
-    line
+        .unwrap_or_default()
 }
 
 /// How a line names an item an answer mentions: by its reference when it has one, else `#<id>`.

@@ -84,6 +84,8 @@ pub struct ReadyView {
     pub ready: Vec<ReadyEntry>,
     /// The open items that are not ready, in the same order.
     pub excluded: Vec<ExcludedEntry>,
+    /// Every item of the project in queue order, whoever holds it and however far it got.
+    pub queue: Vec<ItemId>,
 }
 
 /// One page of the ready list.
@@ -238,9 +240,9 @@ impl ReadyScope<'_> {
         let items = work.items(project, &ItemFilter::default()).await?;
         let claims = work.claims(project).await?;
         let graph = work.dependencies(project).await?;
-        let ranks: BTreeMap<ItemId, Rank> = work
-            .queue(project)
-            .await?
+        let queued = work.queue(project).await?;
+        let queue = queued.iter().map(|queued| queued.id).collect();
+        let ranks: BTreeMap<ItemId, Rank> = queued
             .into_iter()
             .map(|queued| (queued.id, queued.rank))
             .collect();
@@ -275,7 +277,7 @@ impl ReadyScope<'_> {
             names,
             schemes: self.schemes,
         }
-        .view(list)?;
+        .view(list, queue)?;
         let places = ranks
             .into_iter()
             .map(|(id, rank)| (id, QueuePosition { rank, id }))
@@ -292,7 +294,7 @@ struct Naming<'a> {
 }
 
 impl Naming<'_> {
-    fn view(&self, list: ReadyList) -> Result<ReadyView, AppError> {
+    fn view(&self, list: ReadyList, queue: Vec<ItemId>) -> Result<ReadyView, AppError> {
         let ready = list
             .ready
             .into_iter()
@@ -324,7 +326,11 @@ impl Naming<'_> {
                 })
             })
             .collect::<Result<_, AppError>>()?;
-        Ok(ReadyView { ready, excluded })
+        Ok(ReadyView {
+            ready,
+            excluded,
+            queue,
+        })
     }
 
     fn reason(&self, reason: NotReady) -> Result<NamedNotReady, AppError> {

@@ -208,7 +208,10 @@ pub fn router(
         .route("/v1/items/{id}/drop", post(routes::item_work::drop))
         .route("/v1/items/{id}/publish", post(routes::item_work::publish))
         .route("/v1/items/{id}/evidence", post(routes::item_work::evidence))
-        .route("/v1/items/{id}/links", post(routes::item_work::link))
+        .route(
+            "/v1/items/{id}/links",
+            post(routes::item_work::link).delete(routes::item_work::unlink),
+        )
         .route("/v1/items/{id}/history", get(routes::item_work::history))
         .route(
             "/v1/items/{id}/dependencies",

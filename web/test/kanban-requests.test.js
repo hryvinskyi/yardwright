@@ -39,6 +39,43 @@ const SENT = [
   ['work comes back from QA alone', 'from-qa', [['reason', 'Fails']], { method: 'POST', path: '/items/7/stage', body: { stage: 'claimed', reason: 'Fails', only_from: ['ready_for_qa'] } }],
   ['work comes back from review alone', 'to-work', [['reason', 'More']], { method: 'POST', path: '/items/7/stage', body: { stage: 'claimed', reason: 'More', only_from: ['in_review'] } }],
   ['an item is dropped for a reason', 'drop', [['reason', 'Not needed']], { method: 'POST', path: '/items/7/drop', body: { reason: 'Not needed' } }],
+  [
+    'a subtask is created as part of its item',
+    'new',
+    [['pick', 'part-of:40'], ['parent', '40'], ['title', 'Round the tax'], ['summary', ''], ['priority', '2']],
+    { method: 'POST', path: '/items', body: { title: 'Round the tax', summary: '', priority: 2, parent: 40 } },
+  ],
+  ['an item becomes part of another', 'part-of', [['item', '40'], ['reason', 'One release']], { method: 'PATCH', path: '/items/7', body: { parent: 40, reason: 'One release' } }],
+  ['an item is taken out of what it is part of', 'apart', [['parent', '40'], ['reason', 'On its own']], { method: 'PATCH', path: '/items/7', body: { parent: null, only_from_parent: 40, reason: 'On its own' } }],
+  ['an item waits for another', 'wait', [['item', '9']], { method: 'POST', path: '/items/7/dependencies', body: { blocked_by: 9 } }],
+  ['an item stops waiting for another', 'wait-no-more', [['item', '9']], { method: 'DELETE', path: '/items/7/dependencies?blocked_by=9' }],
+  ['an item is linked to another', 'link', [['item', '9'], ['kind', 'follow_up']], { method: 'POST', path: '/items/7/links', body: { to: 9, kind: 'follow_up' } }],
+  [
+    'a link is taken back from the item it was recorded on, whichever window it is asked in',
+    'unlink',
+    [['from', '9'], ['to', '7'], ['kind', 'sibling'], ['reason', 'Not & never']],
+    { method: 'DELETE', path: '/items/9/links?to=7&kind=sibling&reason=Not+%26+never' },
+  ],
+  ['a pull request is recorded by its name', 'record-pr', [['pr', 'acme/widgets#73']], { method: 'POST', path: '/items/7/review', body: { pr: 'acme/widgets#73' } }],
+  [
+    'a pull request is recorded by its link, and may be one of several',
+    'record-pr',
+    [['pr', 'https://github.com/acme/widgets/pull/73/files'], ['more', 'yes']],
+    { method: 'POST', path: '/items/7/review', body: { pr: 'acme/widgets#73', more: true } },
+  ],
+  [
+    'a link of another host names its pull request too',
+    'record-pr',
+    [['pr', 'https://git.example.com/acme/tools/widgets/-/merge_requests/73']],
+    { method: 'POST', path: '/items/7/review', body: { pr: 'acme/tools/widgets#73' } },
+  ],
+  ['a pull request recorded by mistake is taken back', 'drop-pr', [['pr', 'acme/widgets#73']], { method: 'POST', path: '/items/7/review/drop', body: { pr: 'acme/widgets#73' } }],
+  [
+    'a message goes to the holder about the item',
+    'write',
+    [['to', 'bob'], ['subject', '#7 Round the totals'], ['body', 'Half up?']],
+    { method: 'POST', path: '/threads', body: { item: 7, to: 'bob', subject: '#7 Round the totals', body: 'Half up?' } },
+  ],
   ['a comment stays in yw unless it is posted on the issue', 'note', [['text', 'See the log']], { method: 'POST', path: '/items/7/notes', body: { text: 'See the log' } }],
 ];
 
@@ -64,8 +101,10 @@ test('an edit sends only what the person changed, and clears a field they emptie
   });
 });
 
-test('lifting a hold that is gone sends nothing', () => {
-  assert.equal(changeOf('lift', { id: 7, label: '#7' }, filledWith([['reason', 'Decided']]), []), null);
+test('what is gone since its form was opened is not asked to go again', () => {
+  for (const ask of /** @type {const} */ (['lift', 'wait-no-more', 'unlink', 'apart'])) {
+    assert.equal(changeOf(ask, { id: 7, label: '#7' }, filledWith([['reason', 'Decided']]), []), null, ask);
+  }
 });
 
 test('a creation is sent with how the item relates to each similar one', () => {

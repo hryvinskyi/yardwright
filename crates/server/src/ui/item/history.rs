@@ -8,6 +8,7 @@ use time::OffsetDateTime;
 
 use yw_app::named::NamedEvent;
 use yw_app::use_cases::HistoryPage;
+use yw_domain::event::{EventKind, ItemCreated};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, MemberId};
 use yw_domain::item::{FieldChange, ItemField, Stage};
@@ -101,7 +102,13 @@ impl HistoryRow {
         Self {
             at: moment(named.event.at, now),
             who: member_of(payload, named).map(PersonView::of),
-            label: kind_words(named.event.kind.name()),
+            label: match &named.event.kind {
+                EventKind::ItemCreated(ItemCreated {
+                    parent: Some(parent),
+                    ..
+                }) => format!("created the item as part of #{parent}"),
+                kind => kind_words(kind.name()),
+            },
             reason: reason_of(payload),
             changes,
         }
@@ -141,6 +148,7 @@ const fn field_words(field: ItemField) -> &'static str {
         ItemField::WorkType => "Work type",
         ItemField::Summary => "Summary",
         ItemField::AreasHint => "Areas",
+        ItemField::Parent => "Part of",
     }
 }
 
@@ -156,6 +164,7 @@ fn kind_words(kind: &str) -> String {
         "hold_lifted" => "lifted a hold",
         "note_added" => "wrote a note",
         "linked" => "linked it to another item",
+        "unlinked" => "took a link to another item back",
         "item_dropped" => "dropped it",
         "stage_changed" => "moved its stage",
         "evidence_given" => "gave evidence",

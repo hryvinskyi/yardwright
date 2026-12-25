@@ -21,6 +21,10 @@ const body = (over) => ({
     ticket: { label: '#7', title: '#7', main: { href: '/ui/kanban/items/7', outside: false }, out: null, out_name: '' },
     title: 'Round the totals',
     priority: 2,
+    place: 0,
+    created: { iso: '2026-03-01T08:00:00Z' },
+    parent: null,
+    subtasks: null,
     areas: [],
     column: 'ready',
     claim: null,
@@ -42,6 +46,9 @@ test('an answer of another shape is refused, naming where it differs', () => {
     [{ run: { run: 'r-0123456789ab', state: 'dreaming', held_up: false, round: 1, checks: null } }, '$.cards[0].run.state'],
     [{ run: { run: 'r-0123456789ab', state: 'checking', held_up: false, round: 1, checks: null, machine: { id: 'a11' } } }, '$.cards[0].run.machine.host'],
     [{ areas: [{ label: 'billing', full: 'api:billing', href: 'https://example.com/' }] }, '$.cards[0].areas[0].href'],
+    [{ created: { iso: 'long ago' } }, '$.cards[0].created.iso'],
+    [{ parent: { id: 40, title: 'Refunds' } }, '$.cards[0].parent.ticket'],
+    [{ subtasks: { done: 2 } }, '$.cards[0].subtasks.of'],
     [{ done: { by: { handle: 'bob', initials: 'BO', colour: 2, href: '/ui/claims' }, at: { iso: 'yesterday' } } }, '$.cards[0].done.at.iso'],
   ];
   for (const [over, path] of broken) {

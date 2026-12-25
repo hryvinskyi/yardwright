@@ -22,7 +22,7 @@ use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::import::BatchRefused;
-use yw_domain::item::{CreateRefused, ItemError};
+use yw_domain::item::{CreateRefused, ItemError, ParentRefused};
 use yw_domain::message::{AckRefused, RecipientsError};
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::settings::AreaLookupError;
@@ -288,7 +288,8 @@ fn item_status(refused: &ItemError) -> StatusCode {
         | ItemError::ItemNotOpen { .. }
         | ItemError::InvalidStageMove { .. }
         | ItemError::EvidenceNotAccepted { .. }
-        | ItemError::HoldAlreadyMet { .. } => StatusCode::CONFLICT,
+        | ItemError::HoldAlreadyMet { .. }
+        | ItemError::LinkStays => StatusCode::CONFLICT,
         ItemError::StageMismatch { .. } => StatusCode::INTERNAL_SERVER_ERROR,
         ItemError::Severity
         | ItemError::NotInList { .. }
@@ -400,6 +401,7 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::Grant(GrantRefused::GranteeHasNoClaim)
         | AppError::AskGrant(AskRefused::NoLiveClaim)
         | AppError::Dependency(DependencyRefused::Cycle)
+        | AppError::Parent(ParentRefused::Cycle)
         | AppError::ProjectMoved { .. }
         | AppError::Ack(AckRefused::NotRequired)
         | AppError::Slot(Refusal {
@@ -452,6 +454,7 @@ fn status_of(error: &AppError) -> StatusCode {
         )
         | AppError::Settings(_)
         | AppError::Dependency(DependencyRefused::SelfDependency)
+        | AppError::Parent(ParentRefused::Itself)
         | AppError::Batch(
             BatchRefused::TooMany { .. }
             | BatchRefused::CompleteWithoutSource
@@ -948,6 +951,16 @@ mod tests {
                 AppError::Dependency(DependencyRefused::SelfDependency),
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "self_dependency",
+            ),
+            (
+                AppError::Parent(ParentRefused::Cycle),
+                StatusCode::CONFLICT,
+                "parent_cycle",
+            ),
+            (
+                AppError::Parent(ParentRefused::Itself),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "own_parent",
             ),
             (
                 AppError::Batch(BatchRefused::TooMany { max: 500 }),

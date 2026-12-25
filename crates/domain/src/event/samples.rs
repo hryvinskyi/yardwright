@@ -66,6 +66,7 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             title: Title::parse("Rounding in invoices").unwrap(),
             by: ALICE,
             similar_unchecked: Some(ChangeReason::parse("imported from the old board").unwrap()),
+            parent: Some(OTHER),
         }),
         EventKind::Claimed(Claimed {
             item: ITEM,
@@ -405,6 +406,13 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             to: ITEM,
             kind: LinkKind::FollowUp,
             by: ALICE,
+        }),
+        EventKind::Unlinked(Unlinked {
+            from: OTHER,
+            to: ITEM,
+            kind: LinkKind::FollowUp,
+            by: BOB,
+            reason: ChangeReason::parse("the work was split another way").unwrap(),
         }),
         EventKind::ItemDropped(ItemDropped {
             item: OTHER,

@@ -26,18 +26,20 @@ use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 
-use yw_app::use_cases::ClaimItemInput;
+use yw_app::use_cases::{Addressees, ClaimItemInput, StartThreadInput};
+use yw_domain::handle::Handle;
+use yw_domain::message::{Body, Importance, Subject};
 
 use crate::auth::{Authed, Caller};
 use crate::error::ApiError;
-use crate::fields::item_in_path;
+use crate::fields::{item_in_body, item_in_path, parse_required};
 use crate::http::AppState;
-use crate::routes::{claims, dependencies, item_work, items};
+use crate::routes::{claims, dependencies, item_work, items, review, threads};
 use crate::ui::kanban;
 use crate::ui::run_control;
 use crate::ui::run_feed;
 use crate::ui::session::ScriptSession;
-use crate::ui::web_session::browser_session;
+use crate::ui::web_session::{browser_session, web_label};
 
 /// The header a script sends the page's form token in.
 pub const FORM_TOKEN_HEADER: &str = "x-form-token";
@@ -54,7 +56,14 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/api/items", post(items::create))
         .route("/ui/api/items/{id}", patch(item_work::edit))
         .route("/ui/api/items/{id}/move", post(item_work::move_item))
-        .route("/ui/api/items/{id}/dependencies", post(dependencies::add))
+        .route(
+            "/ui/api/items/{id}/dependencies",
+            post(dependencies::add).delete(dependencies::remove),
+        )
+        .route(
+            "/ui/api/items/{id}/links",
+            post(item_work::link).delete(item_work::unlink),
+        )
         .route("/ui/api/items/{id}/holds", post(item_work::hold))
         .route("/ui/api/items/{id}/holds/{hold}", delete(item_work::lift))
         .route("/ui/api/items/{id}/notes", post(item_work::note))
@@ -62,6 +71,9 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/api/items/{id}/drop", post(item_work::drop))
         .route("/ui/api/items/{id}/claim", post(claim))
         .route("/ui/api/items/{id}/release", post(claims::release))
+        .route("/ui/api/items/{id}/review", post(review::start))
+        .route("/ui/api/items/{id}/review/drop", post(review::drop))
+        .route("/ui/api/threads", post(write_to))
         .route_layer(middleware::from_fn_with_state(state, admit))
 }
 
@@ -126,4 +138,46 @@ async fn claim(
         branches: BTreeMap::new(),
     };
     claims::claim_item(&state, &actor, input, None).await
+}
+
+/// The body of a message to a member about an item, written in the browser.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageBody {
+    /// The item it is about.
+    item: Option<u64>,
+    /// The handle of the member it goes to.
+    to: Option<String>,
+    /// Its subject.
+    subject: Option<String>,
+    /// What it says.
+    body: Option<String>,
+}
+
+/// `POST /ui/api/threads`: starts a conversation with one member about an item, signed as written
+/// in the browser, and answers what `POST /v1/threads` answers.
+///
+/// # Errors
+/// As `POST /v1/threads`; `invalid_request` for a missing `item` or `to` as well.
+async fn write_to(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    body: Result<Json<MessageBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Json(body) = body?;
+    let input = StartThreadInput {
+        subject: parse_required("subject", body.subject.as_deref(), Subject::parse)?,
+        to: Addressees::Members(vec![parse_required(
+            "to",
+            body.to.as_deref(),
+            Handle::parse,
+        )?]),
+        item: Some(item_in_body("item", body.item)?),
+        label: web_label()?,
+        body: parse_required("body", body.body.as_deref(), Body::parse)?,
+        importance: Importance::Normal,
+        ack_required: false,
+    };
+    threads::start_with(&state, &actor, input).await
 }

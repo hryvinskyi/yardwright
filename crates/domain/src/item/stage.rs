@@ -127,6 +127,7 @@ const fn row(kind: &EventKind) -> Move {
         | EventKind::HoldLifted(_)
         | EventKind::NoteAdded(_)
         | EventKind::Linked(_)
+        | EventKind::Unlinked(_)
         | EventKind::EvidenceGiven(_)
         | EventKind::ItemPublished(_)
         | EventKind::AreasReturned(_)

@@ -276,6 +276,7 @@ fn state(stage: Stage, status: ItemStatus) -> ItemState {
         environment: None,
         work_type: Some(WorkType::restore("code").unwrap()),
         summary: Summary::parse("").unwrap(),
+        parent: None,
         rank: Rank::parse("V").unwrap(),
         holds: Vec::new(),
         stage,

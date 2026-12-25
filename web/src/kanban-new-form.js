@@ -6,9 +6,11 @@
 
 import { opensIssue } from './kanban-cards.js';
 import { filledWith } from './kanban-filled.js';
-import { Choice, Field, Publish, Sorting } from './kanban-form-parts.js';
+import { nameIn, offered } from './kanban-find-item.js';
+import { Choice, Field, Publish, Sorting, Stops } from './kanban-form-parts.js';
+import { copyOf, copyPicked, parentPicked } from './kanban-new-item.js';
 import { ANSWER } from './kanban-requests.js';
-import { h, useState } from './preact.js';
+import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** How an item can relate to a similar one, in words. */
 const RELATIONS = Object.freeze([
@@ -31,18 +33,19 @@ const because = (tracker, severity) => (opensIssue(tracker, severity)
 
 /**
  * @param {{
+ *   board: import('./kanban-cards.js').Board,
  *   similar: readonly import('./kanban-requests.js').Similar[],
  *   kept: import('./kanban-filled.js').Filled,
  * }} props
  */
-const Relations = ({ similar, kept }) => h(
+const Relations = ({ board, similar, kept }) => h(
   'fieldset',
   { class: 'similar' },
   h('legend', {}, 'Already open'),
   similar.map((item) => h(
     'div',
     { class: 'similar__row', key: item.id },
-    h('label', { for: `kb-${ANSWER}${item.id}` }, h('span', { class: 'ref' }, `#${item.id}`), ' ', item.title),
+    h('label', { for: `kb-${ANSWER}${item.id}` }, h('span', { class: 'ref' }, nameIn(board.cards, String(item.id))), ' ', item.title),
     h(
       'select',
       { class: 'input', id: `kb-${ANSWER}${item.id}`, name: `${ANSWER}${item.id}`, required: true },
@@ -56,16 +59,59 @@ const Relations = ({ similar, kept }) => h(
   )),
 );
 
+/** What the new item will be part of. @param {{ board: import('./kanban-cards.js').Board, parent: string }} props */
+function Parent({ board, parent }) {
+  const card = board.cards.find((one) => String(one.id) === parent);
+  return [
+    h('p', { class: 'dlg__item' }, `Part of ${card === undefined ? `#${parent}` : offered(card)}`),
+    h('input', { type: 'hidden', name: 'parent', value: parent }),
+  ];
+}
+
+/**
+ * Why the form of a copy cannot be filled in yet, by how the read of its item goes.
+ * @type {Readonly<Record<import('./kanban-brief.js').Brief['status'], string>>}
+ */
+const NOT_READ = Object.freeze({
+  reading: 'Reading the item…',
+  shown: 'Reading the item…',
+  missing: 'That item is not here any more.',
+  failed: 'The item could not be read. Close this form and open it again.',
+});
+
+/**
+ * The form of a new item. A copy waits until its item is read, unless its text was typed before.
+ * @param {import('./kanban-dialog.js').BodyProps} props
+ * @returns {import('./kanban-dialog.js').Fields}
+ */
+export function newItem(props) {
+  const { pick, draft, brief } = props;
+  if (copyPicked(pick) === null || draft.length > 0) {
+    return { fields: h(NewItem, props), stops: null };
+  }
+  if (brief.item === null) {
+    const stops = NOT_READ[brief.status];
+    return { fields: h(Stops, { why: stops }), stops };
+  }
+  return { fields: h(NewItem, { ...props, draft: copyOf(brief.item) }), stops: null };
+}
+
 /** @param {import('./kanban-dialog.js').BodyProps} props */
-export function NewItem({ board: { choices }, board, draft, similar }) {
+function NewItem({ board: { choices }, board, pick, draft, similar }) {
   const [kept] = useState(() => filledWith(draft));
+  const title = useRef(/** @type {HTMLInputElement | null} */ (null));
+  const parent = kept.text('parent') || parentPicked(pick);
+  useLayoutEffect(() => title.current?.focus(), []);
   const [severity, setSeverity] = useState(kept.text('severity'));
   const [publish, setPublish] = useState(kept.text('publish') !== '');
   return [
+    parent === '' ? null : h(Parent, { board, parent }),
+    h('input', { type: 'hidden', name: 'pick', value: pick }),
     h(Field, {
       id: 'kb-title',
       label: 'Title',
       children: h('input', {
+        ref: title,
         class: 'input',
         id: 'kb-title',
         name: 'title',
@@ -74,7 +120,7 @@ export function NewItem({ board: { choices }, board, draft, similar }) {
         defaultValue: kept.text('title'),
       }),
     }),
-    similar.length === 0 ? null : h(Relations, { similar, kept }),
+    similar.length === 0 ? null : h(Relations, { board, similar, kept }),
     h(Field, {
       id: 'kb-summary',
       label: 'What has to be true when it is done',

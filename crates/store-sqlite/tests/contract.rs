@@ -2324,6 +2324,7 @@ mod contract {
                 title: Title::parse("Fix the invoice totals").unwrap(),
                 by: ALICE,
                 similar_unchecked: None,
+                parent: Some(SECOND),
             }),
             EventKind::Claimed(Claimed {
                 item: FIRST,

@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { refusalText, saidOf, similarIn } from '../src/kanban-outcomes.js';
+import { filledWith } from '../src/kanban-filled.js';
+import { refusalText, saidOf as said, similarIn } from '../src/kanban-outcomes.js';
 
 const SUBJECT = { id: 7, label: 'widgets#7' };
+
+/**
+ * What the board says once a change is made.
+ * @param {import('../src/kanban-requests.js').Ask} ask
+ * @param {import('../src/kanban-requests.js').Subject} subject
+ * @param {unknown} body
+ * @param {import('../src/kanban-filled.js').Entries} [entries]
+ */
+const saidOf = (ask, subject, body, entries = []) => said(ask, subject, body, filledWith(entries), (id) => `widgets#${id}`);
 
 test('a creation refused for similar items names them, and another refusal names none', () => {
   assert.deepEqual(similarIn({ similar: [{ id: 4, title: 'Export the orders', status: 'open' }] }), [{ id: 4, title: 'Export the orders' }]);
@@ -19,6 +29,37 @@ test('a creation that found the item says that it created nothing', () => {
   const item = { id: 9, title: 'Export orders' };
   assert.equal(saidOf('new', SUBJECT, { item, created: true }), '“Export orders” is created.');
   assert.match(saidOf('new', SUBJECT, { item, created: false }), /was there already/);
+});
+
+test('a subtask that was there already is said not to be part of the item it was asked for', () => {
+  const asked = /** @type {const} */ ([['parent', '40']]);
+  const item = { id: 9, title: 'Round the tax' };
+  assert.equal(saidOf('new', SUBJECT, { item, parent: 40, created: true }, asked), '“Round the tax” is created as part of widgets#40.');
+  assert.equal(saidOf('new', SUBJECT, { item, parent: 40, created: false }, asked), '“Round the tax” was there already, so nothing was created.');
+  for (const parent of [null, 12]) {
+    assert.equal(
+      saidOf('new', SUBJECT, { item, parent, created: false }, asked),
+      '“Round the tax” was there already, so nothing was created, and it is not part of widgets#40.',
+    );
+  }
+});
+
+test('a link of the same work names the item that was closed; one that closed none says how it stands', () => {
+  const link = (/** @type {number | null} */ dropped, existing = false) => saidOf('link', SUBJECT, { dropped, existing }, [['item', '9'], ['kind', 'same']]);
+  assert.equal(link(9), 'widgets#9 is closed: it is the same work as widgets#7.');
+  assert.equal(link(7), 'widgets#7 is closed: it is the same work as widgets#9.');
+  assert.equal(link(null), 'widgets#7 and widgets#9 are linked.');
+  assert.equal(link(null, true), 'widgets#7 and widgets#9 were linked so already.');
+});
+
+test('what was taken back already is said to be gone', () => {
+  assert.equal(saidOf('unlink', SUBJECT, { removed: true }), 'The link is taken back.');
+  assert.equal(saidOf('unlink', SUBJECT, { removed: false }), 'The link was gone already.');
+  const out = (/** @type {readonly unknown[]} */ changes) => saidOf('apart', SUBJECT, { item: { id: 7 }, changes }, [['parent', '40']]);
+  assert.equal(out([{ field: 'parent', before: '#40', after: null }]), 'widgets#7 is taken out.');
+  assert.equal(out([]), 'widgets#7 was not part of widgets#40 any more.');
+  assert.equal(saidOf('wait-no-more', SUBJECT, { changed: true }, [['item', '9']]), 'widgets#7 does not wait for widgets#9 any more.');
+  assert.equal(saidOf('wait-no-more', SUBJECT, { changed: false }, [['item', '9']]), 'widgets#7 did not wait for widgets#9 any more.');
 });
 
 test('a claim says which areas it waits for, and it and a creation say that an issue is open for the item', () => {

@@ -382,6 +382,18 @@ export async function describeItem(baseUrl, token, itemId, summary) {
 }
 
 /**
+ * Makes an item part of another one, or of none.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {number} itemId
+ * @param {number | null} parent
+ * @returns {Promise<void>}
+ */
+export async function putUnder(baseUrl, token, itemId, parent) {
+  await send(baseUrl, token, 'PATCH', `/v1/items/${itemId}`, { parent, reason: 'The work is split another way.' }, 200);
+}
+
+/**
  * Completes the caller's claim of an item.
  * @param {string} baseUrl
  * @param {string} token the holder's token

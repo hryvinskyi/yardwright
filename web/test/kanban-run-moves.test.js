@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { mayAsk, nextSteps, planMove } from '../src/kanban-moves.js';
+import { planMove } from '../src/kanban-moves.js';
+import { mayAsk, nextSteps } from '../src/kanban-next-steps.js';
 import { RUN_STATES, runLabel } from '../src/kanban-runs.js';
 import { bob, card, claim, held, run, standing } from './kanban-sample.js';
 
@@ -76,7 +77,7 @@ test('the next steps with a run are going on with it when it stands still, and s
   assert.deepEqual(steps(preparing(true)), ['stop']);
   assert.deepEqual(steps(preparing(false)), ['claim'], 'the run of another is no reason to wait');
   assert.deepEqual(steps(nameless), []);
-  assert.deepEqual(steps({ ...atWork, claim: claim({ holder: bob, mine: false }) }), ['/ui/claims/7']);
+  assert.deepEqual(steps({ ...atWork, claim: claim({ holder: bob, mine: false }) }), ['/ui/claims/7', 'write']);
 });
 
 const STOPPED_BY_HAND = ['preparing', 'implementing', 'checking', 'rechecking', 'reviewing', 'waiting_for_ci', 'waiting_for_answer'];

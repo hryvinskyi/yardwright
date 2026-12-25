@@ -2,24 +2,25 @@
 //! hold, link, pull request, branch, piece of evidence and note. The page's template prints it, and
 //! the Kanban screen's item window reads it as JSON.
 
-use std::collections::BTreeSet;
-
 use serde::Serialize;
 use time::OffsetDateTime;
 
 use yw_app::item_facts::{PrState, ReportedPr};
+use yw_app::records::ItemRecord;
 use yw_app::use_cases::{EvidenceExcerpt, ItemContext, NamedNote};
 use yw_domain::ids::ItemId;
 use yw_domain::item::{ItemRepository, ItemStatus, Stage};
 use yw_domain::radar::Footprint;
 
 use crate::ui::item::history::HistoryView;
-use crate::ui::item::holds::{HoldRow, short, waits_on};
+use crate::ui::item::holds::{HoldRow, short};
 use crate::ui::item::links::LinkRow;
+use crate::ui::item::relations::{BlockerRow, RelatedRow};
 use crate::ui::links::{
     AreaView, BranchView, LinkContext, LinkedText, PersonView, PullRequestView, TicketView,
 };
 use crate::ui::moments::{Moment, moment};
+use crate::views::items::SubtaskCountView;
 
 /// The item page.
 #[derive(Debug, Serialize)]
@@ -52,6 +53,16 @@ pub(in crate::ui) struct ItemPageView {
     pub summary: Option<LinkedText>,
     /// Why it is not ready.
     pub holds: Vec<HoldRow>,
+    /// The item it is part of.
+    pub parent: Option<RelatedRow>,
+    /// How many of its subtasks are done; none when there is none to count.
+    pub subtask_count: Option<SubtaskCountView>,
+    /// Its subtasks, in queue order.
+    pub subtasks: Vec<RelatedRow>,
+    /// What it waits for, finished items among them.
+    pub waits_for: Vec<BlockerRow>,
+    /// What waits for it.
+    pub holds_back: Vec<RelatedRow>,
     /// Its links to other items.
     pub links: Vec<LinkRow>,
     /// Its pull requests.
@@ -163,15 +174,14 @@ pub(super) const fn stage_words(stage: Stage) -> &'static str {
     }
 }
 
-/// The items the item's holds wait for and its links name, each once.
-pub(super) fn related(context: &ItemContext) -> BTreeSet<ItemId> {
-    let id = context.state.id;
-    let waited = context.state.holds.iter().filter_map(waits_on);
-    let linked = context
-        .links
-        .iter()
-        .map(|link| if link.from == id { link.to } else { link.from });
-    waited.chain(linked).collect()
+/// Every other item the page names in a row of its own; one may come twice.
+pub(super) fn related(context: &ItemContext) -> impl Iterator<Item = &ItemRecord> {
+    let blockers = context.waits_for.iter().map(|blocker| &blocker.item);
+    (context.mentioned.values())
+        .chain(&context.parent)
+        .chain(&context.subtasks)
+        .chain(blockers)
+        .chain(&context.holds_back)
 }
 
 impl ItemPageView {
@@ -249,10 +259,30 @@ impl ItemPageView {
                 .iter()
                 .map(|hold| HoldRow::of(hold, links, now))
                 .collect(),
+            parent: context
+                .parent
+                .as_ref()
+                .map(|parent| RelatedRow::of(parent, links)),
+            subtask_count: context.subtask_count.map(SubtaskCountView::of),
+            subtasks: context
+                .subtasks
+                .iter()
+                .map(|part| RelatedRow::of(part, links))
+                .collect(),
+            waits_for: context
+                .waits_for
+                .iter()
+                .map(|blocker| BlockerRow::of(blocker, links))
+                .collect(),
+            holds_back: context
+                .holds_back
+                .iter()
+                .map(|waiting| RelatedRow::of(waiting, links))
+                .collect(),
             links: context
                 .links
                 .iter()
-                .map(|link| LinkRow::of(link, state.id, links))
+                .map(|link| LinkRow::of(link, state.id, &context.mentioned, links))
                 .collect(),
             pull_requests: context
                 .computed

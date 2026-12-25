@@ -1,9 +1,9 @@
 // @ts-check
 /**
- * What an item says to do, for the person who gives it to their agents: its title, its description and
- * its areas. It is read when the form of a claim opens and stays as it was read, whatever becomes of
- * the item meanwhile: the start names what the person has before them, and the server refuses it when
- * the item says something else by then.
+ * What an item says, for the person who gives it to their agents or copies it: its title, its
+ * description, how it is sorted and its areas. It is read when the form of a claim or of a copy opens
+ * and stays as it was read, whatever becomes of the item meanwhile: a start names what the person has
+ * before them, and the server refuses it when the item says something else by then.
  */
 
 /** @typedef {import('./kanban-item.js').Item} Item */
@@ -11,7 +11,7 @@
 /**
  * @typedef {object} Brief
  * @property {'reading' | 'shown' | 'missing' | 'failed'} status
- * @property {Pick<Item, 'digest' | 'title' | 'summary' | 'areas'> | null} item as it was read
+ * @property {Pick<Item, 'digest' | 'title' | 'summary' | 'areas' | 'fields' | 'parent'> | null} item as it was read
  */
 
 /** @type {Readonly<Brief>} */

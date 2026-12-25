@@ -5,6 +5,8 @@
 mod migrations {
     #[path = "issue_labels.rs"]
     mod issue_labels;
+    #[path = "item_parents.rs"]
+    mod item_parents;
     #[path = "run_claims.rs"]
     mod run_claims;
     #[path = "run_orders.rs"]

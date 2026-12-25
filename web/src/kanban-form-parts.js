@@ -4,7 +4,8 @@
  * well.
  */
 
-import { h } from './preact.js';
+import { itemMeant, offered } from './kanban-find-item.js';
+import { h, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 
@@ -32,6 +33,47 @@ export const Field = ({ id, label, hint, children }) => h(
   children,
   hint === undefined ? null : h('p', { class: 'hint', id: `${id}-hint` }, hint),
 );
+
+/**
+ * The item a person names in a form, picked from the cards of the board or by the number of any item
+ * of the project, and why the form cannot be sent before it names one.
+ * @param {{ board: import('./kanban-cards.js').Board, id: number | null }} props `id` is of the item the
+ *   form is about, which is no choice
+ * @returns {{ named: number | null, stops: string | null, field: Children }}
+ */
+export function useNamedItem({ board, id }) {
+  const [typed, setTyped] = useState('');
+  const others = board.cards.filter((one) => one.id !== id);
+  const named = itemMeant(board.cards, typed);
+  const shown = others.find((one) => one.id === named);
+  const itself = named !== null && named === id;
+  const stops = itself ? 'That is this very item.' : named === null ? 'Pick an item, or write its number, like #43.' : null;
+  const field = [
+    h(Field, {
+      id: 'kb-item',
+      label: 'Which item',
+      hint: named === null || itself ? '' : shown === undefined ? `#${named}, which is not on the board` : offered(shown),
+      children: [
+        h('input', {
+          class: 'input',
+          id: 'kb-item',
+          list: 'kb-items',
+          autocomplete: 'off',
+          'aria-describedby': 'kb-item-hint',
+          value: typed,
+          onInput: (/** @type {Event} */ { currentTarget }) => {
+            if (currentTarget instanceof HTMLInputElement) {
+              setTyped(currentTarget.value);
+            }
+          },
+        }),
+        h('datalist', { id: 'kb-items' }, others.map((one) => h('option', { key: one.id, value: offered(one) }))),
+      ],
+    }),
+    h('input', { type: 'hidden', name: 'item', value: named === null ? '' : String(named) }),
+  ];
+  return { named, stops, field };
+}
 
 /**
  * Why somebody changes something, which the item's history keeps. A dialog may stand over the form of

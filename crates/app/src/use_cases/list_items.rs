@@ -9,6 +9,7 @@ use crate::error::AppError;
 use crate::ports::Store;
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::ItemId;
 use yw_domain::item::{ExternalRef, ItemState, ItemStatus, Listed, Severity, Stage};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
@@ -46,6 +47,8 @@ pub struct ItemListQuery {
     /// Only items whose reference names an issue of a repository the project tracks (`true`), or
     /// only the others (`false`); with no tracker, no item is published.
     pub published: Option<bool>,
+    /// Only items that are part of this one. An item the project does not have has no part.
+    pub parent: Option<ItemId>,
 }
 
 /// An item as a list shows it.
@@ -136,6 +139,7 @@ impl ListItems {
                     })
                     .unwrap_or_default(),
             }),
+            parent: query.parent,
         };
         let size = page.size.get();
         let after = page.after.as_ref().map(QueueCursor::position);

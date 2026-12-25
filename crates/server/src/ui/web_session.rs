@@ -14,6 +14,14 @@ const HOST: &str = "web";
 const LABEL: &str = "web";
 const AGENT: &str = "browser";
 
+/// The label that signs what a person writes and claims in the browser.
+///
+/// # Errors
+/// The answer of a server that broke its own rule, when the label is not one.
+pub fn web_label() -> Result<SessionLabel, ApiError> {
+    SessionLabel::parse(LABEL).map_err(|_| ApiError::internal())
+}
+
 /// The browser session of `actor`.
 ///
 /// # Errors
@@ -21,7 +29,7 @@ const AGENT: &str = "browser";
 pub async fn browser_session(state: &AppState, actor: &Actor) -> Result<SessionId, ApiError> {
     let input = RegisterSessionInput {
         host: HostName::parse(HOST).map_err(|_| ApiError::internal())?,
-        label: SessionLabel::parse(LABEL).map_err(|_| ApiError::internal())?,
+        label: web_label()?,
         agent: AgentLabel::parse(AGENT).map_err(|_| ApiError::internal())?,
         push: false,
     };

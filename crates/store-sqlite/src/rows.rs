@@ -32,6 +32,7 @@ mod sessions;
 mod settings;
 mod slots;
 mod store_steps;
+mod subtasks;
 mod threads;
 mod tokens;
 mod tracker_actions;

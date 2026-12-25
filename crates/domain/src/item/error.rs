@@ -84,6 +84,9 @@ pub enum ItemError {
     /// An item cannot be linked to itself.
     #[error("an item cannot be linked to itself")]
     LinkToItself,
+    /// The link says why an item was closed.
+    #[error("a 'same' link stays: it closed one of the two items, which would not open again")]
+    LinkStays,
     /// Dropping the item would leave a claim on a dropped item.
     #[error("the item is claimed: its holder releases it before it can be dropped")]
     ClaimedItemCannotBeDropped,
@@ -153,6 +156,7 @@ impl ItemError {
             Self::RanksOutOfOrder { .. } => "ranks_out_of_order",
             Self::StageMismatch { .. } => "stage_mismatch",
             Self::LinkToItself => "link_to_itself",
+            Self::LinkStays => "link_stays",
             Self::ClaimedItemCannotBeDropped => "claimed_item_cannot_be_dropped",
             Self::ItemNotOpen { .. } => "item_not_open",
             Self::InvalidStageMove { .. } => "invalid_stage_move",

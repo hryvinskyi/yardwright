@@ -15,7 +15,7 @@ use yw_app::records::SourceKey;
 use yw_app::use_cases::{
     AddNoteInput, DependencyChange, DropItemInput, EditItemInput, EditedItem, GiveEvidenceInput,
     HoldAsk, HoldItemInput, HoldMade, LiftHoldInput, LinkItemsInput, MoveItemInput, MoveTo,
-    PublishOutcome, RunNote, RunNoteKind, RunQuestionHold, SetStageInput,
+    PublishOutcome, RunNote, RunNoteKind, RunQuestionHold, SetStageInput, UnlinkItemsInput,
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId, NoteId};
@@ -27,9 +27,12 @@ use yw_domain::repo::RepoId;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::{hold_in_path, item_in_body, item_in_path, parse, parse_required, required};
+use crate::fields::{
+    hold_in_path, item_in_body, item_in_path, parse, parse_required, record_id_text, required,
+};
 use crate::http::AppState;
 use crate::routes::pages::{asked, fitted};
+use crate::versions::ClientReads;
 use crate::views::items::{HistoryPageView, HoldView, LIST_ANSWER_LIMIT, LinkView};
 use crate::views::tracker::IssueView;
 use crate::views::{ItemView, reply};
@@ -52,7 +55,9 @@ fn source_key(text: Option<&str>) -> Result<Option<SourceKey>, ApiError> {
         .transpose()
 }
 
-/// The body of `PATCH /v1/items/{id}`. A listed field set to `null` loses its value.
+/// The body of `PATCH /v1/items/{id}`. A listed field set to `null` loses its value, and a `parent`
+/// set to `null` takes the item out of what it is part of; with `only_from_parent`, `parent` changes
+/// only while the item is part of that one.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EditBody {
@@ -67,6 +72,9 @@ pub struct EditBody {
     #[serde(default, deserialize_with = "nullable")]
     work_type: Option<Option<String>>,
     summary: Option<String>,
+    #[serde(default, deserialize_with = "nullable")]
+    parent: Option<Option<u64>>,
+    only_from_parent: Option<u64>,
     reason: Option<String>,
 }
 
@@ -93,6 +101,7 @@ struct EditedView {
     environment: Option<String>,
     work_type: Option<String>,
     summary: Summary,
+    parent: Option<ItemId>,
 }
 
 impl EditedView {
@@ -107,6 +116,7 @@ impl EditedView {
             environment: state.environment.map(|name| name.as_str().to_owned()),
             work_type: state.work_type.map(|name| name.as_str().to_owned()),
             summary: state.summary,
+            parent: state.parent,
         }
     }
 }
@@ -117,7 +127,9 @@ impl EditedView {
 /// # Errors
 /// `forbidden` for an integration; `invalid_json` for a field the body does not take;
 /// `invalid_request` naming a missing reason or an invalid value; `unknown_module`,
-/// `unknown_environment` or `unknown_work_type` naming the allowed names; `not_found`.
+/// `unknown_environment` or `unknown_work_type` naming the allowed names; `own_parent` for an item
+/// made part of itself and `parent_cycle` (`409`) for one made part of its own subtask;
+/// `not_found`.
 pub async fn edit(
     State(state): State<AppState>,
     Authed(actor): Authed,
@@ -155,6 +167,19 @@ pub async fn edit(
         .summary
         .as_deref()
         .map(|text| parse("summary", text, Summary::parse))
+        .transpose()?;
+    input.parent = body
+        .parent
+        .map(|parent| {
+            parent
+                .map(|number| item_in_body("parent", Some(number)))
+                .transpose()
+                .map(|parent| parent.map_or(FieldEdit::Clear, FieldEdit::Set))
+        })
+        .transpose()?;
+    input.only_from_parent = body
+        .only_from_parent
+        .map(|number| item_in_body("only_from_parent", Some(number)))
         .transpose()?;
     let EditedItem {
         state: item,
@@ -796,6 +821,44 @@ pub async fn link(
     ))
 }
 
+/// The query of `DELETE /v1/items/{id}/links`: the link, and why it is taken back.
+#[derive(Deserialize)]
+pub struct UnlinkQuery {
+    to: Option<String>,
+    kind: Option<String>,
+    reason: Option<String>,
+}
+
+#[derive(Serialize)]
+struct UnlinkedAnswer {
+    /// Whether there was such a link to take back.
+    removed: bool,
+}
+
+/// Takes back how the item relates to `to`, whichever of the two the link was recorded on:
+/// `200` with `removed: false` when they are not linked so.
+///
+/// # Errors
+/// `forbidden` for an integration; `invalid_request` naming a missing or invalid field;
+/// `link_stays` (`409`) for a `same` link; `not_found`.
+pub async fn unlink(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    query: Result<Query<UnlinkQuery>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let item = path_item(path)?;
+    let Query(query) = query?;
+    let input = UnlinkItemsInput {
+        item,
+        other: ItemId(parse_required("to", query.to.as_deref(), record_id_text)?),
+        kind: parse_required("kind", query.kind.as_deref(), LinkKind::parse)?,
+        reason: reason(query.reason.as_deref())?,
+    };
+    let removed = state.app.unlink_items.execute(&actor, input).await?;
+    Ok(reply(StatusCode::OK, &UnlinkedAnswer { removed }))
+}
+
 /// The query of `GET /v1/items/{id}/history`.
 #[derive(Deserialize)]
 pub struct HistoryQuery {
@@ -805,13 +868,15 @@ pub struct HistoryQuery {
 
 /// The item's history, newest first, page by page: `limit` events (20 unless asked, at most 100)
 /// before `cursor`, and the cursor of the page of older events. A page never holds more than 16
-/// KiB; one that would holds fewer events and says `shrunk: true`.
+/// KiB; one that would holds fewer events and says `shrunk: true`. What an older `yw` client cannot
+/// read is [left out](ClientReads::event) of the page it is served.
 ///
 /// # Errors
 /// `invalid_request` naming `limit` or `cursor`; `not_found`.
 pub async fn history(
     State(state): State<AppState>,
     Authed(actor): Authed,
+    reads: ClientReads,
     path: Result<Path<String>, PathRejection>,
     query: Result<Query<HistoryQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
@@ -828,7 +893,7 @@ pub async fn history(
         history
             .execute(actor, item, page)
             .await
-            .map(HistoryPageView::of)
+            .map(|page| HistoryPageView::of(page, reads))
     })
     .await?;
     Ok(reply(StatusCode::OK, &answer))

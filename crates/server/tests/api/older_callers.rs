@@ -13,6 +13,8 @@ use crate::support::{Answer, PEER, Person, World, assert_error, request};
 const FORGE: &str = "tracker-sync/1.4";
 /// The last client before pages.
 const BEFORE_PAGES: &str = "yw/0.2.9";
+/// The last client before subtasks.
+const BEFORE_SUBTASKS: &str = "yw/0.7.1";
 /// The first client that reads pages.
 const READS_PAGES: &str = "yw/0.3.0";
 
@@ -101,6 +103,43 @@ async fn the_ready_list_comes_whole_to_a_client_before_pages_and_paged_to_one_th
     let paged = get_as(&world, &alice, "/v1/ready", READS_PAGES).await;
     assert_eq!(count(&paged.body["ready"]), 20);
     assert!(paged.body["next"].is_string(), "{}", paged.body);
+}
+
+#[tokio::test]
+async fn an_items_history_leaves_out_for_a_client_before_subtasks_what_it_cannot_read() {
+    let world = World::new().await;
+    let alice = world.project("acme", "alice").await;
+    let parent = world.item(&alice, None, "Refunds").await;
+    let item = world.item(&alice, None, "Export totals").await;
+    let edited = world
+        .call(
+            Method::PATCH,
+            &format!("/v1/items/{item}"),
+            Some(&alice.token),
+            Some(json!({"parent": parent, "reason": "split up"})),
+        )
+        .await;
+    assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+
+    let kinds = |answer: &Answer| -> Vec<String> {
+        let events = answer.body["events"].as_array().unwrap();
+        let kind = |event: &Value| event["kind"].as_str().unwrap().to_owned();
+        events.iter().map(kind).collect()
+    };
+    let path = format!("/v1/items/{item}/history?limit=1");
+    let current = get_as(&world, &alice, &path, FORGE).await;
+    assert_eq!(kinds(&current), ["item_changed"]);
+    let old = get_as(&world, &alice, &path, BEFORE_SUBTASKS).await;
+    assert_eq!(kinds(&old), [""; 0], "{}", old.body);
+    let next = old.body["next"].as_str().unwrap();
+    let rest = get_as(
+        &world,
+        &alice,
+        &format!("{path}&cursor={next}"),
+        BEFORE_SUBTASKS,
+    )
+    .await;
+    assert_eq!(kinds(&rest), ["item_created"], "the page after goes on");
 }
 
 #[tokio::test]

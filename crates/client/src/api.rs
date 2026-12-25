@@ -37,12 +37,14 @@ use yw_domain::worktree::{PoolId, WorktreeName};
 
 use crate::token::Token;
 
+mod history;
 mod notify;
 mod run_orders;
 mod slots;
 mod tracker;
 mod worktrees;
 
+pub use history::{HistoryEvent, NewerEvent};
 pub use notify::{
     ConfirmAnswer, ConfirmChannel, NotifyChannel, NotifyChannels, SetChannel, SetChannelAnswer,
 };
@@ -398,6 +400,9 @@ pub struct ItemsQuery {
     /// Only items whose issue is published in the project's tracker (`true`), or only the others.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub published: Option<bool>,
+    /// Only items that are part of this one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ItemId>,
     /// The page.
     #[serde(flatten)]
     pub page: PageRequest,
@@ -423,6 +428,9 @@ pub struct ListedItem {
     pub holds: Vec<String>,
     /// The tracker's page for it.
     pub link: Option<String>,
+    /// The item it is part of.
+    #[serde(default)]
+    pub parent: Option<ItemId>,
 }
 
 /// A page of `GET /v1/items`.
@@ -465,6 +473,9 @@ pub struct NewItem {
     /// The listed repository it belongs to: an id (`api`) or a remote's path (`acme/api`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
+    /// The item it is part of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ItemId>,
     /// Whether to publish it in the tracker at once.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub publish: bool,
@@ -486,6 +497,7 @@ impl NewItem {
             work_type: None,
             priority: None,
             repo: None,
+            parent: None,
             publish: false,
             answers: Vec::new(),
         }
@@ -523,6 +535,9 @@ pub struct CreatedItem {
     /// What the creation did; absent from a server that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<CreateOutcome>,
+    /// The item it is part of. One that was found keeps what it was part of, whatever was asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ItemId>,
     /// The issue the creation published the item in, or pending; absent when it published none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issue: Option<Issue>,
@@ -926,6 +941,31 @@ pub struct ItemContext {
     pub pull_requests: Vec<ItemPullRequest>,
     /// How many of its first pull requests the answer left out.
     pub pull_requests_left_out: usize,
+    /// The item it is part of.
+    #[serde(default)]
+    pub parent: Option<RelatedItem>,
+    /// How many of its subtasks are done, of all of them, shown or not; `None` when there is none
+    /// to count.
+    #[serde(default)]
+    pub subtask_count: Option<SubtaskCount>,
+    /// What is part of it, in queue order.
+    #[serde(default)]
+    pub subtasks: Vec<RelatedItem>,
+    /// How many of the last subtasks the answer left out.
+    #[serde(default)]
+    pub subtasks_left_out: usize,
+    /// What it is blocked by, finished items among them.
+    #[serde(default)]
+    pub waits_for: Vec<RelatedItem>,
+    /// How many of those the answer left out.
+    #[serde(default)]
+    pub waits_for_left_out: usize,
+    /// What is blocked by it.
+    #[serde(default)]
+    pub holds_back: Vec<RelatedItem>,
+    /// How many of those the answer left out.
+    #[serde(default)]
+    pub holds_back_left_out: usize,
     /// Its links to other items.
     pub links: Vec<ItemLink>,
     /// How many links the answer left out.
@@ -972,6 +1012,32 @@ pub struct ItemPullRequest {
     /// The environments that commit reached, by name; empty when none did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deployed_to: Vec<String>,
+}
+
+/// An item another one is part of, waits for or holds back, in short.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RelatedItem {
+    /// Its local id.
+    pub id: ItemId,
+    /// Its reference in an outside tracker.
+    #[serde(rename = "ref")]
+    pub external_ref: Option<ExternalRef>,
+    /// Its title.
+    pub title: Title,
+    /// Its claim state.
+    pub status: ItemStatus,
+    /// Whether the outside tracker closed it.
+    #[serde(default)]
+    pub closed: bool,
+}
+
+/// How far the subtasks of an item got: the dropped ones are not counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubtaskCount {
+    /// Those done, or closed by their tracker.
+    pub done: usize,
+    /// All of them but the dropped ones.
+    pub of: usize,
 }
 
 /// A link between two items.
@@ -1060,6 +1126,9 @@ pub struct EditRequest {
     /// The summary; an empty one takes it away.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    /// The item it is part of; `Some(None)` takes it out of what it is part of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Option<ItemId>>,
     /// Why.
     pub reason: String,
 }
@@ -1085,6 +1154,9 @@ pub struct EditedFields {
     pub work_type: Option<String>,
     /// What it is about.
     pub summary: String,
+    /// The item it is part of.
+    #[serde(default)]
+    pub parent: Option<ItemId>,
 }
 
 /// The answer of `PATCH /v1/items/{id}`.
@@ -1352,11 +1424,29 @@ pub struct Linked {
     pub existing: bool,
 }
 
+/// `DELETE /v1/items/{id}/links`: the link to take back, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UnlinkRequest {
+    /// The other item.
+    pub to: ItemId,
+    /// How they relate.
+    pub kind: LinkKind,
+    /// Why it is taken back.
+    pub reason: String,
+}
+
+/// The answer of taking a link back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unlinked {
+    /// Whether there was such a link.
+    pub removed: bool,
+}
+
 /// A page of `GET /v1/items/{id}/history`, newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct History {
     /// The events.
-    pub events: Vec<Event>,
+    pub events: Vec<HistoryEvent>,
     /// The cursor of the page of older events; `None` when there are none.
     pub next: Option<String>,
     /// Whether the page holds fewer events than were asked for, to fit its limit.

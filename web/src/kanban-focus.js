@@ -1,43 +1,42 @@
 // @ts-check
 /**
- * The focus on the board: which card has it, and giving it to a card. A card has it when its title
- * or its menu button does.
+ * The focus on the board: which card has it, and giving it to a card. A card, or a row of the list,
+ * has it when its title or its menu button does. An item may have several rows, one in each group it
+ * stands in; the row's own key tells them apart.
  */
 
 /**
- * The link of a card, which stands for the card.
- * @param {HTMLElement} root the board
- * @param {number} id
- * @returns {HTMLElement | null}
+ * The links that stand for the cards drawn in an element, in their order; a card of a folded shelf,
+ * or of a column a phone does not show, is not drawn.
+ * @param {Element} within
+ * @param {string} [selector]
+ * @returns {readonly HTMLElement[]}
  */
-export function cardLink(root, id) {
-  const link = root.querySelector(`[data-card="${id}"]`);
+export const drawnLinks = (within, selector = '[data-card]') => Array.from(within.querySelectorAll(selector))
+  .flatMap((link) => (link instanceof HTMLElement && link.offsetParent !== null ? [link] : []));
+
+/** The item a link stands for. @param {HTMLElement} link @returns {number} */
+export const itemOf = (link) => Number(link.getAttribute('data-card'));
+
+/** The key of the row a link stands for; `''` for a card of a column. @param {HTMLElement} link @returns {string} */
+export const rowOf = (link) => link.getAttribute('data-row') ?? '';
+
+/** The link of the card or the row that has the focus. @returns {HTMLElement | null} */
+export function focusedLink() {
+  const link = document.activeElement?.closest('.card, .row')?.querySelector('[data-card]');
   return link instanceof HTMLElement ? link : null;
 }
 
-/** @returns {number | null} the card that has the focus */
-export function focusedCard() {
-  const link = document.activeElement?.closest('.card')?.querySelector('[data-card]');
-  return link === undefined || link === null ? null : Number(link.getAttribute('data-card'));
-}
-
 /**
- * Whether an element is drawn; a card of a folded shelf, or of a column a phone does not show, is
- * not.
- * @param {HTMLElement} element
- * @returns {boolean}
- */
-export const isDrawn = (element) => element.offsetParent !== null;
-
-/**
- * Gives the focus to a card, or to the board's heading when the card is not shown. While the window
- * of an item is open the focus stays inside it, on its title when what had it is gone.
+ * Gives the focus to a card: to the row named, or else to where the item is drawn now, or to the
+ * board's heading when it is not. While the window of an item is open the focus stays inside it, on
+ * its title when what had it is gone.
  * @param {HTMLElement} root the board
- * @param {number} id
+ * @param {{ id: number, row: string }} card
  * @param {HTMLElement | null} heading
  * @returns {void}
  */
-export function giveFocus(root, id, heading) {
+export function giveFocus(root, { id, row }, heading) {
   const sheet = root.querySelector('.sheet');
   if (sheet !== null) {
     if (!sheet.contains(document.activeElement)) {
@@ -45,6 +44,11 @@ export function giveFocus(root, id, heading) {
     }
     return;
   }
-  const link = cardLink(root, id);
-  (link !== null && isDrawn(link) ? link : heading)?.focus();
+  const links = drawnLinks(root, `[data-card="${id}"]`);
+  const link = links.find((one) => rowOf(one) === row) ?? links[0];
+  if (link === undefined) {
+    heading?.focus({ preventScroll: true });
+  } else {
+    link.focus();
+  }
 }

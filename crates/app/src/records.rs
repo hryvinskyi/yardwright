@@ -71,6 +71,8 @@ pub struct QueueFilter {
     pub held: Option<bool>,
     /// Only items whose reference names an issue yw writes to, or only the others.
     pub published: Option<PublishedFilter>,
+    /// Only items that are part of this one.
+    pub parent: Option<ItemId>,
 }
 
 /// Items told apart by whether their reference names an issue of a repository the project

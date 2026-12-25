@@ -61,10 +61,23 @@ export function touched(entries, fields) {
 export const placePicked = (place) => (place.startsWith('after:') ? 'end' : place);
 
 /**
+ * A link as it is picked to be taken back.
+ * @param {{ from: number | string, to: number | string, kind: string }} link
+ * @returns {string}
+ */
+export const linkPicked = ({ from, to, kind }) => `${from} ${to} ${kind}`;
+
+/**
  * What a filled form picked of what its request can be asked for with, for those that can.
  * @type {Readonly<Partial<Record<Ask, (filled: Filled) => string>>>}
  */
 const PICKED = Object.freeze({
+  new: (filled) => filled.text('pick'),
+  apart: (filled) => filled.text('parent'),
+  'wait-no-more': (filled) => filled.text('item'),
+  'drop-pr': (filled) => filled.text('pr'),
+  write: (filled) => filled.text('to'),
+  unlink: (filled) => linkPicked({ from: filled.text('from'), to: filled.text('to'), kind: filled.text('kind') }),
   lift: (filled) => filled.text('hold'),
   reorder: (filled) => placePicked(filled.text('place')),
   stop: (filled) => filled.text('run'),

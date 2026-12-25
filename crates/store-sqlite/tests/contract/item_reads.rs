@@ -79,6 +79,7 @@ async fn items_are_read_in_queue_order_after_a_position_and_by_what_they_hold(
     let third = ItemState {
         status: ItemStatus::Dropped,
         stage: Stage::Closed,
+        parent: Some(FIRST),
         holds: vec![needs_person(71, 20)],
         ..state(&store, A, THIRD).await
     };
@@ -188,6 +189,14 @@ async fn items_are_read_in_queue_order_after_a_position_and_by_what_they_hold(
                 ..QueueFilter::default()
             },
             vec![FIRST, SECOND, THIRD],
+        ),
+        (
+            "part of one",
+            QueueFilter {
+                parent: Some(FIRST),
+                ..QueueFilter::default()
+            },
+            vec![THIRD],
         ),
     ];
     for (case, filter, expected) in cases {

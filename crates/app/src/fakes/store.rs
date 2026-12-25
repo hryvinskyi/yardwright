@@ -49,6 +49,7 @@ mod ingest;
 mod outbox;
 mod run_orders;
 mod runs;
+mod subtasks;
 mod tracker_tokens;
 
 use arrival::Arriving;
@@ -168,6 +169,7 @@ struct ItemParts {
     environment: Option<EnvironmentName>,
     work_type: Option<WorkType>,
     summary: Summary,
+    parent: Option<ItemId>,
     rank: Rank,
     holds: Vec<Hold>,
     stage: Stage,
@@ -186,6 +188,7 @@ impl ItemParts {
             environment: None,
             work_type: None,
             summary: Summary::default(),
+            parent: None,
             rank,
             holds: Vec::new(),
             stage: first_stage(status),
@@ -667,7 +670,9 @@ impl State {
             (
                 "an item's parts",
                 self.item_parts.iter().all(|((p, i), parts)| {
-                    item(*p, *i) && parts.holds.iter().all(|hold| member(*p, hold.set_by))
+                    item(*p, *i)
+                        && parts.parent.is_none_or(|parent| item(*p, parent))
+                        && parts.holds.iter().all(|hold| member(*p, hold.set_by))
                 }),
             ),
         ];
@@ -1203,6 +1208,7 @@ impl ItemAggregateRows for MemoryTx {
             environment: parts.environment,
             work_type: parts.work_type,
             summary: parts.summary,
+            parent: parts.parent,
             rank: parts.rank,
             holds: parts.holds,
             stage: parts.stage,
@@ -1224,6 +1230,7 @@ impl ItemAggregateRows for MemoryTx {
             parts.environment = state.environment.clone();
             parts.work_type = state.work_type.clone();
             parts.summary = state.summary.clone();
+            parts.parent = state.parent;
             parts.rank = state.rank.clone();
             parts.holds = state.holds.clone();
             parts.stage = state.stage;
@@ -1510,6 +1517,13 @@ impl ItemAggregateRows for MemoryTx {
         Ok(true)
     }
 
+    async fn delete_link(&mut self, project: ProjectId, link: &Link) -> StoreResult<()> {
+        self.work.links.retain(|(p, known)| {
+            *p != project || (known.from, known.to, known.kind) != (link.from, link.to, link.kind)
+        });
+        Ok(())
+    }
+
     async fn links_of(&mut self, project: ProjectId, item: ItemId) -> StoreResult<Vec<Link>> {
         Ok(self
             .work
@@ -1577,6 +1591,9 @@ impl ItemAggregateRows for MemoryTx {
                     .severity
                     .is_none_or(|severity| state.severity == Some(severity))
                 && filter.holder.is_none_or(|member| holder == Some(member))
+                && filter
+                    .parent
+                    .is_none_or(|parent| state.parent == Some(parent))
                 && filter
                     .held
                     .is_none_or(|held| held != state.holds.is_empty())

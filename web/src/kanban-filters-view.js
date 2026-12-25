@@ -1,7 +1,12 @@
 // @ts-check
-/** The fields that narrow the board: whose cards, a person, an area, a priority, and words. */
+/**
+ * What stands above the cards: whether they lie in columns or as a list, the fields that narrow
+ * them — whose cards, a person, an area, priorities, and words — and how the list is arranged.
+ */
 
-import { addressOf, narrows } from './kanban-filter.js';
+import { personOf } from './kanban-cards.js';
+import { PRIORITIES, addressOf, isAmong, narrows, pressed } from './kanban-filter.js';
+import { COLUMNS_VIEW, GROUPS, SORTS, groupWords, sortWords } from './kanban-list.js';
 import { Hidden } from './kanban-parts.js';
 import { isPlainClick } from './inspect-input.js';
 import { h, useState } from './preact.js';
@@ -10,52 +15,106 @@ import { h, useState } from './preact.js';
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 /** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
 
-/** @param {{ filter: import('./kanban-filter.js').Filter, kanban: Kanban }} props */
-function Whose({ filter, kanban }) {
-  /** @param {string} who @param {string} words */
-  const choice = (who, words) => h('a', {
-    key: words,
-    href: addressOf({ filter: { ...filter, who }, spot: null }),
-    'aria-current': filter.who === who ? 'true' : undefined,
-    onClick: (/** @type {MouseEvent} */ event) => {
-      if (isPlainClick(event)) {
-        event.preventDefault();
-        kanban.narrow({ who });
+/**
+ * A choice of a few, each with an address of its own.
+ * @param {{ label: string, choices: readonly { words: string, href: string, on: boolean, pick: () => void }[] }} props
+ */
+const Segment = ({ label, choices }) => h('nav', { class: 'seg', 'aria-label': label }, choices.map(({ words, href, on, pick }) => h('a', {
+  key: words,
+  href,
+  'aria-current': on ? 'true' : undefined,
+  onClick: (/** @type {MouseEvent} */ event) => {
+    if (isPlainClick(event)) {
+      event.preventDefault();
+      pick();
+    }
+  },
+}, words)));
+
+/** Whether the cards lie in columns or as a list. @param {{ kanban: Kanban, state: KanbanState }} props */
+export function ViewSwitch({ kanban, state }) {
+  const choice = (/** @type {import('./kanban-list.js').Layout['view']} */ view, /** @type {string} */ words) => ({
+    words,
+    href: addressOf({ ...state, layout: { ...state.layout, view }, spot: null }),
+    on: state.layout.view === view,
+    pick: () => {
+      if (state.layout.view !== view) {
+        kanban.arrange({ view });
       }
     },
-  }, words);
-  return h('nav', { class: 'seg', 'aria-label': 'Whose' }, choice('', 'All'), choice('me', 'Mine'), choice('needs', 'Needs me'));
+  });
+  return h(Segment, { label: 'View', choices: [choice('board', 'Board'), choice('list', 'List')] });
+}
+
+/** @param {{ kanban: Kanban, state: KanbanState }} props */
+function Whose({ kanban, state }) {
+  const choice = (/** @type {string} */ who, /** @type {string} */ words) => ({
+    words,
+    href: addressOf({ ...state, filter: { ...state.filter, who }, spot: null }),
+    on: state.filter.who === who,
+    pick: () => kanban.narrow({ who }),
+  });
+  return h(Segment, { label: 'Whose', choices: [choice('', 'All'), choice('me', 'Mine'), choice('needs', 'Needs me')] });
 }
 
 /**
- * A filter chosen from a list.
- * @param {{ label: string, value: string, options: readonly string[], words?: (option: string) => string, pick: (value: string) => void }} props
+ * One of a list.
+ * @template {string} T
+ * @param {{ label: string, value: T, options: readonly T[], words: (option: T) => string, on: boolean, pick: (value: T) => void }} props
+ *   `on` when what is chosen is not what stands there at first
  */
-const Pick = ({ label, value, options, words = (option) => option, pick }) => h(
+const oneOfList = ({ label, value, options, words, on, pick }) => h(
   'select',
   {
-    class: `input pick${value === '' ? '' : ' pick--on'}`,
+    class: `input pick${on ? ' pick--on' : ''}`,
     'aria-label': label,
     onChange: (/** @type {Event} */ event) => {
-      if (event.currentTarget instanceof HTMLSelectElement) {
-        pick(event.currentTarget.value);
+      const { currentTarget } = event;
+      const chosen = options.find((one) => currentTarget instanceof HTMLSelectElement && one === currentTarget.value);
+      if (chosen !== undefined) {
+        pick(chosen);
       }
     },
   },
-  h('option', { value: '', selected: value === '' }, label),
   options.map((one) => h('option', { key: one, value: one, selected: one === value }, words(one))),
 );
 
 /**
- * What narrows the board.
- * @param {{ kanban: Kanban, state: KanbanState, cards: readonly Card[], seen: number }} props
+ * A filter chosen from a list, which `label` stands for while it narrows nothing.
+ * @param {{ label: string, value: string, options: readonly string[], words?: (option: string) => string, pick: (value: string) => void }} props
  */
-export function Filters({ kanban, state: { filter }, cards, seen }) {
+const Narrow = ({ label, value, options, words = (option) => option, pick }) => oneOfList({
+  label,
+  value,
+  options: ['', ...options],
+  words: (/** @type {string} */ one) => (one === '' ? label : words(one)),
+  on: value !== '',
+  pick,
+});
+
+/** The priorities to show, each pressed on its own; none pressed shows them all. @param {{ pri: string, kanban: Kanban }} props */
+const Priorities = ({ pri, kanban }) => h('div', { class: 'seg seg--pri', role: 'group', 'aria-label': 'Priority' }, PRIORITIES.map((one) => h('button', {
+  key: one,
+  type: 'button',
+  'aria-pressed': String(isAmong(pri, one)),
+  onClick: () => kanban.narrow({ pri: pressed(pri, one) }),
+}, `P${one}`)));
+
+/** What the rows of the list stand under, and in which order. @param {{ kanban: Kanban, layout: import('./kanban-list.js').Layout }} props */
+const Arrangement = ({ kanban, layout: { group, sort } }) => [
+  oneOfList({ label: 'Group the rows', value: group, options: GROUPS, words: groupWords, on: group !== COLUMNS_VIEW.group, pick: (to) => kanban.arrange({ group: to }) }),
+  oneOfList({ label: 'Order the rows', value: sort, options: SORTS, words: sortWords, on: sort !== COLUMNS_VIEW.sort, pick: (to) => kanban.arrange({ sort: to }) }),
+];
+
+/**
+ * What narrows the board, and how its list is arranged.
+ * @param {{ kanban: Kanban, state: KanbanState, cards: readonly Card[], seen: number, clear: () => void }} props
+ */
+export function Filters({ kanban, state, cards, seen, clear }) {
+  const { filter, layout } = state;
   const [more, setMore] = useState(false);
   const areas = [...new Set(cards.flatMap((card) => card.areas.map((area) => area.full)))].sort();
-  const people = [...new Set(cards.flatMap((card) => [card.claim?.holder.handle ?? card.done?.by.handle ?? '']))]
-    .filter((handle) => handle !== '')
-    .sort();
+  const people = [...new Set(cards.flatMap((card) => personOf(card)?.handle ?? []))].sort();
   const person = filter.who === 'me' || filter.who === 'needs' ? '' : filter.who;
   return h(
     'form',
@@ -66,22 +125,23 @@ export function Filters({ kanban, state: { filter }, cards, seen }) {
       'data-open': more ? 'true' : undefined,
       onSubmit: (/** @type {Event} */ event) => event.preventDefault(),
     },
-    h(Whose, { filter, kanban }),
+    h(Whose, { kanban, state }),
     h('button', {
       type: 'button',
       class: 'btn filters__more',
       'aria-expanded': String(more),
       onClick: () => setMore(!more),
     }, 'Filters', person !== '' || filter.area !== '' || filter.pri !== '' ? h(Hidden, { children: ', some are on' }) : null),
-    h(Pick, { label: 'Anyone', value: person, options: people, pick: (who) => kanban.narrow({ who }) }),
-    h(Pick, { label: 'Any area', value: filter.area, options: areas, pick: (area) => kanban.narrow({ area }) }),
-    h(Pick, {
-      label: 'Any priority',
-      value: filter.pri,
-      options: ['0', '1', '2', '3', '4'],
-      words: (one) => `P${one}`,
-      pick: (pri) => kanban.narrow({ pri }),
+    h(Narrow, {
+      label: 'Anyone',
+      value: person,
+      options: ['nobody', ...people],
+      words: (one) => (one === 'nobody' ? 'Nobody' : one),
+      pick: (who) => kanban.narrow({ who }),
     }),
+    h(Narrow, { label: 'Any area', value: filter.area, options: areas, pick: (area) => kanban.narrow({ area }) }),
+    h(Priorities, { pri: filter.pri, kanban }),
+    layout.view === 'list' ? h(Arrangement, { kanban, layout }) : null,
     h('input', {
       class: 'search',
       type: 'search',
@@ -99,7 +159,7 @@ export function Filters({ kanban, state: { filter }, cards, seen }) {
       ? h('button', {
         type: 'button',
         class: 'mini',
-        onClick: () => kanban.narrow({ who: '', area: '', pri: '', q: '' }),
+        onClick: clear,
       }, `${seen} of ${cards.length}. Clear filters`)
       : null,
   );

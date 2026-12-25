@@ -108,6 +108,8 @@ pub enum Command {
     Publish(KeyArgs),
     /// Link a work item to another: same, follow_up, sibling, twin, found_at or differs.
     Link(LinkArgs),
+    /// Take back a link between two work items, for a reason; a same link stays.
+    Unlink(UnlinkArgs),
     /// Show a work item's history, newest first, a page at a time.
     History(HistoryArgs),
     /// Record or remove that a work item is blocked by another.
@@ -331,6 +333,9 @@ pub struct ItemsArgs {
     /// Only the items not published in the project's tracker.
     #[arg(long)]
     pub unpublished: bool,
+    /// Only the items that are part of this one.
+    #[arg(long, value_parser = ItemKey::parse)]
+    pub parent: Option<ItemKey>,
     /// The page.
     #[command(flatten)]
     pub page: PageArgs,
@@ -374,6 +379,9 @@ pub struct EditArgs {
     /// What the item is about; an empty text takes it away.
     #[arg(long)]
     pub summary: Option<String>,
+    /// The item it is part of; `none` takes it out of what it is part of.
+    #[arg(long, value_parser = parse_parent)]
+    pub parent: Option<OrNone<ItemKey>>,
     /// Why you change it.
     #[arg(long)]
     pub reason: String,
@@ -501,6 +509,23 @@ pub struct LinkArgs {
     pub kind: LinkKind,
 }
 
+/// `yw unlink`.
+#[derive(Debug, Args)]
+pub struct UnlinkArgs {
+    /// The item: its local id or its reference.
+    #[arg(value_parser = ItemKey::parse)]
+    pub key: ItemKey,
+    /// The other item.
+    #[arg(value_parser = ItemKey::parse)]
+    pub other: ItemKey,
+    /// How they relate: `follow_up`, `sibling`, `twin`, `found_at` or `differs`.
+    #[arg(value_parser = LinkKind::parse)]
+    pub kind: LinkKind,
+    /// Why you take it back.
+    #[arg(long)]
+    pub reason: String,
+}
+
 /// `yw history`.
 #[derive(Debug, Args)]
 pub struct HistoryArgs {
@@ -557,6 +582,16 @@ fn parse_listed(text: &str) -> Result<OrNone<String>, String> {
     Ok(OrNone((text != "none").then(|| text.to_owned())))
 }
 
+/// An item, or `none` for no item.
+fn parse_parent(text: &str) -> Result<OrNone<ItemKey>, String> {
+    if text == "none" {
+        return Ok(OrNone(None));
+    }
+    ItemKey::parse(text)
+        .map(|key| OrNone(Some(key)))
+        .map_err(|error| error.to_string())
+}
+
 /// A commit of a repository, `<repo>@<sha>`.
 fn parse_repo_commit(text: &str) -> Result<(RepoId, CommitSha), String> {
     let (repo, commit) = text
@@ -602,6 +637,9 @@ pub struct NewArgs {
     /// (`acme/api`).
     #[arg(long)]
     pub repo: Option<String>,
+    /// The item it is part of.
+    #[arg(long, value_parser = ItemKey::parse)]
+    pub parent: Option<ItemKey>,
     /// Publish it in the tracker at once.
     #[arg(long)]
     pub publish: bool,

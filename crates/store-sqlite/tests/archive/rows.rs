@@ -19,14 +19,14 @@ INSERT INTO tokens (hash, project_id, prefix, member_id, created_at, revoked_at)
 INSERT INTO member_calls VALUES ({p}, ~11, 1905);
 INSERT INTO items (project_id, id, external_ref, title, status, repo, remote, created_by,
     created_at, priority, areas_hint, source_status, closed, source, severity, module,
-    environment, work_type, summary, rank, stage, import_key, tracker_author) VALUES
+    environment, work_type, summary, rank, stage, import_key, tracker_author, parent) VALUES
     ({p}, ~51, 'acme/widgets#42', 'Sort the results', 'open', 'acme/widgets', NULL, ~11, 1010, 0,
         '["search"]', 'Todo', 0, 'github', 'major', 'search', 'production', 'bug', 'By date.', 'm',
-        'claimed', 'key-51', 'carol'),
+        'claimed', 'key-51', 'carol', NULL),
     ({p}, ~52, NULL, 'Round the totals', 'done', NULL, 'example.com/acme/billing', ~12, 1011, 2,
-        '[]', NULL, 1, NULL, NULL, NULL, NULL, NULL, '', 'n', 'closed', NULL, NULL),
+        '[]', NULL, 1, NULL, NULL, NULL, NULL, NULL, '', 'n', 'closed', NULL, NULL, ~51),
     ({p}, ~53, NULL, 'Page the results', 'open', NULL, NULL, ~11, 1012, 2, '[]', NULL, 0, NULL,
-        NULL, NULL, NULL, NULL, '', 'p', 'open', NULL, NULL);
+        NULL, NULL, NULL, NULL, '', 'p', 'open', NULL, NULL, NULL);
 INSERT INTO dependencies VALUES ({p}, ~53, ~51, 'declared');
 INSERT INTO item_holds (project_id, id, item_id, kind, text, set_by, set_at, source_key) VALUES
     ({p}, ~61, ~53, '{"kind":"until_item","item":~51}', 'After the sort', ~11, 1020, 'key-61'),

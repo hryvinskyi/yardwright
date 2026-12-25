@@ -39,7 +39,7 @@ use crate::http::AppState;
 use crate::ui::item::view::ItemPageView;
 use crate::ui::item::{self, Around};
 use crate::ui::kanban::areas::{TakenArea, taken};
-use crate::ui::kanban::cards::{Card, Reading, askers, cards, cut};
+use crate::ui::kanban::cards::{Card, Reading, askers, cards, cut, places_of};
 use crate::ui::kanban::forms::Forms;
 use crate::ui::kanban::runs::RunView;
 use crate::ui::links::{LinkContext, Place, places};
@@ -203,16 +203,23 @@ pub async fn board(
         .run_questions
         .holds(&actor, &askers(&held))
         .await?;
-    let shown = (status.live.iter().chain(&status.stale))
+    let mut shown: BTreeSet<ItemId> = (status.live.iter().chain(&status.stale))
         .map(|held| held.claim.claim.item)
         .chain(listed(&status).map(|entry| entry.item.id))
         .collect();
     let runs = state.app.reported_runs.on_items(&actor, &shown).await?;
+    shown.extend(completed.iter().map(|completed| completed.item.item.id));
+    let subtasks = state.app.subtasks.execute(&actor, &shown).await?;
     let links = LinkContext::new(
         me.settings.clone(),
         state.ref_schemes.clone(),
         state.forges.clone(),
-        on_the_board(&status),
+        on_the_board(&status).into_iter().chain(
+            subtasks
+                .parents
+                .values()
+                .map(|parent| (parent.id, parent.external_ref.clone(), Place::Kanban)),
+        ),
     );
     let cards = cards(&Reading {
         viewer: &me.member.handle,
@@ -222,6 +229,8 @@ pub async fn board(
         runs: &runs,
         asking: &asking,
         completed: &completed,
+        subtasks: &subtasks,
+        places: &places_of(&status),
         links: &links,
         now,
     });

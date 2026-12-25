@@ -342,6 +342,7 @@ impl Writer<'_> {
             title: record.title.clone(),
             by: self.actor.member,
             similar_unchecked: None,
+            parent: None,
         }))
         .await
     }

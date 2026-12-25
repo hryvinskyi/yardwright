@@ -33,7 +33,7 @@ use crate::mcp::inputs::{
 };
 use crate::mcp::inputs::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
-    NoteInput, PageInput, StageInput,
+    NoteInput, PageInput, StageInput, UnlinkInput,
 };
 use crate::mcp::link::{Link, Registration};
 use crate::mcp::push::{self, Pusher};
@@ -197,7 +197,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "List work items in queue order, a page at a time, optionally only those in one state (open, claimed, done, dropped), at some stages (open, claimed, in_review, ready_for_qa, closed), held by a member (holder) or by you (mine). Each item carries its stage, severity, module, environment, work type and what its holds say. It returns limit items (20 unless given, at most 100) and next, the cursor to pass for the following page (null on the last); a page never exceeds 16 KiB and says shrunk: true when it holds fewer to stay within it. Use it to find open work, or to see what you hold.",
+        description = "List work items in queue order, a page at a time, optionally only those in one state (open, claimed, done, dropped), at some stages (open, claimed, in_review, ready_for_qa, closed), held by a member (holder) or by you (mine), or part of one item (parent). Each item carries its stage, severity, module, environment, work type, what its holds say and the item it is part of. It returns limit items (20 unless given, at most 100) and next, the cursor to pass for the following page (null on the last); a page never exceeds 16 KiB and says shrunk: true when it holds fewer to stay within it. Use it to find open work, or to see what you hold.",
         annotations(read_only_hint = true)
     )]
     async fn yw_items(&self, Parameters(input): Parameters<ItemsInput>) -> CallToolResult {
@@ -215,7 +215,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Read one work item as you work on it: the item and its claim, and its context — stage, severity, module, environment, work type, summary, holds (each with the id yw_lift takes), its pull requests with their state, links to other items, footprints, the start of each piece of evidence, and its newest notes, newest first. The answer never exceeds 8 KiB: it leaves out the oldest notes first, and each list says how many it left out (notes_left_out, …). Read it before you start on an item, and again before you hand it on.",
+        description = "Read one work item as you work on it: the item and its claim, and its context — stage, severity, module, environment, work type, summary, holds (each with the id yw_lift takes), its pull requests with their state, the item it is part of (parent), its subtasks and how many are done (subtask_count), what it waits for and what it holds back, links to other items, footprints, the start of each piece of evidence, and its newest notes, newest first. The answer never exceeds 8 KiB: it leaves out the oldest notes first, and each list says how many it left out (notes_left_out, …). Read it before you start on an item, and again before you hand it on.",
         annotations(read_only_hint = true)
     )]
     async fn yw_item(&self, Parameters(input): Parameters<KeyInput>) -> CallToolResult {
@@ -224,7 +224,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Change a work item's fields, with a reason in one line: title, priority (0 to 4, lower is sooner), severity (S1 to S4), module, environment and work type (each one of the names the project's settings list; none takes the value away), summary (an empty one takes it away). A name off the project's list is refused with the names allowed, and nothing changes. It returns the item's fields and each field that changed, with its value before and after."
+        description = "Change a work item's fields, with a reason in one line: title, priority (0 to 4, lower is sooner), severity (S1 to S4), module, environment and work type (each one of the names the project's settings list; none takes the value away), summary (an empty one takes it away), parent (the item it is part of; none takes it out of that one). A name off the project's list is refused with the names allowed, and nothing changes. It returns the item's fields and each field that changed, with its value before and after."
     )]
     async fn yw_edit(&self, Parameters(input): Parameters<EditInput>) -> CallToolResult {
         self.perform(|link| async move { link.edit(input).await })
@@ -296,6 +296,14 @@ impl Tools {
     }
 
     #[tool(
+        description = "Take back a link between two work items, with a reason in one line: follow_up, sibling, twin, found_at or differs, whichever of the two it was recorded on. A same link stays, since it closed the newer item. It returns removed: false when they are not linked so."
+    )]
+    async fn yw_unlink(&self, Parameters(input): Parameters<UnlinkInput>) -> CallToolResult {
+        self.perform(|link| async move { link.unlink(input).await })
+            .await
+    }
+
+    #[tool(
         description = "Read a work item's history, newest first: every change to it with who made it and why. It returns limit events (20 unless given, at most 100) and next, the cursor to pass for older events (null when there are none); a page never exceeds 16 KiB and says shrunk: true when it holds fewer to stay within it.",
         annotations(read_only_hint = true)
     )]
@@ -305,7 +313,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Create a work item, or return the one its tracker reference (ref, such as gh:acme/api#42) already names. Without ref the item is local; give its title and, where you know them, summary, severity, module, environment, work_type, priority, repo and publish. A local item is first compared with the open items: when some look like it, nothing is created and the error lists them in details.similar (id, ref, title, summary, status, stage), most alike first. Read each, then call yw_new again with the same fields and answers: one {item, kind} for every item listed, kind same (nothing is created; the answer is that item, outcome same), follow_up, sibling, twin or differs (other work: that pair is never asked about again). Every answer but same is stored as a link of the new item. Use it when the work you are about to do is not listed yet; then claim it."
+        description = "Create a work item, or return the one its tracker reference (ref, such as gh:acme/api#42) already names. Without ref the item is local; give its title and, where you know them, summary, severity, module, environment, work_type, priority, repo, publish and parent, the item it is part of. A local item is first compared with the open items: when some look like it, nothing is created and the error lists them in details.similar (id, ref, title, summary, status, stage), most alike first. Read each, then call yw_new again with the same fields and answers: one {item, kind} for every item listed, kind same (nothing is created; the answer is that item, outcome same), follow_up, sibling, twin or differs (other work: that pair is never asked about again). Every answer but same is stored as a link of the new item. An item that was found (created: false) is moved nowhere: parent in the answer is what it was part of before. Use it when the work you are about to do is not listed yet; then claim it."
     )]
     async fn yw_new(&self, Parameters(input): Parameters<NewInput>) -> CallToolResult {
         self.perform(|link| async move { link.new_item(input).await })
@@ -869,6 +877,7 @@ mod tests {
                 "yw_thread",
                 "yw_tracker",
                 "yw_tracker_token",
+                "yw_unlink",
                 "yw_worktree_release",
                 "yw_worktree_take",
                 "yw_worktrees",

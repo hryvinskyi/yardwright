@@ -40,9 +40,10 @@ depends on another, record it (`yw dep add <item> --blocked-by <other>`), and re
 
 ## Read the item before you start
 
-Read the item before you work on it, and again before you hand it on: `yw_item` (or `yw item <item>`) gives its
-fields, summary, claim, holds, pull requests, links, the start of its evidence and its newest notes, within 8 KiB. When
-a list is cut short, its `…_left_out` count says so; `yw history <item>` shows every change, newest first.
+Read the item before you work on it, and again before you hand it on: `yw_item` (or `yw item <item>`) gives its fields,
+summary, claim, holds, pull requests, what it is part of, its subtasks, what it waits for and holds back, links, the
+start of its evidence and its newest notes, within 8 KiB. When a list is cut short, its `…_left_out` count says so; `yw
+history <item>` shows every change, newest first.
 
 - **Write what you learn on the item.** Found the cause, decided an approach, hit a dead end: add a note (`yw_note`, or
   `yw note <item> "<text>"`), so the next person or agent reads it in `yw_item` rather than in a chat that is gone. Keep
@@ -59,7 +60,12 @@ a list is cut short, its `…_left_out` count says so; `yw history <item>` shows
 - **Link what relates.** When you find that an item follows from, repeats or sits beside another, say so on the item
   (`yw_link`, or `yw link <item> <other> <kind>`): `same` (the newer item is dropped into the older),
   `follow_up`, `sibling`, `twin` (the same work in another repository), `found_at` or `differs` (other work that looks
-  alike). A pair is linked once for each kind.
+  alike). A pair is linked once for each kind. Take a wrong link back with `yw_unlink` and a reason; a `same` link
+  stays.
+- **Split work that is too large for one claim.** Create each piece as an item that is part of the large one (`yw_new`
+  with `parent`, or `yw new "<title>" --parent <item>`), or move an existing item under it (`yw_edit` with `parent`).
+  A piece can be claimed and finished on its own, and `yw_item` on the large one lists its pieces and how many are
+  done. Neither waits for the other: when a piece must come before another, record that dependency as well.
 - **Say where the work stands.** A claimed item is at the stage `claimed`, `in_review` or `ready_for_qa`, and its
   board row follows it. Move it to `ready_for_qa` when the work waits to be checked, or back to `claimed` when work
   goes on (`yw_stage`, or `yw stage <item> <stage> --reason "<why>"`;

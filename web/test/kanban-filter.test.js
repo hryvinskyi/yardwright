@@ -1,18 +1,34 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { NO_FILTER, addressOf, filtered, placeOf, spotAt } from '../src/kanban-filter.js';
+import { NO_FILTER, addressOf, filtered, placeOf, pressed, spotAt } from '../src/kanban-filter.js';
+import { COLUMNS_VIEW } from '../src/kanban-list.js';
 import { billing, bob, card, claim, held } from './kanban-sample.js';
 
 const ORIGIN = 'https://yw.example.com';
 
-test('an address opens the board as it was left: the filters and the open window', () => {
-  const filter = { who: 'bob', area: 'api:billing', pri: '1', q: 'round & sum' };
+test('an address opens the board as it was left: the filters, the layout and the open window', () => {
+  const filter = { who: 'bob', area: 'api:billing', pri: '0,1', q: 'round & sum' };
+  /** @type {import('../src/kanban-list.js').Layout} */
+  const layout = { view: 'list', group: 'area', sort: 'newest' };
   for (const session of [null, { run: 'r-0123456789ab', helper: null }, { run: 'r-0123456789ab', helper: 'toolu/1 é' }]) {
-    const place = { filter, spot: { item: 12, session } };
+    const place = { filter, layout, spot: { item: 12, session } };
     assert.deepEqual(placeOf(`${ORIGIN}${addressOf(place)}`), place);
   }
-  assert.equal(addressOf({ filter: NO_FILTER, spot: null }), '/ui/kanban');
+  assert.equal(addressOf({ filter: NO_FILTER, layout: COLUMNS_VIEW, spot: null }), '/ui/kanban');
+});
+
+test('a word of an address that means nothing here is left out, and the rest is read', () => {
+  const { filter, layout } = placeOf(`${ORIGIN}/ui/kanban?view=wall&group=person&sort=luck&pri=3,9,1,1`);
+  assert.deepEqual(layout, { view: 'board', group: 'person', sort: 'queue' });
+  assert.equal(filter.pri, '1,3');
+});
+
+test('a pressed priority joins the ones chosen, and leaves them when it is pressed again', () => {
+  assert.equal(pressed('', '1'), '1');
+  assert.equal(pressed('1', '0'), '0,1');
+  assert.equal(pressed('0,1', '0'), '1');
+  assert.equal(pressed('1', '1'), '');
 });
 
 test('an address that names no item opens the board alone', () => {
@@ -22,7 +38,7 @@ test('an address that names no item opens the board alone', () => {
 });
 
 const free = card({ id: 1, title: 'Export orders', priority: 1, areas: [billing] });
-const own = card({ id: 2, title: 'Refund twice', column: 'needs_you', claim: claim(), reasons: [held(true)] });
+const own = card({ id: 2, title: 'Refund twice', priority: 3, column: 'needs_you', claim: claim(), reasons: [held(true)] });
 const other = card({ id: 3, title: 'Search invoices', column: 'working', claim: claim({ holder: bob, mine: false }) });
 const past = card({ id: 4, title: 'Old work', column: 'history', done: { by: bob, at: new Date('2026-03-01T10:00:00Z') } });
 
@@ -34,6 +50,8 @@ const NARROWED = [
   ['a member, whose completed work is theirs too', { who: 'bob' }, [3, 4]],
   ['an area', { area: 'api:billing' }, [1]],
   ['a priority', { pri: '1' }, [1]],
+  ['several priorities, any of them', { pri: '1,3' }, [1, 2]],
+  ['nobody, whom completed work is not of', { who: 'nobody' }, [1]],
   ['words of a title, in any case', { q: ' INVOICES ' }, [3]],
   ['a number', { q: '#2' }, [2]],
   ['a person', { q: 'bob' }, [3, 4]],

@@ -6,8 +6,11 @@
  */
 
 import { ownRun } from './kanban-cards.js';
+import { COLUMNS } from './kanban-columns.js';
 import { pathOf } from './kanban-filter.js';
-import { COLUMNS, nextSteps, planMove } from './kanban-moves.js';
+import { planMove } from './kanban-moves.js';
+import { copyPick, partOfPick } from './kanban-new-item.js';
+import { nextSteps } from './kanban-next-steps.js';
 import { Icon } from './kanban-parts.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
 
@@ -27,7 +30,7 @@ const GAP = 8;
 /**
  * What a menu does to the board.
  * @typedef {object} MenuActions
- * @property {(ask: import('./kanban-requests.js').Ask, id: number) => void} ask
+ * @property {(ask: import('./kanban-requests.js').Ask, id: number | null, pick?: string) => void} ask
  * @property {(id: number, to: import('./kanban-cards.js').ColumnId) => void} move
  * @property {(link: import('./kanban-references.js').Link) => void} follow
  * @property {() => void} showMoves turns the menu into the one of the places it can go
@@ -52,10 +55,12 @@ const ENTRIES = Object.freeze({
       { label: 'Move…', key: 'M', run: actions.showMoves },
       ...nextSteps(card).map((step) => ({
         label: step.label,
-        run: () => ('request' in step ? actions.ask(step.request, card.id) : actions.follow(step.link)),
+        run: () => ('request' in step ? actions.ask(step.request, card.id, step.pick) : actions.follow(step.link)),
       })),
       ...(session === null ? [] : [{ label: 'What the agent did', run: () => actions.follow({ href: session, outside: false }) }]),
       ...(open ? [{ label: 'Hold it…', run: () => actions.ask('hold', card.id) }] : []),
+      ...(card.done === null ? [{ label: 'Add a subtask…', run: () => actions.ask('new', null, partOfPick(card.id)) }] : []),
+      { label: 'Duplicate it…', run: () => actions.ask('new', null, copyPick(card.id)) },
       { label: 'Copy link', run: () => actions.copyLink(card.id) },
       ...(tracker === null
         ? []

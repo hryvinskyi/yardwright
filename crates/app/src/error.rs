@@ -13,7 +13,7 @@ use yw_domain::ids::{
     ActionId, EventId, GrantId, ItemId, MessageId, RunOrderId, SessionId, ThreadId,
 };
 use yw_domain::import::BatchRefused;
-use yw_domain::item::{CreateRefused, ExternalRef, ItemError, ItemStatus};
+use yw_domain::item::{CreateRefused, ExternalRef, ItemError, ItemStatus, ParentRefused};
 use yw_domain::member::ExternalLogin;
 use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
 use yw_domain::notify::{AddressError, ConfirmRefused};
@@ -582,6 +582,9 @@ pub enum AppError {
     /// The dependency may not be added.
     #[error(transparent)]
     Dependency(#[from] DependencyRefused),
+    /// The item may not be part of the other.
+    #[error(transparent)]
+    Parent(#[from] ParentRefused),
     /// A value of an item is invalid, or the change asked of it is refused.
     #[error(transparent)]
     Item(#[from] ItemError),
@@ -817,6 +820,10 @@ impl AppError {
             Self::Dependency(refused) => match refused {
                 DependencyRefused::SelfDependency => "self_dependency",
                 DependencyRefused::Cycle => "dependency_cycle",
+            },
+            Self::Parent(refused) => match refused {
+                ParentRefused::Itself => "own_parent",
+                ParentRefused::Cycle => "parent_cycle",
             },
             Self::Item(refused) => refused.code(),
             Self::Batch(refused) => match refused {

@@ -1,10 +1,12 @@
-//! Work items: how they are keyed, titled and created, the facts an importer reports about
-//! them, and the item aggregate with its fields, order, stage, holds, links and evidence.
+//! Work items: how they are keyed, titled and created, the facts an importer reports about them,
+//! and the item aggregate with its fields, order, stage, holds, links, evidence and the item it is
+//! part of.
 
 mod aggregate;
 mod error;
 mod hold;
 mod link;
+mod parent;
 mod rank;
 mod stage;
 mod values;
@@ -32,6 +34,7 @@ pub use hold::{
     Reaches, UntilCommit, UntilItem, WaitFor, wait_for,
 };
 pub use link::{Link, LinkKind, SimilarAnswer};
+pub use parent::{ParentRefused, Subtask, SubtaskCount, after_merge, may_be_part};
 pub use rank::Rank;
 pub use stage::{Stage, moves_stage, stage_after};
 pub use values::{

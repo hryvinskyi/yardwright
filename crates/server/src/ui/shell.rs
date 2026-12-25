@@ -46,7 +46,7 @@ const PROJECT_CHANGES: &str = "item_created item_updated dependency_added depend
      overlap_ordered footprint_changed yield_requested area_handed_over wait_withdrawn \
      claim_narrowed item_reopened worktree_taken worktree_released released_stale \
      areas_returned areas_handed_on item_changed item_moved hold_set hold_lifted note_added \
-     linked item_dropped stage_changed evidence_given item_published";
+     linked unlinked item_dropped stage_changed evidence_given item_published";
 
 /// The kinds of event that change the conversations: one started, written in, acknowledged,
 /// deleted by an admin, or removed by the daily retention.

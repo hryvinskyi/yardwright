@@ -135,6 +135,7 @@ fn state(id: u64, stage: Stage, holds: Vec<Hold>) -> ItemState {
         environment: None,
         work_type: None,
         summary: Summary::default(),
+        parent: None,
         rank: Rank::between(None, None).unwrap(),
         holds,
         stage,
@@ -207,10 +208,7 @@ impl World {
                 stale: Vec::new(),
                 holds: Vec::new(),
                 wide: Vec::new(),
-                ready: ReadyView {
-                    ready: Vec::new(),
-                    excluded: Vec::new(),
-                },
+                ready: ReadyView::default(),
                 slots: Vec::new(),
                 worktrees: Vec::new(),
                 escalations: Vec::new(),
@@ -236,6 +234,8 @@ impl World {
             runs: &self.runs,
             asking: &self.asking,
             completed: &self.completed,
+            subtasks: &SubtaskOverview::default(),
+            places: &BTreeMap::new(),
             links: &LinkContext::new(
                 settings,
                 Arc::new(RefSchemeRegistry::standard()),

@@ -25,6 +25,7 @@ use crate::ports::{
 };
 use crate::publishing::{Held, Hold, IssueState, OnTokenRefused, Plan, Publisher};
 use crate::records::{ItemRecord, SourceKey};
+use crate::use_cases::common::existing_item;
 use crate::use_cases::link_items::record_link;
 use crate::use_cases::open_queue::OpenQueue;
 use crate::work::Work;
@@ -72,6 +73,8 @@ pub struct CreateItemInput {
     pub work_type: Option<String>,
     /// What it is about; empty for none.
     pub summary: Summary,
+    /// The item it is part of.
+    pub parent: Option<ItemId>,
     /// The key of the scripted write that creates it, which only an admin gives: the item a key
     /// was given to is answered as it is, so a script run twice creates each item once.
     pub import_key: Option<SourceKey>,
@@ -99,6 +102,7 @@ impl CreateItemInput {
             environment: None,
             work_type: None,
             summary: Summary::default(),
+            parent: None,
             import_key: None,
             repo: None,
             publish: false,
@@ -135,6 +139,8 @@ pub struct CreatedItem {
     pub item: NamedItem,
     /// What the creation did.
     pub outcome: CreateOutcome,
+    /// The item it is part of: for one found rather than created, what it was part of before.
+    pub parent: Option<ItemId>,
     /// The new item's issue, when the creation published it or filed its opening; `None` when
     /// the creation does not publish it, and for an item answered as it is.
     pub issue: Option<IssueState>,
@@ -245,7 +251,8 @@ impl CreateItem {
     /// reference naming another repository than the one asked for; [`AppError::Item`] for a
     /// listed field naming what the project's list does not hold; [`crate::TrackerRefused`] when
     /// a member's item is published at once and they have no usable token or theirs is paused;
-    /// [`AppError::Store`] when the store fails.
+    /// [`AppError::NotFound`] for a parent the project has no item of; [`AppError::Store`] when the
+    /// store fails.
     pub async fn execute(
         &self,
         actor: &Actor,
@@ -301,10 +308,12 @@ impl CreateItem {
         let Some(found) = existing(&mut work, input).await? else {
             return Ok(None);
         };
+        let parent = parent_of(&mut work, actor, found.id).await?;
         let item = Names::load(&mut work).await?.item(found)?;
         Ok(Some(CreatedItem {
             item,
             outcome: CreateOutcome::Existing,
+            parent,
             issue: None,
         }))
     }
@@ -353,9 +362,11 @@ impl CreateItem {
             .item(actor.project, item)
             .await?
             .ok_or(AppError::NotFound(Missing::Item(item)))?;
+        let parent = parent_of(&mut work, actor, item).await?;
         Ok(CreatedItem {
             item: Names::load(&mut work).await?.item(record)?,
             outcome: CreateOutcome::Same,
+            parent,
             issue: None,
         })
     }
@@ -444,12 +455,17 @@ impl CreateItem {
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
         if let Some(found) = existing(&mut work, &input).await? {
+            let parent = parent_of(&mut work, actor, found.id).await?;
             let item = Names::load(&mut work).await?.item(found)?;
             return Ok(CreatedItem {
                 item,
                 outcome: CreateOutcome::Existing,
+                parent,
                 issue: None,
             });
+        }
+        if let Some(parent) = input.parent {
+            existing_item(&mut work, parent).await?;
         }
         let settings = work.project_settings(&self.hot_rules).await?;
         let repository = self.repository(actor, &settings, &input)?;
@@ -480,6 +496,7 @@ impl CreateItem {
         state.environment = environment;
         state.work_type = work_type;
         state.summary = input.summary;
+        state.parent = input.parent;
         work.save_item_state(actor.project, &state).await?;
         if let Some(key) = &input.import_key {
             work.set_item_import_key(actor.project, item.id, key)
@@ -496,6 +513,7 @@ impl CreateItem {
                     SimilarityCheck::Skip(reason) => Some(reason),
                     SimilarityCheck::Ask => None,
                 },
+                parent: input.parent,
             }),
         )
         .await?;
@@ -544,6 +562,7 @@ impl CreateItem {
         Ok(CreatedItem {
             item,
             outcome: CreateOutcome::Created,
+            parent: input.parent,
             issue,
         })
     }
@@ -615,6 +634,16 @@ async fn existing(
     }
 }
 
+/// The item that `item` is part of.
+async fn parent_of(
+    work: &mut Work,
+    actor: &Actor,
+    item: ItemId,
+) -> Result<Option<ItemId>, AppError> {
+    let state = work.item_state(actor.project, item).await?;
+    Ok(state.and_then(|state| state.parent))
+}
+
 /// A name given for a listed field, as a name of its list.
 fn listed<L: NameList>(
     name: Option<&str>,
@@ -672,6 +701,7 @@ mod tests {
                 title: created.item.item.title.clone(),
                 by: env.bob.actor.member,
                 similar_unchecked: None,
+                parent: None,
             })]
         );
         let last = env.events().await.last().unwrap().id;

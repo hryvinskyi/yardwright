@@ -76,6 +76,14 @@ fn answer(notes: Vec<NoteView>, evidence: Vec<EvidenceView>) -> ItemAnswer {
             holds_left_out: 0,
             pull_requests: Vec::new(),
             pull_requests_left_out: 0,
+            parent: None,
+            subtask_count: None,
+            subtasks: Vec::new(),
+            subtasks_left_out: 0,
+            waits_for: Vec::new(),
+            waits_for_left_out: 0,
+            holds_back: Vec::new(),
+            holds_back_left_out: 0,
             links: Vec::new(),
             links_left_out: 0,
             footprints: Vec::new(),
@@ -130,6 +138,44 @@ fn with_no_note_left_to_leave_out_the_oldest_evidence_goes_next() {
     assert!(left_out > 0 && !kept.is_empty(), "{left_out} {kept:?}");
     let newest: Vec<String> = (left_out + 1..=12).map(|n| format!("{n:03}")).collect();
     assert_eq!(kept, newest, "the newest evidence stays");
+}
+
+/// Items `1..=count`, each with the longest title there is.
+fn related(count: u64) -> Vec<RelatedView> {
+    (1..=count)
+        .map(|n| RelatedView {
+            id: ItemId(n),
+            external_ref: None,
+            title: Title::parse(&"t".repeat(200)).unwrap(),
+            status: ItemStatus::Open,
+            closed: false,
+        })
+        .collect()
+}
+
+#[test]
+fn what_an_item_holds_back_is_left_out_before_its_subtasks_and_those_before_what_it_waits_for() {
+    let mut fitted = answer(Vec::new(), Vec::new());
+    fitted.context.waits_for = related(12);
+    fitted.context.subtasks = related(30);
+    fitted.context.holds_back = related(5);
+    fitted.context.subtask_count = Some(SubtaskCountView { done: 0, of: 30 });
+    fitted.fit(ITEM_ANSWER_LIMIT);
+    let context = &fitted.context;
+    assert!(size(&fitted) <= ITEM_ANSWER_LIMIT, "{}", size(&fitted));
+    assert_eq!(context.holds_back.len(), 0);
+    assert_eq!(context.holds_back_left_out, 5);
+    assert_eq!(context.waits_for.len(), 12);
+    let shown: Vec<u64> = context.subtasks.iter().map(|item| item.id.get()).collect();
+    assert!(!shown.is_empty() && shown.len() < 30, "{shown:?}");
+    let first: Vec<u64> = (1..=30).take(shown.len()).collect();
+    assert_eq!(shown, first, "the first in the queue stay");
+    assert_eq!(context.subtasks_left_out, 30 - shown.len());
+    assert_eq!(
+        context.subtask_count.map(|count| count.of),
+        Some(30),
+        "the count is of all of them"
+    );
 }
 
 #[test]

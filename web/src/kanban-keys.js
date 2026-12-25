@@ -1,11 +1,11 @@
 // @ts-check
 /**
- * The keys of the board: arrows or `h` `j` `k` `l` go from card to card, `m` opens the places the
+ * The keys of the board: arrows or `h` `j` `k` `l` go from card to card, or from row to row, `m` opens the places the
  * card can go to, `n` starts a new item, `Escape` takes a refusal away. They do nothing while
  * something is typed or lies over the board.
  */
 
-import { cardLink, focusedCard, isDrawn } from './kanban-focus.js';
+import { drawnLinks, focusedLink, itemOf, rowOf } from './kanban-focus.js';
 import { WALK_KEYS, walkTo } from './kanban-walk.js';
 
 /**
@@ -14,7 +14,7 @@ import { WALK_KEYS, walkTo } from './kanban-walk.js';
  * @property {HTMLElement} root
  * @property {import('./kanban-store.js').Kanban} kanban
  * @property {boolean} writable
- * @property {(menu: import('./kanban-columns-view.js').OpenMenu) => void} openMenu
+ * @property {(menu: import('./kanban-card-parts.js').OpenMenu) => void} openMenu
  */
 
 /**
@@ -28,14 +28,10 @@ import { WALK_KEYS, walkTo } from './kanban-walk.js';
  * @returns {KeyAction}
  */
 const walk = (key) => ({ root }) => {
-  const columns = Array.from(root.querySelectorAll('[data-column]'), (column) =>
-    Array.from(column.querySelectorAll('[data-card]'))
-      .filter((link) => link instanceof HTMLElement && isDrawn(link))
-      .map((link) => Number(link.getAttribute('data-card'))));
-  const to = walkTo(columns, focusedCard(), key);
-  const link = to === null ? null : cardLink(root, to);
-  link?.focus();
-  return link !== null;
+  const columns = Array.from(root.querySelectorAll('[data-column], [data-rows]'), (column) => drawnLinks(column));
+  const to = walkTo(columns, focusedLink(), key);
+  to?.focus();
+  return to !== null;
 };
 
 /** @type {Readonly<Record<string, KeyAction>>} */
@@ -51,13 +47,13 @@ const KEYS = Object.freeze({
     }
     return writable;
   },
-  m: ({ root, writable, openMenu }) => {
-    const id = focusedCard();
-    const button = id === null ? null : cardLink(root, id)?.closest('.card')?.querySelector('.card__more');
-    if (!writable || id === null || !(button instanceof HTMLElement)) {
+  m: ({ writable, openMenu }) => {
+    const link = focusedLink();
+    const button = link?.closest('.card, .row')?.querySelector('.card__more');
+    if (!writable || link === null || !(button instanceof HTMLElement)) {
       return false;
     }
-    openMenu({ id, kind: 'moves', button });
+    openMenu({ id: itemOf(link), row: rowOf(link), kind: 'moves', button });
     return true;
   },
 });

@@ -657,6 +657,8 @@ mod archive {
             "ALTER TABLE projects DROP COLUMN moved_to; \
              ALTER TABLE projects DROP COLUMN moved_at; \
              ALTER TABLE claims DROP COLUMN run; \
+             DROP INDEX items_by_parent; \
+             ALTER TABLE items DROP COLUMN parent; \
              DROP TRIGGER run_question_member_removed; \
              DROP TRIGGER run_question_channel_changed; \
              DROP TRIGGER run_question_hold_replaced; \

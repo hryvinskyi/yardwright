@@ -208,6 +208,7 @@ impl<'a> IssuesStep<'a> {
                 title,
                 by,
                 similar_unchecked: None,
+                parent: None,
             }),
         )
         .await?;

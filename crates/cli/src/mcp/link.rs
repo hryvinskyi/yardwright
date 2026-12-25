@@ -16,7 +16,7 @@ use yw_client::api::{
     Dropped, Edited, EvidenceRequest, Finished, History, HoldRecorded, HoldRequest, HoldUntil,
     ItemDetail, ItemsPage, Lifted, LinkRequest, Linked, MoveRequest, Moved, NoteRequest, Noted,
     PageRequest, Published, ReasonRequest, SearchFound, SearchRequest, SimilarAnswerRequest,
-    StageRequest, Staged,
+    StageRequest, Staged, UnlinkRequest, Unlinked,
 };
 use yw_client::api::{
     Escalated, EscalationRequest, FeedbackGiven, HoldMode, NotifyChannels, ReleaseSlotRequest,
@@ -44,6 +44,7 @@ use crate::commands::worktree::{self, Listing, RandomIds};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 use crate::guard::SystemClock;
+use crate::mcp::inputs::ItemKeyInput;
 use crate::mcp::inputs::{
     AckInput, AskGrantInput, CheckInput, ClaimInput, EscalateInput, EscalationTarget,
     FeedbackInput, GrantInput, InboxInput, ItemsInput, KeyInput, NarrowInput, NewInput,
@@ -53,7 +54,7 @@ use crate::mcp::inputs::{
 };
 use crate::mcp::inputs::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
-    NoteInput, PageInput, Place, StageInput, Wait,
+    NoteInput, PageInput, Place, StageInput, UnlinkInput, Wait,
 };
 use crate::mcp::inputs::{TrackerInput, TrackerRequest, TrackerTokenInput, TrackerTokenRequest};
 
@@ -233,7 +234,9 @@ impl Link {
     /// # Errors
     /// A [`Failure`] for an invalid input, or of the call.
     pub async fn items(&self, input: ItemsInput) -> Result<ItemsPage, Failure> {
-        let query = input.query(&self.connection.me.member.handle)?;
+        let parent = self.named(input.parent.as_ref(), "parent").await?;
+        let mut query = input.query(&self.connection.me.member.handle)?;
+        query.parent = parent;
         self.call(self.connection.client.items_page(&query)).await
     }
 
@@ -251,8 +254,14 @@ impl Link {
     /// # Errors
     /// A [`Failure`] for an invalid input, a refusal, or of the call.
     pub async fn edit(&self, input: EditInput) -> Result<Edited, Failure> {
-        let request = input.request()?;
+        let mut request = input.request()?;
+        let parent = input.parent()?;
         let item = self.resolve(&input.key.key("key")?).await?;
+        request.parent = match parent {
+            Some(Some(key)) => Some(Some(self.resolve(&key).await?)),
+            Some(None) => Some(None),
+            None => None,
+        };
         self.call(self.connection.client.edit_item(item, &request))
             .await
     }
@@ -388,6 +397,22 @@ impl Link {
         .await
     }
 
+    /// Takes back how an item relates to another, for a reason.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, a refusal, or of the call.
+    pub async fn unlink(&self, input: UnlinkInput) -> Result<Unlinked, Failure> {
+        let (kind, reason) = input.taken_back()?;
+        let item = self.resolve(&input.key.key("key")?).await?;
+        let request = UnlinkRequest {
+            to: self.resolve(&input.other.key("other")?).await?,
+            kind,
+            reason,
+        };
+        self.call(self.connection.client.unlink(item, &request))
+            .await
+    }
+
     /// A page of an item's history, newest first.
     ///
     /// # Errors
@@ -410,6 +435,7 @@ impl Link {
     /// or of the call.
     pub async fn new_item(&self, input: NewInput) -> Result<CreatedItem, Failure> {
         let mut item = input.item()?;
+        item.parent = self.named(input.parent.as_ref(), "parent").await?;
         for (kind, key) in input.answers()? {
             item.answers.push(SimilarAnswerRequest {
                 item: self.resolve(&key).await?,
@@ -962,6 +988,18 @@ impl Link {
             )
         })?;
         Pool::locate(here, self.locations.state_dir()).map(|(pool, _)| pool)
+    }
+
+    /// The item `field` names, when the input gives one.
+    async fn named(
+        &self,
+        given: Option<&ItemKeyInput>,
+        field: &str,
+    ) -> Result<Option<ItemId>, Failure> {
+        match given {
+            Some(key) => Ok(Some(self.resolve(&key.key(field)?).await?)),
+            None => Ok(None),
+        }
     }
 
     async fn resolve(&self, key: &yw_domain::item::ItemKey) -> Result<ItemId, Failure> {

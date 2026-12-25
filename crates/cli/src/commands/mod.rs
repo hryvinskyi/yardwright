@@ -46,6 +46,7 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Drop(args) => item::drop(args, ctx).await,
         Command::Publish(args) => item::publish(args, ctx).await,
         Command::Link(args) => item::link(args, ctx).await,
+        Command::Unlink(args) => item::unlink(args, ctx).await,
         Command::History(args) => item::history(args, ctx).await,
         Command::Dep(command) => graph::dep(command, ctx).await,
         Command::New(args) => work::new(*args, ctx).await,

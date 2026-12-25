@@ -9,6 +9,8 @@ import { id as parseId, isRecord, list, record, text } from './shape.js';
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
 /** @typedef {import('./kanban-requests.js').Similar} Similar */
 /** @typedef {import('./kanban-requests.js').Subject} Subject */
+/** @typedef {import('./kanban-filled.js').Filled} Filled */
+/** The short name of an item by its id, as a form says it. @typedef {(id: string) => string} NameOf */
 
 /**
  * What a change of stage says: the answer names the same stage twice when the item was not where
@@ -58,14 +60,17 @@ const asked = (order, does) => `${text(record(order, '$.order').host, '$.order.h
 
 /**
  * What the board says once a change is made.
- * @type {Readonly<{ [A in Ask]: (subject: Subject, body: Record<string, unknown>) => string }>}
+ * @type {Readonly<{ [A in Ask]: (subject: Subject, body: Record<string, unknown>, filled: Filled, nameOf: NameOf) => string }>}
  */
 const SAID = Object.freeze({
-  new: (_, body) => {
+  new: (_, body, filled, nameOf) => {
     const { title } = record(body.item, '$.item');
-    return body.created === true
-      ? `“${String(title)}” is created.${issued(body.issue)}`
-      : `“${String(title)}” was there already, so nothing was created.`;
+    const asked = filled.text('parent');
+    if (body.created === true) {
+      return `“${String(title)}” is created${asked === '' ? '' : ` as part of ${nameOf(asked)}`}.${issued(body.issue)}`;
+    }
+    const apart = asked === '' || String(body.parent) === asked ? '' : `, and it is not part of ${nameOf(asked)}`;
+    return `“${String(title)}” was there already, so nothing was created${apart}.`;
   },
   edit: () => 'Saved.',
   note: () => 'Comment added.',
@@ -85,6 +90,28 @@ const SAID = Object.freeze({
   'from-qa': staged('is in Working again.'),
   'to-work': staged('is in Working again.'),
   drop: ({ label }) => `${label} is dropped.`,
+  'part-of': ({ label }, _, filled, nameOf) => `${label} is part of ${nameOf(filled.text('item'))}.`,
+  apart: ({ label }, { changes }, filled, nameOf) => (list(record)(changes, '$.changes').length === 0
+    ? `${label} was not part of ${nameOf(filled.text('parent'))} any more.`
+    : `${label} is taken out.`),
+  wait: ({ label }, body, filled, nameOf) => (body.changed === false
+    ? `${label} waited for ${nameOf(filled.text('item'))} already.`
+    : `${label} waits for ${nameOf(filled.text('item'))}.`),
+  'wait-no-more': ({ label }, body, filled, nameOf) => (body.changed === false
+    ? `${label} did not wait for ${nameOf(filled.text('item'))} any more.`
+    : `${label} does not wait for ${nameOf(filled.text('item'))} any more.`),
+  link: ({ id, label }, { dropped, existing }, filled, nameOf) => {
+    const other = nameOf(filled.text('item'));
+    if (typeof dropped === 'number') {
+      const [closed, kept] = dropped === id ? [label, other] : [other, label];
+      return `${closed} is closed: it is the same work as ${kept}.`;
+    }
+    return `${label} and ${other} ${existing === true ? 'were linked so already' : 'are linked'}.`;
+  },
+  'record-pr': ({ label }) => `The pull request of ${label} is recorded.`,
+  'drop-pr': ({ label }, _, filled) => `${filled.text('pr')} is no longer recorded for ${label}.`,
+  write: (_, __, filled) => `Sent to ${filled.text('to')}. The answer comes to your Inbox.`,
+  unlink: (_, body) => (body.removed === false ? 'The link was gone already.' : 'The link is taken back.'),
 });
 
 /**
@@ -92,9 +119,27 @@ const SAID = Object.freeze({
  * @param {Ask} ask
  * @param {Subject} subject
  * @param {unknown} body the server's answer
+ * @param {Filled} filled what the form was filled with
+ * @param {NameOf} nameOf
  * @returns {string}
  */
-export const saidOf = (ask, subject, body) => SAID[ask](subject, isRecord(body) ? body : {});
+export const saidOf = (ask, subject, body, filled, nameOf) => SAID[ask](subject, isRecord(body) ? body : {}, filled, nameOf);
+
+/**
+ * What a person reads when a request got no answer, for those whose outcome the board does not show.
+ * @type {Readonly<Partial<Record<Ask, string>>>}
+ */
+const UNSEEN = Object.freeze({
+  write: 'No answer came, so the message may or may not be sent. Look for it in your Inbox before you send it again.',
+});
+
+/**
+ * What a person reads when a request got no answer.
+ * @param {Ask} ask
+ * @returns {string}
+ */
+export const unansweredText = (ask) => UNSEEN[ask]
+  ?? 'No answer came, so this may or may not be done. Look at the board before you send it again.';
 
 /**
  * The item an answer to a creation names.

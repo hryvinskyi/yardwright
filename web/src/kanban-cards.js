@@ -5,7 +5,7 @@
  * server's word for how far the work got; nothing here decides one.
  */
 
-import { area, hold, moment, person, ticket } from './kanban-references.js';
+import { area, hold, moment, person, subtaskCount, ticket } from './kanban-references.js';
 import { isAtWork, runMachine, standing, waitsForPerson } from './kanban-runs.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
@@ -52,11 +52,21 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  */
 
 /**
+ * The item another one is part of.
+ * @typedef {{ id: number, ticket: import('./kanban-references.js').Named, title: string }} ParentTag
+ */
+
+/**
  * @typedef {object} Card
  * @property {number} id
  * @property {import('./kanban-references.js').Named} ticket
  * @property {string} title
  * @property {number} priority 0 to 4; lower is sooner
+ * @property {number} place its place in the queue, whoever holds it: the smaller is sooner
+ * @property {Date} created
+ * @property {ParentTag | null} parent the item it is part of, on the board or not
+ * @property {{ done: number, of: number } | null} subtasks how many of its subtasks are done; `null`
+ *   when there is none to count
  * @property {readonly import('./kanban-references.js').Area[]} areas
  * @property {ColumnId} column
  * @property {Claim | null} claim
@@ -166,6 +176,12 @@ const runTag = (value, path) => {
   };
 };
 
+/** @type {import('./shape.js').Parse<ParentTag>} */
+const parentTag = (value, path) => {
+  const raw = record(value, path);
+  return { id: id(raw.id, `${path}.id`), ticket: ticket(raw.ticket, `${path}.ticket`), title: text(raw.title, `${path}.title`) };
+};
+
 /** @type {import('./shape.js').Parse<Card>} */
 const card = (value, path) => {
   const raw = record(value, path);
@@ -174,6 +190,10 @@ const card = (value, path) => {
     ticket: ticket(raw.ticket, `${path}.ticket`),
     title: text(raw.title, `${path}.title`),
     priority: count(raw.priority, `${path}.priority`),
+    place: count(raw.place, `${path}.place`),
+    created: moment(raw.created, `${path}.created`),
+    parent: nullable(parentTag)(raw.parent, `${path}.parent`),
+    subtasks: nullable(subtaskCount)(raw.subtasks, `${path}.subtasks`),
     areas: list(area)(raw.areas, `${path}.areas`),
     column: oneOf(COLUMN_IDS)(raw.column, `${path}.column`),
     claim: nullable(claim)(raw.claim, `${path}.claim`),
@@ -244,6 +264,13 @@ export function parseBoard(body) {
     cards: list(card)(raw.cards, '$.cards'),
   };
 }
+
+/**
+ * Whose a card is: who holds the item, or who completed it; `null` when nobody does.
+ * @param {Card} card
+ * @returns {import('./kanban-references.js').Person | null}
+ */
+export const personOf = ({ claim: held, done }) => held?.holder ?? done?.by ?? null;
 
 /**
  * The run on a card, when the viewer runs it.

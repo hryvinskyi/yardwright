@@ -8,12 +8,15 @@
  */
 
 import { UNREAD, createBrief } from './kanban-brief.js';
+import { holdToLift } from './kanban-card-work.js';
 import { hasOwnRunAtWork, ownRun } from './kanban-cards.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { pickedIn } from './kanban-filled.js';
 import { addressOf, placeOf } from './kanban-filter.js';
-import { holdToLift, planMove } from './kanban-moves.js';
+import { nameIn } from './kanban-find-item.js';
+import { planMove } from './kanban-moves.js';
+import { copyPicked, startedFrom } from './kanban-new-item.js';
 import { ITEM_CHANGED, createdItem } from './kanban-outcomes.js';
 import { createReads } from './kanban-reads.js';
 import { createSending } from './kanban-sending.js';
@@ -34,7 +37,7 @@ const SAID_MS = 5000;
 
 /**
  * A form a person asked for: about which item, and what they picked with it — where in the queue a
- * dragged card was dropped, which hold to lift, or which run is meant.
+ * dragged card was dropped, which hold to lift, which run is meant, or what a new item is part of.
  * @typedef {{ ask: import('./kanban-requests.js').Ask, id: number | null, pick: string }} Asked
  */
 
@@ -49,13 +52,14 @@ const SAID_MS = 5000;
  * @property {boolean} failed whether the last read of the board failed
  * @property {import('./live-stream.js').StreamState} stream
  * @property {import('./kanban-filter.js').Filter} filter
+ * @property {import('./kanban-list.js').Layout} layout
  * @property {Opened | null} opened
  * @property {import('./kanban-feed.js').FeedState | null} feed the steps of the run in the window;
  *   `null` until the item says that the run is the viewer's
  * @property {import('./kanban-control.js').Known} control what the viewer's machines do for the board
  * @property {Asked | null} asked
  * @property {boolean} looked whether the machines were read since the form that is open asked for them
- * @property {import('./kanban-brief.js').Brief} brief what the item of the last form of a claim says to do
+ * @property {import('./kanban-brief.js').Brief} brief what the item says that the last form of a claim or of a copy shows
  * @property {Refused | null} refused
  * @property {string} said the last thing done, for a moment
  * @property {{ card: number, turn: number }} focus the card to give the focus to, once per turn; an
@@ -90,6 +94,15 @@ const MEANT = Object.freeze({
 
 /** What an open window shows. @param {Opened | null} opened @returns {import('./kanban-filter.js').Spot | null} */
 const spotOf = (opened) => (opened === null ? null : { item: opened.id, session: opened.session });
+
+/**
+ * The item whose words the form of a request shows, by the item it is about and what was picked.
+ * @type {Readonly<Partial<Record<import('./kanban-requests.js').Ask, (id: number | null, pick: string) => number | null>>>}
+ */
+const READ_FOR = Object.freeze({
+  claim: (id) => id,
+  new: (_, pick) => copyPicked(pick),
+});
 
 /**
  * @template H
@@ -129,6 +142,7 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
     failed: false,
     stream: 'live',
     filter: at.filter,
+    layout: at.layout,
     opened: openedAt(at.spot, null),
     feed: null,
     control: control.state(),
@@ -230,7 +244,7 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
   /**
    * The form of a request. Which hold it lifts, or which run it is about, is settled here, so the form
    * never turns to another when the card does meanwhile: the one that was picked, or else the one the
-   * card shows now. What an item says is forgotten before the form of its claim is first drawn. What
+   * card shows now. What an item says is forgotten before the form that shows it is first drawn. What
    * the machines do is not: until `looked`, the state has it as it was read for something else.
    * @param {import('./kanban-requests.js').Ask} ask
    * @param {number | null} id
@@ -238,8 +252,9 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
    */
   const openForm = (ask, id, pick) => {
     const about = pick === '' && id !== null ? card(id) : null;
-    if (ask === 'claim' && id !== null) {
-      brief.open(id);
+    const read = READ_FOR[ask]?.(id, pick) ?? null;
+    if (read !== null) {
+      brief.open(read);
     }
     const asked = { ask, id, pick: about === null ? pick : MEANT[ask]?.(about) ?? pick };
     set({ asked, looked: false, refused: null });
@@ -268,6 +283,10 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
   const requests = createSending({
     deliver,
     readBack,
+    namesNow: () => {
+      const cards = state.board?.cards ?? [];
+      return (id) => nameIn(cards, id);
+    },
     say,
     redraw: () => set({}),
     onSignedOut: signedOut,
@@ -293,12 +312,12 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
 
     /** Shows what the address names, after the browser went back or forward. */
     showAddress() {
-      const { filter, spot } = placeOf(address.href());
-      if (addressOf({ filter, spot }) === addressOf({ filter, spot: spotOf(state.opened) })) {
-        set({ filter });
+      const { filter, layout, spot } = placeOf(address.href());
+      if (addressOf({ filter, layout, spot }) === addressOf({ filter, layout, spot: spotOf(state.opened) })) {
+        set({ filter, layout });
         return Promise.resolve();
       }
-      show(spot, { filter });
+      show(spot, { filter, layout });
       return spot === null ? Promise.resolve() : reads.item(spot.item);
     },
 
@@ -309,7 +328,7 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
      */
     open(item, session = null) {
       const spot = { item, session };
-      address.push(addressOf({ filter: state.filter, spot }));
+      address.push(addressOf({ ...state, spot }));
       show(spot);
       return reads.item(item);
     },
@@ -318,7 +337,7 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
     close() {
       const { opened } = state;
       if (opened !== null) {
-        address.push(addressOf({ filter: state.filter, spot: null }));
+        address.push(addressOf({ ...state, spot: null }));
         show(null, focusOn(opened.id));
       }
     },
@@ -342,8 +361,24 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
     /** @param {Partial<import('./kanban-filter.js').Filter>} change */
     narrow(change) {
       const filter = { ...state.filter, ...change };
-      address.replace(addressOf({ filter, spot: spotOf(state.opened) }));
+      address.replace(addressOf({ ...state, filter, spot: spotOf(state.opened) }));
       set({ filter });
+    },
+
+    /**
+     * Lays the cards out in another way. Going from the columns to the list, or back, is a step the
+     * browser can take back; other groups or another order of the same list are not.
+     * @param {Partial<import('./kanban-list.js').Layout>} change
+     */
+    arrange(change) {
+      const layout = { ...state.layout, ...change };
+      const path = addressOf({ filter: state.filter, layout, spot: spotOf(state.opened) });
+      if (layout.view === state.layout.view) {
+        address.replace(path);
+      } else {
+        address.push(path);
+      }
+      set({ layout });
     },
 
     /**
@@ -356,9 +391,9 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
       openForm(ask, id, pick);
     },
 
-    /** Closes the form and gives the focus back to the card it was about. */
+    /** Closes the form and gives the focus back to the card it was about, or that a new item was started from. */
     dismiss() {
-      const id = state.asked?.id ?? null;
+      const id = state.asked?.id ?? startedFrom(state.asked?.pick ?? '');
       set({ asked: null, ...(id === null ? {} : focusOn(id)) });
     },
 
@@ -378,13 +413,6 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
         openForm(plan.request, id, plan.request === 'reorder' ? place : '');
       } else {
         set({ asked: null, refused: { id, why: plan.why, next: plan.next } });
-      }
-    },
-
-    /** Keeps the focus in the window of an item after what had it there is gone. @param {number} id */
-    keepFocus(id) {
-      if (state.opened?.id === id) {
-        set(focusOn(id));
       }
     },
 
@@ -415,7 +443,7 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
       const sender = state.asked;
       const sent = await requests.send(ask, subject, filled, similar, pick);
       const form = state.asked;
-      const answered = form === sender || form?.pick === '' || form?.pick === pickedIn(ask, filled);
+      const answered = form === sender || (form?.pick === '' && form.id !== null) || form?.pick === pickedIn(ask, filled);
       if (sent.kind === 'done' && form?.ask === ask && form.id === (subject?.id ?? null) && answered) {
         set({ asked: null, ...focusOn(subject?.id ?? createdItem(sent.body)) });
       }

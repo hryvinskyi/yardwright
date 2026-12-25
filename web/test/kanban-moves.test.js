@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { holdToLift, needsViewer, nextSteps, planMove, queuePlace } from '../src/kanban-moves.js';
+import { holdToLift } from '../src/kanban-card-work.js';
+import { queuePlace } from '../src/kanban-columns.js';
+import { planMove } from '../src/kanban-moves.js';
+import { needsViewer, nextSteps } from '../src/kanban-next-steps.js';
 import { areaTaken, bob, card, claim, held, run } from './kanban-sample.js';
 
 const ready = card();
@@ -44,6 +47,7 @@ const MADE = [
   ['work that waits for a person goes on when its hold is lifted', stuck, 'working', 'lift'],
   ['the viewer lifts the hold a person set on the work of their run', stuckRun, 'working', 'lift'],
   ['any member hands the work of another to QA', theirs, 'qa', 'to-qa'],
+  ['the viewer’s own work goes to review with its pull request', mine, 'review', 'record-pr'],
   ['the work of a run in review is handed to QA', reviewedRun, 'qa', 'to-qa'],
   ['the pull request a run left to people is handed to QA', published, 'qa', 'to-qa'],
   ['work whose run is over is released like any other', failed, 'ready', 'release'],
@@ -68,7 +72,6 @@ const REFUSED = [
   ['nobody puts a card into Needs you by hand', ready, 'needs_you', /yw puts a card here/, null],
   ['an item nobody claimed ends only when it is dropped', ready, 'history', /Only a merge, a completion or a drop ends work/, 'drop'],
   ['work the viewer holds is released before it is held back', mine, 'waiting', /Release it first/, 'release'],
-  ['review begins when a pull request is recorded', mine, 'review', /yw claim review <item> --pr <owner>\/<repo>#<number>/, null],
   ['the viewer does not say that their own work waits', mine, 'needs_you', /yw puts a card here/, null],
   ['yw never merges work the viewer holds', mine, 'history', /yw never merges for you/, null],
   ['the work of another is theirs to release', theirs, 'ready', /Ask bob to release it/, '/ui/claims/7'],
@@ -99,13 +102,17 @@ test('the next steps of a card are its likely moves, or the way on where one is 
   assert.deepEqual(steps(ready), ['claim']);
   assert.deepEqual(steps(blocked), ['/ui/kanban/items/5']);
   assert.deepEqual(steps(cleaned), ['claim']);
-  assert.deepEqual(steps(mine), ['to-qa', 'release']);
-  assert.deepEqual(steps(theirs), ['/ui/claims/7'], 'the work of another is only looked at');
+  assert.deepEqual(steps(mine), ['record-pr', 'to-qa', 'release']);
+  assert.deepEqual(steps(theirs), ['/ui/claims/7', 'write'], 'the work of another is looked at, and they are written to');
   assert.deepEqual(steps(published), ['to-qa']);
   assert.deepEqual(steps({ ...published, reasons: [held(true)] }), ['lift', 'to-qa']);
-  assert.deepEqual(steps(inQa), ['from-qa']);
+  assert.deepEqual(steps(inQa), ['from-qa', 'write'], 'QA has it, and its holder is still the one to ask');
   assert.deepEqual(steps({ ...published, column: 'qa' }), ['from-qa'], 'work a run did comes back from QA as any other');
   assert.deepEqual(steps(done), []);
+});
+
+test('a message goes to whoever holds the item', () => {
+  assert.deepEqual(nextSteps(theirs).at(-1), { label: 'Write to bob…', request: 'write', pick: 'bob' });
 });
 
 test('a card needs the viewer when their run or their own work waits for a person', () => {

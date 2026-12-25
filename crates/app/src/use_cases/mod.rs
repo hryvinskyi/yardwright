@@ -88,6 +88,7 @@ mod set_stage;
 mod slots;
 mod start_thread;
 mod status;
+mod subtasks;
 mod take_over;
 mod tick_claims;
 mod tick_grants;
@@ -100,6 +101,7 @@ mod tracker_label;
 mod tracker_tokens;
 mod tracker_worker;
 mod unacked;
+mod unlink_items;
 mod upsert_items;
 mod wide_asks;
 mod worktrees;
@@ -161,7 +163,8 @@ pub use inbox::{
 };
 pub use init_project::{InitProject, InitProjectInput, InitializedProject};
 pub use item_context::{
-    EVIDENCE_HEAD, EvidenceExcerpt, GetItemContext, ItemContext, ItemContextInput, NamedNote,
+    Blocker, EVIDENCE_HEAD, EvidenceExcerpt, GetItemContext, ItemContext, ItemContextInput,
+    NamedNote,
 };
 pub use item_history::{HistoryPage, ItemHistory};
 pub use link_items::{LinkItems, LinkItemsInput, LinkMade};
@@ -223,6 +226,7 @@ pub use slots::{
 };
 pub use start_thread::{Addressees, StartThread, StartThreadInput, StartedThread};
 pub use status::{AreaHold, HeldItem, Status, StatusView, WideAreaStanding, WideClaimStatus};
+pub use subtasks::{SubtaskOverview, Subtasks};
 pub use take_over::{TakeOver, TakeOverInput, TakenOverClaim};
 pub use tick_claims::{ClaimSweep, TickClaims};
 pub use tick_grants::{GrantSweep, TickGrants};
@@ -241,6 +245,7 @@ pub use tracker_tokens::{
 };
 pub use tracker_worker::{TrackerWorker, WorkerReport};
 pub use unacked::{Unacked, UnackedMessage};
+pub use unlink_items::{UnlinkItems, UnlinkItemsInput};
 pub use upsert_items::{UpsertItems, UpsertReport};
 pub use wide_asks::Announced;
 pub use worktrees::{
@@ -290,6 +295,8 @@ pub struct UseCases {
     pub lift_hold: LiftHold,
     /// See [`ReportedRuns`].
     pub reported_runs: ReportedRuns,
+    /// See [`Subtasks`].
+    pub subtasks: Subtasks,
     /// See [`RunSteps`].
     pub run_steps: RunSteps,
     /// See [`RunListeners`].
@@ -302,6 +309,8 @@ pub struct UseCases {
     pub add_note: AddNote,
     /// See [`LinkItems`].
     pub link_items: LinkItems,
+    /// See [`UnlinkItems`].
+    pub unlink_items: UnlinkItems,
     /// See [`DropItem`].
     pub drop_item: DropItem,
     /// See [`PublishItem`].
@@ -507,12 +516,14 @@ impl UseCases {
             hold_item: HoldItem::new(deps),
             lift_hold: LiftHold::new(deps),
             reported_runs: ReportedRuns::new(deps),
+            subtasks: Subtasks::new(deps),
             run_steps: RunSteps::new(deps),
             run_listeners: RunListeners::new(deps),
             run_orders: RunOrders::new(deps),
             run_questions: RunQuestions::new(deps),
             add_note: AddNote::new(deps),
             link_items: LinkItems::new(deps),
+            unlink_items: UnlinkItems::new(deps),
             drop_item: DropItem::new(deps),
             publish_item: PublishItem::new(deps),
             set_stage: SetStage::new(deps),

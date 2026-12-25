@@ -6,7 +6,12 @@
 
 import { formValues, touched } from './kanban-filled.js';
 
-/** @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'withdraw'} Ask */
+/**
+ * `part-of` and `apart` say what an item is part of and that it is no longer; `wait` and `wait-no-more`
+ * what it waits for; `link` and `unlink` how it relates to another.
+ * @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'withdraw'
+ *   | 'part-of' | 'apart' | 'wait' | 'wait-no-more' | 'link' | 'unlink' | 'drop-pr'} Ask
+ */
 
 /**
  * The item a request is about: its id, its short name, and, for an edit, its fields as the form
@@ -101,6 +106,13 @@ const toStage = ({ id }, stage, from, filled) => ({
 });
 
 /**
+ * A pull request by its name, `acme/widgets#73`, also when its link was given.
+ * @param {string} typed
+ * @returns {string}
+ */
+const pullNamed = (typed) => typed.replace(/^https?:\/\/[^/]+\/(.+?)(?:\/-)?\/(?:pull|pulls|merge_requests)\/(\d+).*$/, '$1#$2');
+
+/**
  * The claim of an item, by who works on it. For the person's agents a machine of theirs is asked to
  * start a run, which claims the item itself, with the areas it names and those added; the request
  * names what the item said to the person.
@@ -137,6 +149,7 @@ const CHANGES = Object.freeze({
       summary: filled.text('summary'),
       priority: Number(filled.text('priority')),
       ...named(filled),
+      ...(filled.text('parent') === '' ? {} : { parent: Number(filled.text('parent')) }),
       ...(filled.text('publish') === '' ? {} : { publish: true }),
       ...answered(similar.map((item) => [String(item.id), filled.text(`${ANSWER}${item.id}`)])),
     },
@@ -182,6 +195,44 @@ const CHANGES = Object.freeze({
   'from-qa': (subject, filled) => toStage(subject, 'claimed', ['ready_for_qa'], filled),
   'to-work': (subject, filled) => toStage(subject, 'claimed', ['in_review'], filled),
   drop: ({ id }, filled) => ({ method: 'POST', path: `/items/${id}/drop`, body: { reason: filled.text('reason') } }),
+  'part-of': ({ id }, filled) => ({
+    method: 'PATCH',
+    path: `/items/${id}`,
+    body: { parent: Number(filled.text('item')), reason: filled.text('reason') },
+  }),
+  apart: ({ id }, filled) => (filled.text('parent') === ''
+    ? null
+    : {
+      method: 'PATCH',
+      path: `/items/${id}`,
+      body: { parent: null, only_from_parent: Number(filled.text('parent')), reason: filled.text('reason') },
+    }),
+  wait: ({ id }, filled) => ({ method: 'POST', path: `/items/${id}/dependencies`, body: { blocked_by: Number(filled.text('item')) } }),
+  'wait-no-more': ({ id }, filled) => (filled.text('item') === ''
+    ? null
+    : { method: 'DELETE', path: `/items/${id}/dependencies?${new URLSearchParams({ blocked_by: filled.text('item') })}` }),
+  link: ({ id }, filled) => ({
+    method: 'POST',
+    path: `/items/${id}/links`,
+    body: { to: Number(filled.text('item')), kind: filled.text('kind') },
+  }),
+  'record-pr': ({ id }, filled) => ({
+    method: 'POST',
+    path: `/items/${id}/review`,
+    body: { pr: pullNamed(filled.text('pr')), ...(filled.text('more') === '' ? {} : { more: true }) },
+  }),
+  'drop-pr': ({ id }, filled) => ({ method: 'POST', path: `/items/${id}/review/drop`, body: { pr: filled.text('pr') } }),
+  write: ({ id }, filled) => ({
+    method: 'POST',
+    path: '/threads',
+    body: { item: id, to: filled.text('to'), subject: filled.text('subject'), body: filled.text('body') },
+  }),
+  unlink: (_, filled) => (filled.text('from') === ''
+    ? null
+    : {
+      method: 'DELETE',
+      path: `/items/${filled.text('from')}/links?${new URLSearchParams({ to: filled.text('to'), kind: filled.text('kind'), reason: filled.text('reason') })}`,
+    }),
 });
 
 /**

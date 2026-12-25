@@ -65,6 +65,8 @@ pub struct ItemState {
     pub work_type: Option<WorkType>,
     /// What it is about.
     pub summary: Summary,
+    /// The item it is part of.
+    pub parent: Option<ItemId>,
     /// Its place in the queue.
     pub rank: Rank,
     /// Why it is not ready, in the order the holds were set.
@@ -95,6 +97,8 @@ pub enum ItemField {
     Summary,
     /// The areas hint.
     AreasHint,
+    /// The item it is part of, written `#40`.
+    Parent,
 }
 
 /// One field of a change: its value before and after, in text, `None` for no value.
@@ -146,6 +150,8 @@ pub struct ItemChanges {
     pub summary: Option<Summary>,
     /// The areas hint.
     pub areas_hint: Option<BTreeSet<QualifiedArea>>,
+    /// The item it is part of, which [`may_be_part`](super::may_be_part) decided it may be.
+    pub parent: Option<FieldEdit<ItemId>>,
 }
 
 /// A note written on an item.
@@ -305,6 +311,15 @@ impl Item {
                 &mut state.summary,
                 summary,
                 |s| (!s.is_none()).then(|| s.to_string()),
+            );
+        }
+        if let Some(edit) = changes.parent {
+            swap(
+                &mut recorded,
+                ItemField::Parent,
+                &mut state.parent,
+                edit.into_value(),
+                |parent| parent.map(|parent| format!("#{parent}")),
             );
         }
         if let Some(areas) = changes.areas_hint {

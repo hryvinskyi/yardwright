@@ -5,6 +5,7 @@ import { createKanban } from '../src/kanban-store.js';
 import { board } from './kanban-sample.js';
 
 /** @template T @typedef {import('../src/kanban-gateway.js').ReadOutcome<T>} ReadOutcome */
+/** @typedef {import('../src/kanban-gateway.js').ChangeOutcome} ChangeOutcome */
 
 /** Lets every settled promise run its handlers. */
 export const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -13,7 +14,8 @@ export const NOTHING = filledWith([]);
 
 /**
  * A board over a server whose answers the test gives, one read at a time, and an address bar.
- * @param {{ href?: string, change?: import('../src/kanban-gateway.js').ChangeOutcome }} [given]
+ * @param {{ href?: string, change?: ChangeOutcome | Promise<ChangeOutcome> }} [given] `change` is how the
+ *   server answers every change, at once or later
  */
 export function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: 'ok', body: {} } } = {}) {
   /** @type {((answer: ReadOutcome<import('../src/kanban-cards.js').Board>) => void)[]} */
@@ -31,9 +33,14 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
   const reads = { control: 0 };
   /** What the board is to do later, none of it done by itself. @type {{ run: () => void, ms: number }[]} */
   const timers = [];
-  const bar = { href };
+  /** The address, and how many steps the browser can go back from it. */
+  const bar = { href, steps: 0 };
   const go = (/** @type {string} */ path) => {
     bar.href = new URL(path, bar.href).href;
+  };
+  const push = (/** @type {string} */ path) => {
+    go(path);
+    bar.steps += 1;
   };
   let signedOut = 0;
   const kanban = createKanban({
@@ -54,7 +61,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
         return change;
       },
     },
-    address: { href: () => bar.href, push: go, replace: go },
+    address: { href: () => bar.href, push, replace: go },
     timer: { set: (run, ms) => timers.push({ run, ms }), clear: () => {} },
     hidden: () => false,
     onSignedOut: () => {

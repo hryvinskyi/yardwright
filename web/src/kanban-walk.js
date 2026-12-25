@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Going from card to card with the keys: up and down inside a column, left and right to the nearest
- * column that has cards. Pure, over the ids of the cards shown.
+ * column that has cards. Pure, over whatever stands for the cards shown.
  */
 
 /** @type {Readonly<Record<string, readonly [number, number]>>} */
@@ -22,10 +22,11 @@ export const WALK_KEYS = Object.freeze(Object.keys(STEPS));
 /**
  * The card a key leads to: from no card, the first one shown; at an edge, the card itself. `null`
  * when no card is shown.
- * @param {readonly (readonly number[])[]} columns the ids of the cards shown, by column
- * @param {number | null} from the card that has the focus
+ * @template T
+ * @param {readonly (readonly T[])[]} columns the cards shown, by column
+ * @param {T | null} from the card that has the focus
  * @param {string} key
- * @returns {number | null}
+ * @returns {T | null}
  */
 export function walkTo(columns, from, key) {
   const filled = columns.filter((column) => column.length > 0);

@@ -4,7 +4,7 @@
  * parsed.
  */
 
-import { area, branch, hold, linkedText, localPath, moment, person, pullRequest, ticket } from './kanban-references.js';
+import { area, branch, hold, linkedText, localPath, moment, person, pullRequest, subtaskCount, ticket } from './kanban-references.js';
 import { runMachine, standing } from './kanban-runs.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
@@ -62,6 +62,33 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  */
 
 /**
+ * Another item this one relates to.
+ * @typedef {object} Related
+ * @property {number} id
+ * @property {import('./kanban-references.js').Named} ticket
+ * @property {string} title
+ * @property {string} state where it stands, in words
+ * @property {boolean} finished whether nothing is left to do on it
+ */
+
+/**
+ * An item this one waits for; `imported` when the tracker says that it does, too.
+ * @typedef {Related & { imported: boolean }} Blocker
+ */
+
+/**
+ * A link to another item: how it relates to this one, in words, and the link as it was recorded.
+ * @typedef {object} ItemLink
+ * @property {string} relation
+ * @property {import('./kanban-references.js').Named} other
+ * @property {string} title of the other item
+ * @property {number} from the item it was recorded on
+ * @property {number} to
+ * @property {string} kind
+ * @property {boolean} removable
+ */
+
+/**
  * @typedef {object} Item
  * @property {number} id
  * @property {string} digest what it says to do, for whoever asks for a run of it to name what they read
@@ -78,7 +105,12 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {Date} created
  * @property {import('./kanban-references.js').LinkedText | null} summary
  * @property {readonly import('./kanban-references.js').Hold[]} holds
- * @property {readonly { relation: string, other: import('./kanban-references.js').Named }[]} links
+ * @property {Related | null} parent the item it is part of
+ * @property {readonly Related[]} subtasks in the order of the queue
+ * @property {{ done: number, of: number } | null} subtaskCount
+ * @property {readonly Blocker[]} waitsFor finished ones too
+ * @property {readonly Related[]} holdsBack what waits for it
+ * @property {readonly ItemLink[]} links
  * @property {readonly { pr: import('./kanban-references.js').Named, state: string, deployedTo: readonly string[] }[]} pullRequests
  * @property {readonly { branch: import('./kanban-references.js').Named, paths: number, truncated: boolean }[]} branches
  * @property {readonly {
@@ -186,6 +218,18 @@ const entry = (value, path) => {
   };
 };
 
+/** @type {import('./shape.js').Parse<Related>} */
+const related = (value, path) => {
+  const raw = record(value, path);
+  return {
+    id: id(raw.id, `${path}.id`),
+    ticket: ticket(raw.ticket, `${path}.ticket`),
+    title: text(raw.title, `${path}.title`),
+    state: text(raw.state, `${path}.state`),
+    finished: flag(raw.finished, `${path}.finished`),
+  };
+};
+
 /**
  * The item an answer holds.
  * @param {unknown} body the parsed JSON
@@ -215,9 +259,25 @@ export function parseItem(body) {
     created: moment(page.created, '$.page.created'),
     summary: nullable(linkedText)(page.summary, '$.page.summary'),
     holds: list(hold)(page.holds, '$.page.holds'),
+    parent: nullable(related)(page.parent, '$.page.parent'),
+    subtasks: list(related)(page.subtasks, '$.page.subtasks'),
+    subtaskCount: nullable(subtaskCount)(page.subtask_count, '$.page.subtask_count'),
+    waitsFor: list((value, path) => ({
+      ...related(value, path),
+      imported: flag(record(value, path).imported, `${path}.imported`),
+    }))(page.waits_for, '$.page.waits_for'),
+    holdsBack: list(related)(page.holds_back, '$.page.holds_back'),
     links: list((value, path) => {
       const row = record(value, path);
-      return { relation: text(row.relation, `${path}.relation`), other: ticket(row.other, `${path}.other`) };
+      return {
+        relation: text(row.relation, `${path}.relation`),
+        other: ticket(row.other, `${path}.other`),
+        title: text(row.title, `${path}.title`),
+        from: id(row.from, `${path}.from`),
+        to: id(row.to, `${path}.to`),
+        kind: text(row.kind, `${path}.kind`),
+        removable: flag(row.removable, `${path}.removable`),
+      };
     })(page.links, '$.page.links'),
     pullRequests: list((value, path) => {
       const row = record(value, path);

@@ -9,8 +9,9 @@
 //!
 //! What a client older than a feature cannot read is left out of what it is served: the settings
 //! of `GET /v1/me` (protected tags, branch patterns, the settings by which the server ends claims,
-//! takes areas from them or grants edits in them on its own, the hot rules' recipes), and the
-//! frozen refs of the slots in the answers of `GET /v1/status` and of the slot routes.
+//! takes areas from them or grants edits in them on its own, the hot rules' recipes), the
+//! frozen refs of the slots in the answers of `GET /v1/status` and of the slot routes, and what an
+//! item's history says of its parent and of the links taken back.
 
 use std::borrow::Cow;
 use std::convert::Infallible;
@@ -23,6 +24,8 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use semver::Version;
 
+use yw_domain::event::EventKind;
+use yw_domain::item::ItemField;
 use yw_domain::program;
 use yw_domain::settings::{ListsDocument, ProjectSettings, SettingsDocument};
 use yw_domain::slot::BranchPattern;
@@ -63,6 +66,10 @@ pub const LISTS_SINCE: Version = Version::new(0, 3, 0);
 /// names no client version — is answered the whole list, in the shape it had before pages.
 pub const PAGES_SINCE: Version = Version::new(0, 3, 0);
 
+/// The first client that reads that an item's parent changed and that a link was taken back. An
+/// older one cannot read a page of an item's history that holds either.
+pub const SUBTASKS_SINCE: Version = Version::new(0, 8, 0);
+
 /// What the caller's client can read, from the version its `User-Agent` names (see
 /// [`client_version`]): everything for a current client and for any caller that names none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +80,7 @@ pub struct ClientReads {
     recipes: bool,
     lists: bool,
     pages: bool,
+    subtasks: bool,
 }
 
 impl ClientReads {
@@ -96,6 +104,7 @@ impl ClientReads {
             pages: release
                 .as_ref()
                 .is_some_and(|client| client >= &PAGES_SINCE),
+            subtasks: since(&SUBTASKS_SINCE),
         }
     }
 
@@ -130,6 +139,25 @@ impl ClientReads {
     /// [`PAGES_SINCE`] or later, never to a caller that names no client version.
     pub const fn reads_pages(self) -> bool {
         self.pages
+    }
+
+    /// The event of an item's history as this client can read it: for a `yw` client older than
+    /// [`SUBTASKS_SINCE`], without the change of an item's parent, and nothing of an event that
+    /// says only that or that a link was taken back.
+    pub fn event(self, kind: EventKind) -> Option<EventKind> {
+        if self.subtasks {
+            return Some(kind);
+        }
+        match kind {
+            EventKind::Unlinked(_) => None,
+            EventKind::ItemChanged(mut changed) => {
+                changed
+                    .changes
+                    .retain(|change| change.field != ItemField::Parent);
+                (!changed.changes.is_empty()).then_some(EventKind::ItemChanged(changed))
+            }
+            read => Some(read),
+        }
     }
 
     /// A slot's frozen refs as this client can read them: the branch patterns left out when it
@@ -268,6 +296,10 @@ pub async fn gate(
 
 #[cfg(test)]
 mod tests {
+    use yw_domain::event::{ItemChanged, Unlinked};
+    use yw_domain::ids::{ItemId, MemberId};
+    use yw_domain::item::{ChangeReason, FieldChange, LinkKind};
+
     use super::*;
 
     fn version(text: &str) -> Version {
@@ -296,6 +328,46 @@ mod tests {
             "",
         ] {
             assert_eq!(named(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_client_before_subtasks_reads_of_an_edit_what_it_knows_and_nothing_of_a_link_taken_back() {
+        let change = |field: ItemField| FieldChange {
+            field,
+            before: None,
+            after: Some("#40".to_owned()),
+        };
+        let edit = |changes: Vec<FieldChange>| {
+            EventKind::ItemChanged(ItemChanged {
+                item: ItemId(42),
+                by: MemberId(2),
+                reason: ChangeReason::parse("split up").unwrap(),
+                changes,
+            })
+        };
+        let taken_back = EventKind::Unlinked(Unlinked {
+            from: ItemId(42),
+            to: ItemId(40),
+            kind: LinkKind::Sibling,
+            by: MemberId(2),
+            reason: ChangeReason::parse("a slip").unwrap(),
+        });
+        let title = edit(vec![change(ItemField::Title)]);
+        let both = edit(vec![change(ItemField::Title), change(ItemField::Parent)]);
+        let parent = edit(vec![change(ItemField::Parent)]);
+        let before = ClientReads::of(Some("yw/0.7.1"));
+        for (sent, read) in [
+            (&title, Some(&title)),
+            (&both, Some(&title)),
+            (&parent, None),
+            (&taken_back, None),
+        ] {
+            assert_eq!(before.event(sent.clone()).as_ref(), read, "{sent:?}");
+        }
+        for reads in [ClientReads::of(Some("yw/0.8.0")), ClientReads::of(None)] {
+            assert_eq!(reads.event(both.clone()), Some(both.clone()));
+            assert_eq!(reads.event(taken_back.clone()), Some(taken_back.clone()));
         }
     }
 
