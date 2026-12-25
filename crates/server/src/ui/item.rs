@@ -23,6 +23,7 @@ use time::OffsetDateTime;
 use yw_app::paging::{HistoryCursor, Page, PageSize};
 use yw_app::use_cases::ItemContextInput;
 use yw_app::{Actor, AppError};
+use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{ExternalRef, ItemState};
 use yw_domain::settings::ProjectSettings;
@@ -31,7 +32,7 @@ use crate::error::ApiError;
 use crate::fields::item_in_path;
 use crate::http::AppState;
 use crate::ui::item::history::HistoryView;
-use crate::ui::item::view::ItemPageView;
+use crate::ui::item::view::{ItemPageView, Viewer};
 use crate::ui::links::{LinkContext, Place, places};
 use crate::ui::render::html;
 use crate::ui::session::PageSession;
@@ -63,9 +64,11 @@ pub struct RawQuery {
     cursor: Option<String>,
 }
 
-/// What a reading of one item is made against: the project's settings, the time, and where the
-/// items it names have their pages.
+/// What a reading of one item is made against: who looks, the project's settings, the time, and where
+/// the items it names have their pages.
 pub(in crate::ui) struct Around<'a> {
+    /// The member who looks at it.
+    pub viewer: &'a Handle,
     /// The project's settings.
     pub settings: &'a ProjectSettings,
     /// The place an item it waits for or links to leads to.
@@ -80,6 +83,8 @@ pub(in crate::ui) struct Around<'a> {
 pub(in crate::ui) struct Shown {
     /// What is stored of it.
     pub state: ItemState,
+    /// Whether the member who looks follows it.
+    pub following: bool,
     /// What its page shows.
     pub view: ItemPageView,
 }
@@ -104,6 +109,7 @@ pub async fn page(
         .and_then(|text| HistoryCursor::parse(&text).ok());
     let (shell, loaded, _) = shell::load(&state, &session, Screen::Item, &here).await?;
     let around = Around {
+        viewer: &loaded.me.member.handle,
         settings: &loaded.me.settings,
         related: Place::Item,
         places: places(&loaded.status),
@@ -161,8 +167,13 @@ pub(in crate::ui) async fn show(
         related.chain(around.places),
     );
     let history = HistoryView::of(&history, id, cursor.is_some(), around.now);
-    let view = ItemPageView::of(&context, held.claim.as_ref(), &links, around.now);
+    let viewer = Viewer {
+        member: actor.member,
+        handle: around.viewer,
+    };
+    let view = ItemPageView::of(&context, held.claim.as_ref(), &viewer, &links, around.now);
     Ok(Some(Shown {
+        following: context.following,
         state: context.state,
         view: view.with_history(history),
     }))

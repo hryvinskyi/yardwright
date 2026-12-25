@@ -1,18 +1,19 @@
-//! One work item as an agent works on it: `item`, `edit`, `move`, `hold`, `lift`, `note`,
-//! `stage`, `drop`, `link`, `unlink` and `history`.
+//! One work item as an agent works on it: `item`, `edit`, `move`, `hold`, `lift`, `stage`, `drop`,
+//! `link`, `unlink` and `history`.
 
 use std::fmt::Write as _;
 
 use yw_client::api::{
     EditRequest, HistoryEvent, HoldRecorded, HoldRequest, HoldUntil, Issue, ItemContext,
-    ItemDetail, LinkRequest, MoveRequest, NoteRequest, PageRequest, PublishOutcome, Published,
+    ItemDetail, ItemNote, LinkRequest, MoveRequest, PageRequest, PublishOutcome, Published,
     ReasonRequest, RelatedItem, StageRequest, UnlinkRequest,
 };
+use yw_domain::handle::Handle;
 use yw_domain::ids::HoldId;
 
 use crate::cli::{
-    EditArgs, HistoryArgs, HoldArgs, KeyArgs, LiftArgs, LinkArgs, MoveArgs, NoteArgs, OrNone,
-    PageArgs, ReasonArgs, StageArgs, UnlinkArgs,
+    EditArgs, HistoryArgs, HoldArgs, KeyArgs, LiftArgs, LinkArgs, MoveArgs, OrNone, PageArgs,
+    ReasonArgs, StageArgs, UnlinkArgs,
 };
 use crate::context::Context;
 use crate::failure::Failure;
@@ -122,16 +123,30 @@ fn context_text(text: &mut String, context: &ItemContext) {
         text.push_str("\nNotes, newest first:");
     }
     for note in &context.notes {
-        match &note.tracker_author {
-            Some(login) => {
-                let _ = write!(text, "\n  {login} on GitHub: {}", note.text);
-            }
-            None => {
-                let _ = write!(text, "\n  {}: {}", note.author, note.text);
-            }
-        }
+        note_text(text, note);
     }
     left_out(text, "older notes", context.notes_left_out);
+}
+
+/// A note with its number, which `yw note` and `yw react` name it by, and the reactions to it.
+fn note_text(text: &mut String, note: &ItemNote) {
+    let _ = match &note.tracker_author {
+        Some(login) => write!(text, "\n  note {}, {login} on GitHub", note.id),
+        None => write!(text, "\n  note {}, {}", note.id, note.author),
+    };
+    if note.edited_at.is_some() {
+        text.push_str(", edited");
+    }
+    let _ = write!(text, ": {}", note.text);
+    let reactions: Vec<String> = (note.reactions.iter())
+        .map(|given| {
+            let by: Vec<&str> = given.by.iter().map(Handle::as_str).collect();
+            format!("{}: {}", given.reaction, by.join(", "))
+        })
+        .collect();
+    if !reactions.is_empty() {
+        let _ = write!(text, "\n    {}", reactions.join("; "));
+    }
 }
 
 /// One line for an item another one relates to: `#12 gh:acme/api#4 Fix billing [open]`, saying so
@@ -312,28 +327,6 @@ pub async fn lift(args: LiftArgs, ctx: &Context) -> Result<(), Failure> {
         .map_err(|error| connection.failed(error))?;
     ctx.printer.show(&lifted, || {
         format!("Lifted hold {} of #{}.", lifted.hold, lifted.item)
-    });
-    Ok(())
-}
-
-/// Adds a note to an item.
-///
-/// # Errors
-/// The [`Failure`] of the call.
-pub async fn note(args: NoteArgs, ctx: &Context) -> Result<(), Failure> {
-    let connection = ctx.connect().await?;
-    let item = connection.resolve(&args.key).await?;
-    let request = NoteRequest {
-        text: args.text,
-        publish: args.publish,
-    };
-    let noted = connection
-        .client
-        .note(item, &request)
-        .await
-        .map_err(|error| connection.failed(error))?;
-    ctx.printer.show(&noted, || {
-        format!("Noted on #{item} (note {}).", noted.note.id)
     });
     Ok(())
 }

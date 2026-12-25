@@ -100,6 +100,7 @@ fn each_change_of_a_published_item_asks_the_tracker_for_its_own_action() {
             note: NoteId(5),
             by: ALICE,
             publish,
+            from_tracker: false,
         })
     };
     let rows: Vec<(&str, Vec<EventKind>, Stage, Vec<Effect>)> = vec![
@@ -117,6 +118,7 @@ fn each_change_of_a_published_item_asks_the_tracker_for_its_own_action() {
                 reason: reason(),
                 from: Stage::InReview,
                 to: Stage::ReadyForQa,
+                from_tracker: false,
             })],
             Stage::ReadyForQa,
             vec![Effect::SetFields],

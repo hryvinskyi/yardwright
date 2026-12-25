@@ -6,11 +6,13 @@
 //! put back, telling whoever moved it. The first pass over a project takes the board as it finds
 //! it. Every read is made with the reader's token, within what that token has left.
 
+use std::collections::BTreeMap;
+
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use time::Duration;
 
-use yw_domain::ids::ItemId;
+use yw_domain::ids::{ItemId, NoteId};
 use yw_domain::member::Role;
 use yw_domain::tracker::issue_marker;
 use yw_fake_endpoints::{FakeGitHub, HttpAnswer};
@@ -72,7 +74,7 @@ impl Hub {
     /// tokens stored.
     async fn untracked() -> Self {
         let github = FakeGitHub::start().unwrap();
-        github.board("acme", 1, &[("Status", COLUMNS)]);
+        github.board("acme", 1, &[("Status", COLUMNS), ("Severity", &[])]);
         github.user(ALICE_TOKEN, "alice-gh", Some("repo, project"));
         github.user(BOB_TOKEN, "bob-gh", Some("repo, project"));
         github.set_now("2026-03-02T09:00:00Z");
@@ -162,6 +164,26 @@ impl Hub {
             .await;
         self.pass().await;
         item
+    }
+
+    /// What the item's history tells of each note written on it, by the note's id.
+    async fn notes_told(&self, item: u64) -> BTreeMap<u64, Value> {
+        let told = self.payloads(item, "note_added").await;
+        told.into_iter()
+            .map(|payload| (payload["note"].as_u64().unwrap(), payload))
+            .collect()
+    }
+
+    /// What the item's history says of each event of this kind.
+    async fn payloads(&self, item: u64, kind: &str) -> Vec<Value> {
+        let path = format!("/v1/items/{item}/history");
+        let history = self.world.get(&self.alice, &path).await;
+        assert_eq!(history.status, StatusCode::OK, "{}", history.body);
+        let events = history.body["events"].as_array().unwrap().iter();
+        events
+            .filter(|event| event["kind"] == kind)
+            .map(|event| event["payload"].clone())
+            .collect()
     }
 
     async fn claim(&self, item: u64) -> StatusCode {
@@ -359,6 +381,10 @@ async fn a_new_issue_becomes_one_item_however_often_the_ingest_runs_and_a_new_co
         .find(|note| note["text"].as_str().unwrap().starts_with("xxx"))
         .unwrap();
     assert_eq!(stranger["tracker_author"], "dave-gh");
+    let told = hub.notes_told(id).await;
+    let read = |note: &Value| told[&note["id"].as_u64().unwrap()].clone();
+    assert_eq!(read(by_bob)["from_tracker"], Value::Null);
+    assert_eq!(read(stranger)["from_tracker"], true);
     let text = stranger["text"].as_str().unwrap();
     assert!(text.chars().count() <= 2000);
     assert!(text.ends_with("The full text is on the issue."), "{text}");
@@ -526,6 +552,37 @@ async fn the_first_pass_over_a_board_takes_its_rows_as_they_stand_and_writes_non
 }
 
 #[tokio::test]
+async fn a_value_of_the_board_the_project_does_not_list_is_a_note_nobody_wrote_and_nobody_changes()
+{
+    let hub = Hub::new().await;
+    let mut settings = settings();
+    settings["tracker"]["fields"] = json!({"severity": "Severity"});
+    hub.apply(settings).await;
+    let number = hub
+        .github
+        .open_issue(REPO, "carol-gh", "Refund rounding", "");
+    hub.github
+        .move_row("acme", 1, REPO, number, "In progress", "carol-gh");
+    hub.github
+        .set_row_value(("acme", 1), (REPO, number), "Severity", "Blocker");
+
+    hub.ingest().await;
+
+    let item = hub.item_of(number).await["id"].as_u64().unwrap();
+    let told = hub.notes_told(item).await;
+    let (note, added) = told.first_key_value().unwrap();
+    assert_eq!(added["from_tracker"], true, "{added}");
+    let refused = hub
+        .world
+        .app
+        .remove_note
+        .execute(&hub.alice.actor, ItemId(item), NoteId(*note))
+        .await;
+    assert_eq!(refused.unwrap_err().code(), "note_stays");
+    assert_eq!(told.len(), 1);
+}
+
+#[tokio::test]
 async fn an_adopted_ready_for_qa_row_moves_its_claimed_item_to_ready_for_qa() {
     let hub = Hub::new().await;
     let number = hub
@@ -544,6 +601,9 @@ async fn an_adopted_ready_for_qa_row_moves_its_claimed_item_to_ready_for_qa() {
     hub.ingest().await;
 
     assert_eq!(hub.shown(item).await["context"]["stage"], "ready_for_qa");
+    let moved = hub.payloads(item, "stage_changed").await;
+    assert_eq!(moved.len(), 1, "{moved:?}");
+    assert_eq!(moved[0]["from_tracker"], true, "{moved:?}");
 }
 
 #[tokio::test]

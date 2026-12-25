@@ -80,6 +80,14 @@ impl Printer {
         }
     }
 
+    /// Prints a sentence for a person after an answer; nothing with `--json`, whose one answer is
+    /// printed already.
+    pub fn tell(self, sentence: &str) {
+        if !self.json {
+            println!("{sentence}");
+        }
+    }
+
     /// Prints an answer that hands over `secret`: as JSON, or as [`secret_shown`] says, `sentence`
     /// being what it says about the secret, without a closing full stop.
     ///

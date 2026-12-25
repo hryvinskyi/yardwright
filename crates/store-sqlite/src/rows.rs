@@ -22,6 +22,8 @@ mod grants;
 mod item_index;
 mod items;
 mod members;
+mod news;
+mod notes;
 mod notify;
 mod projects;
 mod radar;

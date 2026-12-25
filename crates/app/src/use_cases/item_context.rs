@@ -8,8 +8,10 @@ use time::OffsetDateTime;
 
 use yw_domain::dependency::DependencySource;
 use yw_domain::handle::Handle;
-use yw_domain::ids::ItemId;
-use yw_domain::item::{ExternalRef, ItemState, Link, Note, Subtask, SubtaskCount};
+use yw_domain::ids::{ItemId, NoteId};
+use yw_domain::item::{
+    ExternalRef, ItemState, Link, Note, NoteOrigin, Reaction, Subtask, SubtaskCount,
+};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::settings::TrackerSettings;
 use yw_domain::tracker::{IssueNumber, TrackerRepo};
@@ -20,7 +22,7 @@ use crate::error::{AppError, Missing};
 use crate::item_facts::ComputedLinks;
 use crate::named::Names;
 use crate::ports::Store;
-use crate::records::ItemRecord;
+use crate::records::{GivenReaction, ItemRecord, StoredNote};
 use crate::work::Work;
 
 /// The most bytes of one piece of evidence the context shows.
@@ -69,6 +71,8 @@ pub struct ItemContext {
     pub notes_left_out: usize,
     /// Its pull requests and footprints.
     pub computed: ComputedLinks,
+    /// Whether the reader follows it.
+    pub following: bool,
 }
 
 /// An item that another one is blocked by.
@@ -93,13 +97,17 @@ pub struct EvidenceExcerpt {
     pub size: usize,
 }
 
-/// A note with its author's handle.
+/// A note with its author's handle and the reactions to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedNote {
     /// The note.
     pub note: Note,
+    /// How it got into the project.
+    pub origin: NoteOrigin,
     /// The handle of its author.
     pub author: Handle,
+    /// Each reaction somebody gave it, with the handles of those who did, in the order they did.
+    pub reactions: Vec<(Reaction, Vec<Handle>)>,
 }
 
 /// Reads one item of the caller's project as an agent reads it.
@@ -179,6 +187,8 @@ impl GetItemContext {
         };
         let given = work.evidence_given(project, id).await?;
         let notes = work.notes_of(project, id).await?;
+        let reactions = work.reactions_of(project, id).await?;
+        let following = work.follows(project, id, actor.member).await?;
         let mut computed = work.computed_links(project, id).await?;
         for reported in &mut computed.pull_requests {
             let repo = TrackerRepo::parse(reported.pr.repo_path()).ok();
@@ -210,10 +220,12 @@ impl GetItemContext {
         let (notes, notes_left_out) = newest_within(notes, input.notes_budget);
         let notes = notes
             .into_iter()
-            .map(|note| {
+            .map(|stored| {
                 Ok(NamedNote {
-                    author: names.handle(note.by)?,
-                    note,
+                    author: names.handle(stored.note.by)?,
+                    reactions: reactions_to(stored.note.id, &reactions, &names)?,
+                    origin: stored.origin(),
+                    note: stored.note,
                 })
             })
             .collect::<Result<_, AppError>>()?;
@@ -260,6 +272,7 @@ impl GetItemContext {
             notes,
             notes_left_out,
             computed,
+            following,
         })
     }
 }
@@ -267,21 +280,44 @@ impl GetItemContext {
 /// The newest notes whose text fits `budget` bytes together, newest first, and how many are left
 /// out. The notes are taken newest first and the first that does not fit ends the list, so an
 /// older note is never shown while a newer one is not.
-fn newest_within(newest_first: Vec<Note>, budget: usize) -> (Vec<Note>, usize) {
+fn newest_within(newest_first: Vec<StoredNote>, budget: usize) -> (Vec<StoredNote>, usize) {
     let total = newest_first.len();
     let mut left = budget;
-    let shown: Vec<Note> = newest_first
+    let shown: Vec<StoredNote> = newest_first
         .into_iter()
-        .take_while(|note| match left.checked_sub(note.text.as_str().len()) {
-            Some(rest) => {
-                left = rest;
-                true
-            }
-            None => false,
-        })
+        .take_while(
+            |stored| match left.checked_sub(stored.note.text.as_str().len()) {
+                Some(rest) => {
+                    left = rest;
+                    true
+                }
+                None => false,
+            },
+        )
         .collect();
     let left_out = total - shown.len();
     (shown, left_out)
+}
+
+/// The reactions among `given` that are to `note`, in the order reactions are shown, each with who
+/// gave it. One that nobody gave is left out.
+fn reactions_to(
+    note: NoteId,
+    given: &[GivenReaction],
+    names: &Names,
+) -> Result<Vec<(Reaction, Vec<Handle>)>, AppError> {
+    let mut shown = Vec::new();
+    for reaction in Reaction::ALL {
+        let by = given
+            .iter()
+            .filter(|one| one.note == note && one.reaction == reaction)
+            .map(|one| names.handle(one.by))
+            .collect::<Result<Vec<Handle>, AppError>>()?;
+        if !by.is_empty() {
+            shown.push((reaction, by));
+        }
+    }
+    Ok(shown)
 }
 
 /// The first [`EVIDENCE_HEAD`] bytes of `text` at most, cut before a character they would split.

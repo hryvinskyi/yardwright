@@ -12,9 +12,9 @@ use yw_client::ClientOptions;
 use yw_domain::commit::CommitSha;
 use yw_domain::escalation::EscalationReason;
 use yw_domain::handle::Handle;
-use yw_domain::ids::{GrantId, MessageId, ThreadId};
+use yw_domain::ids::{GrantId, MessageId, NoteId, ThreadId};
 use yw_domain::item::{
-    Environment, ExternalRef, ItemKey, ItemStatus, LinkKind, Priority, Reaches, Severity,
+    Environment, ExternalRef, ItemKey, ItemStatus, LinkKind, Priority, Reaches, Reaction, Severity,
     SimilarAnswer, Stage, Title,
 };
 use yw_domain::member::{DisplayName, ExternalLogin, Role};
@@ -98,8 +98,16 @@ pub enum Command {
     Hold(HoldArgs),
     /// Lift one of a work item's holds, for a reason.
     Lift(LiftArgs),
-    /// Add a note to a work item: what you found, decided or did.
+    /// Add a note to a work item: what you found, decided or did; or change or delete one you wrote.
     Note(NoteArgs),
+    /// React to a note of a work item, or take your reaction back.
+    React(ReactArgs),
+    /// Follow a work item: `yw news` tells you what others do to it.
+    Follow(KeyArgs),
+    /// Follow a work item no longer, until you follow it again.
+    Unfollow(KeyArgs),
+    /// Show what others did to the work items you follow, newest first: what you have not read.
+    News(NewsArgs),
     /// Move a claimed work item's work to another stage, for a reason.
     Stage(StageArgs),
     /// Drop an open work item nobody will do, for a reason.
@@ -459,10 +467,53 @@ pub struct NoteArgs {
     #[arg(value_parser = ItemKey::parse)]
     pub key: ItemKey,
     /// What the note says.
-    pub text: String,
+    #[arg(required_unless_present = "delete")]
+    pub text: Option<String>,
     /// Mean it for the item's issue in the tracker too.
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["edit", "delete"])]
     pub publish: bool,
+    /// Make this note of yours say the text instead: its number, as `yw item` shows it.
+    #[arg(long, value_name = "NOTE", value_parser = parse_note)]
+    pub edit: Option<NoteId>,
+    /// Delete this note of yours and the reactions to it: its number, as `yw item` shows it.
+    #[arg(long, value_name = "NOTE", value_parser = parse_note, conflicts_with_all = ["edit", "text"])]
+    pub delete: Option<NoteId>,
+}
+
+fn parse_note(text: &str) -> Result<NoteId, String> {
+    text.parse::<u64>()
+        .ok()
+        .filter(|number| *number > 0)
+        .map(NoteId)
+        .ok_or_else(|| format!("'{text}' is not a note's number; numbers are whole"))
+}
+
+/// `yw react`.
+#[derive(Debug, Args)]
+pub struct ReactArgs {
+    /// The item: its local id or its reference.
+    #[arg(value_parser = ItemKey::parse)]
+    pub key: ItemKey,
+    /// The note's number, as `yw item` shows it.
+    #[arg(value_parser = parse_note)]
+    pub note: NoteId,
+    /// The reaction: `agree`, `done`, `looking` or `thanks`.
+    #[arg(value_parser = Reaction::parse)]
+    pub reaction: Reaction,
+    /// Take the reaction back instead.
+    #[arg(long)]
+    pub undo: bool,
+}
+
+/// `yw news`.
+#[derive(Debug, Args)]
+pub struct NewsArgs {
+    /// What you have read too.
+    #[arg(long)]
+    pub all: bool,
+    /// Mark what is shown as read, once it is shown.
+    #[arg(long)]
+    pub read: bool,
 }
 
 /// `yw stage`.

@@ -17,7 +17,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderValue, Request, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use tower::ServiceBuilder;
 use tower::timeout::TimeoutLayer;
 use tower::timeout::error::Elapsed;
@@ -203,7 +203,21 @@ pub fn router(
             "/v1/run-questions/{item}/{run}/{turn}/answer",
             post(routes::run_questions::answer),
         )
-        .route("/v1/items/{id}/notes", post(routes::item_work::note))
+        .route("/v1/items/{id}/notes", post(routes::notes::add))
+        .route(
+            "/v1/items/{id}/notes/{note}",
+            patch(routes::notes::change).delete(routes::notes::remove),
+        )
+        .route(
+            "/v1/items/{id}/notes/{note}/reactions/{reaction}",
+            put(routes::notes::react).delete(routes::notes::take_reaction_back),
+        )
+        .route(
+            "/v1/items/{id}/follow",
+            put(routes::news::follow).delete(routes::news::unfollow),
+        )
+        .route("/v1/news", get(routes::news::list))
+        .route("/v1/news/read", post(routes::news::read))
         .route("/v1/items/{id}/stage", post(routes::item_work::stage))
         .route("/v1/items/{id}/drop", post(routes::item_work::drop))
         .route("/v1/items/{id}/publish", post(routes::item_work::publish))

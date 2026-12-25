@@ -10,6 +10,8 @@
 //! for it. The event stream is the one long-lived request; it has no total limit, notices a silent
 //! connection by its read limit, and reconnects where it left off.
 
+mod news;
+mod notes;
 mod run_orders;
 
 use std::collections::VecDeque;

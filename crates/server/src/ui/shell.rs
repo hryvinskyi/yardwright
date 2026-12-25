@@ -15,13 +15,14 @@ use serde::Deserialize;
 use time::OffsetDateTime;
 
 use yw_app::use_cases::{
-    HeldItem, InboxQuery, InboxView, MeView, RunQuestion, StatusView, WorktreesView,
+    HeldItem, InboxQuery, InboxView, MeView, RunQuestion, StatusView, UnreadNews, WorktreesView,
 };
 use yw_domain::worktree::HolderKind;
 
 use crate::error::ApiError;
 use crate::http::AppState;
 use crate::ui::assets::BUNDLE_HASH;
+use crate::ui::counted::Counted;
 use crate::ui::inbox::summary::{count_unread_among_people, waiting_grants};
 use crate::ui::links::{LinkContext, LinkedText, PersonView, TicketView, places};
 use crate::ui::live::latest_event;
@@ -46,14 +47,19 @@ const PROJECT_CHANGES: &str = "item_created item_updated dependency_added depend
      overlap_ordered footprint_changed yield_requested area_handed_over wait_withdrawn \
      claim_narrowed item_reopened worktree_taken worktree_released released_stale \
      areas_returned areas_handed_on item_changed item_moved hold_set hold_lifted note_added \
-     linked unlinked item_dropped stage_changed evidence_given item_published";
+     note_changed note_removed linked unlinked item_dropped stage_changed evidence_given \
+     item_published";
 
 /// The kinds of event that change the conversations: one started, written in, acknowledged,
 /// deleted by an admin, or removed by the daily retention.
 const MESSAGE_CHANGES: &str = "thread_started message_posted acked thread_deleted pruned";
 
-/// The kinds of event that change where the managed runs stand.
-const RUN_CHANGES: &str = "run_moved";
+/// The kinds of event the board alone reads itself again on: where the managed runs stand, and the
+/// reactions to the notes of an item its window shows.
+const BOARD_CHANGES: &str = "run_moved note_reacted";
+
+/// The kinds of event an item's page alone reads itself again on.
+const ITEM_PAGE_CHANGES: &str = "note_reacted";
 
 /// A screen of the pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,15 +147,15 @@ impl Screen {
     /// The kinds of event that change this screen alone, and nothing the rail shows.
     const fn own_changes(self) -> &'static str {
         match self {
-            Self::Kanban => RUN_CHANGES,
+            Self::Kanban => BOARD_CHANGES,
+            Self::Item => ITEM_PAGE_CHANGES,
             Self::Now
             | Self::Claims
             | Self::Queue
             | Self::Areas
             | Self::Inbox
             | Self::Questions
-            | Self::Search
-            | Self::Item => "",
+            | Self::Search => "",
         }
     }
 }
@@ -224,6 +230,8 @@ pub struct Loaded {
     pub status: StatusView,
     /// The conversations with messages the member has not read.
     pub unread: InboxView,
+    /// How much news of the items they follow the member has not read.
+    pub news: UnreadNews,
     /// The viewer's run questions, including replies awaiting pickup.
     pub questions: Vec<RunQuestion>,
     /// The worktree holds of every member.
@@ -310,7 +318,7 @@ pub enum NavCount {
     /// So many held.
     Held(usize),
     /// So many unread.
-    Unread(usize),
+    Unread(Counted),
     /// So many waiting for a look.
     Waiting(usize),
 }
@@ -428,6 +436,7 @@ pub async fn load(
         status,
         unread,
         worktrees,
+        news: state.app.news.unread(actor).await?,
         questions: if actor.role.is_person() {
             state.app.run_questions.list(actor).await?
         } else {
@@ -459,13 +468,15 @@ pub async fn load(
 }
 
 impl RailView {
-    /// The rail of `screen`, with the slot `slot` open. Inbox counts what its People tab counts:
-    /// the conversations from people holding a message the viewer has not read, whoever wrote it.
+    /// The rail of `screen`, with the slot `slot` open. Inbox counts what its People and News tabs
+    /// count: the conversations from people holding a message the viewer has not read, whoever wrote
+    /// it, and the news of the items they follow.
     fn of(loaded: &Loaded, links: &LinkContext, screen: Screen, slot: Option<&str>) -> Self {
         let status = &loaded.status;
         let held_areas: BTreeSet<_> = status.holds.iter().map(|hold| &hold.area).collect();
-        let unread =
+        let talks =
             count_unread_among_people(&loaded.unread.threads, &waiting_grants(&loaded.unread));
+        let unread = Counted::from(talks) + Counted::from(loaded.news);
         let waiting_turns: Vec<_> = loaded
             .questions
             .iter()
@@ -671,7 +682,11 @@ mod tests {
             let missing: Vec<&str> = (listed.iter().copied())
                 .filter(|kind| !others.split(' ').any(|other| other == *kind))
                 .collect();
-            assert_eq!(missing, ["run_moved"], "{}", screen.name());
+            let expected: &[&str] = match screen {
+                Screen::Item => &["run_moved"],
+                _ => &["run_moved", "note_reacted"],
+            };
+            assert_eq!(missing, expected, "{}", screen.name());
         }
     }
 

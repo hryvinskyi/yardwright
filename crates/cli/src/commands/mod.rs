@@ -10,6 +10,8 @@ pub mod hook;
 pub mod item;
 pub mod login;
 pub mod messages;
+pub mod news;
+pub mod notes;
 pub mod notify;
 pub mod run;
 pub mod secret;
@@ -41,7 +43,11 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Move(args) => item::move_item(args, ctx).await,
         Command::Hold(args) => item::hold(args, ctx).await,
         Command::Lift(args) => item::lift(args, ctx).await,
-        Command::Note(args) => item::note(args, ctx).await,
+        Command::Note(args) => notes::note(args, ctx).await,
+        Command::React(args) => notes::react(args, ctx).await,
+        Command::Follow(args) => news::follow(args, ctx).await,
+        Command::Unfollow(args) => news::unfollow(args, ctx).await,
+        Command::News(args) => news::news(args, ctx).await,
         Command::Stage(args) => item::stage(args, ctx).await,
         Command::Drop(args) => item::drop(args, ctx).await,
         Command::Publish(args) => item::publish(args, ctx).await,

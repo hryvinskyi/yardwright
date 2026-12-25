@@ -23,8 +23,8 @@ use yw_domain::event::Event;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, NoteId};
 use yw_domain::item::{
-    Environment, ExternalRef, Hold, HoldKind, ItemState, ItemStatus, Link, LinkKind, Severity,
-    Stage, SubtaskCount, Summary, Title,
+    Environment, ExternalRef, Hold, HoldKind, ItemState, ItemStatus, Link, LinkKind, Reaction,
+    Severity, Stage, SubtaskCount, Summary, Title,
 };
 use yw_domain::member::ExternalLogin;
 use yw_domain::radar::{BranchName, Footprint};
@@ -450,6 +450,24 @@ pub struct NoteView {
     /// then the project's tracker reader. Left out otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tracker_author: Option<ExternalLogin>,
+    /// When its author last changed it. Left out of a note nobody changed.
+    #[serde(
+        serialize_with = "time::serde::rfc3339::option::serialize",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub edited_at: Option<OffsetDateTime>,
+    /// The reactions to it. Left out of a note nobody reacted to.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<ReactionView>,
+}
+
+/// A reaction to a note, with who gave it.
+#[derive(Debug, Serialize)]
+pub struct ReactionView {
+    /// The reaction.
+    pub reaction: Reaction,
+    /// The members who gave it, in the order they did.
+    pub by: Vec<Handle>,
 }
 
 impl NoteView {
@@ -462,6 +480,10 @@ impl NoteView {
             text: named.note.text.as_str().to_owned(),
             published: named.note.publish,
             tracker_author: named.note.tracker_author,
+            edited_at: named.note.edited_at,
+            reactions: (named.reactions.into_iter())
+                .map(|(reaction, by)| ReactionView { reaction, by })
+                .collect(),
         }
     }
 }

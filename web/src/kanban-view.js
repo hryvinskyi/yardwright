@@ -10,7 +10,7 @@ import { ColumnView, Shelf } from './kanban-columns-view.js';
 import { COLUMNS } from './kanban-columns.js';
 import { RequestDialog, hasDialog } from './kanban-dialog.js';
 import { NO_FILTER, filtered, narrows, pathOf, spotAt } from './kanban-filter.js';
-import { Filters, ViewSwitch } from './kanban-filters-view.js';
+import { AlertSwitch, Filters, ViewSwitch } from './kanban-filters-view.js';
 import { focusedLink, giveFocus, itemOf } from './kanban-focus.js';
 import { boardKeys } from './kanban-keys.js';
 import { FOLDED_AT_FIRST, grouped } from './kanban-list.js';
@@ -122,6 +122,7 @@ function useKeptFocus(opened, focusCard) {
  * @property {(link: import('./kanban-references.js').Link) => void} follow opens an address
  * @property {string} origin the address of this service, before a path
  * @property {() => Date} now
+ * @property {Pick<import('./browser-alerts.js').BrowserAlerts, 'state' | 'toggle' | 'toggleSound'>} alerts
  */
 
 /**
@@ -223,6 +224,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
           ? null
           : h('button', { type: 'button', class: 'needs-count', onClick: () => kanban.narrow({ who: 'needs' }) }, 'Needs you ', h('b', {}, String(waiting))),
         state.stream === 'reconnecting' ? h('span', { class: 'conn', role: 'status' }, 'Reconnecting…') : null,
+        h(AlertSwitch, { kanban, alerts: page.alerts }),
         writable
           ? h('button', { type: 'button', class: 'btn btn--pri board-new', onClick: () => kanban.ask('new', null) }, 'New item')
           : null,

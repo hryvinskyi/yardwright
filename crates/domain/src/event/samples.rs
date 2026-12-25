@@ -11,7 +11,7 @@ use crate::handover::WithdrawReason;
 use crate::ids::{HoldId, NoteId};
 use crate::item::{
     ChangeReason, EvidenceDigest, FieldChange, HoldKind, HoldText, ItemField, ItemMilestone,
-    LiftReason, LinkKind, Rank, Stage, UntilItem,
+    LiftReason, LinkKind, Rank, Reaction, Stage, UntilItem,
 };
 use crate::radar::{OrderRule, OverlapOrder};
 use crate::report::{DayCounts, Feedback, FeedbackReason, ReportDay};
@@ -161,6 +161,7 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
         EventKind::ItemUpdated(ItemUpdated {
             item: ITEM,
             by: ALICE,
+            from_tracker: true,
         }),
         EventKind::DependencyAdded(DependencyAdded {
             item: ITEM,
@@ -263,6 +264,7 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
         EventKind::ReviewEnded(ReviewEnded {
             item: ITEM,
             member: ALICE,
+            by: Some(ALICE),
         }),
         EventKind::CompletedByMerge(CompletedByMerge {
             item: ITEM,
@@ -400,6 +402,24 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             note: NoteId(11),
             by: BOB,
             publish: true,
+            from_tracker: false,
+        }),
+        EventKind::NoteChanged(AuthoredNote {
+            item: ITEM,
+            note: NoteId(12),
+            by: BOB,
+        }),
+        EventKind::NoteRemoved(AuthoredNote {
+            item: ITEM,
+            note: NoteId(12),
+            by: BOB,
+        }),
+        EventKind::NoteReacted(NoteReacted {
+            item: ITEM,
+            note: NoteId(11),
+            by: ALICE,
+            reaction: Reaction::Looking,
+            given: true,
         }),
         EventKind::Linked(Linked {
             from: OTHER,
@@ -426,6 +446,7 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             reason,
             from: Stage::InReview,
             to: Stage::ReadyForQa,
+            from_tracker: false,
         }),
         EventKind::EvidenceGiven(EvidenceGiven {
             item: ITEM,

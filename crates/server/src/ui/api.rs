@@ -12,8 +12,9 @@
 //! bearer token lies in files and environments that agents read; so only somebody signed in to the
 //! browser gives one, and what that machine says of an order comes back under `/v1`.
 //!
-//! The door opens only what a person does with a work item and its runs. The routes of an admin, of the tokens
-//! and of the integrations are not behind it.
+//! The door opens only what a person does with a work item and its runs, and with the news of the
+//! items they follow. The routes of an admin, of the tokens and of the integrations are not behind
+//! it.
 
 use std::collections::BTreeMap;
 
@@ -22,7 +23,7 @@ use axum::extract::{Path, Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 
@@ -34,7 +35,7 @@ use crate::auth::{Authed, Caller};
 use crate::error::ApiError;
 use crate::fields::{item_in_body, item_in_path, parse_required};
 use crate::http::AppState;
-use crate::routes::{claims, dependencies, item_work, items, review, threads};
+use crate::routes::{claims, dependencies, item_work, items, news, notes, review, threads};
 use crate::ui::kanban;
 use crate::ui::run_control;
 use crate::ui::run_feed;
@@ -66,7 +67,19 @@ pub fn routes(state: AppState) -> Router<AppState> {
         )
         .route("/ui/api/items/{id}/holds", post(item_work::hold))
         .route("/ui/api/items/{id}/holds/{hold}", delete(item_work::lift))
-        .route("/ui/api/items/{id}/notes", post(item_work::note))
+        .route("/ui/api/items/{id}/notes", post(notes::add))
+        .route(
+            "/ui/api/items/{id}/notes/{note}",
+            patch(notes::change).delete(notes::remove),
+        )
+        .route(
+            "/ui/api/items/{id}/notes/{note}/reactions/{reaction}",
+            put(notes::react).delete(notes::take_reaction_back),
+        )
+        .route(
+            "/ui/api/items/{id}/follow",
+            put(news::follow).delete(news::unfollow),
+        )
         .route("/ui/api/items/{id}/stage", post(item_work::stage))
         .route("/ui/api/items/{id}/drop", post(item_work::drop))
         .route("/ui/api/items/{id}/claim", post(claim))

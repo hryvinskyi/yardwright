@@ -1,5 +1,5 @@
-//! The changes a member makes to a work item — its fields, its place in the queue, its holds, notes,
-//! stage, links and evidence, and dropping it — and its history. Each route names the item by its
+//! The changes a member makes to a work item — its fields, its place in the queue, its holds, stage,
+//! links and evidence, and dropping it — and its history. Each route names the item by its
 //! local id in the path, refuses a body field it does not know, and answers what the change made.
 
 use axum::Json;
@@ -9,19 +9,18 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use time::OffsetDateTime;
 use yw_app::paging::HistoryCursor;
 use yw_app::records::SourceKey;
 use yw_app::use_cases::{
-    AddNoteInput, DependencyChange, DropItemInput, EditItemInput, EditedItem, GiveEvidenceInput,
-    HoldAsk, HoldItemInput, HoldMade, LiftHoldInput, LinkItemsInput, MoveItemInput, MoveTo,
-    PublishOutcome, RunNote, RunNoteKind, RunQuestionHold, SetStageInput, UnlinkItemsInput,
+    DependencyChange, DropItemInput, EditItemInput, EditedItem, GiveEvidenceInput, HoldAsk,
+    HoldItemInput, HoldMade, LiftHoldInput, LinkItemsInput, MoveItemInput, MoveTo, PublishOutcome,
+    RunQuestionHold, SetStageInput, UnlinkItemsInput,
 };
 use yw_domain::commit::CommitSha;
-use yw_domain::ids::{HoldId, ItemId, NoteId};
+use yw_domain::ids::{HoldId, ItemId};
 use yw_domain::item::{
     ChangeReason, DropReason, Environment, Evidence, FieldChange, FieldEdit, HoldText, ItemState,
-    LinkKind, NoteText, Priority, Reaches, Severity, Stage, Summary, Title, UntilCommit,
+    LinkKind, Priority, Reaches, Severity, Stage, Summary, Title, UntilCommit,
 };
 use yw_domain::repo::RepoId;
 
@@ -50,7 +49,7 @@ fn reason(text: Option<&str>) -> Result<ChangeReason, ApiError> {
 }
 
 /// The optional key of a scripted write.
-fn source_key(text: Option<&str>) -> Result<Option<SourceKey>, ApiError> {
+pub(super) fn source_key(text: Option<&str>) -> Result<Option<SourceKey>, ApiError> {
     text.map(|text| parse("source_key", text, SourceKey::parse))
         .transpose()
 }
@@ -495,108 +494,6 @@ pub async fn lift(
     ))
 }
 
-/// The body of `POST /v1/items/{id}/notes`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NoteBody {
-    text: Option<String>,
-    publish: Option<bool>,
-    source_key: Option<String>,
-    run_note: Option<RunNoteBody>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RunNoteBody {
-    run: String,
-    turn: u32,
-    kind: String,
-}
-
-#[derive(Serialize)]
-struct NoteAnswer {
-    note: MadeNoteView,
-    existing: bool,
-}
-
-#[derive(Serialize)]
-struct MadeNoteView {
-    id: NoteId,
-    #[serde(serialize_with = "time::serde::rfc3339::serialize")]
-    at: OffsetDateTime,
-    text: String,
-    published: bool,
-}
-
-/// Adds a note to the item: `201` with it, `200` when the key of a scripted note names one
-/// already made. With `publish: true` the note is also meant for the item's issue in the tracker.
-///
-/// # Errors
-/// `forbidden` for an integration, or for a `source_key` from a member who is not an admin;
-/// `invalid_request` naming a missing or invalid field; `not_found`.
-pub async fn note(
-    State(state): State<AppState>,
-    Authed(actor): Authed,
-    path: Result<Path<String>, PathRejection>,
-    body: Result<Json<NoteBody>, JsonRejection>,
-) -> Result<Response, ApiError> {
-    let item = path_item(path)?;
-    let Json(body) = body?;
-    let input = AddNoteInput {
-        item,
-        text: parse_required("text", body.text.as_deref(), NoteText::parse)?,
-        publish: body.publish.unwrap_or(false),
-        source_key: source_key(body.source_key.as_deref())?,
-    };
-    let made = if let Some(id) = body.run_note {
-        let kind = match id.kind.as_str() {
-            "question" => RunNoteKind::Question,
-            "answer" => RunNoteKind::Answer,
-            _ => {
-                return Err(ApiError::invalid_field(
-                    "run_note.kind",
-                    &"use question or answer",
-                ));
-            }
-        };
-        let turn = RunNote::parse(&id.run, id.turn, kind)
-            .map_err(|error| ApiError::invalid_field("run_note", &error))?;
-        let requested = input.text.clone();
-        let made = state
-            .app
-            .add_note
-            .execute_run_turn(&actor, input, &turn)
-            .await?;
-        if !turn.matches_text(requested.as_str(), made.note.text.as_str()) {
-            return Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "run_note_changed",
-                "This run turn already has a different note. Retry with the original text.",
-            ));
-        }
-        made
-    } else {
-        state.app.add_note.execute(&actor, input).await?
-    };
-    let status = if made.existing {
-        StatusCode::OK
-    } else {
-        StatusCode::CREATED
-    };
-    Ok(reply(
-        status,
-        &NoteAnswer {
-            note: MadeNoteView {
-                id: made.note.id,
-                at: made.note.at,
-                text: made.note.text.as_str().to_owned(),
-                published: made.note.publish,
-            },
-            existing: made.existing,
-        },
-    ))
-}
-
 /// The body of `POST /v1/items/{id}/stage`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -899,7 +796,7 @@ pub async fn history(
     Ok(reply(StatusCode::OK, &answer))
 }
 
-fn path_item(path: Result<Path<String>, PathRejection>) -> Result<ItemId, ApiError> {
+pub(super) fn path_item(path: Result<Path<String>, PathRejection>) -> Result<ItemId, ApiError> {
     let Path(id) = path?;
     item_in_path(&id)
 }

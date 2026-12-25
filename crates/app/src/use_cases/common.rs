@@ -9,7 +9,7 @@ use time::{Duration, OffsetDateTime};
 use yw_domain::area::QualifiedArea;
 use yw_domain::claim::Claim;
 use yw_domain::handle::Handle;
-use yw_domain::ids::{ItemId, MemberId, SessionId};
+use yw_domain::ids::{ItemId, MemberId, NoteId, SessionId};
 use yw_domain::member::Role;
 use yw_domain::program;
 use yw_domain::settings::ProjectSettings;
@@ -17,7 +17,7 @@ use yw_domain::settings::ProjectSettings;
 use crate::actor::Actor;
 use crate::error::{AppError, Duplicate, Missing};
 use crate::ports::{IdGen, TokenGenerator, TokenHasher};
-use crate::records::{ItemRecord, MemberRecord, SessionRecord, TokenRecord};
+use crate::records::{ItemRecord, MemberRecord, SessionRecord, StoredNote, TokenRecord};
 use crate::token::SecretToken;
 use crate::work::Work;
 use yw_domain::member::DisplayName;
@@ -50,6 +50,19 @@ pub(crate) async fn existing_item(work: &mut Work, id: ItemId) -> Result<ItemRec
     work.item(project, id)
         .await?
         .ok_or(AppError::NotFound(Missing::Item(id)))
+}
+
+/// The note of this id on the item. A note of another item is reported as missing.
+pub(crate) async fn existing_note(
+    work: &mut Work,
+    item: ItemId,
+    id: NoteId,
+) -> Result<StoredNote, AppError> {
+    let project = work.project_id();
+    work.note(project, id)
+        .await?
+        .filter(|stored| stored.note.item == item)
+        .ok_or(AppError::NotFound(Missing::Note(id)))
 }
 
 /// The member of this handle in the transaction's project.

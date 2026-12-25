@@ -27,12 +27,25 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  */
 
 /**
+ * A reaction a note takes, whether anybody gave it or not.
+ * @typedef {object} Reaction
+ * @property {string} name in a request
+ * @property {string} words
+ * @property {readonly string[]} by the handles of those who gave it
+ * @property {boolean} mine whether the viewer is one of them
+ */
+
+/**
  * @typedef {object} Note
+ * @property {number} id
  * @property {import('./kanban-references.js').Person} author
  * @property {Date} at
  * @property {import('./kanban-references.js').LinkedText} text
  * @property {boolean} published whether it is also on the item's issue
  * @property {string | null} trackerAuthor the login it was written under there, when no member's
+ * @property {Date | null} edited when its author last changed it
+ * @property {readonly Reaction[]} reactions
+ * @property {boolean} mayChange whether the viewer may change and delete it
  */
 
 /**
@@ -122,6 +135,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {readonly Run[]} runs the one started last first
  * @property {readonly Note[]} notes the newest first
  * @property {number} notesLeftOut
+ * @property {boolean} following whether the viewer follows it
  * @property {readonly Entry[]} history the newest first
  * @property {boolean} historyGoesOn whether older entries exist
  */
@@ -168,15 +182,30 @@ const holding = (value, path) => {
   return HOLDINGS[oneOf(HOLDING_KINDS)(raw.kind, `${path}.kind`)](raw.claim, `${path}.claim`);
 };
 
+/** @type {import('./shape.js').Parse<Reaction>} */
+const reaction = (value, path) => {
+  const raw = record(value, path);
+  return {
+    name: text(raw.reaction, `${path}.reaction`),
+    words: text(raw.words, `${path}.words`),
+    by: list(text)(raw.by, `${path}.by`),
+    mine: flag(raw.mine, `${path}.mine`),
+  };
+};
+
 /** @type {import('./shape.js').Parse<Note>} */
 const note = (value, path) => {
   const raw = record(value, path);
   return {
+    id: id(raw.id, `${path}.id`),
     author: person(raw.author, `${path}.author`),
     at: moment(raw.at, `${path}.at`),
     text: linkedText(raw.text, `${path}.text`),
     published: flag(raw.published, `${path}.published`),
     trackerAuthor: nullable(text)(raw.tracker_author, `${path}.tracker_author`),
+    edited: nullable(moment)(raw.edited, `${path}.edited`),
+    reactions: list(reaction)(raw.reactions, `${path}.reactions`),
+    mayChange: flag(raw.may_change, `${path}.may_change`),
   };
 };
 
@@ -307,6 +336,7 @@ export function parseItem(body) {
     runs: list(run)(raw.runs, '$.runs'),
     notes: list(note)(page.notes, '$.page.notes'),
     notesLeftOut: count(page.notes_left_out, '$.page.notes_left_out'),
+    following: flag(raw.following, '$.following'),
     history: history === null ? [] : list(entry)(history.rows, '$.page.history.rows'),
     historyGoesOn: history !== null && history.older !== null && history.older !== undefined,
   };

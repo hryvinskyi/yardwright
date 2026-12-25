@@ -145,6 +145,7 @@ export const item = (over = {}) => ({
   runs: [],
   notes: [],
   notesLeftOut: 0,
+  following: false,
   history: [],
   historyGoesOn: false,
   ...over,

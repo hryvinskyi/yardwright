@@ -97,6 +97,26 @@ export function useSending({ kanban, ask, subject, pick }, onDone = () => {}) {
 }
 
 /**
+ * Sends a request that needs no form, unless one like it is on its way; the board says why it was
+ * refused.
+ * @param {Sending} sending
+ * @param {Entries} [entries] what is sent with it
+ */
+export function sendAtOnce({ kanban, ask, subject, pick }, entries = []) {
+  if (kanban.progress(ask, subject?.id ?? null, pick).sending) {
+    return;
+  }
+  kanban.send(ask, subject, filledWith(entries), NONE, pick).then(
+    (answer) => {
+      if (answer.kind === 'refused') {
+        kanban.say(answer.why);
+      }
+    },
+    (error) => console.error('yw: a request could not be sent', error),
+  );
+}
+
+/**
  * The fields of a form. They are locked while its request is on its way, so nothing is typed that
  * would be neither sent nor kept; a form that waits for the answer says so in their place.
  * @param {{ busy: boolean, waits?: boolean, children: Children }} props

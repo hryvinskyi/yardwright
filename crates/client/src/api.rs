@@ -38,6 +38,8 @@ use yw_domain::worktree::{PoolId, WorktreeName};
 use crate::token::Token;
 
 mod history;
+mod news;
+mod notes;
 mod notify;
 mod run_orders;
 mod slots;
@@ -45,6 +47,8 @@ mod tracker;
 mod worktrees;
 
 pub use history::{HistoryEvent, NewerEvent};
+pub use news::{Following, News, NewsEntry};
+pub use notes::{ChangeNoteRequest, ChangedNote, ItemReaction, NoteRemoved, Reacted};
 pub use notify::{
     ConfirmAnswer, ConfirmChannel, NotifyChannel, NotifyChannels, SetChannel, SetChannelAnswer,
 };
@@ -1099,6 +1103,16 @@ pub struct ItemNote {
     /// then the project's tracker reader.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tracker_author: Option<String>,
+    /// When its author last changed it.
+    #[serde(
+        default,
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub edited_at: Option<OffsetDateTime>,
+    /// The reactions to it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<ItemReaction>,
 }
 
 /// `PATCH /v1/items/{id}`: the fields to change, and why. A field left `None` is not touched; a
@@ -1328,6 +1342,13 @@ pub struct MadeNote {
     pub text: String,
     /// Whether it is also meant for the item's issue in the tracker.
     pub published: bool,
+    /// When its author last changed it.
+    #[serde(
+        default,
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub edited_at: Option<OffsetDateTime>,
 }
 
 /// The answer of adding a note.

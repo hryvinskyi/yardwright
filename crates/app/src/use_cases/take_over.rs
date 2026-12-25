@@ -19,6 +19,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{ItemName, Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
+use crate::records::FollowedBy;
 use crate::use_cases::claim_item::widened;
 use crate::use_cases::claim_notice::ClaimNotice;
 use crate::use_cases::common::{existing_item, own_session, remove_claim, resolve_areas};
@@ -181,6 +182,8 @@ impl TakeOver {
             }),
         )
         .await?;
+        work.follow(actor.project, item.id, actor.member, FollowedBy::Deed)
+            .await?;
         let names = Names::load(&mut work).await?;
         let holder = names.handle(actor.member)?;
         let named = ItemName::of(&item, &self.ref_schemes);

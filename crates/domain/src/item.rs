@@ -6,8 +6,10 @@ mod aggregate;
 mod error;
 mod hold;
 mod link;
+mod note;
 mod parent;
 mod rank;
+mod reaction;
 mod stage;
 mod values;
 
@@ -26,7 +28,7 @@ use crate::settings::{AreaLookupError, ProjectSettings};
 use crate::text::{has_control, is_slug, string_value};
 
 pub use aggregate::{
-    FieldChange, FieldEdit, Item, ItemChanges, ItemField, ItemState, Note, Queued, placement,
+    FieldChange, FieldEdit, Item, ItemChanges, ItemField, ItemState, Queued, placement,
 };
 pub use error::ItemError;
 pub use hold::{
@@ -34,13 +36,14 @@ pub use hold::{
     Reaches, UntilCommit, UntilItem, WaitFor, wait_for,
 };
 pub use link::{Link, LinkKind, SimilarAnswer};
+pub use note::{Note, NoteOrigin, NoteRefused, NoteText, StaysBecause};
 pub use parent::{ParentRefused, Subtask, SubtaskCount, after_merge, may_be_part};
 pub use rank::Rank;
+pub use reaction::Reaction;
 pub use stage::{Stage, moves_stage, stage_after};
 pub use values::{
     ChangeReason, DropReason, Environment, EnvironmentName, Environments, Evidence, EvidenceDigest,
-    HoldText, Listed, ModuleName, Modules, NameList, NoteText, Severity, Summary, WorkType,
-    WorkTypes,
+    HoldText, Listed, ModuleName, Modules, NameList, Severity, Summary, WorkType, WorkTypes,
 };
 
 /// A reference to a work item in an outside tracker, `scheme:value` (`gh:acme/web#12`).

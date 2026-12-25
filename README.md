@@ -152,10 +152,13 @@ revokes their tokens and releases everything they held at once. With the Claude 
   in the queue is its **order**, which a member changes with `yw move`. Around it:
   **holds** keep it waiting (for a person's decision, for another item to be done, merged or deployed, or for a commit
   to reach an environment) and lift when what they wait for happens; **links** say how it relates to another item (`same`,
-  `follow_up`, `sibling`, `twin`, `found_at`, `differs`); **notes** are what members wrote on it, and **evidence** is the
-  text that shows the work is done. A member drops an item nobody claimed. An item's history, every change with who
+  `follow_up`, `sibling`, `twin`, `found_at`, `differs`); **notes** are what members wrote on it, which their author can
+  change or delete and everybody can react to; and **evidence** is the text that shows the work is done. A member drops an item nobody claimed. An item's history, every change with who
   made it and why, is kept for good. An importer reports an item's priority, the areas the work will probably
   touch, the tracker's own state, and whether the tracker closed it.
+- **News.** What others did to the items you follow. You begin to follow an item when you create it without a reference,
+  claim it, take it over or write a note on it, or when you ask to (`yw follow`), and you follow it until you say
+  otherwise (`yw unfollow`). `yw news` and the News tab of Inbox list it; what you follow and read is seen by you alone.
 - **Tracker.** When the project's settings hold a `[tracker]` table, yw writes the items to a GitHub board and reads the
   board back, with each member's own GitHub token: an item is **published** as an issue, its stage moves its row, its
   fields, notes and evidence follow, and a merged pull request completes its claim. A project without the table never
@@ -1061,13 +1064,11 @@ explicitly in each role you want it to take. Automatic selection never picks you
 ## Command line
 
 Every command takes `--json` to print its answer as JSON. A command you run gives each sending of a request 5 seconds
-to connect and 20 seconds in all, so a request sent once more may take up to 40 seconds. It sends once more: a read (`GET`) whose connection timed out opening or was reset; and, only when its connection timed
-out opening so that nothing reached the server, registering a session, applying the settings, acknowledging a message,
-adding or removing a dependency, narrowing a claim, revoking a token, and creating an item named by a reference.
-Nothing else is sent again, and nothing is sent again after a reset but a read, so that an answer never reports as
-unchanged what a lost first sending changed. The hooks,
-`yw sync`, `yw mcp` and the checks git's hooks run (`yw check --push`, `yw check --git-range`) keep their
-limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in all) and send nothing again.
+to connect and 20 seconds in all, so a request sent once more may take up to 40 seconds. It sends once more a read
+(`GET`) whose connection timed out opening or was reset, and, only when its connection timed out opening so that nothing
+reached the server, the changes that *Retries* in [docs/api.md](docs/api.md#conventions) lists. Nothing else is sent
+again. The hooks, `yw sync`, `yw mcp` and the checks git's hooks run (`yw check --push`, `yw check --git-range`) keep
+their limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in all) and send nothing again.
 
 ```sh
 yw login [--server <url>] [--keychain]          # sign in; the token comes from standard input
@@ -1081,6 +1082,10 @@ yw move 12 --reason "the audit needs it first" --top   # or --bottom, --before 4
 yw hold 12 --text "Finance decides the rule" --needs-person   # or --until-item 40 [--reaches done|merged|deployed:<env>], --until-commit <repo>@<sha> --env <env>
 yw lift 12 <hold id> --reason "Finance decided"      # take a hold off
 yw note 12 "The rounding runs per line, not per order." [--publish]   # --publish posts it on the item's issue too
+yw note 12 --edit 9 "It rounds per line."       # change a note you wrote; --delete 9 takes it away
+yw react 12 9 agree                             # react to note 9: agree, done, looking or thanks; --undo takes it back
+yw follow 12                                    # hear in yw news what others do to it; yw unfollow 12 ends that
+yw news [--all] [--read]                        # unread news of the items you follow; --all adds what you read, --read marks what is shown
 yw link 12 40 follow_up                         # 12 is a follow_up of 40; same, sibling, twin, found_at and differs also
 yw unlink 12 40 follow_up --reason "unrelated after all"   # take a link back; a same link stays
 yw stage 12 in_review --reason "PR is up" [--if-stage claimed]   # move a claimed item between claimed, in_review and ready_for_qa
@@ -1228,8 +1233,9 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   or a run its machine holds up) and *QA*. Two shelves under the columns hold what is held back, with the reason, and
   what was completed in the last 14 days, the latest 200 at most. From here you create an item, a subtask or a copy of
   an item, and change one: claim and release it, hold it and lift a hold, change its place in the queue, record a pull
-  request on your claim, hand it to QA and take it back, edit it, comment on it and drop it. You can also write to the
-  member who holds it. Drag a card, or open its menu: both ask for the same thing, and a form names it before anything
+  request on your claim, hand it to QA and take it back, edit it and drop it. You comment on it, quote and react to a
+  comment, change or delete one of your own, and *Follow* the item to read in Inbox what others do to it. You can also
+  write to the member who holds it. Drag a card, or open its menu: both ask for the same thing, and a form names it before anything
   is sent. A column shows a state yw knows, so a card goes only where a person can put it; yw says why it refuses the
   rest, and it never merges or deploys for you. An item whose area another member holds only for clean-up can be claimed
   all the same, unless another claim already waits for that area: the claim waits until they hand the area over. In a
@@ -1243,7 +1249,10 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   of yours [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have
   it go on. *List* shows the same cards as rows, under their column, area, person, priority or parent, in the order you
   choose; the address keeps both, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to card, `Enter`
-  opens one, `m` opens the places it can go to, and `n` starts a new item.
+  opens one, `m` opens the places it can go to, and `n` starts a new item. *Alerts* has your browser call you when a run
+  of yours stops by itself, when its pull request is ready for you, and when an agent asks you something; *Sound* adds a
+  sound. Your choice of both lasts for that tab, also while it is hidden. A run calls you only while the tab shows the
+  board; an agent's question calls you on every page. An alert never names the item.
 - **Claims** (`/ui/claims`): the live and silent claims by holder, yours first, filtered by how they stand (working,
   in review, silent, held over a week, ticket finished, other ticket's branch), by holder and by words. The inspector
   shows the ticket, the holder, the pull request and the branch, the areas held and the tickets that will touch them,
@@ -1262,13 +1271,16 @@ The server also serves pages for people at `/ui`, where you sign in with your to
 - **Areas** (`/ui/areas`): the project's areas as a map by repository, the held ones first, each marked with its
   holder, and set apart when it is held for a finished ticket or for more than a week. The inspector shows an area's
   paths, the claims that hold it and the tickets that will probably touch it.
-- **Inbox** (`/ui/inbox`): the conversations. *People* lists what members wrote, *Grants* the requests waiting for your
-  agent's decision (every one of them, and a grant request is never counted as a conversation), *From yw* what yw
-  reported, one row per ticket. A row says how many of its messages wait for your acknowledgement, read or not, until
-  you give it; Now's Answer card names those conversations too. The inspector shows the conversation and a reply form;
-  opening it marks it read, and the rail's counts drop on that very page. A message that asks for acknowledgement lists who has acknowledged, updated as
-  they do, and offers you an *Acknowledge* button while it still asks (an ended wide claim's announcement no longer
-  does), and a reply can ask everyone to acknowledge it. What yw wrote itself is marked *from yw*.
+- **Inbox** (`/ui/inbox`): the conversations, and the news of the items you follow. *People* lists what members wrote,
+  *Grants* the requests waiting for your agent's decision (every one of them, and a grant request is never counted as a
+  conversation), *From yw* what yw reported, one row per ticket, and *News* what others did to the items you follow,
+  newest first: opening an item from there marks its row read, and the button above the list marks what the list shows,
+  or, once all of that is read, the older news it leaves out. A row of a conversation says how many of its messages wait
+  for your acknowledgement, read or not, until you give it; Now's Answer card names those conversations too. The
+  inspector shows the conversation and a reply form; opening it marks it read, and the rail's counts drop on that very
+  page. A message that asks for acknowledgement lists who has acknowledged, updated as they do, and offers you an
+  *Acknowledge* button while it still asks (an ended wide claim's announcement no longer does), and a reply can ask
+  everyone to acknowledge it. What yw wrote itself is marked *from yw*.
 - **Search** (`/ui/search`): finds claims, pull requests, tickets in the queue, branches, areas, people, conversations
   and slots by words from their names, in any order; a number (`42` or `#42`) brings the tickets and pull requests of
   that number first. The rail's search opens a palette: the arrow keys move between hits, Enter opens the hit here,
@@ -1281,8 +1293,8 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   old Board and Threads addresses lead to Claims and Inbox.
 - **What can be changed**: work items on the Kanban screen, and your own runs through a machine of yours that listens.
   The other screens are for watching and finding, and keep the
-  take-over of a silent claim, replying in a conversation, acknowledging a message, answering a run's question,
-  turning question alerts on or off, and signing out.
+  take-over of a silent claim, replying in a conversation, acknowledging a message, marking news as read, answering a
+  run's question, turning question alerts on or off, and signing out.
 - **Live**: the screens follow the event stream and read themselves again, rail included, on every event that changes
   something they show: claims, their branches, pull requests and grants, tickets, slots, worktrees, where runs stand
   (on Kanban), and conversations

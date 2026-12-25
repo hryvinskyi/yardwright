@@ -1,7 +1,8 @@
 // @ts-check
 /**
- * What stands above the cards: whether they lie in columns or as a list, the fields that narrow
- * them — whose cards, a person, an area, priorities, and words — and how the list is arranged.
+ * What stands above the cards: whether they lie in columns or as a list, the alerts of the board, the
+ * fields that narrow the cards — whose cards, a person, an area, priorities, and words — and how the
+ * list is arranged.
  */
 
 import { personOf } from './kanban-cards.js';
@@ -44,6 +45,37 @@ export function ViewSwitch({ kanban, state }) {
     },
   });
   return h(Segment, { label: 'View', choices: [choice('board', 'Board'), choice('list', 'List')] });
+}
+
+/**
+ * Whether the browser calls the person when a run of theirs stops or is ready, and with a sound.
+ * @param {{ kanban: Kanban, alerts: import('./kanban-view.js').PagePorts['alerts'] }} props
+ */
+export function AlertSwitch({ kanban, alerts }) {
+  const { alerts: stand, sound, note } = alerts.state();
+  if (stand === 'unavailable') {
+    return null;
+  }
+  const failed = (/** @type {unknown} */ error) => console.error('yw: the alerts could not be changed', error);
+  return h(
+    'div',
+    { class: 'seg seg--alerts', role: 'group', 'aria-label': 'Browser alerts' },
+    h('button', {
+      type: 'button',
+      'aria-pressed': stand === 'on',
+      title: 'Call me in my browser when a run of mine stops or is ready, or an agent asks me something',
+      onClick: () => {
+        if (stand === 'refused') {
+          kanban.say(note);
+        } else {
+          alerts.toggle().catch(failed);
+        }
+      },
+    }, 'Alerts'),
+    stand === 'on'
+      ? h('button', { type: 'button', 'aria-pressed': sound, title: 'Call me with a sound too', onClick: () => alerts.toggleSound().catch(failed) }, 'Sound')
+      : null,
+  );
 }
 
 /** @param {{ kanban: Kanban, state: KanbanState }} props */

@@ -370,6 +370,18 @@ export async function holdItem(baseUrl, token, itemId, text) {
 }
 
 /**
+ * Writes a note on an item.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {number} itemId
+ * @param {string} text
+ * @returns {Promise<void>}
+ */
+export async function writeNote(baseUrl, token, itemId, text) {
+  await post(baseUrl, token, `/v1/items/${itemId}/notes`, { text });
+}
+
+/**
  * Changes what an item says to do.
  * @param {string} baseUrl
  * @param {string} token

@@ -210,6 +210,8 @@ mod contract {
     mod item_index;
     mod item_reads;
     mod moved_projects;
+    mod news;
+    mod notes;
     mod run_orders;
     mod runs;
     mod tracker;
@@ -2234,6 +2236,7 @@ mod contract {
             &EventKind::ReviewEnded(yw_domain::event::ReviewEnded {
                 item: FIRST,
                 member: ALICE,
+                by: None,
             }),
         )
         .await

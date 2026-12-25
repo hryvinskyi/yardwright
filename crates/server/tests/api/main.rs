@@ -30,6 +30,10 @@ mod items;
 #[cfg(test)]
 mod moved_projects;
 #[cfg(test)]
+mod news;
+#[cfg(test)]
+mod notes;
+#[cfg(test)]
 mod notify;
 #[cfg(test)]
 mod older_callers;
@@ -89,6 +93,8 @@ mod ui_inbox;
 mod ui_item;
 #[cfg(test)]
 mod ui_kanban;
+#[cfg(test)]
+mod ui_news;
 #[cfg(test)]
 mod ui_now;
 #[cfg(test)]

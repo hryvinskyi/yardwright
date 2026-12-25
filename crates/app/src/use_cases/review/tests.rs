@@ -335,7 +335,11 @@ async fn a_merge_with_more_to_follow_returns_the_claim_to_work_with_its_areas() 
                 member: bob,
                 pr: pr("acme/widgets#7"),
             }),
-            EventKind::ReviewEnded(ReviewEnded { item, member: bob }),
+            EventKind::ReviewEnded(ReviewEnded {
+                item,
+                member: bob,
+                by: None
+            }),
         ]
     );
     assert_eq!(status_of(&env, item).await, ItemStatus::Claimed);
@@ -750,7 +754,11 @@ async fn the_holder_drops_a_pull_request_recorded_by_mistake_and_leaves_review_w
                 member: bob,
                 pr: pr("acme/widgets#7"),
             }),
-            EventKind::ReviewEnded(ReviewEnded { item, member: bob }),
+            EventKind::ReviewEnded(ReviewEnded {
+                item,
+                member: bob,
+                by: Some(bob)
+            }),
         ]
     );
     assert_eq!(

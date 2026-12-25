@@ -20,12 +20,12 @@ use yw_domain::event::{Event, EventKind};
 use yw_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    BatchId, EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NoteId, NotificationId,
-    ProjectId, SessionId, ThreadId,
+    BatchId, EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NotificationId, ProjectId,
+    SessionId, ThreadId,
 };
 use yw_domain::item::{
     EnvironmentName, EvidenceDigest, ExternalRef, Hold, HoldKind, ItemState, ItemStatus, Link,
-    ModuleName, Note, Rank, Severity, Stage, Summary, WorkType,
+    ModuleName, Rank, Severity, Stage, Summary, WorkType,
 };
 use yw_domain::member::ExternalLogin;
 use yw_domain::message::{Ack, Importance, Recipients, SessionLabel, speaks_for};
@@ -46,6 +46,8 @@ mod arrival;
 mod forge;
 mod index;
 mod ingest;
+mod news;
+mod notes;
 mod outbox;
 mod run_orders;
 mod runs;
@@ -56,6 +58,7 @@ use arrival::Arriving;
 use forge::ForgeState;
 use index::IndexState;
 use ingest::IngestState;
+use news::NewsState;
 use outbox::OutboxState;
 use run_orders::RunOrdersState;
 use runs::RunsState;
@@ -71,9 +74,9 @@ use crate::ports::{
 };
 use crate::records::{
     AskedGrantRecord, BotMessage, ChannelRecord, ChannelState, ClaimThread, CompletionRecord,
-    DueSend, EscalationRecord, GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord,
-    MemberRecord, MessageRecord, Moved, NotificationRecord, NotificationState, ProjectRecord,
-    PrunedEvents, QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark,
+    DueSend, EscalationRecord, GivenEvidence, GivenReaction, GrantRecord, InProject, ItemFilter,
+    ItemRecord, MemberRecord, MessageRecord, Moved, NotificationRecord, NotificationState,
+    ProjectRecord, PrunedEvents, QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark,
     RunQuestionDelivery, SendGroup, SendRecord, SendState, SessionRecord, SourceKey, StoredNote,
     ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord,
     WrittenBy,
@@ -112,7 +115,9 @@ struct State {
     items: BTreeMap<(ProjectId, ItemId), ItemRecord>,
     item_parts: BTreeMap<(ProjectId, ItemId), ItemParts>,
     hold_keys: BTreeMap<(ProjectId, SourceKey), HoldId>,
-    notes: Vec<(ProjectId, Note, Option<SourceKey>)>,
+    notes: Vec<(ProjectId, StoredNote)>,
+    reactions: Vec<(ProjectId, GivenReaction)>,
+    news: NewsState,
     links: Vec<(ProjectId, Link)>,
     import_keys: BTreeMap<(ProjectId, SourceKey), ItemId>,
     evidence: Vec<(ProjectId, GivenEvidence)>,
@@ -405,7 +410,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 49] = [
+        let checks: [(&'static str, bool); 51] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -659,7 +664,18 @@ impl State {
                 "a note",
                 self.notes
                     .iter()
-                    .all(|(p, n, _)| item(*p, n.item) && member(*p, n.by)),
+                    .all(|(p, stored)| item(*p, stored.note.item) && member(*p, stored.note.by)),
+            ),
+            ("a follow or read news", self.news.holds(item, member)),
+            (
+                "a reaction",
+                self.reactions.iter().all(|(p, given)| {
+                    member(*p, given.by)
+                        && self
+                            .notes
+                            .iter()
+                            .any(|(of, stored)| of == p && stored.note.id == given.note)
+                }),
             ),
             (
                 "a link",
@@ -1411,99 +1427,6 @@ impl ItemAggregateRows for MemoryTx {
             })
             .cloned()
             .collect())
-    }
-
-    async fn insert_note(
-        &mut self,
-        project: ProjectId,
-        note: &Note,
-        key: Option<&SourceKey>,
-    ) -> StoreResult<()> {
-        let taken = self.work.notes.iter().any(|(p, stored, stored_key)| {
-            *p == project && (stored.id == note.id || (key.is_some() && stored_key.as_ref() == key))
-        });
-        if taken {
-            return Err(StoreError::Duplicate);
-        }
-        self.work.notes.push((project, note.clone(), key.cloned()));
-        Ok(())
-    }
-
-    async fn note_by_source_key(
-        &mut self,
-        project: ProjectId,
-        key: &SourceKey,
-    ) -> StoreResult<Option<Note>> {
-        Ok(self
-            .work
-            .notes
-            .iter()
-            .find(|(p, _, stored)| *p == project && stored.as_ref() == Some(key))
-            .map(|(_, note, _)| note.clone()))
-    }
-
-    async fn private_notes_by_member(
-        &mut self,
-        project: ProjectId,
-        item: ItemId,
-        member: MemberId,
-    ) -> StoreResult<Vec<StoredNote>> {
-        let mut notes: Vec<_> = self
-            .work
-            .notes
-            .iter()
-            .filter(|(p, note, _)| {
-                *p == project
-                    && note.item == item
-                    && note.by == member
-                    && !note.publish
-                    && note.tracker_author.is_none()
-            })
-            .map(|(_, note, key)| StoredNote {
-                note: note.clone(),
-                source_key: key.clone(),
-            })
-            .collect();
-        notes.sort_by_key(|stored| stored.note.id);
-        Ok(notes)
-    }
-
-    async fn bind_note_source_key(
-        &mut self,
-        project: ProjectId,
-        note: NoteId,
-        key: &SourceKey,
-    ) -> StoreResult<()> {
-        if self
-            .work
-            .notes
-            .iter()
-            .any(|(p, _, known)| *p == project && known.as_ref() == Some(key))
-        {
-            return Err(StoreError::Duplicate);
-        }
-        let (_, _, source_key) = self
-            .work
-            .notes
-            .iter_mut()
-            .find(|(p, stored, known)| *p == project && stored.id == note && known.is_none())
-            .ok_or_else(|| StoreError::Corrupt {
-                what: "the unkeyed note could not be found".to_owned(),
-            })?;
-        *source_key = Some(key.clone());
-        Ok(())
-    }
-
-    async fn notes_of(&mut self, project: ProjectId, item: ItemId) -> StoreResult<Vec<Note>> {
-        let mut notes: Vec<Note> = self
-            .work
-            .notes
-            .iter()
-            .filter(|(p, note, _)| *p == project && note.item == item)
-            .map(|(_, note, _)| note.clone())
-            .collect();
-        notes.sort_by_key(|note| std::cmp::Reverse((note.at, note.id)));
-        Ok(notes)
     }
 
     async fn insert_link(&mut self, project: ProjectId, link: &Link) -> StoreResult<bool> {

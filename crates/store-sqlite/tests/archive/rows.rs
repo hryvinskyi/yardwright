@@ -5,8 +5,8 @@
 /// table fill every column that may be empty and move every column off its default, so that a
 /// column left behind shows.
 ///
-/// The two pieces of evidence are of one moment, and they and the links are stored in an order
-/// that no index of their tables has.
+/// The two pieces of evidence are of one moment, and so are the two reactions. They and the links
+/// are stored in an order that no index of their tables has.
 const ROWS: &str = r#"
 INSERT INTO projects (id, slug, created_at) VALUES ({p}, 'project-{p}', 1000);
 INSERT INTO settings VALUES ({p}, '{"of":{p}}');
@@ -33,7 +33,10 @@ INSERT INTO item_holds (project_id, id, item_id, kind, text, set_by, set_at, sou
     ({p}, ~63, ~53, '{"kind":"needs_person"}', 'Which order?', ~11, 1020,
         char(31) || printf('run-question:%d:%d:r-archive:1', ~11, ~53));
 INSERT INTO item_notes VALUES
-    ({p}, ~62, ~51, ~11, 1021, 'Seen on two pages', 1, 'key-62', 'carol');
+    ({p}, ~62, ~51, ~11, 1021, 'Seen on two pages', 1, 'key-62', 'carol', 1025);
+INSERT INTO note_reactions VALUES
+    ({p}, ~62, ~12, 'looking', 1026),
+    ({p}, ~62, ~11, 'agree', 1026);
 INSERT INTO item_evidence VALUES
     ({p}, ~51, ~11, 1022, 'The second page repeats the first', 'b'),
     ({p}, ~51, ~12, 1022, 'The log names no sort', 'a');
@@ -80,8 +83,13 @@ INSERT INTO events VALUES
     (~2, {p}, 'item_created', '{"item":~51}', 1071, 0),
     (~3, {p}, 'item_changed', '{"item":~51}', 1072, 0);
 DELETE FROM events WHERE id = ~3;
-INSERT INTO event_items VALUES ({p}, ~51, ~2);
+INSERT INTO event_items VALUES ({p}, ~51, ~2, 1, ~11);
 INSERT INTO events_pruned VALUES ({p}, ~3);
+INSERT INTO item_followers VALUES
+    ({p}, ~11, ~51, 1, ~1),
+    ({p}, ~12, ~51, 0, NULL);
+INSERT INTO news_read VALUES ({p}, ~11, ~1);
+INSERT INTO news_opened VALUES ({p}, ~11, ~2);
 INSERT INTO footprints VALUES
     ({p}, ~51, 'acme/widgets', 'sort', 'main', 'abc1', 1080, 1, 2, '{"files":2}');
 INSERT INTO footprint_paths VALUES

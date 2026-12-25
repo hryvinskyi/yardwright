@@ -76,6 +76,17 @@ const SENT = [
     [['to', 'bob'], ['subject', '#7 Round the totals'], ['body', 'Half up?']],
     { method: 'POST', path: '/threads', body: { item: 7, to: 'bob', subject: '#7 Round the totals', body: 'Half up?' } },
   ],
+  [
+    'a comment is changed from the text the change was begun with',
+    'edit-note',
+    [['note', '3'], ['text', 'Half even.'], ['only_from', 'Half up.']],
+    { method: 'PATCH', path: '/items/7/notes/3', body: { text: 'Half even.', only_from: 'Half up.' } },
+  ],
+  ['a comment is deleted', 'delete-note', [['note', '3']], { method: 'DELETE', path: '/items/7/notes/3' }],
+  ['a reaction is given', 'react', [['note', '3'], ['reaction', 'agree'], ['given', 'yes']], { method: 'PUT', path: '/items/7/notes/3/reactions/agree' }],
+  ['a reaction is taken back', 'react', [['note', '3'], ['reaction', 'agree']], { method: 'DELETE', path: '/items/7/notes/3/reactions/agree' }],
+  ['an item is followed', 'follow', [], { method: 'PUT', path: '/items/7/follow' }],
+  ['an item is followed no longer', 'unfollow', [], { method: 'DELETE', path: '/items/7/follow' }],
   ['a comment stays in yw unless it is posted on the issue', 'note', [['text', 'See the log']], { method: 'POST', path: '/items/7/notes', body: { text: 'See the log' } }],
 ];
 
@@ -102,7 +113,7 @@ test('an edit sends only what the person changed, and clears a field they emptie
 });
 
 test('what is gone since its form was opened is not asked to go again', () => {
-  for (const ask of /** @type {const} */ (['lift', 'wait-no-more', 'unlink', 'apart'])) {
+  for (const ask of /** @type {const} */ (['lift', 'wait-no-more', 'unlink', 'apart', 'delete-note'])) {
     assert.equal(changeOf(ask, { id: 7, label: '#7' }, filledWith([['reason', 'Decided']]), []), null, ask);
   }
 });

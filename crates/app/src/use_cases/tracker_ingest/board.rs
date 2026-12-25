@@ -9,9 +9,7 @@ use async_trait::async_trait;
 
 use yw_domain::event::{EventKind, ItemUpdated};
 use yw_domain::ids::{ItemId, MemberId, NoteId};
-use yw_domain::item::{
-    ChangeReason, EnvironmentName, ItemState, ModuleName, NoteText, Stage, WorkType,
-};
+use yw_domain::item::{ChangeReason, EnvironmentName, ItemState, ModuleName, NoteText, WorkType};
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::settings::{ItemLists, ListKind};
 use yw_domain::tracker::{
@@ -24,6 +22,7 @@ use crate::error::AppError;
 use crate::named::ItemName;
 use crate::outbox;
 use crate::ports::{BoardRow, IssueAt};
+use crate::records::SourceKey;
 use crate::use_cases::reader_pass::logins::Logins;
 use crate::use_cases::reader_pass::{PassRun, PassStep, StepResult};
 use crate::use_cases::writing::{Posted, SystemPost, titled_body};
@@ -90,6 +89,7 @@ impl<'a> BoardStep<'a> {
                 EventKind::ItemUpdated(ItemUpdated {
                     item,
                     by: run.reader.id,
+                    from_tracker: true,
                 }),
             )
             .await?;
@@ -100,9 +100,11 @@ impl<'a> BoardStep<'a> {
                 "The board shows {field} \"{value}\" for this item, which the project does not list, so yw left the item's {field} empty."
             );
             if let Ok(text) = NoteText::parse(&text) {
+                let id = NoteId(ingest.ids.next());
                 let (note, events) =
-                    aggregate.add_note(NoteId(ingest.ids.next()), text, false, run.reader.id, now);
-                work.insert_note(run.project, &note, None).await?;
+                    aggregate.record_tracker_note(id, text, None, run.reader.id, now);
+                let key = SourceKey::of_board_value(item, field);
+                work.insert_note(run.project, &note, Some(&key)).await?;
                 for event in events {
                     work.record(now, event).await?;
                 }
@@ -112,13 +114,7 @@ impl<'a> BoardStep<'a> {
             adopted_stage(row.column(), run.tracker.columns(), aggregate.state().stage)
             && let Ok(reason) = ChangeReason::parse(READY_ON_THE_BOARD)
         {
-            let events = aggregate.set_stage(
-                target,
-                Some(&[Stage::Claimed, Stage::InReview]),
-                run.reader.id,
-                reason,
-                now,
-            )?;
+            let events = aggregate.adopt_stage(target, run.reader.id, reason, now)?;
             work.save_item(&aggregate, now, events).await?;
         }
         work.commit(&*ingest.notifier).await

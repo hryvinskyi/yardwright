@@ -8,6 +8,7 @@ mod apply_fact;
 mod apply_settings;
 mod ask_grant;
 mod authenticate;
+mod change_note;
 mod claim_ending;
 mod claim_footprints;
 mod claim_item;
@@ -25,6 +26,7 @@ mod edit_item;
 mod escalate;
 mod export_project;
 mod follow_events;
+mod follow_item;
 mod force_release;
 mod get_item;
 mod give_evidence;
@@ -50,6 +52,7 @@ mod mark_read;
 mod mark_read_together;
 mod me;
 mod move_item;
+mod news;
 mod no_session;
 mod notify;
 mod on_behalf;
@@ -60,6 +63,7 @@ mod post_message;
 mod prune;
 mod publish_item;
 mod radar;
+mod react_to_note;
 mod read_stats;
 mod read_thread;
 mod readable;
@@ -69,6 +73,7 @@ mod register_session;
 mod release;
 mod remove_dependency;
 mod remove_member;
+mod remove_note;
 mod reopen_project;
 mod report_pr_state;
 mod reported_runs;
@@ -123,6 +128,7 @@ pub use apply_fact::{ApplyFact, DeploymentFact, FactApplied};
 pub use apply_settings::{AppliedSettings, ApplySettings};
 pub use ask_grant::{AskGrant, AskGrantInput, AskGrantResult, GrantAsked, GrantedByDibs};
 pub use authenticate::Authenticate;
+pub use change_note::{ChangeNote, ChangeNoteInput, ChangedNote};
 pub use claim_item::{
     ClaimItem, ClaimItemInput, ClaimMade, MOST_SIMILAR_CLOSED, PendingNote, SimilarClosed,
     WideInput, WideNote,
@@ -143,6 +149,7 @@ pub use edit_item::{EditItem, EditItemInput, EditedItem};
 pub use escalate::{Escalate, EscalateInput, Escalation, OpenEscalation};
 pub use export_project::{ExportError, ExportProject, Exported};
 pub use follow_events::{FollowEvents, FollowPage, FollowedEvent};
+pub use follow_item::FollowItem;
 pub use force_release::ForceRelease;
 pub use get_item::{GetItem, ItemView};
 pub use give_evidence::{EvidenceTaken, GiveEvidence, GiveEvidenceInput};
@@ -178,6 +185,7 @@ pub use mark_read::MarkRead;
 pub use mark_read_together::{MarkReadTogether, ReadTogether};
 pub use me::{Me, MeView};
 pub use move_item::{MoveItem, MoveItemInput, MoveTo, MovedItem};
+pub use news::{MOST_COUNTED, MOST_LISTED, News, NewsEntry, NewsList, UnreadNews};
 pub use no_session::{AT_WORK_WITHIN, NoSessionAtWork};
 pub use notify::{
     CODE_RESEND_AFTER, ChannelSet, ChannelStanding, ChannelView, ConfirmedChannel, GROUPS_PER_PASS,
@@ -192,6 +200,7 @@ pub use publish_item::{PublishItem, PublishOutcome, PublishedItem};
 pub use radar::{
     FootprintInput, FootprintRecorded, FromCheckout, NamedOverlap, OnBranch, RecordFootprint,
 };
+pub use react_to_note::{ReactToNote, ReactToNoteInput};
 pub use read_stats::{MAX_STATS_EVENTS, ReadStats, StatsView};
 pub use read_thread::{ReadThread, RecipientAck, ThreadView};
 pub use reader_pass::PassesReport;
@@ -200,6 +209,7 @@ pub use register_session::{RegisterSession, RegisterSessionInput};
 pub use release::Release;
 pub use remove_dependency::RemoveDependency;
 pub use remove_member::{RemoveMember, RemovedMember};
+pub use remove_note::RemoveNote;
 pub use reopen_project::{ReopenError, ReopenProject};
 pub use report_pr_state::{PrStateReport, ReportPrState};
 pub use reported_runs::{NamedRun, ReportedRuns, RunTaken};
@@ -307,6 +317,16 @@ pub struct UseCases {
     pub run_questions: RunQuestions,
     /// See [`AddNote`].
     pub add_note: AddNote,
+    /// See [`ChangeNote`].
+    pub change_note: ChangeNote,
+    /// See [`RemoveNote`].
+    pub remove_note: RemoveNote,
+    /// See [`ReactToNote`].
+    pub react_to_note: ReactToNote,
+    /// See [`FollowItem`].
+    pub follow_item: FollowItem,
+    /// See [`News`].
+    pub news: News,
     /// See [`LinkItems`].
     pub link_items: LinkItems,
     /// See [`UnlinkItems`].
@@ -522,6 +542,11 @@ impl UseCases {
             run_orders: RunOrders::new(deps),
             run_questions: RunQuestions::new(deps),
             add_note: AddNote::new(deps),
+            change_note: ChangeNote::new(deps),
+            remove_note: RemoveNote::new(deps),
+            react_to_note: ReactToNote::new(deps),
+            follow_item: FollowItem::new(deps),
+            news: News::new(deps),
             link_items: LinkItems::new(deps),
             unlink_items: UnlinkItems::new(deps),
             drop_item: DropItem::new(deps),

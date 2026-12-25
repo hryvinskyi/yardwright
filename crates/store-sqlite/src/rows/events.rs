@@ -209,7 +209,8 @@ impl EventRows for SqliteTx {
 }
 
 impl SqliteTx {
-    /// Records each item an event names, so the item's history finds it.
+    /// Records each item an event names, so the item's history finds it, and so do its followers
+    /// when it is news to them.
     pub(super) async fn index_event(
         &mut self,
         project: i64,
@@ -226,12 +227,14 @@ impl SqliteTx {
         }
         self.run(
             sqlx::query(
-                "INSERT OR IGNORE INTO event_items (project_id, item_id, event_id) \
-                 SELECT ?1, value, ?2 FROM json_each(?3)",
+                "INSERT OR IGNORE INTO event_items (project_id, item_id, event_id, news, done_by) \
+                 SELECT ?1, value, ?2, ?4, ?5 FROM json_each(?3)",
             )
             .bind(project)
             .bind(int(id.get())?)
-            .bind(json(&items)?),
+            .bind(json(&items)?)
+            .bind(kind.is_news())
+            .bind(kind.done_by().map(|by| int(by.get())).transpose()?),
         )
         .await?;
         Ok(())

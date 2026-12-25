@@ -1,16 +1,16 @@
 //! The contract of work items as their aggregate holds them: their whole state, their place in the
-//! queue, their holds, notes and links, and the history read by the items each event names, run
-//! against both stores like every other case of the contract.
+//! queue, their holds and links, and the history read by the items each event names, run against
+//! both stores like every other case of the contract.
 
 use super::*;
 
 use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::records::{QueuedItem, SourceKey};
 use yw_domain::event::{Linked, PrReported, Renewed, ReviewStarted};
-use yw_domain::ids::{HoldId, NoteId};
+use yw_domain::ids::HoldId;
 use yw_domain::item::{
     Environment, Hold, HoldKind, HoldText, ItemMilestone, ItemState, Link, LinkKind, Listed,
-    NeedsPerson, Note, NoteText, Rank, Severity, Stage, Subtask, Summary, UntilCommit, UntilItem,
+    NeedsPerson, Rank, Severity, Stage, Subtask, Summary, UntilCommit, UntilItem,
 };
 
 contract!(
@@ -19,7 +19,6 @@ contract!(
     the_items_that_are_part_of_another_are_read_in_queue_order_with_their_own_state,
     holds_go_with_the_items_state_and_are_found_by_the_item_they_wait_for,
     a_hold_key_finds_its_hold_and_is_held_once_in_a_project,
-    notes_are_read_newest_first_and_a_note_key_is_held_once_in_a_project,
     a_pair_is_linked_once_per_kind_and_a_differs_link_once_either_way_round,
     deleting_a_link_leaves_the_other_kinds_the_other_way_round_and_other_projects,
     an_items_history_is_read_newest_first_from_the_events_that_name_it,
@@ -50,18 +49,6 @@ fn production() -> Environment {
 
 fn key(text: &str) -> SourceKey {
     SourceKey::parse(text).unwrap()
-}
-
-fn note(id: u64, item: ItemId, by: MemberId, written: i64, publish: bool) -> Note {
-    Note {
-        id: NoteId(id),
-        item,
-        text: NoteText::parse("Totals are off by a cent.").unwrap(),
-        by,
-        at: at(written),
-        publish,
-        tracker_author: None,
-    }
 }
 
 fn link(from: ItemId, to: ItemId, kind: LinkKind, linked: i64) -> Link {
@@ -335,48 +322,6 @@ async fn a_hold_key_finds_its_hold_and_is_held_once_in_a_project(store: Arc<dyn 
     assert_eq!(
         tx.hold_by_source_key(A, &key("row-17")).await.unwrap(),
         Some((FIRST, second))
-    );
-}
-
-async fn notes_are_read_newest_first_and_a_note_key_is_held_once_in_a_project(
-    store: Arc<dyn Store>,
-) {
-    seed(&store).await;
-    let oldest = note(81, FIRST, ALICE, 30, true);
-    let earlier_id = note(82, FIRST, BOB, 40, false);
-    let later_id = note(83, FIRST, ALICE, 40, false);
-    let other = note(84, SECOND, BOB, 50, false);
-    let mut tx = store.begin().await.unwrap();
-    tx.insert_note(A, &oldest, Some(&key("mail-1")))
-        .await
-        .unwrap();
-    for written in [&earlier_id, &later_id, &other] {
-        tx.insert_note(A, written, None).await.unwrap();
-    }
-    assert!(is_duplicate(
-        tx.insert_note(A, &note(85, SECOND, BOB, 60, false), Some(&key("mail-1")))
-            .await
-    ));
-    assert!(is_duplicate(tx.insert_note(A, &oldest, None).await));
-    tx.insert_note(B, &note(86, GADGET, DAVE, 60, false), Some(&key("mail-1")))
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-
-    let mut tx = store.begin().await.unwrap();
-    assert_eq!(
-        tx.notes_of(A, FIRST).await.unwrap(),
-        [later_id, earlier_id, oldest.clone()],
-        "newest first, and of two written at once the later id first"
-    );
-    assert_eq!(tx.notes_of(A, SECOND).await.unwrap(), [other]);
-    assert_eq!(
-        tx.note_by_source_key(A, &key("mail-1")).await.unwrap(),
-        Some(oldest)
-    );
-    assert_eq!(
-        tx.note_by_source_key(A, &key("mail-2")).await.unwrap(),
-        None
     );
 }
 

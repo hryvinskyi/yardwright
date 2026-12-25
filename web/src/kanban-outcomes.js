@@ -74,6 +74,11 @@ const SAID = Object.freeze({
   },
   edit: () => 'Saved.',
   note: () => 'Comment added.',
+  'edit-note': () => 'Saved.',
+  'delete-note': (_, body) => (body.removed === false ? 'The comment was gone already.' : 'The comment is deleted.'),
+  react: () => '',
+  follow: ({ label }) => `You follow ${label}. What others do to it is in your News.`,
+  unfollow: ({ label }) => `You do not follow ${label} any more.`,
   claim: ({ label }, body) => (body.order === undefined
     ? `You hold ${label}.${awaited(body.pending)}${issued(body.issue)}`
     : asked(body.order, `starts ${label}`)),
@@ -164,6 +169,7 @@ const REFUSALS = Object.freeze({
     : `${String(holder)} holds ${String(area)}. Leave it out, or ask them to give it up.`),
   held: (details) => `${String(details.holder)} claimed it a moment ago.`,
   [ITEM_CHANGED]: () => 'Somebody changed the item after this form was opened. Read what it says now, then ask again.',
+  note_edited_meanwhile: () => 'This comment was changed after you began. Read what it says now, then save again.',
   project_moved: () => 'This project moved to another server. Here it can only be read.',
 });
 

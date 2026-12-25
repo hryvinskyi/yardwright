@@ -43,6 +43,8 @@ fn notes(newest: u64, len: usize) -> Vec<NoteView> {
             text: "n".repeat(len),
             published: false,
             tracker_author: None,
+            edited_at: None,
+            reactions: Vec::new(),
         })
         .collect()
 }

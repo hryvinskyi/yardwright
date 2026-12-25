@@ -20,6 +20,7 @@ pub mod ports;
 pub mod public_url;
 pub mod publishing;
 pub mod records;
+mod run_note_text;
 mod source_key;
 pub mod token;
 pub mod tracker_token;

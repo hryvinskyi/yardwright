@@ -14,6 +14,8 @@ pub mod items;
 pub mod me;
 pub mod members;
 pub mod messages;
+pub mod news;
+pub mod notes;
 pub mod notify;
 pub mod pages;
 pub mod radar;

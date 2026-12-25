@@ -133,6 +133,75 @@ async fn the_door_opens_for_a_live_session_alone_and_a_change_must_carry_its_for
 }
 
 #[tokio::test]
+async fn the_window_of_an_item_says_what_its_reader_may_do_with_each_note_and_whether_they_follow()
+{
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let item = world.item(&desk.bob, None, "Refund rounding").await;
+    let window = format!("/ui/api/kanban/items/{item}");
+    let shown = desk.change(Method::GET, &window, None).await;
+    assert_eq!(shown["following"], false);
+
+    let at = |rest: &str| format!("/ui/api/items/{item}{rest}");
+    let theirs = world
+        .post(
+            &desk.bob,
+            &format!("/v1/items/{item}/notes"),
+            json!({"text": "Half up."}),
+        )
+        .await;
+    let theirs = at(&format!("/notes/{}", theirs.body["note"]["id"]));
+    let mine = Some(json!({"text": "Which way?"}));
+    let mine = desk.change(Method::POST, &at("/notes"), mine).await;
+    let mine = at(&format!("/notes/{}", mine["note"]["id"]));
+    let clearer = Some(json!({"text": "Up or even?", "only_from": "Which way?"}));
+    desk.change(Method::PATCH, &mine, clearer).await;
+    let agree = format!("{theirs}/reactions/agree");
+    desk.change(Method::PUT, &agree, None).await;
+
+    let shown = desk.change(Method::GET, &window, None).await;
+    assert_eq!(shown["following"], true, "who writes on an item follows it");
+    let notes = &shown["page"]["notes"];
+    assert_eq!(notes[0]["text"]["pieces"][0]["text"], "Up or even?");
+    assert_eq!(notes[0]["may_change"], true);
+    assert!(notes[0]["edited"].is_object(), "{notes}");
+    assert_eq!(notes[1]["may_change"], false);
+    assert_eq!(notes[1]["edited"], Value::Null);
+    let given = |note: &Value| -> Vec<(String, usize, bool)> {
+        let reactions = note["reactions"].as_array().unwrap().iter();
+        reactions
+            .map(|reaction| {
+                (
+                    reaction["reaction"].as_str().unwrap().to_owned(),
+                    reaction["by"].as_array().unwrap().len(),
+                    reaction["mine"].as_bool().unwrap(),
+                )
+            })
+            .collect()
+    };
+    let offered = |agreed: usize| {
+        [
+            ("agree".to_owned(), agreed, agreed > 0),
+            ("done".to_owned(), 0, false),
+            ("looking".to_owned(), 0, false),
+            ("thanks".to_owned(), 0, false),
+        ]
+    };
+    assert_eq!(given(&notes[1]), offered(1));
+    assert_eq!(given(&notes[0]), offered(0));
+
+    desk.change(Method::DELETE, &agree, None).await;
+    desk.change(Method::DELETE, &mine, None).await;
+    desk.change(Method::DELETE, &at("/follow"), None).await;
+    let shown = desk.change(Method::GET, &window, None).await;
+    assert_eq!(shown["following"], false);
+    let notes = shown["page"]["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 1);
+    assert_eq!(given(&notes[0]), offered(0));
+    desk.change(Method::PUT, &at("/follow"), None).await;
+}
+
+#[tokio::test]
 async fn an_item_is_worked_on_from_the_browser_from_its_creation_to_qa() {
     let desk = Desk::new().await;
     let made = desk

@@ -8,8 +8,9 @@ use time::OffsetDateTime;
 use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::records::ItemRecord;
 use yw_app::use_cases::{EvidenceExcerpt, ItemContext, NamedNote};
-use yw_domain::ids::ItemId;
-use yw_domain::item::{ItemRepository, ItemStatus, Stage};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, MemberId, NoteId};
+use yw_domain::item::{ItemRepository, ItemStatus, Reaction, Stage};
 use yw_domain::radar::Footprint;
 
 use crate::ui::item::history::HistoryView;
@@ -21,6 +22,14 @@ use crate::ui::links::{
 };
 use crate::ui::moments::{Moment, moment};
 use crate::views::items::SubtaskCountView;
+
+/// The member who looks at an item.
+pub(in crate::ui) struct Viewer<'a> {
+    /// Their id.
+    pub member: MemberId,
+    /// Their handle.
+    pub handle: &'a Handle,
+}
 
 /// The item page.
 #[derive(Debug, Serialize)]
@@ -151,6 +160,8 @@ pub(in crate::ui) struct EvidenceRow {
 /// A note.
 #[derive(Debug, Serialize)]
 pub(in crate::ui) struct NoteRow {
+    /// Its id.
+    pub id: NoteId,
     /// Who wrote it.
     pub author: PersonView,
     /// When.
@@ -161,6 +172,25 @@ pub(in crate::ui) struct NoteRow {
     pub published: bool,
     /// The tracker login it was written under, when its writer there is no member.
     pub tracker_author: Option<String>,
+    /// When its author last changed it.
+    pub edited: Option<Moment>,
+    /// Every reaction a note takes, those nobody gave it among them.
+    pub reactions: Vec<ReactionRow>,
+    /// Whether the reader may change and delete it.
+    pub may_change: bool,
+}
+
+/// A reaction to a note.
+#[derive(Debug, Serialize)]
+pub(in crate::ui) struct ReactionRow {
+    /// Its name in the API.
+    pub reaction: Reaction,
+    /// What it is called.
+    pub words: &'static str,
+    /// The members who gave it, in the order they did.
+    pub by: Vec<Handle>,
+    /// Whether the reader is one of them.
+    pub mine: bool,
 }
 
 /// The stage in words.
@@ -185,10 +215,12 @@ pub(super) fn related(context: &ItemContext) -> impl Iterator<Item = &ItemRecord
 }
 
 impl ItemPageView {
-    /// The page of the item `context` describes, held by `claim` when someone holds it.
+    /// The page of the item `context` describes, held by `claim` when someone holds it, as `viewer`
+    /// sees it.
     pub fn of(
         context: &ItemContext,
         claim: Option<&yw_app::named::NamedClaim>,
+        viewer: &Viewer<'_>,
         links: &LinkContext,
         now: OffsetDateTime,
     ) -> Self {
@@ -304,7 +336,7 @@ impl ItemPageView {
             notes: context
                 .notes
                 .iter()
-                .map(|named| NoteRow::of(named, links, now))
+                .map(|named| NoteRow::of(named, viewer, links, now))
                 .collect(),
             notes_left_out: context.notes_left_out,
             history: None,
@@ -396,14 +428,51 @@ impl EvidenceRow {
 }
 
 impl NoteRow {
-    fn of(named: &NamedNote, links: &LinkContext, now: OffsetDateTime) -> Self {
+    fn of(
+        named: &NamedNote,
+        viewer: &Viewer<'_>,
+        links: &LinkContext,
+        now: OffsetDateTime,
+    ) -> Self {
         Self {
+            id: named.note.id,
             author: PersonView::of(&named.author),
             at: moment(named.note.at, now),
             text: LinkedText::of(named.note.text.as_str(), None, links),
             published: named.note.publish,
             tracker_author: named.note.tracker_author.as_ref().map(ToString::to_string),
+            edited: named.note.edited_at.map(|at| moment(at, now)),
+            reactions: Reaction::ALL
+                .into_iter()
+                .map(|reaction| ReactionRow::of(reaction, named, viewer))
+                .collect(),
+            may_change: named.note.may_change(viewer.member, named.origin),
         }
+    }
+}
+
+impl ReactionRow {
+    fn of(reaction: Reaction, named: &NamedNote, viewer: &Viewer<'_>) -> Self {
+        let by = (named.reactions.iter())
+            .find(|(given, _)| *given == reaction)
+            .map(|(_, by)| by.clone())
+            .unwrap_or_default();
+        Self {
+            reaction,
+            words: reaction_words(reaction),
+            mine: by.contains(viewer.handle),
+            by,
+        }
+    }
+}
+
+/// What a reaction is called.
+const fn reaction_words(reaction: Reaction) -> &'static str {
+    match reaction {
+        Reaction::Agree => "Agree",
+        Reaction::Done => "Done",
+        Reaction::Looking => "Looking",
+        Reaction::Thanks => "Thanks",
     }
 }
 

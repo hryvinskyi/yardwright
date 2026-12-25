@@ -22,7 +22,7 @@ use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::import::BatchRefused;
-use yw_domain::item::{CreateRefused, ItemError, ParentRefused};
+use yw_domain::item::{CreateRefused, ItemError, NoteRefused, ParentRefused};
 use yw_domain::message::{AckRefused, RecipientsError};
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::settings::AreaLookupError;
@@ -296,6 +296,7 @@ fn item_status(refused: &ItemError) -> StatusCode {
         | ItemError::ListedName
         | ItemError::Summary
         | ItemError::Note
+        | ItemError::Reaction
         | ItemError::Reason
         | ItemError::Evidence
         | ItemError::EvidenceDigest
@@ -324,6 +325,7 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::Grant(GrantRefused::NotHolder { .. })
         | AppError::Revoke(RevokeRefused::NotGrantor)
         | AppError::NotAuthor
+        | AppError::Note(NoteRefused::NotYours)
         | AppError::Ack(AckRefused::NotRecipient)
         | AppError::Review(Refusal {
             reason: ReviewRefused::HolderOnly(HolderOnly::NotHolder { .. }),
@@ -402,6 +404,7 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::AskGrant(AskRefused::NoLiveClaim)
         | AppError::Dependency(DependencyRefused::Cycle)
         | AppError::Parent(ParentRefused::Cycle)
+        | AppError::Note(NoteRefused::Stays(_) | NoteRefused::EditedMeanwhile)
         | AppError::ProjectMoved { .. }
         | AppError::Ack(AckRefused::NotRequired)
         | AppError::Slot(Refusal {

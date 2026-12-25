@@ -37,7 +37,7 @@ const TOKEN_HEADER = 'x-form-token';
 
 /**
  * A change of the project: the request's method, its path under the board's API and its body.
- * @typedef {{ method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: Readonly<Record<string, unknown>> }} Change
+ * @typedef {{ method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: Readonly<Record<string, unknown>> }} Change
  */
 
 /**

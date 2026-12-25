@@ -41,7 +41,9 @@ history <item>` shows every change, newest first.
 
 - **Write what you learn on the item.** Found the cause, decided an approach, hit a dead end: add a note (`yw_note`, or
   `yw note <item> "<text>"`), so the next person or agent reads it in `yw_item` rather than in a chat that is gone. Keep
-  it on the item, not in a file or a message.
+  it on the item, not in a file or a message. When a note of yours turns out wrong, add one that says so: others may
+  have acted on the first. Change or delete a note (`yw note <item> --edit <note> "<text>"`, `--delete <note>`) only
+  when your person asks you to, since your notes and theirs carry the same name.
 - **Every change gives a reason.** Editing fields (`yw_edit`: severity, module, summary, …), moving the item in the
   queue (`yw_move`), moving its stage (`yw_stage`), dropping it (`yw_drop`) and lifting a hold (`yw_lift`) each take
   a reason in one line. Say why, not what: the history keeps the what. A module, environment or work type off the

@@ -501,7 +501,11 @@ impl Departure<'_> {
             }
             PrSettled::Working { .. } => {
                 work.save_claim(project, claim).await?;
-                let ended = event::ReviewEnded { item, member };
+                let ended = event::ReviewEnded {
+                    item,
+                    member,
+                    by: None,
+                };
                 work.record(now, EventKind::ReviewEnded(ended)).await?;
                 if !self.end.delivers() {
                     self.tell(work, claim, "Back from review", |item, title| {
@@ -662,6 +666,7 @@ impl DropPr {
                 EventKind::ReviewEnded(event::ReviewEnded {
                     item: item.id,
                     member: actor.member,
+                    by: Some(actor.member),
                 }),
             )
             .await?;

@@ -38,10 +38,10 @@ use yw_domain::event::{Event, EventKind};
 use yw_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NoteId, NotificationId, ProjectId,
-    SessionId, ThreadId,
+    EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NotificationId, ProjectId, SessionId,
+    ThreadId,
 };
-use yw_domain::item::{ExternalRef, Hold, ItemState, ItemStatus, Link, Note, Stage};
+use yw_domain::item::{ExternalRef, Hold, ItemState, ItemStatus, Link, Stage};
 use yw_domain::member::ExternalLogin;
 use yw_domain::message::{Ack, SessionLabel};
 use yw_domain::notify::{ChannelKind, NotifySubject};
@@ -59,6 +59,8 @@ use yw_domain::worktree::{PoolKey, WorktreePool};
 
 use super::forge_rows::ForgeRows;
 use super::ingest_rows::TrackerIngestRows;
+use super::news::NewsRows;
+use super::notes::NoteRows;
 use super::outbox::{TrackerActionRows, TrackerStateRows};
 use super::run_orders::RunOrderRows;
 use super::run_rows::RunRows;
@@ -71,8 +73,8 @@ use crate::records::{
     EscalationRecord, GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord,
     MessageRecord, Moved, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents,
     QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark, RunQuestionDelivery,
-    SendGroup, SendRecord, SessionRecord, SourceKey, StoredNote, ThreadActivity, ThreadRecord,
-    ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord, WrittenBy,
+    SendGroup, SendRecord, SessionRecord, SourceKey, ThreadActivity, ThreadRecord, ThreadSummary,
+    TokenRecord, UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::ProjectSlug;
@@ -126,6 +128,8 @@ pub trait Tx:
     + ItemAggregateRows
     + ItemFacts
     + ItemIndexRows
+    + NewsRows
+    + NoteRows
     + ClaimRows
     + RadarRows
     + DependencyRows
@@ -366,7 +370,7 @@ pub trait ItemRows: Send {
 }
 
 /// Work items as their aggregate holds them: the fields, rank, stage, holds and evidence of each,
-/// and the notes and links written on them.
+/// and the links between them.
 #[async_trait]
 pub trait ItemAggregateRows: Send {
     /// The item of this local id, with its holds in the order they were set and the digests of
@@ -428,36 +432,6 @@ pub trait ItemAggregateRows: Send {
         item: ItemId,
         member: MemberId,
     ) -> StoreResult<Vec<Hold>>;
-    /// Stores a note, with the source key of the write that made it when it has one;
-    /// [`StoreError::Duplicate`] when another note of the project has that key.
-    async fn insert_note(
-        &mut self,
-        project: ProjectId,
-        note: &Note,
-        key: Option<&SourceKey>,
-    ) -> StoreResult<()>;
-    /// The note stored under a source key.
-    async fn note_by_source_key(
-        &mut self,
-        project: ProjectId,
-        key: &SourceKey,
-    ) -> StoreResult<Option<Note>>;
-    /// Unpublished notes written by this member on this item, in the order they were written.
-    async fn private_notes_by_member(
-        &mut self,
-        project: ProjectId,
-        item: ItemId,
-        member: MemberId,
-    ) -> StoreResult<Vec<StoredNote>>;
-    /// Gives an unkeyed note its source key. The caller must select it in this transaction.
-    async fn bind_note_source_key(
-        &mut self,
-        project: ProjectId,
-        note: NoteId,
-        key: &SourceKey,
-    ) -> StoreResult<()>;
-    /// Every note of an item, newest first.
-    async fn notes_of(&mut self, project: ProjectId, item: ItemId) -> StoreResult<Vec<Note>>;
     /// Stores a link unless one of the same kind between the same two items is stored; a
     /// `differs` link is one link whichever way it was given. Answers whether it was stored.
     async fn insert_link(&mut self, project: ProjectId, link: &Link) -> StoreResult<bool>;

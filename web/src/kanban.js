@@ -1,9 +1,11 @@
 // @ts-check
 /**
- * The board of a page, put together: the server's door, what the board shows, its views, and the
- * page's event stream that says when to read it again.
+ * The board of a page, put together: the server's door, what the board shows, its views, the alerts
+ * it calls its person with, and the page's event stream that says when to read it again. While the
+ * person wants alerts, the board is read in a hidden tab too.
  */
 
+import { CALLED, arrivals } from './alerts.js';
 import { isRelevant } from './change-following.js';
 import { kanbanGateway } from './kanban-gateway.js';
 import { createKanban } from './kanban-store.js';
@@ -32,6 +34,7 @@ const TIMER = Object.freeze({
  * @property {{ now(): Date }} clock
  * @property {import('./stream-catch-up.js').SubscribeAfter} subscribe
  * @property {Window} window
+ * @property {import('./browser-alerts.js').BrowserAlerts} alerts
  * @property {() => void} onSignedOut
  */
 
@@ -59,7 +62,7 @@ function configOf({ api = '', formToken = '' }) {
  * @returns {() => void}
  * @throws {ContractError} when the page lacks the board's configuration
  */
-export function mountKanban(root, app, { clock, subscribe, window, onSignedOut }) {
+export function mountKanban(root, app, { clock, subscribe, window, alerts, onSignedOut }) {
   const { base, token } = configOf(root.dataset);
   const { stream, kinds } = parseScreenConfig(app.dataset);
   const { document, history, location, navigator } = window;
@@ -86,6 +89,7 @@ export function mountKanban(root, app, { clock, subscribe, window, onSignedOut }
     },
     origin: location.origin,
     now: () => clock.now(),
+    alerts,
   };
   const controller = new AbortController();
   const { signal } = controller;
@@ -98,13 +102,34 @@ export function mountKanban(root, app, { clock, subscribe, window, onSignedOut }
   const refreshes = scheduleRefreshes({
     windowMs: BURST_MS,
     timer: TIMER,
-    state: () => ({ ended: kanban.state().stream === 'ended', hidden: document.hidden }),
+    state: () => ({ ended: kanban.state().stream === 'ended', hidden: document.hidden && !alerts.active() }),
     run: kanban.refresh,
     onError,
   });
 
+  let { board: seen } = kanban.state();
+  const call = () => {
+    const { board } = kanban.state();
+    if (board !== null && board !== seen) {
+      const why = arrivals(seen, board);
+      seen = board;
+      alerts.show(why.map((reason) => CALLED[reason]));
+    }
+  };
+  let { note: told } = alerts.state();
+  const onAlerts = () => {
+    const { note } = alerts.state();
+    if (note !== told && note !== '') {
+      kanban.say(note);
+    }
+    told = note;
+    draw();
+  };
+
   root.replaceChildren();
   kanban.subscribe(draw);
+  kanban.subscribe(call);
+  const leaveAlerts = alerts.subscribe(onAlerts);
   draw();
   kanban.refresh().catch(onError);
   const unsubscribe = subscribe({
@@ -130,6 +155,7 @@ export function mountKanban(root, app, { clock, subscribe, window, onSignedOut }
   return () => {
     controller.abort();
     clearInterval(ages);
+    leaveAlerts();
     unsubscribe();
     refreshes.stop();
     kanban.stop();

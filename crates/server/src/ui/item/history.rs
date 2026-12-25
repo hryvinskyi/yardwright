@@ -1,6 +1,5 @@
 //! An item's history as the page lists it, newest first: who did what, the reason they gave and
-//! each field that changed. An event is read as the API publishes it — its kind and its payload —
-//! so a kind the page has no wording for still shows, under its own name.
+//! each field that changed.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -8,9 +7,7 @@ use time::OffsetDateTime;
 
 use yw_app::named::NamedEvent;
 use yw_app::use_cases::HistoryPage;
-use yw_domain::event::{EventKind, ItemCreated};
-use yw_domain::handle::Handle;
-use yw_domain::ids::{ItemId, MemberId};
+use yw_domain::ids::ItemId;
 use yw_domain::item::{FieldChange, ItemField, Stage};
 
 use crate::ui::item::view::stage_words;
@@ -101,26 +98,14 @@ impl HistoryRow {
         }
         Self {
             at: moment(named.event.at, now),
-            who: member_of(payload, named).map(PersonView::of),
-            label: match &named.event.kind {
-                EventKind::ItemCreated(ItemCreated {
-                    parent: Some(parent),
-                    ..
-                }) => format!("created the item as part of #{parent}"),
-                kind => kind_words(kind.name()),
-            },
+            who: (named.event.kind.done_by())
+                .and_then(|member| named.members.get(&member))
+                .map(PersonView::of),
+            label: named.event.kind.words(&named.members),
             reason: reason_of(payload),
             changes,
         }
     }
-}
-
-/// The member an event names as its doer, when it names one.
-fn member_of<'a>(payload: &Value, named: &'a NamedEvent) -> Option<&'a Handle> {
-    ["by", "member"]
-        .iter()
-        .filter_map(|key| payload.get(key)?.as_u64())
-        .find_map(|id| named.members.get(&MemberId(id)))
 }
 
 /// The reason an event gives: written plain, or by the member who lifted a hold.
@@ -150,40 +135,4 @@ const fn field_words(field: ItemField) -> &'static str {
         ItemField::AreasHint => "Areas",
         ItemField::Parent => "Part of",
     }
-}
-
-/// What the doer of an event of this kind did, after their name. A kind the page has no wording
-/// for is its own name with spaces.
-fn kind_words(kind: &str) -> String {
-    let words = match kind {
-        "item_created" => "created the item",
-        "item_updated" => "updated it from the tracker",
-        "item_changed" => "changed its fields",
-        "item_moved" => "moved it in the queue",
-        "hold_set" => "put a hold on it",
-        "hold_lifted" => "lifted a hold",
-        "note_added" => "wrote a note",
-        "linked" => "linked it to another item",
-        "unlinked" => "took a link to another item back",
-        "item_dropped" => "dropped it",
-        "stage_changed" => "moved its stage",
-        "evidence_given" => "gave evidence",
-        "item_published" => "published it",
-        "dependency_added" => "added a dependency",
-        "dependency_removed" => "removed a dependency",
-        "claimed" => "claimed it",
-        "released" => "released the claim",
-        "completed" => "completed it",
-        "completed_by_merge" => "completed it by merging its pull request",
-        "completed_by_close" => "completed it: the tracker closed it",
-        "review_started" => "started a review",
-        "review_ended" => "ended the review",
-        "item_reopened" => "reopened it",
-        "taken_over" => "took over the claim",
-        "force_released" => "released the claim by force",
-        "released_stale" => "released the claim, which had gone silent",
-        "areas_handed_on" => "handed its areas on",
-        other => return other.replace('_', " "),
-    };
-    words.to_owned()
 }

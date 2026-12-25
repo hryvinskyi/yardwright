@@ -27,6 +27,8 @@ mod mcp;
 #[cfg(test)]
 mod messages;
 #[cfg(test)]
+mod notes;
+#[cfg(test)]
 mod notify;
 #[cfg(test)]
 mod older_name;

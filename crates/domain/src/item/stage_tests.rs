@@ -55,6 +55,7 @@ fn moved_by_a_member(to: Stage) -> EventKind {
         reason: ChangeReason::parse("checked by the team").unwrap(),
         from: Stage::Claimed,
         to,
+        from_tracker: false,
     })
 }
 

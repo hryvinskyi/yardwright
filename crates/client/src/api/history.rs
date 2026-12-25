@@ -6,6 +6,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use time::OffsetDateTime;
 
+use yw_domain::ids::EventId;
+
 use super::Event;
 
 /// An event of an item's history.
@@ -17,9 +19,10 @@ pub enum HistoryEvent {
     Newer(NewerEvent),
 }
 
-/// An event a newer client reads: when it happened, its name, and all of it as it was sent.
+/// An event a newer client reads: its id, when it happened, its name, and all of it as it was sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewerEvent {
+    id: EventId,
     at: OffsetDateTime,
     kind: String,
     sent: Value,
@@ -28,6 +31,7 @@ pub struct NewerEvent {
 /// What every event says, whatever its kind.
 #[derive(Deserialize)]
 struct Named {
+    id: EventId,
     #[serde(with = "time::serde::rfc3339")]
     at: OffsetDateTime,
     kind: String,
@@ -51,6 +55,14 @@ fn holds_all(read: &Value, sent: &Value) -> bool {
 }
 
 impl HistoryEvent {
+    /// The id of the event.
+    pub fn id(&self) -> EventId {
+        match self {
+            Self::Known(event) => event.id,
+            Self::Newer(event) => event.id,
+        }
+    }
+
     /// When it happened.
     pub fn at(&self) -> OffsetDateTime {
         match self {
@@ -66,6 +78,14 @@ impl HistoryEvent {
             Self::Newer(event) => &event.kind,
         }
     }
+
+    /// What was done, to be read after the name of who did it.
+    pub fn words(&self) -> String {
+        match self {
+            Self::Known(event) => event.kind.words(&event.members),
+            Self::Newer(event) => event.kind.replace('_', " "),
+        }
+    }
 }
 
 impl<'de> Deserialize<'de> for HistoryEvent {
@@ -77,8 +97,8 @@ impl<'de> Deserialize<'de> for HistoryEvent {
                 return Ok(Self::Known(Box::new(event)));
             }
         }
-        let Named { at, kind } = Named::deserialize(&sent).map_err(D::Error::custom)?;
-        Ok(Self::Newer(NewerEvent { at, kind, sent }))
+        let Named { id, at, kind } = Named::deserialize(&sent).map_err(D::Error::custom)?;
+        Ok(Self::Newer(NewerEvent { id, at, kind, sent }))
     }
 }
 

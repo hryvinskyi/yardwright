@@ -1,0 +1,54 @@
+//! What happened, in words.
+
+use std::collections::BTreeMap;
+
+use super::*;
+use crate::handle::Handle;
+use crate::ids::NoteId;
+
+#[test]
+fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_members_act() {
+    let (item, member) = (ItemId(42), MemberId(2));
+    let names = BTreeMap::from([(member, Handle::parse("bob").unwrap())]);
+    let stale = EventKind::ReleasedStale(ReleasedStale {
+        item,
+        member,
+        last_seen: OffsetDateTime::UNIX_EPOCH,
+    });
+    let forced = EventKind::ForceReleased(ForceReleased {
+        item,
+        member,
+        by: None,
+    });
+    let merged = EventKind::CompletedByMerge(CompletedByMerge { item, member });
+    let from_tracker = EventKind::NoteAdded(NoteAdded {
+        item,
+        note: NoteId(7),
+        by: member,
+        publish: false,
+        from_tracker: true,
+    });
+    let on_the_board = EventKind::StageChanged(StageChanged {
+        item,
+        by: member,
+        reason: ChangeReason::parse("ready").unwrap(),
+        from: Stage::InReview,
+        to: Stage::ReadyForQa,
+        from_tracker: true,
+    });
+    for (event, words) in [
+        (on_the_board, "took its stage from the tracker's board"),
+        (stale, "released the claim of bob, which had gone silent"),
+        (forced, "released the claim of bob by force"),
+        (merged, "completed it: its pull request was merged"),
+        (from_tracker, "brought in a note from the tracker"),
+    ] {
+        assert_eq!(event.words(&names), words);
+    }
+    let unnamed = EventKind::ForceReleased(ForceReleased {
+        item,
+        member: MemberId(9),
+        by: None,
+    });
+    assert_eq!(unnamed.words(&names), "released a claim by force");
+}

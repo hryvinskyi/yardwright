@@ -312,13 +312,12 @@ async fn payload(
         }
         Effect::NoteComment { note } => {
             let written = tx
-                .notes_of(project, item)
+                .note(project, *note)
                 .await?
-                .into_iter()
-                .find(|written| written.id == *note)
+                .filter(|written| written.note.item == item)
                 .ok_or_else(|| corrupt(format!("item {item} holds no note {note}")))?;
             Ok(ActionPayload::Comment(Comment {
-                body: CommentBody::note(&written.text),
+                body: CommentBody::note(&written.note.text),
                 marker: CommentMarker::note(item, *note),
             }))
         }

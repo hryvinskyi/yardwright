@@ -266,7 +266,9 @@ mod archive {
                     (_, "project_id") => COMES.get().to_string(),
                     ("events", "id")
                     | ("event_items", "event_id")
-                    | ("events_pruned", "through") => counted_on(events),
+                    | ("events_pruned" | "news_read", "through")
+                    | ("news_opened", "event_id") => counted_on(events),
+                    ("item_followers", "since") if value != "NULL" => counted_on(events),
                     ("tracker_actions", "id") => counted_on(actions),
                     // The newest merge read, kept as the text of its event's id.
                     ("tracker_cursors", "cursor") if row["source"] == "'pulls'" => {
@@ -659,6 +661,13 @@ mod archive {
              ALTER TABLE claims DROP COLUMN run; \
              DROP INDEX items_by_parent; \
              ALTER TABLE items DROP COLUMN parent; \
+             ALTER TABLE item_notes DROP COLUMN edited_at; \
+             ALTER TABLE event_items DROP COLUMN news; \
+             ALTER TABLE event_items DROP COLUMN done_by; \
+             DROP TABLE note_reactions; \
+             DROP TABLE item_followers; \
+             DROP TABLE news_read; \
+             DROP TABLE news_opened; \
              DROP TRIGGER run_question_member_removed; \
              DROP TRIGGER run_question_channel_changed; \
              DROP TRIGGER run_question_hold_replaced; \

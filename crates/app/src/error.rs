@@ -10,10 +10,12 @@ use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    ActionId, EventId, GrantId, ItemId, MessageId, RunOrderId, SessionId, ThreadId,
+    ActionId, EventId, GrantId, ItemId, MessageId, NoteId, RunOrderId, SessionId, ThreadId,
 };
 use yw_domain::import::BatchRefused;
-use yw_domain::item::{CreateRefused, ExternalRef, ItemError, ItemStatus, ParentRefused};
+use yw_domain::item::{
+    CreateRefused, ExternalRef, ItemError, ItemStatus, NoteRefused, ParentRefused,
+};
 use yw_domain::member::ExternalLogin;
 use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
 use yw_domain::notify::{AddressError, ConfirmRefused};
@@ -42,6 +44,9 @@ pub enum Missing {
     /// No such work item.
     #[error("there is no work item {0}")]
     Item(ItemId),
+    /// No such note on the item asked for.
+    #[error("there is no note {0} on the item")]
+    Note(NoteId),
     /// No current run question owned by the caller.
     #[error("there is no current run question at that turn")]
     RunQuestion,
@@ -585,6 +590,9 @@ pub enum AppError {
     /// The item may not be part of the other.
     #[error(transparent)]
     Parent(#[from] ParentRefused),
+    /// The note is not changed or deleted.
+    #[error(transparent)]
+    Note(#[from] NoteRefused),
     /// A value of an item is invalid, or the change asked of it is refused.
     #[error(transparent)]
     Item(#[from] ItemError),
@@ -824,6 +832,11 @@ impl AppError {
             Self::Parent(refused) => match refused {
                 ParentRefused::Itself => "own_parent",
                 ParentRefused::Cycle => "parent_cycle",
+            },
+            Self::Note(refused) => match refused {
+                NoteRefused::NotYours => "forbidden",
+                NoteRefused::Stays(_) => "note_stays",
+                NoteRefused::EditedMeanwhile => "note_edited_meanwhile",
             },
             Self::Item(refused) => refused.code(),
             Self::Batch(refused) => match refused {

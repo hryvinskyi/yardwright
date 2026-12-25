@@ -40,9 +40,7 @@ impl<'a> CommentsStep<'a> {
         let Some(text) = comment_note(&comment.body) else {
             return Ok(());
         };
-        let Ok(key) = SourceKey::parse(&format!("gh-comment:{}", comment.id)) else {
-            return Ok(());
-        };
+        let key = SourceKey::of_tracker_comment(comment.id);
         let ingest = self.ingest;
         let now = ingest.clock.now();
         let mut work = Work::begin_unattended(&*ingest.store, run.project).await?;
@@ -59,11 +57,11 @@ impl<'a> CommentsStep<'a> {
             .and_then(|login| logins.member(login));
         let item = work.aggregate(record.id).await?;
         let id = NoteId(ingest.ids.next());
-        let by = writer.unwrap_or(run.reader.id);
-        let (mut note, events) = item.add_note(id, text, false, by, comment.created_at);
-        if writer.is_none() {
-            note.tracker_author.clone_from(&comment.author);
-        }
+        let at = comment.created_at;
+        let (note, events) = match writer {
+            Some(member) => item.add_note(id, text, false, member, at),
+            None => item.record_tracker_note(id, text, comment.author.clone(), run.reader.id, at),
+        };
         work.insert_note(run.project, &note, Some(&key)).await?;
         for event in events {
             work.record(now, event).await?;

@@ -50,7 +50,8 @@ pub struct RemovedMember {
 /// rest of the removal tells other members already treats them as gone; every token of theirs is
 /// revoked and every browser session ended; the token they stored for the outside tracker is
 /// deleted, so nothing is done there in their name; the steps of their runs, which nobody else may
-/// read, are deleted, with what they asked of their machines and the listeners on those; their
+/// read, are deleted, with what they asked of their machines and the listeners on those; what they
+/// follow and what they read of its news is forgotten; their
 /// outside channels go and every notification still to be sent to them is withdrawn, so nothing
 /// more reaches them there; each of their claims is released, its item open again
 /// (`force_released`); their holds on slots end and their places in queues and the offers to them
@@ -114,6 +115,7 @@ impl RemoveMember {
         work.delete_run_steps_of(project, member.id).await?;
         work.delete_run_orders_of(project, member.id).await?;
         work.delete_tracker_token(project, member.id).await?;
+        work.forget_news_of(project, member.id).await?;
         outbox::block_unfinished(&mut *work, project, member.id, now, MEMBER_REMOVED).await?;
         for notification in work.pending_notifications(project).await? {
             if notification.member == member.id {

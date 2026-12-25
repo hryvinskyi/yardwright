@@ -24,7 +24,7 @@ use crate::ports::{
     Clock, EventNotifier, IdGen, ItemScope, ItemSimilarity, SimilarTo, Store, UsableToken,
 };
 use crate::publishing::{Held, Hold, IssueState, OnTokenRefused, Plan, Publisher};
-use crate::records::{ItemRecord, SourceKey};
+use crate::records::{FollowedBy, ItemRecord, SourceKey};
 use crate::use_cases::common::existing_item;
 use crate::use_cases::link_items::record_link;
 use crate::use_cases::open_queue::OpenQueue;
@@ -215,6 +215,9 @@ pub struct SimilarCandidate {
 /// stays, unpublished, and its opening is left to the worker. Every other creation the rule
 /// publishes — the importer's, an admin's scripted one — files its opening for the worker in the
 /// transaction that creates the item.
+///
+/// A person follows the item they create, unless they name a reference or an import key: such an
+/// item mirrors work that somebody else described.
 pub struct CreateItem {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -519,6 +522,11 @@ impl CreateItem {
         .await?;
         for (to, kind) in links {
             record_link(&mut work, item.id, *to, *kind, actor.member, now).await?;
+        }
+        let made_by_hand = item.external_ref.is_none() && input.import_key.is_none();
+        if made_by_hand && actor.role.is_person() {
+            work.follow(actor.project, item.id, actor.member, FollowedBy::Deed)
+                .await?;
         }
         let plan = self
             .publisher

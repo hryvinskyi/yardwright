@@ -77,6 +77,7 @@ const PICKED = Object.freeze({
   'wait-no-more': (filled) => filled.text('item'),
   'drop-pr': (filled) => filled.text('pr'),
   write: (filled) => filled.text('to'),
+  'delete-note': (filled) => filled.text('note'),
   unlink: (filled) => linkPicked({ from: filled.text('from'), to: filled.text('to'), kind: filled.text('kind') }),
   lift: (filled) => filled.text('hold'),
   reorder: (filled) => placePicked(filled.text('place')),

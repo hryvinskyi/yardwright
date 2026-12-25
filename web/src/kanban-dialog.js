@@ -7,6 +7,7 @@
  */
 
 import { useClaim } from './kanban-claim-form.js';
+import { DeleteNote } from './kanban-comment-forms.js';
 import { STOPS_ID, Why } from './kanban-form-parts.js';
 import { Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
 import { newItem } from './kanban-new-form.js';
@@ -83,7 +84,7 @@ const explained = (words) => () => [words === undefined ? null : h('p', { class:
  * @property {(props: BodyProps) => Fields} useFields a hook, called on every draw of its dialog
  */
 
-/** The requests that open a dialog. @typedef {Exclude<Ask, 'edit' | 'note' | 'withdraw'>} Asking */
+/** The requests that open a dialog. @typedef {Exclude<Ask, 'edit' | 'note' | 'edit-note' | 'react' | 'follow' | 'unfollow' | 'withdraw'>} Asking */
 
 /** @type {Readonly<Record<Asking, Dialog>>} */
 const DIALOGS = Object.freeze({
@@ -124,6 +125,7 @@ const DIALOGS = Object.freeze({
   'record-pr': { title: (label) => `Record a pull request of ${label}`, send: 'Record', useFields: always(RecordPull) },
   'drop-pr': { title: () => 'Take back a pull request', send: 'Take it back', useFields: always(DropPull) },
   write: { title: (_, pick) => `Write to ${pick}`, send: 'Send', keeps: true, useFields: always(WriteTo) },
+  'delete-note': { title: () => 'Delete a comment', send: 'Delete', ends: true, useFields: always(DeleteNote) },
   unlink: { title: () => 'Take back a link', send: 'Take it back', useFields: unlink },
 });
 

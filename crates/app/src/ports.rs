@@ -4,6 +4,8 @@
 mod archive;
 mod forge_rows;
 mod ingest_rows;
+mod news;
+mod notes;
 mod notify;
 mod outbox;
 mod run_orders;
@@ -22,6 +24,8 @@ pub use forge_rows::{
     ComparedBranch, DefaultBranch, ForgeRows, ResolvedCommit, SeenPull, WrittenStatus,
 };
 pub use ingest_rows::{DeploymentProgress, MergedPull, SeenDeployment, TrackerIngestRows};
+pub use news::NewsRows;
+pub use notes::NoteRows;
 pub use notify::{
     ChannelRegistry, ChannelSender, FailureReason, InboxUpdate, LinkInbox, LinkUpdate, Outgoing,
     SendFailure,

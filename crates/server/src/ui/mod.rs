@@ -43,6 +43,7 @@ mod assets;
 mod claims;
 mod conversation;
 mod cookies;
+mod counted;
 mod inbox;
 mod item;
 mod kanban;
@@ -50,6 +51,7 @@ mod links;
 mod live;
 mod matching;
 mod moments;
+mod news;
 mod notice;
 mod now;
 mod questions;
@@ -112,6 +114,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/areas/{area}", get(areas::inspect))
         .route("/ui/inbox", get(inbox::list))
         .route("/ui/inbox/{thread}", get(inbox::inspect))
+        .route("/ui/news/read", post(news::read))
         .route("/ui/questions", get(questions::page))
         .route("/ui/questions/alerts/{kind}", post(questions::preference))
         .route(

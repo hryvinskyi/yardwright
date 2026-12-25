@@ -11,7 +11,7 @@ use yw_app::AppError;
 use yw_app::error::Missing;
 use yw_app::use_cases::EventCursor;
 use yw_domain::ids::{
-    ActionId, EventId, GrantId, HoldId, ItemId, MessageId, RunOrderId, SessionId, ThreadId,
+    ActionId, EventId, GrantId, HoldId, ItemId, MessageId, NoteId, RunOrderId, SessionId, ThreadId,
 };
 use yw_domain::report::MachineId;
 use yw_domain::run::RunKey;
@@ -107,6 +107,14 @@ pub fn action_in_path(text: &str) -> Result<ActionId, ApiError> {
 /// The not-found refusal for text that is not an id.
 pub fn hold_in_path(text: &str) -> Result<HoldId, ApiError> {
     record_in_path(text, HoldId, "hold")
+}
+
+/// The note a path segment names. Text that is not an id names no note.
+///
+/// # Errors
+/// The not-found refusal for text that is not an id.
+pub fn note_in_path(text: &str) -> Result<NoteId, ApiError> {
+    record_in_path(text, NoteId, "note")
 }
 
 /// The moment a text in RFC 3339 names, among those a record can hold.
@@ -261,6 +269,16 @@ pub fn session_in_body(field: &str, value: Option<u64>) -> Result<SessionId, Api
     record_id(number)
         .map(SessionId)
         .ok_or_else(|| AppError::NotFound(Missing::Session(SessionId(number))).into())
+}
+
+/// The event a body names.
+///
+/// # Errors
+/// [`ApiError::invalid_field`] for a number no id can have.
+pub fn event_in_body(field: &str, number: u64) -> Result<EventId, ApiError> {
+    record_id(number)
+        .map(EventId)
+        .ok_or_else(|| ApiError::invalid_field(field, &"it names no event"))
 }
 
 /// The item a body names. A number outside the id range names no item.

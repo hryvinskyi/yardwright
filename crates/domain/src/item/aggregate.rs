@@ -8,17 +8,18 @@ use time::OffsetDateTime;
 use super::error::ItemError;
 use super::hold::{Fact, Hold, HoldKind, LiftReason, UntilItem};
 use super::link::LinkKind;
+use super::note::{Note, NoteText};
 use super::rank::Rank;
 use super::stage::Stage;
 use super::values::{
     ChangeReason, DropReason, EnvironmentName, Evidence, EvidenceDigest, HoldText, ModuleName,
-    NoteText, Severity, Summary, WorkType,
+    Severity, Summary, WorkType,
 };
 use super::{ExternalRef, ItemRepository, ItemStatus, Priority, SourceId, SourceStatus, Title};
 use crate::area::QualifiedArea;
 use crate::event::{
     EventKind, EvidenceGiven, HoldLifted, HoldSet, ItemChanged, ItemDropped, ItemMoved, Linked,
-    NoteAdded, StageChanged,
+    StageChanged,
 };
 use crate::ids::{HoldId, ItemId, MemberId, NoteId};
 use crate::member::ExternalLogin;
@@ -152,26 +153,6 @@ pub struct ItemChanges {
     pub areas_hint: Option<BTreeSet<QualifiedArea>>,
     /// The item it is part of, which [`may_be_part`](super::may_be_part) decided it may be.
     pub parent: Option<FieldEdit<ItemId>>,
-}
-
-/// A note written on an item.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Note {
-    /// Its id.
-    pub id: NoteId,
-    /// The item.
-    pub item: ItemId,
-    /// What it says.
-    pub text: NoteText,
-    /// Its author.
-    pub by: MemberId,
-    /// When it was written.
-    pub at: OffsetDateTime,
-    /// Whether it is also posted on the item's issue in the tracker.
-    pub publish: bool,
-    /// The login it was written under on the tracker, when its writer there is no member: its
-    /// author is then the member who reads the tracker for the project.
-    pub tracker_author: Option<ExternalLogin>,
 }
 
 /// An open item as the queue holds it.
@@ -525,16 +506,36 @@ impl Item {
             text,
             by,
             at: now,
+            edited_at: None,
             publish,
             tracker_author: None,
         };
-        let event = EventKind::NoteAdded(NoteAdded {
+        let added = note.added(false);
+        (note, vec![added])
+    }
+
+    /// Records a note that no member wrote: `reader` found it in the tracker, a comment made under
+    /// the login `author`, or a word about what the tracker's board shows, which is nobody's.
+    pub fn record_tracker_note(
+        &self,
+        id: NoteId,
+        text: NoteText,
+        author: Option<ExternalLogin>,
+        reader: MemberId,
+        at: OffsetDateTime,
+    ) -> (Note, Vec<EventKind>) {
+        let note = Note {
+            id,
             item: self.state.id,
-            note: id,
-            by,
-            publish,
-        });
-        (note, vec![event])
+            text,
+            by: reader,
+            at,
+            edited_at: None,
+            publish: false,
+            tracker_author: author,
+        };
+        let added = note.added(true);
+        (note, vec![added])
     }
 
     /// Links the item to `other`. A `same` link drops the newer of the two (the one created
@@ -627,6 +628,45 @@ impl Item {
         reason: ChangeReason,
         _now: OffsetDateTime,
     ) -> Result<Vec<EventKind>, ItemError> {
+        self.move_stage(target, only_from, |item, from| StageChanged {
+            item,
+            by,
+            reason,
+            from,
+            to: target,
+            from_tracker: false,
+        })
+    }
+
+    /// Takes the stage the tracker's board shows for a claimed item, read there with `reader`'s
+    /// token. Only an item at `claimed` or `in_review` moves; any other is left as it is.
+    ///
+    /// # Errors
+    /// As [`Self::set_stage`].
+    pub fn adopt_stage(
+        &mut self,
+        target: Stage,
+        reader: MemberId,
+        reason: ChangeReason,
+        _now: OffsetDateTime,
+    ) -> Result<Vec<EventKind>, ItemError> {
+        let taken_from = [Stage::Claimed, Stage::InReview];
+        self.move_stage(target, Some(&taken_from), |item, from| StageChanged {
+            item,
+            by: reader,
+            reason,
+            from,
+            to: target,
+            from_tracker: true,
+        })
+    }
+
+    fn move_stage(
+        &mut self,
+        target: Stage,
+        only_from: Option<&[Stage]>,
+        moved: impl FnOnce(ItemId, Stage) -> StageChanged,
+    ) -> Result<Vec<EventKind>, ItemError> {
         let from = self.state.stage;
         let refused = ItemError::InvalidStageMove { from, to: target };
         if !target.is_member_target() {
@@ -642,13 +682,7 @@ impl Item {
             return Ok(Vec::new());
         }
         self.state.stage = target;
-        Ok(vec![EventKind::StageChanged(StageChanged {
-            item: self.state.id,
-            by,
-            reason,
-            from,
-            to: target,
-        })])
+        Ok(vec![EventKind::StageChanged(moved(self.state.id, from))])
     }
 
     /// Takes evidence, known by `digest`, on a claimed item as it is completed, or on a done item

@@ -5,15 +5,19 @@ use yw_domain::item::{Note, NoteText};
 
 use super::*;
 
-fn note(id: u64, text: &str) -> Note {
-    Note {
-        id: NoteId(id),
-        item: ItemId(1),
-        text: NoteText::parse(text).unwrap(),
-        by: MemberId(2),
-        at: OffsetDateTime::UNIX_EPOCH,
-        publish: false,
-        tracker_author: None,
+fn note(id: u64, text: &str) -> StoredNote {
+    StoredNote {
+        note: Note {
+            id: NoteId(id),
+            item: ItemId(1),
+            text: NoteText::parse(text).unwrap(),
+            by: MemberId(2),
+            at: OffsetDateTime::UNIX_EPOCH,
+            edited_at: None,
+            publish: false,
+            tracker_author: None,
+        },
+        source_key: None,
     }
 }
 
@@ -24,7 +28,10 @@ fn kept(newest_first: &[&str], budget: usize) -> (Vec<u64>, usize) {
         .map(|(n, text)| note(n as u64, text))
         .collect();
     let (shown, left_out) = newest_within(notes, budget);
-    (shown.iter().map(|note| note.id.get()).collect(), left_out)
+    (
+        shown.iter().map(|stored| stored.note.id.get()).collect(),
+        left_out,
+    )
 }
 
 #[test]

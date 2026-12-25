@@ -52,10 +52,19 @@ const UNSENT = Object.freeze({ sending: false, refusal: null, done: 0 });
 /**
  * The requests that are about what was picked with them: one hold of an item, one run of it, one
  * request to a machine, the item it is taken out of, one thing it waits for, one link, one pull request,
- * whom a message goes to, or what a new item is started from.
+ * one comment or a reaction to it, whom a message goes to, or what a new item is started from.
  * @type {ReadonlySet<Ask>}
  */
-const OF_PICK = new Set(/** @type {const} */ (['new', 'lift', 'stop', 'resume', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write']));
+const OF_PICK = new Set(/** @type {const} */ ([
+  'new', 'lift', 'stop', 'resume', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
+]));
+
+/**
+ * The requests that are refused because the comment they are about is another by now, or gone: what
+ * the window shows is read again then.
+ * @type {ReadonlySet<Ask>}
+ */
+const OF_COMMENT = new Set(/** @type {const} */ (['edit-note', 'delete-note', 'react']));
 
 /**
  * The request a form is about. Each hold of an item is lifted by a request of its own, and so are its
@@ -155,6 +164,9 @@ export function createSending({ deliver, readBack, namesNow, say, redraw, onSign
           return refuse(key, { why: 'Your session ended. Sign in again.', similar });
         }
         if (answer.kind === 'refused') {
+          if (OF_COMMENT.has(ask)) {
+            readBack(ask);
+          }
           return refuse(key, { why: refusalText(answer), similar: askedAbout(similar, similarIn(answer.details)) });
         }
         if (answer.kind === 'unknown') {

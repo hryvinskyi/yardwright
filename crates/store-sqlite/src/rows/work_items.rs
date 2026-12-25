@@ -1,5 +1,5 @@
-//! Work items as their aggregate holds them: fields, rank, stage and holds, the notes, links,
-//! evidence and history written on them, and what is computed about them.
+//! Work items as their aggregate holds them: fields, rank, stage and holds, the links, evidence and
+//! history written on them, and what is computed about them.
 
 use std::collections::BTreeSet;
 
@@ -8,16 +8,13 @@ use sqlx::sqlite::SqliteRow;
 
 use yw_app::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, pull_requests};
 use yw_app::ports::{ItemAggregateRows, ItemFacts, StoreError, StoreResult};
-use yw_app::records::{
-    GivenEvidence, QueueFilter, QueuePosition, QueuedItem, SourceKey, StoredNote,
-};
+use yw_app::records::{GivenEvidence, QueueFilter, QueuePosition, QueuedItem, SourceKey};
 use yw_domain::event::Event;
-use yw_domain::ids::{EventId, HoldId, ItemId, MemberId, NoteId, ProjectId};
+use yw_domain::ids::{EventId, HoldId, ItemId, MemberId, ProjectId};
 use yw_domain::item::{
-    Evidence, EvidenceDigest, ExternalRef, Hold, HoldText, ItemState, Link, LinkKind, Note,
-    NoteText, Priority, Rank, Stage,
+    Evidence, EvidenceDigest, ExternalRef, Hold, HoldText, ItemState, Link, LinkKind, Priority,
+    Rank, Stage,
 };
-use yw_domain::member::ExternalLogin;
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, name, nanos};
@@ -46,19 +43,6 @@ fn given(row: &SqliteRow) -> StoreResult<GivenEvidence> {
     })
 }
 
-fn note(row: &SqliteRow) -> StoreResult<Note> {
-    let f = Fields::of(row, "item_notes");
-    Ok(Note {
-        id: NoteId(f.number("id")?),
-        item: ItemId(f.number("item_id")?),
-        text: f.parse("text", NoteText::parse)?,
-        by: MemberId(f.number("author")?),
-        at: f.time("at")?,
-        publish: f.flag("published")?,
-        tracker_author: f.opt_parse("tracker_author", ExternalLogin::parse)?,
-    })
-}
-
 fn link(row: &SqliteRow) -> StoreResult<Link> {
     let f = Fields::of(row, "item_links");
     Ok(Link {
@@ -68,13 +52,6 @@ fn link(row: &SqliteRow) -> StoreResult<Link> {
         by: MemberId(f.number("by")?),
         at: f.time("at")?,
     })
-}
-
-/// The columns a note is read from.
-macro_rules! note_columns {
-    () => {
-        "id, item_id, author, at, text, published, tracker_author"
-    };
 }
 
 /// The columns a link is read from.
@@ -342,118 +319,6 @@ impl ItemAggregateRows for SqliteTx {
         .bind(int(item.get())?)
         .bind(int(member.get())?);
         self.all(statement).await?.iter().map(hold).collect()
-    }
-
-    async fn insert_note(
-        &mut self,
-        project: ProjectId,
-        note: &Note,
-        key: Option<&SourceKey>,
-    ) -> StoreResult<()> {
-        self.run(
-            sqlx::query(
-                "INSERT INTO item_notes (project_id, id, item_id, author, at, text, published, \
-                 source_key, tracker_author) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            )
-            .bind(int(project.get())?)
-            .bind(int(note.id.get())?)
-            .bind(int(note.item.get())?)
-            .bind(int(note.by.get())?)
-            .bind(nanos(note.at)?)
-            .bind(note.text.as_str().to_owned())
-            .bind(i64::from(note.publish))
-            .bind(key.map(|key| key.as_str().to_owned()))
-            .bind(
-                note.tracker_author
-                    .as_ref()
-                    .map(|login| login.as_str().to_owned()),
-            ),
-        )
-        .await?;
-        Ok(())
-    }
-
-    async fn note_by_source_key(
-        &mut self,
-        project: ProjectId,
-        key: &SourceKey,
-    ) -> StoreResult<Option<Note>> {
-        let statement = sqlx::query(concat!(
-            "SELECT ",
-            note_columns!(),
-            " FROM item_notes WHERE project_id = ?1 AND source_key = ?2"
-        ))
-        .bind(int(project.get())?)
-        .bind(key.as_str().to_owned());
-        self.optional(statement)
-            .await?
-            .as_ref()
-            .map(note)
-            .transpose()
-    }
-
-    async fn private_notes_by_member(
-        &mut self,
-        project: ProjectId,
-        item: ItemId,
-        member: MemberId,
-    ) -> StoreResult<Vec<StoredNote>> {
-        let statement = sqlx::query(concat!(
-            "SELECT ",
-            note_columns!(),
-            ", source_key FROM item_notes WHERE project_id = ?1 AND item_id = ?2 AND author = ?3 ",
-            "AND published = 0 AND tracker_author IS NULL ORDER BY id"
-        ))
-        .bind(int(project.get())?)
-        .bind(int(item.get())?)
-        .bind(int(member.get())?);
-        self.all(statement)
-            .await?
-            .iter()
-            .map(|row| {
-                Ok(StoredNote {
-                    note: note(row)?,
-                    source_key: Fields::of(row, "item_notes")
-                        .opt_parse("source_key", SourceKey::parse)?,
-                })
-            })
-            .collect()
-    }
-
-    async fn bind_note_source_key(
-        &mut self,
-        project: ProjectId,
-        note: NoteId,
-        key: &SourceKey,
-    ) -> StoreResult<()> {
-        let updated = self
-            .run(
-                sqlx::query(
-                    "UPDATE item_notes SET source_key = ?3 \
-                     WHERE project_id = ?1 AND id = ?2 AND source_key IS NULL",
-                )
-                .bind(int(project.get())?)
-                .bind(int(note.get())?)
-                .bind(key.as_str().to_owned()),
-            )
-            .await?;
-        if updated != 1 {
-            return Err(StoreError::Corrupt {
-                what: "the unkeyed note could not be found".to_owned(),
-            });
-        }
-        Ok(())
-    }
-
-    async fn notes_of(&mut self, project: ProjectId, item: ItemId) -> StoreResult<Vec<Note>> {
-        let statement = sqlx::query(concat!(
-            "SELECT ",
-            note_columns!(),
-            " FROM item_notes WHERE project_id = ?1 AND item_id = ?2 ORDER BY at DESC, id DESC"
-        ))
-        .bind(int(project.get())?)
-        .bind(int(item.get())?);
-        self.all(statement).await?.iter().map(note).collect()
     }
 
     async fn insert_link(&mut self, project: ProjectId, link: &Link) -> StoreResult<bool> {

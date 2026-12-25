@@ -233,6 +233,7 @@ impl<'a> IssuesStep<'a> {
             EventKind::ItemUpdated(ItemUpdated {
                 item: record.id,
                 by: run.reader.id,
+                from_tracker: true,
             }),
         )
         .await?;

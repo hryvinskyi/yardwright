@@ -11,7 +11,8 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
-use crate::records::{SourceKey, StoredNote};
+use crate::records::{FollowedBy, SourceKey, StoredNote};
+use crate::run_note_text::{answer_header, is_question_of};
 use crate::source_key::SourceKeyError;
 use crate::work::Work;
 
@@ -79,16 +80,7 @@ impl RunNote {
                 && requested
                     .strip_prefix(recorded)
                     .is_some_and(|suffix| suffix == format!("\n\nQuestion turn {}.", self.turn))
-                && self.matches_legacy_question(recorded))
-    }
-
-    fn matches_legacy_question(&self, text: &str) -> bool {
-        text.strip_prefix("Run ")
-            .and_then(|text| text.strip_prefix(self.run.as_str()))
-            .and_then(|text| text.strip_prefix(" asks:\n"))
-            .and_then(|body| body.rsplit_once("\nAnswer with: yw run answer "))
-            .and_then(|(_, instruction)| instruction.strip_prefix(self.run.as_str()))
-            == Some(" \"<your answer>\"")
+                && is_question_of(self.run.as_str(), recorded))
     }
 
     fn legacy_note<'a>(
@@ -98,7 +90,7 @@ impl RunNote {
         item: ItemId,
     ) -> Option<&'a Note> {
         let scope = self.source_scope(member, item);
-        let answer_header = format!("Answer to run {}:\n", self.run);
+        let answer_header = answer_header(self.run.as_str());
         let mut current = 0_u32;
         let mut answered = false;
         let mut candidate = None;
@@ -115,7 +107,7 @@ impl RunNote {
                 } else if kind == "answer" && turn == current {
                     answered = true;
                 }
-            } else if self.matches_legacy_question(text) {
+            } else if is_question_of(self.run.as_str(), text) {
                 // Older clients left the turn out of the text. Repeated questions before an
                 // answer belong to the same turn.
                 if current == 0 || answered {
@@ -168,7 +160,8 @@ pub struct NoteMade {
 }
 
 /// Writes a note on an item. A note sent with a key the project already stores answers that
-/// note and changes nothing.
+/// note and changes nothing. Its author follows the item from then on, unless a program recorded
+/// the note under a key.
 pub struct AddNote {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -281,6 +274,10 @@ impl AddNote {
             .await?;
         for event in events {
             work.record(now, event).await?;
+        }
+        if input.source_key.is_none() {
+            work.follow(project, input.item, member, FollowedBy::Deed)
+                .await?;
         }
         work.commit(&*self.notifier).await?;
         Ok(NoteMade {

@@ -166,6 +166,60 @@ async fn a_claim_on_a_moved_project_is_refused_with_its_address_and_nothing_is_s
 }
 
 #[tokio::test]
+async fn notes_and_news_of_a_moved_project_are_read_there_and_not_changed() {
+    let team = team().await;
+    let world = &team.world;
+    let item = format!("/v1/items/{}", team.item);
+    let claim = json!({"session_id": team.session});
+    let claimed = world.post(&team.bob, &format!("{item}/claim"), claim).await;
+    assert_eq!(claimed.status, StatusCode::OK, "{}", claimed.body);
+    let written = json!({"text": "Half up."});
+    let made = world
+        .post(&team.alice, &format!("{item}/notes"), written)
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let note = format!("{item}/notes/{}", made.body["note"]["id"]);
+    team.move_away(None).await;
+    let before = team.stored().await;
+
+    let shown = world.get(&team.bob, &item).await;
+    assert_eq!(shown.body["context"]["notes"][0]["text"], "Half up.");
+    let news = world.get(&team.bob, "/v1/news").await;
+    assert_eq!(news.status, StatusCode::OK, "{}", news.body);
+    assert_eq!(news.body["news"][0]["by"], "alice", "{}", news.body);
+
+    let page = sign_in(world, &team.bob).await;
+    let page = page.get(world, "/ui/inbox?tab=news").await;
+    assert!(page.text.contains("wrote a note"), "{}", page.text);
+    assert!(!page.text.contains("/ui/news/read"), "{}", page.text);
+
+    let agree = format!("{note}/reactions/agree");
+    let follow = format!("{item}/follow");
+    let through = news.body["through"].clone();
+    for (method, path, body) in [
+        (
+            Method::PATCH,
+            note.as_str(),
+            Some(json!({"text": "Half even."})),
+        ),
+        (Method::DELETE, &note, None),
+        (Method::PUT, &agree, None),
+        (Method::DELETE, &follow, None),
+        (
+            Method::POST,
+            "/v1/news/read",
+            Some(json!({"through": through})),
+        ),
+    ] {
+        let refused = world
+            .call(method, path, Some(&team.alice.token), body)
+            .await;
+        assert_error(&refused, StatusCode::CONFLICT, "project_moved");
+    }
+    assert_eq!(team.stored().await, before);
+}
+
+#[tokio::test]
 async fn every_question_about_a_moved_project_is_answered_and_stores_nothing() {
     let team = team().await;
     team.move_away(Some("https://yw.example.com")).await;

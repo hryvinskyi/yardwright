@@ -3,17 +3,20 @@
  * The entry point of every page: records the viewer's offset and localizes the page's times; on a
  * page drawn in the frame (its `.app` element), it also makes the rail a menu on narrow screens,
  * serves the copy buttons, keeps the screen's regions current from the page's one event stream,
- * swaps the inspector in place, opens the search palette and keeps each conversation live on that
- * same stream. The board, on the page that has one, draws and refreshes itself, and moves through
+ * swaps the inspector in place, opens the search palette, marks the news a person opens as read and
+ * keeps each conversation live on that same stream. The board, on the page that has one, draws and refreshes itself, and moves through
  * its own addresses in place of the inspector. Each region swapped in is localized, its copy
  * buttons shown, the rail's menu state applied, and the conversation in it mounted, while the one
  * of the region it replaced is torn down. Whatever finds the session ended shows the page's
  * session-ended notice.
  */
 
+import { browserAlerts } from './browser-alerts.js';
 import { mountCopy } from './copy.js';
 import { mountInspector } from './inspector.js';
 import { localizeTimes, rememberZone } from './local-times.js';
+import { newsReadNotice } from './news-read-notice.js';
+import { mountNewsReading } from './news-reading.js';
 import { mountPalette } from './palette.js';
 import { questionNotifications } from './question-notifications.js';
 import { mountRailMenu } from './rail-menu.js';
@@ -59,12 +62,13 @@ function showSignedOut(doc) {
  * @param {HTMLElement} board
  * @param {HTMLElement} app
  * @param {import('./stream-catch-up.js').SubscribeAfter} subscribe
+ * @param {import('./browser-alerts.js').BrowserAlerts} alerts
  * @param {() => void} onSignedOut
  * @returns {void}
  */
-function startBoard(board, app, subscribe, onSignedOut) {
+function startBoard(board, app, subscribe, alerts, onSignedOut) {
   import('./kanban.js')
-    .then(({ mountKanban }) => mountKanban(board, app, { clock, subscribe, window, onSignedOut }))
+    .then(({ mountKanban }) => mountKanban(board, app, { clock, subscribe, window, alerts, onSignedOut }))
     .catch((error) => {
       console.error('yw: the board could not be drawn', error);
     });
@@ -81,10 +85,11 @@ function startScreen(app) {
   const signedOut = () => showSignedOut(doc);
   const address = pageAddress(app, window.location);
   const railMenu = mountRailMenu(app);
-  const notifications = questionNotifications(doc, window);
+  const alerts = browserAlerts(window);
+  const questions = questionNotifications(doc, window, alerts);
   const updateQuestions = () => {
     const keys = app.querySelector('[data-questions-link]')?.getAttribute('data-waiting-turns') ?? '';
-    notifications.update(keys.split(' ').filter(Boolean));
+    questions.update(keys.split(' ').filter(Boolean));
   };
   updateQuestions();
   const copy = mountCopy(doc.body, {
@@ -129,11 +134,12 @@ function startScreen(app) {
     mountConversations(region);
   };
 
-  const screen = mountScreen(app, { fetchRegions: pages, location: window.location, onSwap, backgroundAlerts: notifications.active });
+  const screen = mountScreen(app, { fetchRegions: pages, location: window.location, onSwap, backgroundAlerts: alerts.active });
   subscribe = catchingUp(screen.subscribe, CATCH_UP_EVENTS);
+  const newsRead = newsReadNotice(window, screen.refresh);
   const board = app.querySelector('[data-kanban]');
   if (board instanceof HTMLElement) {
-    startBoard(board, app, subscribe, signedOut);
+    startBoard(board, app, subscribe, alerts, signedOut);
   } else {
     mountInspector(app, {
       address,
@@ -143,6 +149,14 @@ function startScreen(app) {
       onSwap,
       onNavigate: screen.onNavigate,
       showSignedOut: signedOut,
+    });
+    mountNewsReading(app, {
+      open: (to) => window.location.assign(to),
+      onRead: () => {
+        newsRead.tell();
+        screen.refresh();
+      },
+      onForm: newsRead.tellFromNextPage,
     });
   }
   mountPalette(doc, app, {

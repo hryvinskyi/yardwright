@@ -8,8 +8,10 @@ import { formValues, touched } from './kanban-filled.js';
 
 /**
  * `part-of` and `apart` say what an item is part of and that it is no longer; `wait` and `wait-no-more`
- * what it waits for; `link` and `unlink` how it relates to another.
- * @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'withdraw'
+ * what it waits for; `link` and `unlink` how it relates to another; `edit-note`, `delete-note` and
+ * `react` are about one comment; `follow` and `unfollow` begin and end the news of an item.
+ * @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'edit-note' | 'delete-note' | 'react' | 'withdraw'
+ *   | 'follow' | 'unfollow'
  *   | 'part-of' | 'apart' | 'wait' | 'wait-no-more' | 'link' | 'unlink' | 'drop-pr'} Ask
  */
 
@@ -164,6 +166,20 @@ const CHANGES = Object.freeze({
     method: 'POST',
     path: `/items/${id}/notes`,
     body: { text: filled.text('text'), ...(filled.text('publish') === '' ? {} : { publish: true }) },
+  }),
+  'edit-note': ({ id }, filled) => ({
+    method: 'PATCH',
+    path: `/items/${id}/notes/${filled.text('note')}`,
+    body: { text: filled.text('text'), only_from: filled.text('only_from') },
+  }),
+  'delete-note': ({ id }, filled) => (filled.text('note') === ''
+    ? null
+    : { method: 'DELETE', path: `/items/${id}/notes/${filled.text('note')}` }),
+  follow: ({ id }) => ({ method: 'PUT', path: `/items/${id}/follow` }),
+  unfollow: ({ id }) => ({ method: 'DELETE', path: `/items/${id}/follow` }),
+  react: ({ id }, filled) => ({
+    method: filled.text('given') === '' ? 'DELETE' : 'PUT',
+    path: `/items/${id}/notes/${filled.text('note')}/reactions/${filled.text('reaction')}`,
   }),
   claim: (subject, filled) => {
     const who = filled.text('who');

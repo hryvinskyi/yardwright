@@ -773,6 +773,7 @@ fn a_member_moves_a_claimed_items_stage_to_ready_for_qa_and_back_to_claimed() {
             reason: reason("verified on staging"),
             from: Stage::InReview,
             to: Stage::ReadyForQa,
+            from_tracker: false,
         })]
     );
     assert_eq!(in_review.state().stage, Stage::ReadyForQa);
@@ -836,6 +837,22 @@ fn a_guarded_stage_move_outside_its_stages_does_nothing_and_refuses_nothing() {
         .set_stage(Stage::ReadyForQa, Some(&guard), BOB, reason("qa"), at(1))
         .unwrap();
     assert_eq!(moved.len(), 1);
+    assert_eq!(in_review.state().stage, Stage::ReadyForQa);
+}
+
+#[test]
+fn a_stage_taken_from_the_board_is_nobodys_act_and_never_brings_an_item_back() {
+    let mut in_review = item_at(1, ItemStatus::Claimed, Stage::InReview);
+    let taken = in_review
+        .adopt_stage(Stage::ReadyForQa, BOB, reason("on the board"), at(1))
+        .unwrap();
+    let [moved] = taken.as_slice() else {
+        panic!("one move: {taken:?}");
+    };
+    assert_eq!(moved.done_by(), None);
+    assert_eq!(in_review.state().stage, Stage::ReadyForQa);
+    let again = in_review.adopt_stage(Stage::Claimed, BOB, reason("on the board"), at(2));
+    assert_eq!(again.unwrap(), []);
     assert_eq!(in_review.state().stage, Stage::ReadyForQa);
 }
 

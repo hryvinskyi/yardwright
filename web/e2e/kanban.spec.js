@@ -21,6 +21,7 @@
 
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
+import { part } from './item-window.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
@@ -535,12 +536,13 @@ test('the window takes a comment and an edit, and shows both', async ({ page, yw
   await expect(window.getByText('The customer number is in')).toBeVisible();
   await expect(window.getByLabel('Write a comment')).toHaveValue('');
 
-  await window.getByRole('button', { name: 'Edit' }).click();
+  const edit = part(window, 'Description').getByRole('button', { name: 'Edit' });
+  await edit.click();
   await window.getByLabel('Title').fill('Search invoices by customer or number');
   await window.getByLabel('Why').fill('Support searches by number');
   await window.getByRole('button', { name: 'Save' }).click();
   await expect(window.getByRole('heading', { name: 'Search invoices by customer or number' })).toBeVisible();
-  await expect(window.getByRole('button', { name: 'Edit' })).toBeFocused();
+  await expect(edit).toBeFocused();
   await window.getByText('History', { exact: true }).click();
   await expect(window.getByText('Support searches by number')).toBeVisible();
 });
@@ -629,7 +631,7 @@ test('a window opened again while a comment or an edit is on its way cannot send
   await expect(window.locator('.msg__body').filter({ hasText: 'It ships on Friday.' })).toHaveCount(1);
 
   const answerEdit = await holdBack(page, `**/ui/api/items/${seeded.queued}`);
-  await window.getByRole('button', { name: 'Edit' }).click();
+  await part(window, 'Description').getByRole('button', { name: 'Edit' }).click();
   await window.getByLabel('Description').fill('By number, too.');
   await window.getByLabel('Why').fill('Support asks');
   await window.getByRole('button', { name: 'Save' }).click();

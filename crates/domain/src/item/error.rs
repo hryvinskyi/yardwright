@@ -35,6 +35,9 @@ pub enum ItemError {
     /// The text is not a note.
     #[error("a note is 1 to 2000 characters, with no control characters but line breaks and tabs")]
     Note,
+    /// The text is not a reaction to a note.
+    #[error("a reaction is agree, done, looking or thanks")]
+    Reaction,
     /// The text is not a reason.
     #[error("a reason is one line of 1 to 300 characters")]
     Reason,
@@ -144,6 +147,7 @@ impl ItemError {
             Self::ListedName => "invalid_name",
             Self::Summary => "invalid_summary",
             Self::Note => "invalid_note",
+            Self::Reaction => "invalid_reaction",
             Self::Reason => "invalid_reason",
             Self::Evidence | Self::EvidenceDigest => "invalid_evidence",
             Self::Environment => "invalid_environment",

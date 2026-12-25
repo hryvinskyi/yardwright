@@ -1,17 +1,19 @@
 //! A server that is not there, is too slow, refuses the token, or answers something that is not
 //! yw.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use yw_client::api::{EditRequest, HistoryEvent, ItemsQuery, NewItem, PageRequest, UnlinkRequest};
+use yw_client::api::{
+    ChangeNoteRequest, EditRequest, HistoryEvent, ItemsQuery, NewItem, PageRequest, UnlinkRequest,
+};
 use yw_client::server_url::ServerUrl;
 use yw_client::token::Token;
 use yw_client::{Client, ClientError, ClientOptions};
-use yw_domain::ids::ItemId;
-use yw_domain::item::{ExternalRef, LinkKind};
+use yw_domain::ids::{EventId, ItemId, NoteId};
+use yw_domain::item::{ExternalRef, LinkKind, Reaction};
 
 use crate::support::{World, client, run};
 
@@ -342,6 +344,36 @@ fn a_server_before_subtasks_is_named_too_old_only_where_it_was_asked_about_one()
 }
 
 #[test]
+fn a_server_before_changed_notes_and_news_is_named_too_old_by_each_of_their_calls() {
+    let refusal = r#"{"error":{"code":"not_found","message":"There is no such route."}}"#;
+    let url = yw_test_server::fixed_answer(404, "application/json", refusal).unwrap();
+    let (item, note) = (ItemId(42), NoteId(7));
+    let change = ChangeNoteRequest {
+        text: "Half even.".to_owned(),
+        only_from: None,
+    };
+    run(async {
+        let old = client(&url, "yw_token");
+        let refused = [
+            old.change_note(item, note, &change).await.unwrap_err(),
+            old.remove_note(item, note).await.unwrap_err(),
+            old.react(item, note, Reaction::Agree, true)
+                .await
+                .unwrap_err(),
+            old.follow(item, true).await.unwrap_err(),
+            old.news(true).await.unwrap_err(),
+            old.read_news_through(EventId(9)).await.unwrap_err(),
+            old.read_news(&BTreeSet::from([EventId(9)]))
+                .await
+                .unwrap_err(),
+        ];
+        for error in refused {
+            assert_eq!(error.code(), "server_too_old", "{error:?}");
+        }
+    });
+}
+
+#[test]
 fn an_event_only_a_newer_client_reads_is_named_and_kept_as_it_was_sent() {
     let sent = json!({
         "events": [
@@ -368,19 +400,22 @@ fn an_event_only_a_newer_client_reads_is_named_and_kept_as_it_was_sent() {
     let url = yw_test_server::fixed_answer(200, "application/json", &sent.to_string()).unwrap();
     let history = run(client(&url, "yw_token").history(ItemId(7), &PageRequest::default()));
     let history = history.unwrap();
-    let read: Vec<(&str, bool)> = history
+    let read: Vec<(u64, &str, bool)> = history
         .events
         .iter()
-        .map(|event| (event.name(), matches!(event, HistoryEvent::Known(_))))
+        .map(|event| {
+            let known = matches!(event, HistoryEvent::Known(_));
+            (event.id().get(), event.name(), known)
+        })
         .collect();
     assert_eq!(
         read,
         [
-            ("item_praised", false),
-            ("item_changed", false),
-            ("item_changed", true),
-            ("item_changed", false),
-            ("item_created", false)
+            (12, "item_praised", false),
+            (11, "item_changed", false),
+            (10, "item_changed", true),
+            (9, "item_changed", false),
+            (8, "item_created", false)
         ]
     );
     assert_eq!(serde_json::to_value(&history).unwrap(), sent);

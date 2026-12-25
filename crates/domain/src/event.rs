@@ -18,7 +18,7 @@ use crate::ids::{
 };
 use crate::item::{
     ChangeReason, DropReason, EvidenceDigest, ExternalRef, FieldChange, HoldKind, HoldText,
-    LiftReason, LinkKind, Rank, SourceStatus, Stage, Title,
+    LiftReason, LinkKind, Rank, Reaction, SourceStatus, Stage, Title,
 };
 use crate::paths::RepoPath;
 use crate::radar::{BranchName, BranchSourceKind, Overlap, OverlapKind, OverlapOrder};
@@ -200,6 +200,12 @@ pub enum EventKind {
     HoldLifted(HoldLifted),
     /// A note was written on an item.
     NoteAdded(NoteAdded),
+    /// The author of a note changed what it says.
+    NoteChanged(AuthoredNote),
+    /// The author of a note deleted it.
+    NoteRemoved(AuthoredNote),
+    /// A member reacted to a note, or took a reaction back.
+    NoteReacted(NoteReacted),
     /// A member linked one item to another.
     Linked(Linked),
     /// A member took a link between two items back.
@@ -284,6 +290,9 @@ impl EventKind {
             Self::HoldSet(_) => "hold_set",
             Self::HoldLifted(_) => "hold_lifted",
             Self::NoteAdded(_) => "note_added",
+            Self::NoteChanged(_) => "note_changed",
+            Self::NoteRemoved(_) => "note_removed",
+            Self::NoteReacted(_) => "note_reacted",
             Self::Linked(_) => "linked",
             Self::Unlinked(_) => "unlinked",
             Self::ItemDropped(_) => "item_dropped",
@@ -330,6 +339,8 @@ impl EventKind {
             | Self::HoldSet(HoldSet { item, .. })
             | Self::HoldLifted(HoldLifted { item, .. })
             | Self::NoteAdded(NoteAdded { item, .. })
+            | Self::NoteChanged(AuthoredNote { item, .. })
+            | Self::NoteRemoved(AuthoredNote { item, .. })
             | Self::StageChanged(StageChanged { item, .. })
             | Self::EvidenceGiven(EvidenceGiven { item, .. })
             | Self::ItemPublished(ItemPublished { item, .. }) => vec![*item],
@@ -373,7 +384,8 @@ impl EventKind {
             | Self::PrStateReported(_)
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
-            | Self::RunMoved(_) => Vec::new(),
+            | Self::RunMoved(_)
+            | Self::NoteReacted(_) => Vec::new(),
         };
         let mut items = Vec::with_capacity(named.len());
         for item in named {
@@ -388,7 +400,8 @@ impl EventKind {
     /// history is — its creation and field changes, its order, holds, notes, links, drop, stage
     /// moves, evidence, publication and dependencies, the lifecycle of the claims on it, and every
     /// event its pull requests are read from, so that a pull request reads the same after the
-    /// retention as before. Heartbeat-like kinds (a renewal, slots, footprints, reports) are not.
+    /// retention as before. Heartbeat-like kinds (a renewal, slots, footprints, reports) and a
+    /// reaction to a note are not.
     pub const fn kept(&self) -> bool {
         match self {
             Self::ItemCreated(_)
@@ -398,6 +411,8 @@ impl EventKind {
             | Self::HoldSet(_)
             | Self::HoldLifted(_)
             | Self::NoteAdded(_)
+            | Self::NoteChanged(_)
+            | Self::NoteRemoved(_)
             | Self::Linked(_)
             | Self::Unlinked(_)
             | Self::ItemDropped(_)
@@ -462,7 +477,8 @@ impl EventKind {
             | Self::PrStateReported(_)
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
-            | Self::RunMoved(_) => false,
+            | Self::RunMoved(_)
+            | Self::NoteReacted(_) => false,
         }
     }
 
@@ -525,7 +541,7 @@ impl EventKind {
             Self::ThreadDeleted(e) => vec![e.by],
             Self::ReviewStarted(e) => vec![Some(e.member)],
             Self::PrMerged(e) | Self::PrClosed(e) | Self::PrDropped(e) => vec![Some(e.member)],
-            Self::ReviewEnded(e) => vec![Some(e.member)],
+            Self::ReviewEnded(e) => vec![Some(e.member), e.by],
             Self::CompletedByMerge(e) => vec![Some(e.member)],
             Self::CompletedByClose(e) => vec![Some(e.member)],
             Self::BranchRecorded(e) => vec![Some(e.member)],
@@ -548,6 +564,8 @@ impl EventKind {
             Self::HoldSet(e) => vec![Some(e.by)],
             Self::HoldLifted(e) => vec![e.by],
             Self::NoteAdded(e) => vec![Some(e.by)],
+            Self::NoteChanged(e) | Self::NoteRemoved(e) => vec![Some(e.by)],
+            Self::NoteReacted(e) => vec![Some(e.by)],
             Self::Linked(e) => vec![Some(e.by)],
             Self::Unlinked(e) => vec![Some(e.by)],
             Self::ItemDropped(e) => vec![Some(e.by)],
@@ -627,6 +645,9 @@ impl EventKind {
             | Self::HoldSet(_)
             | Self::HoldLifted(_)
             | Self::NoteAdded(_)
+            | Self::NoteChanged(_)
+            | Self::NoteRemoved(_)
+            | Self::NoteReacted(_)
             | Self::Linked(_)
             | Self::Unlinked(_)
             | Self::ItemDropped(_)
@@ -711,6 +732,9 @@ impl EventKind {
             | Self::HoldSet(_)
             | Self::HoldLifted(_)
             | Self::NoteAdded(_)
+            | Self::NoteChanged(_)
+            | Self::NoteRemoved(_)
+            | Self::NoteReacted(_)
             | Self::Linked(_)
             | Self::Unlinked(_)
             | Self::ItemDropped(_)
@@ -809,6 +833,9 @@ impl EventKind {
             | Self::HoldSet(_)
             | Self::HoldLifted(_)
             | Self::NoteAdded(_)
+            | Self::NoteChanged(_)
+            | Self::NoteRemoved(_)
+            | Self::NoteReacted(_)
             | Self::Linked(_)
             | Self::Unlinked(_)
             | Self::ItemDropped(_)
@@ -1072,8 +1099,11 @@ pub struct SettingsChanged {
 pub struct ItemUpdated {
     /// The item.
     pub item: ItemId,
-    /// Who changed it.
+    /// Who changed it, or with whose token yw read the change in the tracker.
     pub by: MemberId,
+    /// Whether yw read the change in the tracker, so that no member made it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_tracker: bool,
 }
 
 /// A work item became blocked by another.
@@ -1283,6 +1313,9 @@ pub struct ReviewEnded {
     pub item: ItemId,
     /// The member holding it.
     pub member: MemberId,
+    /// Who ended it by taking its last pull request back; `None` when that one was closed or merged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<MemberId>,
 }
 
 /// A merge completed a claim.
@@ -1639,6 +1672,37 @@ pub struct NoteAdded {
     pub by: MemberId,
     /// Whether it is also posted on the item's issue in the tracker.
     pub publish: bool,
+    /// Whether its author only read it in the tracker, where someone who is no member wrote it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_tracker: bool,
+}
+
+/// A note and its author, who changed or deleted it. Carries the ids only: the note is read for
+/// what it says now, and what it said before is kept nowhere.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthoredNote {
+    /// The item.
+    pub item: ItemId,
+    /// The note.
+    pub note: NoteId,
+    /// Its author.
+    pub by: MemberId,
+}
+
+/// A member reacted to a note, or took a reaction back. It is no part of the item's history: open
+/// pages read the note again by it, and it is pruned with the rest of the log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteReacted {
+    /// The item the note is on.
+    pub item: ItemId,
+    /// The note.
+    pub note: NoteId,
+    /// Who reacted.
+    pub by: MemberId,
+    /// The reaction.
+    pub reaction: Reaction,
+    /// Whether it was given rather than taken back.
+    pub given: bool,
 }
 
 /// A member linked one item to another.
@@ -1683,12 +1747,12 @@ pub struct ItemDropped {
     pub reason: Option<DropReason>,
 }
 
-/// A member moved a claimed item's stage.
+/// A claimed item's stage was moved: by a member, or to where the tracker's board shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageChanged {
     /// The item.
     pub item: ItemId,
-    /// Who moved it.
+    /// Who moved it, or with whose token yw read the board.
     pub by: MemberId,
     /// Why.
     pub reason: ChangeReason,
@@ -1696,6 +1760,9 @@ pub struct StageChanged {
     pub from: Stage,
     /// The stage it is at now.
     pub to: Stage,
+    /// Whether yw took the stage from the tracker's board, so that no member moved it here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_tracker: bool,
 }
 
 /// Evidence was given on an item. Carries its digest; the evidence is read for its text.
@@ -1721,12 +1788,16 @@ pub struct ItemPublished {
     pub reference: ExternalRef,
 }
 
+mod words;
+
 #[cfg(test)]
 mod created_tests;
 #[cfg(test)]
 mod history_tests;
 #[cfg(test)]
 pub(crate) mod samples;
+#[cfg(test)]
+mod words_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1811,7 +1882,11 @@ mod tests {
                 author: Some(ALICE),
             }),
             EventKind::SettingsChanged(SettingsChanged { by: ALICE }),
-            EventKind::ItemUpdated(ItemUpdated { item, by: BOB }),
+            EventKind::ItemUpdated(ItemUpdated {
+                item,
+                by: BOB,
+                from_tracker: false,
+            }),
             EventKind::DependencyAdded(DependencyAdded {
                 item,
                 blocked_by: ItemId(5),
@@ -1983,6 +2058,7 @@ mod tests {
             EventKind::ReviewEnded(ReviewEnded {
                 item,
                 member: ALICE,
+                by: None,
             }),
             EventKind::CompletedByMerge(CompletedByMerge {
                 item,

@@ -4,6 +4,10 @@
 
 #[cfg(test)]
 mod work_items {
+    #[path = "news.rs"]
+    mod news;
+    #[path = "notes.rs"]
+    mod notes;
     #[path = "subtasks.rs"]
     mod subtasks;
     #[path = "unlinking.rs"]
@@ -809,7 +813,11 @@ mod work_items {
             .map(|link| (link.from, link.to, link.kind))
             .collect();
         assert_eq!(links, [(newer, older, LinkKind::Same)]);
-        assert_eq!(tx.notes_of(world.project(), newer).await.unwrap(), [note]);
+        let kept = tx.notes_of(world.project(), newer).await.unwrap();
+        assert_eq!(
+            kept.iter().map(|kept| &kept.note).collect::<Vec<_>>(),
+            [&note]
+        );
         let edges: Vec<(ItemId, ItemId)> = tx
             .dependencies(world.project())
             .await
@@ -968,6 +976,7 @@ mod work_items {
                 reason: reason("merged, waits for a check"),
                 from: Stage::InReview,
                 to: Stage::ReadyForQa,
+                from_tracker: false,
             })),
             "{recorded:?}"
         );

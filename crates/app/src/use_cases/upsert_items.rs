@@ -360,6 +360,7 @@ impl Writer<'_> {
         self.record(EventKind::ItemUpdated(ItemUpdated {
             item: record.id,
             by: self.actor.member,
+            from_tracker: false,
         }))
         .await
     }
@@ -524,6 +525,7 @@ mod tests {
             [EventKind::ItemUpdated(yw_domain::event::ItemUpdated {
                 item: id,
                 by: env.importer.member,
+                from_tracker: false,
             })]
         );
         assert_eq!(

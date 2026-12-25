@@ -6,10 +6,12 @@
 
 import { claimPage } from './kanban-card-work.js';
 import { columnName } from './kanban-columns.js';
-import { EditForm, NoteForm } from './kanban-item-forms.js';
+import { Comments } from './kanban-comments.js';
+import { sendAtOnce } from './kanban-form-sending.js';
+import { EditForm } from './kanban-item-forms.js';
 import { CardMenu } from './kanban-menu.js';
 import { nextSteps, recordsPulls } from './kanban-next-steps.js';
-import { Anchor, AreaTag, Avatar, Block, Hidden, Icon, Linked, Outside, Priority, Reference, When, Who, plural, useCloseBeside } from './kanban-parts.js';
+import { Anchor, AreaTag, Block, Hidden, Icon, Linked, Outside, Priority, Reference, When, Who, plural, useCloseBeside } from './kanban-parts.js';
 import { Parent, Relations, Waits } from './kanban-relations-view.js';
 import { Runs } from './kanban-run-view.js';
 import { SessionView } from './kanban-session.js';
@@ -163,30 +165,6 @@ const Work = ({ item, open }) => [
     }),
 ];
 
-/** @param {{ kanban: import('./kanban-store.js').Kanban, board: import('./kanban-cards.js').Board, item: Item, now: Date }} props */
-const Comments = ({ kanban, board, item, now }) => h(Block, {
-  title: 'Comments',
-  count: item.notes.length + item.notesLeftOut === 0 ? null : String(item.notes.length + item.notesLeftOut),
-  children: [
-    board.writable ? h(NoteForm, { kanban, board, item }) : null,
-    item.notes.map((note, at) => h(
-      'div',
-      { class: 'msg', key: `${note.at.toISOString()} ${at}` },
-      h(Avatar, { person: note.author }),
-      h(
-        'div',
-        { class: 'msg__in' },
-        h('b', {}, note.trackerAuthor ?? note.author.handle),
-        ' ',
-        h('span', { class: 'faint' }, h(When, { at: note.at, now, age: true })),
-        note.published ? h('span', { class: 'tag' }, 'on the issue') : null,
-        h('p', { class: 'msg__body' }, h(Linked, { text: note.text, open: kanban.open })),
-      ),
-    )),
-    item.notesLeftOut === 0 ? null : h('p', { class: 'faint' }, `${plural(item.notesLeftOut, 'older comment')} not shown.`),
-  ],
-});
-
 /** @param {{ item: Item, now: Date }} props */
 const History = ({ item, now }) => (item.history.length === 0
   ? null
@@ -213,6 +191,17 @@ const History = ({ item, now }) => (item.history.length === 0
     ))),
     item.historyGoesOn ? h('a', { class: 'mini', href: `/ui/items/${item.id}` }, 'The whole history') : null,
   ));
+
+/**
+ * Whether the person follows the item, and the press that changes it.
+ * @param {{ kanban: import('./kanban-store.js').Kanban, item: Item }} props
+ */
+const Follow = ({ kanban, item: { id, ticket, following } }) => h('button', {
+  type: 'button',
+  class: 'mini',
+  title: following ? 'What others do to it is in your News. Press to follow it no longer.' : 'See in your News what others do to it.',
+  onClick: () => sendAtOnce({ kanban, ask: following ? 'unfollow' : 'follow', subject: { id, label: ticket.label } }),
+}, following ? 'Following' : 'Follow');
 
 /** What the window says when it has no item to show. */
 const NOTHING = Object.freeze({
@@ -333,6 +322,7 @@ export function ItemWindow(props) {
       h(
         'span',
         { class: 'r' },
+        item === null || state.board?.writable !== true ? null : h(Follow, { kanban, item }),
         h('button', { type: 'button', class: 'mini', onClick: () => props.actions.copyLink(id, session) }, 'Copy link'),
         h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onClick: kanban.close }, '×'),
       ),

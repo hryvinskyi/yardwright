@@ -290,6 +290,8 @@ struct Item {
     id: ItemId,
     /// What it says to do, as a digest: whoever asks for a run of it names the one they read.
     digest: ItemDigest,
+    /// Whether the member looking follows it.
+    following: bool,
     /// What a member may change, as it is stored.
     fields: Fields,
     /// What the item's page shows.
@@ -346,6 +348,7 @@ pub async fn item(
     let me = state.app.me.execute(&actor).await?;
     let status = state.app.status.execute(&actor).await?;
     let around = Around {
+        viewer: &me.member.handle,
         settings: &me.settings,
         related: Place::Kanban,
         places: on_the_board(&status),
@@ -364,6 +367,7 @@ pub async fn item(
         id,
         digest: digest_of_item(&shown.state)?,
         runs: runs::shown(&runs, &me.member.handle, now),
+        following: shown.following,
         fields: Fields::of(&shown.state),
         page: shown.view,
     };

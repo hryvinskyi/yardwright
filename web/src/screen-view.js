@@ -51,6 +51,7 @@ const SCREEN_REGIONS = Object.freeze(['rail', 'list', 'inspector']);
  * @property {() => void} teardown
  * @property {() => void} onNavigate drops the refresh in flight; called when the page navigates in
  *   place
+ * @property {() => void} refresh reads the regions again, for a change that no event tells of
  * @property {(listener: StreamListener) => () => void} subscribe hands the stream to `listener`
  *   until the returned function is called
  */
@@ -60,7 +61,7 @@ const mounted = new WeakSet();
 
 /** @returns {Screen} */
 function inert() {
-  return { teardown: () => {}, onNavigate: () => {}, subscribe: () => () => {} };
+  return { teardown: () => {}, onNavigate: () => {}, refresh: () => {}, subscribe: () => () => {} };
 }
 
 /**
@@ -227,6 +228,7 @@ export function mountScreen(app, deps) {
         refreshes.request();
       }
     },
+    refresh: () => refreshes.request(),
     subscribe: listeners.subscribe,
   };
 }

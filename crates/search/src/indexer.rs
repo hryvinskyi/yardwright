@@ -214,7 +214,7 @@ impl Indexer {
             let text = indexed_text(
                 state.title.as_str(),
                 state.summary.as_str(),
-                notes.iter().map(|note| note.text.as_str()),
+                notes.iter().map(|stored| stored.note.text.as_str()),
             );
             let stored = tx.indexed_text(project, item).await?;
             let meaning_changed = stored

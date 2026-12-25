@@ -1,18 +1,21 @@
 //! Inbox's tabs and their rows: the conversations from people; the grant requests waiting for the
 //! viewer's decision; and yw's notices, the conversations that hold only what yw wrote, one row
-//! per item they are about, then the notices about no item. Each tab counts what waits on it, and
-//! knows which conversations are its own: People the conversations from people holding a message
-//! the viewer has not read, whoever wrote it; Grants the requests waiting for the viewer's
-//! decision; From yw the notices holding a message the viewer has not read.
+//! per item they are about, then the notices about no item; and the news of the items the viewer
+//! follows, which is no conversation. Each tab counts what waits on it, and knows which conversations
+//! are its own: People the conversations from people holding a message the viewer has not read,
+//! whoever wrote it; Grants the requests waiting for the viewer's decision; From yw the notices
+//! holding a message the viewer has not read; News what the viewer has not read of it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use time::OffsetDateTime;
 
 use yw_app::named::NamedSummary;
-use yw_app::use_cases::PendingGrantAsk;
+use yw_app::use_cases::{NewsList, PendingGrantAsk, UnreadNews};
 use yw_domain::ids::{ItemId, ThreadId};
 
+use crate::ui::counted::Counted;
+use crate::ui::inbox::news::{NewsRows, news};
 use crate::ui::inbox::query::ListQuery;
 use crate::ui::inbox::summary::{
     ConversationSummary, count_unread_among_people, from_people, notice,
@@ -21,46 +24,65 @@ use crate::ui::links::{AreaView, LinkContext, PersonView, TicketView};
 use crate::ui::matching::matches;
 use crate::ui::moments::{Moment, moment};
 
+/// What a tab's rows are made of besides the conversations, which is read for that tab alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reads {
+    /// Nothing more.
+    Conversations,
+    /// The items yw's notices are about, which name its rows by their titles.
+    Items,
+    /// The news of the items the viewer follows.
+    News,
+}
+
 /// A tab of the list: the name its address gives it, what it counts, which conversations are its
 /// own, and its rows.
 #[derive(Debug)]
 pub(crate) struct Tab {
     /// Its name in the address and in the page.
     pub(crate) code: &'static str,
-    /// Whether its rows name the items yw's notices are about, by their titles.
-    pub(crate) names_items: bool,
-    count: fn(&Mailbox<'_>) -> usize,
+    /// What its rows need read.
+    pub(crate) reads: Reads,
+    count: fn(&Mailbox<'_>) -> Counted,
     owns: fn(&Mailbox<'_>, &NamedSummary) -> bool,
     rows: fn(&Mailbox<'_>, &ListQuery, Option<ThreadId>) -> Body,
 }
 
 /// The tabs, in the order the page offers them; the first is the default.
-pub(crate) static TABS: [Tab; 3] = [
+pub(crate) static TABS: [Tab; 4] = [
     Tab {
         code: "people",
-        names_items: false,
-        count: |mail| count_unread_among_people(mail.threads, mail.waiting),
+        reads: Reads::Conversations,
+        count: |mail| count_unread_among_people(mail.threads, mail.waiting).into(),
         owns: |mail, summary| from_people(summary, mail.waiting),
         rows: people,
     },
     Tab {
         code: "grants",
-        names_items: false,
-        count: |mail| mail.grants.len(),
+        reads: Reads::Conversations,
+        count: |mail| mail.grants.len().into(),
         owns: |mail, summary| mail.waiting.contains(&summary.thread.record.id),
         rows: grants,
     },
     Tab {
         code: "dibs",
-        names_items: true,
+        reads: Reads::Items,
         count: |mail| {
             mail.threads
                 .iter()
                 .filter(|summary| summary.unread_from_dibs > 0 && notice(summary, mail.waiting))
                 .count()
+                .into()
         },
         owns: |mail, summary| notice(summary, mail.waiting),
         rows: notices,
+    },
+    Tab {
+        code: "news",
+        reads: Reads::News,
+        count: |mail| mail.unread_news.into(),
+        owns: |_, _| false,
+        rows: |mail, query, _| Body::News(news(mail, query)),
     },
 ];
 
@@ -102,6 +124,10 @@ pub(crate) struct Mailbox<'a> {
     pub(crate) grants: &'a [PendingGrantAsk],
     /// The items yw's notices are about, when the tab shown names them.
     pub(crate) items: &'a BTreeMap<ItemId, ItemFacts>,
+    /// How much news the viewer has not read.
+    pub(crate) unread_news: UnreadNews,
+    /// The news, when the tab shown lists it.
+    pub(crate) news: Option<&'a NewsList>,
     /// How the references link.
     pub(crate) links: &'a LinkContext,
     /// The time the page is rendered at.
@@ -117,6 +143,8 @@ pub(crate) enum Body {
     Grants(Vec<GrantRow>),
     /// yw's notices: one row per item they are about, then those about no item.
     Notices(Vec<FoldRow>, Vec<TalkRow>),
+    /// What others did to the items the viewer follows.
+    News(NewsRows),
 }
 
 impl Body {
@@ -126,6 +154,7 @@ impl Body {
             Self::People(rows) => rows.is_empty(),
             Self::Grants(rows) => rows.is_empty(),
             Self::Notices(folded, loose) => folded.is_empty() && loose.is_empty(),
+            Self::News(news) => news.rows.is_empty(),
         }
     }
 }
@@ -188,8 +217,8 @@ pub(crate) struct FoldRow {
 pub(crate) struct TabEntry {
     /// Its name.
     pub(crate) code: &'static str,
-    /// How many conversations wait on it.
-    pub(crate) count: usize,
+    /// How many wait on it.
+    pub(crate) count: Counted,
     /// Whether it is the tab shown.
     pub(crate) current: bool,
     /// The address of the list on it.
@@ -440,6 +469,11 @@ mod tests {
             waiting: &waiting,
             grants: &[],
             items: &items,
+            unread_news: UnreadNews {
+                count: 0,
+                more: false,
+            },
+            news: None,
             links: &links,
             now: datetime!(2026-03-02 10:00 UTC),
         };
@@ -547,15 +581,15 @@ mod tests {
             thread(4, true, None, 0),
             read_reply,
         ];
-        let counts: Vec<usize> = with(&threads, &[2], |mail| {
+        let counts: Vec<String> = with(&threads, &[2], |mail| {
             mail.tabs(&ListQuery::default(), &TABS[0])
                 .iter()
-                .map(|tab| tab.count)
+                .map(|tab| tab.count.to_string())
                 .collect()
         });
         assert_eq!(
             counts,
-            [2, 0, 1],
+            ["2", "0", "1", "0"],
             "yw's unread message beside a member's read one waits on People, not on From yw; no grant request is listed, only marked as waiting"
         );
     }

@@ -787,8 +787,10 @@ checkpointed.
 | Record | Kept |
 |---|---|
 | A conversation and its messages | 180 days after its last message; while it is about a work item that is still open (not done, not dropped), as long as the item is; while it carries an escalation no arbiter has settled, until one does. The link from a claim to its conversation goes with its conversation |
-| An event of an item's history, kept for good: `item_created`, `item_updated`, `item_changed`, `item_moved`, `hold_set`, `hold_lifted`, `note_added`, `linked`, `unlinked`, `item_dropped`, `stage_changed`, `evidence_given`, `item_published`, `dependency_added`, `dependency_removed`, and of a claim `claimed`, `taken_over`, `released`, `released_stale`, `force_released`, `completed`, `completed_by_merge`, `completed_by_close`, `review_started`, `review_ended`, `item_reopened`, `areas_handed_on`, and of a pull request `pr_merged`, `pr_closed`, `pr_dropped` | for good |
-| Any other event of the log (a renewal, a grant, a slot, a message, a footprint, a worktree, a report, a managed run's state) | 90 days |
+| An event of an item's history, kept for good: `item_created`, `item_updated`, `item_changed`, `item_moved`, `hold_set`, `hold_lifted`, `note_added`, `note_changed`, `note_removed`, `linked`, `unlinked`, `item_dropped`, `stage_changed`, `evidence_given`, `item_published`, `dependency_added`, `dependency_removed`, and of a claim `claimed`, `taken_over`, `released`, `released_stale`, `force_released`, `completed`, `completed_by_merge`, `completed_by_close`, `review_started`, `review_ended`, `item_reopened`, `areas_handed_on`, and of a pull request `pr_merged`, `pr_closed`, `pr_dropped` | for good |
+| Any other event of the log (a renewal, a grant, a slot, a message, a footprint, a worktree, a report, a reaction to a note, a managed run's state) | 90 days |
+| A note and the reactions to it | until its author deletes it; the history keeps that there was one, not what it said. A snapshot taken before still holds it |
+| Which items a member follows, and what news they read | until the member is removed |
 | Where a managed run last stood, how it ended and why | for good |
 | What a managed run did, step by step | 30 days after the run ended; 90 days after its last report when it never said that it ended; until its member is removed, when that comes first. In a project that moved to another server too |
 | What a member asked of their machine in the browser | until it is carried out or its member puts it away; when it came to nothing, 7 days after it was refused or could no longer be taken or answered for. In a project that moved to another server too |
@@ -1686,9 +1688,11 @@ with `409 project_moved`, from a member and from the operator's commands alike, 
 board.
 
 **What moves:** the settings, the members with their yw tokens (as hashes, so each member keeps the token they have), the
-items with their fields, holds, notes, links, evidence and dependencies, the claims and grants, the conversations, the
-event log, the slots and worktree holds, where the managed runs stand and the id and name of the machine each is on,
-what the tracker read and wrote, and the members' GitHub tokens when both keys are given. The numbers of items, members and conversations stay the same, so a comment that names item 12 still does.
+items with their fields, holds, notes with the reactions to them, links, evidence and dependencies, which items each
+member follows and what news they read, the claims and grants, the conversations, the event log, the slots and worktree
+holds, where the managed runs stand and the id and name of the machine each is on, what the tracker read and wrote, and
+the members' GitHub tokens when both keys are given. The numbers of items, members and conversations stay the same, so a
+comment that names item 12 still does.
 The numbers of events and of tracker actions change.
 
 **What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed

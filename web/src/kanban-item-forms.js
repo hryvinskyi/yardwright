@@ -121,11 +121,11 @@ export function EditForm({ kanban, board, item, close }) {
  *   kanban: import('./kanban-store.js').Kanban,
  *   board: Board,
  *   item: import('./kanban-item.js').Item,
- * }} props
+ *   field: import('./preact.js').RefObject<HTMLTextAreaElement | null>,
+ * }} props `field` is where it is typed, which a quote is put into from outside the form
  */
-export function NoteForm({ kanban, board, item }) {
+export function NoteForm({ kanban, board, item, field }) {
   const form = useRef(/** @type {HTMLFormElement | null} */ (null));
-  const field = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   const [draft] = useState(() => filledWith(kanban.draft('note', item.id)));
   const [publish, setPublish] = useState(draft.text('publish') !== '');
   const { busy, why, onSubmit } = useSending(
