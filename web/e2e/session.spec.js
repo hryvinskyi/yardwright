@@ -111,7 +111,7 @@ test('a helper’s steps have an address, and lead back to its agent and to the 
   await expect(page.getByRole('heading', { name: 'Find where a total is rounded' })).toBeFocused();
   await expect(steps(page)).toContainText('Name the file and the line.');
 
-  await page.getByRole('navigation', { name: 'Agents of this run' }).getByRole('link', { name: 'Main agent' }).click();
+  await page.getByRole('navigation', { name: 'Agents of this run' }).getByRole('link', { name: 'Search Invoices' }).click();
   await expect(steps(page)).toContainText('I wait for it');
   await page.getByRole('link', { name: 'Back to the item' }).click();
   await expect(page).toHaveURL(`${yw.url}/ui/kanban/items/${seeded.queued}`);

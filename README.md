@@ -1263,6 +1263,14 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   of yours stops by itself, when its pull request is ready for you, and when an agent asks you something; *Sound* adds a
   sound. Your choice of both lasts for that tab, also while it is hidden. A run calls you only while the tab shows the
   board; an agent's question calls you on every page. An alert never names the item.
+- **Agents** (`/ui/agents`): the agents of the project's managed runs, in their office. Each is named after its item and
+  is in the room its work puts it in: *Working*, *Checks*, *Review* (with another agent beside it while that one reviews
+  the work), *Needs you* (it waits for its person, or its machine went silent) or *Resting* (its run was stopped or
+  merged, or its item waits for QA). When a run goes on, its
+  agent walks to the next room; when the item is completed or released, it leaves. The list beside the office says the
+  same in words: the item, how the run stands, when it started and whose it is. For your own runs it also says what the
+  agent does now and names the helpers it has at work; no other member sees that. A name leads to what the agent did,
+  and for another member's run to the item. *Pause* stops the picture, and a system set to less motion shows it still.
 - **Claims** (`/ui/claims`): the live and silent claims by holder, yours first, filtered by how they stand (working,
   in review, silent, held over a week, ticket finished, other ticket's branch), by holder and by words. The inspector
   shows the ticket, the holder, the pull request and the branch, the areas held and the tickets that will touch them,
@@ -1307,12 +1315,12 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   run's question, turning question alerts on or off, and signing out.
 - **Live**: the screens follow the event stream and read themselves again, rail included, on every event that changes
   something they show: claims, their branches, pull requests and grants, tickets, slots, worktrees, where runs stand
-  (on Kanban), and conversations
+  (on Kanban and Agents), and conversations
   started, answered, acknowledged or deleted; a form you are writing in is kept, and a banner offers a reload
   instead. An open conversation shows new messages as they arrive, those posted while it was opening included.
 
-The pages are rendered on the server and enhanced by a few scripts of its own, so every page but Kanban also works
-without them; Kanban is drawn by its scripts, and says so when they are off.
+The pages are rendered on the server and enhanced by a few scripts of its own, so every page but Kanban and
+Agents also works without them; those two are drawn by their scripts, and say so when they are off.
 Light and dark follow the system. The fonts, IBM Plex Sans and Mono, are served by the server itself under the SIL
 Open Font License 1.1 (`web/fonts/LICENSE.txt`). The session cookie is `Secure`, so use the pages over HTTPS (or on
 `localhost`). [`docs/design/prototype.html`](docs/design/prototype.html) is a static copy of their design over made-up

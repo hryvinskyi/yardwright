@@ -230,6 +230,30 @@ export async function startReview(baseUrl, token, itemId, pr) {
 }
 
 /**
+ * Holds an item until a person decided.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {number} itemId
+ * @param {string} text what there is to decide
+ * @returns {Promise<void>}
+ */
+export async function holdForDecision(baseUrl, token, itemId, text) {
+  await send(baseUrl, token, 'POST', `/v1/items/${itemId}/holds`, { until: { kind: 'needs_person' }, text }, 201);
+}
+
+/**
+ * Hands the work on an item over to QA.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {number} itemId
+ * @param {string} reason
+ * @returns {Promise<void>}
+ */
+export async function handToQa(baseUrl, token, itemId, reason) {
+  await send(baseUrl, token, 'POST', `/v1/items/${itemId}/stage`, { stage: 'ready_for_qa', reason }, 200);
+}
+
+/**
  * Gives areas of the caller's claim up.
  * @param {string} baseUrl
  * @param {string} token the holder's token

@@ -29,6 +29,21 @@ function localPath(data, name) {
 }
 
 /**
+ * The door a screen that a script draws reads and changes the project through, from the attributes
+ * of its element: the path every address of it starts with, and the token of the page's form.
+ * @param {import('./view-config.js').DataAttributes} data
+ * @returns {{ base: string, token: string }}
+ * @throws {ContractError}
+ */
+export function doorOf(data) {
+  const token = data.formToken ?? '';
+  if (token === '') {
+    throw new ContractError('dataset.formToken', 'a value');
+  }
+  return { base: localPath(data, 'api'), token };
+}
+
+/**
  * The configuration of a screen, from the attributes of its `.app` element: the stream's and the
  * session check's addresses, the last event the page shows (`data-after`), and the change kinds
  * (`data-changed-kinds`, separated by white space; absent: every change).

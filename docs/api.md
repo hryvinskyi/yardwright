@@ -2901,7 +2901,7 @@ only they and the admins read.
 ## The web pages
 
 The pages under `/ui` are for people in a browser. They are rendered on the server from templates, all but the Kanban
-board, which its script draws. They are not part of the API, and carry a content security policy that allows only the
+board and the office of the agents, which their scripts draw. They are not part of the API, and carry a content security policy that allows only the
 server's own scripts, styles, images, fonts and connections. A page needs the session cookie (`dibs_ui`, `HttpOnly`,
 `Secure`, `SameSite=Strict`, scoped to `/ui`). Without one a page answers `303` to `/ui/login`; with one whose session
 ended it answers `401` with a page that says so and removes the cookie. A session ends 12 hours after the page last used
@@ -2922,6 +2922,7 @@ there is refused.
 | `GET /ui/kanban/items/{id}` | Kanban, with the window of that item open over it. An address that names no item of the project answers `404` with the board all the same. |
 | `GET /ui/kanban/items/{id}/runs/{run}` | Kanban, with what that run of the item did in the item's window. A member who does not run it is told whose run it is. A run that is not one of the item's answers `404` with the board all the same. |
 | `GET /ui/kanban/items/{id}/runs/{run}/agents/{helper}` | The same, with the steps of a helper of the run. |
+| `GET /ui/agents` | Agents: the page the agents of the managed runs are drawn on, from `GET /ui/api/kanban` and, for the viewer's own runs, `GET /ui/api/runs/{run}/steps`. |
 | `GET /ui/claims` | Claims: the live and silent claims by holder. |
 | `GET /ui/claims/{item}` | Claims, with the claim on that work item in the inspector: among what it shows, the conversations about the item that hold a member's message, and how many messages yw wrote about it and how many of those are unread. |
 | `GET /ui/queue` | Queue: the tickets that wait to be claimed. |
@@ -2941,7 +2942,7 @@ there is refused.
 | `POST /ui/threads/{thread}/messages/{message}/ack` | Acknowledges a message. |
 | `GET /ui/events/stream` | The project's log as server-sent events, as `GET /v1/events/stream` sends it to the signed-in member. |
 | `GET /ui/session` | `204` while the session lives, `401` once it ended. |
-| `/ui/api/…` | What the scripts of the Kanban screen read and change the project through, described below. |
+| `/ui/api/…` | What the scripts of the Kanban and Agents screens read and change the project through, described below. |
 | `GET /ui/static/{hash}/{name}` | A file of the bundle: the stylesheet, the scripts and the fonts. Only the current `hash` serves; the file is cached for a year. |
 
 The old addresses stay and lead to the screens that took their place, whether or not a session exists. All answer `308`:
@@ -2990,14 +2991,14 @@ session's, is answered `403` with a page that says the form expired. The sign-in
 Any other refusal of the service, such as a claim that went live again before its take-over, is shown in the frame of the
 screen the form came from, with the service's reason and a way back, under the refusal's status.
 
-**The board's requests.** The scripts of the Kanban screen speak JSON with the server under `/ui/api`. These routes
+**The board's requests.** The scripts of the Kanban and Agents screens speak JSON with the server under `/ui/api`. These routes
 serve the pages and may change with them; an integration uses `/v1`. They take the session cookie, never a bearer token:
 a request without a live session is answered `401`. A request that changes anything also carries the page's form token
 in the `x-form-token` header; without it, or with another session's, it is answered `403 form_expired`.
 
 | Route | Answers |
 |---|---|
-| `GET /ui/api/kanban` | The board: the open items and those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), each with its column, its claim, the run that works or last worked under that claim (`run`: its key, `state`, `held_up`, `round`, `checks` and `machine`, or `null`), what holds it back, its `place` in the queue (a number, whoever holds it: the smaller is sooner), when it was `created`, the item it is part of (`parent`) and how many of its subtasks are done (`subtasks`: `done` and `of`, or `null`), and what a form needs (`forms`: areas, repositories, modules, environments, work types and severities). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. The `machine` of a run is its `id` and `host`; it is `null` for a run of another member and for one whose machine did not say which it is. On an item nobody claimed, `run` is a run that is being made ready, with its `runner`: the `holder` and whether it is the viewer (`mine`). |
+| `GET /ui/api/kanban` | The board: the open items and those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), each with its column, its claim, the run that works or last worked under that claim (`run`: its key, `state`, `held_up`, `round`, `checks`, `machine` and when it `started`, or `null`), what holds it back, its `place` in the queue (a number, whoever holds it: the smaller is sooner), when it was `created`, the item it is part of (`parent`) and how many of its subtasks are done (`subtasks`: `done` and `of`, or `null`), and what a form needs (`forms`: areas, repositories, modules, environments, work types and severities). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. The `machine` of a run is its `id` and `host`; it is `null` for a run of another member and for one whose machine did not say which it is. On an item nobody claimed, `run` is a run that is being made ready, with its `runner`: the `holder` and whether it is the viewer (`mine`). |
 | `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them, whether the viewer follows it (`following`), all the files of it and of each note, each with its address (`href`) and whether the viewer may remove it (`may_remove`), the `digest` of its title, description, areas and own files, which a request to start a run names, and all its `runs`, the one started last first: each as on a card, `machine` included, with its `holder`, `started_at` and `ended_at`, and, when the viewer runs it (`mine`), `reason` and `steps`: `none` when its machine sent none, `kept`, or `removed` once they were deleted, or when the project moved here without them. |
 | `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title` and how it ended (`end`, `null` until then), `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone. Another member's run is `not_found`. |
 | `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room` and `resting`. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
@@ -3012,16 +3013,16 @@ which the service reads before it reads what the page shows. A page's script ask
 its stream is refused: `204` while the session lives, `401` once it ended, and `410 cursor_expired` with `details.latest`
 when the retention removed events after its cursor, so the page reads its state again and follows the stream from
 `latest`. A script also records the browser's offset from UTC in the `dibs_tz` cookie, so that *Today* on Now starts at
-the viewer's midnight; UTC's is used without it. The steps of a run come by no event: while a window shows them, the script
-asks for new ones every 2 to 10 seconds, and not while the tab is hidden. When the run is over it goes on for about 15
+the viewer's midnight; UTC's is used without it. The steps of a run come by no event: while a window shows them, or the
+Agents screen an agent at work, the script asks for new ones every 2 to 10 seconds, and not while the tab is hidden. When the run is over it goes on for about 15
 seconds after the last step it read, because the last steps may come after the end. No event tells of the viewer's
-machines either. The board reads `GET /ui/api/run-control` whenever it reads itself. It asks again every 3 to 10 seconds
+machines either. The board reads `GET /ui/api/run-control` whenever it reads itself, and so does the Agents screen. It asks again every 3 to 10 seconds
 while a request waits or is carried out, while a form is open that starts, stops or resumes a run, and after a read that
 failed. While a run of the viewer is at work and none of these holds, it asks every 10 seconds, to learn that the run
 lost its process. It never asks while the tab is hidden.
 
-**The scripts.** The scripts enhance pages that work without them; only the Kanban board is drawn by its own, which read
-it again after each change and each burst of events. On the other screens they fetch a page of this service and swap its
+**The scripts.** The scripts enhance pages that work without them; only the Kanban board and the
+office of the agents are drawn by their own, which read the board again after each change and each burst of events. On the other screens they fetch a page of this service and swap its
 named regions (`data-region`: `rail`, `list`, `inspector`, `results`) into the page shown, and read nothing else out of
 an answer. A click on a link that selects an object loads the page at its address and swaps the inspector in place; the
 address goes into the browser's history, and `Escape` closes the inspector. After an event of a kind the screen shows,

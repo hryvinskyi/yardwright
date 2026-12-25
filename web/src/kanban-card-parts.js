@@ -8,10 +8,10 @@ import { ageText } from './age-text.js';
 import { isPlainClick } from './inspect-input.js';
 import { addressOf } from './kanban-filter.js';
 import { CardMenu } from './kanban-menu.js';
-import { reasonText } from './kanban-card-work.js';
+import { decision, hasRun, reasonText, workLabel } from './kanban-card-work.js';
 import { orderLine, orderOn } from './kanban-orders.js';
-import { Anchor, Avatar, Icon, RunLine, StateLabel } from './kanban-parts.js';
-import { isHeldUp } from './kanban-runs.js';
+import { Anchor, Avatar, Icon, RunFacts, StateLabel } from './kanban-parts.js';
+import { SILENT, UNDECIDED, stateLabel } from './kanban-runs.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
@@ -40,24 +40,26 @@ export const PAGE = 20;
  */
 
 /**
- * What a card says of itself, by what matters most where it stands.
+ * What a card says of itself, by what matters most where it stands. What one line says already is not
+ * said again: that it is silent, that the viewer has to answer, or what a person has to decide.
  * @param {{ card: Card, control: import('./kanban-control.js').Known, now: Date }} props
  */
 export function Meta({ card, control, now }) {
   const { claim, done, run } = card;
   const order = orderOn(card, control);
   const holder = claim?.holder ?? run?.runner?.holder ?? null;
-  const asked = run !== null && run.standing.state === 'waiting_for_answer' && !isHeldUp(run.standing);
-  const first = card.reasons.find((reason) => !(asked && reason.kind === 'hold' && reason.question));
+  const work = hasRun(card) ? workLabel(card) : null;
+  const asked = work === stateLabel('waiting_for_answer');
+  const decided = work === UNDECIDED ? decision(card) : null;
+  const first = card.reasons.find((reason) => (decided === null
+    ? !(asked && reason.kind === 'hold' && reason.question)
+    : reason.kind === 'hold' && reason.hold === decided));
+  const answers = asked && card.question;
   return [
     card.question ? h('span', { class: 'tag tag--warn' }, 'Waits for your answer') : null,
-    claim?.silent === true
-      ? h('span', { class: 'state' }, h('i', { class: 's s--stale' }), 'Silent')
-      : null,
-    run === null && claim?.byRun === true
-      ? h('span', { class: 'state' }, h('i', { class: 's s--working' }), 'Agents at work')
-      : null,
-    run === null || (asked && card.question) ? null : h(RunLine, { run: run.standing, tended: run.tended }),
+    claim?.silent === true ? h(StateLabel, { label: SILENT }) : null,
+    work === null || work === SILENT || work === UNDECIDED || answers ? null : h(StateLabel, { label: work }),
+    run === null || answers ? null : h(RunFacts, { run: run.standing }),
     order === null ? null : h(StateLabel, { label: orderLine(order, control).label }),
     card.closedInTracker ? h('span', { class: 'tag tag--bad' }, 'Closed in the tracker') : null,
     first === undefined || card.question ? null : h('span', { class: 'card__why' }, `It ${reasonText(first)}`),

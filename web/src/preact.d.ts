@@ -2,4 +2,4 @@
 
 export { h, render } from 'preact';
 export type { ComponentChildren, JSX, RefObject, VNode } from 'preact';
-export { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+export { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';

@@ -32,7 +32,7 @@ import { count, flag, nullable, oneOf, record, text } from './shape.js';
 
 /**
  * A state in words, drawn as a dot before them or as a tag around them.
- * @typedef {{ words: string, drawn: 'dot', tone: 'working' | 'review' }
+ * @typedef {{ words: string, drawn: 'dot', tone: 'working' | 'review' | 'stale' }
  *   | { words: string, drawn: 'tag', tone: 'plain' | 'review' | 'warn' | 'bad' }} Label
  */
 
@@ -58,6 +58,18 @@ const HELD_UP = Object.freeze({ words: 'Held up by the machine', drawn: 'tag', t
 
 /** @type {Label} */
 const RESTS = Object.freeze({ words: 'Nothing works on it now', drawn: 'tag', tone: 'warn' });
+
+/** Work of which nothing was heard for long. @type {Label} */
+export const SILENT = Object.freeze({ words: 'Silent', drawn: 'dot', tone: 'stale' });
+
+/** The work of a run that told nothing of itself. @type {Label} */
+export const UNTOLD = Object.freeze({ words: 'Agents at work', drawn: 'dot', tone: 'working' });
+
+/** Work that goes on once a person decided about the hold on its item. @type {Label} */
+export const UNDECIDED = Object.freeze({ words: 'Waits for a decision', drawn: 'tag', tone: 'warn' });
+
+/** Work that is handed to QA. @type {Label} */
+export const IN_QA = Object.freeze({ words: 'Waits for QA', drawn: 'tag', tone: 'plain' });
 
 /** The states after which nothing more happens in a run. @type {ReadonlySet<RunState>} */
 const OVER = new Set(/** @type {const} */ (['merged', 'rejected', 'failed', 'stopped']));
@@ -159,8 +171,16 @@ export const canGoOn = ({ standing: run, tended }, silent) => isHeldUp(run)
   || (isAtWork(run) && !isWithPeople(run) && (tended === 'resting' || (silent && tended === 'unknown' && !waitsForPerson(run))));
 
 /**
+ * Whether no process carries a run that has work left, as after a restart of its machine.
+ * @param {Standing} run
+ * @param {Tended} tended
+ * @returns {boolean}
+ */
+export const isLeftLying = (run, tended) => tended === 'resting' && isAtWork(run) && !isWithPeople(run);
+
+/**
  * Where the run stands, in words. One the machine held up says that, whatever it was at, and so does
- * one that nothing works on.
+ * one that nothing works on, unless it did its part.
  * @param {Standing} run
  * @param {Tended} [tended]
  * @returns {Label}
@@ -169,8 +189,11 @@ export function runLabel(run, tended = 'unknown') {
   if (isHeldUp(run)) {
     return HELD_UP;
   }
-  return tended === 'resting' && isAtWork(run) ? RESTS : LABELS[run.state];
+  return isLeftLying(run, tended) ? RESTS : LABELS[run.state];
 }
+
+/** How a run in this state stands when nothing else is known of it. @param {RunState} state @returns {Label} */
+export const stateLabel = (state) => LABELS[state];
 
 /** A state in words alone. @param {RunState} state @returns {string} */
 export const stateWords = (state) => LABELS[state].words;

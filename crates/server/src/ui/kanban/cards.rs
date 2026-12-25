@@ -169,6 +169,8 @@ pub(super) struct RunTag {
     pub standing: RunStanding,
     /// The machine it works on; only its own member is told.
     pub machine: Option<RunMachine>,
+    /// When it was started.
+    pub started: Moment,
     /// Whose it is, where there is no claim to say it.
     #[serde(flatten)]
     pub runner: Option<RunnerTag>,
@@ -184,11 +186,12 @@ pub(super) struct RunnerTag {
 }
 
 impl RunTag {
-    fn of(run: &KeptRun, runner: Option<RunnerTag>) -> Self {
+    fn of(run: &KeptRun, runner: Option<RunnerTag>, now: OffsetDateTime) -> Self {
         Self {
             run: run.run.clone(),
             standing: run.report.standing,
             machine: run.report.machine.clone(),
+            started: moment(run.started_at, now),
             runner,
         }
     }
@@ -340,7 +343,7 @@ fn being_made_ready(item: ItemId, reading: &Reading<'_>) -> Option<RunTag> {
         .max_by_key(|(mine, named)| (*mine, named.run.started_at))
         .map(|(mine, named)| {
             let holder = PersonView::of(&named.holder);
-            RunTag::of(&named.run, Some(RunnerTag { holder, mine }))
+            RunTag::of(&named.run, Some(RunnerTag { holder, mine }), reading.now)
         })
 }
 
@@ -403,7 +406,7 @@ fn claimed_card(held: &HeldItem, silent: bool, reading: &Reading<'_>) -> Card {
             silent,
             since: moment(claim.claimed_at, reading.now),
         }),
-        run: run.map(|run| RunTag::of(run, None)),
+        run: run.map(|run| RunTag::of(run, None, reading.now)),
         reasons: holds
             .iter()
             .map(|hold| Reason::Hold {

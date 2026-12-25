@@ -29,6 +29,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {import('./kanban-runs.js').Standing} standing
  * @property {import('./kanban-runs.js').RunMachine | null} machine when the viewer runs it and the
  *   machine said which one it is
+ * @property {Date} started
  * @property {{ holder: import('./kanban-references.js').Person, mine: boolean } | null} runner whose it
  *   is while nobody has claimed the item; on a claimed one the claim says it
  * @property {import('./kanban-runs.js').Tended} tended what its machine says of it, which the board
@@ -169,6 +170,7 @@ const runTag = (value, path) => {
     run: text(raw.run, `${path}.run`),
     standing: standing(raw, path),
     machine: nullable(runMachine)(raw.machine, `${path}.machine`),
+    started: moment(raw.started, `${path}.started`),
     runner: raw.holder === undefined
       ? null
       : { holder: person(raw.holder, `${path}.holder`), mine: flag(raw.mine, `${path}.mine`) },

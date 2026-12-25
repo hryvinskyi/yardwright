@@ -45,6 +45,7 @@ test('an answer of another shape is refused, naming where it differs', () => {
     [{ reasons: [{ kind: 'mood' }] }, '$.cards[0].reasons[0].kind'],
     [{ run: { run: 'r-0123456789ab', state: 'dreaming', held_up: false, round: 1, checks: null } }, '$.cards[0].run.state'],
     [{ run: { run: 'r-0123456789ab', state: 'checking', held_up: false, round: 1, checks: null, machine: { id: 'a11' } } }, '$.cards[0].run.machine.host'],
+    [{ run: { run: 'r-0123456789ab', state: 'checking', held_up: false, round: 1, checks: null, machine: null } }, '$.cards[0].run.started'],
     [{ areas: [{ label: 'billing', full: 'api:billing', href: 'https://example.com/' }] }, '$.cards[0].areas[0].href'],
     [{ created: { iso: 'long ago' } }, '$.cards[0].created.iso'],
     [{ parent: { id: 40, title: 'Refunds' } }, '$.cards[0].parent.ticket'],

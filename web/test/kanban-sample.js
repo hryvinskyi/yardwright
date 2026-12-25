@@ -58,7 +58,7 @@ export const MAC = { id: '00000000000000000000000000000a11', host: 'alice-mac' }
  * @returns {import('../src/kanban-cards.js').RunTag}
  */
 export const run = (over = {}, tag = {}) => ({
-  run: RUN, standing: standing(over), machine: MAC, runner: null, tended: 'unknown', ...tag,
+  run: RUN, standing: standing(over), machine: MAC, started: new Date('2026-03-01T09:30:00Z'), runner: null, tended: 'unknown', ...tag,
 });
 
 /** A machine that listens, with room. @param {Partial<import('../src/kanban-control.js').Machine>} [over] @returns {import('../src/kanban-control.js').Machine} */

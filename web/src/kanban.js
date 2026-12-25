@@ -11,23 +11,16 @@ import { refuseDrops } from './kanban-attach-view.js';
 import { kanbanGateway } from './kanban-gateway.js';
 import { createKanban } from './kanban-store.js';
 import { KanbanView } from './kanban-view.js';
+import { PAGE_TIMER } from './page-timer.js';
 import { h, render } from './preact.js';
 import { scheduleRefreshes } from './refresh-scheduler.js';
-import { parseScreenConfig } from './screen-config.js';
-import { ContractError } from './shape.js';
-import { isLocalPath } from './view-config.js';
+import { doorOf, parseScreenConfig } from './screen-config.js';
 
 /** How long the events of one burst are gathered before the board is read, in milliseconds. */
 const BURST_MS = 500;
 
 /** How often the ages on the board are worded again, in milliseconds. */
 const AGES_MS = 60_000;
-
-/** @type {import('./coalesce.js').Timer<ReturnType<typeof setTimeout>>} */
-const TIMER = Object.freeze({
-  set: (run, ms) => setTimeout(run, ms),
-  clear: (handle) => clearTimeout(handle),
-});
 
 /**
  * What the board is given by the page.
@@ -40,41 +33,24 @@ const TIMER = Object.freeze({
  */
 
 /**
- * What the board's element says about it.
- * @param {import('./view-config.js').DataAttributes} data
- * @returns {{ base: string, token: string }}
- * @throws {ContractError}
- */
-function configOf({ api = '', formToken = '' }) {
-  if (!isLocalPath(api)) {
-    throw new ContractError('dataset.api', 'a path of this service');
-  }
-  if (formToken === '') {
-    throw new ContractError('dataset.formToken', 'a value');
-  }
-  return { base: api, token: formToken };
-}
-
-/**
  * Draws the board into its element and keeps it current; answers its teardown.
  * @param {HTMLElement} root the element of the board
  * @param {HTMLElement} app the `.app` element, which says what the screen follows and from where
  * @param {BoardDeps} deps
  * @returns {() => void}
- * @throws {ContractError} when the page lacks the board's configuration
+ * @throws {import('./shape.js').ContractError} when the page lacks the board's configuration
  */
 export function mountKanban(root, app, { clock, subscribe, window, alerts, onSignedOut }) {
-  const { base, token } = configOf(root.dataset);
   const { stream, kinds } = parseScreenConfig(app.dataset);
   const { document, history, location, navigator } = window;
   const kanban = createKanban({
-    gateway: kanbanGateway({ base, token }),
+    gateway: kanbanGateway(doorOf(root.dataset)),
     address: {
       href: () => location.href,
       push: (path) => history.pushState(null, '', path),
       replace: (path) => history.replaceState(null, '', path),
     },
-    timer: TIMER,
+    timer: PAGE_TIMER,
     hidden: () => document.hidden,
     newKey: () => Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''),
     now: () => clock.now(),
@@ -104,7 +80,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, onSig
   const draw = () => render(h(KanbanView, { kanban, state: kanban.state(), root, page, now: clock.now() }), root);
   const refreshes = scheduleRefreshes({
     windowMs: BURST_MS,
-    timer: TIMER,
+    timer: PAGE_TIMER,
     state: () => ({ ended: kanban.state().stream === 'ended', hidden: document.hidden && !alerts.active() }),
     run: kanban.refresh,
     onError,

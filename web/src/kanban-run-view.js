@@ -9,7 +9,7 @@ import { orderOn } from './kanban-orders.js';
 import { pathOf } from './kanban-filter.js';
 import { OrderView } from './kanban-order-view.js';
 import { Anchor, Block, RunLine, When, plural } from './kanban-parts.js';
-import { hasAgentAtWork, isAtWork, isHeldUp } from './kanban-runs.js';
+import { hasAgentAtWork, isAtWork, isHeldUp, isLeftLying } from './kanban-runs.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./kanban-item.js').Run} Run */
@@ -28,7 +28,7 @@ function GoesOn({ run, control }) {
       ? ['Settle the cause, then have it go on there: ', h('span', { class: 'mono run__command' }, `yw run resume ${run.run}`)]
       : 'Settle the cause, then have it go on.');
   }
-  return tended === 'resting' && isAtWork(run.standing)
+  return isLeftLying(run.standing, tended)
     ? h('p', { class: 'dim' }, `Its work stopped on ${run.machine?.host ?? 'its machine'}, as after a restart. Have it go on, or stop it.`)
     : null;
 }

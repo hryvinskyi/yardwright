@@ -29,6 +29,7 @@ import { signIn } from './sign-in.js';
 const SCREENS = [
   { name: 'Now', address: '/ui/', nav: '/ui/', inspect: null },
   { name: 'Kanban', address: '/ui/kanban', nav: '/ui/kanban', inspect: null },
+  { name: 'Agents', address: '/ui/agents', nav: '/ui/agents', inspect: null },
   { name: 'Claims', address: '/ui/claims', nav: '/ui/claims', inspect: (seeded) => `/ui/claims/${seeded.review}` },
   { name: 'Queue', address: '/ui/queue', nav: '/ui/queue', inspect: (seeded) => `/ui/queue/${seeded.queued}` },
   { name: 'Areas', address: '/ui/areas', nav: '/ui/areas', inspect: () => '/ui/areas/api:billing' },
@@ -38,7 +39,7 @@ const SCREENS = [
 ];
 
 /** The screens whose header holds no field to narrow the list with. */
-const WITHOUT_FILTER = new Set(['Now', 'Questions']);
+const WITHOUT_FILTER = new Set(['Now', 'Agents', 'Questions']);
 
 /** @type {readonly ('light' | 'dark')[]} */
 const THEMES = ['light', 'dark'];

@@ -466,6 +466,13 @@ test('the form of a move closes once the move is made, also when another place w
   assert.equal(kanban.state().asked, null);
 });
 
+test('a session that the event stream finds ended stops the board for good, as one a read finds ended', async () => {
+  const { kanban, signedOut } = await showing([card({ id: 1 })]);
+  kanban.follow('ended');
+  kanban.follow('live');
+  assert.deepEqual([kanban.state().stream, signedOut()], ['ended', 1]);
+});
+
 test('an ended session stops the board and is told once to the page', async () => {
   const { kanban, boards, controls, signedOut } = await showing([card({ id: 1 })]);
   controls.unshift({ kind: 'signed-out' });

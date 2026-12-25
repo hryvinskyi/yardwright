@@ -1,13 +1,15 @@
 // @ts-check
 /**
  * How the work on a card stands: what holds it back and which of that a person may lift, whether
- * somebody can claim it, whether a run works on it, stands still, can be stopped or left it to people.
- * Pure.
+ * somebody can claim it, whether a run works on it, stands still, can be stopped or left it to people,
+ * and the words for that. Pure.
  */
 
 import { ownRun } from './kanban-cards.js';
 import { plain } from './kanban-references.js';
-import { canGoOn, canStop, isAtWork, isWithPeople, waitsForPerson } from './kanban-runs.js';
+import {
+  IN_QA, SILENT, UNDECIDED, UNTOLD, canGoOn, canStop, isAtWork, isWithPeople, runLabel, stateLabel, waitsForPerson,
+} from './kanban-runs.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 
@@ -35,15 +37,29 @@ export const decision = (card) => liftable(card).find((hold) => hold.needsPerson
 export const holdToLift = (card) => (card.column === 'needs_you' ? decision(card) : liftable(card)[0]) ?? null;
 
 /**
+ * Whether a card waits under the question of a run, answered or not: the run takes its question back
+ * once it read the answer.
+ * @param {Card} card
+ * @returns {boolean}
+ */
+export const underQuestion = ({ reasons }) => reasons.some((reason) => reason.kind === 'hold' && reason.question);
+
+/**
  * Whether a run works on a card. One its machine told of is at work until it is over, or until its
  * work went silent: its machine is gone then, unless the run waits for a person, which may take long.
  * Of another run only its claim is known, or the question it waits under.
  * @param {Card} card
  * @returns {boolean}
  */
-export const underRun = ({ run, claim, reasons }) => (run === null
-  ? claim?.byRun === true || reasons.some((reason) => reason.kind === 'hold' && reason.question)
-  : isAtWork(run.standing) && (claim?.silent !== true || waitsForPerson(run.standing)));
+export function underRun(card) {
+  const { run, claim } = card;
+  return run === null
+    ? claim?.byRun === true || underQuestion(card)
+    : isAtWork(run.standing) && (claim?.silent !== true || waitsForPerson(run.standing));
+}
+
+/** Whether a card has a run, at work or over. @param {Card} card */
+export const hasRun = (card) => card.run !== null || underRun(card);
 
 /**
  * Whether the run on a card did its part, so the work is people's now.
@@ -51,6 +67,78 @@ export const underRun = ({ run, claim, reasons }) => (run === null
  * @returns {boolean}
  */
 export const handedOver = ({ run, column }) => (run === null ? column === 'review' : isWithPeople(run.standing));
+
+/** Whether the viewer runs the work on a card. @param {Card} card */
+export const isMine = ({ claim, run }) => claim?.mine ?? run?.runner?.mine ?? false;
+
+/**
+ * What the run on a card waits for its person with: a question, or the pull request it left to people.
+ * Of a run that told nothing of itself the card alone says it.
+ * @param {Card} card
+ * @returns {'waiting_for_answer' | 'waiting_for_person' | null}
+ */
+function ownWait(card) {
+  const { run } = card;
+  if (run !== null && !isAtWork(run.standing)) {
+    return null;
+  }
+  const state = run?.standing.state;
+  if (state === 'waiting_for_answer' || state === 'waiting_for_person') {
+    return state;
+  }
+  if (underQuestion(card)) {
+    return 'waiting_for_answer';
+  }
+  return handedOver(card) ? 'waiting_for_person' : null;
+}
+
+/**
+ * What the run on a card waits for its person with, or what they have to decide about its item: in
+ * Needs you that comes first, whatever the run waits for itself, as its work gets no further. Its
+ * question comes before it until it is answered, which is told of the viewer's own runs alone. In
+ * another column the run goes on under such a hold, as one that is made ready for its item does.
+ * @param {Card} card
+ * @returns {ReturnType<typeof ownWait> | 'decision'}
+ */
+export function waitOn(card) {
+  const wait = ownWait(card);
+  const asks = wait === 'waiting_for_answer' && (card.question || !isMine(card));
+  const isOver = card.run !== null && !isAtWork(card.run.standing);
+  return asks || isOver || card.column !== 'needs_you' || decision(card) === null ? wait : 'decision';
+}
+
+/** Whether the run on a card stands still for no other cause than that nothing was heard of its work for long. @param {Card} card */
+export function isSilent(card) {
+  const { claim, run } = card;
+  return claim?.silent === true && (run === null ? ownWait(card) === null : canGoOn(run, true) && !canGoOn(run, false));
+}
+
+/** Whether the run on a card goes on only once its person has it do so. @param {Card} card */
+export const isStuck = (card) => isSilent(card) || (card.run !== null && canGoOn(card.run, false));
+
+/**
+ * How the work of the run on a card stands, in words that agree with where the card is. Its machine
+ * told where the run stands; the item may have gone further since, to QA or under a hold that a person
+ * decides about, and then the card says that. A run that is over says how it ended.
+ * @param {Card} card one with a run
+ * @returns {import('./kanban-runs.js').Label}
+ */
+export function workLabel(card) {
+  const { column, run } = card;
+  const over = run !== null && !isAtWork(run.standing);
+  if (column === 'qa' && !over) {
+    return IN_QA;
+  }
+  const told = run === null ? null : runLabel(run.standing, run.tended);
+  if (over || isStuck(card)) {
+    return told ?? SILENT;
+  }
+  const wait = waitOn(card);
+  if (wait === null) {
+    return told ?? UNTOLD;
+  }
+  return wait === 'decision' ? UNDECIDED : stateLabel(wait);
+}
 
 /**
  * Whether a run of the viewer's on a card stands still until they have it go on.

@@ -4,11 +4,11 @@
  * page drawn in the frame (its `.app` element), it also makes the rail a menu on narrow screens,
  * serves the copy buttons, keeps the screen's regions current from the page's one event stream,
  * swaps the inspector in place, opens the search palette, marks the news a person opens as read and
- * keeps each conversation live on that same stream. The board, on the page that has one, draws and refreshes itself, and moves through
- * its own addresses in place of the inspector. Each region swapped in is localized, its copy
- * buttons shown, the rail's menu state applied, and the conversation in it mounted, while the one
- * of the region it replaced is torn down. Whatever finds the session ended shows the page's
- * session-ended notice.
+ * keeps each conversation live on that same stream. The board and the office of the agents, on the
+ * pages that have one, draw and refresh themselves, and the board moves through its own addresses
+ * in place of the inspector. Each region swapped in is localized, its copy buttons shown, the
+ * rail's menu state applied, and the conversation in it mounted, while the one of the region it
+ * replaced is torn down. Whatever finds the session ended shows the page's session-ended notice.
  */
 
 import { browserAlerts } from './browser-alerts.js';
@@ -58,7 +58,7 @@ function showSignedOut(doc) {
 }
 
 /**
- * Draws the board of the page that has one. Its modules are loaded by that page alone.
+ * Draws the board of the page that has one. Its modules are loaded once a page needs them.
  * @param {HTMLElement} board
  * @param {HTMLElement} app
  * @param {import('./stream-catch-up.js').SubscribeAfter} subscribe
@@ -71,6 +71,22 @@ function startBoard(board, app, subscribe, alerts, onSignedOut) {
     .then(({ mountKanban }) => mountKanban(board, app, { clock, subscribe, window, alerts, onSignedOut }))
     .catch((error) => {
       console.error('yw: the board could not be drawn', error);
+    });
+}
+
+/**
+ * Draws the agents of the page that shows them. Its modules are loaded once a page needs them.
+ * @param {HTMLElement} office
+ * @param {HTMLElement} app
+ * @param {import('./stream-catch-up.js').SubscribeAfter} subscribe
+ * @param {() => void} onSignedOut
+ * @returns {void}
+ */
+function startOffice(office, app, subscribe, onSignedOut) {
+  import('./agents.js')
+    .then(({ mountAgents }) => mountAgents(office, app, { clock, subscribe, window, onSignedOut }))
+    .catch((error) => {
+      console.error('yw: the agents could not be drawn', error);
     });
 }
 
@@ -138,8 +154,11 @@ function startScreen(app) {
   subscribe = catchingUp(screen.subscribe, CATCH_UP_EVENTS);
   const newsRead = newsReadNotice(window, screen.refresh);
   const board = app.querySelector('[data-kanban]');
+  const office = app.querySelector('[data-agents]');
   if (board instanceof HTMLElement) {
     startBoard(board, app, subscribe, alerts, signedOut);
+  } else if (office instanceof HTMLElement) {
+    startOffice(office, app, subscribe, signedOut);
   } else {
     mountInspector(app, {
       address,

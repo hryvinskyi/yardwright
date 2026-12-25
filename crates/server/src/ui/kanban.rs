@@ -1,6 +1,6 @@
 //! `GET /ui/kanban` and `GET /ui/kanban/items/{id}`: the board, and the board with the window of one
 //! item open over it, which `…/runs/{run}` opens at what a run did and `…/runs/{run}/agents/{helper}`
-//! at what a helper of that run did. Unlike the other screens these are drawn by a script: the page carries the
+//! at what a helper of that run did. These are drawn by a script, not by the server: the page carries the
 //! frame and an empty board, and the script reads the board (`GET /ui/api/kanban`) and an item
 //! (`GET /ui/api/kanban/items/{id}`) as JSON, and changes them through the browser's door to the
 //! API ([`crate::ui::api`]).

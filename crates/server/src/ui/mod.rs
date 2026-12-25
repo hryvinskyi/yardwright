@@ -1,8 +1,8 @@
-//! The browser pages for people: sign-in with a token; the frame every screen is drawn in — a rail
-//! with the screens, the people, the slots and the worktrees held — around Now, Kanban, Questions,
-//! Claims, Queue, Areas and Inbox (the last four with inspectors),
-//! the search and the page of one item; the forms a page posts; the event stream over the session
-//! cookie; the door to the API for the scripts of a signed-in page; and the static bundle.
+//! The browser pages for people: sign-in with a token; the frame every screen is drawn in — a
+//! rail with the screens, the people, the slots and the worktrees held — around Now, Kanban,
+//! Agents, Questions, Claims, Queue, Areas and Inbox (the last four with inspectors), the search
+//! and the page of one item; the forms a page posts; the event stream over the session cookie;
+//! the door to the API for the scripts of a signed-in page; and the static bundle.
 //!
 //! The routes:
 //!
@@ -13,6 +13,7 @@
 //!   each selects in its inspector;
 //! - `GET /ui/kanban` and `GET /ui/kanban/items/{item}`: the board, and an item's window over it,
 //!   with `…/runs/{run}` and `…/runs/{run}/agents/{helper}` for what a run and a helper of it did;
+//! - `GET /ui/agents`: the agents at work, in their office;
 //! - `/ui/api/…`: what the board's script reads, and the changes a person makes to an item from it,
 //!   by the handlers of the same routes under `/v1`, and what they ask of a machine of theirs that
 //!   listens ([`api`]);
@@ -31,12 +32,14 @@
 //!   as `who`), to Inbox, and to that conversation in Inbox.
 //!
 //! Pages are rendered on the server from the templates, which hold every word a page shows; the
-//! scripts only enhance them. Kanban alone is drawn by its script, from the JSON the door answers;
-//! without scripts it leads to the screens that show the same. Every answer carries a content security policy that allows nothing but
-//! this service's own scripts, styles, fonts and connections, so no inline script, style or handler
-//! runs. Every form posts a token of the session it was rendered for, and the session cookie is
-//! `SameSite=Strict`. Every text a person or an agent wrote is escaped by the templates.
+//! scripts only enhance them. Kanban and Agents alone are drawn by their scripts, from the JSON
+//! the door answers; without scripts they lead to the screens that show the same. Every answer
+//! carries a content security policy that allows nothing but this service's own scripts, styles,
+//! fonts and connections, so no inline script, style or handler runs. Every form posts a token
+//! of the session it was rendered for, and the session cookie is `SameSite=Strict`. Every text a
+//! person or an agent wrote is escaped by the templates.
 
+mod agents;
 mod api;
 mod areas;
 mod assets;
@@ -106,6 +109,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
             "/ui/kanban/items/{id}/runs/{run}/agents/{helper}",
             get(kanban::session),
         )
+        .route("/ui/agents", get(agents::page))
         .route("/ui/claims", get(claims::list))
         .route("/ui/claims/{item}", get(claims::inspect))
         .route("/ui/items/{id}", get(item::page))

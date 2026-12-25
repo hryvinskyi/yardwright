@@ -31,6 +31,8 @@ const ICONS = Object.freeze({
   tool: 'M3 5h10v8H3zM6 5V3h4v2',
   check: 'M3.5 8.5 6.5 11.5 12.5 4.5',
   forward: 'M6 3.5 10.5 8 6 12.5',
+  play: 'M5 3.5v9l7-4.5z',
+  pause: 'M5.5 3.5v9M10.5 3.5v9',
   clip: 'M12.500 7.500 7.800 12.200a2.700 2.700 0 0 1-3.800-3.800l5-5a1.800 1.800 0 0 1 2.600 2.600l-4.800 4.700a.9.9 0 0 1-1.300-1.300l4.300-4.200',
 });
 
@@ -59,10 +61,10 @@ export const Hidden = ({ children }) => h('span', { class: 'visually-hidden' }, 
 
 /**
  * A link: one that leads outside this service opens in a new tab, and one to the window of an item
- * opens it over the board.
+ * opens it over the board, or is followed like any other where there is no board to open it over.
  * @param {{
  *   link: import('./kanban-references.js').Link,
- *   open: Open,
+ *   open: Open | null,
  *   class?: string,
  *   title?: string,
  *   'aria-current'?: 'true',
@@ -76,7 +78,7 @@ export function Anchor({ link, open, children, ...rest }) {
     href: link.href,
     ...(link.outside ? { target: '_blank', rel: 'noopener noreferrer' } : {}),
     onClick: (/** @type {MouseEvent} */ event) => {
-      if (spot !== null && isPlainClick(event)) {
+      if (open !== null && spot !== null && isPlainClick(event)) {
         event.preventDefault();
         open(spot.item, spot.session);
       }
@@ -86,7 +88,7 @@ export function Anchor({ link, open, children, ...rest }) {
 
 /**
  * A ticket, a pull request or a branch by its short name, with the arrow to its page outside.
- * @param {{ named: import('./kanban-references.js').Named, open: Open }} props
+ * @param {{ named: import('./kanban-references.js').Named, open: Open | null }} props
  */
 export const Reference = ({ named, open }) => h(
   'span',
@@ -171,17 +173,20 @@ export const StateLabel = ({ label: { words, drawn, tone } }) => (drawn === 'dot
   ? h('span', { class: 'state' }, h('i', { class: `s s--${tone}` }), words)
   : h('span', { class: `tag${tone === 'plain' ? '' : ` tag--${tone}`}` }, words));
 
+/** What is worth knowing beside the state of a managed run. @param {{ run: import('./kanban-runs.js').Standing }} props */
+export function RunFacts({ run }) {
+  const facts = runFacts(run);
+  return facts.length === 0 ? null : h('span', {}, facts.join(' · '));
+}
+
 /**
  * Where a managed run stands, and what is worth knowing beside it.
  * @param {{ run: import('./kanban-runs.js').Standing, tended: import('./kanban-runs.js').Tended }} props
  */
-export function RunLine({ run, tended }) {
-  const facts = runFacts(run);
-  return [
-    h(StateLabel, { label: runLabel(run, tended) }),
-    facts.length === 0 ? null : h('span', {}, facts.join(' · ')),
-  ];
-}
+export const RunLine = ({ run, tended }) => [
+  h(StateLabel, { label: runLabel(run, tended) }),
+  h(RunFacts, { run }),
+];
 
 /** How soon an item should be done. @param {{ priority: number }} props */
 export const Priority = ({ priority }) => h(

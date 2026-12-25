@@ -54,9 +54,13 @@ const PROJECT_CHANGES: &str = "item_created item_updated dependency_added depend
 /// deleted by an admin, or removed by the daily retention.
 const MESSAGE_CHANGES: &str = "thread_started message_posted acked thread_deleted pruned";
 
-/// The kinds of event the board alone reads itself again on: where the managed runs stand, and the
-/// reactions to the notes of an item its window shows.
+/// The kinds of event the board reads itself again on, beyond those of every screen: where the
+/// managed runs stand, and the reactions to the notes of an item its window shows.
 const BOARD_CHANGES: &str = "run_moved note_reacted";
+
+/// The kinds of event the agents' office reads itself again on, beyond those of every screen: where
+/// the managed runs stand.
+const OFFICE_CHANGES: &str = "run_moved";
 
 /// The kinds of event an item's page alone reads itself again on.
 const ITEM_PAGE_CHANGES: &str = "note_reacted";
@@ -68,6 +72,8 @@ pub enum Screen {
     Now,
     /// The board of everybody's work.
     Kanban,
+    /// The agents at work, in their office.
+    Agents,
     /// The claims.
     Claims,
     /// What waits to be claimed.
@@ -90,6 +96,7 @@ impl Screen {
         match self {
             Self::Now => "now",
             Self::Kanban => "kanban",
+            Self::Agents => "agents",
             Self::Claims => "claims",
             Self::Queue => "queue",
             Self::Areas => "areas",
@@ -105,6 +112,7 @@ impl Screen {
         match self {
             Self::Now => "/ui/",
             Self::Kanban => "/ui/kanban",
+            Self::Agents => "/ui/agents",
             Self::Claims => "/ui/claims",
             Self::Queue => "/ui/queue",
             Self::Areas => "/ui/areas",
@@ -120,6 +128,7 @@ impl Screen {
         match self {
             Self::Now => "Now",
             Self::Kanban => "Kanban",
+            Self::Agents => "Agents",
             Self::Claims => "Claims",
             Self::Queue => "Queue",
             Self::Areas => "Areas",
@@ -134,20 +143,21 @@ impl Screen {
     pub const fn has_inspector(self) -> bool {
         !matches!(
             self,
-            Self::Now | Self::Kanban | Self::Questions | Self::Search | Self::Item
+            Self::Now | Self::Kanban | Self::Agents | Self::Questions | Self::Search | Self::Item
         )
     }
 
     /// Whether a script of its own draws the screen and keeps it current, so the refresh that
     /// swaps the other screens' regions leaves its region as it is.
     pub const fn draws_itself(self) -> bool {
-        matches!(self, Self::Kanban)
+        matches!(self, Self::Kanban | Self::Agents)
     }
 
     /// The kinds of event that change this screen alone, and nothing the rail shows.
     const fn own_changes(self) -> &'static str {
         match self {
             Self::Kanban => BOARD_CHANGES,
+            Self::Agents => OFFICE_CHANGES,
             Self::Item => ITEM_PAGE_CHANGES,
             Self::Now
             | Self::Claims
@@ -492,6 +502,7 @@ impl RailView {
             nav: vec![
                 entry(Screen::Now, Some(NavCount::Waiting(now::count(loaded)))),
                 entry(Screen::Kanban, None),
+                entry(Screen::Agents, None),
                 entry(
                     Screen::Claims,
                     Some(NavCount::Plain(status.live.len() + status.stale.len())),
@@ -624,9 +635,10 @@ mod tests {
             .collect()
     }
 
-    const ALL: [Screen; 9] = [
+    const ALL: [Screen; 10] = [
         Screen::Now,
         Screen::Kanban,
+        Screen::Agents,
         Screen::Claims,
         Screen::Queue,
         Screen::Areas,
@@ -684,6 +696,7 @@ mod tests {
                 .collect();
             let expected: &[&str] = match screen {
                 Screen::Item => &["run_moved"],
+                Screen::Agents => &["note_reacted"],
                 _ => &["run_moved", "note_reacted"],
             };
             assert_eq!(missing, expected, "{}", screen.name());

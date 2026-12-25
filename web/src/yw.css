@@ -197,6 +197,7 @@ kbd { margin-left: auto; padding: 0 5px; border: 1px solid var(--line-2); border
 .pri { display: inline-grid; place-items: center; width: 26px; height: 18px; border-radius: 4px; font: 600 11px var(--mono); background: var(--sunk); color: var(--text-3); }
 .pri--1 { background: var(--warn-soft); color: var(--warn); }
 .note { padding: 14px 24px 40px; color: var(--text-3); font-size: 13px; }
+.note .lnk { color: var(--accent); }
 .more { display: block; padding: 8px 24px; font-size: 13px; font-weight: 500; color: var(--accent); }
 .sec { display: grid; gap: 12px; }
 .sec__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
@@ -797,6 +798,72 @@ details[open] > summary > .entry__what { white-space: normal; overflow-wrap: any
   .board .input, .board .textarea, .board .search { font-size: 16px; }
 }
 /* End of screen: kanban */
+
+/* Screen: agents */
+.agents-page { flex: 1; min-height: 0; overflow-y: auto; }
+.agents-page > .bar-top { min-height: 55px; }
+.agents__sum { font-size: 13px; }
+.agents__halt { margin-left: auto; }
+.agents { display: grid; grid-template-columns: minmax(0, 1fr) 336px; align-items: start; gap: 20px; padding: 16px 24px 32px; }
+/* In a low window the office shrinks to be seen whole, but not below the width its wide plan needs. */
+.office { position: sticky; top: 70px; max-width: max(562px, calc((100vh - 130px) * 22 / 18)); }
+.office__stage { position: relative; aspect-ratio: 22 / 18; overflow: hidden; border: 1px solid var(--line-2); border-radius: 12px; background: var(--sunk); --px: 2px; }
+.office__stage canvas { display: block; width: 100%; height: 100%; }
+.office__names, .office__rooms { position: absolute; inset: 0; pointer-events: none; }
+.office__rooms :is(span, i) { position: absolute; border-radius: 4px; font-size: 11.5px; font-weight: 600; }
+.office__rooms span { display: inline-flex; align-items: baseline; gap: 5px; padding: 0 6px; background: color-mix(in srgb, var(--surface) 88%, transparent); line-height: 17px; color: var(--text-2); }
+.office__rooms b { font: 500 11px var(--mono); }
+.office__rooms i { transform: translate(-50%, 0); padding: 0 5px; background: var(--surface); font-style: normal; line-height: 16px; }
+/* A name's box covers its figure, so that the pointer finds both; the name itself hangs under the feet. */
+.office__name { position: absolute; left: 0; top: 0; display: flex; align-items: flex-end; justify-content: center; width: calc(20 * var(--px)); height: calc(26 * var(--px)); pointer-events: auto; will-change: transform; }
+.office__name span { flex: none; max-width: calc(62 * var(--px)); overflow: hidden; transform: translateY(calc(100% - 1px)); padding: 0 5px; border-radius: 4px; background: var(--surface); box-shadow: var(--shadow); font-size: 11.5px; font-weight: 600; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.office__name.is-above { align-items: flex-start; }
+.office__name.is-above span { transform: translateY(calc(-100% + 1px)); }
+.office__name.is-close span { width: min-content; max-width: calc(29 * var(--px)); padding: 1px 5px 2px; line-height: 13px; text-align: center; white-space: normal; }
+.office__name.is-walking { z-index: 1; }
+.office__name.is-reader span { background: color-mix(in srgb, var(--surface) 80%, transparent); box-shadow: none; font-weight: 500; color: var(--text-2); }
+.office__name.is-waiting span { background: var(--warn-soft); color: var(--warn); }
+.office__name:is(:hover, .is-pointed) span { background: var(--accent); color: var(--on-accent); }
+.office__note { padding: 8px 0 0; }
+.agents__none { display: grid; justify-items: start; gap: 10px; padding: 12px 4px; }
+.agents__none h2 { font-size: 17px; font-weight: 600; }
+.agent { position: relative; display: grid; grid-template-columns: 27px minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px 8px; border-top: 1px solid var(--line); }
+.agent:first-child { border-top: 0; }
+.agent.is-pointed { border-radius: 8px; background: var(--accent-soft); }
+.agent__face { width: 27px; height: 36px; image-rendering: pixelated; }
+.agent__in { display: grid; gap: 2px; min-width: 0; }
+.agent__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 10px; font-size: 12px; }
+.agent__top .state { color: var(--text-2); }
+.agent__name { min-width: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+/* The name's link covers the row; the other links of the row lie over it. */
+.agent__name::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
+.agent__name:focus-visible { outline: none; }
+.agent:has(.agent__name:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+.agent__in :is(.ref, .who, .agent__helpers) a, .agent__facts .who { position: relative; z-index: 1; }
+.agent__item { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; overflow-wrap: anywhere; }
+.agent__now { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.agent__now.mono { font-size: 12px; }
+.agent__now span { font: 13px var(--sans); color: var(--text-3); }
+.is-pointed .agent__now span { color: var(--text-2); }
+.agent__facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; font-size: 12px; color: var(--text-3); }
+.is-pointed .agent__facts, .is-pointed .agent__facts .faint { color: var(--text-2); }
+.agent__helpers { display: grid; gap: 2px; padding-top: 4px; font-size: 13px; }
+.agent__helpers li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.agent__helpers .s { flex: none; width: 8px; height: 8px; }
+.agent__helpers a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent__helpers a:hover { text-decoration: underline; text-underline-offset: 2px; }
+/* Beside the list the office would be too narrow for its wide plan here. */
+@media (max-width: 1260px) {
+  .agents { grid-template-columns: minmax(0, 1fr); }
+  .office { position: static; max-width: none; }
+}
+@media (max-width: 760px) {
+  .agents-page { overflow: visible; }
+  .agents { padding: 12px 12px 28px; }
+  .office__name span, .office__rooms span { font-size: 11px; }
+  .agents__sum { flex-basis: 100%; order: 3; }
+}
+/* End of screen: agents */
 
 /* Hidden always wins over a component's own display rule. */
 :root [hidden][hidden] { display: none; }

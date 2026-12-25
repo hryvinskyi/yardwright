@@ -382,8 +382,11 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_and_where_it_works_is
             "round": 2,
             "checks": {"passed": 4, "total": 5},
             "machine": null,
+            "started": checked["run"]["started"],
         })
     );
+    let started = &checked["run"]["started"]["iso"];
+    assert!(started.is_string(), "{checked}");
 
     report(2, "implementing", json!("The disk is full")).await;
     let stopped = desk.card(item).await;
@@ -453,6 +456,7 @@ async fn a_run_being_made_ready_is_on_the_card_of_its_item_before_there_is_a_cla
                 "machine": works_on,
                 "holder": holder,
                 "mine": mine,
+                "started": shown["started"],
             })
         );
     }
@@ -755,7 +759,7 @@ async fn a_message_written_on_the_board_reaches_the_members_inbox_and_names_the_
 }
 
 #[tokio::test]
-async fn the_board_page_carries_what_its_script_starts_from() {
+async fn the_pages_a_script_draws_carry_what_it_starts_from() {
     let desk = Desk::new().await;
     let item = desk.world.item(&desk.alice, None, "Refund rounding").await;
     let board = desk.browser.get(&desk.world, "/ui/kanban").await;
@@ -780,6 +784,18 @@ async fn the_board_page_carries_what_its_script_starts_from() {
     let window = desk.browser.get(&desk.world, &open).await;
     assert_eq!(window.status, StatusCode::OK);
     assert!(window.text.contains("data-kanban"), "{}", window.text);
+
+    let office = desk.browser.get(&desk.world, "/ui/agents").await;
+    assert_eq!(office.status, StatusCode::OK);
+    let token = format!(
+        r#"data-agents data-api="/ui/api" data-form-token="{}">"#,
+        desk.browser.token
+    );
+    assert!(office.text.contains(&token), "{}", office.text);
+    let here = r#"<a href="/ui/agents" aria-current="page">Agents</a>"#;
+    assert!(office.text.contains(here), "{}", office.text);
+    let without_scripts = r#"<noscript><p class="note">The office needs scripts. Without them, <a class="lnk" href="/ui/claims">Claims</a>"#;
+    assert!(office.text.contains(without_scripts), "{}", office.text);
 
     let gone = desk.browser.get(&desk.world, "/ui/kanban/items/999").await;
     assert_eq!(gone.status, StatusCode::NOT_FOUND);

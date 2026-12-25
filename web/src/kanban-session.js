@@ -6,13 +6,16 @@
  * sight, and says that there are more below otherwise.
  */
 
+import { nameOn } from './agents-crew.js';
 import { runningText } from './amount-text.js';
+import { doingWords } from './kanban-doing.js';
 import { doingNow, entriesOf, groupSizes, isNarrowed, seenOf } from './kanban-entries.js';
 import { EntryView } from './kanban-entry-view.js';
 import { tending } from './kanban-control.js';
 import { pathOf } from './kanban-filter.js';
 import { Anchor, Hidden, Icon, Linked, RunLine, When, plural } from './kanban-parts.js';
 import { useReadingPlace } from './kanban-reading-place.js';
+import { plain } from './kanban-references.js';
 import { RunWhy } from './kanban-run-view.js';
 import { hasAgentAtWork, isAtWork } from './kanban-runs.js';
 import { h, useEffect, useRef, useState } from './preact.js';
@@ -67,23 +70,23 @@ const StateMark = ({ state: { words, atWork, bad } }) => h(
 
 /**
  * The agents of the run, to go from one to another.
- * @param {{ kanban: Kanban, item: number, session: Session, feed: FeedState, working: boolean }} props
+ * @param {{ kanban: Kanban, item: number, name: string, session: Session, feed: FeedState, working: boolean }} props
  */
-function Crew({ kanban, item, session, feed, working }) {
-  /** @param {string | null} helper @param {string} name @param {HelperState} state */
-  const agent = (helper, name, state) => h(Anchor, {
+function Crew({ kanban, item, name, session, feed, working }) {
+  /** @param {string | null} helper @param {string} called @param {HelperState} state */
+  const agent = (helper, called, state) => h(Anchor, {
     key: helper ?? '',
     link: { href: pathOf({ item, session: { run: session.run, helper } }), outside: false },
     open: kanban.open,
     ...(helper === session.helper ? { 'aria-current': /** @type {const} */ ('true') } : {}),
-    children: [h('b', {}, name), h(StateMark, { state })],
+    children: [h('b', {}, called), h(StateMark, { state })],
   });
   return feed.helpers.length === 0
     ? null
     : h(
       'nav',
       { class: 'crew', 'aria-label': 'Agents of this run' },
-      agent(null, 'Main agent', { words: working ? 'At work' : 'Not at work', atWork: working, bad: false }),
+      agent(null, name, { words: working ? 'At work' : 'Not at work', atWork: working, bad: false }),
       feed.helpers.map(({ helper, title, end }) => agent(helper, title, helperStateOf(end, working))),
     );
 }
@@ -134,13 +137,13 @@ function NowLine({ doing: { on, since }, live, clock }) {
     const ticking = setInterval(() => tick((turn) => turn + 1), TICK_MS);
     return () => clearInterval(ticking);
   }, []);
-  const mono = on?.kind === 'call' && on.does !== 'other' && on.does !== 'web';
+  const { words, literal } = doingWords(on);
   return h(
     'p',
     { class: `nowline${live ? '' : ' is-off'}` },
     h('i', { 'aria-hidden': 'true' }),
     h('b', {}, live ? 'Now' : 'Last seen'),
-    h('span', { class: `nowline__what${mono ? ' mono' : ''}` }, on === null ? 'Thinks about the next step' : on.kind === 'helper' ? `Waits for its helper: ${on.title}` : on.title),
+    h('span', { class: `nowline__what${literal ? ' mono' : ''}` }, words),
     h('span', { class: 'nowline__time mono', 'aria-hidden': 'true' }, runningText(clock().getTime() - since.getTime())),
   );
 }
@@ -310,7 +313,7 @@ export function SessionView({ kanban, state, item, session, clock, now }) {
         helper === null ? h(RunLine, { run: run.standing, tended }) : [h(StateMark, { state: helperStateOf(helper.end, working) }), h('span', { class: 'faint' }, `Helper · ${helper.role}`)],
         h('span', { class: 'faint' }, h('span', { class: 'mono' }, run.run), ' · started ', h(When, { at: run.started, now }), run.ended === null ? null : [' · ended ', h(When, { at: run.ended, now })]),
       ),
-      run.mine && feed !== null ? h(Crew, { kanban, item: item.id, session, feed, working }) : null,
+      run.mine && feed !== null ? h(Crew, { kanban, item: item.id, name: nameOn(state.board?.cards ?? [], { id: item.id, title: plain(item.title), ticket: item.ticket }), session, feed, working }) : null,
     ),
     run.mine
       ? h(Steps, {

@@ -303,6 +303,8 @@ async fn an_upload_that_gets_no_turn_is_refused_while_everything_else_is_answere
     let slow = team.attach(&team.alice, "name=a.txt&key=a-1", body);
     let others = async {
         chunks.send(b"first ").await.unwrap();
+        // A body is read in its turn alone, so there is room for more once the turn is taken.
+        drop(chunks.reserve().await.unwrap());
         let crowded = team.attach(&team.bob, "name=b.txt&key=b-1", "b").await;
         assert_error(
             &crowded,

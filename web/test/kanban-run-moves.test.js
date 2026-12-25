@@ -99,9 +99,10 @@ test('a request that came to nothing can be made again only where it can work', 
   assert.equal(mayAsk({ ...atWork, claim: claim({ holder: bob, mine: false }) }, 'stop'), false);
 });
 
-test('a run nothing works on says so in place of its state, unless it is over or the machine held it up', () => {
+test('a run nothing works on says so in place of its state, unless it did its part, is over or the machine held it up', () => {
   const words = (/** @type {Parameters<typeof standing>[0]} */ over) => runLabel(standing(over), 'resting').words;
   assert.equal(words({}), 'Nothing works on it now');
+  assert.equal(words({ state: 'waiting_for_person' }), 'Pull request to review');
   assert.equal(words({ state: 'stopped' }), 'Run stopped');
   assert.equal(words({ heldUp: true }), 'Held up by the machine');
 });

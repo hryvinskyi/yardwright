@@ -324,7 +324,11 @@ export function createKanban({ gateway, address, timer, hidden, newKey, now, onS
 
     /** @param {import('./live-stream.js').StreamState} stream */
     follow(stream) {
-      set({ stream });
+      if (stream === 'ended') {
+        signedOut();
+      } else if (state.stream !== 'ended') {
+        set({ stream });
+      }
     },
 
     /** Shows what the address names, after the browser went back or forward. */
