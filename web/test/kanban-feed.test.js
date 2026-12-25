@@ -12,7 +12,7 @@ const said = (/** @type {number} */ count) => stepsOf(...Array.from({ length: co
 /** A page of the steps numbered `from` to `to`. @param {number} from @param {number} to @param {Partial<StepPage>} [over] */
 const page = (from, to, over = {}) => ({
   kind: /** @type {const} */ ('ok'),
-  value: { steps: said(to).slice(from - 1), more: false, helpers: [], ended: false, full: false, removed: false, ...over },
+  value: { steps: said(to).slice(from - 1), more: false, helpers: [], ended: false, full: false, removed: false, words: null, ...over },
 });
 
 /**
@@ -23,7 +23,7 @@ function watching() {
   const asked = [];
   /** @type {{ run: () => void, ms: number } | null} */
   let waiting = null;
-  const seen = { hidden: false, signedOut: 0 };
+  const seen = { hidden: false, signedOut: 0, changed: () => {} };
   const feed = openFeed({
     read: (_, side) => new Promise((resolve) => {
       asked.push({
@@ -44,7 +44,7 @@ function watching() {
       },
     },
     hidden: () => seen.hidden,
-    onChange: () => {},
+    onChange: () => seen.changed(),
     onSignedOut: () => {
       seen.signedOut += 1;
     },
@@ -119,6 +119,37 @@ test('word of news has it read at once, also after a read that is under way, and
   assert.equal(wait(), 4500);
 });
 
+test('what the agent has not heard yet shows and goes though no step came with it', async () => {
+  const { feed, latest, ring } = watching();
+  const words = { key: 'w-1', text: 'Keep it', saidAt: new Date(0), taken: false };
+  await latest().answer(page(1, 1));
+  for (const now of [words, { ...words, taken: true }, null]) {
+    ring();
+    await latest().answer(page(2, 1, { words: now }));
+    assert.deepEqual(feed.state().words, now);
+  }
+});
+
+test('who asked for news is told once a read that began after it has ended, and also when none will', async () => {
+  const { feed, asked, latest, seen } = watching();
+  /** @type {string[]} */
+  const told = [];
+  const ask = (/** @type {string} */ name) => void feed.news().then(() => told.push(name));
+  ask('first');
+  await latest().answer(page(1, 1));
+  assert.deepEqual([asked.length, told], [2, []], 'the read under way began before');
+  await latest().answer(page(2, 1));
+  assert.deepEqual(told, ['first']);
+
+  seen.hidden = true;
+  ask('hidden');
+  await new Promise(setImmediate);
+  seen.hidden = false;
+  ask('signed out');
+  await latest().answer({ kind: 'signed-out' });
+  assert.deepEqual(told, ['first', 'hidden', 'signed out']);
+});
+
 test('the end of a helper shows when no step came with it', async () => {
   const { feed, latest, ring } = watching();
   const helper = { helper: 'h-1', role: 'Explore', title: 'Find the rounding' };
@@ -167,6 +198,35 @@ test('a read that fails keeps what was read and is made again', async () => {
   ring();
   await latest().answer(page(3, 2));
   assert.equal(feed.state().status, 'shown');
+});
+
+/** The fault that `act` leaves to the page. @param {() => Promise<void>} act */
+async function faultOf(act) {
+  const others = process.listeners('unhandledRejection');
+  process.removeAllListeners('unhandledRejection');
+  try {
+    const fault = new Promise((resolve) => {
+      process.once('unhandledRejection', resolve);
+    });
+    await act();
+    return await fault;
+  } finally {
+    others.forEach((listener) => process.on('unhandledRejection', listener));
+  }
+}
+
+test('a page that failed to show what was read is a fault of its own, and what comes next is read', async () => {
+  const { feed, asked, seen, latest, numbers } = watching();
+  const broken = new Error('not drawn');
+  seen.changed = () => {
+    throw broken;
+  };
+  assert.equal(await faultOf(() => latest().answer(page(1, 1))), broken);
+  seen.changed = () => {};
+  feed.news();
+  assert.equal(asked.length, 2);
+  await latest().answer(page(2, 2));
+  assert.deepEqual(numbers(), [1, 2]);
 });
 
 test('steps that were removed meanwhile are no longer shown', async () => {

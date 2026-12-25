@@ -19,6 +19,7 @@ import { planMove } from './kanban-moves.js';
 import { copyPicked, startedFrom } from './kanban-new-item.js';
 import { ITEM_CHANGED, createdItem } from './kanban-outcomes.js';
 import { createReads } from './kanban-reads.js';
+import { discardOf } from './kanban-requests.js';
 import { createSending } from './kanban-sending.js';
 import { createUploads } from './kanban-uploads.js';
 
@@ -83,6 +84,9 @@ const SAID_MS = 5000;
 
 /** The requests a machine of the viewer's is asked for. @type {ReadonlySet<import('./kanban-requests.js').Ask>} */
 const ASKS_MACHINE = new Set(/** @type {const} */ (['claim', 'stop', 'resume']));
+
+/** The requests that only the steps of a run show. @type {ReadonlySet<import('./kanban-requests.js').Ask>} */
+const OF_STEPS = new Set(/** @type {const} */ (['tell', 'untell']));
 
 /**
  * What each request is about when nothing was picked with it, for those that depend on what the card
@@ -224,6 +228,10 @@ export function createKanban({ gateway, address, timer, hidden, newKey, now, onS
    * @param {import('./kanban-requests.js').Ask} ask
    */
   const readBack = async (ask) => {
+    if (OF_STEPS.has(ask)) {
+      await reads.newSteps();
+      return;
+    }
     const machines = control.news();
     await Promise.all([reads.all(), ...(ASKS_MACHINE.has(ask) || ask === 'withdraw' ? [machines] : [])]);
   };
@@ -285,7 +293,7 @@ export function createKanban({ gateway, address, timer, hidden, newKey, now, onS
 
   const uploads = createUploads({
     upload: gateway.upload,
-    discard: (item, file) => gateway.send({ method: 'DELETE', path: `/items/${item}/files/${file}?draft=true` }),
+    discard: (item, file) => gateway.send(discardOf(item, file)),
     newKey,
     now,
     readBack: () => reads.all(),

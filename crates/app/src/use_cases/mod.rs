@@ -92,6 +92,7 @@ mod run_orders;
 mod run_questions;
 mod run_start;
 mod run_steps;
+mod run_words;
 mod sent_status;
 mod set_stage;
 mod slots;
@@ -237,6 +238,7 @@ pub use run_listeners::{ListenInput, ListenerOrders, RunListeners};
 pub use run_orders::{RunControl, RunOrderAsk, RunOrders, ShownOrder};
 pub use run_questions::{QuestionChannel, RunQuestion, RunQuestions};
 pub use run_steps::{RunFeed, RunSteps, StepsTaken};
+pub use run_words::RunWordsKept;
 pub use sent_status::{RecipientStatus, SentStatus, SentStatusView};
 pub use set_stage::{SetStage, SetStageInput, StageSet};
 pub use slots::{
@@ -320,6 +322,8 @@ pub struct UseCases {
     pub subtasks: Subtasks,
     /// See [`RunSteps`].
     pub run_steps: RunSteps,
+    /// See [`RunWordsKept`].
+    pub run_words: RunWordsKept,
     /// See [`RunListeners`].
     pub run_listeners: RunListeners,
     /// See [`RunOrders`].
@@ -557,6 +561,7 @@ impl UseCases {
             reported_runs: ReportedRuns::new(deps),
             subtasks: Subtasks::new(deps),
             run_steps: RunSteps::new(deps),
+            run_words: RunWordsKept::new(deps),
             run_listeners: RunListeners::new(deps),
             run_orders: RunOrders::new(deps),
             run_questions: RunQuestions::new(deps),

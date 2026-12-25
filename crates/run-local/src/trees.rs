@@ -17,6 +17,10 @@ use yw_run::{PublicationTarget, RunKey, Workplace};
 
 use crate::supervise::{CaptureError, NEVER, capture};
 
+mod brought_back;
+
+pub use brought_back::Standing;
+
 /// How many branches one item may have from attempts before this one.
 const MOST_ATTEMPTS: u32 = 100;
 

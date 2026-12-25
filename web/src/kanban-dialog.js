@@ -88,7 +88,7 @@ const explained = (words) => () => [words === undefined ? null : h('p', { class:
  * @property {(props: BodyProps) => Fields} useFields a hook, called on every draw of its dialog
  */
 
-/** The requests that open a dialog. @typedef {Exclude<Ask, 'edit' | 'note' | 'edit-note' | 'react' | 'follow' | 'unfollow' | 'withdraw'>} Asking */
+/** The requests that open a dialog. @typedef {Exclude<Ask, 'edit' | 'note' | 'edit-note' | 'react' | 'follow' | 'unfollow' | 'withdraw' | 'tell' | 'untell'>} Asking */
 
 /** @type {Readonly<Record<Asking, Dialog>>} */
 const DIALOGS = Object.freeze({

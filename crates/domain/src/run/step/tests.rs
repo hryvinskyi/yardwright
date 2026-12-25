@@ -116,4 +116,11 @@ fn a_step_travels_as_one_object_that_names_its_kind() {
     )
     .unwrap();
     assert_eq!(lost.body, RunStepBody::Lost);
+
+    let told: RunStep = serde_json::from_str(
+        r#"{"seq":14,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"told","text":{"start":"Keep it."}}"#,
+    )
+    .unwrap();
+    let text = StepText::of("Keep it.");
+    assert_eq!(told.body, RunStepBody::Told { text });
 }

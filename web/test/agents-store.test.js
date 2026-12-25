@@ -42,7 +42,7 @@ function page(first) {
       item: async () => ({ kind: 'missing' }),
       steps: async ({ run: key }) => {
         asked.push(key);
-        return { kind: 'ok', value: { steps: [], more: false, helpers: [{ helper: 'h-1', role: 'tester', title: 'Write the tests', end: null }], ended: false, full: false, removed: false } };
+        return { kind: 'ok', value: { steps: [], more: false, helpers: [{ helper: 'h-1', role: 'tester', title: 'Write the tests', end: null }], ended: false, full: false, removed: false, words: null } };
       },
       control: async () => (answers === 'signed-out' ? { kind: answers } : { kind: 'ok', value: { machines, orders: [] } }),
     },

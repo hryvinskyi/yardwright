@@ -62,8 +62,8 @@ INSERT INTO claims (project_id, item_id, member_id, session_id, host, areas, cla
         '["paging"]', '{"search":1044}', 'r-000000000001');
 INSERT INTO claim_pending VALUES ({p}, 'billing', ~51, ~52, 1045, 1046, ~31);
 INSERT INTO threads VALUES
-    ({p}, ~31, 'The sort', ~51, ~11, 0, 1050),
-    ({p}, ~32, 'The week', NULL, NULL, 1, 1051);
+    ({p}, ~31, 'The sort', ~51, ~11, 0, 1050, 'key-31'),
+    ({p}, ~32, 'The week', NULL, NULL, 1, 1051, NULL);
 INSERT INTO thread_recipients VALUES ({p}, ~31, ~12);
 INSERT INTO messages VALUES
     ({p}, ~41, ~31, ~11, 'alice', 'May I take billing?', 1052, 'urgent', 1),
@@ -129,6 +129,8 @@ INSERT INTO run_orders VALUES
         '[]', NULL, 1108, NULL, NULL, NULL, NULL);
 INSERT INTO run_steps VALUES
     ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}');
+INSERT INTO run_words VALUES
+    ({p}, 'r-0123456789ab', 'w-1', 'Keep the old button.', 1109, NULL, NULL);
 INSERT INTO run_items VALUES ({p}, 'r-0123456789ab', 0, ~51, 1105);
 INSERT INTO tracker_tokens VALUES
     ({p}, ~11, X'0102030405060708', X'0A0B', X'0C0D{p}', 'alice-gh', 'repo', 1110, 1111, 1112,

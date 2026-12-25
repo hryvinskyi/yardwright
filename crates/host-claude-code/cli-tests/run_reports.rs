@@ -131,6 +131,7 @@ fn the_server_hears_where_a_run_stands_until_its_pull_request_is_merged() {
         "helper: Find who charges fees",
         "said: I skip a refund of zero.",
         "helper Stopped",
+        "said: The browser tests were not run here.",
         "checking 1",
         "tests: true",
         "reviewing 1 by Claude Code",
@@ -229,6 +230,32 @@ fn a_server_that_keeps_no_runs_is_told_once_and_the_run_goes_on() {
 }
 
 #[test]
+fn a_server_that_keeps_no_words_for_runs_is_asked_once_and_the_run_goes_on() {
+    let lab = lab(true);
+    let (_, key) = asking(&lab, 97);
+    let path = format!("/v1/runs/{key}/words/take");
+    let before = lab.server.requests_to(&path);
+    lab.server.omit_route_once("POST", &path);
+    let answered = lab.yw(&["run", "answer", &key, "No fee is charged."]);
+    assert!(answered.status.success(), "{}", text(&answered.stderr));
+    assert!(text(&answered.stdout).contains("waits for you on acme/api#"));
+    assert_eq!(lab.server.requests_to(&path), before + 1);
+}
+
+#[test]
+fn a_server_that_fails_to_say_whether_anything_was_said_is_asked_again_and_the_run_goes_on() {
+    let lab = lab(true);
+    let (_, key) = asking(&lab, 98);
+    let path = format!("/v1/runs/{key}/words/take");
+    let before = lab.server.requests_to(&path);
+    lab.server.refuse_once("POST", &path);
+    let answered = lab.yw(&["run", "answer", &key, "No fee is charged."]);
+    assert!(answered.status.success(), "{}", text(&answered.stderr));
+    assert!(text(&answered.stdout).contains("waits for you on acme/api#"));
+    assert!(lab.server.requests_to(&path) > before + 1);
+}
+
+#[test]
 fn a_run_cut_off_tells_that_steps_were_lost_and_goes_on_after_the_last_whole_one() {
     let lab = lab(true);
     let item = lab.item(94, "Skip refunds of zero");
@@ -246,7 +273,7 @@ fn a_run_cut_off_tells_that_steps_were_lost_and_goes_on_after_the_last_whole_one
     let told = steps(&lab, &key);
     let started = ["preparing 1", "implementing 1 by Claude Code", "lost"];
     assert_eq!(told[..3], started);
-    assert_eq!(told[3..].first().unwrap(), "checking 1");
+    assert_eq!(told[4..].first().unwrap(), "checking 1");
     assert_eq!(told.last().unwrap(), "waiting_for_person 1");
 }
 

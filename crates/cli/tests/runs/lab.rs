@@ -22,9 +22,9 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// it ends the run's process right after it opened one, once; `state` holds the status response.
 /// Its one check, `tests`, judges the commit asked about: it refuses one whose `refund.rs` lacks the
 /// word in the file `ci-wants`, and with a file `ci-flaky` the first run of it fails whatever the
-/// commit holds. While a file `ci-slow` is there, the check still runs. `comments` keeps what was
-/// said on the pull request, `title` and `body` its text. A file `stop-in-log` has the run's process
-/// asked to stop while it reads a job's log, once. With a file `refuse-text` it changes no text;
+/// commit holds. While a file `ci-slow` is there, the check still runs; when it says `merge`, only
+/// on a merge. `comments` keeps what was said on the pull request, `title` and `body` its text. A
+/// file `stop-in-log` has the run's process asked to stop while it reads a job's log, once. With a file `refuse-text` it changes no text;
 /// with `lose-text` it changes it and fails, as a connection lost before the answer came would. A
 /// file `ci-advisories` adds a check `advisories` that refuses every commit but one that holds the
 /// file it names, and `retargeted` holds another base the pull request was given. With a file
@@ -34,7 +34,8 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// its place, and with `typed-base` one that somebody finished in GitHub's editor, which signs it as
 /// its own. With a file `base-moves` the base gets one more commit once its merge is made, and
 /// `advisories` refuses every commit that is not of the base while `ci-advisories-of-work` is there.
-/// A file `crash-base` ends the run's process once the forge has taken its request, once.
+/// A file `crash-base` ends the run's process once the forge has taken its request, once. The merge
+/// does not land while a file `base-waits` is there.
 const GH: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 [ "$1 $2" = 'api --method' ] || exit 2
@@ -114,7 +115,7 @@ case "$method $endpoint" in
   done
   load_state
   base=$(cat "$here/retargeted" 2>/dev/null)
-  if [ -f "$here/base-comes" ]; then
+  if [ -f "$here/base-comes" ] && [ ! -f "$here/base-waits" ]; then
     at_remote update-ref "refs/heads/$head" "$(cat "$here/base-comes")"; rm "$here/base-comes"
   fi
   printf 'HTTP/2 200 OK\r\n\r\n'
@@ -128,7 +129,7 @@ case "$method $endpoint" in
   fi
   if [ -f "$here/ci-flaky" ] && [ "$id" = 100 ]; then conclusion=$(cat "$here/ci-flaky"); fi
   if [ -f "$here/ci-breaks-with" ] && at_remote cat-file -e "$sha:$(cat "$here/ci-breaks-with")"; then conclusion=failure; fi
-  if [ -f "$here/ci-slow" ]; then
+  if [ -f "$here/ci-slow" ] && { [ ! -s "$here/ci-slow" ] || at_remote rev-parse -q --verify "$sha^2" > /dev/null; }; then
     touch "$here/ci-asked"
     answer '200 OK' '{"check_runs":[{"id":100,"name":"tests","status":"in_progress","conclusion":null}]}'
     exit 0

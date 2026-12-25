@@ -86,6 +86,8 @@ const SAID = Object.freeze({
   stop: ({ label }, body) => asked(body.order, `stops the run of ${label}`),
   resume: ({ label }, body) => asked(body.order, `goes on with ${label}`),
   withdraw: () => 'The request is cleared.',
+  tell: () => '',
+  untell: () => 'Taken back. The agent did not hear it.',
   hold: ({ label }, body) => (body.blocked_by === undefined
     ? `${label} is on hold.`
     : `${label} waits until that item is done.`),
@@ -138,7 +140,8 @@ export const saidOf = (ask, subject, body, filled, nameOf) => SAID[ask](subject,
 const UNSEEN = Object.freeze({
   new: 'No answer came, so it may or may not be created. Send it again as it is: nothing is created twice.',
   note: 'No answer came, so the comment may or may not be there. Send it again as it is: it is added once.',
-  write: 'No answer came, so the message may or may not be sent. Look for it in your Inbox before you send it again.',
+  tell: 'No answer came, so the agent may or may not be told. Send it again as it is: it is told once.',
+  write: 'No answer came, so the message may or may not be sent. Send it again as it is: it is sent once.',
 });
 
 /**

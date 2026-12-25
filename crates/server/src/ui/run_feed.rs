@@ -6,10 +6,13 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 use yw_app::ports::{StepPage, StepsOf};
-use yw_domain::run::RunHelper;
+use yw_domain::item::SendingKey;
 use yw_domain::run::step::{HelperEnd, RunStep, StepId, StepLine};
+use yw_domain::run::words::{KeptWords, RunWords};
+use yw_domain::run::{RunHelper, RunState};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
@@ -74,6 +77,33 @@ struct FeedAnswer {
     full: bool,
     /// Whether it had steps that are no longer kept here.
     removed: bool,
+    /// What the viewer said to it and it has not written down yet.
+    words: Option<WordsView>,
+}
+
+/// What waits to be heard by a run.
+#[derive(Serialize)]
+struct WordsView {
+    /// What a change of it or taking it back names it by.
+    key: SendingKey,
+    text: RunWords,
+    /// When it was said.
+    #[serde(serialize_with = "time::serde::rfc3339::serialize")]
+    said_at: OffsetDateTime,
+    /// Whether the run is writing it down now, when it can no longer be changed.
+    taken: bool,
+}
+
+impl WordsView {
+    /// What waits at `now` for a run that stands at `state`.
+    fn of(words: KeptWords, state: RunState, now: OffsetDateTime) -> Self {
+        Self {
+            taken: !words.are_free(state, now),
+            key: words.said.key,
+            text: words.said.text,
+            said_at: words.said_at,
+        }
+    }
 }
 
 /// A helper of a run.
@@ -124,6 +154,8 @@ pub async fn steps(
         .run_steps
         .read(&actor, run, &query.whose()?, query.page()?)
         .await?;
+    let stands = feed.run.report.standing.state;
+    let now = state.clock.now();
     Ok(reply(
         StatusCode::OK,
         &FeedAnswer {
@@ -133,6 +165,7 @@ pub async fn steps(
             ended: feed.run.ended_at.is_some(),
             full: feed.run.steps.full,
             removed: feed.run.steps.removed,
+            words: feed.words.map(|words| WordsView::of(words, stands, now)),
         },
     ))
 }

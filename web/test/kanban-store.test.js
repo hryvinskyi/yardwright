@@ -94,7 +94,7 @@ test('word of a change to the item has the steps of the run in its window read a
   kanban.refresh();
   items[0]?.answer(withRuns(1, { 'r-1': 'mine' }));
   await settle();
-  steps[0]?.({ kind: 'ok', value: { steps: [], more: false, helpers: [], ended: false, full: false, removed: false } });
+  steps[0]?.({ kind: 'ok', value: { steps: [], more: false, helpers: [], ended: false, full: false, removed: false, words: null } });
   await settle();
   assert.deepEqual(read, ['r-1'], 'the next read is due later');
 
@@ -311,12 +311,12 @@ test('a change without an answer is not called done, and the board is read to se
   assert.equal(boards.length, 1);
 });
 
-test('a message without an answer is looked for in the Inbox, and is not sent again by itself', async () => {
+test('a message without an answer stays typed for its reader, and is not sent again by itself', async () => {
   const { kanban, sent } = await showing([card({ id: 1 })], { change: { kind: 'unknown' } });
   const typed = /** @type {const} */ ([['to', 'bob'], ['subject', '#1'], ['body', 'Half up?']]);
   kanban.keep('write', 1, typed, 'bob');
   const answer = await kanban.send('write', { id: 1, label: '#1' }, filledWith(typed), [], 'bob');
-  assert.match(answer.kind === 'refused' ? answer.why : '', /look for it in your Inbox/i);
+  assert.match(answer.kind === 'refused' ? answer.why : '', /send it again as it is/i);
   assert.equal(sent.length, 1);
   assert.deepEqual(kanban.draft('write', 1, 'bob'), typed);
   assert.deepEqual(kanban.draft('write', 1, 'carol'), [], 'what was written to one is not offered to another');

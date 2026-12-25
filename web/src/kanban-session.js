@@ -18,6 +18,7 @@ import { useReadingPlace } from './kanban-reading-place.js';
 import { plain } from './kanban-references.js';
 import { RunWhy } from './kanban-run-view.js';
 import { hasAgentAtWork, isAtWork } from './kanban-runs.js';
+import { Tell } from './kanban-tell.js';
 import { h, useEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
@@ -316,20 +317,25 @@ export function SessionView({ kanban, state, item, session, clock, now }) {
       run.mine && feed !== null ? h(Crew, { kanban, item: item.id, name: nameOn(state.board?.cards ?? [], { id: item.id, title: plain(item.title), ticket: item.ticket }), session, feed, working }) : null,
     ),
     run.mine
-      ? h(Steps, {
-        key: `${session.run} ${session.helper ?? ''}`,
-        kanban,
-        item: item.id,
-        run,
-        session,
-        feed: feed ?? NOT_READ,
-        control,
-        live: state.stream === 'live' && feed?.status !== 'failed',
-        working,
-        folds: folds.current,
-        clock,
-        now,
-      })
+      ? [
+        h(Steps, {
+          key: `${session.run} ${session.helper ?? ''}`,
+          kanban,
+          item: item.id,
+          run,
+          session,
+          feed: feed ?? NOT_READ,
+          control,
+          live: state.stream === 'live' && feed?.status !== 'failed',
+          working,
+          folds: folds.current,
+          clock,
+          now,
+        }),
+        session.helper === null && feed?.isRead === true && state.board?.writable === true
+          ? h(Tell, { key: `tell ${session.run}`, kanban, item, run, words: feed.words, now })
+          : null,
+      ]
       : h(Instead, {
         title: `This run is ${run.holder.handle}’s`,
         text: 'What an agent did step by step is shown to the member who runs it, and to nobody else.',
@@ -340,10 +346,12 @@ export function SessionView({ kanban, state, item, session, clock, now }) {
 /** What is known of the steps before the first of them is asked for. @type {Readonly<FeedState>} */
 const NOT_READ = Object.freeze({
   status: 'reading',
+  isRead: false,
   steps: [],
   older: false,
   readingOlder: false,
   helpers: [],
   full: false,
   removed: false,
+  words: null,
 });

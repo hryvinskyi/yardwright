@@ -57,20 +57,21 @@ const UNSENT = Object.freeze({ sending: false, refusal: null, done: 0 });
 /**
  * The requests that are about what was picked with them: one hold of an item, one run of it, one
  * request to a machine, the item it is taken out of, one thing it waits for, one link, one pull request,
- * one comment or a reaction to it, one file, whom a message goes to, or what a new item is started from.
+ * one comment or a reaction to it, one file, whom a message goes to, which run is told something, or what
+ * a new item is started from.
  * @type {ReadonlySet<Ask>}
  */
 const OF_PICK = new Set(/** @type {const} */ ([
   'new', 'lift', 'stop', 'resume', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
-  'remove-file',
+  'remove-file', 'tell', 'untell',
 ]));
 
 /**
- * The requests that are refused because the comment they are about is another by now, or gone: what
- * the window shows is read again then.
+ * The requests that are refused because the words they are about, of a comment or to an agent, are
+ * others by now, or gone: what the window shows is read again then.
  * @type {ReadonlySet<Ask>}
  */
-const OF_COMMENT = new Set(/** @type {const} */ (['edit-note', 'delete-note', 'react']));
+const OF_WORDS = new Set(/** @type {const} */ (['edit-note', 'delete-note', 'react', 'tell', 'untell']));
 
 /**
  * The request a form is about. Each hold of an item is lifted by a request of its own, and so are its
@@ -209,7 +210,7 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, say,
           return refuse(form, { why: 'Your session ended. Sign in again.', similar });
         }
         if (answer.kind === 'refused') {
-          if (OF_COMMENT.has(ask)) {
+          if (OF_WORDS.has(ask)) {
             readBack(ask);
           }
           if (answer.code === FILE_GONE) {

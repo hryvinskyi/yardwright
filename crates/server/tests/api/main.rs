@@ -56,6 +56,8 @@ mod run_claims;
 #[cfg(test)]
 mod run_orders;
 #[cfg(test)]
+mod run_words;
+#[cfg(test)]
 mod runs;
 #[cfg(test)]
 mod search;

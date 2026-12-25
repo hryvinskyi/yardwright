@@ -1,0 +1,208 @@
+//! What a member says to the agent of a run of theirs (`/v1/runs/{run}/words`, and the same under
+//! `/ui/api`): it waits for the process at the run's work, which is given it until it says it has
+//! it, and nobody but the run's own member meets any of it.
+
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+use time::Duration;
+
+use yw_domain::member::Role;
+
+use crate::support::{Person, World, assert_error};
+use crate::ui_support::{Browser, sign_in};
+
+const RUN: &str = "/v1/runs/r-0123456789ab";
+const WORDS: &str = "/v1/runs/r-0123456789ab/words";
+const IN_BROWSER: &str = "/ui/api/runs/r-0123456789ab";
+
+/// The admin alice, and bob with a browser and a run of his that an agent works on.
+struct Desk {
+    world: World,
+    alice: Person,
+    bob: Person,
+    browser: Browser,
+    item: u64,
+}
+
+impl Desk {
+    async fn new() -> Self {
+        let world = World::new().await;
+        let alice = world.project("acme", "alice").await;
+        let bob = world.member(&alice, "bob", Role::Member).await;
+        let item = world.item(&alice, None, "Round the bill").await;
+        let browser = sign_in(&world, &bob).await;
+        let desk = Self {
+            world,
+            alice,
+            bob,
+            browser,
+            item,
+        };
+        desk.comes_to(1, "implementing").await;
+        desk
+    }
+
+    async fn comes_to(&self, seq: u64, state: &str) {
+        let report = json!({
+            "seq": seq,
+            "items": [{"item": self.item, "claimed_at": null}],
+            "state": state,
+            "round": 1,
+        });
+        let answer = self.world.put(&self.bob, RUN, report).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    }
+
+    /// What the page is shown of what waits.
+    async fn waits(&self) -> Value {
+        let path = format!("{IN_BROWSER}/steps");
+        let feed = self
+            .browser
+            .script(&self.world, Method::GET, &path, None)
+            .await;
+        assert_eq!(feed.status, StatusCode::OK, "{}", feed.body);
+        feed.body["words"].clone()
+    }
+
+    /// What the process at the run's work is given.
+    async fn is_given(&self) -> Value {
+        let path = format!("{WORDS}/take");
+        let answer = self.world.post(&self.bob, &path, json!({})).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+        answer.body["words"].clone()
+    }
+}
+
+fn words(key: &str) -> Value {
+    json!({"key": key, "text": "Keep the old button."})
+}
+
+#[tokio::test]
+async fn words_from_the_browser_are_given_to_the_run_until_it_says_it_has_them() {
+    let desk = Desk::new().await;
+    assert_eq!(desk.waits().await, Value::Null);
+    assert_eq!(desk.is_given().await, Value::Null);
+    let path = format!("{IN_BROWSER}/words");
+    for _ in 0..2 {
+        let said = desk
+            .browser
+            .script(&desk.world, Method::PUT, &path, Some(words("w-1")))
+            .await;
+        assert_eq!(said.status, StatusCode::OK, "{}", said.body);
+    }
+    let read = desk.world.get(&desk.bob, WORDS).await;
+    assert_eq!(read.body["words"], words("w-1"), "{}", read.body);
+    assert_eq!(desk.waits().await["taken"], false);
+    for _ in 0..2 {
+        assert_eq!(desk.is_given().await, words("w-1"));
+    }
+    assert_eq!(desk.waits().await["taken"], true);
+    let late = format!("{path}?key=w-1");
+    let late = desk
+        .browser
+        .script(&desk.world, Method::DELETE, &late, None)
+        .await;
+    assert_error(&late, StatusCode::CONFLICT, "run_words_heard");
+
+    let heard = format!("{WORDS}/heard");
+    for (key, waits_on) in [("w-0", true), ("w-1", false), ("w-1", false)] {
+        let answer = desk
+            .world
+            .post(&desk.bob, &heard, json!({"key": key}))
+            .await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+        assert_eq!(desk.waits().await.is_object(), waits_on, "{key}");
+    }
+    let again = desk.world.put(&desk.bob, WORDS, words("w-1")).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    let read = desk.world.get(&desk.bob, WORDS).await;
+    assert_eq!(read.body["words"], Value::Null);
+    assert_eq!(desk.is_given().await, Value::Null);
+}
+
+#[tokio::test]
+async fn words_nobody_has_yet_are_changed_and_taken_back_and_others_wait_their_turn() {
+    let desk = Desk::new().await;
+    let (world, bob) = (&desk.world, &desk.bob);
+    world.put(bob, WORDS, words("w-1")).await;
+    let second = world.put(bob, WORDS, words("w-2")).await;
+    assert_error(&second, StatusCode::CONFLICT, "run_words_wait");
+    let changed = json!({"key": "w-2", "text": "Drop it.", "instead_of": "w-1"});
+    let changed = world.put(bob, WORDS, changed).await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.body);
+    assert_eq!(desk.waits().await["text"], "Drop it.");
+    for _ in 0..2 {
+        let gone = world.delete(bob, &format!("{WORDS}?key=w-2")).await;
+        assert_eq!(gone.status, StatusCode::OK, "{}", gone.body);
+    }
+    assert_eq!(desk.waits().await, Value::Null);
+
+    for (seq, state, code) in [
+        (2, "waiting_for_answer", "run_asks"),
+        (3, "stopped", "run_over"),
+    ] {
+        desk.comes_to(seq, state).await;
+        let refused = world.put(bob, WORDS, words("w-3")).await;
+        assert_error(&refused, StatusCode::CONFLICT, code);
+    }
+}
+
+#[tokio::test]
+async fn what_a_run_asked_for_and_never_wrote_down_can_be_put_away_once_nobody_works_on_it() {
+    for (seq, state) in [(2, "failed"), (2, "waiting_for_person")] {
+        let desk = Desk::new().await;
+        desk.world.put(&desk.bob, WORDS, words("w-1")).await;
+        desk.is_given().await;
+        desk.comes_to(seq, state).await;
+        desk.world.fakes.clock.advance(Duration::minutes(1));
+        assert_eq!(desk.waits().await["taken"], false, "{state}");
+        let path = format!("{WORDS}?key=w-1");
+        let away = desk.world.delete(&desk.bob, &path).await;
+        assert_eq!(away.status, StatusCode::OK, "{state}: {}", away.body);
+    }
+}
+
+#[tokio::test]
+async fn another_members_run_hears_nothing_in_the_words_of_one_there_is_not() {
+    let desk = Desk::new().await;
+    desk.world.put(&desk.bob, WORDS, words("w-1")).await;
+    let missing = "/v1/runs/r-ba9876543210/words";
+    let message = |answer: &crate::support::Answer, run: &str| {
+        let text = answer.body["error"]["message"].as_str().unwrap();
+        text.replace(run, "r")
+    };
+    let unknown = desk.world.put(&desk.alice, missing, words("w-2")).await;
+    let unknown = message(&unknown, "r-ba9876543210");
+    let (world, alice) = (&desk.world, &desk.alice);
+    for answer in [
+        world.get(alice, WORDS).await,
+        world.put(alice, WORDS, words("w-2")).await,
+        world.delete(alice, &format!("{WORDS}?key=w-1")).await,
+        world.post(alice, &format!("{WORDS}/take"), json!({})).await,
+        world
+            .post(alice, &format!("{WORDS}/heard"), json!({"key": "w-1"}))
+            .await,
+    ] {
+        assert_error(&answer, StatusCode::NOT_FOUND, "not_found");
+        assert_eq!(message(&answer, "r-0123456789ab"), unknown);
+    }
+    assert_eq!(desk.waits().await["taken"], false);
+}
+
+#[tokio::test]
+async fn words_that_break_a_rule_are_refused_naming_the_field() {
+    let desk = Desk::new().await;
+    for (body, field) in [
+        (json!({"text": "Yes"}), "key"),
+        (json!({"key": "w 1", "text": "Yes"}), "key"),
+        (json!({"key": "w-1", "text": " \n"}), "text"),
+        (
+            json!({"key": "w-1", "text": "Yes", "instead_of": ""}),
+            "instead_of",
+        ),
+    ] {
+        let answer = desk.world.put(&desk.bob, WORDS, body).await;
+        assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
+        assert_eq!(answer.body["error"]["details"]["field"], field);
+    }
+}

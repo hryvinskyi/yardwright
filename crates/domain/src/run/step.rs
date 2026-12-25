@@ -465,6 +465,11 @@ pub enum RunStepBody {
         /// Its questions.
         text: StepText,
     },
+    /// The person who runs it told the agent something, unasked.
+    Told {
+        /// What they said.
+        text: StepText,
+    },
     /// The agent ended before its answer, and the run starts it again.
     CutOff,
     /// Steps before this one were lost: the process that wrote them down ended early.
@@ -511,7 +516,7 @@ impl RunStepBody {
         let some = |text: &Option<StepText>| text.as_ref().map_or(0, StepText::held);
         match self {
             Self::Entered { .. } | Self::CutOff | Self::Lost => 0,
-            Self::Said { text } | Self::Asked { text } => text.held(),
+            Self::Said { text } | Self::Asked { text } | Self::Told { text } => text.held(),
             Self::Thought { text, .. } => some(text),
             Self::Planned { entries } => {
                 let lengths = entries

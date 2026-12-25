@@ -346,7 +346,25 @@ fn stage_metrics_keep_reported_model_and_measured_work_across_wait_and_resume() 
 }
 
 pub(super) fn prepared_slot(lab: &Lab) -> std::path::PathBuf {
-    let tree = lab.root.path().join("api-worktrees/worktree1");
+    let [slot] = prepared_slots(lab, ["worktree1"]);
+    slot
+}
+
+/// The slots of a pool that holds these, all free.
+pub(super) fn prepared_slots<const N: usize>(
+    lab: &Lab,
+    names: [&str; N],
+) -> [std::path::PathBuf; N] {
+    write(
+        &lab.api,
+        ".git/yw/worktrees.toml",
+        &format!("[worktrees]\ncount = {N}\nprepare = 'false'\nreset = 'true'\nbase = 'main'\n"),
+    );
+    names.map(|name| slot(lab, name))
+}
+
+fn slot(lab: &Lab, name: &str) -> std::path::PathBuf {
+    let tree = lab.root.path().join("api-worktrees").join(name);
     git(
         &lab.api,
         &[
@@ -357,7 +375,7 @@ pub(super) fn prepared_slot(lab: &Lab) -> std::path::PathBuf {
             "HEAD",
         ],
     );
-    let name = WorktreeName::parse("worktree1").unwrap();
+    let name = WorktreeName::parse(name).unwrap();
     write_marker(
         &GitDirs::at(&tree).unwrap(),
         &PoolWorktree {
@@ -366,11 +384,6 @@ pub(super) fn prepared_slot(lab: &Lab) -> std::path::PathBuf {
         },
     )
     .unwrap();
-    write(
-        &lab.api,
-        ".git/yw/worktrees.toml",
-        "[worktrees]\ncount = 1\nprepare = 'false'\nreset = 'true'\nbase = 'main'\n",
-    );
     tree
 }
 

@@ -596,3 +596,39 @@ export async function sendSteps(baseUrl, token, run, from, steps) {
     await send(baseUrl, token, 'POST', `/v1/runs/${run}/steps`, { steps: part }, 200);
   }
 }
+
+/**
+ * Says something to a run, as its member does from another place than the page.
+ * @param {string} baseUrl
+ * @param {string} token the bearer token of the member who runs it
+ * @param {string} run
+ * @param {string} key the name of this sending
+ * @param {string} text
+ * @param {string} [insteadOf] the name under which what waits was sent, when this replaces it
+ */
+export async function sayToRun(baseUrl, token, run, key, text, insteadOf) {
+  await send(baseUrl, token, 'PUT', `/v1/runs/${run}/words`, { key, text, instead_of: insteadOf }, 200);
+}
+
+/**
+ * Asks what a member said to their run, as the process at its work does between two pieces of it.
+ * @param {string} baseUrl
+ * @param {string} token the bearer token of the member who runs it
+ * @param {string} run
+ * @returns {Promise<{ key: string, text: string }>}
+ */
+export async function takeWords(baseUrl, token, run) {
+  const body = await send(baseUrl, token, 'POST', `/v1/runs/${run}/words/take`, {}, 200);
+  return { key: textUnder(body, 'words', 'key'), text: textUnder(body, 'words', 'text') };
+}
+
+/**
+ * Says that the run has written down the words sent under `key`.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {string} run
+ * @param {string} key
+ */
+export async function heardWords(baseUrl, token, run, key) {
+  await send(baseUrl, token, 'POST', `/v1/runs/${run}/words/heard`, { key }, 200);
+}

@@ -4,10 +4,12 @@
 use super::*;
 
 use yw_app::ports::{StepPage, StepsOf};
+use yw_domain::item::SendingKey;
 use yw_domain::report::MachineId;
 use yw_domain::retention::StepsPast;
 use yw_domain::run::listener::RunMachine;
 use yw_domain::run::step::{HelperEnd, RunStep, RunStepBody, StepId, StepLine, StepText};
+use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordsStand};
 use yw_domain::run::{
     ChecksTally, HelperWord, KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport,
     RunStanding, RunState,
@@ -20,6 +22,7 @@ contract!(
     steps_are_read_a_page_at_a_time_from_either_end_and_a_helpers_apart,
     steps_past_their_date_go_a_few_runs_at_a_time_and_their_runs_stay,
     the_steps_of_a_members_runs_go_and_no_other,
+    what_is_said_to_a_run_is_kept_whole_and_replaced_whole,
 );
 
 fn key(text: &str) -> RunKey {
@@ -210,6 +213,64 @@ async fn steps_are_read_a_page_at_a_time_from_either_end_and_a_helpers_apart(
     assert!(!kept.steps.removed);
 }
 
+fn words(text: &str, said_at: OffsetDateTime, stand: WordsStand) -> KeptWords {
+    KeptWords {
+        said: SaidToRun {
+            key: SendingKey::parse("w-1").unwrap(),
+            text: RunWords::parse(text).unwrap(),
+        },
+        said_at,
+        stand,
+    }
+}
+
+/// Keeps words for each of `runs`.
+async fn speak_to(store: &Arc<dyn Store>, runs: &[KeptRun]) {
+    let mut tx = store.begin().await.unwrap();
+    for run in runs {
+        let words = words("Keep the old button.", at(11), WordsStand::Waiting);
+        tx.save_run_words(A, &run.run, &words).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// The runs of the project that something waits to be heard by.
+async fn spoken_to(store: &Arc<dyn Store>, runs: &[KeptRun]) -> Vec<String> {
+    let mut tx = store.read().await.unwrap();
+    let mut found = Vec::new();
+    for run in runs {
+        if tx.run_words(A, &run.run).await.unwrap().is_some() {
+            found.push(run.run.to_string());
+        }
+    }
+    found
+}
+
+async fn what_is_said_to_a_run_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
+    seed(&store).await;
+    let runs = [over("r-1", &[FIRST], 10), over("r-2", &[FIRST], 10)];
+    let mut tx = store.begin().await.unwrap();
+    for run in &runs {
+        tx.save_reported_run(A, run).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    speak_to(&store, &runs).await;
+    let run = &runs[0].run;
+    let mut tx = store.begin().await.unwrap();
+    for stand in [
+        WordsStand::Asked(at(12)),
+        WordsStand::Heard(at(13)),
+        WordsStand::Waiting,
+    ] {
+        let changed = words("Keep it.\nAnd say why.", at(12), stand);
+        tx.save_run_words(A, run, &changed).await.unwrap();
+        assert_eq!(tx.run_words(A, run).await.unwrap(), Some(changed));
+    }
+    tx.delete_run_words(A, run).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(spoken_to(&store, &runs).await, ["r-2"]);
+}
+
 /// The runs of the project that still have steps.
 async fn with_steps(store: &Arc<dyn Store>, runs: &[KeptRun]) -> Vec<String> {
     let mut tx = store.read().await.unwrap();
@@ -238,24 +299,34 @@ async fn steps_past_their_date_go_a_few_runs_at_a_time_and_their_runs_stay(store
         ended("r-ended-lately", 38),
         silent("r-silent", 18),
         silent("r-silent-lately", 19),
+        silent("r-spoken-to-lately", 18),
     ];
     for run in &runs {
         save_steps(&store, run, &[said(1, None)]).await;
     }
+    speak_to(&store, &runs).await;
     let past = StepsPast {
         ended: at(40),
         silent: at(20),
     };
+    let lately = words("Go on.", past.silent, WordsStand::Waiting);
+    let mut tx = store.begin().await.unwrap();
+    tx.save_run_words(A, &runs[5].run, &lately).await.unwrap();
+    tx.commit().await.unwrap();
     let mut gone = Vec::new();
     for _ in 0..3 {
         let mut tx = store.begin().await.unwrap();
         gone.push(tx.delete_old_run_steps(A, &past, 2).await.unwrap());
         tx.commit().await.unwrap();
     }
-    assert_eq!(gone, [2, 1, 0]);
+    assert_eq!(gone, [2, 2, 0]);
     assert_eq!(
         with_steps(&store, &runs).await,
         ["r-ended-lately", "r-silent-lately"]
+    );
+    assert_eq!(
+        spoken_to(&store, &runs).await,
+        ["r-ended-lately", "r-silent-lately", "r-spoken-to-lately"]
     );
 }
 
@@ -269,8 +340,10 @@ async fn the_steps_of_a_members_runs_go_and_no_other(store: Arc<dyn Store>) {
     for run in &runs {
         save_steps(&store, run, &[said(1, None)]).await;
     }
+    speak_to(&store, &runs).await;
     let mut tx = store.begin().await.unwrap();
     tx.delete_run_steps_of(A, ALICE).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(with_steps(&store, &runs).await, ["r-bobs"]);
+    assert_eq!(spoken_to(&store, &runs).await, ["r-bobs"]);
 }

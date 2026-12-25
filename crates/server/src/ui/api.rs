@@ -36,7 +36,9 @@ use crate::error::ApiError;
 use crate::fields::{item_in_body, item_in_path, parse_required};
 use crate::http::AppState;
 use crate::routes::files::{self, let_go_by};
-use crate::routes::{claims, dependencies, item_work, items, news, notes, review, threads};
+use crate::routes::{
+    claims, dependencies, item_work, items, news, notes, review, run_words, threads,
+};
 use crate::ui::kanban;
 use crate::ui::run_control;
 use crate::ui::run_feed;
@@ -52,6 +54,10 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/api/kanban", get(kanban::board))
         .route("/ui/api/kanban/items/{id}", get(kanban::item))
         .route("/ui/api/runs/{run}/steps", get(run_feed::steps))
+        .route(
+            "/ui/api/runs/{run}/words",
+            put(run_words::say).delete(run_words::take_back),
+        )
         .route("/ui/api/run-control", get(run_control::control))
         .route("/ui/api/run-orders", post(run_control::place))
         .route("/ui/api/run-orders/{id}", delete(run_control::withdraw))
@@ -178,6 +184,8 @@ pub struct MessageBody {
     subject: Option<String>,
     /// What it says.
     body: Option<String>,
+    /// The key of its sending, by which the same message sent again is known.
+    key: Option<String>,
 }
 
 /// `POST /ui/api/threads`: starts a conversation with one member about an item, signed as written
@@ -205,5 +213,5 @@ async fn write_to(
         importance: Importance::Normal,
         ack_required: false,
     };
-    threads::start_with(&state, &actor, input).await
+    threads::start_with(&state, &actor, input, body.key.as_deref()).await
 }

@@ -131,6 +131,7 @@ struct State {
     overlaps: BTreeMap<(ProjectId, OverlapKey), Overlap>,
     grants: BTreeMap<(ProjectId, GrantId), GrantRecord>,
     threads: BTreeMap<(ProjectId, ThreadId), ThreadRecord>,
+    thread_keys: BTreeMap<(ProjectId, SourceKey), ThreadId>,
     messages: BTreeMap<(ProjectId, MessageId), MessageRecord>,
     claim_threads: BTreeMap<(ProjectId, ThreadId), ClaimThread>,
     reads: BTreeMap<(ProjectId, MemberId, MessageId), OffsetDateTime>,
@@ -413,7 +414,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 52] = [
+        let checks: [(&'static str, bool); 53] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -595,6 +596,10 @@ impl State {
             ),
             ("a run", self.runs.members().all(|(p, m)| member(p, m))),
             ("a run's item", self.runs.items().all(|(p, i)| item(p, i))),
+            (
+                "the run of what was said to one",
+                self.runs.spoken_to().all(|(p, run)| self.runs.has(p, run)),
+            ),
             (
                 "a listener's or an order's member",
                 self.run_orders.members().all(|(p, m)| member(p, m)),
@@ -2019,6 +2024,34 @@ impl ThreadRows for MemoryTx {
         Ok(self.work.threads.get(&(project, id)).cloned())
     }
 
+    async fn thread_by_source_key(
+        &mut self,
+        project: ProjectId,
+        key: &SourceKey,
+    ) -> StoreResult<Option<ThreadRecord>> {
+        let id = self.work.thread_keys.get(&(project, key.clone()));
+        Ok(id.and_then(|id| self.work.threads.get(&(project, *id)).cloned()))
+    }
+
+    async fn set_thread_source_key(
+        &mut self,
+        project: ProjectId,
+        thread: ThreadId,
+        key: &SourceKey,
+    ) -> StoreResult<()> {
+        let slot = (project, key.clone());
+        if self
+            .work
+            .thread_keys
+            .get(&slot)
+            .is_some_and(|held| *held != thread)
+        {
+            return Err(StoreError::Duplicate);
+        }
+        self.work.thread_keys.insert(slot, thread);
+        Ok(())
+    }
+
     async fn insert_message(
         &mut self,
         project: ProjectId,
@@ -2191,6 +2224,8 @@ impl ThreadRows for MemoryTx {
         work.notifications
             .retain(|(p, id), _| !(*p == project && told.contains(id)));
         work.claim_threads.remove(&(project, thread));
+        work.thread_keys
+            .retain(|(p, _), id| !(*p == project && *id == thread));
         work.threads.remove(&(project, thread));
         Ok(u64::try_from(gone.len()).unwrap_or(u64::MAX))
     }

@@ -774,12 +774,35 @@ yw run log r-3f9c0a1b2d4e                       # what the run did, step by step
 yw run stop r-3f9c0a1b2d4e                      # end its agent or check
 yw run resume r-3f9c0a1b2d4e                    # go on with a run that stopped before it was done, where it stopped
 yw run answer r-3f9c0a1b2d4e "No fee."          # answer what its agent asked, and go on
+yw run tell r-3f9c0a1b2d4e "Keep the button."   # tell its agent something while it works, from any machine of yours
+yw run tell r-3f9c0a1b2d4e --instead "Keep it." # say this in place of what it has not heard yet; --take-back takes that back
 yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label evidence
 ```
 
 - **Before stopping**, save edits yourself if the worktree is still being assigned. A rescue commit
   requires an assignment in the journal. Stopping releases only a claim the run can prove it acquired.
   If the run renewed an existing claim or lacks proof, check the remaining claim with `yw item <key>`.
+- **Telling the agent something.** The agent hears `yw run tell` between two pieces of its work: before the next agent,
+  the checks, the review or the pull request, and while the run waits for the checks of its pull request. A round of its
+  own does what you say, in the same session and on the same pull request. It is not one of the fix rounds. Your words
+  come before the item where the two differ, and the reviewer reads them too. One thing waits at a time: until the run
+  hears it, `--instead` replaces it and `--take-back` takes it back. A run that waits for your answer hears nothing else
+  until you give it. An agent that works in a run cannot use `yw run tell`: what a run is told comes from you.
+- **More work on an open pull request.** When the pull request waits for you, tell the run what to change, then have it go
+  on: `yw run resume <run>`. The run checks its branch out again and works in the same session, on the same pull request.
+  You can also only ask something: the agent answers, and the pull request stays as it is. When the work is cut short, the
+  pull request keeps what was last published. The commits made since stay on the run's branch on your machine. When the
+  run was at something you told it, `yw run resume` has it go on with that. Otherwise, and when its fix rounds were used
+  up, the run goes on from those commits the next time you tell it something, and publishes them with the next change its
+  agent makes.
+- **When it cannot work on.** `yw run resume` refuses in these cases, and says which one it is:
+  - Somebody else pushed to the branch.
+  - The branch on your machine holds commits the run did not make.
+  - The base was merged into the pull request on the forge after the run left commits of its own on your machine.
+  - The time or the budget of the run is spent.
+
+  What the run has not heard yet waits until you take it back. What it had begun on stays with the run, and cannot be
+  taken back. The run still does what it owes the pull request, such as the comment after its checks.
 - **Checking a merge.** `yw run status` reads each waiting run's pull request. The project’s delivery rules determine
   which merges count. Closing a PR without delivery can return its claim to work. A project that requires
   separate QA evidence still needs that evidence before its tracker closes an issue.
@@ -836,6 +859,10 @@ Listening on alice-mac for widgets, as alice. Start, stop and resume runs from t
 - **Stop** with *Stop the run…*. It does what `yw run stop` does. It is not offered while the run opens its pull request.
 - **Resume** with *Have it go on…*, for a run its machine holds up and for one that nothing works on, as after a restart
   of the machine. It does what `yw run resume` does.
+- **Tell the agent something** under its steps, in *What the agent does*; `Ctrl` or `⌘` with `Enter` sends it. This
+  works for a run in a terminal too, with nothing listening. *Change it* and *Take it back* work until the run asks for
+  your words. From then on they are among the steps. What you typed and did not send stays in sight. When the pull
+  request waits for you, *Have it go on…* gives the agent your words. For this the run's machine has to listen.
 - **Questions.** Answers you give on **Questions** are picked up without `--wait-for-answers`. A question a run could not
   put on its item, as when the server was away, is put there by the listener. The listener also tells the server how a run
   ended when the server could not be told at that moment.
@@ -1153,6 +1180,8 @@ yw run 12 [--area billing]                      # hand item 12 to agents, up to 
 yw run status                                   # the runs of this project on this machine; settles merged and closed pull requests
 yw run log <run>                                # what a run did; `yw run stop <run>` and `yw run resume <run>` too
 yw run answer <run> "No fee."                   # answer what a run's agent asked, and go on with the run
+yw run tell <run> "Keep the button."            # tell a run's agent something while it works; `-` reads it from standard input
+yw run tell <run> --take-back                   # take back what it has not heard yet; `--instead "…"` replaces it
 yw run watch <run>                              # pick up browser answers on the run's machine
 yw run listen [--at-once 3]                     # start, stop and resume runs here as you ask on the Kanban screen
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout

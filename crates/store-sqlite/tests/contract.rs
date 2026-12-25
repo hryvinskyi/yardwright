@@ -16,8 +16,8 @@ mod contract {
         AskedGrantRecord, ChannelRecord, ChannelState, ClaimThread, CompletionRecord, DueSend,
         EscalationRecord, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord,
         MessageRecord, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents,
-        RaisedMessage, ReadMark, SendGroup, SendRecord, SendState, SessionRecord, ThreadActivity,
-        ThreadRecord, TokenRecord, UiSessionRecord, WideAskRecord,
+        RaisedMessage, ReadMark, SendGroup, SendRecord, SendState, SessionRecord, SourceKey,
+        ThreadActivity, ThreadRecord, TokenRecord, UiSessionRecord, WideAskRecord,
     };
     use yw_app::token::{TokenHash, TokenPrefix};
     use yw_domain::area::QualifiedArea;
@@ -178,6 +178,7 @@ mod contract {
         an_ended_session_is_not_seen_until_it_is_opened_again,
         a_removed_member_is_kept_with_the_first_time_they_were_removed,
         a_deleted_thread_takes_everything_that_refers_to_its_messages,
+        a_conversations_key_finds_it_is_held_once_in_a_project_and_goes_with_it,
         a_claims_conversation_keeps_its_claim_and_when_a_moved_base_was_last_told,
         a_claim_has_one_conversation_and_a_conversation_one_claim,
         a_claims_conversation_goes_with_its_thread,
@@ -4391,6 +4392,45 @@ mod contract {
             None,
             "another project's removal touches nothing here"
         );
+    }
+
+    async fn a_conversations_key_finds_it_is_held_once_in_a_project_and_goes_with_it(
+        store: Arc<dyn Store>,
+    ) {
+        seed(&store).await;
+        let key = |text| SourceKey::parse(text).unwrap();
+        let (first, second) = (
+            thread(ThreadId(81), ALICE, Some(FIRST), 60),
+            thread(ThreadId(82), ALICE, None, 61),
+        );
+        let mut tx = store.begin().await.unwrap();
+        for record in [&first, &second] {
+            tx.insert_thread(A, record).await.unwrap();
+        }
+        tx.insert_thread(B, &thread(ThreadId(81), DAVE, None, 60))
+            .await
+            .unwrap();
+        tx.set_thread_source_key(A, first.id, &key("s-1"))
+            .await
+            .unwrap();
+        assert!(is_duplicate(
+            tx.set_thread_source_key(A, second.id, &key("s-1")).await
+        ));
+        tx.set_thread_source_key(B, ThreadId(81), &key("s-1"))
+            .await
+            .unwrap();
+        assert_eq!(
+            tx.thread_by_source_key(A, &key("s-1")).await.unwrap(),
+            Some(first.clone())
+        );
+        assert_eq!(tx.thread_by_source_key(A, &key("s-2")).await.unwrap(), None);
+
+        tx.delete_thread(A, first.id).await.unwrap();
+        assert_eq!(tx.thread_by_source_key(A, &key("s-1")).await.unwrap(), None);
+        tx.set_thread_source_key(A, second.id, &key("s-1"))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
     }
 
     async fn a_deleted_thread_takes_everything_that_refers_to_its_messages(store: Arc<dyn Store>) {

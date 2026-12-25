@@ -1,5 +1,6 @@
 //! A run's rounds with scripts in place of the agents and of `gh`, and real git and checks.
 
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -7,15 +8,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
+use yw_domain::item::SendingKey;
 use yw_domain::review::PrRef;
+use yw_domain::run::words::{RunWords, SaidToRun};
 use yw_run::{
-    AgentProgram, AgentSession, Answer, Exit, Failure, Invocation, ItemBrief, Money, Order, Report,
-    Run, Said, Spent, State, Step, Work, read_report, read_review,
+    AgentProgram, AgentSession, Answer, Exit, Failure, Invocation, ItemBrief, Limits, Money, Order,
+    Report, Run, Said, Spent, State, Step, Work, read_report, read_review,
 };
 use yw_run_local::{
     Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Progress, Publisher, Rounds,
-    RunSettings,
+    RunSettings, Words,
 };
 
 use crate::publish::{GH, fixture_forge};
@@ -139,6 +143,59 @@ const WRONG_THEN_RIGHT: &str = "1) echo 'fn refund() { charge() }' > refund.rs; 
 const APPROVE: &str = r#"*) echo '{"verdict":"approve","findings":[]}' ;;"#;
 const REVISE: &str = r#"echo '{"verdict":"revise","findings":[{"file":"refund.rs","line":1,"problem":"name the rule"}]}' ;;"#;
 
+/// What the person who runs it says, once the run comes to a state. That the run wrote it down is
+/// lost on the way the first time, as when its process ends right after.
+#[derive(Default)]
+struct Desk {
+    says: RefCell<Option<(State, SaidToRun)>>,
+    /// How many times the run comes to that state before they say it.
+    later: Cell<u32>,
+    waits: RefCell<Option<SaidToRun>>,
+    lost: Cell<bool>,
+    /// Raised while the run asks what they said, as by a person who stops it just then.
+    stops: RefCell<Option<Arc<AtomicBool>>>,
+}
+
+impl Desk {
+    fn says_at(&self, state: State, text: &str) {
+        let said = SaidToRun {
+            key: SendingKey::parse("w-1").unwrap(),
+            text: RunWords::parse(text).unwrap(),
+        };
+        self.says.replace(Some((state, said)));
+    }
+
+    fn comes_to(&self, state: &State) {
+        let mut says = self.says.borrow_mut();
+        if says.as_ref().is_none_or(|(at, _)| at != state) {
+            return;
+        }
+        if let Some(later) = self.later.get().checked_sub(1) {
+            self.later.set(later);
+        } else {
+            self.waits.replace(says.take().map(|(_, said)| said));
+        }
+    }
+}
+
+impl Words for Desk {
+    fn waiting(&self) -> Option<SaidToRun> {
+        let waits = self.waits.borrow().clone();
+        if waits.is_some()
+            && let Some(stop) = &*self.stops.borrow()
+        {
+            stop.store(true, Ordering::Relaxed);
+        }
+        waits
+    }
+
+    fn written_down(&self, key: &SendingKey) {
+        if self.lost.replace(true) {
+            self.waits.borrow_mut().take_if(|said| said.key == *key);
+        }
+    }
+}
+
 struct Factory {
     bench: Bench,
     gh: PathBuf,
@@ -147,8 +204,13 @@ struct Factory {
     settings: RunSettings,
     /// Raised by the work itself once the run reaches this state, as a person's stop would be.
     stop_at: Option<State>,
+    /// Whether the person stops the run while it asks what they said.
+    stops_when_asked: bool,
     /// Whether yw's hooks ran for the run.
     hooks: bool,
+    desk: Desk,
+    /// The commit its work begins at, when it has a pull request already.
+    began_at: Option<CommitSha>,
 }
 
 impl Factory {
@@ -171,7 +233,10 @@ impl Factory {
             gh,
             settings,
             stop_at: None,
+            stops_when_asked: false,
             hooks: true,
+            desk: Desk::default(),
+            began_at: None,
         }
     }
 
@@ -205,6 +270,9 @@ impl Factory {
         let own = |name: &str| std::env::var_os(name);
         let grace = Duration::from_secs(1);
         let stop = Arc::new(AtomicBool::new(false));
+        if self.stops_when_asked {
+            self.desk.stops.replace(Some(Arc::clone(&stop)));
+        }
         let agents = Agents::new(Environment::new(&own, &[]), grace, Arc::clone(&stop));
         let checker = Checker::new(Environment::new(&own, &[]), grace, Arc::clone(&stop))
             .trying_again_after(vec![Duration::from_millis(10); 2]);
@@ -226,6 +294,8 @@ impl Factory {
             settings: &self.settings,
             records: &records,
             stop: &stop,
+            words: &self.desk,
+            began_at: self.began_at.as_ref(),
         };
         let item = ItemBrief {
             id: ItemId(42),
@@ -236,6 +306,7 @@ impl Factory {
         rounds
             .work(&item, progress, &mut |progress| {
                 checkpoint(progress);
+                self.desk.comes_to(progress.run.state());
                 if Some(progress.run.state()) == self.stop_at.as_ref() {
                     stop.store(true, Ordering::Relaxed);
                 }
@@ -350,6 +421,129 @@ fn work_that_fails_its_checks_goes_back_to_the_same_session() {
     assert_eq!(factory.implementer.session(1), "");
     assert_eq!(factory.implementer.session(2), "s-1");
     assert!(factory.implementer.prompt(2).contains("## tests"));
+}
+
+/// An agent that changes its work again when it is asked a second time.
+const RIGHT_THEN_THE_BUTTON: &str = "1) echo 'fn refund() { skip_zero() }' > refund.rs; echo 'Skipped refunds of zero.' ;;\n\
+     *) echo '// one button' >> refund.rs; echo 'Kept the button.' ;;";
+
+#[test]
+fn work_changed_as_a_person_said_during_its_review_is_reviewed_again() {
+    let factory = Factory::new(RIGHT_THEN_THE_BUTTON, APPROVE, 0);
+    factory.desk.later.set(1);
+    factory
+        .desk
+        .says_at(State::Reviewing, "Keep the old button.");
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(
+        (factory.implementer.calls(), factory.reviewer.calls()),
+        (2, 2)
+    );
+    assert!(!factory.reviewer.prompt(1).contains("+// one button"));
+    assert!(factory.reviewer.prompt(2).contains("+// one button"));
+}
+
+#[test]
+fn what_a_person_says_waits_once_no_agent_may_start_and_the_approved_work_is_published() {
+    let mut factory = Factory::new(RIGHT_THEN_THE_BUTTON, APPROVE, 0);
+    factory.settings.limits =
+        Limits::new(time::Duration::hours(1), 0, Some(Money::from_micros(2000))).unwrap();
+    factory.desk.later.set(1);
+    factory
+        .desk
+        .says_at(State::Reviewing, "Keep the old button.");
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(factory.implementer.calls(), 1);
+    assert_eq!(progress.run.told(), []);
+    assert!(factory.desk.waiting().is_some());
+}
+
+#[test]
+fn a_run_stopped_while_it_asks_leaves_what_was_said_where_it_waits() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    factory.stops_when_asked = true;
+    factory
+        .desk
+        .says_at(State::Checking, "Keep the old button.");
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), State::Stopped);
+    assert_eq!(progress.run.told(), []);
+    assert!(factory.desk.waiting().is_some());
+}
+
+#[test]
+fn a_question_on_a_published_run_is_answered_in_a_tree_made_ready_again_and_changes_nothing() {
+    let mut factory = Factory::new(
+        "1) echo 'fn refund() { skip_zero() }' > refund.rs; echo 'Skipped refunds of zero.' ;;\n\
+         *) echo '{\"summary\":\"Nothing.\",\"assumptions\":[],\"questions\":[],\"reply\":\"The button had no use.\"}' ;;",
+        APPROVE,
+        0,
+    );
+    let mut progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    let ready = factory.bench.dir.path().join("ready");
+    factory.settings.prepare = vec![CheckCommand {
+        name: "dependencies".to_owned(),
+        command: format!(
+            "grep -q skip_zero refund.rs && echo ready >> '{}'",
+            ready.display()
+        ),
+    }];
+    let head = CommitSha::parse(&git(&factory.tree(), &["rev-parse", "HEAD"])).unwrap();
+    factory.began_at = Some(head);
+    let place = Box::new(progress.run.workplace().unwrap().clone());
+    let why = SaidToRun {
+        key: SendingKey::parse("w-1").unwrap(),
+        text: RunWords::parse("Why is the button gone?").unwrap(),
+    };
+    progress.run = progress
+        .run
+        .after(Step::TakenUp(place, Some(why.clone())), Spent::default())
+        .unwrap();
+
+    let progress = factory.go_on(progress, |_| {});
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(progress.run.unfinished(), None);
+    assert_eq!(progress.run.heard(), [why]);
+    assert_eq!(progress.reply, "The button had no use.");
+    assert_eq!(progress.summary.trim(), "Skipped refunds of zero.");
+    assert_eq!(
+        (factory.implementer.calls(), factory.reviewer.calls()),
+        (2, 1)
+    );
+    assert_eq!(read(&ready), "ready\n");
+}
+
+#[test]
+fn what_a_person_says_is_worked_on_once_before_the_review_which_is_told_of_it() {
+    let factory = Factory::new(RIGHT_THEN_THE_BUTTON, APPROVE, 0);
+    factory
+        .desk
+        .says_at(State::Reviewing, "Keep the old button.");
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(
+        (factory.implementer.calls(), factory.reviewer.calls()),
+        (2, 1)
+    );
+    assert_eq!(factory.implementer.session(2), "s-1");
+    let told = factory.implementer.prompt(2);
+    assert_eq!(told.matches("Keep the old button.").count(), 1, "{told}");
+    let review = factory.reviewer.prompt(1);
+    assert_eq!(
+        review.matches("Keep the old button.").count(),
+        1,
+        "{review}"
+    );
+    assert!(review.contains("+// one button"), "{review}");
+    assert_eq!(factory.desk.waiting(), None);
+    let records = fs::read_dir(factory.bench.dir.path().join("records")).unwrap();
+    let of_the_agent = records
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.contains("implementing"));
+    assert_eq!(of_the_agent.count(), 2, "each round keeps its own records");
 }
 
 #[test]

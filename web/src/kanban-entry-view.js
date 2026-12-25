@@ -261,6 +261,7 @@ const VIEWS = {
     now,
     children: [h(Words, { text }), waits ? h('a', { class: 'btn btn--pri', href: '/ui/questions' }, 'Answer it') : null],
   }),
+  told: ({ at, what: { text }, drawing: { now } }) => h(Box, { name: 'You said', at, now, class: 'entry--told', children: h(Words, { text }) }),
   cut: () => h('p', { class: 'entry entry--note' }, 'The agent broke off here, and the run started it again.'),
   lost: () => h('p', { class: 'entry entry--note' }, 'Some steps before this point were not written down.'),
 };

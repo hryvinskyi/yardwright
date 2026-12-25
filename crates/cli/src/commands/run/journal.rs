@@ -90,6 +90,14 @@ pub struct Record {
     /// The pull request as it was last published, while the agent works on what its checks refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing: Option<PublicationAttempt>,
+    /// The commit the pull request showed when work on it was taken up again, where that is the
+    /// forge's merge of the published one and the base.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<CommitSha>,
+    /// What the run left on its branch when its work on the open pull request ended before it was
+    /// published, until it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<KeptWork>,
     /// The earlier publications whose text the pull request can still have.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub text_of: Vec<PublicationTarget>,
@@ -122,6 +130,18 @@ pub struct Record {
     pub cleanup_pending: bool,
 }
 
+/// Work of a run that its open pull request does not show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptWork {
+    /// The commit the run's branch stood at.
+    pub head: CommitSha,
+    /// The commit the pull request showed, which the work is on top of.
+    pub on: CommitSha,
+    /// Whether it is work on what the run was told and had not ended: that is published also when
+    /// the agent finds nothing left to do.
+    pub owed: bool,
+}
+
 /// The wait for the forge's checks on one published commit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CiRecord {
@@ -130,6 +150,9 @@ pub struct CiRecord {
     /// The commit the forge made of the published one and the base, which the checks judge since.
     #[serde(default)]
     pub with_base: Option<CommitSha>,
+    /// Whether the forge was asked for that merge. It can make it at any time from then on.
+    #[serde(default)]
+    pub base_asked: bool,
     /// How the last wait ended; none while one goes on.
     pub outcome: Option<CiOutcome>,
     /// How many times refused or cancelled jobs were started again on this commit.
@@ -145,6 +168,7 @@ impl CiRecord {
         Self {
             head,
             with_base: None,
+            base_asked: false,
             outcome: None,
             reruns: 0,
             restarted: BTreeSet::new(),

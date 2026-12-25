@@ -11,7 +11,7 @@ import { expect, test } from './fixtures.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { runOn, sendSteps, startRun } from './yw-api.js';
+import { heardWords, runOn, sayToRun, sendSteps, startRun, takeWords } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
 
@@ -145,6 +145,142 @@ test('what is read keeps its place when older steps come before it and new ones 
   await below.click();
   await expect(steps(page).getByText('Step number 251.')).toBeInViewport();
   await expect(below).toHaveCount(0);
+});
+
+test('the agent is told something, which is changed until it hears it, and is then among its steps', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'implementing' });
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [STARTED, said('I replace the button')]);
+
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  const field = tell.getByRole('textbox', { name: 'Tell the agent something' });
+  await field.fill('Keep the button');
+  await tell.getByRole('button', { name: 'Tell it' }).click();
+  await expect(tell).toContainText('Keep the button');
+  await expect(tell).toContainText('The agent hears it when it is done with what it does now.');
+  await expect(field).toHaveCount(0);
+
+  await tell.getByRole('button', { name: 'Change it' }).click();
+  await expect(field).toHaveValue('Keep the button');
+  await expect(field).toBeFocused();
+  await field.fill('Keep the old button');
+  await tell.getByRole('button', { name: 'Save' }).click();
+  await expect(tell).toContainText('Keep the old button');
+
+  const words = await takeWords(yw.url, yw.adminToken, RUN);
+  expect(words.text).toBe('Keep the old button');
+  await sendSteps(yw.url, yw.adminToken, RUN, 3, [{ kind: 'told', text: { start: 'Keep the old button' } }]);
+  await expect(tell).toContainText('The agent is given it now.');
+  await expect(tell.getByRole('button')).toHaveCount(0);
+
+  await heardWords(yw.url, yw.adminToken, RUN, words.key);
+  await expect(field).toBeVisible();
+  await expect(steps(page).locator('.entry').filter({ hasText: 'You said' })).toContainText('Keep the old button');
+
+  await report({ state: 'waiting_for_answer' });
+  await expect(tell).toHaveCount(0);
+
+  await report({ state: 'waiting_for_person' });
+  await field.fill('And the label');
+  await field.press('ControlOrMeta+Enter');
+  await expect(tell).toContainText('The agent hears it once you have the run go on.');
+  await tell.getByRole('button', { name: 'Have it go on…' }).click();
+  await expect(page.getByRole('dialog', { name: /go on$/ })).toContainText('what you told it, in the same pull request');
+});
+
+test('what is being typed when other words come from elsewhere stays in sight, and goes with them', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'implementing' });
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [STARTED]);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  const field = tell.getByRole('textbox', { name: 'Tell the agent something' });
+  await field.fill('And the label.\nIn both places.');
+  await sayToRun(yw.url, yw.adminToken, RUN, 'w-1', 'Keep the button.');
+  await sendSteps(yw.url, yw.adminToken, RUN, 2, [said('I replace the button')]);
+  await expect(field).toHaveCount(0);
+  await expect(tell).toContainText('Keep the button.');
+  await expect(tell).toContainText('And the label.');
+  await expect(tell).toBeFocused();
+
+  await tell.getByRole('button', { name: 'Change it' }).click();
+  await expect(field).toHaveValue('Keep the button.\n\nAnd the label.\nIn both places.');
+  await tell.getByRole('button', { name: 'Save' }).click();
+  await expect(field).toHaveCount(0);
+  await expect(tell).not.toContainText('not sent');
+  expect((await takeWords(yw.url, yw.adminToken, RUN)).text).toBe('Keep the button.\n\nAnd the label.\nIn both places.');
+
+  await sendSteps(yw.url, yw.adminToken, RUN, 3, [said('I read it')]);
+  await expect(tell).toContainText('The agent is given it now.');
+  await heardWords(yw.url, yw.adminToken, RUN, (await takeWords(yw.url, yw.adminToken, RUN)).key);
+  await expect(field).toHaveValue('');
+  await field.fill('One more thing.');
+  await report({ state: 'failed' });
+  await expect(tell).toContainText('One more thing.');
+  await expect(tell).toContainText('The run ended before this was sent.');
+  await tell.getByRole('button', { name: 'Put it away' }).click();
+  await expect(tell).toHaveCount(0);
+});
+
+test('a change that is being typed outlives a server that does not answer, and other words that come first', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'implementing' });
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [STARTED, ...['One', 'Two', 'Three'].map((step) => said(step))]);
+  await sayToRun(yw.url, yw.adminToken, RUN, 'w-1', 'Keep the button.');
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  const field = tell.getByRole('textbox', { name: 'Tell the agent something' });
+  await tell.getByRole('button', { name: 'Change it' }).click();
+  await field.fill('Keep the old button.');
+
+  const reads = `**/ui/api/runs/${RUN}/steps**`;
+  await page.route(reads, (route) => route.abort());
+  await page.waitForEvent('requestfailed', (request) => request.url().includes(`/runs/${RUN}/steps`));
+  const unread = page.getByRole('alert').filter({ hasText: 'New steps could not be read.' });
+  await expect(unread).toBeVisible();
+  await expect(field).toHaveValue('Keep the old button.');
+  await expect(tell.getByRole('button', { name: 'Save' })).toBeVisible();
+  await page.unroute(reads);
+
+  await sayToRun(yw.url, yw.adminToken, RUN, 'w-2', 'Leave the label.', 'w-1');
+  await unread.getByRole('button', { name: 'Read them again' }).click();
+  await expect(field).toHaveCount(0);
+  await expect(tell).toContainText('Leave the label.');
+  await expect(tell).toContainText('Keep the old button.');
+  await tell.getByRole('button', { name: 'Change it' }).click();
+  await expect(field).toHaveValue('Leave the label.\n\nKeep the old button.');
+  await tell.getByRole('button', { name: 'Save' }).click();
+  await expect(field).toHaveCount(0);
+
+  await tell.getByRole('button', { name: 'Change it' }).click();
+  await field.fill('Leave both labels.');
+  await report({ state: 'waiting_for_answer' });
+  await expect(tell).toContainText('It hears this once it has your answer.');
+  await expect(field).toHaveCount(0);
+  await expect(tell).toContainText('Leave both labels.');
+  await expect(tell).toContainText('It is back in the form once the agent has its answer.');
+  await expect(tell.getByRole('button', { name: 'Change it' })).toHaveCount(0);
+  const find = page.getByLabel('Find in the steps');
+  await find.focus();
+  await report({ state: 'implementing' });
+  await expect(field).toHaveValue('Leave both labels.');
+  await expect(find).toBeFocused();
+  await field.focus();
+  await report({ state: 'waiting_for_answer' });
+  await expect(tell).toBeFocused();
+  await report({ state: 'implementing' });
+  await expect(field).toBeFocused();
+  await tell.getByRole('button', { name: 'Cancel' }).click();
+  await report({ state: 'waiting_for_answer' });
+  await tell.getByRole('button', { name: 'Take it back' }).click();
+  await expect(tell).toHaveCount(0);
 });
 
 test('the steps of an earlier run are still there', async ({ page, yw }) => {

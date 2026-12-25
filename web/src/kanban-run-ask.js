@@ -6,7 +6,7 @@
 
 import { ownRun } from './kanban-cards.js';
 import { LISTEN, isOpen, tending } from './kanban-control.js';
-import { canGoOn, canStop, isAtWork, isHeldUp } from './kanban-runs.js';
+import { canGoOn, canStop, isAtWork, isHeldUp, isWithPeople } from './kanban-runs.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-control.js').Control} Control */
@@ -49,9 +49,14 @@ function afterStop({ claim }, { standing: { state } }) {
  */
 const SAYS = Object.freeze({
   stop: afterStop,
-  resume: (_, { standing }) => (isHeldUp(standing)
-    ? 'It goes on from where it stopped. Settle what held it up first.'
-    : 'It goes on from where it stopped.'),
+  resume: (_, { standing }) => {
+    if (isWithPeople(standing)) {
+      return 'Its agent works on what you told it, in the same pull request.';
+    }
+    return isHeldUp(standing)
+      ? 'It goes on from where it stopped. Settle what held it up first.'
+      : 'It goes on from where it stopped.';
+  },
 });
 
 /**
@@ -67,7 +72,9 @@ const STANDS_IN_THE_WAY = Object.freeze({
       ? 'It opens its pull request now and cannot be stopped.'
       : 'Its work is done, and its pull request waits for you.';
   },
-  resume: ({ claim }, run) => (canGoOn(run, claim?.silent === true) ? null : 'It is at work already.'),
+  resume: ({ claim }, run) => (isWithPeople(run.standing) || canGoOn(run, claim?.silent === true)
+    ? null
+    : 'It is at work already.'),
 });
 
 /**

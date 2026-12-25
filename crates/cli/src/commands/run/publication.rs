@@ -310,13 +310,12 @@ pub(super) async fn intent(
     checkpoint(journal, record)
 }
 
-/// The commit an earlier push of this run left on its pull request's branch, which new work
-/// replaces.
-fn replaced(record: &Record) -> Option<CommitSha> {
-    record
-        .standing
-        .as_ref()
-        .map(|standing| standing.target.head.clone())
+/// The commit the run's open pull request shows, which new work replaces: what the run pushed there
+/// last, or what the forge made of it and the base.
+pub(super) fn replaced(record: &Record) -> Option<CommitSha> {
+    let standing = record.standing.as_ref()?;
+    let shown = record.shown.as_ref().unwrap_or(&standing.target.head);
+    Some(shown.clone())
 }
 
 /// The open pull request that new work updates.
@@ -325,7 +324,14 @@ fn updated(record: &Record) -> Option<(PublicationTarget, PrRef)> {
         Some(PublicationAttempt {
             target,
             phase: PublicationPhase::Found { pull, .. },
-        }) => Some((target.clone(), pull.clone())),
+        }) => {
+            let head = replaced(record).unwrap_or_else(|| target.head.clone());
+            let target = PublicationTarget {
+                head,
+                ..target.clone()
+            };
+            Some((target, pull.clone()))
+        }
         _ => None,
     }
 }
@@ -764,6 +770,7 @@ fn found(
     created: bool,
 ) -> Result<(), Failure> {
     let before = record.standing.take();
+    (record.shown, record.kept) = (None, None);
     let created = created
         || before.as_ref().is_some_and(|standing| {
             matches!(

@@ -32,6 +32,11 @@ pub(super) fn failed(failure: &Failure, safe: bool) -> String {
     format!("failed: {}", cause(failure, safe))
 }
 
+/// Why the run may not start an agent, for `limit`.
+pub(super) fn spent(limit: Limit) -> String {
+    cause(&Failure::Limit(limit), true)
+}
+
 fn cause(failure: &Failure, safe: bool) -> String {
     match failure {
         Failure::Limit(Limit::Time) => "its time was up",

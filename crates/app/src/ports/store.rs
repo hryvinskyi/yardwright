@@ -657,6 +657,20 @@ pub trait ThreadRows: Send {
         project: ProjectId,
         id: ThreadId,
     ) -> StoreResult<Option<ThreadRecord>>;
+    /// The thread stored under a source key.
+    async fn thread_by_source_key(
+        &mut self,
+        project: ProjectId,
+        key: &SourceKey,
+    ) -> StoreResult<Option<ThreadRecord>>;
+    /// Gives a stored thread its source key; [`StoreError::Duplicate`] when another thread of the
+    /// project has it.
+    async fn set_thread_source_key(
+        &mut self,
+        project: ProjectId,
+        thread: ThreadId,
+        key: &SourceKey,
+    ) -> StoreResult<()>;
     /// Stores a new message.
     async fn insert_message(
         &mut self,

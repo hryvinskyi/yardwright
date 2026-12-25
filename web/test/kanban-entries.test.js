@@ -10,6 +10,7 @@ const called = (/** @type {string} */ call, over = {}) => (
 const answered = (/** @type {string} */ call, over = {}) => ({ kind: 'answered', call, failed: false, exit: 0, output: text('ok'), ...over });
 const started = (/** @type {string} */ helper) => ({ kind: 'helper_started', helper, role: 'Explore', title: 'Find the rounding', task: text('Find it') });
 const said = (/** @type {string} */ words) => ({ kind: 'said', text: text(words) });
+const told = { kind: 'told', text: text('Keep the cents') };
 const entered = { kind: 'entered', state: 'implementing', round: 1, program: 'Some Agent' };
 
 /** What a person reads of the steps, in short. @param {readonly import('../src/kanban-entries.js').Entry[]} entries */
@@ -43,6 +44,12 @@ test('a helper is one entry to its agent, and to itself a task and a result', ()
   assert.ok(agents?.what.kind === 'helper');
   assert.deepEqual(agents.what.end, { state: 'done', summary: text('In round.rs') });
   assert.deepEqual(kinds(entriesOf(steps, 'h-1')), ['1 task', '2 said', '3 result']);
+});
+
+test('what its person told the agent is a message among the others, also to a search', () => {
+  const entries = entriesOf(stepsOf(said('I round'), told), null);
+  assert.deepEqual(kinds(entries), ['1 said', '2 told']);
+  assert.deepEqual(kinds(seenOf(entries, { group: 'messages', find: 'cents' })), ['2 told']);
 });
 
 test('a thought its program tells nothing of is no entry', () => {

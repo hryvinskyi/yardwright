@@ -626,6 +626,24 @@ fn a_run_that_died_before_it_heard_of_its_claim_goes_on_with_that_claim_when_ask
     });
 }
 
+#[test]
+fn a_run_that_could_not_learn_what_it_was_told_does_not_count_as_going_on() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let (item, _) = new_item(&lab, 220);
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    let told = lab.yw(&["run", "tell", &key, "Keep the old button."]);
+    assert!(told.status.success(), "{}", text(&told.stderr));
+    let _listener = Listener::start(&lab, &[]);
+    lab.server
+        .refuse_once("GET", &format!("/v1/runs/{key}/words"));
+
+    let browser = browser(&lab);
+    ask(&browser, &json!({"kind": "resume", "run": key}));
+    refusal(&browser);
+    assert_eq!(lab.calls("implement"), 1);
+}
+
 /// Has bob hold the area `api:billing` with an item of his own.
 fn bob_holds_billing(lab: &Lab) {
     let item = "gh:acme/api#900";

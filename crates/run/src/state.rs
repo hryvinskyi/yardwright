@@ -113,6 +113,8 @@ pub enum Assignment {
     Findings,
     /// Go on with the answer to its questions.
     Answers,
+    /// Do what the person who runs the work says.
+    Words,
 }
 
 /// Why the work of a run whose pull request is open ended before the forge's checks accepted it.

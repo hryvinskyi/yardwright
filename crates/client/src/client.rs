@@ -14,6 +14,7 @@ mod files;
 mod news;
 mod notes;
 mod run_orders;
+mod run_words;
 
 use std::collections::VecDeque;
 use std::error::Error as _;

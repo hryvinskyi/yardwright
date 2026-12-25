@@ -1,8 +1,10 @@
 //! What a member sends under a key of the sending: made once, and in everything else as if it had
 //! been sent without a key.
 
+use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{HoldText, NoteFiles, NoteText, SendingKey, Title};
+use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 
 use super::testing::Env;
 use super::*;
@@ -63,6 +65,54 @@ async fn a_comment_sent_again_under_its_key_is_the_one_already_written() {
     };
     let read = app.item_context.execute(bob, asked).await.unwrap();
     assert!(read.following, "whoever comments on an item follows it");
+}
+
+#[tokio::test]
+async fn a_conversation_started_again_under_its_key_is_the_one_already_started() {
+    let env = Env::new().await;
+    let app = UseCases::new(&env.deps);
+    let (alice, bob) = (&env.alice.actor, &env.bob.actor);
+    let asks = |handle: &str| StartThreadInput {
+        subject: Subject::parse("Refunds").unwrap(),
+        to: Addressees::Members(vec![Handle::parse(handle).unwrap()]),
+        item: None,
+        label: SessionLabel::parse("web").unwrap(),
+        body: Body::parse("Half up?").unwrap(),
+        importance: Importance::High,
+        ack_required: false,
+    };
+    let sent = key("a-1");
+    let start = &app.start_thread;
+    let first = start.execute_sent(bob, asks("alice"), &sent).await.unwrap();
+    assert!(!first.existing);
+    let thread = first.thread.record.id;
+    let reply = PostMessageInput {
+        thread,
+        label: SessionLabel::parse("web").unwrap(),
+        body: Body::parse("Half even.").unwrap(),
+        importance: Importance::Normal,
+        ack_required: false,
+    };
+    app.post_message.execute(alice, reply).await.unwrap();
+    let before = env.events().await.len();
+
+    let again = start
+        .execute_sent(bob, asks("nobody"), &sent)
+        .await
+        .unwrap();
+    assert_eq!(
+        (again.thread, again.message, again.existing),
+        (first.thread, first.message, true),
+        "whatever else it says, and with the message it was started with"
+    );
+    assert_eq!(env.kinds_after(before).await, []);
+    for (case, who, to, key) in [
+        ("another member's sending", alice, "bob", &sent),
+        ("another sending", bob, "alice", &key("a-2")),
+    ] {
+        let other = start.execute_sent(who, asks(to), key).await.unwrap();
+        assert!(!other.existing, "{case}");
+    }
 }
 
 #[tokio::test]

@@ -17,6 +17,7 @@ mod kept_steps;
 pub mod listener;
 pub mod order;
 pub mod step;
+pub mod words;
 
 pub use helpers::{HelperNews, HelperWord, RunHelper};
 pub use kept_steps::KeptSteps;
@@ -28,6 +29,8 @@ mod listener_tests;
 mod order_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod words_tests;
 
 /// A run's key: made on the machine it runs on, given to its agents in their environment, and the
 /// name of its directory there.

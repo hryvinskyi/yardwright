@@ -125,7 +125,7 @@ export function createReads({ read, timer, hidden, state, set, onSignedOut }) {
 
     /** Reads the steps that came since the last one shown, at once. */
     newSteps() {
-      feed?.news();
+      return feed?.news() ?? Promise.resolve();
     },
 
     /** Leaves the run whose steps are read. */

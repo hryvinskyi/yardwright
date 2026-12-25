@@ -425,6 +425,7 @@ fn status_of(error: &AppError) -> StatusCode {
             | RunOrderRefused::AtWork { .. }
             | RunOrderRefused::Changed,
         )
+        | AppError::RunWords(_)
         | AppError::RunNoteChanged
         | AppError::RunReviewChanged
         | AppError::RunMergePending

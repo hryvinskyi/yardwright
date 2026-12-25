@@ -102,6 +102,7 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     // What a run did and why it stopped are for the member who runs it, and an admin exports the
     // project.
     ("run_steps", LeftBehind),
+    ("run_words", LeftBehind),
     // The machine a run is on goes along: by it the other server finds the one to stop the run.
     ("runs", Carried(&[("reason", Emptied)])),
     ("search_cursors", LeftBehind),

@@ -11,7 +11,7 @@ const SUBJECT = { id: 7, label: 'widgets#7' };
 const LISTENER = 'a11ce000a11ce000a11ce000a11ce000';
 const SEEN = 'd16e5700'.repeat(8);
 
-/** @type {[string, import('../src/kanban-requests.js').Ask, [string, string][], import('../src/kanban-gateway.js').Change | null][]} */
+/** @type {[string, import('../src/kanban-requests.js').Ask, [string, string][], import('../src/kanban-requests.js').Change | null][]} */
 const SENT = [
   [
     'an item given to agents is asked of the machine chosen, with the areas added and what the person read of it',
@@ -22,6 +22,19 @@ const SENT = [
   ['a claim that does not say who works on it sends nothing', 'claim', [['area', 'web:cart']], null],
   ['a stop names the run, and not the item', 'stop', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'stop', run: RUN } }],
   ['going on names the run', 'resume', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'resume', run: RUN } }],
+  [
+    'words for an agent name its run, and those they take the place of when there are any',
+    'tell',
+    [['run', RUN], ['instead_of', 'w-1'], ['text', 'Keep the old button']],
+    { makes: true, method: 'PUT', path: `/runs/${RUN}/words`, body: { text: 'Keep the old button', instead_of: 'w-1' } },
+  ],
+  [
+    'words that take the place of none say nothing of it',
+    'tell',
+    [['run', RUN], ['instead_of', ''], ['text', 'Yes']],
+    { makes: true, method: 'PUT', path: `/runs/${RUN}/words`, body: { text: 'Yes' } },
+  ],
+  ['words are taken back by their key', 'untell', [['run', RUN], ['key', 'w&1']], { method: 'DELETE', path: `/runs/${RUN}/words?key=w%261` }],
   ['a request is taken back by its number', 'withdraw', [['order', '6']], { method: 'DELETE', path: '/run-orders/6' }],
 ];
 

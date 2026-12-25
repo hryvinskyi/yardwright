@@ -9,9 +9,11 @@ import { formValues, touched } from './kanban-filled.js';
 /**
  * `part-of` and `apart` say what an item is part of and that it is no longer; `wait` and `wait-no-more`
  * what it waits for; `link` and `unlink` how it relates to another; `edit-note`, `delete-note` and
- * `react` are about one comment; `remove-file` about one file, of the item or of a comment; `follow` and `unfollow` begin and end the news of an item.
+ * `react` are about one comment; `remove-file` about one file, of the item or of a comment; `follow` and
+ * `unfollow` begin and end the news of an item; `tell` and `untell` say something to the agent of a run
+ * and take it back.
  * @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'edit-note' | 'delete-note' | 'react' | 'remove-file' | 'withdraw'
- *   | 'follow' | 'unfollow'
+ *   | 'follow' | 'unfollow' | 'tell' | 'untell'
  *   | 'part-of' | 'apart' | 'wait' | 'wait-no-more' | 'link' | 'unlink' | 'drop-pr'} Ask
  */
 
@@ -201,6 +203,13 @@ const CHANGES = Object.freeze({
   stop: ofRun('stop'),
   resume: ofRun('resume'),
   withdraw: (_, filled) => ({ method: 'DELETE', path: `/run-orders/${filled.text('order')}` }),
+  tell: (_, filled) => ({
+    makes: true,
+    method: 'PUT',
+    path: `/runs/${filled.text('run')}/words`,
+    body: { text: filled.text('text'), ...(filled.text('instead_of') === '' ? {} : { instead_of: filled.text('instead_of') }) },
+  }),
+  untell: (_, filled) => ({ method: 'DELETE', path: `/runs/${filled.text('run')}/words?${new URLSearchParams({ key: filled.text('key') })}` }),
   hold: ({ id }, filled) => (filled.text('until') === 'until_item' && filled.text('reaches') === 'done'
     ? { method: 'POST', path: `/items/${id}/dependencies`, body: { blocked_by: Number(filled.text('item')) } }
     : {
@@ -253,6 +262,7 @@ const CHANGES = Object.freeze({
   }),
   'drop-pr': ({ id }, filled) => ({ method: 'POST', path: `/items/${id}/review/drop`, body: { pr: filled.text('pr') } }),
   write: ({ id }, filled) => ({
+    makes: true,
     method: 'POST',
     path: '/threads',
     body: { item: id, to: filled.text('to'), subject: filled.text('subject'), body: filled.text('body') },
@@ -264,6 +274,14 @@ const CHANGES = Object.freeze({
       path: `/items/${filled.text('from')}/links?${new URLSearchParams({ to: filled.text('to'), kind: filled.text('kind'), reason: filled.text('reason') })}`,
     }),
 });
+
+/**
+ * Takes back a file that was sent for something not written yet.
+ * @param {number} item
+ * @param {number} file
+ * @returns {Change}
+ */
+export const discardOf = (item, file) => ({ method: 'DELETE', path: `/items/${item}/files/${file}?draft=true` });
 
 /**
  * The change a filled form makes; `null` when it changes nothing.

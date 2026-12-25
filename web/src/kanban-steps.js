@@ -30,6 +30,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  *   | { kind: 'helper_ended', helper: string, state: HelperEnd, summary: StepText | null }
  *   | { kind: 'checked', name: string, passed: boolean, output: StepText }
  *   | { kind: 'asked', text: StepText }
+ *   | { kind: 'told', text: StepText }
  *   | { kind: 'cut_off' }
  *   | { kind: 'lost' }} StepBody
  */
@@ -52,6 +53,15 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  */
 
 /**
+ * What the viewer said to the agent and the run has not written down yet.
+ * @typedef {object} WaitingWords
+ * @property {string} key what a change of them or taking them back names them by
+ * @property {string} text
+ * @property {Date} saidAt
+ * @property {boolean} taken whether the run is given them now, when they can no longer be changed
+ */
+
+/**
  * A page of steps, with the run as it stands.
  * @typedef {object} StepPage
  * @property {readonly Step[]} steps by their numbers
@@ -60,6 +70,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @property {boolean} ended whether the run is over
  * @property {boolean} full whether the run did more than is kept of one
  * @property {boolean} removed whether it had steps that are no longer kept
+ * @property {WaitingWords | null} words
  */
 
 /** @type {import('./shape.js').Parse<StepText>} */
@@ -150,6 +161,7 @@ const BODIES = {
     output: stepText(raw.output, `${path}.output`),
   }),
   asked: (raw, path) => ({ kind: 'asked', text: stepText(raw.text, `${path}.text`) }),
+  told: (raw, path) => ({ kind: 'told', text: stepText(raw.text, `${path}.text`) }),
   cut_off: () => ({ kind: 'cut_off' }),
   lost: () => ({ kind: 'lost' }),
 };
@@ -177,6 +189,17 @@ const helper = (value, path) => {
   };
 };
 
+/** @type {import('./shape.js').Parse<WaitingWords>} */
+const waitingWords = (value, path) => {
+  const raw = record(value, path);
+  return {
+    key: text(raw.key, `${path}.key`),
+    text: text(raw.text, `${path}.text`),
+    saidAt: instant(raw.said_at, `${path}.said_at`),
+    taken: flag(raw.taken, `${path}.taken`),
+  };
+};
+
 /**
  * The page of steps an answer holds.
  * @param {unknown} body the parsed JSON
@@ -192,5 +215,6 @@ export function parseSteps(body) {
     ended: flag(raw.ended, '$.ended'),
     full: flag(raw.full, '$.full'),
     removed: flag(raw.removed, '$.removed'),
+    words: nullable(waitingWords)(raw.words, '$.words'),
   };
 }

@@ -29,7 +29,7 @@ use yw_domain::item::{ItemKey, NoteText};
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_run::{
-    Failure as RunFailure, ItemBrief, Limit, Questions, Run, RunKey, Spent, State, Step,
+    Failure as RunFailure, ItemBrief, Limit, Questions, Run, RunKey, Spent, State, Step, Workplace,
     commit_message,
 };
 use yw_run_local::{
@@ -48,6 +48,7 @@ use super::lease::{Lease, UNHEARD_LIMIT};
 use super::order::{Carrying, for_the_server, may_begin, places};
 use super::report::{LAST_WORD, ReportedWork, is_due};
 use super::wording::why;
+use super::words::SaidOnServer;
 use crate::commands::check::push::{PushedTo, check_push};
 use crate::commands::work::branch::{self, NamedBranch};
 use crate::context::{Connection, Context};
@@ -66,6 +67,8 @@ mod ordered;
 mod publication;
 #[path = "stop.rs"]
 mod stop;
+#[path = "taken_up.rs"]
+mod taken_up;
 #[path = "telling.rs"]
 mod telling;
 #[path = "watch.rs"]
@@ -90,6 +93,13 @@ impl Caller<'_> {
     fn begun(&self) {
         if let Some(order) = self.order {
             order.begun();
+        }
+    }
+
+    /// Says that what was asked for is not done, whatever else the process goes on with.
+    fn refused(&self, failure: &Failure, ctx: &Context) {
+        if let Some(order) = self.order {
+            order.refused(&for_the_server(failure, &places(ctx)));
         }
     }
 }
@@ -389,6 +399,8 @@ impl InitialRun {
             destination: Some(self.destination),
             publication: None,
             standing: None,
+            shown: None,
+            kept: None,
             text_of: Vec::new(),
             ci: None,
             acknowledged: BTreeSet::new(),
@@ -429,6 +441,21 @@ pub async fn resume(key: &RunKey, order: Option<&Carrying>, ctx: &Context) -> Re
             wait_as_now(&mut record, &current);
             checkpoint(&journal, &record)?;
         }
+        let (stop, _signals) = stop_on_signals(&journal);
+        let caller = Caller { stop, order };
+        let taken = taken_up::take_up(&connection, &journal, &mut record, &caller.stop, ctx).await;
+        // What the run cannot work on keeps it from nothing else it still owes the pull request.
+        let refused = match taken {
+            Ok(Some((settings, programs))) => {
+                let work = Some(programs);
+                return drive(&connection, &journal, record, &settings, work, ctx, &caller).await;
+            }
+            Ok(None) => None,
+            Err(failure) => {
+                caller.refused(&failure, ctx);
+                Some(failure)
+            }
+        };
         let tree_remains = if pooled(&record) {
             record.lease.is_some()
         } else {
@@ -448,6 +475,9 @@ pub async fn resume(key: &RunKey, order: Option<&Carrying>, ctx: &Context) -> Re
                 State::Merged(_) | State::Rejected(_)
             ) || publication::handoffs_complete(&record))
         {
+            if let Some(refused) = refused {
+                return Err(refused);
+            }
             println!(
                 "Run {key} is {}: there is nothing to go on with.",
                 record.progress.run.state().name()
@@ -466,9 +496,8 @@ pub async fn resume(key: &RunKey, order: Option<&Carrying>, ctx: &Context) -> Re
             })?;
         claim_held_up(&connection, &journal, &mut record, ctx).await?;
         journal.note("resumed");
-        let (stop, _signals) = stop_on_signals(&journal);
-        let caller = Caller { stop, order };
-        return drive(&connection, &journal, record, &settings, None, ctx, &caller).await;
+        drive(&connection, &journal, record, &settings, None, ctx, &caller).await?;
+        return refused.map_or(Ok(()), Err);
     }
     if let State::WaitingForPerson(pull) = record.progress.run.state().clone()
         && !ended_on_standing(&record)
@@ -807,6 +836,7 @@ async fn drive_once(
     {
         take_slot(connection, ctx, journal, &mut record, deadline).await?;
     }
+    let words = SaidOnServer::to(connection, &key);
     let watch = match &record.lease {
         Some(lease) if record.progress.run.state().is_working() => {
             confirm_slot(connection, ctx, &record).await?;
@@ -919,6 +949,10 @@ async fn drive_once(
         let policy_check = || verify_active_policy(&checkout, &pinned, ctx);
         let publisher = Publisher::new(&trees, &forge).with_policy_check(&policy_check);
         let records = journal.records();
+        let kept = record.kept.as_ref().filter(|kept| !kept.owed);
+        let began_at = kept
+            .map(|kept| kept.head.clone())
+            .or_else(|| publication::replaced(&record));
         let rounds = Rounds {
             agents: &agents,
             checker: &checker,
@@ -929,6 +963,8 @@ async fn drive_once(
             settings,
             records: &records,
             stop,
+            words: &words,
+            began_at: began_at.as_ref(),
         };
         let files = if record.progress.run.goes_on() {
             item_files::bring(connection, journal, &mut record, stop).await?;
@@ -1030,7 +1066,7 @@ async fn drive_once(
         )
         .await?;
     }
-    let left = leave_standing(connection, &trees, journal, &mut record, ctx).await?;
+    let left = taken_up::leave_standing(connection, &trees, journal, &mut record, ctx).await?;
     if record.publication.is_some() {
         let forge =
             GhForge::new(Path::new(GH), &record.checkout).with_budget(deadline, Arc::clone(stop));
@@ -1066,13 +1102,16 @@ async fn drive_once(
                     base: &settings.base,
                     settings: waiting,
                     stop,
+                    // A tree that is being given up is on the run's branch no more.
                     fixable: !keep_worktree(&record.progress.run)
+                        && !record.cleanup_pending
                         && if pooled(&record) {
                             watch.is_some()
                         } else {
                             let place = record.progress.run.workplace();
                             place.is_some_and(|place| place.tree.exists())
                         },
+                    words: &words,
                 };
                 caller.begun();
                 ci::follow(connection, journal, &mut record, &follower).await?;
@@ -1105,26 +1144,6 @@ fn ended_on_standing(record: &Record) -> bool {
     record.standing.is_some()
         && record.publication.is_none()
         && matches!(record.progress.run.state(), State::WaitingForPerson(_))
-}
-
-/// Leaves the pull request as it was last published when work on it ended, that work kept on the
-/// run's local branch; whether there was any.
-async fn leave_standing(
-    connection: &Connection,
-    trees: &Trees,
-    journal: &Journal,
-    record: &mut Record,
-    ctx: &Context,
-) -> Result<bool, Failure> {
-    if !ended_on_standing(record) {
-        return Ok(false);
-    }
-    rescue_work(connection, trees, journal, record, ctx).await?;
-    lift_question(connection, journal, record, "ended").await?;
-    record.publication = record.standing.take();
-    record.pending = None;
-    checkpoint(journal, record)?;
-    Ok(true)
 }
 
 /// Answers what run `key`'s agent asked, in `answer` (`-` reads it from standard input), and goes
@@ -1633,9 +1652,8 @@ async fn tell(
             Ok(())
         }
         State::WaitingForPerson(pull_request) => {
-            if leave_standing(connection, trees, journal, record, ctx).await?
-                || record.publication.is_some()
-            {
+            taken_up::leave_standing(connection, trees, journal, record, ctx).await?;
+            if record.publication.is_some() {
                 return release_tree(connection, trees, journal, record, ctx).await;
             }
             reconcile_review(connection, journal, record, &pull_request).await
@@ -1916,6 +1934,20 @@ async fn release_tree(
     let lease = record.lease.as_ref().ok_or_else(missing_lease)?;
     if record.claim_session != Some(lease.session) {
         return Err(missing_lease());
+    }
+    let run = &record.progress.run;
+    // Work that is not taken up after all may have been brought into another slot than the run's last.
+    let held = run
+        .workplace()
+        .or(record.preparing_tree.as_ref())
+        .map(|place| Workplace {
+            tree: lease.path.clone(),
+            ..place.clone()
+        });
+    if let Some(held) = held
+        && let Err(error) = trees.let_go_of_branch(&held)
+    {
+        tracing::debug!(%error, "the slot given back is not taken off the run's branch");
     }
     let released = lease.release(connection, ctx).await;
     let result = if released.is_ok() {

@@ -20,6 +20,7 @@ mod supervise;
 mod tail;
 mod trees;
 mod verification;
+mod words;
 
 pub use checks::{Checked, CheckedOutcome, Checker};
 pub use environment::{Environment, RUN_VAR};
@@ -33,5 +34,6 @@ pub use rounds::{HOOKS_SEEN, Progress, Rounds, before_publication};
 pub use settings::{
     CheckCommand, CiComment, CiSettings, LabelVerifier, RunSettings, SettingsError, WorktreeMode,
 };
-pub use trees::{TreeError, Trees, branch_for, remakes_merges};
+pub use trees::{Standing, TreeError, Trees, branch_for, remakes_merges};
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
+pub use words::{Words, next_words, unheard};

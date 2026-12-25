@@ -22,6 +22,7 @@ use crate::metrics::{Stage, StageEvent, StageMetric, StageResult};
 use crate::publish::{Publication, PublishError, Publisher, PushEvidence};
 use crate::settings::{CheckCommand, RunSettings};
 use crate::trees::{TreeError, Trees};
+use crate::words::{Words, next_words};
 
 /// The file yw's hooks leave in a run's records once they ran for it: a program that skips them
 /// says nothing of it, so a run looks for the sign.
@@ -68,6 +69,11 @@ pub struct Rounds<'a> {
     pub records: &'a Path,
     /// Raised when a person stops the run; the agents and the checks are given it too.
     pub stop: &'a AtomicBool,
+    /// What the person who runs it says meanwhile, asked for before each piece of work.
+    pub words: &'a dyn Words,
+    /// The commit that work on the run's open pull request began at: what that shows, or what the run
+    /// had left on top of it.
+    pub began_at: Option<&'a CommitSha>,
 }
 
 impl Rounds<'_> {
@@ -119,6 +125,16 @@ impl Rounds<'_> {
                     run: apply(&progress.run, limit(reached), Spent::default()),
                     ..progress
                 }
+            } else if let Some(said) = next_words(self.words, &progress.run) {
+                // Asking takes a while. Stopped meanwhile, the run leaves the words where they wait.
+                if self.stop.load(Ordering::Relaxed) {
+                    continue;
+                }
+                let key = said.key.clone();
+                progress.run = apply(&progress.run, Step::Told(said), Spent::default());
+                checkpoint(&progress, None)?;
+                self.words.written_down(&key);
+                continue;
             } else if let Some(step) = self.refresh_evidence(&progress.run) {
                 Progress {
                     run: apply(&progress.run, step, Spent::default()),
@@ -240,14 +256,22 @@ impl Rounds<'_> {
     }
 
     fn prepare(&self, place: &Workplace, run: &Run) -> (Step, Spent) {
-        if let Err(error) = self.trees.require_at(place, &place.base) {
-            return (tree_failure(error), Spent::default());
-        }
+        // Work taken up again starts from what the pull request holds, and any other from the base.
+        let start = if run.published().is_some() {
+            self.trees.clean_head(place)
+        } else {
+            let base = place.base.clone();
+            self.trees.require_at(place, &base).map(|()| base)
+        };
+        let start = match start {
+            Ok(start) => start,
+            Err(error) => return (tree_failure(error), Spent::default()),
+        };
         let (failure, spent) = self.required(
             &self.settings.prepare,
             place,
             run,
-            &place.base,
+            &start,
             None,
             "preparation",
         );
@@ -285,6 +309,7 @@ impl Rounds<'_> {
             run.checks(),
             run.review(),
             run.exchange(),
+            run.told(),
         );
         let prompt = if run.was_cut_off() {
             after_a_cut(&prompt)
@@ -345,7 +370,7 @@ impl Rounds<'_> {
                 // What the agent says of its turn is told whatever becomes of the commit.
                 progress.reply = report.reply;
                 let message = match assignment {
-                    Assignment::Item | Assignment::Answers => work_subject(
+                    Assignment::Item | Assignment::Answers | Assignment::Words => work_subject(
                         item.id,
                         self.settings
                             .describe
@@ -366,6 +391,9 @@ impl Rounds<'_> {
                             && run.agent_head() == Some(&head) =>
                     {
                         broken("the agent found nothing to change for the checks that refuse the pull request".to_owned())
+                    }
+                    Ok(head) if run.may_leave_as_it_is() && self.began_at == Some(&head) => {
+                        Step::LeftAsItWas
                     }
                     Ok(_) => {
                         progress.title = report.title;
@@ -449,7 +477,14 @@ impl Rounds<'_> {
             Ok(prepared) => prepared,
             Err(why) => return (broken(why), Spent::default()),
         };
-        let prompt = reviewer_prompt(item, &diff, checks, run.clarifications(), &progress.reply);
+        let prompt = reviewer_prompt(
+            item,
+            &diff,
+            checks,
+            run.clarifications(),
+            run.heard(),
+            &progress.reply,
+        );
         let order = Order {
             prompt: &prompt,
             work: Work::Review,
@@ -683,11 +718,15 @@ impl RequiredChecks<'_> {
     }
 }
 
-/// Each state and fix round keeps its records in its own directory.
+/// Each state and round keeps its records in its own directory.
 fn records_of(root: &Path, run: &Run) -> Result<PathBuf, String> {
     let mut name = format!("{}-{}", run.fixes(), run.state().name());
     if run.asked() > 0 {
         let _ = write!(name, "-after-{}-answers", run.asked());
+    }
+    let words = run.told().len() + run.heard().len();
+    if words > 0 {
+        let _ = write!(name, "-after-{words}-words");
     }
     let records = root.join(name);
     fs::DirBuilder::new()

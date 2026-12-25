@@ -354,8 +354,9 @@ fn private(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-/// The steps the run itself took from `before` to `now`: what its checks said, where it stands, what
-/// its agent asked the person who runs it, and that the agent ended before its answer.
+/// The steps the run itself took from `before` to `now`: what its checks said, what the person who
+/// runs it said, where it stands, what its agent asked that person, and that the agent ended before
+/// its answer.
 fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> {
     let (was, is) = (before.map(|record| &record.progress.run), &now.progress.run);
     let mut steps = Vec::new();
@@ -370,6 +371,17 @@ fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> {
                 output: StepText::of(&check.output),
             })
         }));
+    }
+    let said = is.heard().iter().chain(is.told());
+    steps.extend(
+        said.filter(|said| !was.is_some_and(|was| was.knows(&said.key)))
+            .map(|said| RunStepBody::Told {
+                text: StepText::of(said.text.as_str()),
+            }),
+    );
+    if was.is_some_and(|was| has_done_its_turn(was, is)) {
+        let reply = StepText::said(&now.progress.reply);
+        steps.extend(reply.map(|text| RunStepBody::Said { text }));
     }
     let stands = |run: &Run| (run.state().plain(), run.fixes().saturating_add(1));
     let (state, round) = stands(is);
@@ -389,6 +401,17 @@ fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> {
     }
     let told = |body| ToldStep { agent: None, body };
     steps.into_iter().map(told).collect()
+}
+
+/// Whether the agent at work in `was` said what it did, and asked nothing: its work is checked in
+/// `is`, or it left the pull request as it was.
+fn has_done_its_turn(was: &Run, is: &Run) -> bool {
+    matches!(was.state(), State::Implementing(_))
+        && match is.state() {
+            State::Checking => true,
+            State::WaitingForPerson(_) => is.unfinished().is_none(),
+            _ => false,
+        }
 }
 
 /// The program at work in `state`.

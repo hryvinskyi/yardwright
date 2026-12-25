@@ -46,15 +46,16 @@ mod work_recovery;
 /// and its arguments beside it, as `<implement|review>-prompt-<n>` and `-args-<n>`. A file
 /// `crash-implement` or `crash-review` beside it ends the run's process instead, once; a file
 /// `ask-implement` has the implementer ask a question instead, once; a file `hang-implement` has
-/// the implementer write the fix and then work on until it is ended. The implementer writes the
-/// text of a file `writes-<n>` on its n-th call where there is one, and answers its reviewer with
-/// that of a file `replies-<n>`. What a file `prints-implement` or `prints-review` holds is printed
-/// first, as the events of the agent's work. The files its prompt names it reads, each into
-/// `<implement|review>-read-<name>`.
+/// the implementer write the fix and then work on until it is ended, and a file `hang-review` the
+/// reviewer. The implementer writes the text of a file `writes-<n>` on its n-th call where there is
+/// one, and answers its reviewer with that of a file `replies-<n>`. What a file `prints-implement`
+/// or `prints-review` holds is printed first, as the events of the agent's work. The files its
+/// prompt names it reads, each into `<implement|review>-read-<name>`.
 const CLAUDE: &str = r#"#!/bin/sh
 if [ "$1" = --help ]; then echo '  --forward-subagent-text  Print what helpers say too'; exit 0; fi
 here=$(cd "$(dirname "$0")" && pwd)
 case " $* " in *" --tools "*) what=review ;; *) what=implement ;; esac
+hang() { if [ -f "$here/hang-$what" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi; }
 n=$(( $(cat "$here/$what-count" 2>/dev/null || echo 0) + 1 ))
 echo $n > "$here/$what-count"
 cat > "$here/$what-prompt-$n"
@@ -73,9 +74,10 @@ if [ $what = implement ]; then
   fi
   if [ -f "$here/writes-$n" ]; then cat "$here/writes-$n" > refund.rs; else echo 'fn refund() { skip_zero() }' > refund.rs; fi
   reply=$(cat "$here/replies-$n" 2>/dev/null || echo 'The browser tests were not run here.')
-  if [ -f "$here/hang-implement" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi
+  hang
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"Skipped refunds of zero.","assumptions":["A refund of exactly zero only."],"questions":[],"reply":"'"$reply"'"},"terminal_reason":"completed"}'
 else
+  hang
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-2","total_cost_usd":0.005,"result":"","structured_output":{"verdict":"approve","findings":[]},"terminal_reason":"completed"}'
 fi
 "#;

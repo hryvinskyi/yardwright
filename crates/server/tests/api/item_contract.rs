@@ -538,6 +538,7 @@ async fn what_a_member_makes_under_a_key_of_its_sending_is_made_once() {
     let note = |text| json!({"text": text, "key": "s-1"});
     let hold = |text| json!({"text": text, "until": {"kind": "needs_person"}, "key": "s-1"});
     let new = |title| json!({"title": title, "key": "s-1"});
+    let to = |handle, body| json!({"subject": "Refunds", "to": [handle], "label": "laptop/cli", "body": body, "key": "s-1"});
     let sendings = [
         (of_item("notes"), "note", note("It rounds."), note("Seen.")),
         (of_item("holds"), "hold", hold("The rule"), hold("The rate")),
@@ -546,6 +547,12 @@ async fn what_a_member_makes_under_a_key_of_its_sending_is_made_once() {
             "item",
             new("Export the orders"),
             new("Late fees"),
+        ),
+        (
+            "/v1/threads".to_owned(),
+            "thread",
+            to("alice", "Half up?"),
+            to("bob", "Half even."),
         ),
     ];
     for (path, made, mut his, hers) in sendings {

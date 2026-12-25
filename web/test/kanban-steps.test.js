@@ -10,6 +10,7 @@ const page = (/** @type {object} */ body) => ({
   ended: false,
   full: false,
   removed: false,
+  words: null,
 });
 
 test('a step says when it was written down, and a text what is missing from it', () => {
@@ -19,6 +20,13 @@ test('a step says when it was written down, and a text what is missing from it',
 
   const cut = parseSteps(page({ kind: 'answered', call: 'c-1', failed: true, exit: -1, output: { start: 'a', left_out: 7, end: 'z' } }));
   assert.deepEqual(cut.steps[0]?.body, { kind: 'answered', call: 'c-1', failed: true, exit: -1, output: { start: 'a', leftOut: 7, end: 'z' } });
+});
+
+test('what waits to be heard comes with the steps, and says whether it can still be changed', () => {
+  assert.equal(parseSteps(page({ kind: 'told', text: { start: 'Keep it' } })).words, null);
+  const words = { key: 'w-1', text: 'Keep it', said_at: '2026-03-01T10:00:00Z', taken: true };
+  const waiting = parseSteps({ ...page({ kind: 'lost' }), words }).words;
+  assert.deepEqual(waiting, { key: 'w-1', text: 'Keep it', saidAt: new Date('2026-03-01T10:00:00Z'), taken: true });
 });
 
 test('a step of another shape is refused with the place it broke at', () => {

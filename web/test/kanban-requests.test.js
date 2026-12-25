@@ -74,7 +74,7 @@ const SENT = [
     'a message goes to the holder about the item',
     'write',
     [['to', 'bob'], ['subject', '#7 Round the totals'], ['body', 'Half up?']],
-    { method: 'POST', path: '/threads', body: { item: 7, to: 'bob', subject: '#7 Round the totals', body: 'Half up?' } },
+    { makes: true, method: 'POST', path: '/threads', body: { item: 7, to: 'bob', subject: '#7 Round the totals', body: 'Half up?' } },
   ],
   [
     'a comment is changed from the text the change was begun with',

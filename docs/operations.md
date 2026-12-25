@@ -1020,11 +1020,19 @@ checkout. Your yw token is enough to sign in there, and it lies in the credentia
 `yw login` on. No other member can do it, an admin included, unless they have a token of yours. An admin can make a new
 token for you with `yw admin token rotate`, and whoever operates the server can change its database.
 
-What a request can say is limited to the item, a digest of what the item said to whoever asked, areas to add, the
-checkout and the key of a run. The digest can only stop a start: an item that says something else by then is not started.
-A request carries no command, no path and no setting. The item's title and text reach the agent as they do with
-`yw run`. What a run may do is decided on the machine, by `.git/yw/run.toml` and the settings of the agent's program
-(see [What an agent of a run may do](../README.md#what-an-agent-of-a-run-may-do)).
+A request to start, stop or resume names only the item, a digest of what the item said to whoever asked, areas to add,
+the checkout and the key of a run. The digest can only stop a start: an item that says something else by then is not
+started. Such a request carries no command, no path and no setting. The item's title and text reach the agent as they do
+with `yw run`.
+
+Your token can also tell a run of yours something: up to 8,000 characters of instructions, which the agent follows where
+they differ from the item. A run that is at work hears them whether `yw run listen` runs or not. One whose pull request
+waits for you hears them when it is resumed. You see them among the steps on the page of the run, not in `yw run log`.
+`yw run tell` refuses to run inside a run, so that an agent does not instruct itself by mistake. That is no protection
+against a program that reads your token and calls the server.
+
+What a run may do is decided on the machine, by `.git/yw/run.toml` and the settings of the agent's program (see
+[What an agent of a run may do](../README.md#what-an-agent-of-a-run-may-do)). Words said to a run change neither.
 
 To limit what can happen:
 

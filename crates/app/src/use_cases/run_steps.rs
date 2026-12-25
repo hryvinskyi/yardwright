@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use yw_domain::run::step::RunStep;
+use yw_domain::run::words::KeptWords;
 use yw_domain::run::{KeptRun, RunHelper, RunKey};
 
 use crate::actor::Actor;
@@ -32,6 +33,8 @@ pub struct RunFeed {
     pub more: bool,
     /// Every helper of the run, the one started first first.
     pub helpers: Vec<RunHelper>,
+    /// What the caller said to it and it has not written down yet.
+    pub words: Option<KeptWords>,
 }
 
 /// Keeps the steps of runs, and reads them back.
@@ -106,11 +109,13 @@ impl RunSteps {
             };
         }
         let of_helpers = work.run_helper_words(actor.project, &run.run).await?;
+        let words = work.run_words(actor.project, &run.run).await?;
         Ok(RunFeed {
             run,
             steps,
             more,
             helpers: RunHelper::told_by(of_helpers),
+            words: words.filter(KeptWords::wait),
         })
     }
 }

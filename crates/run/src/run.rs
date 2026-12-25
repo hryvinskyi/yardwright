@@ -7,9 +7,11 @@ use thiserror::Error;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
+use yw_domain::item::SendingKey;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunKey;
+use yw_domain::run::words::SaidToRun;
 
 use crate::limits::{Limit, Limits, Spent};
 use crate::outcome::{Checks, Decision, Review};
@@ -36,12 +38,20 @@ pub enum Step {
     Prepared(Workplace),
     /// The agent finished.
     Implemented,
+    /// The agent did what the person who runs it said and changed nothing its pull request shows:
+    /// they only asked.
+    LeftAsItWas,
     /// The agent ended before its answer: its provider broke off, or the machine slept.
     CutOff,
     /// The agent asks these before it can go on.
     Asked(Questions),
     /// The person who runs it answered the questions, in these words.
     Answered(String),
+    /// The person who runs it said this to the agent, unasked.
+    Told(SaidToRun),
+    /// The pull request was theirs already, and its branch is checked out here again for what they
+    /// said: this, and what the run had written down and not worked on.
+    TakenUp(Box<Workplace>, Option<SaidToRun>),
     /// The checks ran.
     Checked(Checks),
     /// The reviewer answered, and left the work as it was.
@@ -75,9 +85,12 @@ impl Step {
             Self::Assigned(_) => "assigned",
             Self::Prepared(_) => "prepared",
             Self::Implemented => "implemented",
+            Self::LeftAsItWas => "left_as_it_was",
             Self::CutOff => "cut_off",
             Self::Asked(_) => "asked",
             Self::Answered(_) => "answered",
+            Self::Told(_) => "told",
+            Self::TakenUp(..) => "taken_up",
             Self::Checked(_) => "checked",
             Self::Reviewed(_) => "reviewed",
             Self::Recheck => "recheck",
@@ -134,6 +147,19 @@ pub struct Run {
     exchange: Option<Exchange>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     clarifications: Vec<Exchange>,
+    /// What the person who runs it said, until the agent worked on it, and again when that work was
+    /// cut short.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    told: Vec<SaidToRun>,
+    /// What they said and the agent worked on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    heard: Vec<SaidToRun>,
+    /// How many of the last of those the work is for that its pull request does not show yet.
+    #[serde(default)]
+    unshown: usize,
+    /// Whether the agent works because of what they said, and not of what a check or a review found.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    by_word: bool,
     /// An agent started and its answer has not been accounted for.
     #[serde(default)]
     agent_in_flight: bool,
@@ -172,6 +198,10 @@ impl Run {
             asked: 0,
             exchange: None,
             clarifications: Vec::new(),
+            told: Vec::new(),
+            heard: Vec::new(),
+            unshown: 0,
+            by_word: false,
             agent_in_flight: false,
             agent_head: None,
             cuts: 0,
@@ -199,6 +229,15 @@ impl Run {
     /// same fix rounds. Once a pull request is open the run never ends without it: work that cannot
     /// go on leaves it to a person, with [`Run::unfinished`] saying why.
     ///
+    /// What the person who runs it says goes to the agent with its next work, or is that work when it
+    /// would have none: a person asked for it, so it uses no fix round. Once the agent changed the
+    /// work, the checks and the review of it as it was no longer count. Where it changed nothing of
+    /// what the open pull request shows, they stand, and the pull request is its person's again. Once
+    /// the pull request is a person's, the run has no tree any more, or one that changed under it: its
+    /// work is taken up in a tree brought back to what the pull request shows and made ready there as
+    /// the first one was. What the person said is worked on again then when the work on it was cut
+    /// short before the pull request showed it, and not when that work used up its fix rounds.
+    ///
     /// A command held up by something other than the work leaves the run in its state, with
     /// [`Run::held_up`] saying why, so the same work is done again once a person has it go on.
     ///
@@ -214,7 +253,11 @@ impl Run {
             }
             (State::Preparing, Step::Prepared(workplace)) => {
                 next.workplace = Some(workplace);
-                State::Implementing(Assignment::Item)
+                State::Implementing(if self.published.is_some() {
+                    Assignment::Words
+                } else {
+                    Assignment::Item
+                })
             }
             (state @ (State::Implementing(_) | State::Reviewing), Step::CutOff) => {
                 next.cuts += 1;
@@ -228,11 +271,24 @@ impl Run {
                 next.checks = None;
                 next.checked_head = None;
                 next.review = None;
-                next.record_clarification();
+                next.by_word = false;
+                next.record_what_was_heard();
                 State::Checking
             }
+            (state @ State::Implementing(_), Step::LeftAsItWas) => {
+                let Some(pr) = self.published.clone().filter(|_| self.by_word) else {
+                    return Err(StepRefused {
+                        state: state.name(),
+                        step: Step::LeftAsItWas.name(),
+                    });
+                };
+                next.by_word = false;
+                next.record_what_was_heard();
+                next.unshown = 0;
+                State::WaitingForPerson(pr)
+            }
             (State::Implementing(_), Step::Asked(questions)) => {
-                next.record_clarification();
+                next.record_what_was_heard();
                 next.asked += 1;
                 State::WaitingForAnswer(questions)
             }
@@ -242,6 +298,29 @@ impl Run {
                     answer,
                 });
                 State::Implementing(Assignment::Answers)
+            }
+            (state @ (State::Preparing | State::Implementing(_)), Step::Told(said)) => {
+                next.told.push(said);
+                state.clone()
+            }
+            (
+                State::Checking
+                | State::Rechecking
+                | State::Reviewing
+                | State::Publishing
+                | State::WaitingForCi(_),
+                Step::Told(said),
+            ) if !self.tree_changed() => {
+                next.work_on(Some(said));
+                State::Implementing(Assignment::Words)
+            }
+            (State::WaitingForPerson(_), Step::TakenUp(workplace, said))
+                if said.is_some() || !self.told.is_empty() =>
+            {
+                next.workplace = Some(*workplace);
+                next.agent_head = None;
+                next.work_on(said);
+                State::Preparing
             }
             (State::Checking | State::Rechecking, Step::Checked(checks)) => {
                 let passed = checks.passed();
@@ -277,6 +356,7 @@ impl Run {
             }
             (State::Publishing, Step::Published(pr)) => {
                 next.published = Some(pr.clone());
+                next.unshown = 0;
                 State::WaitingForPerson(pr)
             }
             (State::WaitingForPerson(pr), Step::AwaitsCi) => {
@@ -327,10 +407,11 @@ impl Run {
                 State::Stopped => Some(Unfinished::Stopped),
                 _ => None,
             };
-            if unfinished.is_some() {
+            if let Some(why) = unfinished {
                 next.state = State::WaitingForPerson(pr.clone());
+                next.leave_what_was_said(&why);
                 if !next.tree_changed() {
-                    next.unfinished = unfinished;
+                    next.unfinished = Some(why);
                 }
             }
         }
@@ -338,6 +419,32 @@ impl Run {
             next.held_up = None;
         }
         Ok(next)
+    }
+
+    /// Makes what a person said the next work. Why the work before it was left to them counts no
+    /// longer.
+    fn work_on(&mut self, said: Option<SaidToRun>) {
+        self.told.extend(said);
+        self.by_word = true;
+        self.unfinished = None;
+    }
+
+    /// Has what the pull request does not show of what a person said worked on again, unless the work
+    /// on it was sent back as often as it may be: how it goes on from there is for them to say.
+    fn leave_what_was_said(&mut self, why: &Unfinished) {
+        let unshown = std::mem::take(&mut self.unshown);
+        if *why != Unfinished::Failed(Failure::NoRoundsLeft) {
+            let shown = self.heard.len().saturating_sub(unshown);
+            let mut again = self.heard.split_off(shown);
+            again.append(&mut self.told);
+            self.told = again;
+        }
+    }
+
+    /// Whether the agent's work is done when it leaves the published work as it is: its person said
+    /// what to do, and may only have asked.
+    pub const fn may_leave_as_it_is(&self) -> bool {
+        self.by_word && self.published.is_some()
     }
 
     /// Whether the work of its state can be done now: it still works, and nothing holds it up.
@@ -409,6 +516,7 @@ impl Run {
         if self.fixes == self.limits.fix_rounds() {
             return State::Failed(Failure::NoRoundsLeft);
         }
+        self.by_word = false;
         self.fixes += 1;
         State::Implementing(assignment)
     }
@@ -531,10 +639,28 @@ impl Run {
         self.exchange.as_ref()
     }
 
-    fn record_clarification(&mut self) {
-        if let Some(exchange) = self.exchange.take() {
-            self.clarifications.push(exchange);
-        }
+    /// What the person who runs it said and the agent has to work on, in order.
+    pub fn told(&self) -> &[SaidToRun] {
+        &self.told
+    }
+
+    /// What they said and the agent worked on, in order, for each independent review.
+    pub fn heard(&self) -> &[SaidToRun] {
+        &self.heard
+    }
+
+    /// Whether the words sent under `key` are the run's already.
+    pub fn knows(&self, key: &SendingKey) -> bool {
+        self.told
+            .iter()
+            .chain(&self.heard)
+            .any(|said| said.key == *key)
+    }
+
+    fn record_what_was_heard(&mut self) {
+        self.clarifications.extend(self.exchange.take());
+        self.unshown += self.told.len();
+        self.heard.append(&mut self.told);
     }
 
     /// Questions answered during implementation, in order, for each independent review.

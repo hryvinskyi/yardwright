@@ -48,6 +48,7 @@
  *   | { kind: 'result', state: import('./kanban-steps.js').HelperEnd, text: StepText | null }
  *   | { kind: 'check', name: string, passed: boolean, output: StepText }
  *   | { kind: 'asked', text: StepText }
+ *   | { kind: 'told', text: StepText }
  *   | { kind: 'cut' }
  *   | { kind: 'lost' }} What
  */
@@ -168,6 +169,7 @@ function reading(helper) {
     },
     checked: ({ name, passed, output }, step) => add(step, { kind: 'check', name, passed, output }),
     asked: ({ text }, step) => add(step, { kind: 'asked', text }),
+    told: ({ text }, step) => add(step, { kind: 'told', text }),
     cut_off: (_, step) => divide(step, { kind: 'cut' }),
     lost: (_, step) => divide(step, { kind: 'lost' }),
   };
@@ -214,6 +216,7 @@ const GROUP_OF = Object.freeze({
   result: 'messages',
   check: 'commands',
   asked: 'messages',
+  told: 'messages',
   cut: null,
   lost: null,
 });
@@ -246,6 +249,7 @@ const WORDS = {
   result: ({ text }) => wordsOf(text),
   check: ({ name, output }) => [name, ...wordsOf(output)],
   asked: ({ text }) => wordsOf(text),
+  told: ({ text }) => wordsOf(text),
   cut: () => [],
   lost: () => [],
 };

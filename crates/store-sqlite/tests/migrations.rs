@@ -719,7 +719,8 @@ mod migrations {
                 "messages_by_thread",
                 "messages_by_thread_time",
                 "messages_raised",
-                "threads_by_item"
+                "threads_by_item",
+                "threads_by_source_key"
             ],
             "the rebuilt tables keep their indexes"
         );

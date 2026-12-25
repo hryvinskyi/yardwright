@@ -7,10 +7,12 @@ use sqlx::sqlite::SqliteRow;
 
 use yw_app::ports::{RunRows, StepPage, StepsOf, StoreResult};
 use yw_domain::ids::{ItemId, MemberId, ProjectId};
+use yw_domain::item::SendingKey;
 use yw_domain::report::MachineId;
 use yw_domain::retention::StepsPast;
 use yw_domain::run::listener::RunMachine;
 use yw_domain::run::step::{RunStep, StepId, StepLine};
+use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordsStand};
 use yw_domain::run::{
     ChecksTally, HelperNews, HelperWord, KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason,
     RunReport, RunStanding, RunState,
@@ -24,6 +26,7 @@ use crate::codec::{Fields, from_name, int, json, nanos, opt_nanos};
 const RUNS: &str = "runs";
 const ITEMS: &str = "run_items";
 const STEPS: &str = "run_steps";
+const WORDS: &str = "run_words";
 
 /// The columns of a run, in every statement that reads one.
 macro_rules! run_columns {
@@ -73,6 +76,23 @@ fn helper_word(row: &SqliteRow) -> StoreResult<HelperWord> {
     Ok(HelperWord {
         helper: f.parse("helper", StepId::parse)?,
         news,
+    })
+}
+
+fn kept_words(row: &SqliteRow) -> StoreResult<KeptWords> {
+    let f = Fields::of(row, WORDS);
+    let stand = match (f.opt_time("heard_at")?, f.opt_time("taken_at")?) {
+        (Some(heard), _) => WordsStand::Heard(heard),
+        (None, Some(asked)) => WordsStand::Asked(asked),
+        (None, None) => WordsStand::Waiting,
+    };
+    Ok(KeptWords {
+        said: SaidToRun {
+            key: f.parse("key", SendingKey::parse)?,
+            text: f.parse("text", RunWords::parse)?,
+        },
+        said_at: f.time("said_at")?,
+        stand,
     })
 }
 
@@ -345,6 +365,61 @@ impl RunRows for SqliteTx {
         self.all(statement).await?.iter().map(helper_word).collect()
     }
 
+    async fn run_words(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+    ) -> StoreResult<Option<KeptWords>> {
+        let statement = sqlx::query(
+            "SELECT key, text, said_at, taken_at, heard_at FROM run_words \
+             WHERE project_id = ?1 AND run = ?2",
+        )
+        .bind(int(project.get())?)
+        .bind(run.as_str());
+        self.all(statement)
+            .await?
+            .first()
+            .map(kept_words)
+            .transpose()
+    }
+
+    async fn save_run_words(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        words: &KeptWords,
+    ) -> StoreResult<()> {
+        let (taken_at, heard_at) = match words.stand {
+            WordsStand::Waiting => (None, None),
+            WordsStand::Asked(at) => (Some(at), None),
+            WordsStand::Heard(at) => (None, Some(at)),
+        };
+        let statement = sqlx::query(
+            "INSERT INTO run_words (project_id, run, key, text, said_at, taken_at, heard_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+             ON CONFLICT (project_id, run) DO UPDATE SET key = excluded.key, \
+             text = excluded.text, said_at = excluded.said_at, taken_at = excluded.taken_at, \
+             heard_at = excluded.heard_at",
+        )
+        .bind(int(project.get())?)
+        .bind(run.as_str())
+        .bind(words.said.key.as_str())
+        .bind(words.said.text.as_str())
+        .bind(nanos(words.said_at)?)
+        .bind(opt_nanos(taken_at)?)
+        .bind(opt_nanos(heard_at)?);
+        self.run(statement).await?;
+        Ok(())
+    }
+
+    async fn delete_run_words(&mut self, project: ProjectId, run: &RunKey) -> StoreResult<()> {
+        let statement = sqlx::query("DELETE FROM run_words WHERE project_id = ?1 AND run = ?2")
+            .bind(int(project.get())?)
+            .bind(run.as_str());
+        self.run(statement).await?;
+        Ok(())
+    }
+
     async fn delete_old_run_steps(
         &mut self,
         project: ProjectId,
@@ -354,8 +429,11 @@ impl RunRows for SqliteTx {
         let statement = sqlx::query(
             "SELECT run FROM runs WHERE project_id = ?1 \
              AND (ended_at < ?2 OR (ended_at IS NULL AND reported_at < ?3)) \
-             AND EXISTS (SELECT 1 FROM run_steps s \
-                         WHERE s.project_id = runs.project_id AND s.run = runs.run) \
+             AND (EXISTS (SELECT 1 FROM run_steps s \
+                          WHERE s.project_id = runs.project_id AND s.run = runs.run) \
+                  OR EXISTS (SELECT 1 FROM run_words w \
+                             WHERE w.project_id = runs.project_id AND w.run = runs.run \
+                             AND (runs.ended_at IS NOT NULL OR w.said_at < ?3))) \
              ORDER BY run LIMIT ?4",
         )
         .bind(int(project.get())?)
@@ -364,10 +442,20 @@ impl RunRows for SqliteTx {
         .bind(i64::from(most));
         let runs = self.all(statement).await?;
         for row in &runs {
-            let gone = sqlx::query("DELETE FROM run_steps WHERE project_id = ?1 AND run = ?2")
+            let run = Fields::of(row, RUNS).text("run")?;
+            let steps = sqlx::query("DELETE FROM run_steps WHERE project_id = ?1 AND run = ?2")
                 .bind(int(project.get())?)
-                .bind(Fields::of(row, RUNS).text("run")?);
-            self.run(gone).await?;
+                .bind(run.clone());
+            self.run(steps).await?;
+            let words = sqlx::query(
+                "DELETE FROM run_words WHERE project_id = ?1 AND run = ?2 AND (said_at < ?3 \
+                 OR EXISTS (SELECT 1 FROM runs r WHERE r.project_id = ?1 AND r.run = ?2 \
+                            AND r.ended_at IS NOT NULL))",
+            )
+            .bind(int(project.get())?)
+            .bind(run)
+            .bind(nanos(past.silent)?);
+            self.run(words).await?;
         }
         Ok(u64::try_from(runs.len()).unwrap_or(u64::MAX))
     }
@@ -377,13 +465,17 @@ impl RunRows for SqliteTx {
         project: ProjectId,
         member: MemberId,
     ) -> StoreResult<()> {
-        let statement = sqlx::query(
+        for gone in [
             "DELETE FROM run_steps WHERE project_id = ?1 AND run IN \
              (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
-        )
-        .bind(int(project.get())?)
-        .bind(int(member.get())?);
-        self.run(statement).await?;
+            "DELETE FROM run_words WHERE project_id = ?1 AND run IN \
+             (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
+        ] {
+            let gone = sqlx::query(gone)
+                .bind(int(project.get())?)
+                .bind(int(member.get())?);
+            self.run(gone).await?;
+        }
         Ok(())
     }
 }

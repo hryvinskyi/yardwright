@@ -36,6 +36,8 @@ mod steps;
 #[cfg(unix)]
 mod wording;
 #[cfg(unix)]
+mod words;
+#[cfg(unix)]
 mod work;
 
 use crate::cli::RunArgs;
@@ -48,6 +50,7 @@ use crate::failure::Failure;
 /// The [`Failure`] that stopped it.
 #[cfg(unix)]
 pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
+    use self::words::Telling;
     use crate::cli::RunAction;
     match args.action {
         Some(RunAction::Preflight) => {
@@ -86,6 +89,19 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             work::watch(&run, patience, ctx).await
         }
         Some(RunAction::Answer { run, answer }) => work::answer(&run, answer, ctx).await,
+        Some(RunAction::Tell {
+            run,
+            words,
+            instead,
+            take_back: _,
+        }) => {
+            let telling = match &words {
+                None => Telling::TakeBack,
+                Some(words) if instead => Telling::Instead(words),
+                Some(words) => Telling::Say(words),
+            };
+            words::tell(&run, &telling, ctx).await
+        }
         None => {
             let key = args.key.ok_or_else(|| {
                 Failure::config(

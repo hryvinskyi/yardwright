@@ -30,12 +30,14 @@ const SLOWER = 1.5;
  * @typedef {object} FeedState
  * @property {'reading' | 'shown' | 'missing' | 'failed'} status `failed` when the last read did, also
  *   while steps read before stay shown
+ * @property {boolean} isRead whether any read told what there is
  * @property {readonly Step[]} steps by their numbers, with none missing between two
  * @property {boolean} older whether there are steps before the first one
  * @property {boolean} readingOlder
  * @property {readonly import('./kanban-steps.js').Helper[]} helpers
  * @property {boolean} full whether the run did more than is kept of one
  * @property {boolean} removed whether it had steps that are no longer kept
+ * @property {import('./kanban-steps.js').WaitingWords | null} words what waits to be heard by the agent
  */
 
 /**
@@ -52,7 +54,8 @@ const SLOWER = 1.5;
  * @typedef {object} Feed
  * @property {Whose} whose
  * @property {() => FeedState} state
- * @property {() => void} news reads what is new at once, also of a run that was over
+ * @property {() => Promise<void>} news reads what is new at once, also of a run that was over; done
+ *   once a read that began after it was asked for has ended, or none will
  * @property {() => void} readOlder
  * @property {() => void} stop
  */
@@ -60,13 +63,22 @@ const SLOWER = 1.5;
 /** @type {Readonly<FeedState>} */
 const NOTHING_YET = Object.freeze({
   status: 'reading',
+  isRead: false,
   steps: [],
   older: false,
   readingOlder: false,
   helpers: [],
   full: false,
   removed: false,
+  words: null,
 });
+
+/**
+ * Whether what waits to be heard is another than before, or is taken by now.
+ * @param {FeedState['words']} words
+ * @param {FeedState['words']} before
+ */
+const areOthers = (words, before) => words?.key !== before?.key || words?.taken !== before?.taken;
 
 /**
  * Reads the steps of `whose` until it is stopped.
@@ -86,6 +98,14 @@ export function openFeed({ read, timer, hidden, onChange, onSignedOut }, whose) 
   let over = false;
   let asking = false;
   let askAgain = false;
+  /** Who waits for the next read to end. @type {(() => void)[]} */
+  let awaiting = [];
+
+  const tellAwaiting = () => {
+    const told = awaiting;
+    awaiting = [];
+    told.forEach((tell) => tell());
+  };
 
   /** @param {Partial<FeedState>} change */
   const set = (change) => {
@@ -140,17 +160,19 @@ export function openFeed({ read, timer, hidden, onChange, onSignedOut }, whose) 
     if (news === null) {
       return SELDOM_MS;
     }
-    const { steps, more, helpers, ended, full, removed } = news;
+    const { steps, more, helpers, ended, full, removed, words } = news;
     const isNew = steps.length > 0 || state.status !== 'shown' || helpers.length !== state.helpers.length
-      || helpers.some(({ end }, at) => end !== state.helpers[at]?.end) || full !== state.full || removed !== state.removed;
+      || helpers.some(({ end }, at) => end !== state.helpers[at]?.end) || full !== state.full || removed !== state.removed || areOthers(words, state.words);
     if (isNew) {
       set({
         status: 'shown',
+        isRead: true,
         steps: removed ? [] : [...state.steps, ...steps],
         older: removed ? false : (last === undefined ? more : state.older),
         helpers,
         full,
         removed,
+        words,
       });
     }
     if (last !== undefined && more) {
@@ -164,6 +186,7 @@ export function openFeed({ read, timer, hidden, onChange, onSignedOut }, whose) 
   /** Reads what is new unless it is being read already, or nobody can see it. */
   const ask = () => {
     if (signal.aborted || hidden()) {
+      tellAwaiting();
       return;
     }
     if (asking) {
@@ -173,16 +196,20 @@ export function openFeed({ read, timer, hidden, onChange, onSignedOut }, whose) 
     asking = true;
     readNews().then((ms) => {
       asking = false;
-      if (signal.aborted) {
-        return;
-      }
-      if (askAgain) {
+      if (askAgain && !signal.aborted) {
         askAgain = false;
         ask();
-      } else if (ms !== null) {
+        return;
+      }
+      tellAwaiting();
+      if (!signal.aborted && ms !== null) {
         later(ms);
       }
-    }, onStopped);
+    }, (error) => {
+      asking = false;
+      tellAwaiting();
+      onStopped(error);
+    });
   };
 
   const readOlder = async () => {
@@ -219,7 +246,10 @@ export function openFeed({ read, timer, hidden, onChange, onSignedOut }, whose) 
         next = null;
       }
       wait = SOON_MS;
-      ask();
+      return new Promise((done) => {
+        awaiting.push(done);
+        ask();
+      });
     },
     readOlder() {
       readOlder().catch(onStopped);
