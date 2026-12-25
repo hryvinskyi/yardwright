@@ -71,6 +71,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @property {boolean} full whether the run did more than is kept of one
  * @property {boolean} removed whether it had steps that are no longer kept
  * @property {WaitingWords | null} words
+ * @property {number | null} changed how many times the run told what it changed, when any of that is kept
  */
 
 /** @type {import('./shape.js').Parse<StepText>} */
@@ -216,5 +217,6 @@ export function parseSteps(body) {
     full: flag(raw.full, '$.full'),
     removed: flag(raw.removed, '$.removed'),
     words: nullable(waitingWords)(raw.words, '$.words'),
+    changed: nullable(count)(raw.changed, '$.changed'),
   };
 }

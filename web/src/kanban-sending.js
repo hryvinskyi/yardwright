@@ -33,8 +33,9 @@ const BROKEN = 'Something went wrong here. Reload the page and look at the board
  */
 
 /**
- * What sending a filled form came to: made, with what the server answered, or refused.
- * @typedef {{ kind: 'done', body: unknown } | { kind: 'refused' } & Refusal} Sent
+ * What sending a filled form came to: made, with what the server answered, or refused; `lost` when no
+ * answer came, so that it may have been made.
+ * @typedef {{ kind: 'done', body: unknown } | { kind: 'refused', lost: boolean } & Refusal} Sent
  */
 
 /**
@@ -63,7 +64,7 @@ const UNSENT = Object.freeze({ sending: false, refusal: null, done: 0 });
  */
 const OF_PICK = new Set(/** @type {const} */ ([
   'new', 'lift', 'stop', 'resume', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
-  'remove-file', 'tell', 'untell',
+  'remove-file', 'tell', 'untell', 'remark',
 ]));
 
 /**
@@ -71,7 +72,7 @@ const OF_PICK = new Set(/** @type {const} */ ([
  * others by now, or gone: what the window shows is read again then.
  * @type {ReadonlySet<Ask>}
  */
-const OF_WORDS = new Set(/** @type {const} */ (['edit-note', 'delete-note', 'react', 'tell', 'untell']));
+const OF_WORDS = new Set(/** @type {const} */ (['edit-note', 'delete-note', 'react', 'tell', 'untell', 'remark']));
 
 /**
  * The request a form is about. Each hold of an item is lifted by a request of its own, and so are its
@@ -122,15 +123,16 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, say,
    * none is kept when it was forgotten meanwhile.
    * @param {import('./kanban-uploads.js').OfForm} form
    * @param {Refusal} refusal
+   * @param {boolean} [lost] whether no answer came
    * @returns {Sent}
    */
-  const refuse = (form, refusal) => {
+  const refuse = (form, refusal, lost = false) => {
     const kept = drafts.has(form.key);
     if (!kept) {
       files.forget(form);
     }
     go(form.key, { sending: false, refusal: kept ? refusal : { ...refusal, similar: [] } });
-    return { kind: 'refused', ...refusal };
+    return { kind: 'refused', lost, ...refusal };
   };
 
   return {
@@ -220,7 +222,7 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, say,
         }
         if (answer.kind === 'unknown') {
           readBack(ask);
-          return refuse(form, { why: unansweredText(ask), similar });
+          return refuse(form, { why: unansweredText(ask), similar }, true);
         }
         const { body } = answer;
         say(`${saidOf(ask, about, body, filled, nameOf)}${files.made(form, () => createdItem(body))}`);

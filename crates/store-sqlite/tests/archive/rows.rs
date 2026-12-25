@@ -131,6 +131,8 @@ INSERT INTO run_steps VALUES
     ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}');
 INSERT INTO run_words VALUES
     ({p}, 'r-0123456789ab', 'w-1', 'Keep the old button.', 1109, NULL, NULL);
+INSERT INTO run_changes VALUES
+    ({p}, 'r-0123456789ab', 4, 1, 2, 3, '{}');
 INSERT INTO run_items VALUES ({p}, 'r-0123456789ab', 0, ~51, 1105);
 INSERT INTO tracker_tokens VALUES
     ({p}, ~11, X'0102030405060708', X'0A0B', X'0C0D{p}', 'alice-gh', 'repo', 1110, 1111, 1112,

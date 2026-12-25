@@ -85,7 +85,7 @@ pub(super) async fn take_up(
     let left = record
         .kept
         .clone()
-        .filter(|kept| stands_at(&trees, &target.branch).as_ref() == Some(&kept.head));
+        .filter(|kept| stands_at(&record.checkout, &target.branch).as_ref() == Some(&kept.head));
     if left.as_ref().is_some_and(|kept| kept.on != observed.head) {
         return Err(Failure::refused(
             "run_base_merged_beside_work",
@@ -126,7 +126,7 @@ pub(super) async fn take_up(
         }
     };
     let sending = said.as_ref().map(|said| said.key.clone());
-    let begins_at = stands_at(&trees, &place.branch);
+    let begins_at = stands_at(&record.checkout, &place.branch);
     record.kept = record
         .kept
         .take()
@@ -159,7 +159,7 @@ pub(super) async fn leave_standing(
     let cut_short = record.progress.run.unfinished().is_some();
     if cut_short {
         rescue_work(connection, trees, journal, record, ctx).await?;
-        record.kept = kept(trees, record);
+        record.kept = kept(record);
     } else {
         if let Some(reply) = StepText::said(&record.progress.reply) {
             println!("Its agent answered: {}", reply.start());
@@ -178,10 +178,10 @@ pub(super) async fn leave_standing(
 
 /// What the run's branch holds on this machine and its pull request does not show, when only the run
 /// has worked on it.
-fn kept(trees: &Trees, record: &Record) -> Option<KeptWork> {
+fn kept(record: &Record) -> Option<KeptWork> {
     let run = &record.progress.run;
     let place = run.workplace().filter(|_| !run.tree_changed())?;
-    let head = stands_at(trees, &place.branch)?;
+    let head = stands_at(&record.checkout, &place.branch)?;
     let on = publication::replaced(record)?;
     // Work that is not owed stays so while nothing is added to it, whatever was said of it.
     let before = record.kept.as_ref().filter(|kept| kept.head == head);
@@ -190,8 +190,8 @@ fn kept(trees: &Trees, record: &Record) -> Option<KeptWork> {
 }
 
 /// Where the run's branch stands on this machine, when git says.
-fn stands_at(trees: &Trees, branch: &BranchName) -> Option<CommitSha> {
-    trees.branch_at(branch).unwrap_or_else(|error| {
+fn stands_at(checkout: &Path, branch: &BranchName) -> Option<CommitSha> {
+    yw_run_local::branch_at(checkout, branch).unwrap_or_else(|error| {
         tracing::debug!(%error, "where the run's branch stands could not be read");
         None
     })

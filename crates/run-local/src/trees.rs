@@ -19,7 +19,7 @@ use crate::supervise::{CaptureError, NEVER, capture};
 
 mod brought_back;
 
-pub use brought_back::Standing;
+pub use brought_back::{Standing, branch_at};
 
 /// How many branches one item may have from attempts before this one.
 const MOST_ATTEMPTS: u32 = 100;
@@ -56,6 +56,9 @@ pub enum TreeError {
     /// The worktree no longer matches the state required for this stage.
     #[error("{0}")]
     WorkChanged(&'static str),
+    /// Git said something in a way that is not understood here.
+    #[error("git did not say {0} in a way that can be read")]
+    Unreadable(&'static str),
     /// A remote command exhausted the run's remaining time.
     #[error("the remote git operation ran out of time")]
     RemoteOutOfTime,
@@ -75,6 +78,7 @@ impl TreeError {
             Self::Conflict(_) => "the work conflicts with the base",
             Self::NoNameLeft(_) => "the run's branch names are already taken",
             Self::WorkChanged(reason) => reason,
+            Self::Unreadable(_) => "git's answer could not be read",
             Self::RemoteOutOfTime => "the remote git operation ran out of time",
             Self::RemoteStopped => "the remote git operation was stopped",
         }
@@ -1006,7 +1010,7 @@ pub fn remakes_merges() -> io::Result<bool> {
 
 /// Git in `dir`, which asks nobody anything. It starts no upkeep of its own behind a fetch, a commit
 /// or a rebase: that would clear away the record of a worktree that is still being added.
-fn git_command(dir: &Path) -> Command {
+pub(crate) fn git_command(dir: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])

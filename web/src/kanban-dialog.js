@@ -14,7 +14,7 @@ import { STOPS_ID, Why } from './kanban-form-parts.js';
 import { Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
 import { newItem } from './kanban-new-form.js';
 import { titleOfNew } from './kanban-new-item.js';
-import { useCloseBeside } from './kanban-parts.js';
+import { useCloseBeside } from './kanban-beside.js';
 import { HoldItem, LiftHold, Reorder } from './kanban-queue-forms.js';
 import { apart, unlink, useLink, usePartOf, useWait, waitNoMore } from './kanban-relation-forms.js';
 import { DropPull, RecordPull } from './kanban-review-forms.js';
@@ -88,7 +88,7 @@ const explained = (words) => () => [words === undefined ? null : h('p', { class:
  * @property {(props: BodyProps) => Fields} useFields a hook, called on every draw of its dialog
  */
 
-/** The requests that open a dialog. @typedef {Exclude<Ask, 'edit' | 'note' | 'edit-note' | 'react' | 'follow' | 'unfollow' | 'withdraw' | 'tell' | 'untell'>} Asking */
+/** The requests that open a dialog. @typedef {Exclude<Ask, 'edit' | 'note' | 'edit-note' | 'react' | 'follow' | 'unfollow' | 'withdraw' | 'tell' | 'untell' | 'remark'>} Asking */
 
 /** @type {Readonly<Record<Asking, Dialog>>} */
 const DIALOGS = Object.freeze({

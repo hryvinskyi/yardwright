@@ -6,7 +6,8 @@
  */
 
 import { ChosenFiles, PickFiles } from './kanban-attach-view.js';
-import { Block, Icon, When, useCloseBeside } from './kanban-parts.js';
+import { useCloseBeside } from './kanban-beside.js';
+import { Block, Icon, When } from './kanban-parts.js';
 import { h, useEffect, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-item.js').ItemFile} ItemFile */

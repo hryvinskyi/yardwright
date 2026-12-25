@@ -2,6 +2,9 @@
 
 #[cfg(test)]
 #[cfg(unix)]
+mod changes;
+#[cfg(test)]
+#[cfg(unix)]
 mod checks;
 #[cfg(test)]
 #[cfg(unix)]

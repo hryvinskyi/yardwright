@@ -1,8 +1,7 @@
 // @ts-check
 /**
  * The small pieces the board's views are built from: a link, a ticket, a person, an area, a text
- * with its references, a time, an icon, a tag, and closing a dialog by a press beside it. They print
- * what they are given and decide nothing.
+ * with its references, a time, an icon and a tag. They print what they are given and decide nothing.
  */
 
 import { ageText } from './age-text.js';
@@ -10,7 +9,7 @@ import { clockText } from './clock-text.js';
 import { isPlainClick } from './inspect-input.js';
 import { spotAt } from './kanban-filter.js';
 import { runFacts, runLabel } from './kanban-runs.js';
-import { h, useRef } from './preact.js';
+import { h } from './preact.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 
@@ -179,6 +178,15 @@ export function RunFacts({ run }) {
   return facts.length === 0 ? null : h('span', {}, facts.join(' · '));
 }
 
+/** How many lines are new and how many are gone, where any are. @param {{ added: number, removed: number }} props */
+export const Amount = ({ added, removed }) => (added + removed === 0 ? null : h(
+  'span',
+  { class: 'stat' },
+  h('ins', {}, h(Hidden, { children: 'Lines added: ' }), h('span', { 'aria-hidden': 'true' }, '+'), added),
+  ' ',
+  h('del', {}, h(Hidden, { children: 'Lines removed: ' }), h('span', { 'aria-hidden': 'true' }, '−'), removed),
+));
+
 /**
  * Where a managed run stands, and what is worth knowing beside it.
  * @param {{ run: import('./kanban-runs.js').Standing, tended: import('./kanban-runs.js').Tended }} props
@@ -204,39 +212,3 @@ export const Priority = ({ priority }) => h(
  * @returns {string}
  */
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
-/**
- * Whether a press on a dialog falls on what lies behind it, outside its box; one on its scrollbar
- * does not.
- * @param {MouseEvent} event
- * @returns {boolean}
- */
-function isBeside({ target, currentTarget, button, clientX, clientY }) {
-  if (target !== currentTarget || button !== 0 || !(target instanceof HTMLDialogElement)) {
-    return false;
-  }
-  const { left, right, top, bottom } = target.getBoundingClientRect();
-  return clientX < left || clientX > right || clientY < top || clientY > bottom;
-}
-
-/**
- * Closing a dialog by a press beside it, one that both begins and ends there, so selecting text
- * never does. It closes on the click that ends the press: gone any sooner, it would leave the click
- * of a tap to whatever lies under the finger.
- * @param {() => void} close
- * @returns {{ onPointerDown: (event: PointerEvent) => void, onClick: (event: MouseEvent) => void }} for the dialog
- */
-export function useCloseBeside(close) {
-  const began = useRef(false);
-  return {
-    onPointerDown: (event) => {
-      began.current = isBeside(event);
-    },
-    onClick: (event) => {
-      if (began.current && isBeside(event)) {
-        close();
-      }
-      began.current = false;
-    },
-  };
-}

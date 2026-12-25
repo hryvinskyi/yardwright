@@ -259,6 +259,10 @@ pub fn router(
                 .put(routes::run_words::say)
                 .delete(routes::run_words::take_back),
         )
+        .route(
+            "/v1/runs/{run}/changes",
+            put(routes::run_changes::tell).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
+        )
         .route("/v1/runs/{run}/words/take", post(routes::run_words::take))
         .route("/v1/runs/{run}/words/heard", post(routes::run_words::heard))
         .route(

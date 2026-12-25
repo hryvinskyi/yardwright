@@ -121,7 +121,11 @@ impl RunSteps {
 }
 
 /// The run of that key, when it is the caller's.
-async fn own_run(work: &mut Work, actor: &Actor, run: RunKey) -> Result<KeptRun, AppError> {
+pub(super) async fn own_run(
+    work: &mut Work,
+    actor: &Actor,
+    run: RunKey,
+) -> Result<KeptRun, AppError> {
     work.reported_run(actor.project, &run)
         .await?
         .filter(|kept| kept.member == actor.member)

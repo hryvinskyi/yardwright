@@ -6,6 +6,7 @@
  */
 
 import { area, hold, moment, person, subtaskCount, ticket } from './kanban-references.js';
+import { tally } from './kanban-changes.js';
 import { isAtWork, runMachine, standing, waitsForPerson } from './kanban-runs.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
@@ -32,6 +33,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {Date} started
  * @property {{ holder: import('./kanban-references.js').Person, mine: boolean } | null} runner whose it
  *   is while nobody has claimed the item; on a claimed one the claim says it
+ * @property {import('./kanban-changes.js').Tally | null} changed how much it changed, when its machine
+ *   said so
  * @property {import('./kanban-runs.js').Tended} tended what its machine says of it, which the board
  *   itself does not tell
  */
@@ -171,6 +174,7 @@ const runTag = (value, path) => {
     standing: standing(raw, path),
     machine: nullable(runMachine)(raw.machine, `${path}.machine`),
     started: moment(raw.started, `${path}.started`),
+    changed: nullable(tally)(raw.changed, `${path}.changed`),
     runner: raw.holder === undefined
       ? null
       : { holder: person(raw.holder, `${path}.holder`), mine: flag(raw.mine, `${path}.mine`) },

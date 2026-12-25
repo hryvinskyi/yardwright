@@ -11,9 +11,9 @@ import { formValues, touched } from './kanban-filled.js';
  * what it waits for; `link` and `unlink` how it relates to another; `edit-note`, `delete-note` and
  * `react` are about one comment; `remove-file` about one file, of the item or of a comment; `follow` and
  * `unfollow` begin and end the news of an item; `tell` and `untell` say something to the agent of a run
- * and take it back.
+ * and take it back, and `remark` says what a person remarked on the lines it changed.
  * @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'edit-note' | 'delete-note' | 'react' | 'remove-file' | 'withdraw'
- *   | 'follow' | 'unfollow' | 'tell' | 'untell'
+ *   | 'follow' | 'unfollow' | 'tell' | 'untell' | 'remark'
  *   | 'part-of' | 'apart' | 'wait' | 'wait-no-more' | 'link' | 'unlink' | 'drop-pr'} Ask
  */
 
@@ -145,6 +145,18 @@ const ofRun = (kind) => (_, filled) => (filled.text('run') === ''
   : { method: 'POST', path: '/run-orders', body: { kind, run: filled.text('run') } });
 
 /**
+ * What is said to the agent of a run, in place of the words that wait when they are named.
+ * @param {Subject} _
+ * @param {Filled} filled
+ * @returns {Change}
+ */
+const saidToRun = (_, filled) => ({
+  method: 'PUT',
+  path: `/runs/${filled.text('run')}/words`,
+  body: { text: filled.text('text'), ...(filled.text('instead_of') === '' ? {} : { instead_of: filled.text('instead_of') }) },
+});
+
+/**
  * The change each request makes; `null` when the form changes nothing.
  * @type {Readonly<{ [A in Ask]: (subject: Subject, filled: Filled, similar: readonly Similar[]) => Change | null }>}
  */
@@ -203,12 +215,12 @@ const CHANGES = Object.freeze({
   stop: ofRun('stop'),
   resume: ofRun('resume'),
   withdraw: (_, filled) => ({ method: 'DELETE', path: `/run-orders/${filled.text('order')}` }),
-  tell: (_, filled) => ({
-    makes: true,
-    method: 'PUT',
-    path: `/runs/${filled.text('run')}/words`,
-    body: { text: filled.text('text'), ...(filled.text('instead_of') === '' ? {} : { instead_of: filled.text('instead_of') }) },
-  }),
+  tell: (subject, filled) => ({ makes: true, ...saidToRun(subject, filled) }),
+  // It names its key itself: a message without an answer goes again under the same one after a reload too.
+  remark: (subject, filled) => {
+    const { body, ...change } = saidToRun(subject, filled);
+    return { ...change, body: { ...body, key: filled.text('key') } };
+  },
   untell: (_, filled) => ({ method: 'DELETE', path: `/runs/${filled.text('run')}/words?${new URLSearchParams({ key: filled.text('key') })}` }),
   hold: ({ id }, filled) => (filled.text('until') === 'until_item' && filled.text('reaches') === 'done'
     ? { method: 'POST', path: `/items/${id}/dependencies`, body: { blocked_by: Number(filled.text('item')) } }

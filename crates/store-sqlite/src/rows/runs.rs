@@ -10,6 +10,7 @@ use yw_domain::ids::{ItemId, MemberId, ProjectId};
 use yw_domain::item::SendingKey;
 use yw_domain::report::MachineId;
 use yw_domain::retention::StepsPast;
+use yw_domain::run::changes::{ChangedSoFar, ChangesTally, RunChanges};
 use yw_domain::run::listener::RunMachine;
 use yw_domain::run::step::{RunStep, StepId, StepLine};
 use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordsStand};
@@ -27,6 +28,7 @@ const RUNS: &str = "runs";
 const ITEMS: &str = "run_items";
 const STEPS: &str = "run_steps";
 const WORDS: &str = "run_words";
+const CHANGES: &str = "run_changes";
 
 /// The columns of a run, in every statement that reads one.
 macro_rules! run_columns {
@@ -34,7 +36,10 @@ macro_rules! run_columns {
         "run, member_id, seq, state, held_up, round, checks_passed, checks_total, reason, \
          machine, host, started_at, reported_at, ended_at, steps_through, steps_weight, steps_full, \
          steps_through > 0 AND NOT EXISTS (SELECT 1 FROM run_steps s \
-         WHERE s.project_id = runs.project_id AND s.run = runs.run) AS steps_removed"
+         WHERE s.project_id = runs.project_id AND s.run = runs.run) AS steps_removed, \
+         (SELECT json_object('told', c.told, 'files', c.files, 'added', c.added, \
+         'removed', c.removed) FROM run_changes c \
+         WHERE c.project_id = runs.project_id AND c.run = runs.run) AS changed"
     };
 }
 
@@ -150,6 +155,7 @@ fn kept(row: &SqliteRow, items: Vec<RunItem>) -> StoreResult<KeptRun> {
             full: f.flag("steps_full")?,
             removed: f.flag("steps_removed")?,
         },
+        changed: f.opt_parse("changed", |text| serde_json::from_str::<ChangedSoFar>(text))?,
     })
 }
 
@@ -420,6 +426,48 @@ impl RunRows for SqliteTx {
         Ok(())
     }
 
+    async fn run_changes(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+    ) -> StoreResult<Option<RunChanges>> {
+        let statement =
+            sqlx::query("SELECT body FROM run_changes WHERE project_id = ?1 AND run = ?2")
+                .bind(int(project.get())?)
+                .bind(run.as_str());
+        let row = self.optional(statement).await?;
+        row.map(|row| Fields::of(&row, CHANGES).json("body"))
+            .transpose()
+    }
+
+    async fn save_run_changes(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        changes: &RunChanges,
+    ) -> StoreResult<()> {
+        let ChangesTally {
+            files,
+            added,
+            removed,
+        } = changes.tally();
+        let statement = sqlx::query(
+            "INSERT INTO run_changes (project_id, run, told, files, added, removed, body) \
+             VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6) \
+             ON CONFLICT (project_id, run) DO UPDATE SET told = run_changes.told + 1, \
+             files = excluded.files, added = excluded.added, removed = excluded.removed, \
+             body = excluded.body",
+        )
+        .bind(int(project.get())?)
+        .bind(run.as_str())
+        .bind(i64::from(files))
+        .bind(i64::from(added))
+        .bind(i64::from(removed))
+        .bind(json(changes)?);
+        self.run(statement).await?;
+        Ok(())
+    }
+
     async fn delete_old_run_steps(
         &mut self,
         project: ProjectId,
@@ -431,6 +479,8 @@ impl RunRows for SqliteTx {
              AND (ended_at < ?2 OR (ended_at IS NULL AND reported_at < ?3)) \
              AND (EXISTS (SELECT 1 FROM run_steps s \
                           WHERE s.project_id = runs.project_id AND s.run = runs.run) \
+                  OR EXISTS (SELECT 1 FROM run_changes c \
+                             WHERE c.project_id = runs.project_id AND c.run = runs.run) \
                   OR EXISTS (SELECT 1 FROM run_words w \
                              WHERE w.project_id = runs.project_id AND w.run = runs.run \
                              AND (runs.ended_at IS NOT NULL OR w.said_at < ?3))) \
@@ -443,10 +493,15 @@ impl RunRows for SqliteTx {
         let runs = self.all(statement).await?;
         for row in &runs {
             let run = Fields::of(row, RUNS).text("run")?;
-            let steps = sqlx::query("DELETE FROM run_steps WHERE project_id = ?1 AND run = ?2")
-                .bind(int(project.get())?)
-                .bind(run.clone());
-            self.run(steps).await?;
+            for gone in [
+                "DELETE FROM run_steps WHERE project_id = ?1 AND run = ?2",
+                "DELETE FROM run_changes WHERE project_id = ?1 AND run = ?2",
+            ] {
+                let gone = sqlx::query(gone)
+                    .bind(int(project.get())?)
+                    .bind(run.clone());
+                self.run(gone).await?;
+            }
             let words = sqlx::query(
                 "DELETE FROM run_words WHERE project_id = ?1 AND run = ?2 AND (said_at < ?3 \
                  OR EXISTS (SELECT 1 FROM runs r WHERE r.project_id = ?1 AND r.run = ?2 \
@@ -469,6 +524,8 @@ impl RunRows for SqliteTx {
             "DELETE FROM run_steps WHERE project_id = ?1 AND run IN \
              (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
             "DELETE FROM run_words WHERE project_id = ?1 AND run IN \
+             (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
+            "DELETE FROM run_changes WHERE project_id = ?1 AND run IN \
              (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
         ] {
             let gone = sqlx::query(gone)

@@ -1,20 +1,21 @@
 // @ts-check
 /**
- * Reading what the board shows: the board, the item whose window is open, and the steps of the run a
- * person looks at in it.
+ * Reading what the board shows: the board, the item whose window is open, the steps of the run a person
+ * looks at in it, and what that run changed while they look at that.
  *
  * Several reads may be under way at once — one for an event, one after the person's own change — so
  * each is numbered, and an answer older than the one shown is dropped.
  */
 
+import { CHANGES_UNREAD, openChanges } from './kanban-changes-feed.js';
 import { openFeed } from './kanban-feed.js';
 
-/** What the reads fill in. @typedef {Pick<import('./kanban-store.js').KanbanState, 'board' | 'failed' | 'opened' | 'feed'>} Shown */
+/** What the reads fill in. @typedef {Pick<import('./kanban-store.js').KanbanState, 'board' | 'failed' | 'opened' | 'feed' | 'changes'>} Shown */
 
 /**
  * @template H
  * @typedef {object} ReadsDeps
- * @property {Pick<import('./kanban-gateway.js').KanbanGateway, 'board' | 'item' | 'steps'>} read
+ * @property {Pick<import('./kanban-gateway.js').KanbanGateway, 'board' | 'item' | 'steps' | 'changes'>} read
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
  * @property {() => Shown} state
@@ -30,6 +31,8 @@ export function createReads({ read, timer, hidden, state, set, onSignedOut }) {
   const stopped = new AbortController();
   /** @type {import('./kanban-feed.js').Feed | null} */
   let feed = null;
+  /** @type {import('./kanban-changes-feed.js').ChangesFeed | null} */
+  let changes = null;
   let asked = 0;
   let shown = { board: 0, item: 0 };
 
@@ -76,8 +79,29 @@ export function createReads({ read, timer, hidden, state, set, onSignedOut }) {
     }
   };
 
-  /** Reads the steps of the run in the window, once the item says that the run is the viewer's. */
+  /** Reads what the run in the window changed while it is looked at, as often as its steps say it was told. */
+  const watchChanges = () => {
+    const run = feed?.whose.run ?? null;
+    if (changes !== null && changes.run !== run) {
+      changes.stop();
+      changes = null;
+      set({ changes: CHANGES_UNREAD });
+    }
+    const told = feed?.state().changed ?? null;
+    if (run === null || told === null || state().opened?.session?.changes !== true) {
+      return;
+    }
+    changes ??= openChanges({ read: read.changes, onChange: (now) => set({ changes: now }), onSignedOut }, run);
+    changes.follow(told);
+  };
+
+  /** Reads what the window shows of a run, once the item says that the run is the viewer's. */
   const watch = () => {
+    watchSteps();
+    watchChanges();
+  };
+
+  const watchSteps = () => {
     const { opened } = state();
     const session = opened?.session ?? null;
     const own = opened?.item?.runs.some(({ run, mine }) => mine && run === session?.run) === true;
@@ -92,7 +116,10 @@ export function createReads({ read, timer, hidden, state, set, onSignedOut }) {
         read: read.steps,
         timer,
         hidden,
-        onChange: () => set({ feed: opening.state() }),
+        onChange: () => {
+          set({ feed: opening.state() });
+          watchChanges();
+        },
         onSignedOut,
       }, whose);
       feed = opening;
@@ -128,15 +155,22 @@ export function createReads({ read, timer, hidden, state, set, onSignedOut }) {
       return feed?.news() ?? Promise.resolve();
     },
 
+    /** Reads once more what the run changed. */
+    changesAgain() {
+      changes?.again();
+    },
+
     /** Leaves the run whose steps are read. */
     leaveRun() {
       feed?.stop();
+      changes?.stop();
     },
 
     /** Stops every read under way. */
     stop() {
       stopped.abort();
       feed?.stop();
+      changes?.stop();
     },
   };
 }

@@ -6,6 +6,7 @@ use async_trait::async_trait;
 
 use yw_domain::ids::{ItemId, MemberId, ProjectId};
 use yw_domain::retention::StepsPast;
+use yw_domain::run::changes::RunChanges;
 use yw_domain::run::step::{RunStep, StepId};
 use yw_domain::run::words::KeptWords;
 use yw_domain::run::{HelperWord, KeptRun, RunKey};
@@ -87,16 +88,29 @@ pub trait RunRows: Send {
     ) -> StoreResult<()>;
     /// Deletes what was said to a run, if anything was.
     async fn delete_run_words(&mut self, project: ProjectId, run: &RunKey) -> StoreResult<()>;
-    /// Deletes the steps of up to `most` runs past their date, with what was said to them; how many
-    /// runs lost anything. What was said to a run that never ended stays until it is as old as the
-    /// silence `past` names.
+    /// What a run changed, as its machine last told it.
+    async fn run_changes(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+    ) -> StoreResult<Option<RunChanges>>;
+    /// Keeps what a run that is kept changed, in place of what was told before.
+    async fn save_run_changes(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        changes: &RunChanges,
+    ) -> StoreResult<()>;
+    /// Deletes the steps of up to `most` runs past their date, with what they changed and what was
+    /// said to them; how many runs lost anything. What was said to a run that never ended stays until
+    /// it is as old as the silence `past` names.
     async fn delete_old_run_steps(
         &mut self,
         project: ProjectId,
         past: &StepsPast,
         most: u32,
     ) -> StoreResult<u64>;
-    /// Deletes the steps of every run of `member`, with what was said to them.
+    /// Deletes the steps of every run of `member`, with what they changed and what was said to them.
     async fn delete_run_steps_of(
         &mut self,
         project: ProjectId,

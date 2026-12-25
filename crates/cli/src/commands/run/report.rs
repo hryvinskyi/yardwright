@@ -16,6 +16,9 @@ use yw_domain::run::{ChecksTally, RunItem, RunItems, RunKey, RunReason, RunRepor
 use super::journal::{Driving, Journal, LastReport, Record, ReportFate};
 use super::wording::why;
 use crate::context::Connection;
+use changes::ToldChanges;
+
+mod changes;
 
 /// The pauses before a report the server did not hear is sent again; the last one repeats.
 const AGAIN: [Duration; 5] = [
@@ -99,9 +102,9 @@ impl ReportedWork {
     }
 }
 
-/// Whether the server has yet to hear where the run stands or what it did. A run that was over
-/// before anything was reported of it is no news. One that goes on and whose machine was not named
-/// is due, as this may be the time it can be.
+/// Whether the server has yet to hear where the run stands, what it did or what it changed. A run
+/// that was over before anything was reported of it is no news. One that goes on and whose machine
+/// was not named is due, as this may be the time it can be.
 pub(super) fn is_due(journal: &Journal, record: &Record) -> bool {
     let goes_on = || !record.progress.run.state().plain().is_over();
     match journal.last_report() {
@@ -111,6 +114,7 @@ pub(super) fn is_due(journal: &Journal, record: &Record) -> bool {
                 || (machine.is_none() && goes_on())
                 || news(Some(&last), record, machine).is_some()
                 || journal.steps().is_due()
+                || journal.unheard_changes().is_some()
         }
         None => goes_on(),
     }
@@ -244,15 +248,24 @@ impl Drop for Teller {
 }
 
 /// Ends when the time given for the last report is over.
-async fn over(mut leaving: watch::Receiver<Option<Instant>>) {
-    let until = leaving
-        .wait_for(Option::is_some)
-        .await
-        .ok()
-        .and_then(|until| *until);
-    if let Some(until) = until {
+async fn over(leaving: watch::Receiver<Option<Instant>>) {
+    if let Some(until) = given(leaving).await {
         tokio::time::sleep_until(until.into()).await;
     }
+}
+
+/// Ends when half of the time there is for the last report is over: what waits no longer than this
+/// leaves the other half to the server.
+async fn half_over(leaving: watch::Receiver<Option<Instant>>) {
+    if let Some(until) = given(leaving).await {
+        tokio::time::sleep(until.saturating_duration_since(Instant::now()) / 2).await;
+    }
+}
+
+/// Until when the last report may be told, once the work is over.
+async fn given(mut leaving: watch::Receiver<Option<Instant>>) -> Option<Instant> {
+    let until = leaving.wait_for(Option::is_some).await.ok()?;
+    *until
 }
 
 struct Telling {
@@ -268,6 +281,7 @@ struct Telling {
     next_steps: Instant,
     /// How many bytes of them go at once.
     bytes_at_once: u64,
+    changes: ToldChanges,
 }
 
 /// How far the server heard what the run did.
@@ -282,8 +296,9 @@ enum Heard {
 }
 
 /// What came of telling the server what the run did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Told {
-    /// It heard all there is.
+    /// There is nothing to tell now.
     All,
     /// There may be more.
     Part,
@@ -303,6 +318,7 @@ impl Telling {
             heard: Heard::Unknown,
             next_steps: Instant::now(),
             bytes_at_once: BYTES_AT_ONCE,
+            changes: ToldChanges::new(),
         }
     }
 
@@ -312,6 +328,7 @@ impl Telling {
         let mut last = self.journal.last_report();
         let mut unheard = 0;
         loop {
+            let is_leaving = self.leaving.borrow().is_some();
             let record = self.written.borrow_and_update().clone();
             // Before this process writes the run, what an earlier one left of it is the news.
             let record = record.or_else(|| self.journal.read().ok());
@@ -326,19 +343,17 @@ impl Telling {
                 last.as_mut()
                     .filter(|last| last.fate == ReportFate::Unheard),
             ) else {
-                // The server takes the steps of a run it was told of.
                 let known = last.as_ref().map(|last| last.fate) == Some(ReportFate::Taken);
-                let told = match record.filter(|_| known) {
-                    Some(record) => self.tell_steps(record.progress.run.key()).await,
-                    None => Told::All,
-                };
-                if matches!(told, Told::All) && self.nothing_more().await {
+                let told = self
+                    .tell_work(record.as_ref().filter(|_| known), is_leaving)
+                    .await;
+                if told == Told::All && self.nothing_more(is_leaving).await {
                     if let Err(error) = self.journal.steps().all_heard() {
                         tracing::debug!(%error, "what the server heard could not be noted");
                     }
                     return true;
                 }
-                if matches!(told, Told::Unheard) {
+                if told == Told::Unheard {
                     self.pause(AGAIN[unheard.min(AGAIN.len() - 1)]).await;
                     unheard += 1;
                 } else {
@@ -377,6 +392,30 @@ impl Telling {
             unheard = 0;
             let said = unsent.clone();
             self.keep(&said);
+        }
+    }
+
+    /// Sends what the run did, and then what it changed. The server takes neither of a run it was not
+    /// told of, for which there is no `record`.
+    async fn tell_work(&mut self, record: Option<&Record>, is_leaving: bool) -> Told {
+        let Some(record) = record else {
+            self.changes.let_go(&self.journal);
+            return Told::All;
+        };
+        match self.tell_steps(record.progress.run.key()).await {
+            Told::All => {
+                let Self {
+                    client,
+                    journal,
+                    leaving,
+                    changes,
+                    ..
+                } = self;
+                changes
+                    .tell(client, journal, record, is_leaving, leaving)
+                    .await
+            }
+            told => told,
         }
     }
 
@@ -450,13 +489,22 @@ impl Telling {
         }
     }
 
-    /// Waits until the run or a step of it is written. Whether its work is over instead.
-    async fn nothing_more(&mut self) -> bool {
+    /// Waits until there may be something to tell. Whether the work is over with nothing left
+    /// instead: when it `was_leaving` before that was looked at, or nothing was put off.
+    async fn nothing_more(&mut self, was_leaving: bool) -> bool {
+        let put_off = self.changes.put_off();
+        let again = async {
+            match put_off {
+                Some(until) => tokio::time::sleep_until(until.into()).await,
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
             biased;
             written = self.written.changed() => written.is_err(),
             written = self.steps.changed() => written.is_err(),
-            _ = self.leaving.wait_for(Option::is_some) => true,
+            _ = self.leaving.wait_for(Option::is_some) => was_leaving || put_off.is_none(),
+            () = again => false,
         }
     }
 
@@ -502,11 +550,10 @@ impl Deaf {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use serde_json::json;
     use yw_client::private_file::Principal;
-    use yw_client::server_url::ServerUrl;
-    use yw_client::token::Token;
     use yw_domain::ids::ItemId;
     use yw_domain::report::MachineId;
     use yw_domain::run::RunState;
@@ -514,6 +561,7 @@ mod tests {
     use yw_fake_endpoints::{FakeHttp, HttpAnswer, HttpRequest};
     use yw_run::{Check, Checks, Failure, RunKey, Step, StepSink, ToldStep};
 
+    use super::changes::tests::{Repository, client_of};
     use super::*;
     use crate::commands::run::sample::record;
 
@@ -578,11 +626,6 @@ mod tests {
             }
         }))
         .unwrap();
-        let options = ClientOptions {
-            timeout: Duration::from_millis(500),
-            ..ClientOptions::default()
-        };
-        let url = ServerUrl::parse(&server.url()).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let key = RunKey::parse("r-0123456789ab").unwrap();
         let journal = Journal::of(dir.path(), &key, Principal::from_env(&|_| None));
@@ -597,14 +640,177 @@ mod tests {
         }
         // The work is over, so no batch waits for others to go with it.
         let (_leave, leaving) = watch::channel(Some(Instant::now()));
-        let client = Client::new(url, Token::parse(&"a".repeat(64)).unwrap(), options).unwrap();
-        let mut telling = Telling::new(client, &journal, leaving);
+        let mut telling = Telling::new(client_of(&server), &journal, leaving);
         let mut tries = 0;
         while !matches!(telling.tell_steps(&key).await, Told::All) {
             tries += 1;
             assert!(tries < 30, "{:?}", telling.heard);
         }
         assert!(matches!(telling.heard, Heard::Through(40)));
+    }
+
+    /// What a server answers a run that tells it all: reports and steps are taken, and what the run
+    /// changed when `takes_changes` says so of the number of the try.
+    fn telling_to(
+        journal: &Journal,
+        leaving: watch::Receiver<Option<Instant>>,
+        takes_changes: impl Fn(usize) -> bool + Send + Sync + 'static,
+    ) -> (FakeHttp, Telling) {
+        let tries = AtomicUsize::new(0);
+        let server = FakeHttp::responding(Arc::new(move |request: &HttpRequest| {
+            if request.path.ends_with("/steps") {
+                let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+                let last = body["steps"].as_array().and_then(|steps| steps.last());
+                let after = last.map_or(0, |step| step["seq"].as_u64().unwrap());
+                return HttpAnswer::new(200, &json!({"after": after, "full": false}).to_string());
+            }
+            if request.path.ends_with("/changes") {
+                let is_taken = takes_changes(tries.fetch_add(1, Ordering::Relaxed) + 1);
+                return HttpAnswer::new(if is_taken { 200 } else { 503 }, "{}");
+            }
+            HttpAnswer::new(200, &json!({"seq": 1, "taken": true}).to_string())
+        }))
+        .unwrap();
+        let telling = Telling {
+            // A run whose machine was not named is always due.
+            machine: Some(RunMachine {
+                id: MachineId::from_bits(7),
+                host: "alice-mac".parse().unwrap(),
+            }),
+            ..Telling::new(client_of(&server), journal, leaving)
+        };
+        (server, telling)
+    }
+
+    #[tokio::test]
+    async fn a_change_the_server_missed_is_told_when_the_work_ends_and_is_due_until_it_is_heard() {
+        let repository = Repository::new();
+        repository.git(&["switch", "-q", "-c", "alice/1-work"]);
+        repository.commit("Second");
+        let dir = tempfile::tempdir().unwrap();
+        let key = RunKey::parse("r-0123456789ab").unwrap();
+        let journal = Journal::of(dir.path(), &key, Principal::from_env(&|_| None));
+        let _driving = journal.drive().unwrap().unwrap();
+        let record = repository.record();
+        journal.write(&record).unwrap();
+
+        // The work of each process ends once the server missed the change.
+        for (is_heard, patience) in [(false, 300), (true, 9_000)] {
+            let (leave, leaving) = watch::channel(None);
+            let (server, telling) = telling_to(&journal, leaving.clone(), move |tries| {
+                is_heard && tries > 1
+            });
+            let told = |request: &&HttpRequest| request.path.ends_with("/changes");
+            let missed = async {
+                while server.requests().iter().find(told).is_none() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                leave.send_replace(Some(Instant::now() + Duration::from_millis(patience)));
+            };
+            let telling = async {
+                tokio::select! {
+                    biased;
+                    () = over(leaving) => {}
+                    _ = telling.tell() => {}
+                }
+            };
+            tokio::join!(telling, missed);
+            if is_heard {
+                assert_eq!(server.requests().iter().filter(told).count(), 2);
+            }
+            assert_eq!(is_due(&journal, &record), !is_heard);
+        }
+    }
+
+    /// How git answers a process that is to tell what the run changed.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Git {
+        Says,
+        Fails,
+        /// It does not answer while the process waits.
+        Hangs,
+    }
+
+    #[tokio::test]
+    async fn changes_git_does_not_say_as_the_work_ends_are_left_to_the_next_processes_and_not_for_ever()
+     {
+        use Git::{Fails, Hangs, Says};
+        // Of each process: what git does, and whether the run is due after it.
+        let cases: [&[(Git, bool)]; 3] = [
+            &[(Fails, true), (Says, false)],
+            &[(Fails, true), (Fails, true), (Fails, false)],
+            &[(Hangs, true), (Hangs, true), (Hangs, false)],
+        ];
+        for processes in cases {
+            let repository = Repository::new();
+            repository.git(&["switch", "-q", "-c", "alice/1-work"]);
+            repository.commit("Second");
+            let dir = tempfile::tempdir().unwrap();
+            let key = RunKey::parse("r-0123456789ab").unwrap();
+            let journal = Journal::of(dir.path(), &key, Principal::from_env(&|_| None));
+            let _driving = journal.drive().unwrap().unwrap();
+            let record = repository.record();
+            journal.write(&record).unwrap();
+            for (git, due) in processes {
+                let hanging = (*git == Hangs).then(|| repository.hang());
+                if *git == Fails {
+                    repository.hide(true);
+                }
+                let (leave, leaving) = watch::channel(None);
+                let (server, telling) = telling_to(&journal, leaving.clone(), |_| true);
+                let patience = Duration::from_secs(if *git == Hangs { 1 } else { 9 });
+                // The work ends while git is waited for.
+                let ends = async {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    leave.send_replace(Some(Instant::now() + patience));
+                };
+                let told = async {
+                    tokio::select! {
+                        biased;
+                        () = over(leaving) => false,
+                        _ = telling.tell() => true,
+                    }
+                };
+                let (is_told_in_time, ()) = tokio::join!(told, ends);
+                drop(hanging);
+                if *git == Fails {
+                    repository.hide(false);
+                }
+                assert!(is_told_in_time, "{processes:?}");
+                let told = |request: &HttpRequest| request.path.ends_with("/changes");
+                assert_eq!(server.requests().iter().any(told), *git == Says);
+                assert_eq!(is_due(&journal, &record), *due, "{processes:?}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_run_the_server_refused_waits_for_nothing_and_is_not_due_for_what_it_changed() {
+        let repository = Repository::new();
+        repository.git(&["switch", "-q", "-c", "alice/1-work"]);
+        repository.commit("Second");
+        let dir = tempfile::tempdir().unwrap();
+        let key = RunKey::parse("r-0123456789ab").unwrap();
+        let journal = Journal::of(dir.path(), &key, Principal::from_env(&|_| None));
+        let _driving = journal.drive().unwrap().unwrap();
+        let record = repository.record();
+        journal.write(&record).unwrap();
+        let (leave, leaving) = watch::channel(None);
+        let (_server, mut telling) = telling_to(&journal, leaving, |_| false);
+        while telling.changes.put_off().is_none() {
+            telling.tell_work(Some(&record), false).await;
+        }
+        let refused = LastReport {
+            report: report(&record, 1, telling.machine.as_ref()).unwrap(),
+            fate: ReportFate::Refused,
+        };
+        journal.write_report(&refused).unwrap();
+        assert!(is_due(&journal, &record));
+        telling.tell_work(None, false).await;
+        assert_eq!(telling.changes.put_off(), None);
+        leave.send_replace(Some(Instant::now()));
+        assert!(telling.tell().await);
+        assert!(!is_due(&journal, &record));
     }
 
     #[test]

@@ -38,6 +38,7 @@ const SLOWER = 1.5;
  * @property {boolean} full whether the run did more than is kept of one
  * @property {boolean} removed whether it had steps that are no longer kept
  * @property {import('./kanban-steps.js').WaitingWords | null} words what waits to be heard by the agent
+ * @property {number | null} changed how many times the run told what it changed, when any of that is kept
  */
 
 /**
@@ -71,6 +72,7 @@ const NOTHING_YET = Object.freeze({
   full: false,
   removed: false,
   words: null,
+  changed: null,
 });
 
 /**
@@ -160,9 +162,10 @@ export function openFeed({ read, timer, hidden, onChange, onSignedOut }, whose) 
     if (news === null) {
       return SELDOM_MS;
     }
-    const { steps, more, helpers, ended, full, removed, words } = news;
+    const { steps, more, helpers, ended, full, removed, words, changed } = news;
     const isNew = steps.length > 0 || state.status !== 'shown' || helpers.length !== state.helpers.length
-      || helpers.some(({ end }, at) => end !== state.helpers[at]?.end) || full !== state.full || removed !== state.removed || areOthers(words, state.words);
+      || helpers.some(({ end }, at) => end !== state.helpers[at]?.end) || full !== state.full || removed !== state.removed || areOthers(words, state.words)
+      || changed !== state.changed;
     if (isNew) {
       set({
         status: 'shown',
@@ -173,6 +176,7 @@ export function openFeed({ read, timer, hidden, onChange, onSignedOut }, whose) 
         full,
         removed,
         words,
+        changed,
       });
     }
     if (last !== undefined && more) {

@@ -320,6 +320,7 @@ pub struct Journal {
 const RUN: &str = "run.json";
 const REPORT: &str = "report.json";
 const LOG: &str = "activity";
+const CHANGES: &str = "changes.unheard";
 const DRIVER: &str = "driver";
 
 /// How long after a look at who holds a run the next one is.
@@ -518,6 +519,30 @@ impl Journal {
     /// An [`io::Error`] when it cannot be written.
     pub fn write_report(&self, report: &LastReport) -> io::Result<()> {
         self.write_private(REPORT, report)
+    }
+
+    /// How many processes in a row ended before git could tell them what the run changed, while the
+    /// server has yet to hear of that; none when it has not.
+    pub fn unheard_changes(&self) -> Option<u32> {
+        let ended = fs::read_to_string(self.dir.join(CHANGES)).ok()?;
+        ended.parse().ok()
+    }
+
+    /// Notes what [`Journal::unheard_changes`] says from now on. A note that cannot be written is
+    /// lost.
+    pub fn note_changes(&self, unheard: Option<u32>) {
+        if self.unheard_changes() == unheard {
+            return;
+        }
+        let file = self.dir.join(CHANGES);
+        let noted = match unheard {
+            Some(ended) => private_file::write(&file, &ended.to_string(), &self.principal)
+                .map_err(io::Error::other),
+            None => fs::remove_file(file),
+        };
+        if let Err(error) = noted {
+            tracing::debug!(%error, "what the server has yet to hear could not be noted");
+        }
     }
 
     fn write_private(&self, name: &str, content: &impl Serialize) -> io::Result<()> {

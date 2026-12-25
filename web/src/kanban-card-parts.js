@@ -10,7 +10,7 @@ import { addressOf } from './kanban-filter.js';
 import { CardMenu } from './kanban-menu.js';
 import { decision, hasRun, reasonText, workLabel } from './kanban-card-work.js';
 import { orderLine, orderOn } from './kanban-orders.js';
-import { Anchor, Avatar, Icon, RunFacts, StateLabel } from './kanban-parts.js';
+import { Amount, Anchor, Avatar, Icon, RunFacts, StateLabel, plural } from './kanban-parts.js';
 import { SILENT, UNDECIDED, stateLabel } from './kanban-runs.js';
 import { h } from './preact.js';
 
@@ -60,6 +60,7 @@ export function Meta({ card, control, now }) {
     claim?.silent === true ? h(StateLabel, { label: SILENT }) : null,
     work === null || work === SILENT || work === UNDECIDED || answers ? null : h(StateLabel, { label: work }),
     run === null || answers ? null : h(RunFacts, { run: run.standing }),
+    run === null || run.changed === null || run.changed.files === 0 || answers ? null : h('span', {}, plural(run.changed.files, 'file'), ' ', h(Amount, run.changed)),
     order === null ? null : h(StateLabel, { label: orderLine(order, control).label }),
     card.closedInTracker ? h('span', { class: 'tag tag--bad' }, 'Closed in the tracker') : null,
     first === undefined || card.question ? null : h('span', { class: 'card__why' }, `It ${reasonText(first)}`),

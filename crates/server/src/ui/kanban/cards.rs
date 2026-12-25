@@ -17,6 +17,7 @@ use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, MemberId};
 use yw_domain::item::{Hold, ItemState, Stage};
 use yw_domain::review::ClaimState;
+use yw_domain::run::changes::ChangesTally;
 use yw_domain::run::listener::RunMachine;
 use yw_domain::run::{KeptRun, RunKey, RunStanding, RunState, run_of_claim};
 
@@ -171,6 +172,9 @@ pub(super) struct RunTag {
     pub machine: Option<RunMachine>,
     /// When it was started.
     pub started: Moment,
+    /// How many files and lines it changed; `None` while its machine told nothing of it, and once
+    /// that is no longer kept.
+    pub changed: Option<ChangesTally>,
     /// Whose it is, where there is no claim to say it.
     #[serde(flatten)]
     pub runner: Option<RunnerTag>,
@@ -192,6 +196,7 @@ impl RunTag {
             standing: run.report.standing,
             machine: run.report.machine.clone(),
             started: moment(run.started_at, now),
+            changed: run.changed.map(|changed| changed.tally),
             runner,
         }
     }

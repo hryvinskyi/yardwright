@@ -833,6 +833,12 @@ not even an admin of the project. The server keeps the first 20,000 steps of a r
 each text, until 30 days after its pull request was merged or closed, or the run failed or was stopped. When the server
 never hears of that, they go 90 days after the run's last report. The run's directory on your machine keeps them too.
 
+After each commit of the run, `yw` sends what its branch changes against the commit the work started from: the files,
+their lines, and how many lines are new and gone. The team sees the counts on the card. You alone see the lines, under
+*Changes* beside the steps. The server keeps the latest of these until the steps go. The lines of one file are kept up to
+256 KiB, and those of all files together up to about 900 KiB. On a slow connection fewer of them are sent. Where they are
+left out, the page says so and keeps the counts.
+
 ### Start, stop and resume runs from the browser
 
 Let a machine of yours listen, then ask for runs on the Kanban screen. In the checkout the runs are to start from, as
@@ -863,6 +869,11 @@ Listening on alice-mac for widgets, as alice. Start, stop and resume runs from t
   works for a run in a terminal too, with nothing listening. *Change it* and *Take it back* work until the run asks for
   your words. From then on they are among the steps. What you typed and did not send stays in sight. When the pull
   request waits for you, *Have it go on…* gives the agent your words. For this the run's machine has to listen.
+- **Remark on a line** it changed, under *Changes*: press the number of the line. From the keyboard, `Tab` goes from file
+  to file, the up and down arrows from line to line, and `Enter` opens the remark. *Send to the agent* sends all your
+  remarks as one message, each with its file, line and words; when something waits for the agent already, they are added
+  to it. Remarks you did not send stay in that browser tab, through a reload too, and stay with their line when the run
+  commits again.
 - **Questions.** Answers you give on **Questions** are picked up without `--wait-for-answers`. A question a run could not
   put on its item, as when the server was away, is put there by the listener. The listener also tells the server how a run
   ended when the server could not be told at that moment.
@@ -1284,7 +1295,8 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   round it is on and how many of its checks passed. A card opens the item in a window over the board. There you also
   change what the item is part of, its subtasks, what it waits for and its links, and you see its runs. Only you see
   there why a run of yours stopped, and what its agent did: every step as it happens, with a filter, a search and a line
-  that says what the agent does now. A helper the agent started has its own steps and its own address. While a machine
+  that says what the agent does now. A helper the agent started has its own steps and its own address. *Changes* shows the
+  files the run changed, in one column or side by side. While a machine
   of yours [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have
   it go on. *List* shows the same cards as rows, under their column, area, person, priority or parent, in the order you
   choose; the address keeps both, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to card, `Enter`
@@ -1402,8 +1414,8 @@ data, to open from a checkout; the server's pages are the source of truth.
   Claude Code settings allow can do whatever you can. `git push` and `gh` are refused to the agent itself, no GitHub
   token is in its environment, and a person merges every pull request. See
   [What an agent of a run may do](#what-an-agent-of-a-run-may-do). What its agents say, what their commands and tools
-  print, the beginning of each file they read and the lines they change go to the server as the steps of the run, as
-  they are. No setting turns this off. yw shows them to you alone, but whoever operates the server can read them in the
+  print, the beginning of each file they read and the lines they change go to the server as the steps of the run and as
+  what it changed, as they are. No setting turns this off. yw shows them to you alone, but whoever operates the server can read them in the
   database and in a snapshot. Keep secrets out of what a run prints and out of the files its agents can read. A machine
   starts runs for the browser only while `yw run listen` runs on it, and then for whoever is signed in as you: see
   [Who can start a run on your machine](docs/operations.md#who-can-start-a-run-on-your-machine).

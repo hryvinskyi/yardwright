@@ -88,6 +88,7 @@ const SAID = Object.freeze({
   withdraw: () => 'The request is cleared.',
   tell: () => '',
   untell: () => 'Taken back. The agent did not hear it.',
+  remark: () => 'Your remarks wait for the agent now.',
   hold: ({ label }, body) => (body.blocked_by === undefined
     ? `${label} is on hold.`
     : `${label} waits until that item is done.`),
@@ -141,6 +142,7 @@ const UNSEEN = Object.freeze({
   new: 'No answer came, so it may or may not be created. Send it again as it is: nothing is created twice.',
   note: 'No answer came, so the comment may or may not be there. Send it again as it is: it is added once.',
   tell: 'No answer came, so the agent may or may not be told. Send it again as it is: it is told once.',
+  remark: 'No answer came, so the agent may or may not have them. Send them again as they are: it is told once.',
   write: 'No answer came, so the message may or may not be sent. Send it again as it is: it is sent once.',
 });
 

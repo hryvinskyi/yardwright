@@ -40,6 +40,8 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
   const read = [];
   /** @type {((answer: ReadOutcome<import('../src/kanban-steps.js').StepPage>) => void)[]} */
   const steps = [];
+  /** The runs whose changes were asked for, each with its answer. @type {{ run: string, answer: (answer: ReadOutcome<import('../src/kanban-changes.js').Changes | null>) => void }[]} */
+  const changes = [];
   /** What the next reads of the machines find, at once or later; the last answer stands. @type {(ReadOutcome<import('../src/kanban-control.js').Control> | Promise<ReadOutcome<import('../src/kanban-control.js').Control>>)[]} */
   const controls = [{ kind: 'ok', value: { machines: [], orders: [] } }];
   const reads = { control: 0 };
@@ -63,6 +65,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
         read.push(helper === null ? run : `${run} ${helper}`);
         return new Promise((resolve) => steps.push(resolve));
       },
+      changes: (run) => new Promise((resolve) => changes.push({ run, answer: resolve })),
       control: async () => {
         reads.control += 1;
         const answer = controls.length > 1 ? controls.shift() : controls[0];
@@ -85,12 +88,13 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
       keys += 1;
       return String(keys);
     },
+    storage: () => ({ getItem: () => null, setItem: () => {}, removeItem: () => {} }),
     now: () => new Date(2026, 2, 1, 10, 1, 5),
     onSignedOut: () => {
       signedOut += 1;
     },
   });
-  return { kanban, boards, items, sent, uploaded, read, steps, controls, reads, timers, bar, signedOut: () => signedOut };
+  return { kanban, boards, items, sent, uploaded, read, steps, changes, controls, reads, timers, bar, signedOut: () => signedOut };
 }
 
 /**

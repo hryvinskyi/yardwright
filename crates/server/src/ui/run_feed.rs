@@ -79,6 +79,9 @@ struct FeedAnswer {
     removed: bool,
     /// What the viewer said to it and it has not written down yet.
     words: Option<WordsView>,
+    /// How many times its machine told what it changed; `None` while it told nothing of it, and once
+    /// that is no longer kept.
+    changed: Option<u64>,
 }
 
 /// What waits to be heard by a run.
@@ -166,6 +169,7 @@ pub async fn steps(
             full: feed.run.steps.full,
             removed: feed.run.steps.removed,
             words: feed.words.map(|words| WordsView::of(words, stands, now)),
+            changed: feed.run.changed.map(|changed| changed.told),
         },
     ))
 }

@@ -92,6 +92,8 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("projects", LeftBehind),
     ("raised_messages", AS_IT_IS),
     ("reads", AS_IT_IS),
+    // The lines a run changed are for the member who runs it.
+    ("run_changes", LeftBehind),
     ("run_items", AS_IT_IS),
     // What a member asked of their machines is for the server those machines listen to.
     ("run_listeners", LeftBehind),

@@ -59,6 +59,25 @@ pub(crate) fn capture(
     deadline: Instant,
     stop: &AtomicBool,
 ) -> Result<Output, CaptureFailure> {
+    let mut stdout = Vec::new();
+    let take = within(MAX_OUTPUT, &mut stdout);
+    let (status, stderr) = capture_into(command, input, deadline, stop, take)?;
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+/// The same for a command whose output may be longer than is held at once: `take` gets it piece by
+/// piece. How the command ended, and its diagnostics.
+pub(crate) fn capture_into(
+    command: Command,
+    input: Option<&[u8]>,
+    deadline: Instant,
+    stop: &AtomicBool,
+    take: impl FnMut(&[u8]) -> Result<(), CaptureError> + Send,
+) -> Result<(ExitStatus, Vec<u8>), CaptureFailure> {
     let (mut child, stdout, stderr) = spawn_capture(command, input.is_some(), deadline, stop)
         .map_err(|error| CaptureFailure {
             error,
@@ -67,8 +86,12 @@ pub(crate) fn capture(
     let input = child.stdin.take().zip(input);
     std::thread::scope(|scope| {
         let input = input.map(|(mut stdin, bytes)| scope.spawn(move || stdin.write_all(bytes)));
-        let stdout = scope.spawn(move || drain(stdout, deadline, stop, MAX_OUTPUT));
-        let stderr = scope.spawn(move || drain(stderr, deadline, stop, MAX_DIAGNOSTIC));
+        let stdout = scope.spawn(move || drain(stdout, deadline, stop, take));
+        let stderr = scope.spawn(move || {
+            let mut said = Vec::new();
+            drain(stderr, deadline, stop, within(MAX_DIAGNOSTIC, &mut said))?;
+            Ok::<_, CaptureError>(said)
+        });
         let time = deadline.saturating_duration_since(Instant::now());
         let status = match follow(&mut child, time, Duration::ZERO, stop)? {
             Ended::Exited(status) => status,
@@ -81,11 +104,8 @@ pub(crate) fn capture(
             joined(input.join())??;
         }
         time_left(deadline, stop)?;
-        Ok(Output {
-            status,
-            stdout: joined(stdout)??,
-            stderr: joined(stderr)??,
-        })
+        joined(stdout)??;
+        Ok((status, joined(stderr)??))
     })
     .map_err(|error| CaptureFailure {
         error,
@@ -133,22 +153,32 @@ pub(crate) fn stream() -> io::Result<(UnixStream, Stdio)> {
     Ok((reader, Stdio::from(OwnedFd::from(writer))))
 }
 
+/// Keeps what is printed in `output`, as long as that is `limit` bytes at most.
+fn within(
+    limit: usize,
+    output: &mut Vec<u8>,
+) -> impl FnMut(&[u8]) -> Result<(), CaptureError> + Send {
+    move |bytes| {
+        if output.len() + bytes.len() > limit {
+            return Err(CaptureError::TooLarge);
+        }
+        output.extend_from_slice(bytes);
+        Ok(())
+    }
+}
+
 fn drain(
     mut reader: UnixStream,
     deadline: Instant,
     stop: &AtomicBool,
-    limit: usize,
-) -> Result<Vec<u8>, CaptureError> {
+    mut take: impl FnMut(&[u8]) -> Result<(), CaptureError>,
+) -> Result<(), CaptureError> {
     let mut buffer = [0; 8192];
-    let mut output = Vec::new();
     loop {
         time_left(deadline, stop)?;
         match reader.read(&mut buffer) {
-            Ok(0) => return Ok(output),
-            Ok(count) if output.len() + count <= limit => {
-                output.extend_from_slice(&buffer[..count])
-            }
-            Ok(_) => return Err(CaptureError::TooLarge),
+            Ok(0) => return Ok(()),
+            Ok(count) => take(&buffer[..count])?,
             Err(error)
                 if matches!(
                     error.kind(),

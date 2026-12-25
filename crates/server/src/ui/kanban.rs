@@ -112,8 +112,8 @@ pub struct RunPath {
     run: String,
 }
 
-/// `GET /ui/kanban/items/{id}/runs/{run}` and `…/agents/{helper}`: the board with what a run did
-/// open in the window of its item. An address that names no run of the item answers `404` with the
+/// `GET /ui/kanban/items/{id}/runs/{run}`, `…/agents/{helper}` and `…/changes`: the board with what a
+/// run did open in the window of its item. An address that names no run of the item answers `404` with the
 /// board all the same.
 ///
 /// # Errors

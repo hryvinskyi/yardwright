@@ -7,6 +7,7 @@
 
 import { crewOf } from './agents-crew.js';
 import { hasOwnRunAtWork } from './kanban-cards.js';
+import { CHANGES_UNREAD } from './kanban-changes-feed.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { openFeed } from './kanban-feed.js';
@@ -31,7 +32,7 @@ import { hasAgentAtWork } from './kanban-runs.js';
 /**
  * @template H
  * @typedef {object} AgentsDeps
- * @property {Pick<import('./kanban-gateway.js').KanbanGateway, 'board' | 'item' | 'steps' | 'control'>} gateway
+ * @property {Pick<import('./kanban-gateway.js').KanbanGateway, 'board' | 'item' | 'steps' | 'changes' | 'control'>} gateway
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
  * @property {() => Date} now
@@ -118,7 +119,7 @@ export function createAgents({ gateway, timer, hidden, now, onSignedOut }) {
     read: gateway,
     timer,
     hidden,
-    state: () => ({ board: state.board, failed: state.failed, opened: null, feed: null }),
+    state: () => ({ board: state.board, failed: state.failed, opened: null, feed: null, changes: CHANGES_UNREAD }),
     set: ({ board = null, failed = false }) => {
       if (board !== null) {
         set({ readAt: now(), failed: false });

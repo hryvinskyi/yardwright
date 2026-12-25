@@ -12,7 +12,8 @@
 //!   `GET /ui/inbox`, `GET /ui/inbox/{thread}` and `GET /ui/search`: the screens, and the object
 //!   each selects in its inspector;
 //! - `GET /ui/kanban` and `GET /ui/kanban/items/{item}`: the board, and an item's window over it,
-//!   with `…/runs/{run}` and `…/runs/{run}/agents/{helper}` for what a run and a helper of it did;
+//!   with `…/runs/{run}` and `…/runs/{run}/agents/{helper}` for what a run and a helper of it did,
+//!   and `…/runs/{run}/changes` for what it changed;
 //! - `GET /ui/agents`: the agents at work, in their office;
 //! - `/ui/api/…`: what the board's script reads, and the changes a person makes to an item from it,
 //!   by the handlers of the same routes under `/v1`, and what they ask of a machine of theirs that
@@ -107,6 +108,10 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/kanban/items/{id}/runs/{run}", get(kanban::session))
         .route(
             "/ui/kanban/items/{id}/runs/{run}/agents/{helper}",
+            get(kanban::session),
+        )
+        .route(
+            "/ui/kanban/items/{id}/runs/{run}/changes",
             get(kanban::session),
         )
         .route("/ui/agents", get(agents::page))

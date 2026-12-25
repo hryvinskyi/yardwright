@@ -12,7 +12,7 @@ const said = (/** @type {number} */ count) => stepsOf(...Array.from({ length: co
 /** A page of the steps numbered `from` to `to`. @param {number} from @param {number} to @param {Partial<StepPage>} [over] */
 const page = (from, to, over = {}) => ({
   kind: /** @type {const} */ ('ok'),
-  value: { steps: said(to).slice(from - 1), more: false, helpers: [], ended: false, full: false, removed: false, words: null, ...over },
+  value: { steps: said(to).slice(from - 1), more: false, helpers: [], ended: false, full: false, removed: false, words: null, changed: null, ...over },
 });
 
 /**

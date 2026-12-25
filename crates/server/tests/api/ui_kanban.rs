@@ -381,6 +381,7 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_and_where_it_works_is
             "held_up": false,
             "round": 2,
             "checks": {"passed": 4, "total": 5},
+            "changed": null,
             "machine": null,
             "started": checked["run"]["started"],
         })
@@ -453,6 +454,7 @@ async fn a_run_being_made_ready_is_on_the_card_of_its_item_before_there_is_a_cla
                 "held_up": false,
                 "round": 1,
                 "checks": null,
+                "changed": null,
                 "machine": works_on,
                 "holder": holder,
                 "mine": mine,

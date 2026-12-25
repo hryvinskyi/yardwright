@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { Meta } from '../src/kanban-card-parts.js';
+import { RunWhy } from '../src/kanban-run-view.js';
+import { MAC, bob, card, claim, held, known, machine, run, standing } from './kanban-sample.js';
+
+/** @typedef {import('../src/kanban-cards.js').Card} Card */
+/** @typedef {import('../src/kanban-runs.js').RunState} RunState */
+
+const NOW = new Date('2026-03-01T12:00:00Z');
+const nobody = known([]);
+
+/**
+ * The texts that a view shows, each element that holds one apart.
+ * @param {unknown} view
+ * @returns {string[]}
+ */
+function textsOf(view) {
+  if (view === null || view === undefined || typeof view === 'boolean') {
+    return [];
+  }
+  if (typeof view !== 'object') {
+    return [String(view)];
+  }
+  if (Array.isArray(view)) {
+    return view.flatMap(textsOf);
+  }
+  const { type, props } = /** @type {{ type: unknown, props: { children?: unknown } }} */ (view);
+  return textsOf(typeof type === 'function' ? type(props) : props.children);
+}
+
+const byRun = claim({ byRun: true });
+const theirs = claim({ byRun: true, holder: bob, mine: false });
+const ASKED = held(true, { id: 4, question: true });
+const DECISION = 'It waits for a decision: which rate counts';
+const WAITS = /^(Silent|Waits|It waits|Pull request|Agents|Implementing)/;
+
+/** @type {readonly (readonly [string, Partial<Card>, readonly string[]])[]} */
+const CARDS = [
+  ['a decision, by its text alone', { column: 'needs_you', claim: byRun, run: run(), reasons: [held(true)] }, [DECISION]],
+  ['the decision, once the question before it is answered', { column: 'needs_you', claim: byRun, run: run({ state: 'waiting_for_answer' }), reasons: [ASKED, held(true)] }, [DECISION]],
+  ['once that a run which told nothing is silent', { column: 'working', claim: claim({ byRun: true, silent: true }) }, ['Silent']],
+  ['what a silent run was at when it was last heard of', { column: 'working', claim: claim({ byRun: true, silent: true }), run: run() }, ['Silent', 'Implementing']],
+  ['once that the viewer has to answer', { column: 'needs_you', claim: byRun, run: run({ state: 'waiting_for_answer' }), question: true, reasons: [ASKED] }, ['Waits for your answer']],
+  ['once that another member has to answer', { column: 'needs_you', claim: theirs, run: run({ state: 'waiting_for_answer' }), reasons: [ASKED] }, ['Waits for an answer']],
+];
+
+for (const [what, over, said] of CARDS) {
+  test(`a card says ${what}`, () => {
+    const texts = textsOf(Meta({ card: card(over), control: nobody, now: NOW }));
+    assert.deepEqual(texts.filter((text) => WAITS.test(text)), said);
+  });
+}
+
+test('a card says how much its run changed while anything is left of that', () => {
+  /** @param {number} files */
+  const texts = (files) => textsOf(Meta({
+    card: card({ column: 'working', claim: byRun, run: run({}, { changed: { files, added: files, removed: 0 } }) }), control: nobody, now: NOW,
+  }));
+  assert.ok(texts(2).includes('2 files'));
+  assert.ok(!texts(0).includes('0 files'));
+});
+
+test('only a run that has work left is said to have stopped with its machine', () => {
+  const resting = known([machine({ resting: [run().run] })]);
+  /** @param {RunState} state */
+  const why = (state) => textsOf(RunWhy({
+    control: resting,
+    run: {
+      run: run().run,
+      machine: MAC,
+      holder: bob,
+      mine: true,
+      standing: standing({ state }),
+      reason: null,
+      started: NOW,
+      ended: null,
+      steps: 'kept',
+    },
+  }));
+  assert.match(why('implementing').join(''), /^Its work stopped on alice-mac/);
+  assert.deepEqual(why('waiting_for_person'), []);
+});

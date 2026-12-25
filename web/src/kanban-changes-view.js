@@ -1,0 +1,197 @@
+// @ts-check
+/**
+ * What a run changed, in the window of its item: the files to go between, their lines, and the remarks
+ * on lines, which go to the agent together as one message.
+ */
+
+import { byDirectory, filesLike, foldsWith, shortCommit } from './kanban-changes.js';
+import { FileChange } from './kanban-changes-file.js';
+import { Amount, plural } from './kanban-parts.js';
+import { RemarkBar } from './kanban-remark-bar.js';
+import { RemarkView, shownOf } from './kanban-remark-view.js';
+import { h, useLayoutEffect, useMemo, useRef, useState } from './preact.js';
+
+/** @typedef {import('./kanban-changes.js').Changes} Changes */
+/** @typedef {import('./kanban-item.js').Run} Run */
+/** @typedef {import('./kanban-store.js').Kanban} Kanban */
+/** @typedef {import('./kanban-remarks.js').Remark} Remark */
+
+/**
+ * How a person reads the changes of a run, kept while its window is open: how the lines lie, and which
+ * of the files are folded.
+ * @typedef {import('./kanban-changes-file.js').Reading & { folds: ReadonlyMap<string, boolean> }} View
+ */
+
+/** @type {View} */
+export const PLAINLY = Object.freeze({ split: false, wrap: true, spaces: false, folds: new Map() });
+
+/**
+ * The files, by their directories.
+ * @param {{ files: Changes['files'], find: string, look: (find: string) => void, go: (path: string) => void, remarks: readonly Remark[] }} props
+ */
+const Tree = ({ files, find, look, go, remarks }) => h(
+  'nav',
+  { class: 'tree', 'aria-label': 'Changed files' },
+  h('input', {
+    class: 'input',
+    type: 'search',
+    placeholder: 'Find a file',
+    'aria-label': 'Find a file',
+    value: find,
+    onInput: (/** @type {Event} */ { currentTarget }) => {
+      if (currentTarget instanceof HTMLInputElement) {
+        look(currentTarget.value);
+      }
+    },
+  }),
+  files.length === 0 && find !== '' ? h('p', { class: 'dim', role: 'status' }, 'No file matches.') : null,
+  [...byDirectory(files)].map(([directory, inside]) => h(
+    'div',
+    { key: directory },
+    directory === '' ? null : h('p', { class: 'tree__dir' }, directory),
+    h('ul', {}, inside.map(({ name, file }) => {
+      const written = remarks.filter(({ path }) => path === file.path).length;
+      return h('li', { key: name }, h(
+        'button',
+        { type: 'button', onClick: () => go(file.path) },
+        h('span', { class: 'tree__name' }, name),
+        written === 0 ? null : h('span', { class: 'k', title: plural(written, 'remark') }, written),
+        h(Amount, file),
+      ));
+    })),
+  )),
+);
+
+/** What is said when there is nothing to show. @param {{ title: string, text: string, again?: (() => void) | null }} props */
+const Instead = ({ title, text, again = null }) => h(
+  'div',
+  { class: 'notice-page' },
+  h('h2', {}, title),
+  h('p', {}, text),
+  again === null ? null : h('button', { type: 'button', class: 'btn', onClick: again }, 'Read them again'),
+);
+
+/** What is said until the changes are read. */
+const Wait = () => h('p', { class: 'dim changes__wait', role: 'status' }, 'Reading what changed…');
+
+/**
+ * What a run changed, or why there is nothing to show.
+ * @param {{
+ *   kanban: Kanban,
+ *   item: import('./kanban-item.js').Item,
+ *   run: Run,
+ *   feed: import('./kanban-feed.js').FeedState,
+ *   changes: import('./kanban-changes-feed.js').ChangesState,
+ *   writable: boolean,
+ *   view: View,
+ *   lay: (change: Partial<View>) => void,
+ * }} props
+ */
+export function ChangesView({ changes: { status, changes }, ...props }) {
+  const { kanban, run, feed } = props;
+  if (changes !== null && feed.changed !== null) {
+    return h(Read, { ...props, changes, status });
+  }
+  if (feed.changed !== null) {
+    return status === 'failed'
+      ? h(Instead, { title: 'The changes could not be read', text: 'The server did not answer.', again: kanban.readChanges })
+      : h(Wait, {});
+  }
+  if (feed.status === 'reading') {
+    return h(Wait, {});
+  }
+  if (feed.status === 'failed') {
+    return h(Instead, { title: 'The changes could not be read', text: 'The server did not answer.', again: kanban.readNewSteps });
+  }
+  if (feed.status === 'missing') {
+    return h(Instead, { title: 'There is nothing to show', text: 'The server has no such run of yours.' });
+  }
+  return h(Instead, run.ended === null
+    ? { title: 'Nothing is committed yet', text: 'The files are here once the agent is done with a piece of its work. A machine whose yw is older does not send them.' }
+    : { title: 'Nothing is kept of what this run changed', text: 'It committed nothing, its machine did not send it, or it was removed with the steps of old runs.' });
+}
+
+/** @param {Omit<Parameters<typeof ChangesView>[0], 'changes'> & { changes: Changes, status: import('./kanban-changes-feed.js').ChangesState['status'] }} props */
+function Read({ kanban, item, run, feed, changes, status, writable, view, lay }) {
+  const [find, look] = useState('');
+  const files = useRef(/** @type {HTMLDivElement | null} */ (null));
+  const folds = useMemo(() => foldsWith(view.folds, changes.files), [view.folds, changes]);
+  useLayoutEffect(() => {
+    if (folds !== view.folds) {
+      lay({ folds });
+    }
+  }, [folds]);
+  const paths = useMemo(() => changes.files.map(({ path }) => path), [changes]);
+  /** @type {import('./kanban-remark-view.js').Writing} */
+  const writing = {
+    commit: changes.head,
+    may: writable && run.ended === null,
+    remarks: kanban.remarks.of(run.run),
+    open: kanban.remarks.open(run.run),
+    box: kanban.remarks,
+    run: run.run,
+  };
+  const seen = filesLike(changes.files, find);
+  const elsewhere = shownOf(writing, ({ path }) => !paths.includes(path));
+  const unnamed = changes.tally.files - changes.files.length;
+  /** @param {string} path */
+  const isFolded = (path) => folds.get(path) === true;
+  const allFolded = paths.every(isFolded);
+  /** @param {readonly string[]} some @param {boolean} folded */
+  const fold = (some, folded) => lay({ folds: new Map([...folds, ...some.map((path) => /** @type {const} */ ([path, folded]))]) });
+  /** @param {string} path */
+  const idOf = (path) => `kb-file-${paths.indexOf(path)}`;
+  /** @param {string} path */
+  const go = (path) => {
+    fold([path], false);
+    const section = files.current?.querySelector(`#${idOf(path)}`);
+    section?.scrollIntoView({ block: 'start' });
+    section?.querySelector('button')?.focus({ preventScroll: true });
+  };
+  /** @param {'split' | 'wrap' | 'spaces'} name @param {string} label */
+  const choice = (name, label) => h(
+    'label',
+    { class: 'check' },
+    h('input', { type: 'checkbox', checked: view[name], onChange: () => lay({ [name]: !view[name] }) }),
+    label,
+  );
+
+  return h(
+    'div',
+    { class: 'changes' },
+    h(
+      'div',
+      { class: 'changes__bar' },
+      h('p', { role: 'status' }, plural(changes.tally.files, 'file'), ' ', h(Amount, changes.tally), ' up to ', h('span', { class: 'mono' }, shortCommit(changes.head)), status === 'reading' ? ' · reading newer ones…' : ''),
+      status === 'failed' || feed.status === 'failed'
+        ? h('button', { type: 'button', class: 'mini', onClick: feed.status === 'failed' ? kanban.readNewSteps : kanban.readChanges }, 'Newer ones could not be read. Read them again')
+        : null,
+      paths.length === 0 ? null : h(
+        'div',
+        { class: 'changes__opts' },
+        choice('split', 'Side by side'),
+        choice('wrap', 'Wrap lines'),
+        choice('spaces', 'Hide spaces'),
+        h('button', { type: 'button', class: 'mini', onClick: () => fold(paths, !allFolded) }, allFolded ? 'Open all' : 'Fold all'),
+      ),
+    ),
+    h(Tree, { files: seen, find, look, go, remarks: writing.remarks }),
+    h(
+      'div',
+      { ref: files, class: 'changes__files' },
+      elsewhere.length === 0 ? null : h(
+        'section',
+        { class: 'dfile', 'aria-label': 'Remarks on other files' },
+        h('p', { class: 'dfile__none' }, 'These remarks are on files that the run does not change any more.'),
+        elsewhere.map((remark) => h(RemarkView, { key: `${remark.path} ${remark.side} ${remark.line} ${remark.commit}`, remark, writing, where: `${remark.path}, line ${remark.line}` })),
+      ),
+      seen.map((file) => h(FileChange, {
+        key: file.path, id: idOf(file.path), file, folded: isFolded(file.path), fold: () => fold([file.path], !isFolded(file.path)), reading: view, writing,
+      })),
+      changes.tally.files === 0 ? h('p', { class: 'dim' }, 'What the run committed leaves every file as it was.') : null,
+      unnamed > 0 ? h('p', { class: 'dim' }, `${plural(unnamed, 'more file')} changed. Read the rest in the repository.`) : null,
+      writing.may && seen.length > 0 ? h('p', { class: 'faint changes__hint' }, 'Press the number of a line to write a remark. From the keyboard: Tab into a file, arrows to the line, Enter.') : null,
+    ),
+    h(RemarkBar, { kanban, item, run, words: feed.words, paths, writable }),
+  );
+}

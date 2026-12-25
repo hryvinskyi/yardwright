@@ -303,6 +303,35 @@ fn steps_go_on_after_the_servers_when_this_machine_lost_its_own_or_an_answer() {
 }
 
 #[test]
+fn a_run_tells_what_it_changed_once_its_work_is_committed() {
+    let lab = lab(true);
+    let (_, key) = asking(&lab, 97);
+    assert_eq!(lab.server.run_changes(&lab.alice, &key).unwrap(), None);
+    let answered = lab.yw(&["run", "answer", &key, "No fee is charged."]);
+    assert!(answered.status.success(), "{}", text(&answered.stderr));
+    let changes = lab.server.run_changes(&lab.alice, &key).unwrap().unwrap();
+    let paths = changes.files().iter().map(|file| file.path.as_str());
+    assert!(paths.clone().any(|path| path == "refund.rs"), "{changes:?}");
+    let last = steps(&lab, &key);
+    assert_eq!(last.last().unwrap(), "waiting_for_person 1");
+}
+
+#[test]
+fn a_server_that_keeps_no_changes_is_told_once_and_still_hears_where_the_run_stands() {
+    let lab = lab(true);
+    let (item, key) = asking(&lab, 98);
+    lab.server
+        .omit_route_once("PUT", &format!("/v1/runs/{key}/changes"));
+    let answered = lab.yw(&["run", "answer", &key, "No fee is charged."]);
+    assert!(answered.status.success(), "{}", text(&answered.stderr));
+    assert_eq!(lab.server.run_changes(&lab.alice, &key).unwrap(), None);
+    let last = kept(&lab, &item, &key);
+    assert_eq!(last.standing.state, RunState::WaitingForPerson);
+    let log = text(&lab.yw(&["run", "log", &key]).stdout);
+    assert_eq!(log.matches("changes_unsupported").count(), 1, "{log}");
+}
+
+#[test]
 fn a_server_that_takes_no_steps_is_told_once_and_still_hears_where_the_run_stands() {
     let lab = lab(true);
     let (item, key) = asking(&lab, 96);

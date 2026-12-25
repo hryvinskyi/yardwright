@@ -186,6 +186,7 @@ fn run(holder: &str, state: RunState, started: i64, heard: i64) -> NamedRun {
             reported_at: NOW - Duration::minutes(heard),
             ended_at: None,
             steps: KeptSteps::default(),
+            changed: None,
         },
         holder: handle(holder),
     }

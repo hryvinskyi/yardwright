@@ -1,75 +1,45 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { Meta } from '../src/kanban-card-parts.js';
-import { RunWhy } from '../src/kanban-run-view.js';
-import { MAC, bob, card, claim, held, known, machine, run, standing } from './kanban-sample.js';
+import { filledWith } from '../src/kanban-filled.js';
+import { roomOfWords, roomToSay, startOf, typedBeside } from '../src/kanban-words.js';
+import { standing } from './kanban-sample.js';
 
-/** @typedef {import('../src/kanban-cards.js').Card} Card */
 /** @typedef {import('../src/kanban-runs.js').RunState} RunState */
 
-const NOW = new Date('2026-03-01T12:00:00Z');
-const nobody = known([]);
+/** @param {RunState} state @param {boolean | null} taken what waits: nothing, or words that are taken or not */
+const room = (state, taken, ended = false) => {
+  const run = { standing: standing({ state }), ended: ended ? new Date(0) : null };
+  return taken === null ? roomToSay(run) : roomOfWords(run, { taken });
+};
 
-/**
- * The texts that a view shows, each element that holds one apart.
- * @param {unknown} view
- * @returns {string[]}
- */
-function textsOf(view) {
-  if (view === null || view === undefined || typeof view === 'boolean') {
-    return [];
-  }
-  if (typeof view !== 'object') {
-    return [String(view)];
-  }
-  if (Array.isArray(view)) {
-    return view.flatMap(textsOf);
-  }
-  const { type, props } = /** @type {{ type: unknown, props: { children?: unknown } }} */ (view);
-  return textsOf(typeof type === 'function' ? type(props) : props.children);
-}
+test('an agent is told something until its run is over, but for while it waits for an answer', () => {
+  /** @type {readonly RunState[]} */
+  const hears = ['preparing', 'implementing', 'checking', 'rechecking', 'reviewing', 'publishing', 'waiting_for_ci', 'waiting_for_person'];
+  assert.deepEqual(hears.map((state) => room(state, null)), hears.map(() => 'write'));
+  assert.equal(room('waiting_for_answer', null), 'asks');
+});
 
-const byRun = claim({ byRun: true });
-const theirs = claim({ byRun: true, holder: bob, mine: false });
-const ASKED = held(true, { id: 4, question: true });
-const DECISION = 'It waits for a decision: which rate counts';
-const WAITS = /^(Silent|Waits|It waits|Pull request|Agents|Implementing)/;
+test('what was said is changed until the run is given it, and put away when the run ended before', () => {
+  assert.equal(room('checking', false), 'waits');
+  assert.equal(room('checking', true), 'taken');
+  assert.equal(room('waiting_for_person', false), 'rests');
+  assert.equal(room('waiting_for_answer', false), 'held', 'the server takes no change while the agent asks');
+  assert.equal(room('failed', true, true), 'unheard');
+  assert.equal(room('merged', null, true), 'over');
+});
 
-/** @type {readonly (readonly [string, Partial<Card>, readonly string[]])[]} */
-const CARDS = [
-  ['a decision, by its text alone', { column: 'needs_you', claim: byRun, run: run(), reasons: [held(true)] }, [DECISION]],
-  ['the decision, once the question before it is answered', { column: 'needs_you', claim: byRun, run: run({ state: 'waiting_for_answer' }), reasons: [ASKED, held(true)] }, [DECISION]],
-  ['once that a run which told nothing is silent', { column: 'working', claim: claim({ byRun: true, silent: true }) }, ['Silent']],
-  ['what a silent run was at when it was last heard of', { column: 'working', claim: claim({ byRun: true, silent: true }), run: run() }, ['Silent', 'Implementing']],
-  ['once that the viewer has to answer', { column: 'needs_you', claim: byRun, run: run({ state: 'waiting_for_answer' }), question: true, reasons: [ASKED] }, ['Waits for your answer']],
-  ['once that another member has to answer', { column: 'needs_you', claim: theirs, run: run({ state: 'waiting_for_answer' }), reasons: [ASKED] }, ['Waits for an answer']],
-];
+/** @param {string} text @param {string} [insteadOf] what was typed, and the words it was to replace */
+const typed = (text, insteadOf = '') => filledWith([['instead_of', insteadOf], ['text', text]]);
 
-for (const [what, over, said] of CARDS) {
-  test(`a card says ${what}`, () => {
-    const texts = textsOf(Meta({ card: card(over), control: nobody, now: NOW }));
-    assert.deepEqual(texts.filter((text) => WAITS.test(text)), said);
-  });
-}
-
-test('only a run that has work left is said to have stopped with its machine', () => {
-  const resting = known([machine({ resting: [run().run] })]);
-  /** @param {RunState} state */
-  const why = (state) => textsOf(RunWhy({
-    control: resting,
-    run: {
-      run: run().run,
-      machine: MAC,
-      holder: bob,
-      mine: true,
-      standing: standing({ state }),
-      reason: null,
-      started: NOW,
-      ended: null,
-      steps: 'kept',
-    },
-  }));
-  assert.match(why('implementing').join(''), /^Its work stopped on alice-mac/);
-  assert.deepEqual(why('waiting_for_person'), []);
+test('what was typed when other words came is kept beside them, and is added when they are changed', () => {
+  const words = { key: 'w-1', text: 'Keep the button.' };
+  assert.equal(typedBeside(typed('And the label.'), words), 'And the label.');
+  assert.equal(startOf(typed('And the label.'), words), 'Keep the button.\n\nAnd the label.');
+  assert.equal(typedBeside(typed('Keep the old button.', 'w-1'), words), '', 'a change of these words is no other text');
+  assert.equal(startOf(typed('Keep the old button.', 'w-1'), words), 'Keep the old button.');
+  assert.equal(typedBeside(typed('Keep the button.'), words), '', 'these words are what was typed');
+  assert.equal(startOf(filledWith([]), words), 'Keep the button.');
+  assert.equal(typedBeside(typed('And the label.', 'w-1'), null), 'And the label.');
+  assert.equal(startOf(typed('And the label.', 'w-1'), null), 'And the label.');
 });

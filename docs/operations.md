@@ -751,7 +751,7 @@ all of this in one transaction, so it happens whole or not at all:
 - each hold of theirs on a slot ends, their places in slot queues and the offers to them go, and a freed slot is offered
   to the next member waiting (`slot_force_released`, cause `member_removed`);
 - each hold of their worktree pools ends (`worktree_released`, cause `member_removed`);
-- what their managed runs did, step by step, is deleted: nobody else may read it;
+- what their managed runs did, step by step, and what they changed is deleted: nobody else may read it;
 - what they asked of their machines in the browser is deleted, and their machines no longer count as listening;
 - they are marked removed (`member_removed`) and leave `GET /v1/members`;
 - yw tells the project, in one message from yw addressed to everyone, what was released (the first 20 of each
@@ -796,7 +796,7 @@ checkpointed.
 | A file sent ahead of a note that never came | 24 to 48 hours |
 | Which items a member follows, and what news they read | until the member is removed |
 | Where a managed run last stood, how it ended and why | for good |
-| What a managed run did, step by step | 30 days after the run ended; 90 days after its last report when it never said that it ended; until its member is removed, when that comes first. In a project that moved to another server too |
+| What a managed run did, step by step, and what it changed | 30 days after the run ended; 90 days after its last report when it never said that it ended; until its member is removed, when that comes first. In a project that moved to another server too |
 | What a member asked of their machine in the browser | until it is carried out or its member puts it away; when it came to nothing, 7 days after it was refused or could no longer be taken or answered for. In a project that moved to another server too |
 | A day's report of a member's machine | as long as the events of that day (90 days) |
 | What an integration last said of a pull request | 90 days after it last reported the pull request |
@@ -1207,9 +1207,13 @@ ownership evidence can remain. Check who holds it before starting a new run.
    `yw login`) or `unexpected` (something other than yw answered, for example a proxy).
    `report_refused` means that the server refused one report, with its code.
    `steps_unsupported` and `steps_refused` say the same of what its agents did, and
-   `steps_unreadable` that the file `steps.jsonl` beside the run's journal could not be read. The
-   run works on, and the Kanban screen shows less of it. Older journals may contain only `stopped`, which does
-   not identify the cause.
+   `steps_unreadable` that the file `steps.jsonl` beside the run's journal could not be read.
+   `changes_unsupported` and `changes_refused` say the same of the files it changed: under
+   *Changes* the Kanban screen shows what was told before that, or nothing. `changes_unreadable`
+   means that git could not read them, with its reason. It is tried again while the run works. After
+   that `yw run status` or the listener tries it, twice at most. The run works on, and the Kanban
+   screen shows less of it. Older journals may contain only `stopped`, which does not identify the
+   cause.
    An agent that ends before its answer is started again, in its session if it has one, three
    times in a row at most. Then the run fails with *the agent did not return a usable response*.
 2. For an interrupted run, restore the original settings and selected programs. Use `yw run resume <run>`
@@ -1728,8 +1732,8 @@ comment that names item 12 still does.
 The numbers of events and of tracker actions change.
 
 **What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed
-runs did step by step and why they stopped, which only the member who ran them may read, what members asked of their
-machines in the browser, and the search index, which the other server makes again within seconds of the import.
+runs did step by step, what they changed and why they stopped, which only the member who ran them may read, what members
+asked of their machines in the browser, and the search index, which the other server makes again within seconds of the import.
 
 ### Before you start
 
@@ -1822,8 +1826,8 @@ import again.
 3. Point an integration that runs under an `importer` token at the new server; its token stays the same.
 4. Members set their notification channels again, and store their GitHub token again when the import named them.
 
-The copy on the first server stays as it was exported, except for the steps of managed runs: they do not move, and the
-retention deletes them there at their date. No sweep, tracker pass, notification or other retention runs on it: its
+The copy on the first server stays as it was exported, except for the steps of managed runs and what they changed:
+these do not move, and the retention deletes them there at their date. No sweep, tracker pass, notification or other retention runs on it: its
 claims and slots stay held, conversations that the new server removes after 180 days remain, and there is no command
 that deletes a project. Search there may miss what changed in the last seconds before the export.
 

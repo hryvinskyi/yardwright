@@ -597,8 +597,8 @@ impl State {
             ("a run", self.runs.members().all(|(p, m)| member(p, m))),
             ("a run's item", self.runs.items().all(|(p, i)| item(p, i))),
             (
-                "the run of what was said to one",
-                self.runs.spoken_to().all(|(p, run)| self.runs.has(p, run)),
+                "the run of what was said to one or was changed by it",
+                self.runs.with_more().all(|(p, run)| self.runs.has(p, run)),
             ),
             (
                 "a listener's or an order's member",

@@ -10,6 +10,7 @@
 
 import { ContractError, isRecord } from './shape.js';
 import { parseBoard } from './kanban-cards.js';
+import { parseChanges } from './kanban-changes.js';
 import { parseControl } from './kanban-control.js';
 import { parseItem } from './kanban-item.js';
 import { parseSteps } from './kanban-steps.js';
@@ -49,6 +50,8 @@ const TOKEN_HEADER = 'x-form-token';
  * @property {(id: number, signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-item.js').Item>>} item
  * @property {(whose: import('./kanban-filter.js').Session, side: import('./kanban-feed.js').Side, signal: AbortSignal)
  *   => Promise<ReadOutcome<import('./kanban-steps.js').StepPage>>} steps
+ * @property {(run: string, signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-changes.js').Changes | null>>} changes
+ *   what a run changed; `null` when nothing is kept of it
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-control.js').Control>>} control the
  *   viewer's machines, and what was asked of them
  * @property {(change: Change) => Promise<ChangeOutcome>} send
@@ -181,6 +184,7 @@ export function kanbanGateway({ base, token, fetchImpl = fetch, timeoutMs = TIME
       const query = new URLSearchParams(Object.entries(asked).map(([name, value]) => [name, String(value)]));
       return read(`/runs/${encodeURIComponent(run)}/steps?${query}`, parseSteps, signal);
     },
+    changes: (run, signal) => read(`/runs/${encodeURIComponent(run)}/changes`, parseChanges, signal),
     control: (signal) => read('/run-control', parseControl, signal),
     send: ({ method, path, body }) => ask(path, {
       method,

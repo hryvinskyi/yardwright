@@ -54,6 +54,7 @@ fn kept(key: &str, member: MemberId, claimed: i64, started: i64, ended: Option<i
         reported_at: at(started),
         ended_at: ended.map(at),
         steps: KeptSteps::default(),
+        changed: None,
     }
 }
 

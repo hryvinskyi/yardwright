@@ -86,6 +86,7 @@ mod review;
 mod revoke_grant;
 mod revoke_token;
 mod rotate_token;
+mod run_changes;
 mod run_claim;
 mod run_listeners;
 mod run_orders;
@@ -234,6 +235,7 @@ pub use review::{
 pub use revoke_grant::RevokeGrant;
 pub use revoke_token::RevokeToken;
 pub use rotate_token::{RotateToken, RotatedToken};
+pub use run_changes::RunChangesKept;
 pub use run_listeners::{ListenInput, ListenerOrders, RunListeners};
 pub use run_orders::{RunControl, RunOrderAsk, RunOrders, ShownOrder};
 pub use run_questions::{QuestionChannel, RunQuestion, RunQuestions};
@@ -322,6 +324,8 @@ pub struct UseCases {
     pub subtasks: Subtasks,
     /// See [`RunSteps`].
     pub run_steps: RunSteps,
+    /// See [`RunChangesKept`].
+    pub run_changes: RunChangesKept,
     /// See [`RunWordsKept`].
     pub run_words: RunWordsKept,
     /// See [`RunListeners`].
@@ -561,6 +565,7 @@ impl UseCases {
             reported_runs: ReportedRuns::new(deps),
             subtasks: Subtasks::new(deps),
             run_steps: RunSteps::new(deps),
+            run_changes: RunChangesKept::new(deps),
             run_words: RunWordsKept::new(deps),
             run_listeners: RunListeners::new(deps),
             run_orders: RunOrders::new(deps),

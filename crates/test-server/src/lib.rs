@@ -54,6 +54,7 @@ use yw_domain::paths::RelPath;
 use yw_domain::project::ProjectSlug;
 use yw_domain::radar::{BranchName, FootprintBase};
 use yw_domain::review::PrRef;
+use yw_domain::run::changes::RunChanges;
 use yw_domain::run::step::RunStep;
 use yw_domain::run::{RunKey, RunReport};
 use yw_domain::session::CheckoutToken;
@@ -864,6 +865,17 @@ impl TestServer {
             }
             steps.extend(page);
         }
+    }
+
+    /// What the server keeps of what `who`'s run `key` changed.
+    ///
+    /// # Errors
+    /// When nobody reported such a run, or the store fails.
+    pub fn run_changes(&self, who: &Person, key: &str) -> Setup<Option<RunChanges>> {
+        let key = RunKey::parse(key).map_err(failed("the run is named"))?;
+        self.runtime
+            .block_on(self.app.run_changes.read(&who.actor, key))
+            .map_err(failed("the changes are read"))
     }
 
     /// Asks, as `who` does in the browser, for a run of `item` over `areas` in their checkout

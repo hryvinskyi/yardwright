@@ -14,7 +14,7 @@ members `alice` and `bob`.
   names are case-insensitive: `gh:Acme/Widgets#42` and `gh:acme/widgets#42` are one reference, and a `gh` value of
   another shape is refused (`invalid_request`). A reference of another scheme is kept as written.
 - **Caching.** Every answer carries `Cache-Control: no-store` unless its route sets its own.
-- **Limits.** A request body is at most 128 KiB; an import batch (`PUT /v1/items`) at most 2 MiB and 500 items, the steps of a run (`POST /v1/runs/{run}/steps`) at most 2 MiB and 100 steps, and a [file](#files-of-an-item) 10 MB. A request is answered within 10 seconds or refused with `timeout`
+- **Limits.** A request body is at most 128 KiB; an import batch (`PUT /v1/items`) at most 2 MiB and 500 items, the steps of a run (`POST /v1/runs/{run}/steps`) at most 2 MiB and 100 steps, what a run changed (`PUT /v1/runs/{run}/changes`) at most 2 MiB, and a [file](#files-of-an-item) 10 MB. A request is answered within 10 seconds or refused with `timeout`
   (the event stream is bounded only until its answer starts, and a file has 2 minutes to arrive). A message body is at most 16 KiB.
 - **Client versions.** The `yw` client sends `User-Agent: yw/<version>`. When the server sets `YW_MIN_CLIENT`
   (see [operations](operations.md#client-versions)), a client older than it is answered
@@ -197,6 +197,7 @@ cause of an internal failure and answers `internal`.
 | `GET /v1/runs/capabilities` | people | Check whether the server supports managed run claims before taking a worktree. |
 | `PUT /v1/runs/{run}` | people | Report where a managed run of yours stands. |
 | `POST /v1/runs/{run}/steps` | people | Send what a managed run of yours did, step by step. |
+| `PUT /v1/runs/{run}/changes` | people | Send what a managed run of yours changed. |
 | `PUT /v1/runs/{run}/words` | people | Say something to the agent of a run of yours. |
 | `GET /v1/runs/{run}/words` | people | Read what waits to be heard, without taking it. |
 | `DELETE /v1/runs/{run}/words` | people | Take it back. |
@@ -1376,6 +1377,34 @@ an entry's `text` are one line of 1 to 500 characters. Every other text is `{ "s
 most: `left_out` counts the bytes missing after `start`, and `end` is what follows them, absent when it is not known. Both
 are absent when nothing is missing.
 
+**What a run changed.** The same machine sends, after each commit, what the work changes from the commit it started from
+to its last one, with `PUT /v1/runs/{run}/changes`:
+
+```json
+{
+  "changes": {
+    "base": "9f2c1e7a40b3d5c6e8f1a2b3c4d5e6f708192a3b",
+    "head": "4ead0c1b2d3e4f5061728394a5b6c7d8e9f00112",
+    "files": [
+      { "path": "src/fees.rs", "from": "src/late.rs", "kind": "changed", "added": 2, "removed": 1, "patch": { "text": "@@ -10,3 +10,4 @@\n let days = overdue(due, now);\n-total.floor()\n+total.ceil()\n+    .max(0)\n }\n" } },
+      { "path": "web/logo.png", "kind": "added", "added": 0, "removed": 0, "patch": "binary" }
+    ],
+    "tally": { "files": 2, "added": 2, "removed": 1 }
+  }
+}
+```
+
+It takes the place of what was sent before, and the answer is `{}`. `kind` is `added`, `changed` or `deleted`, and `from`
+is where a moved file was. `patch` is the lines as git prints them from the first `@@` on, `binary` for a file whose lines
+git does not show (it holds no text, or the repository's attributes say `-diff`), or `left_out` for lines that are too many
+or that the machine's connection was too slow for. `tally` counts all the files, those that `files` does not name
+included. A path is 1 to 4,096 bytes, the lines of one file take at most 256 KiB of JSON, and all files together 1.75 MiB.
+
+Only the member who runs it reads the lines, in the browser. The members of the project see `tally` on the run's card. A
+`run_moved` event is appended when `tally` is another than the one kept before. The changes are deleted with the steps of
+the run. Refusals: `invalid_request` with the field `changes` for a body without them and for changes that break one of these rules; `not_found` for a run nobody reported and for another
+member's.
+
 **Saying something to a run.** `PUT /v1/runs/{run}/words` keeps what a member says to the agent of a run of theirs until
 the run has it:
 
@@ -2522,7 +2551,8 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 A grant an acknowledgement made ends like any grant, with `grant_revoked` naming its id.
 `acked` is about a conversation, like `thread_started` and `message_posted`: a caller who may not read the conversation
 does not see it, and so is `escalated` of a conversation. A deleted conversation's events are shown to nobody; its
-`thread_deleted` names its id alone. `run_moved` and `note_reacted` are in no item's history, and
+`thread_deleted` names its id alone. `run_moved` is appended when a run is reported elsewhere than before, and when it changed
+another number of files or lines; read the board for the numbers. `run_moved` and `note_reacted` are in no item's history, and
 `run_moved` never says why a run stopped. Removing a member appends a `force_released` for each claim of theirs and a
 `slot_force_released` (cause `member_removed`) for each hold, place and offer, a `worktree_released` (cause
 `member_removed`) for each worktree hold, then `member_removed`.
@@ -2957,6 +2987,7 @@ there is refused.
 | `GET /ui/kanban/items/{id}` | Kanban, with the window of that item open over it. An address that names no item of the project answers `404` with the board all the same. |
 | `GET /ui/kanban/items/{id}/runs/{run}` | Kanban, with what that run of the item did in the item's window. A member who does not run it is told whose run it is. A run that is not one of the item's answers `404` with the board all the same. |
 | `GET /ui/kanban/items/{id}/runs/{run}/agents/{helper}` | The same, with the steps of a helper of the run. |
+| `GET /ui/kanban/items/{id}/runs/{run}/changes` | The same, with what the run changed. |
 | `GET /ui/agents` | Agents: the page the agents of the managed runs are drawn on, from `GET /ui/api/kanban` and, for the viewer's own runs, `GET /ui/api/runs/{run}/steps`. |
 | `GET /ui/claims` | Claims: the live and silent claims by holder. |
 | `GET /ui/claims/{item}` | Claims, with the claim on that work item in the inspector: among what it shows, the conversations about the item that hold a member's message, and how many messages yw wrote about it and how many of those are unread. |
@@ -3033,9 +3064,10 @@ in the `x-form-token` header; without it, or with another session's, it is answe
 
 | Route | Answers |
 |---|---|
-| `GET /ui/api/kanban` | The board: the open items and those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), each with its column, its claim, the run that works or last worked under that claim (`run`: its key, `state`, `held_up`, `round`, `checks`, `machine` and when it `started`, or `null`), what holds it back, its `place` in the queue (a number, whoever holds it: the smaller is sooner), when it was `created`, the item it is part of (`parent`) and how many of its subtasks are done (`subtasks`: `done` and `of`, or `null`), and what a form needs (`forms`: areas, repositories, modules, environments, work types and severities). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. The `machine` of a run is its `id` and `host`; it is `null` for a run of another member and for one whose machine did not say which it is. On an item nobody claimed, `run` is a run that is being made ready, with its `runner`: the `holder` and whether it is the viewer (`mine`). |
+| `GET /ui/api/kanban` | The board: the open items and those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), each with its column, its claim, the run that works or last worked under that claim (`run`: its key, `state`, `held_up`, `round`, `checks`, `machine`, when it `started`, and how much it `changed`: `files`, `added` and `removed`, `null` when its machine did not say; or `null`), what holds it back, its `place` in the queue (a number, whoever holds it: the smaller is sooner), when it was `created`, the item it is part of (`parent`) and how many of its subtasks are done (`subtasks`: `done` and `of`, or `null`), and what a form needs (`forms`: areas, repositories, modules, environments, work types and severities). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. The `machine` of a run is its `id` and `host`; it is `null` for a run of another member and for one whose machine did not say which it is. On an item nobody claimed, `run` is a run that is being made ready, with its `runner`: the `holder` and whether it is the viewer (`mine`). |
 | `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them, whether the viewer follows it (`following`), all the files of it and of each note, each with its address (`href`) and whether the viewer may remove it (`may_remove`), the `digest` of its title, description, areas and own files, which a request to start a run names, and all its `runs`, the one started last first: each as on a card, `machine` included, with its `holder`, `started_at` and `ended_at`, and, when the viewer runs it (`mine`), `reason` and `steps`: `none` when its machine sent none, `kept`, or `removed` once they were deleted, or when the project moved here without them. |
-| `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title` and how it ended (`end`, `null` until then), `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone, `words` what the viewer said to the agent and the run has not written down (`key`, `text`, `said_at`, and `taken` while it can no longer be changed), or `null`. Another member's run is `not_found`. |
+| `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title` and how it ended (`end`, `null` until then), `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone, `words` what the viewer said to the agent and the run has not written down (`key`, `text`, `said_at`, and `taken` while it can no longer be changed), or `null`, and `changed` how many times the run told what it changed, or `null` when nothing is kept of it: another number means that `GET /ui/api/runs/{run}/changes` has something new. Another member's run is `not_found`. |
+| `GET /ui/api/runs/{run}/changes` | What a run of the viewer changed, as its machine sent it (`changes`), or `null` when nothing is kept of it. Another member's run is `not_found`. |
 | `PUT /ui/api/runs/{run}/words`, `DELETE /ui/api/runs/{run}/words` | What the same route under `/v1` answers. |
 | `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room` and `resting`. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
 | `POST /ui/api/run-orders` | Asks a machine of the viewer's: `{ "kind": "start", "item": 42, "areas": ["web:orders"], "listener": "…", "seen": "…" }` with the `digest` of the item as the member read it in `seen`, or `{ "kind": "stop", "run": "r-…" }`, or the same with `resume`. A field it does not know is refused. Answers `201` with `order`, as above. Refusals: `nobody_listens`, `run_order_open` (the same is asked already, or the run is asked to stop), `run_over`, `run_item_held`, `run_at_work`, `run_item_changed` (the item says something else than what `seen` names), `item_closed`, `unknown_area`, `ambiguous_area`, `not_found`. |

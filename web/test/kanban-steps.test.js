@@ -11,6 +11,7 @@ const page = (/** @type {object} */ body) => ({
   full: false,
   removed: false,
   words: null,
+  changed: null,
 });
 
 test('a step says when it was written down, and a text what is missing from it', () => {

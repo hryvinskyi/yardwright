@@ -12,6 +12,7 @@ use crate::claim::ClaimInstance;
 use crate::ids::{ItemId, MemberId};
 use crate::text::{has_control, is_slug, one_line, string_value};
 
+pub mod changes;
 mod helpers;
 mod kept_steps;
 pub mod listener;
@@ -19,6 +20,7 @@ pub mod order;
 pub mod step;
 pub mod words;
 
+use changes::ChangedSoFar;
 pub use helpers::{HelperNews, HelperWord, RunHelper};
 pub use kept_steps::KeptSteps;
 use listener::RunMachine;
@@ -406,6 +408,9 @@ pub struct KeptRun {
     pub ended_at: Option<OffsetDateTime>,
     /// How far its steps were taken: for its own member alone, like the steps.
     pub steps: KeptSteps,
+    /// How much it changed; `None` while its machine told nothing of it, and once that is no longer
+    /// kept.
+    pub changed: Option<ChangedSoFar>,
 }
 
 impl KeptRun {
@@ -441,6 +446,7 @@ impl KeptRun {
                 .then(|| ended_before.unwrap_or(now)),
             report,
             steps: before.map_or_else(KeptSteps::default, |kept| kept.steps),
+            changed: before.and_then(|kept| kept.changed),
         }
     }
 

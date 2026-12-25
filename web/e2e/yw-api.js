@@ -598,6 +598,21 @@ export async function sendSteps(baseUrl, token, run, from, steps) {
 }
 
 /**
+ * Tells what a run changed, as its machine does after a commit.
+ * @param {string} baseUrl
+ * @param {string} token the bearer token of the member who runs it
+ * @param {string} run
+ * @param {string} head the last commit of the work
+ * @param {readonly { path: string, kind: string, added: number, removed: number, patch: unknown }[]} files
+ */
+export async function tellChanges(baseUrl, token, run, head, files) {
+  /** @param {'added' | 'removed'} which */
+  const all = (which) => files.reduce((sum, file) => sum + file[which], 0);
+  const tally = { files: files.length, added: all('added'), removed: all('removed') };
+  await send(baseUrl, token, 'PUT', `/v1/runs/${run}/changes`, { changes: { base: 'b'.repeat(40), head, files, tally } }, 200);
+}
+
+/**
  * Says something to a run, as its member does from another place than the page.
  * @param {string} baseUrl
  * @param {string} token the bearer token of the member who runs it

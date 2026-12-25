@@ -7,6 +7,7 @@ use async_trait::async_trait;
 
 use yw_domain::ids::{ItemId, MemberId, ProjectId};
 use yw_domain::retention::StepsPast;
+use yw_domain::run::changes::{ChangedSoFar, RunChanges};
 use yw_domain::run::step::{RunStep, StepId};
 use yw_domain::run::words::KeptWords;
 use yw_domain::run::{HelperWord, KeptRun, RunKey};
@@ -20,14 +21,21 @@ pub(super) struct RunsState {
     runs: BTreeMap<(ProjectId, RunKey), KeptRun>,
     steps: BTreeMap<(ProjectId, RunKey), Vec<RunStep>>,
     words: BTreeMap<(ProjectId, RunKey), KeptWords>,
+    /// What each run changed, with how many times that was told.
+    changes: BTreeMap<(ProjectId, RunKey), (u64, RunChanges)>,
 }
 
 impl RunsState {
-    /// The run as it is read: whether its steps are gone is told by what is kept of them.
+    /// The run as it is read: whether its steps are gone, and how much it changed, is told by what is
+    /// kept of them.
     fn read(&self, project: ProjectId, run: &KeptRun) -> KeptRun {
         let mut run = run.clone();
-        let kept = self.steps.contains_key(&(project, run.run.clone()));
-        run.steps.removed = run.steps.through > 0 && !kept;
+        let key = (project, run.run.clone());
+        run.steps.removed = run.steps.through > 0 && !self.steps.contains_key(&key);
+        run.changed = self.changes.get(&key).map(|(told, changes)| ChangedSoFar {
+            told: *told,
+            tally: changes.tally(),
+        });
         run
     }
 
@@ -36,9 +44,10 @@ impl RunsState {
         self.runs.contains_key(&(project, run.clone()))
     }
 
-    /// Every run something was said to.
-    pub(super) fn spoken_to(&self) -> impl Iterator<Item = (ProjectId, &RunKey)> + '_ {
-        self.words.keys().map(|(project, run)| (*project, run))
+    /// Every run something was said to, and every one that told what it changed.
+    pub(super) fn with_more(&self) -> impl Iterator<Item = (ProjectId, &RunKey)> + '_ {
+        let keys = self.words.keys().chain(self.changes.keys());
+        keys.map(|(project, run)| (*project, run))
     }
 
     /// The member every run belongs to.
@@ -179,13 +188,40 @@ impl RunRows for MemoryTx {
         Ok(())
     }
 
+    async fn run_changes(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+    ) -> StoreResult<Option<RunChanges>> {
+        let kept = self.work.runs.changes.get(&(project, run.clone()));
+        Ok(kept.map(|(_, changes)| changes.clone()))
+    }
+
+    async fn save_run_changes(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        changes: &RunChanges,
+    ) -> StoreResult<()> {
+        let key = (project, run.clone());
+        let kept = &mut self.work.runs.changes;
+        let told = kept.get(&key).map_or(1, |(told, _)| told + 1);
+        kept.insert(key, (told, changes.clone()));
+        Ok(())
+    }
+
     async fn delete_old_run_steps(
         &mut self,
         project: ProjectId,
         past: &StepsPast,
         most: u32,
     ) -> StoreResult<u64> {
-        let RunsState { runs, steps, words } = &mut self.work.runs;
+        let RunsState {
+            runs,
+            steps,
+            words,
+            changes,
+        } = &mut self.work.runs;
         let old: Vec<_> = runs
             .iter()
             .filter(|(key, run)| {
@@ -200,11 +236,14 @@ impl RunRows for MemoryTx {
                     |words: &KeptWords| run.ended_at.is_some() || words.said_at < past.silent;
                 (key.clone(), words.get(key).is_some_and(are_old))
             })
-            .filter(|(key, are_words_old)| steps.contains_key(key) || *are_words_old)
+            .filter(|(key, are_words_old)| {
+                steps.contains_key(key) || changes.contains_key(key) || *are_words_old
+            })
             .take(usize::try_from(most).unwrap_or(usize::MAX))
             .collect();
         for (key, are_words_old) in &old {
             steps.remove(key);
+            changes.remove(key);
             if *are_words_old {
                 words.remove(key);
             }
@@ -217,12 +256,18 @@ impl RunRows for MemoryTx {
         project: ProjectId,
         member: MemberId,
     ) -> StoreResult<()> {
-        let RunsState { runs, steps, words } = &mut self.work.runs;
+        let RunsState {
+            runs,
+            steps,
+            words,
+            changes,
+        } = &mut self.work.runs;
         let stays = |key: &(ProjectId, RunKey)| {
             key.0 != project || runs.get(key).is_none_or(|run| run.member != member)
         };
         steps.retain(|key, _| stays(key));
         words.retain(|key, _| stays(key));
+        changes.retain(|key, _| stays(key));
         Ok(())
     }
 }

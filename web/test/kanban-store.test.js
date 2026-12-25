@@ -94,7 +94,7 @@ test('word of a change to the item has the steps of the run in its window read a
   kanban.refresh();
   items[0]?.answer(withRuns(1, { 'r-1': 'mine' }));
   await settle();
-  steps[0]?.({ kind: 'ok', value: { steps: [], more: false, helpers: [], ended: false, full: false, removed: false, words: null } });
+  steps[0]?.({ kind: 'ok', value: { steps: [], more: false, helpers: [], ended: false, full: false, removed: false, words: null, changed: null } });
   await settle();
   assert.deepEqual(read, ['r-1'], 'the next read is due later');
 
@@ -103,6 +103,79 @@ test('word of a change to the item has the steps of the run in its window read a
   await settle();
   assert.deepEqual(read, ['r-1', 'r-1']);
   assert.equal(boards.length, 2);
+});
+
+/** The steps of a run that told its changes so many times. @param {number | null} changed @returns {ReadOutcome<import('../src/kanban-steps.js').StepPage>} */
+const changedTo = (changed) => ({ kind: 'ok', value: { steps: [], more: false, helpers: [], ended: false, full: false, removed: false, words: null, changed } });
+
+/** What a run changed up to a commit. @param {string} head @returns {ReadOutcome<import('../src/kanban-changes.js').Changes>} */
+const changesTo = (head) => ({ kind: 'ok', value: { base: 'b45e', head, files: [], tally: { files: 0, added: 0, removed: 0 } } });
+
+test('what a run changed is read while it is looked at, and again once its steps say that it told more', async () => {
+  const { kanban, items, steps, changes, read, bar } = await showing([card({ id: 1 })]);
+  kanban.open(1, { run: 'r-1', helper: null });
+  items[0]?.answer(withRuns(1, { 'r-1': 'mine' }));
+  await settle();
+  steps[0]?.(changedTo(1));
+  await settle();
+  assert.equal(changes.length, 0, 'nobody looks at it yet');
+
+  kanban.open(1, { run: 'r-1', helper: null, changes: true });
+  assert.equal(bar.href, 'https://yw.example.com/ui/kanban/items/1/runs/r-1/changes');
+  assert.deepEqual(changes.map(({ run }) => run), ['r-1']);
+  changes[0]?.answer(changesTo('4ead'));
+  await settle();
+  assert.equal(kanban.state().changes.changes?.head, '4ead');
+
+  kanban.readNewSteps();
+  assert.equal(read.length, 2);
+  steps[1]?.(changedTo(1));
+  await settle();
+  assert.equal(changes.length, 1, 'what was told once is not read twice');
+  kanban.readNewSteps();
+  steps[2]?.(changedTo(2));
+  await settle();
+  assert.equal(kanban.state().changes.changes?.head, '4ead', 'what was read stays until the next is there');
+  assert.equal(kanban.state().changes.told, 1);
+  changes[1]?.answer(changesTo('c0de'));
+  await settle();
+  assert.equal(kanban.state().changes.changes?.head, 'c0de');
+  assert.equal(kanban.state().changes.told, 2);
+});
+
+test('a read of the changes that failed is made again when it is asked for', async () => {
+  const { kanban, items, steps, changes } = harness({ href: 'https://yw.example.com/ui/kanban/items/1/runs/r-1/changes' });
+  kanban.refresh();
+  items[0]?.answer(withRuns(1, { 'r-1': 'mine' }));
+  await settle();
+  steps[0]?.(changedTo(1));
+  await settle();
+  changes[0]?.answer({ kind: 'failed' });
+  await settle();
+  assert.equal(kanban.state().changes.status, 'failed');
+  kanban.readChanges();
+  changes[1]?.answer(changesTo('4ead'));
+  await settle();
+  assert.deepEqual(kanban.state().changes, { status: 'shown', told: 1, changes: { base: 'b45e', head: '4ead', files: [], tally: { files: 0, added: 0, removed: 0 } } });
+});
+
+test('remarks go to the agent as one request, again as it was when no answer came, until the server has them', async () => {
+  let asked = 0;
+  const { kanban, sent } = harness({
+    change: () => {
+      asked += 1;
+      return asked === 1 ? { kind: 'unknown' } : { kind: 'ok', body: {} };
+    },
+  });
+  kanban.remarks.write('r-1', { path: 'src/fees.rs', side: 'now', line: 3, quote: 'total', text: 'Round it up.', commit: '4ead' });
+  kanban.remarks.keep('r-1');
+  const say = () => kanban.remarkSending.say({ id: 1, label: '#1' }, 'r-1', { text: 'Round it up.', insteadOf: '7' });
+  await say();
+  assert.equal(kanban.remarks.of('r-1').length, 1);
+  await say();
+  const request = { method: 'PUT', path: '/runs/r-1/words', body: { text: 'Round it up.', instead_of: '7', key: '1' } };
+  assert.deepEqual(sent, [request, request]);
+  assert.deepEqual(kanban.remarks.of('r-1'), []);
 });
 
 test('a window that turns to a run and back keeps the item it read', async () => {

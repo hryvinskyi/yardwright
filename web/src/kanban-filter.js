@@ -36,12 +36,13 @@ const BOARD = '/ui/kanban';
 /** The path of an item's window, before its id. */
 const ITEMS = `${BOARD}/items/`;
 
-/** What follows the id of an item in the path of a run of it, or of a helper of that run. */
-const SESSION = /^([^/]+)(?:\/runs\/([^/]+)(?:\/agents\/([^/]+))?)?$/;
+/** What follows the id of an item in the path of a run of it, of a helper of that run, or of what it changed. */
+const SESSION = /^([^/]+)(?:\/runs\/([^/]+)(?:\/agents\/([^/]+)|\/(changes))?)?$/;
 
 /**
- * Whose steps the window of an item shows: a run's own agent, or a helper of it.
- * @typedef {{ run: string, helper: string | null }} Session
+ * What of a run the window of an item shows: the steps of its own agent or of a helper of it, or what
+ * the run changed.
+ * @typedef {{ run: string, helper: string | null, changes?: boolean }} Session
  */
 
 /**
@@ -64,13 +65,13 @@ function named(part) {
  * @returns {Spot | null}
  */
 export function spotAt(path) {
-  const [, id, runPart, helperPart] = (path.startsWith(ITEMS) ? SESSION.exec(path.slice(ITEMS.length)) : null) ?? [];
+  const [, id, runPart, helperPart, changes] = (path.startsWith(ITEMS) ? SESSION.exec(path.slice(ITEMS.length)) : null) ?? [];
   const item = Number(id);
   if (!Number.isSafeInteger(item) || item <= 0) {
     return null;
   }
   const run = named(runPart);
-  return { item, session: run === null ? null : { run, helper: named(helperPart) } };
+  return { item, session: run === null ? null : { run, helper: named(helperPart), ...(changes === undefined ? {} : { changes: true }) } };
 }
 
 /**
@@ -81,7 +82,7 @@ export function spotAt(path) {
 export function pathOf({ item, session }) {
   const own = session === null ? '' : `/runs/${encodeURIComponent(session.run)}`;
   const helper = session === null || session.helper === null ? '' : `/agents/${encodeURIComponent(session.helper)}`;
-  return `${ITEMS}${item}${own}${helper}`;
+  return `${ITEMS}${item}${own}${helper}${session?.changes === true ? '/changes' : ''}`;
 }
 
 /**

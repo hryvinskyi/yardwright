@@ -13,6 +13,26 @@ use super::{TreeError, Trees, git, run};
 /// The checkout of the work itself runs no hook: what a hook reads there an agent may have written.
 const NO_HOOKS: [&str; 2] = ["-c", "core.hooksPath=/dev/null"];
 
+/// Where `branch` stands in the repository of `checkout`; none when there is no such branch.
+///
+/// # Errors
+/// [`TreeError`] when git cannot say.
+pub fn branch_at(checkout: &Path, branch: &BranchName) -> Result<Option<CommitSha>, TreeError> {
+    let commit = format!("refs/heads/{branch}^{{commit}}");
+    let local = run(checkout, ["rev-parse", "--verify", "--quiet", &commit])?;
+    match local.status.code() {
+        Some(0) => {
+            let commit = String::from_utf8_lossy(&local.stdout);
+            Ok(Some(CommitSha::parse(commit.trim())?))
+        }
+        Some(1) => Ok(None),
+        _ => Err(TreeError::Refused {
+            command: "rev-parse".to_owned(),
+            said: String::from_utf8_lossy(&local.stderr).trim().to_owned(),
+        }),
+    }
+}
+
 /// The pull request a run's branch is brought back for.
 #[derive(Debug, Clone, Copy)]
 pub struct Standing<'a> {
@@ -48,7 +68,7 @@ impl Trees {
         let destination = self.checked_destination(base, target)?;
         let published = format!("refs/heads/{branch}");
         self.fetch(&self.checkout, &destination, &published)?;
-        let start = match self.branch_at(&target.branch)? {
+        let start = match branch_at(&self.checkout, &target.branch)? {
             Some(at) => self.start(standing, &at)?,
             None => {
                 git(
@@ -99,24 +119,6 @@ impl Trees {
                 .chain(["switch", "--quiet", "--detach"]),
         )
         .map(drop)
-    }
-
-    /// Where `branch` stands in this checkout; none when there is no such branch.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot say.
-    pub fn branch_at(&self, branch: &BranchName) -> Result<Option<CommitSha>, TreeError> {
-        let commit = format!("refs/heads/{branch}^{{commit}}");
-        let local = run(
-            &self.checkout,
-            ["rev-parse", "--verify", "--quiet", &commit],
-        )?;
-        if !local.status.success() {
-            return Ok(None);
-        }
-        Ok(Some(CommitSha::parse(
-            String::from_utf8_lossy(&local.stdout).trim(),
-        )?))
     }
 
     /// The commit work goes on from where the run's branch is `at` on this machine: what the pull

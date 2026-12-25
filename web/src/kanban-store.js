@@ -1,14 +1,15 @@
 // @ts-check
 /**
  * What the board shows and what a person did to it: the board and the open item as last read, the
- * filters, the form asked for, the last refusal, the steps of the run a person looks at, and what the
- * person's machines do for the board. Every change goes to the server and the board is read again;
+ * filters, the form asked for, the last refusal, the steps of the run a person looks at and what it
+ * changed, their remarks on that, and what the person's machines do for the board. Every change goes to the server and the board is read again;
  * nothing is shown as done before the server says so. The machines are read apart from the board, so
  * a fault of theirs leaves it as it is.
  */
 
 import { UNREAD, createBrief } from './kanban-brief.js';
 import { holdToLift } from './kanban-card-work.js';
+import { CHANGES_UNREAD } from './kanban-changes-feed.js';
 import { hasOwnRunAtWork, ownRun } from './kanban-cards.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
@@ -19,6 +20,8 @@ import { planMove } from './kanban-moves.js';
 import { copyPicked, startedFrom } from './kanban-new-item.js';
 import { ITEM_CHANGED, createdItem } from './kanban-outcomes.js';
 import { createReads } from './kanban-reads.js';
+import { createRemarkBox } from './kanban-remark-box.js';
+import { createRemarkSending } from './kanban-remark-sending.js';
 import { discardOf } from './kanban-requests.js';
 import { createSending } from './kanban-sending.js';
 import { createUploads } from './kanban-uploads.js';
@@ -58,6 +61,7 @@ const SAID_MS = 5000;
  * @property {Opened | null} opened
  * @property {import('./kanban-feed.js').FeedState | null} feed the steps of the run in the window;
  *   `null` until the item says that the run is the viewer's
+ * @property {import('./kanban-changes-feed.js').ChangesState} changes what the run in the window changed
  * @property {import('./kanban-control.js').Known} control what the viewer's machines do for the board
  * @property {Asked | null} asked
  * @property {boolean} looked whether the machines were read since the form that is open asked for them
@@ -76,6 +80,7 @@ const SAID_MS = 5000;
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
  * @property {() => string} newKey a name nobody else gives to a sending
+ * @property {() => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>} storage where the tab keeps things
  * @property {() => Date} now
  * @property {() => void} onSignedOut
  */
@@ -86,7 +91,7 @@ const SAID_MS = 5000;
 const ASKS_MACHINE = new Set(/** @type {const} */ (['claim', 'stop', 'resume']));
 
 /** The requests that only the steps of a run show. @type {ReadonlySet<import('./kanban-requests.js').Ask>} */
-const OF_STEPS = new Set(/** @type {const} */ (['tell', 'untell']));
+const OF_STEPS = new Set(/** @type {const} */ (['tell', 'untell', 'remark']));
 
 /**
  * What each request is about when nothing was picked with it, for those that depend on what the card
@@ -115,7 +120,7 @@ const READ_FOR = Object.freeze({
  * @template H
  * @param {StoreDeps<H>} deps
  */
-export function createKanban({ gateway, address, timer, hidden, newKey, now, onSignedOut }) {
+export function createKanban({ gateway, address, timer, hidden, newKey, storage, now, onSignedOut }) {
   const at = placeOf(address.href());
 
   /**
@@ -152,6 +157,7 @@ export function createKanban({ gateway, address, timer, hidden, newKey, now, onS
     layout: at.layout,
     opened: openedAt(at.spot, null),
     feed: null,
+    changes: CHANGES_UNREAD,
     control: control.state(),
     asked: null,
     looked: false,
@@ -291,6 +297,8 @@ export function createKanban({ gateway, address, timer, hidden, newKey, now, onS
     return answer;
   };
 
+  const remarks = createRemarkBox({ storage, redraw: () => set({}) });
+
   const uploads = createUploads({
     upload: gateway.upload,
     discard: (item, file) => gateway.send(discardOf(item, file)),
@@ -316,6 +324,7 @@ export function createKanban({ gateway, address, timer, hidden, newKey, now, onS
     redraw: () => set({}),
     onSignedOut: signedOut,
   });
+  const remarkSending = createRemarkSending({ box: remarks, send: requests.send, newKey, redraw: () => set({}) });
 
   return {
     state: () => state,
@@ -380,6 +389,17 @@ export function createKanban({ gateway, address, timer, hidden, newKey, now, onS
     readNewSteps() {
       reads.newSteps();
     },
+
+    /** Reads once more what the run in the window changed. */
+    readChanges() {
+      reads.changesAgain();
+    },
+
+    /** The remarks on what runs changed that are not sent yet. */
+    remarks,
+
+    /** Saying them to the agents. */
+    remarkSending,
 
     /** Reads at once what is not read while nobody can see the page: the steps and the machines. */
     seenAgain() {

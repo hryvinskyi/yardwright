@@ -53,6 +53,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, onSig
     timer: PAGE_TIMER,
     hidden: () => document.hidden,
     newKey: () => Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''),
+    storage: () => window.sessionStorage,
     now: () => clock.now(),
     onSignedOut,
   });
