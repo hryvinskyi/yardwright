@@ -17,6 +17,9 @@ import { parseSteps } from './kanban-steps.js';
 /** How long an answer may take, in milliseconds: longer than the server lets a request run. */
 const TIMEOUT_MS = 12_000;
 
+/** How long a file may take, in milliseconds: longer than the server lets one take. */
+const FILE_TIMEOUT_MS = 130_000;
+
 /** The header a change carries the token of the page's form in. */
 const TOKEN_HEADER = 'x-form-token';
 
@@ -49,6 +52,14 @@ const TOKEN_HEADER = 'x-form-token';
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-control.js').Control>>} control the
  *   viewer's machines, and what was asked of them
  * @property {(change: Change) => Promise<ChangeOutcome>} send
+ * @property {(to: Upload, content: Blob, signal: AbortSignal) => Promise<ChangeOutcome>} upload
+ * @property {(href: string, signal: AbortSignal) => Promise<ReadOutcome<string>>} text what a text file holds
+ */
+
+/**
+ * Where a file goes: `draft` keeps it for a comment of its sender, and `key` names this sending, so
+ * the same one repeated is answered with the file that was stored.
+ * @typedef {{ item: number, name: string, key: string, draft: boolean }} Upload
  */
 
 /**
@@ -58,7 +69,13 @@ const TOKEN_HEADER = 'x-form-token';
  * @property {string} token the token of the page's form
  * @property {typeof fetch} [fetchImpl]
  * @property {number} [timeoutMs]
+ * @property {number} [fileTimeoutMs]
  */
+
+/** @type {ChangeOutcome} */
+const UNREADABLE = Object.freeze({
+  kind: 'refused', code: 'unreadable', message: 'It could not be read on this computer. Choose it again.', details: {},
+});
 
 /** The failures after which the change may have been made all the same. */
 const UNSETTLED = new Set(['timeout', 'internal']);
@@ -88,20 +105,21 @@ function refusalOf(body) {
  * @param {GatewayOptions} options
  * @returns {KanbanGateway}
  */
-export function kanbanGateway({ base, token, fetchImpl = fetch, timeoutMs = TIMEOUT_MS }) {
+export function kanbanGateway({ base, token, fetchImpl = fetch, timeoutMs = TIMEOUT_MS, fileTimeoutMs = FILE_TIMEOUT_MS }) {
   /**
    * @template T
-   * @param {string} path
-   * @param {(body: unknown) => T} parse
+   * @param {string} url
+   * @param {string} accept
+   * @param {(response: Response) => Promise<T>} take
    * @param {AbortSignal} signal
    * @returns {Promise<ReadOutcome<T>>}
    */
-  const read = async (path, parse, signal) => {
+  const get = async (url, accept, take, signal) => {
     try {
-      const response = await fetchImpl(`${base}${path}`, {
+      const response = await fetchImpl(url, {
         credentials: 'same-origin',
         cache: 'no-store',
-        headers: { Accept: 'application/json' },
+        headers: { Accept: accept },
         signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
       });
       if (response.status === 401) {
@@ -110,13 +128,48 @@ export function kanbanGateway({ base, token, fetchImpl = fetch, timeoutMs = TIME
       if (response.status === 404) {
         return { kind: 'missing' };
       }
-      return response.ok ? { kind: 'ok', value: parse(await response.json()) } : { kind: 'failed' };
+      return response.ok ? { kind: 'ok', value: await take(response) } : { kind: 'failed' };
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof ContractError) {
-        console.error('yw: the server answered the board in a shape this page does not know', path, error);
+        console.error('yw: the server answered the board in a shape this page does not know', url, error);
       }
       return { kind: 'failed' };
+    }
+  };
+
+  /**
+   * @template T
+   * @param {string} path
+   * @param {(body: unknown) => T} parse
+   * @param {AbortSignal} signal
+   * @returns {Promise<ReadOutcome<T>>}
+   */
+  const read = (path, parse, signal) => get(`${base}${path}`, 'application/json', async (response) => parse(await response.json()), signal);
+
+  /**
+   * Asks for a change, once.
+   * @param {string} path
+   * @param {{ method: Change['method'], type: string, body: BodyInit | null, signal: AbortSignal }} asked
+   * @returns {Promise<ChangeOutcome>}
+   */
+  const ask = async (path, { method, type, body, signal }) => {
+    try {
+      const response = await fetchImpl(`${base}${path}`, {
+        method,
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'Content-Type': type, [TOKEN_HEADER]: token },
+        body,
+        signal,
+      });
+      if (response.status === 401) {
+        return { kind: 'signed-out' };
+      }
+      /** @type {unknown} */
+      const answer = await response.json();
+      return response.ok ? { kind: 'ok', body: answer } : refusalOf(answer);
+    } catch {
+      return { kind: 'unknown' };
     }
   };
 
@@ -129,24 +182,28 @@ export function kanbanGateway({ base, token, fetchImpl = fetch, timeoutMs = TIME
       return read(`/runs/${encodeURIComponent(run)}/steps?${query}`, parseSteps, signal);
     },
     control: (signal) => read('/run-control', parseControl, signal),
-    send: async ({ method, path, body }) => {
+    send: ({ method, path, body }) => ask(path, {
+      method,
+      type: 'application/json',
+      body: body === undefined ? null : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    }),
+    upload: async ({ item, name, key, draft }, content, signal) => {
+      /** @type {ArrayBuffer} */
+      let body;
       try {
-        const response = await fetchImpl(`${base}${path}`, {
-          method,
-          credentials: 'same-origin',
-          headers: { Accept: 'application/json', 'Content-Type': 'application/json', [TOKEN_HEADER]: token },
-          body: body === undefined ? null : JSON.stringify(body),
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-        if (response.status === 401) {
-          return { kind: 'signed-out' };
-        }
-        /** @type {unknown} */
-        const answer = await response.json();
-        return response.ok ? { kind: 'ok', body: answer } : refusalOf(answer);
+        body = await content.arrayBuffer();
       } catch {
-        return { kind: 'unknown' };
+        return UNREADABLE;
       }
+      const query = new URLSearchParams({ name, key, ...(draft ? { draft: 'true' } : {}) });
+      return ask(`/items/${item}/files?${query}`, {
+        method: 'POST',
+        type: 'application/octet-stream',
+        body,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(fileTimeoutMs)]),
+      });
     },
+    text: (href, signal) => get(href, 'text/plain', (response) => response.text(), signal),
   };
 }

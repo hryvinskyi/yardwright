@@ -24,6 +24,7 @@ impl World {
             text: said(text),
             publish: false,
             source_key: key.map(|key| SourceKey::parse(key).unwrap()),
+            files: NoteFiles::default(),
         };
         let made = self.app.add_note.execute(&self.alice, input).await;
         made.unwrap().note.id

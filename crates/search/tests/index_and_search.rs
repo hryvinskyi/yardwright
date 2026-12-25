@@ -20,7 +20,7 @@ mod index_and_search {
     use yw_domain::handle::Handle;
     use yw_domain::ids::{ItemId, NoteId};
     use yw_domain::item::{
-        ChangeReason, DropReason, ItemStatus, LinkKind, NoteText, Stage, Summary, Title,
+        ChangeReason, DropReason, ItemStatus, LinkKind, NoteFiles, NoteText, Stage, Summary, Title,
     };
     use yw_domain::member::DisplayName;
     use yw_domain::project::ProjectSlug;
@@ -119,6 +119,7 @@ mod index_and_search {
                         text: NoteText::parse(text).unwrap(),
                         publish: false,
                         source_key: None,
+                        files: NoteFiles::default(),
                     },
                 )
                 .await

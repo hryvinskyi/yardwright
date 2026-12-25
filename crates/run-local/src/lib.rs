@@ -6,6 +6,7 @@
 mod checks;
 mod environment;
 mod gh;
+mod item_files;
 mod launch;
 mod metrics;
 #[cfg(test)]
@@ -23,6 +24,7 @@ mod verification;
 pub use checks::{Checked, CheckedOutcome, Checker};
 pub use environment::{Environment, RUN_VAR};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull};
+pub use item_files::ItemFiles;
 pub use launch::{Agents, Launched, Outcome, Place};
 pub use metrics::{Stage, StageEvent, StageMetric, StageResult};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, on_path};

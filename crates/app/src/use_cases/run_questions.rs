@@ -8,7 +8,7 @@ use yw_domain::ids::{HoldId, ItemId, MemberId};
 mod delivery;
 pub use delivery::QuestionChannel;
 pub(crate) use delivery::TelegramReply;
-use yw_domain::item::{HoldKind, ItemError, Note, NoteText};
+use yw_domain::item::{HoldKind, ItemError, Note, NoteFiles, NoteText};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -188,6 +188,7 @@ impl RunQuestions {
                     text,
                     publish: false,
                     source_key: Some(key),
+                    files: NoteFiles::default(),
                 },
                 now,
             )

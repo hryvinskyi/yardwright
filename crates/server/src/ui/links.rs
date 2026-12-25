@@ -30,6 +30,7 @@ use yw_domain::review::PrRef;
 use yw_domain::settings::ProjectSettings;
 use yw_domain::text_refs::{RefContext, TextRef, scan};
 
+use crate::percent::query_value;
 use crate::ui::queue::listing::listed;
 
 /// How the arrow beside a ticket names the page it leads to.
@@ -227,20 +228,6 @@ fn is_web_address(address: &str) -> bool {
             .get(..prefix.len())
             .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
     })
-}
-
-/// A query-string value with every byte outside the unreserved set percent-encoded, so an address
-/// built with it is visible ASCII.
-pub fn query_value(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
 }
 
 /// The address of an area's page.

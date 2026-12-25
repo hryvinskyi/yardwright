@@ -27,6 +27,7 @@ impl World {
             text: NoteText::parse("Off by a cent.").unwrap(),
             publish: false,
             source_key: key.map(|key| SourceKey::parse(key).unwrap()),
+            files: NoteFiles::default(),
         };
         self.app.add_note.execute(actor, input).await.unwrap();
     }

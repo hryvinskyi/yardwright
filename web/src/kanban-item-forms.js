@@ -4,9 +4,10 @@
  * keep what was typed when the window is closed, until it is made or cancelled.
  */
 
+import { ChosenFiles, PickFiles, useDropZone } from './kanban-attach-view.js';
 import { opensIssue } from './kanban-cards.js';
 import { filledWith, formValues, touched } from './kanban-filled.js';
-import { Field, Publish, Sorting, Why } from './kanban-form-parts.js';
+import { Field, FilesStay, Publish, Sorting, Why } from './kanban-form-parts.js';
 import { Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
 import { isReferenced } from './kanban-references.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
@@ -126,6 +127,9 @@ export function EditForm({ kanban, board, item, close }) {
  */
 export function NoteForm({ kanban, board, item, field }) {
   const form = useRef(/** @type {HTMLFormElement | null} */ (null));
+  const button = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  const attaching = kanban.attaching('note', item.id);
+  const { over, takes } = useDropZone(attaching);
   const [draft] = useState(() => filledWith(kanban.draft('note', item.id)));
   const [publish, setPublish] = useState(draft.text('publish') !== '');
   const { busy, why, onSubmit } = useSending(
@@ -143,8 +147,9 @@ export function NoteForm({ kanban, board, item, field }) {
   return h(
     'form',
     {
-      class: 'reply',
+      class: `reply${over ? ' is-over' : ''}`,
       ref: form,
+      ...takes,
       onSubmit,
       onInput: () => {
         if (form.current !== null) {
@@ -170,11 +175,14 @@ export function NoteForm({ kanban, board, item, field }) {
           : null,
       ],
     }),
+    h(ChosenFiles, { attaching, button }),
+    h(FilesStay, { goes: publish, files: attaching.choice.files }),
     h(Refusal, { why }),
     h(
       'div',
       { class: 'acts' },
       h('button', { type: 'submit', class: 'btn', disabled: busy }, 'Comment'),
+      h(PickFiles, { attaching, words: 'Attach files', button }),
       h('span', { class: 'faint' }, 'Agents read comments too. Leave out passwords.'),
     ),
   );

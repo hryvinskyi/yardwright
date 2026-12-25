@@ -16,6 +16,7 @@ mod deliveries;
 mod dependencies;
 mod escalations;
 mod events;
+mod files;
 mod forge;
 mod grant_asks;
 mod grants;

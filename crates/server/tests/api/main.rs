@@ -20,6 +20,8 @@ mod edit_check;
 #[cfg(test)]
 mod events;
 #[cfg(test)]
+mod files;
+#[cfg(test)]
 mod grants;
 #[cfg(test)]
 mod handover;
@@ -87,6 +89,8 @@ mod ui;
 mod ui_areas;
 #[cfg(test)]
 mod ui_claims;
+#[cfg(test)]
+mod ui_files;
 #[cfg(test)]
 mod ui_inbox;
 #[cfg(test)]

@@ -28,6 +28,7 @@ fn a_pull_request_names_where_its_merge_was_deployed_and_an_outside_note_its_git
     let mut text = String::new();
     context_text(
         &mut text,
+        ItemId(12),
         &context(&["production", "staging"], Some("dave-gh")),
     );
     assert!(
@@ -40,7 +41,7 @@ fn a_pull_request_names_where_its_merge_was_deployed_and_an_outside_note_its_git
     );
 
     let mut text = String::new();
-    context_text(&mut text, &context(&[], None));
+    context_text(&mut text, ItemId(12), &context(&[], None));
     assert!(
         text.contains("Pull request acme/widgets#7 (merged)"),
         "{text}"

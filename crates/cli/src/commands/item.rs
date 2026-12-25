@@ -9,8 +9,9 @@ use yw_client::api::{
     ReasonRequest, RelatedItem, StageRequest, UnlinkRequest,
 };
 use yw_domain::handle::Handle;
-use yw_domain::ids::HoldId;
+use yw_domain::ids::{HoldId, ItemId};
 
+use super::files::file_text;
 use crate::cli::{
     EditArgs, HistoryArgs, HoldArgs, KeyArgs, LiftArgs, LinkArgs, MoveArgs, OrNone, PageArgs,
     ReasonArgs, StageArgs, UnlinkArgs,
@@ -61,12 +62,16 @@ fn detail_text(detail: &ItemDetail) -> String {
         let _ = write!(text, "\nClaim: {}", claim_text(claim));
     }
     if let Some(context) = &detail.context {
-        context_text(&mut text, context);
+        context_text(&mut text, detail.item.id, context);
+        if !context.files.is_empty() || context.notes.iter().any(|note| !note.files.is_empty()) {
+            let item = detail.item.id;
+            let _ = write!(text, "\nRead a file: yw file get {item} <file> --to <path>");
+        }
     }
     text
 }
 
-fn context_text(text: &mut String, context: &ItemContext) {
+fn context_text(text: &mut String, item: ItemId, context: &ItemContext) {
     let mut fields = vec![format!("stage {}", context.stage)];
     fields.extend(context.severity.map(|severity| severity.to_string()));
     fields.extend(context.module.clone());
@@ -110,6 +115,16 @@ fn context_text(text: &mut String, context: &ItemContext) {
         text.push(')');
     }
     left_out(text, "pull requests", context.pull_requests_left_out);
+    for file in &context.files {
+        let _ = write!(text, "\nAttached by {}: {}", file.by, file_text(file));
+    }
+    if context.files_left_out > 0 {
+        let _ = write!(
+            text,
+            "\n({} files left out; yw file list {item} shows every one)",
+            context.files_left_out
+        );
+    }
     for link in &context.links {
         let _ = write!(text, "\nLink: #{} {} #{}", link.from, link.kind, link.to);
     }
@@ -128,7 +143,8 @@ fn context_text(text: &mut String, context: &ItemContext) {
     left_out(text, "older notes", context.notes_left_out);
 }
 
-/// A note with its number, which `yw note` and `yw react` name it by, and the reactions to it.
+/// A note with its number, which `yw note` and `yw react` name it by, the reactions to it and the
+/// files it shows.
 fn note_text(text: &mut String, note: &ItemNote) {
     let _ = match &note.tracker_author {
         Some(login) => write!(text, "\n  note {}, {login} on GitHub", note.id),
@@ -146,6 +162,9 @@ fn note_text(text: &mut String, note: &ItemNote) {
         .collect();
     if !reactions.is_empty() {
         let _ = write!(text, "\n    {}", reactions.join("; "));
+    }
+    for file in &note.files {
+        let _ = write!(text, "\n    with {}", file_text(file));
     }
 }
 

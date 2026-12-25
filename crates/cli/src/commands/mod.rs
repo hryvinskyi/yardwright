@@ -5,6 +5,7 @@ pub mod admin;
 pub mod check;
 pub mod doctor;
 pub mod feedback;
+pub mod files;
 pub mod graph;
 pub mod hook;
 pub mod item;
@@ -45,6 +46,7 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Lift(args) => item::lift(args, ctx).await,
         Command::Note(args) => notes::note(args, ctx).await,
         Command::React(args) => notes::react(args, ctx).await,
+        Command::File(command) => files::run(command, ctx).await,
         Command::Follow(args) => news::follow(args, ctx).await,
         Command::Unfollow(args) => news::unfollow(args, ctx).await,
         Command::News(args) => news::news(args, ctx).await,

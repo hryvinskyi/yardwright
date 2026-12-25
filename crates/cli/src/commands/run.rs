@@ -7,6 +7,8 @@ pub(crate) mod binding;
 #[cfg(unix)]
 pub(super) mod diagnostics;
 #[cfg(unix)]
+mod item_files;
+#[cfg(unix)]
 mod journal;
 #[cfg(unix)]
 mod lease;

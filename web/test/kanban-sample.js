@@ -128,6 +128,7 @@ export const item = (over = {}) => ({
   published: null,
   details: [],
   areas: [],
+  files: [],
   createdBy: alice,
   trackerAuthor: null,
   created: new Date('2026-03-01T08:00:00Z'),

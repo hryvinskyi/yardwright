@@ -20,6 +20,7 @@ import { copyPicked, startedFrom } from './kanban-new-item.js';
 import { ITEM_CHANGED, createdItem } from './kanban-outcomes.js';
 import { createReads } from './kanban-reads.js';
 import { createSending } from './kanban-sending.js';
+import { createUploads } from './kanban-uploads.js';
 
 /** How long what was said stays, in milliseconds. */
 const SAID_MS = 5000;
@@ -73,6 +74,8 @@ const SAID_MS = 5000;
  * @property {{ href(): string, push(path: string): void, replace(path: string): void }} address
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
+ * @property {() => string} newKey a name nobody else gives to a sending
+ * @property {() => Date} now
  * @property {() => void} onSignedOut
  */
 
@@ -108,7 +111,7 @@ const READ_FOR = Object.freeze({
  * @template H
  * @param {StoreDeps<H>} deps
  */
-export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
+export function createKanban({ gateway, address, timer, hidden, newKey, now, onSignedOut }) {
   const at = placeOf(address.href());
 
   /**
@@ -280,6 +283,18 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
     return answer;
   };
 
+  const uploads = createUploads({
+    upload: gateway.upload,
+    discard: (item, file) => gateway.send({ method: 'DELETE', path: `/items/${item}/files/${file}?draft=true` }),
+    newKey,
+    now,
+    readBack: () => reads.all(),
+    nameOf: (item) => nameIn(state.board?.cards ?? [], String(item)),
+    say,
+    redraw: () => set({}),
+    onSignedOut: signedOut,
+  });
+
   const requests = createSending({
     deliver,
     readBack,
@@ -287,6 +302,8 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
       const cards = state.board?.cards ?? [];
       return (id) => nameIn(cards, id);
     },
+    files: uploads,
+    newKey,
     say,
     redraw: () => set({}),
     onSignedOut: signedOut,
@@ -423,6 +440,24 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
       }
     },
 
+    /** The files a person adds to an item itself. */
+    attachingTo: uploads.ofItem,
+    attaching: requests.attaching,
+
+    /**
+     * What a text file holds; nothing once `signal` gives the read up.
+     * @param {string} href
+     * @param {AbortSignal} signal
+     * @returns {Promise<string | null>} `null` when it cannot be read
+     */
+    async readText(href, signal) {
+      const answer = await gateway.text(href, signal);
+      if (answer.kind === 'signed-out') {
+        signedOut();
+      }
+      return answer.kind === 'ok' ? answer.value : null;
+    },
+
     progress: requests.progress,
     draft: requests.draft,
     keep: requests.keep,
@@ -455,6 +490,7 @@ export function createKanban({ gateway, address, timer, hidden, onSignedOut }) {
       reads.stop();
       control.stop();
       brief.stop();
+      uploads.stop();
       listeners.clear();
       if (saying !== null) {
         timer.clear(saying.handle);

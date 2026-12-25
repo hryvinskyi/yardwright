@@ -207,6 +207,7 @@ mod contract {
         a_notify_row_naming_a_missing_record_fails_the_commit,
     );
 
+    mod files;
     mod item_index;
     mod item_reads;
     mod moved_projects;

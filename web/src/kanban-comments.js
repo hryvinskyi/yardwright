@@ -6,6 +6,7 @@
 
 import { CommentText, EditNoteForm } from './kanban-comment-forms.js';
 import { isGone, withEdited } from './kanban-comment-order.js';
+import { FileRow } from './kanban-files.js';
 import { entriesOf, sendAtOnce } from './kanban-form-sending.js';
 import { NoteForm } from './kanban-item-forms.js';
 import { Avatar, Block, Hidden, When, plural } from './kanban-parts.js';
@@ -80,6 +81,7 @@ function Comment({ kanban, item, note, writable, editing, gone, edit, quote, now
       editing
         ? h(EditNoteForm, { kanban, item, note, gone, close: () => edit(false) })
         : h(CommentText, { text: note.text, open: kanban.open }),
+      h(FileRow, { kanban, item: item.id, files: note.files, writable, now, small: true }),
       editing || (!writable && note.reactions.every(({ by }) => by.length === 0))
         ? null
         : h(

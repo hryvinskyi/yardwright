@@ -238,8 +238,9 @@ mod tests {
     async fn what_a_pass_removed_is_reported_beside_the_steps_it_could_not_remove() {
         let env = run_with_a_step(RunState::Merged).await;
         env.advance(Duration::days(100));
-        // The projects are listed in the first transaction, and the project is swept in the second.
-        env.fakes.store.fail_commit_in(3);
+        // The projects are listed in the first transaction, the files of notes never sent go in the
+        // second, and the project is swept in the third.
+        env.fakes.store.fail_commit_in(4);
         let report = Prune::new(&env.deps).execute().await.unwrap();
         assert_eq!(kept(&env).await, (1, 1));
         let failed: Vec<_> = report.failed.iter().map(|(project, _)| *project).collect();

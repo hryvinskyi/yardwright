@@ -28,6 +28,12 @@ fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_
         publish: false,
         from_tracker: true,
     });
+    let file = EventKind::FileRemoved(HandledFile {
+        item,
+        file: FileId(21),
+        by: member,
+        name: FileName::parse("totals.png").unwrap(),
+    });
     let on_the_board = EventKind::StageChanged(StageChanged {
         item,
         by: member,
@@ -42,6 +48,7 @@ fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_
         (forced, "released the claim of bob by force"),
         (merged, "completed it: its pull request was merged"),
         (from_tracker, "brought in a note from the tracker"),
+        (file, "removed the file totals.png"),
     ] {
         assert_eq!(event.words(&names), words);
     }

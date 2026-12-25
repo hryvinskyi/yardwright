@@ -11,7 +11,7 @@
 /**
  * @typedef {object} Brief
  * @property {'reading' | 'shown' | 'missing' | 'failed'} status
- * @property {Pick<Item, 'digest' | 'title' | 'summary' | 'areas' | 'fields' | 'parent'> | null} item as it was read
+ * @property {Pick<Item, 'digest' | 'title' | 'summary' | 'areas' | 'fields' | 'parent' | 'files'> | null} item as it was read
  */
 
 /** @type {Readonly<Brief>} */

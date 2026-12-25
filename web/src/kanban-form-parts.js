@@ -193,3 +193,13 @@ export const Publish = ({ words, ticked, onTick, because = null }) => h(
   because !== null && ticked ? h('input', { type: 'hidden', name: 'publish', value: 'yes' }) : null,
   because ?? words,
 );
+
+/**
+ * What a person reads before their text goes to the tracker without the files beside it.
+ * @param {{ goes: boolean, files: readonly unknown[] }} props `goes` is whether the text goes there
+ */
+export const FilesStay = ({ goes, files }) => h(
+  'p',
+  { class: 'form-stops', role: 'status' },
+  goes && files.length > 0 ? 'The files stay in yw. Only the text goes to the issue.' : null,
+);

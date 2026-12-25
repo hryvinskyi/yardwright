@@ -6,10 +6,12 @@
  * items as an integration does; open a session and claim an item from it, or give areas of a
  * claim up; record a pull request on a claim; send a session's heartbeat from a checkout on a
  * branch; report what a claim's branch changes as an integration does; take a slot; hold an item
- * back and complete one; escalate a work item to the project's arbiters; ask a member something on behalf of
+ * back and complete one; add a file to one; escalate a work item to the project's arbiters; ask a member something on behalf of
  * their run; run on an item as a member's machine does, reporting where the run stands and what its
  * agents did, step by step; and listen for what the board asks of that machine, take it and answer it. Answers are parsed into the few values a case needs; a body of another shape is an error.
  */
+
+import { randomUUID } from 'node:crypto';
 
 /** How long a request may take, in milliseconds. */
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -379,6 +381,29 @@ export async function holdItem(baseUrl, token, itemId, text) {
  */
 export async function writeNote(baseUrl, token, itemId, text) {
   await post(baseUrl, token, `/v1/items/${itemId}/notes`, { text });
+}
+
+/**
+ * Adds a file to an item itself.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {number} itemId
+ * @param {string} name
+ * @param {Buffer | string} content
+ * @returns {Promise<number>} the file's id
+ */
+export async function attachFile(baseUrl, token, itemId, name, content) {
+  const query = new URLSearchParams({ name, key: randomUUID() });
+  const response = await fetch(`${baseUrl}/v1/items/${itemId}/files?${query}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
+    body: new Uint8Array(Buffer.from(content)),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (response.status !== 201) {
+    throw new Error(`the file ${name} was answered ${response.status}`);
+  }
+  return idUnder(await response.json(), 'file');
 }
 
 /**

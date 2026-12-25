@@ -17,6 +17,34 @@ pub(crate) fn has_control(value: &str) -> bool {
     value.chars().any(char::is_control)
 }
 
+/// Whether `c` breaks a line without being a control character, or is not shown to a reader at
+/// all: the line and paragraph separators, the interlinear annotation marks, and every code point
+/// Unicode makes default-ignorable (the bidirectional marks, embeddings, overrides and isolates,
+/// the zero-width and invisible formatting characters, the fillers, the variation selectors and
+/// the tag characters).
+pub(crate) const fn hides_or_breaks(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00ad}'
+            | '\u{034f}'
+            | '\u{061c}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fffb}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
+    )
+}
+
 /// The words of `text` on one line, cut to `max_chars`; `None` when it says nothing.
 pub(crate) fn one_line(text: &str, max_chars: usize) -> Option<String> {
     let words: Vec<&str> = text

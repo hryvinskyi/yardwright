@@ -12,7 +12,7 @@ use crate::area::QualifiedArea;
 use crate::claim::Holder;
 use crate::edit::{EditWorld, Verdict};
 use crate::paths::{PathGlob, RelPath, RepoPath};
-use crate::text::string_value;
+use crate::text::{hides_or_breaks, string_value};
 
 /// The kind of a hot-file rule, as registered in a [`HotRuleRegistry`] (`regenerate`, `owner`,
 /// `warn-shared`, `free`). Only a registry hands one out, so every kind in settings is a known one.
@@ -112,34 +112,6 @@ impl Recipe {
 }
 
 string_value!(Recipe, RecipeError);
-
-/// Whether `c` breaks a line without being a control character, or is not shown to a reader at
-/// all: the line and paragraph separators, the interlinear annotation marks, and every code point
-/// Unicode makes default-ignorable (the bidirectional marks, embeddings, overrides and isolates,
-/// the zero-width and invisible formatting characters, the fillers, the variation selectors and
-/// the tag characters).
-const fn hides_or_breaks(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00ad}'
-            | '\u{034f}'
-            | '\u{061c}'
-            | '\u{115f}'..='\u{1160}'
-            | '\u{17b4}'..='\u{17b5}'
-            | '\u{180b}'..='\u{180f}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}'
-            | '\u{3164}'
-            | '\u{fe00}'..='\u{fe0f}'
-            | '\u{feff}'
-            | '\u{ffa0}'
-            | '\u{fff0}'..='\u{fffb}'
-            | '\u{1bca0}'..='\u{1bca3}'
-            | '\u{1d173}'..='\u{1d17a}'
-            | '\u{e0000}'..='\u{e0fff}'
-    )
-}
 
 /// What a hot-file rule decided for one path.
 #[derive(Debug, Clone, PartialEq, Eq)]

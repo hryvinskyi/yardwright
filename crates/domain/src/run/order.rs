@@ -16,9 +16,9 @@ use crate::ids::{ItemId, MemberId, RunOrderId};
 use crate::session::{CheckoutToken, HostName};
 use crate::text::string_value;
 
-/// What an item says to do: the SHA-256 of its title, its summary and the areas it will probably
-/// touch, in 64 lowercase hexadecimal digits. An agent acts on that text, so a run begins only
-/// while the item says what it said to the person who asked for the run.
+/// What an item says to do: the SHA-256 of its title, its summary, the areas it will probably touch
+/// and which files it has of its own, in 64 lowercase hexadecimal digits. An agent acts on them, so
+/// a run begins only while the item says what it said to the person who asked for the run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ItemDigest(String);

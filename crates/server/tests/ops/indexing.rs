@@ -50,6 +50,7 @@ async fn a_write_wakes_the_indexer_long_before_its_schedule_and_it_stops_when_to
         tracker_ingest: None,
         tracker_forge: None,
         pacer: Arc::new(TimerPacer),
+        files_limit: 0,
     };
     let app = UseCases::new(&deps);
     let created = app

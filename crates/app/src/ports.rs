@@ -2,6 +2,7 @@
 //! implement them and the composition roots inject them; no use case names an adapter.
 
 mod archive;
+mod files;
 mod forge_rows;
 mod ingest_rows;
 mod news;
@@ -20,6 +21,7 @@ mod tracker_writes;
 pub use archive::{
     ArchiveError, ArrivalTx, ArrivingProject, DepartingProject, ProjectArchives, Written,
 };
+pub use files::FileRows;
 pub use forge_rows::{
     ComparedBranch, DefaultBranch, ForgeRows, ResolvedCommit, SeenPull, WrittenStatus,
 };

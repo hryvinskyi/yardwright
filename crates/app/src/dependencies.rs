@@ -60,6 +60,8 @@ pub struct Dependencies {
     pub tracker_forge: Option<Arc<dyn TrackerForge>>,
     /// Waits between two writes under one token, for the worker that writes to the tracker.
     pub pacer: Arc<dyn Pacer>,
+    /// The most bytes the files of one project hold together; `0` when the server takes no files.
+    pub files_limit: u64,
 }
 
 impl Dependencies {

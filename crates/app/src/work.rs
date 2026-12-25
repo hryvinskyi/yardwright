@@ -245,6 +245,19 @@ impl Work {
         ProjectSettings::parse(&document, hot_rules).map_err(AppError::StoredSettings)
     }
 
+    /// Refuses a change of a project that moved to another server, for whoever asks before they make
+    /// it. Every commit of a change asks this again.
+    ///
+    /// # Errors
+    /// [`AppError::ProjectMoved`] when it moved; [`AppError::Store`] when the store fails.
+    pub(crate) async fn require_here(&mut self) -> Result<(), AppError> {
+        let project = self.tx.project(self.project).await?;
+        match project.and_then(|project| project.moved) {
+            Some(moved) => Err(AppError::ProjectMoved { to: moved.to }),
+            None => Ok(()),
+        }
+    }
+
     /// Commits a transaction that changes nothing the event log records (members, tokens, sessions,
     /// read marks, heartbeats), so there is nobody to wake.
     ///
@@ -320,14 +333,7 @@ impl Work {
     /// moved to another server. The mark is read in the transaction itself, so a change is decided
     /// before the move or refused.
     async fn store_change(mut self) -> Result<(), AppError> {
-        if let Some(moved) = self
-            .tx
-            .project(self.project)
-            .await?
-            .and_then(|project| project.moved)
-        {
-            return Err(AppError::ProjectMoved { to: moved.to });
-        }
+        self.require_here().await?;
         self.file_tracker_writes().await?;
         self.tx.commit().await?;
         Ok(())

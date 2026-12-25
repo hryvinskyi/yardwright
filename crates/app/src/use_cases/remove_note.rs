@@ -11,7 +11,7 @@ use crate::ports::{Clock, EventNotifier, Store};
 use crate::use_cases::common::existing_item;
 use crate::work::Work;
 
-/// Deletes a note with the reactions to it, for its author alone. What it said is kept nowhere: the
+/// Deletes a note with the reactions to it and its files, for its author alone. What it said is kept nowhere: the
 /// item's history says who deleted it and when. Deleting a note that is gone changes nothing.
 pub struct RemoveNote {
     store: Arc<dyn Store>,

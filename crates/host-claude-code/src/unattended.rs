@@ -118,6 +118,7 @@ impl AgentProgram for ClaudeCode {
         if let Some(budget) = order.budget {
             add(&["--max-budget-usd", &dollars(budget)]);
         }
+        let readable = order.readable.map(may_read);
         match order.work {
             Work::Implement { session, commands } => {
                 if let Some(session) = session {
@@ -129,23 +130,31 @@ impl AgentProgram for ClaudeCode {
                     "--json-schema",
                     IMPLEMENT_SCHEMA,
                 ]);
-                if !commands.is_empty() {
+                if !commands.is_empty() || readable.is_some() {
                     add(&["--allowedTools"]);
                     for command in commands {
                         add(&[&format!("Bash({command})"), &format!("Bash({command} *)")]);
+                    }
+                    if let Some(rule) = &readable {
+                        add(&[rule]);
                     }
                 }
                 add(&["--disallowedTools"]);
                 add(&REFUSED);
             }
-            Work::Review => add(&[
-                "--permission-mode",
-                "dontAsk",
-                "--tools",
-                "Read,Grep,Glob",
-                "--json-schema",
-                REVIEW_SCHEMA,
-            ]),
+            Work::Review => {
+                add(&[
+                    "--permission-mode",
+                    "dontAsk",
+                    "--tools",
+                    "Read,Grep,Glob",
+                    "--json-schema",
+                    REVIEW_SCHEMA,
+                ]);
+                if let Some(rule) = &readable {
+                    add(&["--allowedTools", rule]);
+                }
+            }
         }
         Invocation {
             program: self.command().to_owned(),
@@ -239,6 +248,13 @@ fn said(order: &Order<'_>, exit: &Exit, printed: Printed) -> Said {
     }
 }
 
+/// The rule that allows reading below `folder`, an absolute path, and nothing else there: a folder
+/// given with `--add-dir` could be changed too. A path from the root of the disk starts with a second
+/// slash in a rule.
+fn may_read(folder: &Path) -> String {
+    format!("Read(/{}/**)", folder.display())
+}
+
 /// The line that closes the work, the last one of its kind.
 fn closing(stdout: &str) -> Option<Value> {
     stdout
@@ -285,6 +301,7 @@ mod tests {
             work,
             budget: None,
             profile: &AgentProfile::DEFAULT,
+            readable: None,
         }
     }
 
@@ -484,6 +501,39 @@ mod tests {
                 .arguments
                 .contains(&Argument::from(invocation.input.as_str()))
         );
+    }
+
+    #[test]
+    fn both_roles_may_read_the_folder_they_are_given_and_no_other() {
+        let commands = ["cargo test".to_owned()];
+        let session = AgentSession {
+            id: "s-1".to_owned(),
+            cost: None,
+        };
+        let on = |commands| Work::Implement {
+            session: Some(&session),
+            commands,
+        };
+        let allowed = |work, readable: Option<&Path>| {
+            let order = Order {
+                readable,
+                ..order(work)
+            };
+            let invocation = ClaudeCode.invocation(&order, &[]);
+            assert!(!invocation.arguments.contains(&Argument::from("--add-dir")));
+            let rules = values(&invocation, "--allowedTools");
+            rules.into_iter().map(str::to_owned).collect::<Vec<_>>()
+        };
+        let folder = Some(Path::new("/state dir/r-1/item-files"));
+        let rule = "Read(//state dir/r-1/item-files/**)";
+        assert_eq!(allowed(Work::Review, folder), [rule]);
+        assert_eq!(allowed(on(&[]), folder), [rule]);
+        assert_eq!(
+            allowed(on(&commands), folder),
+            ["Bash(cargo test)", "Bash(cargo test *)", rule]
+        );
+        assert!(allowed(Work::Review, None).is_empty());
+        assert!(allowed(on(&[]), None).is_empty());
     }
 
     #[test]

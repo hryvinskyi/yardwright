@@ -139,6 +139,26 @@ impl FromRequestParts<AppState> for ScriptSession {
     }
 }
 
+/// The member of the browser that asks for a file. Asking moves the session's end nowhere: a page
+/// asks for all its pictures at once, and each would write to the database. Without a live session
+/// the answer is `401`.
+#[derive(Debug, Clone)]
+pub struct FileReader(pub Actor);
+
+impl FromRequestParts<AppState> for FileReader {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let secret =
+            cookies::read(&parts.headers, SESSION_COOKIE).ok_or_else(ApiError::unauthorized)?;
+        match state.app.resolve_ui_session.look(secret).await {
+            Ok(actor) => Ok(Self(actor)),
+            Err(AppError::Unauthorized) => Err(ApiError::unauthorized()),
+            Err(error) => Err(error.into()),
+        }
+    }
+}
+
 /// The page a request with an ended session is answered with.
 #[derive(Template)]
 #[template(path = "session_ended.html")]

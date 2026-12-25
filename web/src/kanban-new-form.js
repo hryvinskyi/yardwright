@@ -4,10 +4,11 @@
  * like it, once the server names them. It says when the project opens an issue for it by itself.
  */
 
+import { ChosenFiles, PickFiles } from './kanban-attach-view.js';
 import { opensIssue } from './kanban-cards.js';
 import { filledWith } from './kanban-filled.js';
 import { nameIn, offered } from './kanban-find-item.js';
-import { Choice, Field, Publish, Sorting, Stops } from './kanban-form-parts.js';
+import { Choice, Field, FilesStay, Publish, Sorting, Stops } from './kanban-form-parts.js';
 import { copyOf, copyPicked, parentPicked } from './kanban-new-item.js';
 import { ANSWER } from './kanban-requests.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
@@ -96,14 +97,33 @@ export function newItem(props) {
   return { fields: h(NewItem, { ...props, draft: copyOf(brief.item) }), stops: null };
 }
 
+/**
+ * The files that go to the item once it is created.
+ * @param {{ attaching: import('./kanban-uploads.js').Attaching, left: number }} props `left` is how many
+ *   the item has that this one is a copy of
+ */
+function NewFiles({ attaching, left }) {
+  const button = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  return h(
+    'div',
+    { class: 'field', role: 'group', 'aria-labelledby': 'kb-files' },
+    h('div', { class: 'sec__head' }, h('span', { class: 'field__name', id: 'kb-files' }, 'Files'), h(PickFiles, { attaching, words: 'Add files', button })),
+    h(ChosenFiles, { attaching, button }),
+    h('p', { class: 'hint' }, left === 0
+      ? 'Drop or paste them here, up to 10 MB each. Agents that work on the item read them too.'
+      : 'The files of the other item stay with it. Add here those this one needs.'),
+  );
+}
+
 /** @param {import('./kanban-dialog.js').BodyProps} props */
-function NewItem({ board: { choices }, board, pick, draft, similar }) {
+function NewItem({ board: { choices }, board, pick, draft, similar, attaching, brief }) {
   const [kept] = useState(() => filledWith(draft));
   const title = useRef(/** @type {HTMLInputElement | null} */ (null));
   const parent = kept.text('parent') || parentPicked(pick);
   useLayoutEffect(() => title.current?.focus(), []);
   const [severity, setSeverity] = useState(kept.text('severity'));
   const [publish, setPublish] = useState(kept.text('publish') !== '');
+  const opens = choices.tracker === null ? null : because(choices.tracker, severity);
   return [
     parent === '' ? null : h(Parent, { board, parent }),
     h('input', { type: 'hidden', name: 'pick', value: pick }),
@@ -132,6 +152,7 @@ function NewItem({ board: { choices }, board, pick, draft, similar }) {
         defaultValue: kept.text('summary'),
       }),
     }),
+    h(NewFiles, { attaching, left: copyPicked(pick) === null ? 0 : brief.item?.files.length ?? 0 }),
     h(Sorting, {
       id: 'kb',
       board,
@@ -154,7 +175,8 @@ function NewItem({ board: { choices }, board, pick, draft, similar }) {
         words: 'Open it in the tracker too',
         ticked: publish,
         onTick: setPublish,
-        because: because(choices.tracker, severity),
+        because: opens,
       }),
+    h(FilesStay, { goes: publish || opens !== null, files: attaching.choice.files }),
   ];
 }

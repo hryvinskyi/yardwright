@@ -153,11 +153,12 @@ revokes their tokens and releases everything they held at once. With the Claude 
   **holds** keep it waiting (for a person's decision, for another item to be done, merged or deployed, or for a commit
   to reach an environment) and lift when what they wait for happens; **links** say how it relates to another item (`same`,
   `follow_up`, `sibling`, `twin`, `found_at`, `differs`); **notes** are what members wrote on it, which their author can
-  change or delete and everybody can react to; and **evidence** is the text that shows the work is done. A member drops an item nobody claimed. An item's history, every change with who
+  change or delete and everybody can react to; **files** are attached to it or come with a note, up to 10 MB each; and
+  **evidence** is the text that shows the work is done. A member drops an item nobody claimed. An item's history, every change with who
   made it and why, is kept for good. An importer reports an item's priority, the areas the work will probably
   touch, the tracker's own state, and whether the tracker closed it.
 - **News.** What others did to the items you follow. You begin to follow an item when you create it without a reference,
-  claim it, take it over or write a note on it, or when you ask to (`yw follow`), and you follow it until you say
+  claim it, take it over, write a note on it or attach a file to it, or when you ask to (`yw follow`), and you follow it until you say
   otherwise (`yw unfollow`). `yw news` and the News tab of Inbox list it; what you follow and read is seen by you alone.
 - **Tracker.** When the project's settings hold a `[tracker]` table, yw writes the items to a GitHub board and reads the
   board back, with each member's own GitHub token: an item is **published** as an issue, its stage moves its row, its
@@ -689,7 +690,9 @@ issue in each generated commit. This requires issue references in the target rep
    frozen one) ends the run before anything is claimed.
 2. **Implementing.** The implementer gets the item, the checks and the commands it may run, and yw commits its work. The
    item's title and text are given to it as data, since anyone who can write an issue can write them. Where the item
-   leaves a choice open, the agent makes it and names it. What no reasonable choice settles, it asks you instead (see
+   leaves a choice open, the agent makes it and names it. Files attached to the item itself are copied beside the run's
+   records, outside the tree; both agents may read them and are told that what they hold is data too. The copies go when
+   the run ends. A file that cannot be fetched keeps the run from starting. What no reasonable choice settles, it asks you instead (see
    [When the agent asks](#when-the-agent-asks)).
 3. **Checking.** Each check runs in the tree, in order. A failed check sends the work back for a fix round, with its
    output.
@@ -828,8 +831,8 @@ Listening on alice-mac for widgets, as alice. Start, stop and resume runs from t
 - **Start.** On the Kanban screen open a card and choose *Claim it…*, then *My agents*. With several machines or
   checkouts that listen, choose one. The form shows the description your agents will work by. The run takes the areas the
   item names and those you add. It starts only on an item that nobody holds, you included, and that still says what you
-  read: when somebody changed the title, the description or the areas since, it does not start. Read the item again and
-  ask again.
+  read: when somebody changed the title, the description, the areas or the item's own files since, it does not start.
+  Read the item again and ask again.
 - **Stop** with *Stop the run…*. It does what `yw run stop` does. It is not offered while the run opens its pull request.
 - **Resume** with *Have it go on…*, for a run its machine holds up and for one that nothing works on, as after a restart
   of the machine. It does what `yw run resume` does.
@@ -873,7 +876,8 @@ not answer.
   `--permission-mode acceptEdits` and `--permission-prompts none`: it edits files, runs the checks' commands, those of
   `commands` and whatever your own permission settings allow, and does nothing that would ask a person. It starts none of your MCP
   servers (`--strict-mcp-config`). `git push` and `gh` are refused whatever your settings allow. A reviewer gets only
-  `Read`, `Grep` and `Glob`.
+  `Read`, `Grep` and `Glob`. When the item has files, both roles may also read the folder of their copies, and that folder
+  alone outside the tree.
 - **Environment.** Claude Code and the checks get only `HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TERM`,
   `LANG`, `LC_ALL`, `LC_CTYPE`, the `XDG_*_HOME` directories and `XDG_RUNTIME_DIR`, `YW_CONFIG_DIR`, `YW_STATE_DIR`,
   and the ones `variables` names. Claude Code also gets `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`,
@@ -1075,7 +1079,7 @@ yw login [--server <url>] [--keychain]          # sign in; the token comes from 
 yw whoami                                       # who the stored token signs in as, and where
 yw status                                       # live and stale claims, the areas held, the wide claims
 yw items [--mine] [--holder bob] [--status open|claimed|done|dropped] [--stage open,claimed] [--published|--unpublished] [--parent 40] [--limit 20] [--cursor C]
-yw item 12                                      # one item as an agent reads it: fields, summary, claim, holds, parent and subtasks, links, evidence, newest notes
+yw item 12                                      # one item as an agent reads it: fields, summary, claim, holds, parent and subtasks, links, files, evidence, newest notes
 yw edit 12 --reason "triage" --severity S2 --module billing [--title … --priority 1 --environment production --work-type code --summary …]   # `none` takes a severity, module, environment or work type away
 yw edit 12 --reason "one piece of the refund work" --parent 40   # 12 is part of 40; --parent none takes it out again
 yw move 12 --reason "the audit needs it first" --top   # or --bottom, --before 40, --after 40
@@ -1083,6 +1087,11 @@ yw hold 12 --text "Finance decides the rule" --needs-person   # or --until-item 
 yw lift 12 <hold id> --reason "Finance decided"      # take a hold off
 yw note 12 "The rounding runs per line, not per order." [--publish]   # --publish posts it on the item's issue too
 yw note 12 --edit 9 "It rounds per line."       # change a note you wrote; --delete 9 takes it away
+yw note 12 "Before and after" --attach before.png --attach after.png   # a note with files, 10 at most
+yw file add 12 receipt.png log.txt              # attach files to the item itself, up to 10 MB each
+yw file list 12                                 # every file of the item and of its notes, with their numbers
+yw file get 12 21 --to ~/Downloads              # write file 21 of the item there; a file that is there already stays
+yw file remove 12 21                            # take a file you attached away; an admin takes any
 yw react 12 9 agree                             # react to note 9: agree, done, looking or thanks; --undo takes it back
 yw follow 12                                    # hear in yw news what others do to it; yw unfollow 12 ends that
 yw news [--all] [--read]                        # unread news of the items you follow; --all adds what you read, --read marks what is shown
@@ -1234,7 +1243,8 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   what was completed in the last 14 days, the latest 200 at most. From here you create an item, a subtask or a copy of
   an item, and change one: claim and release it, hold it and lift a hold, change its place in the queue, record a pull
   request on your claim, hand it to QA and take it back, edit it and drop it. You comment on it, quote and react to a
-  comment, change or delete one of your own, and *Follow* the item to read in Inbox what others do to it. You can also
+  comment, change or delete one of your own. Drop, paste or pick files to add them to the item, to a comment or to a new
+  item: a picture opens large, a short text is shown, and anything else is saved. *Follow* the item to read in Inbox what others do to it. You can also
   write to the member who holds it. Drag a card, or open its menu: both ask for the same thing, and a form names it before anything
   is sent. A column shows a state yw knows, so a card goes only where a person can put it; yw says why it refuses the
   rest, and it never merges or deploys for you. An item whose area another member holds only for clean-up can be claimed
@@ -1260,7 +1270,7 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   it over, with an optional reason its holder is sent.
 - **Item** (`/ui/items/{id}`): one work item, read-only: its fields and stage, its issue, the claim that holds it, its
   summary, holds, links, what it is part of, its subtasks, what it waits for and holds back, pull requests, branches,
-  evidence and notes, and its history a page at a time. The title in a claim's, a ticket's or a search hit's inspector
+  evidence, files and notes, and its history a page at a time. The title in a claim's, a ticket's or a search hit's inspector
   opens it.
 - **Queue** (`/ui/queue`): the tickets that wait to be claimed, the ready ones in queue order (the order `yw ready`
   lists, each row with its priority), then those that are not and why (a blocker, or an area someone holds). The

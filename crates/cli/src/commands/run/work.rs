@@ -14,7 +14,7 @@ use serde::Serialize;
 use tokio::sync::OnceCell;
 
 use yw_client::api::{
-    ClaimOutcome, ClaimRequest, Claimed, HoldRecorded, Issue, OwnedClaim, ReasonRequest,
+    ClaimOutcome, ClaimRequest, Claimed, HoldRecorded, Issue, ItemFile, OwnedClaim, ReasonRequest,
     RunNoteKind,
 };
 use yw_client::credentials::CredentialKey;
@@ -39,6 +39,7 @@ use yw_run_local::{
 };
 
 use super::diagnostics::{require_pool, select, settings, usable_settings};
+use super::item_files;
 use super::journal::{
     Destination, Driving, Journal, LinkedClaim, PendingCode, PendingNotice, Policy,
     PublicationPending, Record,
@@ -215,6 +216,10 @@ pub async fn start(
         .map(ToString::to_string)
         .chain(areas)
         .collect();
+    let listed = item_files::listed(&connection, item).await?;
+    if let (Some(order), Some(digest)) = (order, &listed.digest) {
+        order.unchanged(Some(digest))?;
+    }
     let key = match order {
         Some(order) => {
             let runs = Journal::all(connection.state.runs(), &principal(ctx));
@@ -228,6 +233,7 @@ pub async fn start(
         None => new_key()?,
     };
     let initial = InitialRun {
+        files: listed.files,
         title: detail.item.title.to_string(),
         text: detail
             .context
@@ -333,6 +339,7 @@ async fn end_here(
     }
     let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
     tell(connection, &trees, journal, record, ctx).await?;
+    item_files::clear(journal, record);
     checkpoint(journal, record)
 }
 
@@ -340,6 +347,7 @@ async fn end_here(
 struct InitialRun {
     title: String,
     text: String,
+    files: Vec<ItemFile>,
     checkout: PathBuf,
     areas: Vec<String>,
     run: Run,
@@ -356,6 +364,7 @@ impl InitialRun {
         let record = Record {
             title: self.title,
             text: self.text,
+            files: self.files,
             checkout: self.checkout,
             areas: self.areas,
             progress: Progress {
@@ -406,6 +415,7 @@ pub async fn resume(key: &RunKey, order: Option<&Carrying>, ctx: &Context) -> Re
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
     let _driving = lock_run(&connection, &journal, key).await?;
     let mut record = read(&journal, key)?;
+    item_files::clear(&journal, &record);
     require_recorded_worktree(&record)?;
     if record.publication.is_some() {
         if publication::clear_handoff_pending(&mut record) {
@@ -534,6 +544,7 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         };
         if journal.driver().is_none() {
             current.interrupt_stage();
+            item_files::clear(&journal, &current);
         }
         let can_settle = matches!(current.progress.run.state(), State::WaitingForPerson(_))
             && ((current.publication.is_none() && current.standing.is_none())
@@ -814,10 +825,19 @@ async fn drive_once(
             && record.progress.run.workplace().is_none()
         {
             let (stage, started) = begin_stage(journal, &mut record, Stage::Workspace)?;
+            let order = caller.order;
+            let brought = item_files::bring(connection, journal, &mut record, stop).await;
             let step = if stop.load(Ordering::Relaxed) {
                 Step::Stopped
+            } else if let Err(failure) = brought {
+                if let Some(order) = order {
+                    order.because(for_the_server(&failure, &places(ctx)));
+                }
+                broken(format!(
+                    "the item's files could not be copied for its agents ({})",
+                    failure.code
+                ))
             } else {
-                let order = caller.order;
                 prepare(
                     connection,
                     &trees,
@@ -910,11 +930,23 @@ async fn drive_once(
             records: &records,
             stop,
         };
+        let files = if record.progress.run.goes_on() {
+            item_files::bring(connection, journal, &mut record, stop).await?;
+            // Asked to stop meanwhile, it does no work, and may lack some of them.
+            if stop.load(Ordering::Relaxed) {
+                None
+            } else {
+                item_files::at_hand(journal, &record)?
+            }
+        } else {
+            None
+        };
         let (title, text) = (record.title.clone(), record.text.clone());
         let item = ItemBrief {
             id: record.item(),
             title: &title,
             text: &text,
+            files: files.as_ref(),
         };
         // The rounds wait on processes for as long as the run's time; nothing else runs meanwhile.
         while record.progress.run.goes_on() {
@@ -1056,6 +1088,7 @@ async fn drive_once(
         tell(connection, &trees, journal, &mut record, ctx).await?;
         checkpoint(journal, &record)?;
     }
+    item_files::clear(journal, &record);
     println!("{}", line(&record));
     if let State::WaitingForAnswer(questions) = record.progress.run.state() {
         print!("{}", numbered(questions));
@@ -2334,6 +2367,7 @@ mod initial_journal {
         InitialRun {
             title: "Adjust totals".into(),
             text: String::new(),
+            files: Vec::new(),
             checkout: PathBuf::from("widgets"),
             areas: Vec::new(),
             run: Run::new(key, yw_domain::ids::ItemId(1), settings.limits),

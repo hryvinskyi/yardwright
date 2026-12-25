@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use tokio::sync::watch;
 
-use yw_client::api::OwnedClaim;
+use yw_client::api::{ItemFile, OwnedClaim};
 use yw_client::private_file::{self, Principal};
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId, SessionId};
@@ -39,6 +39,9 @@ pub struct Record {
     pub title: String,
     /// What the item said then.
     pub text: String,
+    /// The files it had then, but for those removed from it since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<ItemFile>,
     /// The checkout the run works for.
     pub checkout: PathBuf,
     /// The areas its claim declares.

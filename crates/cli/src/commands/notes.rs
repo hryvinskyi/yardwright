@@ -3,11 +3,12 @@
 use yw_client::api::{ChangeNoteRequest, NoteRequest};
 use yw_domain::ids::{ItemId, NoteId};
 
+use super::files::{self, NoteToCome};
 use crate::cli::{NoteArgs, ReactArgs};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 
-/// Adds a note to an item, or changes or deletes one the caller wrote.
+/// Adds a note to an item, with the files it shows, or changes or deletes one the caller wrote.
 ///
 /// # Errors
 /// The [`Failure`] of the call.
@@ -21,17 +22,60 @@ pub async fn note(args: NoteArgs, ctx: &Context) -> Result<(), Failure> {
     if let Some(note) = args.edit {
         return change(item, note, text, &connection, ctx).await;
     }
-    let request = NoteRequest {
-        text,
+    let to_come = NoteToCome {
+        text: &text,
         publish: args.publish,
     };
-    let noted = connection
-        .client
-        .note(item, &request)
-        .await
-        .map_err(|error| connection.failed(error))?;
+    let mut sent = files::send(&connection, item, &args.attach, Some(&to_come)).await?;
+    if let Some(failure) = sent.failure.take() {
+        files::take_back(&connection, item, &sent.files).await;
+        return Err(failure);
+    }
+    let request = NoteRequest {
+        publish: args.publish,
+        files: sent.files.iter().map(|sent| sent.file.id).collect(),
+        key: sent.note.take(),
+        text,
+    };
+    let noted = match connection.client.note(item, &request).await {
+        Ok(noted) => noted,
+        Err(error) => {
+            files::take_back(&connection, item, &sent.files).await;
+            return Err(connection.failed(error));
+        }
+    };
+    let note = noted.note.id;
+    if noted.existing {
+        let there = match connection.client.files(item).await {
+            Ok(listed) => listed.files,
+            Err(error) => {
+                files::take_back(&connection, item, &sent.files).await;
+                return Err(connection.failed(error));
+            }
+        };
+        let shows = |id| (there.iter()).any(|file| file.id == id && file.note == Some(note));
+        let unneeded: Vec<_> = (sent.files.iter())
+            .filter(|sent| !shows(sent.file.id))
+            .collect();
+        let changed = noted.note.edited_at.is_some() || !unneeded.is_empty();
+        files::take_back(&connection, item, unneeded).await;
+        if changed {
+            return Err(Failure::refused(
+                "note_changed_since",
+                format!(
+                    "The same command wrote note {note} on #{item} before, and its text or its files were changed since; nothing was added. Change the text to write another note."
+                ),
+            ));
+        }
+    }
     ctx.printer.show(&noted, || {
-        format!("Noted on #{item} (note {}).", noted.note.id)
+        if noted.existing {
+            format!(
+                "#{item} has note {note} with its files; it was written once, by this command or by the same one before."
+            )
+        } else {
+            format!("Noted on #{item} (note {note}).")
+        }
     });
     Ok(())
 }

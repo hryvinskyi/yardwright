@@ -3,8 +3,8 @@ use std::collections::BTreeSet;
 use time::macros::datetime;
 
 use yw_domain::handle::Handle;
-use yw_domain::ids::{ItemId, NoteId};
-use yw_domain::item::{ItemStatus, Priority, Stage, Summary, Title};
+use yw_domain::ids::{FileId, ItemId, NoteId};
+use yw_domain::item::{FileName, ItemStatus, Priority, Stage, Summary, Title};
 
 use super::*;
 use crate::views::{ExcludedItemView, ItemView, ReadyItemView};
@@ -45,6 +45,7 @@ fn notes(newest: u64, len: usize) -> Vec<NoteView> {
             tracker_author: None,
             edited_at: None,
             reactions: Vec::new(),
+            files: Vec::new(),
         })
         .collect()
 }
@@ -90,6 +91,8 @@ fn answer(notes: Vec<NoteView>, evidence: Vec<EvidenceView>) -> ItemAnswer {
             links_left_out: 0,
             footprints: Vec::new(),
             footprints_left_out: 0,
+            files: Vec::new(),
+            files_left_out: 0,
             evidence,
             evidence_left_out: 0,
             notes,
@@ -140,6 +143,32 @@ fn with_no_note_left_to_leave_out_the_oldest_evidence_goes_next() {
     assert!(left_out > 0 && !kept.is_empty(), "{left_out} {kept:?}");
     let newest: Vec<String> = (left_out + 1..=12).map(|n| format!("{n:03}")).collect();
     assert_eq!(kept, newest, "the newest evidence stays");
+}
+
+#[test]
+fn the_last_files_are_left_out_after_the_evidence_and_the_first_ones_stay() {
+    let mut fitted = answer(Vec::new(), evidence(2, 1_000));
+    fitted.context.files = (1..=50)
+        .map(|n| FileView {
+            id: FileId(n),
+            note: None,
+            name: FileName::parse(&"f".repeat(200)).unwrap(),
+            kind: "text",
+            media_type: "text/plain; charset=utf-8",
+            size: 10,
+            by: handle("bob"),
+            at: datetime!(2026-03-02 09:00:00 UTC),
+        })
+        .collect();
+    fitted.fit(ITEM_ANSWER_LIMIT);
+    let context = &fitted.context;
+    assert!(size(&fitted) <= ITEM_ANSWER_LIMIT, "{}", size(&fitted));
+    assert!(context.evidence.is_empty(), "evidence goes before files");
+    let shown: Vec<u64> = context.files.iter().map(|file| file.id.get()).collect();
+    assert!(!shown.is_empty() && shown.len() < 50, "{shown:?}");
+    let first: Vec<u64> = (1..=50).take(shown.len()).collect();
+    assert_eq!(shown, first);
+    assert_eq!(context.files_left_out, 50 - shown.len());
 }
 
 /// Items `1..=count`, each with the longest title there is.

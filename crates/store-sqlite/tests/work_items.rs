@@ -41,8 +41,8 @@ mod work_items {
     use yw_domain::item::{
         ChangeReason, DropReason, Environment, ExternalRef, FieldChange, FieldEdit, HoldKind,
         HoldText, ItemError, ItemField, ItemMilestone, ItemState, ItemStatus, LiftReason, LinkKind,
-        NoteText, Priority, Reaches, Severity, SourceId, SourceStatus, Stage, Summary, Title,
-        UntilCommit, UntilItem,
+        NoteFiles, NoteText, Priority, Reaches, Severity, SourceId, SourceStatus, Stage, Summary,
+        Title, UntilCommit, UntilItem,
     };
     use yw_domain::member::{DisplayName, Role};
     use yw_domain::message::SessionLabel;
@@ -729,6 +729,7 @@ mod work_items {
                     text: NoteText::parse("Seen on the March invoices too.").unwrap(),
                     publish: false,
                     source_key: None,
+                    files: NoteFiles::default(),
                 },
             )
             .await
@@ -1236,6 +1237,7 @@ mod work_items {
             text: NoteText::parse("Migrated from the old list.").unwrap(),
             publish: false,
             source_key,
+            files: NoteFiles::default(),
         };
         let hold = |source_key| HoldItemInput {
             item,
@@ -1324,6 +1326,7 @@ mod work_items {
                     text: NoteText::parse("A note to keep.").unwrap(),
                     publish: false,
                     source_key: None,
+                    files: NoteFiles::default(),
                 },
             )
             .await

@@ -15,7 +15,7 @@ use yw_domain::edit::{HeldReason, PathVerdict, Verdict};
 use yw_domain::event::Event;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, MemberId};
-use yw_domain::item::{ExternalRef, Title};
+use yw_domain::item::{AttachedFile, ExternalRef, Title};
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::review::{DropRefused, ReviewRefused};
@@ -64,6 +64,15 @@ pub struct NamedGrant {
     pub from: Handle,
     /// The handle of the member who may edit, `record.grant.to`.
     pub to: Handle,
+}
+
+/// A file with the handle of the member who attached it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedFile {
+    /// The file.
+    pub file: AttachedFile,
+    /// The handle of `file.by`.
+    pub by: Handle,
 }
 
 /// How a result names an item it mentions: its id, its reference and title, and the tracker's page
@@ -529,6 +538,14 @@ impl Names {
             last_message_at: summary.last_message_at,
             importance: summary.importance,
             awaiting_ack,
+        })
+    }
+
+    /// The file with the handle of the member who attached it.
+    pub(crate) fn file(&self, file: AttachedFile) -> Result<NamedFile, AppError> {
+        Ok(NamedFile {
+            by: self.handle(file.by)?,
+            file,
         })
     }
 

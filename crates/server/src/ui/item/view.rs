@@ -6,13 +6,15 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 use yw_app::item_facts::{PrState, ReportedPr};
+use yw_app::named::NamedFile;
 use yw_app::records::ItemRecord;
 use yw_app::use_cases::{EvidenceExcerpt, ItemContext, NamedNote};
 use yw_domain::handle::Handle;
-use yw_domain::ids::{ItemId, MemberId, NoteId};
-use yw_domain::item::{ItemRepository, ItemStatus, Reaction, Stage};
+use yw_domain::ids::{FileId, ItemId, MemberId, NoteId};
+use yw_domain::item::{FileSize, ItemRepository, ItemStatus, Reaction, Stage};
 use yw_domain::radar::Footprint;
 
+use crate::ui::files::file_href;
 use crate::ui::item::history::HistoryView;
 use crate::ui::item::holds::{HoldRow, short};
 use crate::ui::item::links::LinkRow;
@@ -29,6 +31,8 @@ pub(in crate::ui) struct Viewer<'a> {
     pub member: MemberId,
     /// Their handle.
     pub handle: &'a Handle,
+    /// Whether they manage the project.
+    pub is_admin: bool,
 }
 
 /// The item page.
@@ -60,6 +64,8 @@ pub(in crate::ui) struct ItemPageView {
     pub created: Moment,
     /// What it is about; none when nobody wrote it.
     pub summary: Option<LinkedText>,
+    /// The files on the item itself.
+    pub files: Vec<FileRow>,
     /// Why it is not ready.
     pub holds: Vec<HoldRow>,
     /// The item it is part of.
@@ -178,6 +184,53 @@ pub(in crate::ui) struct NoteRow {
     pub reactions: Vec<ReactionRow>,
     /// Whether the reader may change and delete it.
     pub may_change: bool,
+    /// Its files.
+    pub files: Vec<FileRow>,
+}
+
+/// A file of the item or of a note.
+#[derive(Debug, Serialize)]
+pub(in crate::ui) struct FileRow {
+    /// Its id.
+    pub id: FileId,
+    /// What it is called.
+    pub name: String,
+    /// What it holds, as the API names it.
+    pub kind: &'static str,
+    /// Whether it is a picture a page may show.
+    pub picture: bool,
+    /// How many bytes it holds.
+    pub size: u64,
+    /// The same as a person reads it.
+    pub size_words: String,
+    /// Who attached it.
+    pub by: PersonView,
+    /// When.
+    pub at: Moment,
+    /// Where it is read.
+    pub href: String,
+    /// Whether the reader may remove it.
+    pub may_remove: bool,
+}
+
+impl FileRow {
+    fn of_all(files: &[NamedFile], viewer: &Viewer<'_>, now: OffsetDateTime) -> Vec<Self> {
+        files
+            .iter()
+            .map(|NamedFile { file, by }| Self {
+                id: file.id,
+                name: file.name.as_str().to_owned(),
+                kind: file.kind.as_str(),
+                picture: file.kind.is_picture(),
+                size: file.size,
+                size_words: FileSize(file.size).to_string(),
+                by: PersonView::of(by),
+                at: moment(file.at, now),
+                href: file_href(file.item, file.id),
+                may_remove: file.may_remove(viewer.member, viewer.is_admin),
+            })
+            .collect()
+    }
 }
 
 /// A reaction to a note.
@@ -286,6 +339,7 @@ impl ItemPageView {
             tracker_author: state.tracker_author.as_ref().map(ToString::to_string),
             created: moment(state.created_at, now),
             summary: (!summary.is_empty()).then(|| LinkedText::of(summary, None, links)),
+            files: FileRow::of_all(&context.files, viewer, now),
             holds: state
                 .holds
                 .iter()
@@ -447,6 +501,7 @@ impl NoteRow {
                 .map(|reaction| ReactionRow::of(reaction, named, viewer))
                 .collect(),
             may_change: named.note.may_change(viewer.member, named.origin),
+            files: FileRow::of_all(&named.files, viewer, now),
         }
     }
 }

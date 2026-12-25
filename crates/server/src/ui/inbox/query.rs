@@ -6,8 +6,8 @@ use serde::Deserialize;
 
 use yw_domain::ids::ThreadId;
 
+use crate::percent::query_value;
 use crate::ui::inbox::list::{TABS, Tab};
-use crate::ui::links::query_value;
 
 /// The address of the list.
 const LIST: &str = "/ui/inbox";

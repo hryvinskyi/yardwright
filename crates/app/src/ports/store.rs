@@ -57,6 +57,7 @@ use yw_domain::slot::SlotBoard;
 use yw_domain::wide::WideAsk;
 use yw_domain::worktree::{PoolKey, WorktreePool};
 
+use super::files::FileRows;
 use super::forge_rows::ForgeRows;
 use super::ingest_rows::TrackerIngestRows;
 use super::news::NewsRows;
@@ -130,6 +131,7 @@ pub trait Tx:
     + ItemIndexRows
     + NewsRows
     + NoteRows
+    + FileRows
     + ClaimRows
     + RadarRows
     + DependencyRows

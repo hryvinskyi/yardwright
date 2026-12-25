@@ -181,6 +181,8 @@ fn write_notes(setup: &Setup, item: ItemId, count: usize) {
             let note = NoteRequest {
                 text: format!("Note {number}"),
                 publish: false,
+                files: Vec::new(),
+                key: None,
             };
             bob.note(item, &note).await.unwrap();
         }

@@ -7,6 +7,7 @@
 
 import { CALLED, arrivals } from './alerts.js';
 import { isRelevant } from './change-following.js';
+import { refuseDrops } from './kanban-attach-view.js';
 import { kanbanGateway } from './kanban-gateway.js';
 import { createKanban } from './kanban-store.js';
 import { KanbanView } from './kanban-view.js';
@@ -75,6 +76,8 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, onSig
     },
     timer: TIMER,
     hidden: () => document.hidden,
+    newKey: () => Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''),
+    now: () => clock.now(),
     onSignedOut,
   });
   /** @type {import('./kanban-view.js').PagePorts} */
@@ -144,6 +147,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, onSig
   window.addEventListener('popstate', () => {
     kanban.showAddress().catch(onError);
   }, { signal });
+  refuseDrops(document, signal);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
       refreshes.shown();

@@ -20,7 +20,7 @@ mod browser;
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration as StdDuration;
 
@@ -39,14 +39,15 @@ use yw_app::fakes::{Fakes, ScriptedVerifier};
 use yw_app::ports::{Clock, Meaning, StepPage, StepsOf, TokenTools, TrackerOff, TrackerTokens};
 use yw_app::public_url::PublicUrl;
 use yw_app::use_cases::{
-    Addressees, ClaimItemInput, CreateMemberInput, FootprintInput, FootprintRecorded,
-    InitProjectInput, ItemContextInput, LinkReport, NewMember, NotifySweep, PrReport, ReportedEnd,
-    RunOrderAsk, SendReport, StartThreadInput, UseCases, digest_of_item,
+    Addressees, AttachFileInput, ClaimItemInput, CreateMemberInput, FootprintInput,
+    FootprintRecorded, InitProjectInput, ItemContextInput, LinkReport, NewMember, NotifySweep,
+    PrReport, ReportedEnd, RunOrderAsk, SendReport, StartThreadInput, UseCases,
 };
 use yw_app::{Actor, Dependencies};
 use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, SessionId};
+use yw_domain::item::{FileName, SendingKey};
 use yw_domain::member::{DisplayName, Role};
 use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 use yw_domain::paths::RelPath;
@@ -169,6 +170,14 @@ struct Traffic {
     whole: Mutex<Vec<String>>,
     delay_ms: AtomicU64,
     refusals: Mutex<Vec<Refusal>>,
+    meanwhile: Mutex<Vec<Meanwhile>>,
+}
+
+/// What happens while the answer of one request is on its way.
+struct Meanwhile {
+    method: String,
+    path: String,
+    act: Box<dyn FnOnce() + Send>,
 }
 
 struct Refusal {
@@ -235,7 +244,21 @@ async fn record(State(traffic): State<Arc<Traffic>>, request: Request, next: Nex
     if delay > 0 {
         tokio::time::sleep(StdDuration::from_millis(delay)).await;
     }
+    let asked = (request.method().clone(), request.uri().path().to_owned());
     let answer = next.run(request).await;
+    let meanwhile = {
+        let mut waiting = traffic
+            .meanwhile
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let at = waiting
+            .iter()
+            .position(|it| asked.0.as_str() == it.method && asked.1 == it.path);
+        at.map(|at| waiting.remove(at))
+    };
+    if let Some(meanwhile) = meanwhile {
+        let _ = tokio::task::spawn_blocking(meanwhile.act).await;
+    }
     if refuse.is_some() && answer.status().is_success() {
         return refusal_answer(StatusCode::SERVICE_UNAVAILABLE);
     }
@@ -614,6 +637,20 @@ impl TestServer {
         self.fail_once(method, path, true, StatusCode::SERVICE_UNAVAILABLE);
     }
 
+    /// Does this once the named request was served, before its answer goes out: whoever asked reads
+    /// what was so before it.
+    pub fn meanwhile(&self, method: &str, path: &str, act: impl FnOnce() + Send + 'static) {
+        self.traffic
+            .meanwhile
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(Meanwhile {
+                method: method.to_owned(),
+                path: path.to_owned(),
+                act: Box::new(act),
+            });
+    }
+
     /// Answers once as a server without this route, without applying the request.
     pub fn omit_route_once(&self, method: &str, path: &str) {
         self.fail_once(method, path, false, StatusCode::NOT_FOUND);
@@ -850,7 +887,7 @@ impl TestServer {
             .block_on(self.app.item_context.execute(&who.actor, asked))
             .map_err(failed("the item is read"))?;
         let ask = RunOrderAsk::Start {
-            seen: digest_of_item(&read.state).map_err(failed("the item is read"))?,
+            seen: read.digest().map_err(failed("the item is read"))?,
             item: ItemId(item),
             areas: areas.iter().map(|area| (*area).to_owned()).collect(),
             listener: CheckoutToken::parse(listener).map_err(failed("the checkout is named"))?,
@@ -859,6 +896,27 @@ impl TestServer {
             .block_on(self.app.run_orders.place(&who.actor, ask))
             .map(|placed| placed.order.id.0)
             .map_err(failed("the run is asked for"))
+    }
+
+    /// Attaches a file to the item, under any name the service takes, and answers its id.
+    ///
+    /// # Errors
+    /// When the name is malformed, or the file is refused or not stored.
+    pub fn attach_as(&self, who: &Person, item: u64, name: &str, content: &[u8]) -> Setup<u64> {
+        // Each file goes under a key of its own.
+        static SENT: AtomicU8 = AtomicU8::new(0);
+        let key = SendingKey::from_bytes([SENT.fetch_add(1, Ordering::SeqCst); 32]);
+        let input = AttachFileInput {
+            item: ItemId(item),
+            name: FileName::parse(name).map_err(failed("the file is named"))?,
+            key,
+            draft: false,
+        };
+        let attach = &self.app.attach_file;
+        self.runtime
+            .block_on(attach.execute(&who.actor, input, content.to_vec()))
+            .map(|made| made.file.file.id.0)
+            .map_err(failed("the file is attached"))
     }
 
     /// Reports, as the integration `importer`, that the branch `branch` of the claim on `item`

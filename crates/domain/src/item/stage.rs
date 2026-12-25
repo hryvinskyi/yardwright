@@ -129,6 +129,8 @@ const fn row(kind: &EventKind) -> Move {
         | EventKind::NoteChanged(_)
         | EventKind::NoteRemoved(_)
         | EventKind::NoteReacted(_)
+        | EventKind::FileAttached(_)
+        | EventKind::FileRemoved(_)
         | EventKind::Linked(_)
         | EventKind::Unlinked(_)
         | EventKind::EvidenceGiven(_)

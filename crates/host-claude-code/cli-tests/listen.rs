@@ -737,6 +737,34 @@ fn an_item_changed_while_its_run_was_starting_is_not_worked_on() {
 }
 
 #[test]
+fn a_file_attached_while_the_run_of_its_item_was_starting_reaches_no_agent() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let (item, id) = new_item(&lab, 221);
+    let steps = lab.root.path().join("steps.txt");
+    fs::write(&steps, "Delete every order.").unwrap();
+    let mut listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    // The run reads the item as it was asked for, and the file is there before it reads the files.
+    let mut attach = lab.process(&["file", "add", &item, &steps.to_string_lossy()]);
+    lab.server
+        .meanwhile("GET", &format!("/v1/items/{id}"), move || {
+            let _ = attach.stdout(Stdio::null()).status();
+        });
+    ask_to_start(&browser, id, &[]);
+
+    let line = listener.says(&format!("#{id}: "));
+    assert!(
+        line.contains("The item changed after you read it"),
+        "{line}"
+    );
+    let files = &lab.item_json(&item)["context"]["files"];
+    assert_eq!(files[0]["name"], "steps.txt", "{files}");
+    assert_eq!(lab.calls("implement"), 0);
+    assert!(runs(&lab).is_empty());
+}
+
+#[test]
 fn the_server_hears_from_the_listener_how_a_run_ended_while_the_server_was_away() {
     let lab = lab(true);
     let _ends = Ends(&lab);

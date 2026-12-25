@@ -138,6 +138,7 @@ variable, or remove it.
 | `YW_SNAPSHOT_DIR` | none (snapshots off) | The directory snapshots are written into. It must exist. |
 | `YW_SNAPSHOT_EVERY` | `6h` | The time between snapshots: a whole number and `s`, `m`, `h` or `d`, from `1m` to `30d`. |
 | `YW_SNAPSHOT_KEEP` | `28` | How many of the newest snapshots are kept, 1 to 10000. |
+| `YW_FILES_LIMIT` | `1GB` | How much the files attached in one project hold together: a whole number and `MB` or `GB`, or `0` to take no files. See [Files](#files). |
 | `YW_MIN_CLIENT` | none (every client served) | The oldest `yw` client served, a release version such as `0.4.0`; older ones are answered `426`. See [Client versions](#client-versions). |
 | `YW_LATEST_CLIENT` | none (no update recommended) | The `yw` release clients are told to update to; not older than `YW_MIN_CLIENT`. |
 | `YW_PUBLIC_URL` | none; required with any channel below | The address members open yw at in a browser, such as `https://yw.example.com`. Every notification links below it. See [Notifications](#notifications). |
@@ -787,9 +788,12 @@ checkpointed.
 | Record | Kept |
 |---|---|
 | A conversation and its messages | 180 days after its last message; while it is about a work item that is still open (not done, not dropped), as long as the item is; while it carries an escalation no arbiter has settled, until one does. The link from a claim to its conversation goes with its conversation |
-| An event of an item's history, kept for good: `item_created`, `item_updated`, `item_changed`, `item_moved`, `hold_set`, `hold_lifted`, `note_added`, `note_changed`, `note_removed`, `linked`, `unlinked`, `item_dropped`, `stage_changed`, `evidence_given`, `item_published`, `dependency_added`, `dependency_removed`, and of a claim `claimed`, `taken_over`, `released`, `released_stale`, `force_released`, `completed`, `completed_by_merge`, `completed_by_close`, `review_started`, `review_ended`, `item_reopened`, `areas_handed_on`, and of a pull request `pr_merged`, `pr_closed`, `pr_dropped` | for good |
+| An event of an item's history, kept for good: `item_created`, `item_updated`, `item_changed`, `item_moved`, `hold_set`, `hold_lifted`, `note_added`, `note_changed`, `note_removed`, `file_attached`, `file_removed`, `linked`, `unlinked`, `item_dropped`, `stage_changed`, `evidence_given`, `item_published`, `dependency_added`, `dependency_removed`, and of a claim `claimed`, `taken_over`, `released`, `released_stale`, `force_released`, `completed`, `completed_by_merge`, `completed_by_close`, `review_started`, `review_ended`, `item_reopened`, `areas_handed_on`, and of a pull request `pr_merged`, `pr_closed`, `pr_dropped` | for good |
 | Any other event of the log (a renewal, a grant, a slot, a message, a footprint, a worktree, a report, a reaction to a note, a managed run's state) | 90 days |
 | A note and the reactions to it | until its author deletes it; the history keeps that there was one, not what it said. A snapshot taken before still holds it |
+| A file of an item | until who attached it or an admin removes it; the history keeps what it was called. Its bytes stay longer, see [Files](#files) |
+| A file of a note | as long as the note, unless it is removed first |
+| A file sent ahead of a note that never came | 24 to 48 hours |
 | Which items a member follows, and what news they read | until the member is removed |
 | Where a managed run last stood, how it ended and why | for good |
 | What a managed run did, step by step | 30 days after the run ended; 90 days after its last report when it never said that it ended; until its member is removed, when that comes first. In a project that moved to another server too |
@@ -812,7 +816,7 @@ not counted, and a pass that removed only those appends no event. A `pruned` eve
 `tracker_writes` or `forge_statuses`, and reads as 0 for both. A reader whose cursor is behind the events removed — an integration that was off for longer than the log
 keeps — is answered `410 cursor_expired` (`details.pruned_through`, the newest event any pass deleted): it reads the state again, then follows the log from the start
 (`after=0`). The steps of one managed run take up to about 32 MiB until they are deleted, and each snapshot made meanwhile holds them
-until it is deleted itself: plan the disk for both.
+until it is deleted itself: plan the disk for both. So does every file: see [Files](#files).
 An admin deletes a conversation at once with `yw admin thread delete <id>` (a secret pasted by
 mistake): its messages go, and the log keeps a `thread_deleted` event with its id alone.
 
@@ -821,6 +825,26 @@ the retention reads no settings and runs for that project as for any other; an `
 applied to a project* means it did not run for that project. Pool beats keep their holds alive and pull-request state
 reports keep recording the state, but neither records a branch. Most other requests for that project fail with an
 internal error meanwhile.
+
+## Files
+
+Members attach files to items and to notes, up to 10 MB each, and the database holds them. A backup and a move to
+another server therefore take them along, and nothing else has to be copied.
+
+- **Room.** The files of one project hold 1 GB together unless `YW_FILES_LIMIT` says otherwise. The limit is the same for
+  every project of the server. A project that holds more than a lower limit keeps its files and takes no new ones until
+  enough are removed. `0` takes no new files anywhere; those there stay readable.
+- **Disk.** Every snapshot holds every file. Plan for `YW_SNAPSHOT_KEEP` times the whole database: with the 28 snapshots
+  kept by default, 1 GB of files takes up to 28 GB in the snapshot directory. Keep fewer snapshots or lower the limit when
+  that is too much.
+- **A file removed by mistake** is in the snapshots taken before.
+- **A secret attached by mistake.** Remove the file: nobody can open it any more. Its bytes stay in free pages of the
+  database file until new data takes their place, and in every snapshot taken before until that is deleted. Treat the
+  secret as leaked and replace it.
+- **A proxy of your own** in front of the server has to let a body of 10 MB through and wait 2 minutes for it. The Caddy
+  files of `deploy/` set neither limit. When a proxy cuts a file off, the page says that no answer came.
+- **What a browser does with a file.** It shows a picture and saves everything else. A file runs no script, whatever it
+  is called. yw does not scan files for malware, and hands a photo over with whatever data the camera wrote into it.
 
 ## Snapshots
 
@@ -1688,7 +1712,7 @@ with `409 project_moved`, from a member and from the operator's commands alike, 
 board.
 
 **What moves:** the settings, the members with their yw tokens (as hashes, so each member keeps the token they have), the
-items with their fields, holds, notes with the reactions to them, links, evidence and dependencies, which items each
+items with their fields, files, holds, notes with the reactions to them, links, evidence and dependencies, which items each
 member follows and what news they read, the claims and grants, the conversations, the event log, the slots and worktree
 holds, where the managed runs stand and the id and name of the machine each is on, what the tracker read and wrote, and
 the members' GitHub tokens when both keys are given. The numbers of items, members and conversations stay the same, so a
@@ -1705,7 +1729,10 @@ machines in the browser, and the search index, which the other server makes agai
   export: a server process of an older release does not know that a project can have moved, and goes on changing it.
 - The other server's release is the same or newer. An export of a newer release is refused there.
 - Choose a quiet time for a large project. While the import copies, every other change on that server waits, and one
-  that waits longer than 5 seconds fails.
+  that waits longer than 5 seconds fails. Files count: 1 GB of them took 6 seconds to import on a laptop. The disk of the
+  database needs room for the project twice while the import runs.
+- A project whose files hold more than `YW_FILES_LIMIT` of the other server moves whole, and takes no new files there
+  until enough are removed.
 - To keep the members' GitHub tokens, have the key files of both servers at hand (see [The key file](#the-key-file)).
   Hand the first server's key over separately from the export: the key opens the tokens in it.
 
@@ -2275,6 +2302,8 @@ the repository.
 | A member's channel shows `broken` | The channel answered that the address is gone. The member sets it again with `yw notify`. |
 | A client reports a `429` with `too_many_attempts` | Ten failed sign-ins from one address within a minute. If every client shares one address, the proxy's, `YW_TRUST_PROXY` and `YW_TRUSTED_PROXIES` are not set as above. |
 | A client reports `503` with `too_many_streams` | A member holds 8 event streams open, or the server 128. |
+| A member reads that the project's files hold as much as they may (`files_full`) | Files were removed too seldom, or the limit is too low: remove some, or raise `YW_FILES_LIMIT` and restart the server (see [Files](#files)). |
+| A file never arrives, and the page or `yw file add` says that no answer came | A proxy in front of the server refuses a body of 10 MB, or closes a request that takes longer than it allows (see [Files](#files)). |
 | Now shows an *Integration* card, *The pull request integration has been silent since …* | Claims wait in review, or pull requests get a status, and no `importer` token has called for 15 minutes: the worker is down, its token was revoked, or it cannot reach the server. Merges complete no claims until it calls again. |
 | An integration reports `410` with `cursor_expired` | It was off for longer than the log keeps most events (90 days; an item's history stays); it reads the state again and follows the log from `after=0`. |
 | The web pages cannot sign in | The session cookie is `Secure`: use the pages over HTTPS (or `localhost`). |

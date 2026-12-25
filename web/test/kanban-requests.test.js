@@ -9,26 +9,26 @@ const FIELDS = {
 };
 const SUBJECT = { id: 7, label: 'widgets#7', fields: FIELDS };
 
-/** @type {[string, import('../src/kanban-requests.js').Ask, [string, string][], import('../src/kanban-gateway.js').Change][]} */
+/** @type {[string, import('../src/kanban-requests.js').Ask, [string, string][], import('../src/kanban-requests.js').Change][]} */
 const SENT = [
   [
     'a new item sends the fields that were filled',
     'new',
     [['title', ' Export orders '], ['summary', ''], ['priority', '1'], ['severity', ''], ['module', 'billing'], ['publish', 'yes']],
-    { method: 'POST', path: '/items', body: { title: 'Export orders', summary: '', priority: 1, module: 'billing', publish: true } },
+    { makes: true, method: 'POST', path: '/items', body: { title: 'Export orders', summary: '', priority: 1, module: 'billing', publish: true } },
   ],
   ['a claim takes every area ticked', 'claim', [['who', 'me'], ['area', 'api:billing'], ['area', 'web:cart']], { method: 'POST', path: '/items/7/claim', body: { areas: ['api:billing', 'web:cart'] } }],
   [
     'a hold waits for a person',
     'hold',
     [['until', 'needs_person'], ['text', 'Which rate?']],
-    { method: 'POST', path: '/items/7/holds', body: { until: { kind: 'needs_person' }, text: 'Which rate?' } },
+    { makes: true, method: 'POST', path: '/items/7/holds', body: { until: { kind: 'needs_person' }, text: 'Which rate?' } },
   ],
   [
     'a hold waits for another item',
     'hold',
     [['until', 'until_item'], ['item', '9'], ['reaches', 'deployed:staging'], ['text', 'Its table']],
-    { method: 'POST', path: '/items/7/holds', body: { until: { kind: 'until_item', item: 9, reaches: 'deployed:staging' }, text: 'Its table' } },
+    { makes: true, method: 'POST', path: '/items/7/holds', body: { until: { kind: 'until_item', item: 9, reaches: 'deployed:staging' }, text: 'Its table' } },
   ],
   ['an item that waits until another is done depends on it, and a text would be kept nowhere', 'hold', [['until', 'until_item'], ['item', '9'], ['reaches', 'done']], { method: 'POST', path: '/items/7/dependencies', body: { blocked_by: 9 } }],
   ['a hold is lifted for a reason', 'lift', [['hold', '3'], ['reason', 'Asked & told']], { method: 'DELETE', path: '/items/7/holds/3?reason=Asked+%26+told' }],
@@ -43,7 +43,7 @@ const SENT = [
     'a subtask is created as part of its item',
     'new',
     [['pick', 'part-of:40'], ['parent', '40'], ['title', 'Round the tax'], ['summary', ''], ['priority', '2']],
-    { method: 'POST', path: '/items', body: { title: 'Round the tax', summary: '', priority: 2, parent: 40 } },
+    { makes: true, method: 'POST', path: '/items', body: { title: 'Round the tax', summary: '', priority: 2, parent: 40 } },
   ],
   ['an item becomes part of another', 'part-of', [['item', '40'], ['reason', 'One release']], { method: 'PATCH', path: '/items/7', body: { parent: 40, reason: 'One release' } }],
   ['an item is taken out of what it is part of', 'apart', [['parent', '40'], ['reason', 'On its own']], { method: 'PATCH', path: '/items/7', body: { parent: null, only_from_parent: 40, reason: 'On its own' } }],
@@ -87,7 +87,7 @@ const SENT = [
   ['a reaction is taken back', 'react', [['note', '3'], ['reaction', 'agree']], { method: 'DELETE', path: '/items/7/notes/3/reactions/agree' }],
   ['an item is followed', 'follow', [], { method: 'PUT', path: '/items/7/follow' }],
   ['an item is followed no longer', 'unfollow', [], { method: 'DELETE', path: '/items/7/follow' }],
-  ['a comment stays in yw unless it is posted on the issue', 'note', [['text', 'See the log']], { method: 'POST', path: '/items/7/notes', body: { text: 'See the log' } }],
+  ['a comment stays in yw unless it is posted on the issue', 'note', [['text', 'See the log']], { makes: true, method: 'POST', path: '/items/7/notes', body: { text: 'See the log' } }],
 ];
 
 for (const [name, ask, entries, change] of SENT) {

@@ -22,7 +22,9 @@ use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::import::BatchRefused;
-use yw_domain::item::{CreateRefused, ItemError, NoteRefused, ParentRefused};
+use yw_domain::item::{
+    AttachedFile, CreateRefused, FileRefused, ItemError, NoteRefused, ParentRefused,
+};
 use yw_domain::message::{AckRefused, RecipientsError};
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::settings::AreaLookupError;
@@ -134,6 +136,24 @@ impl ApiError {
             StatusCode::SERVICE_UNAVAILABLE,
             "too_many_streams",
             &format!("you already have {max} event streams open; close one before opening another"),
+        )
+    }
+
+    /// As many files are on their way in as the service, or the member, may have.
+    pub fn too_many_uploads() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "too_many_uploads",
+            "the service is taking in as many files as it can at once; try again in a minute",
+        )
+    }
+
+    /// As many files are on their way out as the service, or the member, may have.
+    pub fn too_many_downloads() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "too_many_downloads",
+            "the service is sending as many files as it can at once; try again in a minute",
         )
     }
 
@@ -297,6 +317,9 @@ fn item_status(refused: &ItemError) -> StatusCode {
         | ItemError::Summary
         | ItemError::Note
         | ItemError::Reaction
+        | ItemError::FileName
+        | ItemError::SendingKey
+        | ItemError::FileKind
         | ItemError::Reason
         | ItemError::Evidence
         | ItemError::EvidenceDigest
@@ -309,6 +332,22 @@ fn item_status(refused: &ItemError) -> StatusCode {
         | ItemError::Rank
         | ItemError::RanksOutOfOrder { .. }
         | ItemError::LinkToItself => StatusCode::UNPROCESSABLE_ENTITY,
+    }
+}
+
+/// The HTTP status of a file that is not attached, not sent with a note or not removed: one that is
+/// too large has a status of its own, one there is no room for and one that is not waiting for the
+/// note conflict with what is there, another member's is forbidden, and one that holds nothing or
+/// reuses a key is unprocessable.
+const fn file_status(refused: &FileRefused) -> StatusCode {
+    match refused {
+        FileRefused::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+        FileRefused::TooMany { .. }
+        | FileRefused::TooManyOnNote
+        | FileRefused::Gone { .. }
+        | FileRefused::Full { .. } => StatusCode::CONFLICT,
+        FileRefused::NotYours => StatusCode::FORBIDDEN,
+        FileRefused::Empty | FileRefused::KeyTaken => StatusCode::UNPROCESSABLE_ENTITY,
     }
 }
 
@@ -429,6 +468,7 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::SelfRemoval => StatusCode::CONFLICT,
         AppError::CursorExpired { .. } => StatusCode::GONE,
         AppError::Item(refused) => item_status(refused),
+        AppError::File(refused) => file_status(refused),
         AppError::NotARecipient(_)
         | AppError::Claim(Refusal {
             reason: ClaimRefused::UnknownArea { .. } | ClaimRefused::WideAndHeld { .. },
@@ -715,6 +755,18 @@ fn details_of(error: &AppError) -> Map<String, Value> {
             details.put("area", area);
         }
         AppError::ItemClosed { status } => details.put("status", status),
+        AppError::File(FileRefused::TooLarge) => details.put("limit", AttachedFile::MOST_BYTES),
+        AppError::File(FileRefused::TooMany { limit }) => details.put("limit", limit),
+        AppError::File(FileRefused::TooManyOnNote) => {
+            details.put("limit", AttachedFile::MOST_ON_NOTE);
+        }
+        AppError::File(FileRefused::Gone { files }) => details.put("files", files),
+        AppError::File(FileRefused::Full { limit, used }) => {
+            details.put("limit", limit);
+            details.put("used", used);
+        }
+        AppError::File(FileRefused::KeyTaken) => details.put("field", "key"),
+        AppError::File(FileRefused::Empty) => details.put("field", "body"),
         AppError::RunOrder(RunOrderRefused::Key) => details.put("field", "run"),
         AppError::Area(AreaLookupError::Ambiguous { candidates, .. }) => {
             details.put("candidates", candidates);
@@ -827,7 +879,7 @@ mod tests {
     use yw_app::error::Missing;
     use yw_app::ports::StoreError;
     use yw_domain::area::QualifiedArea;
-    use yw_domain::ids::{ItemId, SessionId};
+    use yw_domain::ids::{FileId, ItemId, SessionId};
 
     use yw_domain::ids::MemberId;
 
@@ -904,6 +956,48 @@ mod tests {
         }));
         let cases: Vec<(AppError, StatusCode, &str)> = vec![
             (AppError::Forbidden, StatusCode::FORBIDDEN, "forbidden"),
+            (
+                AppError::File(FileRefused::Empty),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_request",
+            ),
+            (
+                AppError::File(FileRefused::KeyTaken),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_request",
+            ),
+            (
+                AppError::File(FileRefused::TooLarge),
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "file_too_large",
+            ),
+            (
+                AppError::File(FileRefused::TooMany { limit: 50 }),
+                StatusCode::CONFLICT,
+                "too_many_files",
+            ),
+            (
+                AppError::File(FileRefused::TooManyOnNote),
+                StatusCode::CONFLICT,
+                "too_many_files",
+            ),
+            (
+                AppError::File(FileRefused::Full { limit: 9, used: 9 }),
+                StatusCode::CONFLICT,
+                "files_full",
+            ),
+            (
+                AppError::File(FileRefused::Gone {
+                    files: vec![FileId(7)],
+                }),
+                StatusCode::CONFLICT,
+                "file_gone",
+            ),
+            (
+                AppError::File(FileRefused::NotYours),
+                StatusCode::FORBIDDEN,
+                "forbidden",
+            ),
             (held, StatusCode::CONFLICT, "held"),
             (
                 AppError::HolderOnly(unnamed(HolderOnly::NotHolder {

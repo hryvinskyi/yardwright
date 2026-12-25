@@ -25,6 +25,18 @@ export function filledWith(entries) {
 }
 
 /**
+ * What a form was filled with, and more beside it.
+ * @param {Filled} filled
+ * @param {Entries} entries
+ * @returns {Filled}
+ */
+export function alsoFilledWith(filled, entries) {
+  const more = filledWith(entries);
+  const all = (/** @type {string} */ name) => [...filled.all(name), ...more.all(name)];
+  return { all, text: (name) => all(name)[0] ?? '' };
+}
+
+/**
  * The fields of an item as its form holds them, by name; an optional one that is not set is `''`.
  * @param {import('./kanban-item.js').Fields} fields
  * @returns {Readonly<Record<string, string>>}
@@ -78,6 +90,7 @@ const PICKED = Object.freeze({
   'drop-pr': (filled) => filled.text('pr'),
   write: (filled) => filled.text('to'),
   'delete-note': (filled) => filled.text('note'),
+  'remove-file': (filled) => filled.text('file'),
   unlink: (filled) => linkPicked({ from: filled.text('from'), to: filled.text('to'), kind: filled.text('kind') }),
   lift: (filled) => filled.text('hold'),
   reorder: (filled) => placePicked(filled.text('place')),

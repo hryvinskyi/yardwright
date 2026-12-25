@@ -32,6 +32,8 @@ impl EventKind {
                     claim_of(&ended.member)
                 );
             }
+            Self::FileAttached(handled) => return format!("attached the file {}", handled.name),
+            Self::FileRemoved(handled) => return format!("removed the file {}", handled.name),
             Self::NoteAdded(added) if added.from_tracker => "brought in a note from the tracker",
             Self::NoteAdded(_) => "wrote a note",
             Self::NoteChanged(_) => "changed a note",

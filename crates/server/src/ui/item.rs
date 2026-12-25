@@ -26,6 +26,7 @@ use yw_app::{Actor, AppError};
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{ExternalRef, ItemState};
+use yw_domain::run::order::ItemDigest;
 use yw_domain::settings::ProjectSettings;
 
 use crate::error::ApiError;
@@ -83,6 +84,8 @@ pub(in crate::ui) struct Around<'a> {
 pub(in crate::ui) struct Shown {
     /// What is stored of it.
     pub state: ItemState,
+    /// What it says to do, in short.
+    pub digest: ItemDigest,
     /// Whether the member who looks follows it.
     pub following: bool,
     /// What its page shows.
@@ -170,10 +173,12 @@ pub(in crate::ui) async fn show(
     let viewer = Viewer {
         member: actor.member,
         handle: around.viewer,
+        is_admin: actor.role.is_admin(),
     };
     let view = ItemPageView::of(&context, held.claim.as_ref(), &viewer, &links, around.now);
     Ok(Some(Shown {
         following: context.following,
+        digest: context.digest()?,
         state: context.state,
         view: view.with_history(history),
     }))

@@ -23,6 +23,10 @@ use crate::work::Work;
 /// Of how many runs the steps are deleted in one transaction, so that no other writer waits long.
 const RUNS_AT_ONCE: u32 = 20;
 
+/// How many files sent ahead of their notes are deleted in one transaction, so that no other writer
+/// waits long.
+const DRAFTS_AT_ONCE: u32 = 10;
+
 /// How long a notification is kept once it was sent, given up or withdrawn.
 pub const NOTIFICATIONS_KEPT: Duration = Duration::days(30);
 
@@ -33,8 +37,9 @@ pub struct PruneReport {
     pub pruned: Vec<(ProjectId, PruneCounts)>,
     /// How many browser sessions past their end went, across every project.
     pub ui_sessions: u64,
-    /// The projects the pass could not apply, or whose steps of runs or orders for runs it could not
-    /// remove, each with why; everything else was applied all the same.
+    /// The projects the pass could not apply, or whose steps of runs, orders for runs or files of
+    /// notes never written it could not remove, each with why; everything else was applied all the
+    /// same.
     pub failed: Vec<(ProjectId, AppError)>,
 }
 
@@ -57,6 +62,8 @@ pub struct PruneReport {
 /// So do the orders members placed for their machines and the listeners on those, past their own
 /// date ([`yw_domain::retention::RunOrdersPast`]). None of these moves with a project, so those of
 /// one that moved to another server go as well.
+/// The files members sent ahead of a note they never wrote go after a day
+/// ([`yw_domain::retention::DRAFTS_KEPT`]), without counting in that event: nobody else saw them.
 /// Browser sessions past their end go as well. The service runs it once
 /// a day; it acts for nobody.
 pub struct Prune {
@@ -93,6 +100,10 @@ impl Prune {
         };
         let cutoffs = Cutoffs::at(now);
         for project in served_here {
+            match self.prune_drafts(project, &cutoffs).await {
+                Err(error) if !error.is_project_moved() => report.failed.push((project, error)),
+                Ok(()) | Err(_) => {}
+            }
             match self.prune(project, &cutoffs).await {
                 Ok(counts) => {
                     if !counts.is_empty() {
@@ -121,6 +132,19 @@ impl Prune {
                 .await?;
             work.commit_despite_move().await?;
             if runs < u64::from(RUNS_AT_ONCE) {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn prune_drafts(&self, project: ProjectId, cutoffs: &Cutoffs) -> Result<(), AppError> {
+        loop {
+            let mut work = Work::begin_unattended(&*self.store, project).await?;
+            let files = work
+                .delete_old_drafts(project, cutoffs.drafts, DRAFTS_AT_ONCE)
+                .await?;
+            work.commit_quietly().await?;
+            if files < u64::from(DRAFTS_AT_ONCE) {
                 return Ok(());
             }
         }

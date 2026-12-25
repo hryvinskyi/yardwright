@@ -38,6 +38,17 @@ pub enum ItemError {
     /// The text is not a reaction to a note.
     #[error("a reaction is agree, done, looking or thanks")]
     Reaction,
+    /// The text is not the name of a file.
+    #[error(
+        "a file's name is 1 to 200 bytes, not a path, with no control characters, line separators or invisible characters"
+    )]
+    FileName,
+    /// The text does not name a sending.
+    #[error("the key of a sending is 1 to 64 lowercase letters, digits or dashes")]
+    SendingKey,
+    /// The text is not a kind of file.
+    #[error("a file is png, jpeg, gif, webp, text or other")]
+    FileKind,
     /// The text is not a reason.
     #[error("a reason is one line of 1 to 300 characters")]
     Reason,
@@ -148,6 +159,9 @@ impl ItemError {
             Self::Summary => "invalid_summary",
             Self::Note => "invalid_note",
             Self::Reaction => "invalid_reaction",
+            Self::FileName => "invalid_file_name",
+            Self::SendingKey => "invalid_sending_key",
+            Self::FileKind => "invalid_file_kind",
             Self::Reason => "invalid_reason",
             Self::Evidence | Self::EvidenceDigest => "invalid_evidence",
             Self::Environment => "invalid_environment",

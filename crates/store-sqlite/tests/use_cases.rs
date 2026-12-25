@@ -17,7 +17,6 @@ mod use_cases {
         EventCursor, HoldMode, InitProjectInput, ItemContextInput, ItemQuery, ListenInput,
         NarrowClaimInput, NewMember, RegisterSessionInput, ReleaseSlotInput, RunOrderAsk,
         StartThreadInput, TakeOverInput, TakeSlotInput, TookKind, TookSlot, UseCases,
-        digest_of_item,
     };
     use yw_app::{Actor, AppError, Dependencies};
     use yw_domain::claim::{ClaimOutcome, ClaimRefused, TakeoverRefused};
@@ -153,7 +152,7 @@ mod use_cases {
             notes_budget: 0,
         };
         let read = app.item_context.execute(actor, asked).await.unwrap();
-        digest_of_item(&read.state).unwrap()
+        read.digest().unwrap()
     }
 
     struct Racer {

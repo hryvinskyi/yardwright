@@ -11,7 +11,8 @@ use yw_app::AppError;
 use yw_app::error::Missing;
 use yw_app::use_cases::EventCursor;
 use yw_domain::ids::{
-    ActionId, EventId, GrantId, HoldId, ItemId, MessageId, NoteId, RunOrderId, SessionId, ThreadId,
+    ActionId, EventId, FileId, GrantId, HoldId, ItemId, MessageId, NoteId, RunOrderId, SessionId,
+    ThreadId,
 };
 use yw_domain::report::MachineId;
 use yw_domain::run::RunKey;
@@ -22,6 +23,9 @@ use crate::error::ApiError;
 
 /// The largest number a record id may be: ids lie in `1..=i64::MAX`.
 pub const MAX_RECORD_ID: u64 = i64::MAX.unsigned_abs();
+
+/// The rule an id follows.
+const RECORD_ID_RULE: &str = "an id is a whole number from 1 to 9223372036854775807";
 
 /// The field's value, or the refusal saying it is required.
 ///
@@ -115,6 +119,27 @@ pub fn hold_in_path(text: &str) -> Result<HoldId, ApiError> {
 /// The not-found refusal for text that is not an id.
 pub fn note_in_path(text: &str) -> Result<NoteId, ApiError> {
     record_in_path(text, NoteId, "note")
+}
+
+/// The file a path segment names. Text that is not an id names no file.
+///
+/// # Errors
+/// The not-found refusal for text that is not an id.
+pub fn file_in_path(text: &str) -> Result<FileId, ApiError> {
+    record_in_path(text, FileId, "file")
+}
+
+/// The files a field of a body names by their ids.
+///
+/// # Errors
+/// The refusal naming the field, for a number that is no id.
+pub fn files_in_body(field: &str, numbers: &[u64]) -> Result<Vec<FileId>, ApiError> {
+    let files = numbers
+        .iter()
+        .map(|number| record_id(*number).map(FileId).ok_or(RECORD_ID_RULE));
+    files
+        .collect::<Result<_, _>>()
+        .map_err(|rule| ApiError::invalid_field(field, &rule))
 }
 
 /// The moment a text in RFC 3339 names, among those a record can hold.
@@ -229,7 +254,7 @@ pub fn record_id_text(text: &str) -> Result<u64, &'static str> {
         .parse::<u64>()
         .ok()
         .and_then(record_id)
-        .ok_or("an id is a whole number from 1 to 9223372036854775807")
+        .ok_or(RECORD_ID_RULE)
 }
 
 /// A position in the event log as a client writes it: the id of the last event it has, or `0`

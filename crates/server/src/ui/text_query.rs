@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 
-use crate::ui::links::query_value;
+use crate::percent::query_value;
 use crate::ui::matching::matches;
 use crate::ui::shell::Screen;
 

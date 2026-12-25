@@ -26,7 +26,7 @@ pub trait NoteRows: Send {
     /// Stores what the note says now, and when its author changed it, over the stored note of its
     /// id. Nothing else of a note ever changes.
     async fn save_note(&mut self, project: ProjectId, note: &Note) -> StoreResult<()>;
-    /// Deletes the note of this id with every reaction to it.
+    /// Deletes the note of this id with every reaction to it and every file on it.
     async fn delete_note(&mut self, project: ProjectId, id: NoteId) -> StoreResult<()>;
     /// The note stored under a source key.
     async fn note_by_source_key(

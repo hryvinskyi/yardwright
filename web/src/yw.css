@@ -551,6 +551,8 @@ a.sq:hover { transform: scale(1.2); }
 .brief h3 { font-size: 13px; font-weight: 500; }
 /* The shades lie still at the edges and their covers move with the text, so a shade shows where the text goes on. */
 .brief__text { max-height: 180px; padding: 10px 12px; border-radius: 8px; background: linear-gradient(var(--sunk) 50%, transparent) top / 100% 32px no-repeat local, linear-gradient(transparent, var(--sunk) 50%) bottom / 100% 32px no-repeat local, linear-gradient(var(--line-2), transparent) top / 100% 14px no-repeat, linear-gradient(transparent, var(--line-2)) bottom / 100% 14px no-repeat, var(--sunk); font-size: 13px; color: var(--text-2); overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.brief__files { font-size: 13px; color: var(--text-2); }
+.brief__file { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
 .form-stops { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
 .form-stops:empty { position: absolute; }
 .similar__row { display: grid; grid-template-columns: minmax(0, 1fr) 150px; align-items: center; gap: 10px; font-size: 13px; }
@@ -569,7 +571,7 @@ a.sq:hover { transform: scale(1.2); }
 .item-facts { display: flex; flex-wrap: wrap; gap: 14px 28px; font-size: 13px; }
 .item-facts > div { display: grid; align-content: start; gap: 5px; min-width: 0; }
 .item-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 22px; }
-.sheet .sec__head .mini { margin-left: auto; }
+.sheet .sec__head .mini, .sec__head .attach { margin-left: auto; }
 .sheet .sec__head .faint { font-size: 12px; }
 .sheet .rowlist .mini { color: var(--accent); white-space: nowrap; }
 .rowlist .r > .mini { margin-left: 8px; }
@@ -597,6 +599,40 @@ a.sq:hover { transform: scale(1.2); }
 .msg__tools { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; min-height: 24px; align-items: center; }
 .msg__in > .reply { margin-top: 6px; }
 .reply .textarea { field-sizing: content; max-height: 40vh; }
+.is-over { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 8px; }
+.sheet__main.is-over, .dlg > .is-over { outline-offset: -8px; border-radius: 14px; }
+.sec__head:has(.attach) { align-items: center; }
+.attach { display: inline-flex; }
+.attach .mini { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
+.attach .icon { width: 14px; height: 14px; }
+.mini:disabled { opacity: .5; cursor: not-allowed; }
+.field__name { font-size: 13px; font-weight: 500; }
+.filerow { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px 10px; }
+.filerow li { min-width: 0; }
+.filecard { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; width: 100%; font-size: 12.5px; text-align: left; }
+.filecard :is(img, .filecard__kind) { display: grid; place-items: center; width: 100%; height: 84px; margin-bottom: 4px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--sunk); font-size: 15px; color: var(--text-2); object-fit: cover; }
+.filecard:hover :is(img, .filecard__kind) { border-color: var(--accent); }
+.filecard__name { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.filecard .faint { font-size: 12px; }
+.filerow--small { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.filerow--small li { width: 104px; }
+.filerow--small :is(img, .filecard__kind) { height: 62px; }
+.pending { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 13px; }
+.pending li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 10px; padding: 5px 4px 5px 10px; border-radius: 8px; background: var(--sunk); }
+.sheet__side .pending li { background: var(--surface); }
+.pending__name { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.pending .faint { font-size: 12px; white-space: nowrap; }
+.pending .x:disabled { visibility: hidden; }
+.pending__why { grid-column: 1 / -1; padding-bottom: 2px; font-size: 12.5px; color: var(--danger); overflow-wrap: anywhere; }
+.viewer { width: min(1100px, calc(100vw - 32px)); height: calc(100vh - 32px); max-width: none; max-height: none; padding: 0; border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: var(--float); overflow: hidden; }
+.viewer[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.viewer::backdrop { background: rgb(10 10 20 / .7); }
+.viewer__top { display: flex; align-items: flex-start; gap: 8px 16px; padding: 10px 12px 10px 18px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.viewer__what { flex: 1; min-width: 0; padding-top: 5px; overflow-wrap: anywhere; }
+.viewer__top .acts { flex-wrap: nowrap; }
+.viewer__in { display: grid; place-items: center; padding: 18px; background: var(--sunk); overflow: auto; }
+.viewer__in img { max-width: 100%; max-height: calc(100vh - 150px); object-fit: contain; }
+.viewer__in pre { place-self: start stretch; margin: 0; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .react { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 99px; background: var(--surface); color: var(--text-2); font-size: 12px; }
 button.react:hover { border-color: var(--text-3); }
 .react[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 500; }
@@ -740,6 +776,12 @@ details[open] > summary > .entry__what { white-space: normal; overflow-wrap: any
   .menu button { padding: 10px 12px; }
   .sheet { width: 100%; height: 100%; max-height: none; margin: 0; border: 0; border-radius: 0; }
   .dlg { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; }
+  .viewer { width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0; }
+  .viewer__top { flex-direction: column; padding: 10px 12px 10px 16px; }
+  .viewer__top .acts { align-self: stretch; }
+  .viewer__top .x { margin-left: auto; padding: 6px 12px; }
+  .viewer__in { padding: 12px; }
+  .viewer__in img { max-height: none; }
   .sheet__top { padding: 10px 10px 10px 16px; }
   .sheet__top .x { padding: 6px 12px; }
   .sheet__main, .sheet__side { padding: 18px 16px 32px; }

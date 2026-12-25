@@ -5,11 +5,12 @@
 //! within 2 s and is answered within 5 s unless [`ClientOptions`] say otherwise, each sending with
 //! limits of its own. Only what the options allow is sent once more: a `GET`, or a request whose
 //! repeat changes nothing the first did not, when its connection could not be opened in time and
-//! so nothing was sent; and a `GET` also when its connection was reset, since only a read is
-//! answered the same however often the server saw it. A caller decides what any other failure means
+//! so nothing was sent; and a `GET`, or a change that names itself by a key, also when its
+//! connection was reset, since only those are answered the same however often the server saw them. A caller decides what any other failure means
 //! for it. The event stream is the one long-lived request; it has no total limit, notices a silent
 //! connection by its read limit, and reconnects where it left off.
 
+mod files;
 mod news;
 mod notes;
 mod run_orders;
@@ -100,7 +101,7 @@ pub struct ClientOptions {
     pub stream_backoff_max: Duration,
     /// Whether a request is sent once more when its connection is lost: a `GET`, or a route
     /// documented as one whose repeat changes nothing, when its connection could not be opened in
-    /// time; a `GET` alone when its connection was reset.
+    /// time; a `GET` or a change that names itself by a key when its connection was reset.
     pub retry_lost_connection: bool,
 }
 
@@ -130,6 +131,15 @@ impl ClientOptions {
             timeout: Duration::from_secs(20),
             retry_lost_connection: true,
             ..Self::default()
+        }
+    }
+
+    /// The limits of a client that sends or reads files: a person's, and 130 s in all for each
+    /// sending, longer than the server's own 120 s limit on a request that carries one.
+    pub fn for_files() -> Self {
+        Self {
+            timeout: Duration::from_secs(130),
+            ..Self::for_person()
         }
     }
 }
@@ -742,16 +752,23 @@ impl Client {
         .await
     }
 
-    /// `POST /v1/items/{id}/notes`: adds a note to the item.
+    /// `POST /v1/items/{id}/notes`: adds a note to the item. One with a key is sent again when its
+    /// answer is lost, and answered by the note the first one made.
     ///
     /// # Errors
-    /// [`ClientError`].
+    /// [`ClientError::ServerTooOld`] from a server that keeps no files when the note shows some or
+    /// has a key; `file_gone` for files that no longer wait for a note; [`ClientError`].
     pub async fn note(&self, id: ItemId, note: &NoteRequest) -> Result<Noted, ClientError> {
-        self.send(
-            self.request(Method::POST, &format!("/v1/items/{id}/notes"))
-                .json(note),
-        )
-        .await
+        let request = self
+            .request(Method::POST, &format!("/v1/items/{id}/notes"))
+            .json(note);
+        let repeat = if note.key.is_some() {
+            Repeat::Keyed
+        } else {
+            Repeat::Once
+        };
+        let is_newer = !note.files.is_empty() || note.key.is_some();
+        self.newer_field(is_newer, self.exchange(request, repeat).await)
     }
 
     /// Lists the signed-in member's pending run questions and their answers.
@@ -1703,6 +1720,26 @@ impl Client {
         request: RequestBuilder,
         repeat: Repeat,
     ) -> Result<T, ClientError> {
+        self.decoded(&self.answered(request, repeat).await?)
+    }
+
+    /// What an answer in JSON says: `T`, or why the server refused.
+    fn decoded<T: DeserializeOwned>(&self, answer: &Answer) -> Result<T, ClientError> {
+        decode(Response {
+            server: self.server.as_str(),
+            status: answer.status,
+            content_type: answer.content_type.as_deref(),
+            body: &answer.body,
+        })
+    }
+
+    /// The answer to a request, which is sent once more when its connection is lost and `repeat`
+    /// lets it.
+    async fn answered(
+        &self,
+        request: RequestBuilder,
+        repeat: Repeat,
+    ) -> Result<Answer, ClientError> {
         let request = request.build().map_err(|error| self.failed(&error))?;
         let repeat = if request.method() == Method::GET {
             Repeat::Read
@@ -1714,7 +1751,7 @@ impl Client {
         } else {
             None
         };
-        let answer = match (self.attempt(request).await, spare) {
+        match (self.attempt(request).await, spare) {
             (Err(error), Some(spare))
                 if lost(&error).is_some_and(|lost| sends_again(lost, repeat)) =>
             {
@@ -1723,13 +1760,7 @@ impl Client {
             }
             (answer, _) => answer,
         }
-        .map_err(|error| self.failed(&error))?;
-        decode(Response {
-            server: self.server.as_str(),
-            status: answer.status,
-            content_type: answer.content_type.as_deref(),
-            body: &answer.body,
-        })
+        .map_err(|error| self.failed(&error))
     }
 
     /// One sending of `request`, its answer read whole.
@@ -1794,16 +1825,18 @@ enum Repeat {
     /// A change whose repeat changes nothing more, though its answer may say "nothing changed"
     /// where the first sending changed something.
     Repeatable,
+    /// A change that names itself by a key: a repeat is answered with what the first one made.
+    Keyed,
     /// A change sent once only.
     Once,
 }
 
-/// Whether a request is sent again after its connection was lost. A read always is. A
-/// repeatable change is sent again only when nothing was sent, so that its answer never reports
+/// Whether a request is sent again after its connection was lost. A read and a change that names
+/// itself by a key always are. A repeatable change is sent again only when nothing was sent, so that its answer never reports
 /// as unchanged what the lost sending changed. Any other change never is.
 fn sends_again(lost: Lost, repeat: Repeat) -> bool {
     match (lost, repeat) {
-        (_, Repeat::Read) | (Lost::Unopened, Repeat::Repeatable) => true,
+        (_, Repeat::Read | Repeat::Keyed) | (Lost::Unopened, Repeat::Repeatable) => true,
         (Lost::Reset, Repeat::Repeatable) | (_, Repeat::Once) => false,
     }
 }

@@ -36,6 +36,21 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  */
 
 /**
+ * A file of the item or of a comment on it.
+ * @typedef {object} ItemFile
+ * @property {number} id
+ * @property {string} name
+ * @property {string} kind what it holds, as the server found: `text`, a kind of picture, or `other`
+ * @property {boolean} picture whether a page may show it as one
+ * @property {number} size in bytes
+ * @property {string} sizeWords
+ * @property {import('./kanban-references.js').Person} by
+ * @property {Date} at
+ * @property {string} href where it is read
+ * @property {boolean} mayRemove whether the viewer may remove it
+ */
+
+/**
  * @typedef {object} Note
  * @property {number} id
  * @property {import('./kanban-references.js').Person} author
@@ -45,6 +60,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {string | null} trackerAuthor the login it was written under there, when no member's
  * @property {Date | null} edited when its author last changed it
  * @property {readonly Reaction[]} reactions
+ * @property {readonly ItemFile[]} files
  * @property {boolean} mayChange whether the viewer may change and delete it
  */
 
@@ -132,6 +148,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  *   head: import('./kanban-references.js').LinkedText,
  *   cut: boolean,
  * }[]} evidence
+ * @property {readonly ItemFile[]} files its own, without those of its comments
  * @property {readonly Run[]} runs the one started last first
  * @property {readonly Note[]} notes the newest first
  * @property {number} notesLeftOut
@@ -193,6 +210,23 @@ const reaction = (value, path) => {
   };
 };
 
+/** @type {import('./shape.js').Parse<ItemFile>} */
+const itemFile = (value, path) => {
+  const raw = record(value, path);
+  return {
+    id: id(raw.id, `${path}.id`),
+    name: text(raw.name, `${path}.name`),
+    kind: text(raw.kind, `${path}.kind`),
+    picture: flag(raw.picture, `${path}.picture`),
+    size: count(raw.size, `${path}.size`),
+    sizeWords: text(raw.size_words, `${path}.size_words`),
+    by: person(raw.by, `${path}.by`),
+    at: moment(raw.at, `${path}.at`),
+    href: localPath(raw.href, `${path}.href`),
+    mayRemove: flag(raw.may_remove, `${path}.may_remove`),
+  };
+};
+
 /** @type {import('./shape.js').Parse<Note>} */
 const note = (value, path) => {
   const raw = record(value, path);
@@ -205,6 +239,7 @@ const note = (value, path) => {
     trackerAuthor: nullable(text)(raw.tracker_author, `${path}.tracker_author`),
     edited: nullable(moment)(raw.edited, `${path}.edited`),
     reactions: list(reaction)(raw.reactions, `${path}.reactions`),
+    files: list(itemFile)(raw.files, `${path}.files`),
     mayChange: flag(raw.may_change, `${path}.may_change`),
   };
 };
@@ -333,6 +368,7 @@ export function parseItem(body) {
         cut: flag(row.cut, `${path}.cut`),
       };
     })(page.evidence, '$.page.evidence'),
+    files: list(itemFile)(page.files, '$.page.files'),
     runs: list(run)(raw.runs, '$.runs'),
     notes: list(note)(page.notes, '$.page.notes'),
     notesLeftOut: count(page.notes_left_out, '$.page.notes_left_out'),

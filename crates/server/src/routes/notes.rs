@@ -9,16 +9,16 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use yw_app::Actor;
 use yw_app::use_cases::{AddNoteInput, ChangeNoteInput, ReactToNoteInput, RunNote, RunNoteKind};
+use yw_app::{Actor, AppError};
 use yw_domain::ids::{ItemId, NoteId};
-use yw_domain::item::{Note, NoteText, Reaction};
+use yw_domain::item::{Note, NoteFiles, NoteText, Reaction};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::{item_in_path, note_in_path, parse, parse_required};
+use crate::fields::{files_in_body, item_in_path, note_in_path, parse, parse_required};
 use crate::http::AppState;
-use crate::routes::item_work::{path_item, source_key};
+use crate::routes::item_work::{path_item, sending_key, source_key};
 use crate::views::reply;
 
 /// The body of `POST /v1/items/{id}/notes`.
@@ -29,6 +29,29 @@ pub struct NoteBody {
     publish: Option<bool>,
     source_key: Option<String>,
     run_note: Option<RunNoteBody>,
+    files: Option<Vec<u64>>,
+    key: Option<String>,
+}
+
+impl NoteBody {
+    /// Whether a program records the note, and no member writes it by hand.
+    fn is_scripted(&self) -> bool {
+        self.source_key.is_some() || self.run_note.is_some()
+    }
+
+    /// The files sent ahead that go with the note. One that a program records takes none: found
+    /// again by its key, it would be answered without a word about the files sent with it.
+    fn files(&self) -> Result<NoteFiles, ApiError> {
+        let named = self.files.as_deref().unwrap_or_default();
+        if !named.is_empty() && self.is_scripted() {
+            return Err(ApiError::invalid_field(
+                "files",
+                &"a note that a program records takes no files",
+            ));
+        }
+        let files = files_in_body("files", named)?;
+        Ok(NoteFiles::of(files).map_err(AppError::from)?)
+    }
 }
 
 #[derive(Deserialize)]
@@ -71,12 +94,14 @@ impl MadeNoteView {
     }
 }
 
-/// Adds a note to the item: `201` with it, `200` when the key of a scripted note names one
-/// already made. With `publish: true` the note is also meant for the item's issue in the tracker.
+/// Adds a note to the item: `201` with it, `200` when its `key`, or the `source_key` of a scripted
+/// note, names one already made, which is answered as it says now. With `publish: true` the
+/// note is also meant for the item's issue in the tracker.
 ///
 /// # Errors
 /// `forbidden` for an integration, or for a `source_key` from a member who is not an admin;
-/// `invalid_request` naming a missing or invalid field; `not_found`.
+/// `invalid_request` naming a missing or invalid field; `file_gone` and `too_many_files` for the
+/// files; `not_found`.
 pub async fn add(
     State(state): State<AppState>,
     Authed(actor): Authed,
@@ -85,11 +110,13 @@ pub async fn add(
 ) -> Result<Response, ApiError> {
     let item = path_item(path)?;
     let Json(body) = body?;
+    let key = sending_key(body.key.as_deref(), body.is_scripted())?;
     let input = AddNoteInput {
         item,
         text: parse_required("text", body.text.as_deref(), NoteText::parse)?,
         publish: body.publish.unwrap_or(false),
         source_key: source_key(body.source_key.as_deref())?,
+        files: body.files()?,
     };
     let made = if let Some(id) = body.run_note {
         let kind = match id.kind.as_str() {
@@ -118,6 +145,9 @@ pub async fn add(
             ));
         }
         made
+    } else if let Some(key) = key {
+        let add = &state.app.add_note;
+        add.execute_sent(&actor, input, &key).await?
     } else {
         state.app.add_note.execute(&actor, input).await?
     };

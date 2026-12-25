@@ -20,7 +20,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId};
 use yw_domain::item::{
     ChangeReason, DropReason, Environment, Evidence, FieldChange, FieldEdit, HoldText, ItemState,
-    LinkKind, Priority, Reaches, Severity, Stage, Summary, Title, UntilCommit,
+    LinkKind, Priority, Reaches, SendingKey, Severity, Stage, Summary, Title, UntilCommit,
 };
 use yw_domain::repo::RepoId;
 
@@ -52,6 +52,23 @@ fn reason(text: Option<&str>) -> Result<ChangeReason, ApiError> {
 pub(super) fn source_key(text: Option<&str>) -> Result<Option<SourceKey>, ApiError> {
     text.map(|text| parse("source_key", text, SourceKey::parse))
         .transpose()
+}
+
+/// The key a member gives to the sending of something new. What a script records goes under the
+/// script's own key, and takes no other.
+pub(super) fn sending_key(
+    text: Option<&str>,
+    is_scripted: bool,
+) -> Result<Option<SendingKey>, ApiError> {
+    let key = text.map(|text| parse("key", text, SendingKey::parse));
+    let key = key.transpose()?;
+    if key.is_some() && is_scripted {
+        return Err(ApiError::invalid_field(
+            "key",
+            &"what is recorded under a script's key takes no key of its sending",
+        ));
+    }
+    Ok(key)
 }
 
 /// The body of `PATCH /v1/items/{id}`. A listed field set to `null` loses its value, and a `parent`
@@ -274,6 +291,7 @@ pub struct HoldBody {
     until: Option<UntilBody>,
     text: Option<String>,
     source_key: Option<String>,
+    key: Option<String>,
 }
 
 /// What a hold waits for, tagged by `kind`.
@@ -345,8 +363,8 @@ impl DependencyView {
 }
 
 /// Holds the item until another item's work is merged or deployed, a commit is deployed, or a
-/// person lifts the hold: `201` with the hold, `200` when the key of a scripted hold names one
-/// already made. Asked to wait until another item is done, it records that the item is blocked by
+/// person lifts the hold: `201` with the hold, `200` when its `key`, or the `source_key` of a
+/// scripted hold, names one already made. Asked to wait until another item is done, it records that the item is blocked by
 /// the other and answers `200` with `recorded: "dependency"`.
 ///
 /// # Errors
@@ -361,15 +379,19 @@ pub async fn hold(
 ) -> Result<Response, ApiError> {
     let item = path_item(path)?;
     let Json(body) = body?;
+    let key = sending_key(body.key.as_deref(), body.source_key.is_some())?;
     let input = HoldItemInput {
         item,
         wait: required("until", body.until)?.wait()?,
         text: parse_required("text", body.text.as_deref(), HoldText::parse)?,
         source_key: source_key(body.source_key.as_deref())?,
     };
-    Ok(hold_reply(
-        state.app.hold_item.execute(&actor, input).await?,
-    ))
+    let hold = &state.app.hold_item;
+    let made = match key {
+        Some(key) => hold.execute_sent(&actor, input, &key).await?,
+        None => hold.execute(&actor, input).await?,
+    };
+    Ok(hold_reply(made))
 }
 
 fn hold_reply(made: HoldMade) -> Response {

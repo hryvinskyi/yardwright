@@ -15,11 +15,11 @@ use yw_domain::grant::GrantDecision;
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::{HotRuleRegistry, Note, Recipe};
 use yw_domain::ids::{
-    EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NoteId, SessionId, ThreadId,
+    EventId, FileId, GrantId, HoldId, ItemId, MemberId, MessageId, NoteId, SessionId, ThreadId,
 };
 use yw_domain::item::{
-    Environment, ExternalRef, FieldChange, HoldKind, ItemStatus, LinkKind, Priority, Severity,
-    SimilarAnswer, SourceId, SourceStatus, Stage, Title,
+    Environment, ExternalRef, FieldChange, HoldKind, ItemStatus, LinkKind, Priority, SendingKey,
+    Severity, SimilarAnswer, SourceId, SourceStatus, Stage, Title,
 };
 use yw_domain::member::{DisplayName, ExternalLogin, Role};
 use yw_domain::message::{Body, Importance, SessionLabel, Subject};
@@ -37,6 +37,7 @@ use yw_domain::worktree::{PoolId, WorktreeName};
 
 use crate::token::Token;
 
+mod files;
 mod history;
 mod news;
 mod notes;
@@ -46,6 +47,7 @@ mod slots;
 mod tracker;
 mod worktrees;
 
+pub use files::{Attached, FileRemoved, ItemFile, ItemFiles, NewFile};
 pub use history::{HistoryEvent, NewerEvent};
 pub use news::{Following, News, NewsEntry};
 pub use notes::{ChangeNoteRequest, ChangedNote, ItemReaction, NoteRemoved, Reacted};
@@ -978,6 +980,12 @@ pub struct ItemContext {
     pub footprints: Vec<ItemFootprint>,
     /// How many footprints the answer left out.
     pub footprints_left_out: usize,
+    /// The files attached to the item itself, in the order they were attached.
+    #[serde(default)]
+    pub files: Vec<ItemFile>,
+    /// How many of those the answer left out.
+    #[serde(default)]
+    pub files_left_out: usize,
     /// The start of each piece of evidence given on it, oldest first.
     pub evidence: Vec<ItemEvidence>,
     /// How many of the oldest pieces of evidence the answer left out.
@@ -1113,6 +1121,9 @@ pub struct ItemNote {
     /// The reactions to it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reactions: Vec<ItemReaction>,
+    /// The files attached to it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<ItemFile>,
 }
 
 /// `PATCH /v1/items/{id}`: the fields to change, and why. A field left `None` is not touched; a
@@ -1278,6 +1289,12 @@ pub struct NoteRequest {
     pub text: String,
     /// Whether it is also meant for the item's issue in the tracker.
     pub publish: bool,
+    /// The files it shows, sent before as drafts of its author's.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<FileId>,
+    /// The key of this sending: the same one sent again answers the note it made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<SendingKey>,
 }
 
 /// A durable question note or its answer.

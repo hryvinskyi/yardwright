@@ -3,9 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::*;
 use crate::event::samples::one_of_each;
 use crate::event::{
-    Completed, CompletedByMerge, ForceReleased, ItemUpdated, NoteAdded, ReviewEnded,
+    Completed, CompletedByMerge, ForceReleased, HandledFile, ItemUpdated, NoteAdded, ReviewEnded,
 };
-use crate::ids::{ItemId, NoteId};
+use crate::ids::{FileId, ItemId, NoteId};
+use crate::item::FileName;
 use crate::testing::{ALICE, BOB};
 
 #[test]
@@ -63,6 +64,14 @@ fn an_act_is_news_to_everyone_but_its_doer() {
         })
     };
     let review = |by| EventKind::ReviewEnded(ReviewEnded { item, member, by });
+    let attached = |by| {
+        EventKind::FileAttached(HandledFile {
+            item,
+            file: FileId(21),
+            by,
+            name: FileName::parse("log.txt").unwrap(),
+        })
+    };
     let cases = BTreeMap::from([
         ("fields she reported", (updated(false), false)),
         (
@@ -93,8 +102,11 @@ fn an_act_is_news_to_everyone_but_its_doer() {
         ("her claim, ended by bob", (ended(Some(BOB)), true)),
         ("her claim, ended by herself", (ended(Some(ALICE)), false)),
         ("her claim, ended by the operator", (ended(None), true)),
+        ("a file bob attached", (attached(BOB), true)),
+        ("a file she attached", (attached(ALICE), false)),
     ]);
     for (case, (kind, to_alice)) in cases {
+        assert!(kind.is_news(), "{case}");
         assert_eq!(kind.is_news_to(ALICE), to_alice, "{case}");
         assert!(kind.is_news_to(crate::testing::CAROL), "{case}");
     }

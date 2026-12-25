@@ -2,12 +2,14 @@
 
 use std::sync::Arc;
 
+use time::OffsetDateTime;
+
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, Store, TokenHasher};
-use crate::records::MemberRecord;
-use crate::token::SecretToken;
+use crate::records::{MemberRecord, UiSessionRecord};
+use crate::token::{SecretToken, TokenHash};
 use crate::use_cases::open_ui_session::UI_SESSION_LIFETIME;
 use crate::work::Work;
 
@@ -36,26 +38,13 @@ impl ResolveUiSession {
     /// [`AppError::Unauthorized`] for every way the session can fail; [`AppError::Store`] when the
     /// store fails.
     pub async fn execute(&self, secret: &str) -> Result<Actor, AppError> {
+        let hash = self.hash(secret)?;
         let now = self.clock.now();
-        let secret = SecretToken::parse(secret).map_err(|_| AppError::Unauthorized)?;
-        let hash = self.hasher.hash(&secret);
         let mut tx = self.store.begin().await?;
         let found = tx.ui_session(&hash).await?.ok_or(AppError::Unauthorized)?;
         let project = found.project;
-        let session = found.record;
         let mut work = Work::adopt(tx, project);
-        let token = work
-            .token_by_hash(&session.token)
-            .await?
-            .filter(|token| token.project == project && token.record.is_active());
-        let member = if token.is_some() {
-            work.member(project, session.member)
-                .await?
-                .filter(MemberRecord::is_present)
-        } else {
-            None
-        };
-        let Some(member) = member.filter(|_| session.expires_at >= now) else {
+        let Some(actor) = signed_in(&mut work, &found.record, now).await? else {
             work.delete_ui_session(project, &hash).await?;
             work.commit_despite_move().await?;
             return Err(AppError::Unauthorized);
@@ -63,13 +52,50 @@ impl ResolveUiSession {
         work.extend_ui_session(project, &hash, now + UI_SESSION_LIFETIME)
             .await?;
         work.commit_despite_move().await?;
-        Ok(Actor {
-            project,
-            member: member.id,
-            role: member.role,
-            token: session.token,
-        })
+        Ok(actor)
     }
+
+    /// Finds the person as [`ResolveUiSession::execute`] does and writes nothing: the session ends
+    /// when it would have ended. For what a page asks for many times over, such as its pictures.
+    ///
+    /// # Errors
+    /// As [`ResolveUiSession::execute`].
+    pub async fn look(&self, secret: &str) -> Result<Actor, AppError> {
+        let hash = self.hash(secret)?;
+        let mut tx = self.store.read().await?;
+        let found = tx.ui_session(&hash).await?.ok_or(AppError::Unauthorized)?;
+        let mut work = Work::adopt(tx, found.project);
+        signed_in(&mut work, &found.record, self.clock.now())
+            .await?
+            .ok_or(AppError::Unauthorized)
+    }
+
+    fn hash(&self, secret: &str) -> Result<TokenHash, AppError> {
+        let secret = SecretToken::parse(secret).map_err(|_| AppError::Unauthorized)?;
+        Ok(self.hasher.hash(&secret))
+    }
+}
+
+/// The member a session of the project signs in at `now`; nobody once it expired, its token was
+/// revoked, or the member is gone or was removed.
+async fn signed_in(
+    work: &mut Work,
+    session: &UiSessionRecord,
+    now: OffsetDateTime,
+) -> Result<Option<Actor>, AppError> {
+    let project = work.project_id();
+    let token = work.token_by_hash(&session.token).await?;
+    let token = token.filter(|token| token.project == project && token.record.is_active());
+    if token.is_none() || session.expires_at < now {
+        return Ok(None);
+    }
+    let member = work.member(project, session.member).await?;
+    Ok(member.filter(MemberRecord::is_present).map(|member| Actor {
+        project,
+        member: member.id,
+        role: member.role,
+        token: session.token.clone(),
+    }))
 }
 
 #[cfg(test)]
@@ -123,6 +149,29 @@ mod tests {
         );
         env.advance(Duration::hours(11));
         assert!(resolve.execute(opened.secret.expose()).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_look_finds_the_same_person_and_leaves_the_session_as_it_was() {
+        let env = Env::new().await;
+        let (opened, prefix) = sign_in(&env).await;
+        let resolve = ResolveUiSession::new(&env.deps);
+        env.advance(UI_SESSION_LIFETIME);
+        let looked = resolve.look(opened.secret.expose()).await.unwrap();
+        let end = stored_end(&env, &opened).await;
+        assert_eq!(end, Some(START + UI_SESSION_LIFETIME));
+        env.advance(Duration::seconds(1));
+        let late = resolve.look(opened.secret.expose()).await;
+        assert!(matches!(late, Err(AppError::Unauthorized)));
+        env.advance(Duration::seconds(-1));
+        let resolved = resolve.execute(opened.secret.expose()).await.unwrap();
+        assert_eq!(looked.member, resolved.member);
+        RevokeToken::new(&env.deps)
+            .execute(&env.alice.actor, prefix)
+            .await
+            .unwrap();
+        let revoked = resolve.look(opened.secret.expose()).await;
+        assert!(matches!(revoked, Err(AppError::Unauthorized)));
     }
 
     #[tokio::test]

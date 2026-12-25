@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use thiserror::Error;
 use yw_domain::ids::{ItemId, MemberId, NoteId};
-use yw_domain::item::{Item, Note, NoteText};
+use yw_domain::item::{Item, Note, NoteFiles, NoteOrigin, NoteText, SendingKey};
 use yw_domain::run::RunKey;
 
 use crate::actor::Actor;
@@ -148,6 +148,8 @@ pub struct AddNoteInput {
     /// The key of a scripted note, so that sending it again answers the note it made; admins
     /// only.
     pub source_key: Option<SourceKey>,
+    /// The files its author sent ahead, which stand on the note from then on.
+    pub files: NoteFiles,
 }
 
 /// The note stored.
@@ -159,9 +161,9 @@ pub struct NoteMade {
     pub existing: bool,
 }
 
-/// Writes a note on an item. A note sent with a key the project already stores answers that
-/// note and changes nothing. Its author follows the item from then on, unless a program recorded
-/// the note under a key.
+/// Writes a note on an item. A note sent with a key the project already stores answers that note as
+/// it says now and changes nothing. Its author follows the item from then on, unless a program
+/// recorded the note.
 pub struct AddNote {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -184,16 +186,36 @@ impl AddNote {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration, or for a key given by a member who is not an
-    /// admin or uses the reserved run-note prefix. [`AppError::NotFound`] for an unknown item.
-    /// [`AppError::Store`] when the store fails.
+    /// admin or is kept for a run's notes or for what members send. [`AppError::NotFound`] for an unknown item.
+    /// [`AppError::File`] for a file that is not waiting to be sent with the note, which is then not
+    /// written. [`AppError::Store`] when the store fails.
     pub async fn execute(&self, actor: &Actor, input: AddNoteInput) -> Result<NoteMade, AppError> {
         actor.require_person()?;
         if let Some(key) = &input.source_key {
             actor.require_admin()?;
-            if key.as_str().starts_with(RUN_NOTE_PREFIX) {
+            if key.as_str().starts_with(RUN_NOTE_PREFIX) || key.is_of_sending() {
                 return Err(AppError::Forbidden);
             }
         }
+        self.write(actor, input, None).await
+    }
+
+    /// Writes the note under a key of the sending, which its author gives to each note they send: the
+    /// same key sent again to the item, after an answer that was lost, answers the note it made.
+    ///
+    /// # Errors
+    /// As [`AddNote::execute`]; [`AppError::Forbidden`] for a note that has a script's key too.
+    pub async fn execute_sent(
+        &self,
+        actor: &Actor,
+        mut input: AddNoteInput,
+        key: &SendingKey,
+    ) -> Result<NoteMade, AppError> {
+        actor.require_person()?;
+        if input.source_key.is_some() {
+            return Err(AppError::Forbidden);
+        }
+        input.source_key = Some(SourceKey::of_sending(actor.member, input.item, key));
         self.write(actor, input, None).await
     }
 
@@ -270,12 +292,21 @@ impl AddNote {
         let project = work.project_id();
         let id = NoteId(self.ids.next());
         let (note, events) = item.add_note(id, input.text, input.publish, member, now);
+        let mut files = Vec::new();
+        for id in input.files.iter() {
+            files.extend(work.file(project, id).await?);
+        }
+        input.files.go_with(&note, &files)?;
         work.insert_note(project, &note, input.source_key.as_ref())
             .await?;
+        for file in files {
+            work.put_on_note(project, file.id, note.id).await?;
+        }
         for event in events {
             work.record(now, event).await?;
         }
-        if input.source_key.is_none() {
+        let origin = input.source_key.map(|key| key.origin());
+        if origin.is_none_or(|origin| origin == NoteOrigin::ByHand) {
             work.follow(project, input.item, member, FollowedBy::Deed)
                 .await?;
         }

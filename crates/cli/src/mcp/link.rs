@@ -339,6 +339,8 @@ impl Link {
         let request = NoteRequest {
             text: input.text,
             publish: input.publish.unwrap_or(false),
+            files: Vec::new(),
+            key: None,
         };
         self.call(self.connection.client.note(item, &request)).await
     }

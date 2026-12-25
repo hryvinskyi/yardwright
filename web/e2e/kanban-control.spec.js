@@ -15,7 +15,7 @@ import { holdBack } from './hold-back.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { signIn } from './sign-in.js';
 import {
-  CHECKOUTS, applySettings, describeItem, endOrder, importItems, listenForRuns, runOn, startRun, takeOrder, widgetsSettings,
+  CHECKOUTS, applySettings, attachFile, describeItem, endOrder, importItems, listenForRuns, runOn, startRun, takeOrder, widgetsSettings,
 } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -101,12 +101,14 @@ test('an item changed under the open form is not given to agents before the pers
   const item = await readyItem(yw);
   const { url, adminToken: token } = yw;
   await describeItem(url, token, item, 'One row for each order.');
+  await attachFile(url, token, item, 'sheet.csv', '8812;49.00');
   await listenForRuns(url, token, CHECKOUTS.alice, MAC);
   await openBoard(page, yw, item);
   await dialog(page, 'Item widgets#42').getByRole('button', { name: 'Claim it…' }).click();
   const form = dialog(page, 'Claim widgets#42');
   const says = form.getByRole('region', { name: 'What your agents will work by' });
   await expect(says).toContainText('One row for each order.');
+  await expect(says).toContainText('They read its file too: sheet.csv');
 
   await describeItem(url, token, item, 'One row for each line of an order.');
   await form.getByRole('button', { name: 'Claim', exact: true }).click();

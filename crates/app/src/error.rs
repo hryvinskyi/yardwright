@@ -10,11 +10,11 @@ use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    ActionId, EventId, GrantId, ItemId, MessageId, NoteId, RunOrderId, SessionId, ThreadId,
+    ActionId, EventId, FileId, GrantId, ItemId, MessageId, NoteId, RunOrderId, SessionId, ThreadId,
 };
 use yw_domain::import::BatchRefused;
 use yw_domain::item::{
-    CreateRefused, ExternalRef, ItemError, ItemStatus, NoteRefused, ParentRefused,
+    CreateRefused, ExternalRef, FileRefused, ItemError, ItemStatus, NoteRefused, ParentRefused,
 };
 use yw_domain::member::ExternalLogin;
 use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
@@ -47,6 +47,9 @@ pub enum Missing {
     /// No such note on the item asked for.
     #[error("there is no note {0} on the item")]
     Note(NoteId),
+    /// No such file on the item asked for, or one the caller is not told of.
+    #[error("there is no file {0} on the item")]
+    File(FileId),
     /// No current run question owned by the caller.
     #[error("there is no current run question at that turn")]
     RunQuestion,
@@ -593,6 +596,9 @@ pub enum AppError {
     /// The note is not changed or deleted.
     #[error(transparent)]
     Note(#[from] NoteRefused),
+    /// The file is not attached, not sent with a note or not removed.
+    #[error(transparent)]
+    File(#[from] FileRefused),
     /// A value of an item is invalid, or the change asked of it is refused.
     #[error(transparent)]
     Item(#[from] ItemError),
@@ -837,6 +843,14 @@ impl AppError {
                 NoteRefused::NotYours => "forbidden",
                 NoteRefused::Stays(_) => "note_stays",
                 NoteRefused::EditedMeanwhile => "note_edited_meanwhile",
+            },
+            Self::File(refused) => match refused {
+                FileRefused::Empty | FileRefused::KeyTaken => "invalid_request",
+                FileRefused::TooLarge => "file_too_large",
+                FileRefused::TooMany { .. } | FileRefused::TooManyOnNote => "too_many_files",
+                FileRefused::Gone { .. } => "file_gone",
+                FileRefused::Full { .. } => "files_full",
+                FileRefused::NotYours => "forbidden",
             },
             Self::Item(refused) => refused.code(),
             Self::Batch(refused) => match refused {

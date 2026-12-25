@@ -49,8 +49,9 @@ pub struct StoredNote {
 }
 
 impl StoredNote {
-    /// How the note got into the project, as its key tells. A note a member wrote by hand has none,
-    /// and neither has a run's question or answer that an older client recorded: its words tell it.
+    /// How the note got into the project, as its key tells. A note without one was
+    /// written by hand, unless its words are those of a run's question or answer, which an older
+    /// client recorded.
     pub fn origin(&self) -> NoteOrigin {
         match &self.source_key {
             Some(key) => key.origin(),

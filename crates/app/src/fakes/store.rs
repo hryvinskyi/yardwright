@@ -20,12 +20,12 @@ use yw_domain::event::{Event, EventKind};
 use yw_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    BatchId, EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NotificationId, ProjectId,
-    SessionId, ThreadId,
+    BatchId, EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NoteId, NotificationId,
+    ProjectId, SessionId, ThreadId,
 };
 use yw_domain::item::{
-    EnvironmentName, EvidenceDigest, ExternalRef, Hold, HoldKind, ItemState, ItemStatus, Link,
-    ModuleName, Rank, Severity, Stage, Summary, WorkType,
+    EnvironmentName, EvidenceDigest, ExternalRef, FilePlace, Hold, HoldKind, ItemState, ItemStatus,
+    Link, ModuleName, Rank, Severity, Stage, Summary, WorkType,
 };
 use yw_domain::member::ExternalLogin;
 use yw_domain::message::{Ack, Importance, Recipients, SessionLabel, speaks_for};
@@ -43,6 +43,7 @@ use yw_domain::wide::WideAsk;
 use yw_domain::worktree::{PoolKey, WorktreePool};
 
 mod arrival;
+mod files;
 mod forge;
 mod index;
 mod ingest;
@@ -55,6 +56,7 @@ mod subtasks;
 mod tracker_tokens;
 
 use arrival::Arriving;
+use files::StoredFile;
 use forge::ForgeState;
 use index::IndexState;
 use ingest::IngestState;
@@ -117,6 +119,7 @@ struct State {
     hold_keys: BTreeMap<(ProjectId, SourceKey), HoldId>,
     notes: Vec<(ProjectId, StoredNote)>,
     reactions: Vec<(ProjectId, GivenReaction)>,
+    files: Vec<(ProjectId, StoredFile)>,
     news: NewsState,
     links: Vec<(ProjectId, Link)>,
     import_keys: BTreeMap<(ProjectId, SourceKey), ItemId>,
@@ -410,7 +413,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 51] = [
+        let checks: [(&'static str, bool); 52] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -675,6 +678,21 @@ impl State {
                             .notes
                             .iter()
                             .any(|(of, stored)| of == p && stored.note.id == given.note)
+                }),
+            ),
+            (
+                "a file",
+                self.files.iter().all(|(p, stored)| {
+                    let file = &stored.file;
+                    let on_note = |note: NoteId| {
+                        let mut notes = self.notes.iter();
+                        notes.any(|(of, stored)| of == p && stored.note.id == note)
+                    };
+                    let placed = match file.place {
+                        FilePlace::Note(note) => on_note(note),
+                        FilePlace::Item | FilePlace::Draft => true,
+                    };
+                    placed && item(*p, file.item) && member(*p, file.by)
                 }),
             ),
             (

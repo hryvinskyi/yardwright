@@ -123,7 +123,7 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
 export const DeleteNote = ({ item, pick }) => {
   const note = item?.notes.find((one) => String(one.id) === pick) ?? null;
   return [
-    h('p', { class: 'dim' }, 'It goes for everybody, and so do the reactions to it. The history keeps who deleted it and when, not what it said.'),
+    h('p', { class: 'dim' }, 'It goes for everybody, and so do the reactions to it and its files. The history keeps who deleted it and when, not what it said.'),
     note === null
       ? h('p', { class: 'dim' }, 'It is gone already.')
       : [

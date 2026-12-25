@@ -1,7 +1,7 @@
 //! How long a project's records are kept: conversations a while after their last message, the
 //! event log for less, a token's writes to the tracker for the hour they are counted over, a
-//! commit status the forge wrote while its commit heads an open pull request, and what one pass of
-//! the daily job removed.
+//! commit status the forge wrote while its commit heads an open pull request, a file sent ahead of a
+//! note for a day, and what one pass of the daily job removed.
 
 use std::collections::BTreeSet;
 
@@ -37,6 +37,9 @@ pub struct StepsPast {
 /// listener once it was last heard.
 pub const RUN_ORDERS_KEPT: Duration = Duration::days(7);
 
+/// How long a file a member sent ahead waits for the note it is for.
+pub const DRAFTS_KEPT: Duration = Duration::days(1);
+
 /// The moments before which the orders for members' machines, and their listeners, are past their
 /// date.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +67,8 @@ pub struct Cutoffs {
     pub run_steps: StepsPast,
     /// The orders for members' machines, and their listeners.
     pub run_orders: RunOrdersPast,
+    /// A file sent ahead of its note before this is past its date: the note was never sent.
+    pub drafts: OffsetDateTime,
 }
 
 impl Cutoffs {
@@ -83,6 +88,7 @@ impl Cutoffs {
                 refused: now - RUN_ORDERS_KEPT,
                 heard: now - RUN_ORDERS_KEPT,
             },
+            drafts: now - DRAFTS_KEPT,
         }
     }
 }

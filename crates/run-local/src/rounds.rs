@@ -299,6 +299,7 @@ impl Rounds<'_> {
             },
             budget: run.limits().budget_left(run.spent()),
             profile: &self.settings.implementer_profile,
+            readable: item.files.map(|files| files.folder.as_path()),
         };
         if let Err(error) = fs::remove_file(self.records.join(HOOKS_SEEN))
             && error.kind() != io::ErrorKind::NotFound
@@ -454,6 +455,7 @@ impl Rounds<'_> {
             work: Work::Review,
             budget: run.limits().budget_left(run.spent()),
             profile: &self.settings.reviewer_profile,
+            readable: item.files.map(|files| files.folder.as_path()),
         };
         let launched = self.agents.launch(
             self.reviewer,

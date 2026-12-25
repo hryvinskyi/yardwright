@@ -8,6 +8,8 @@
 
 import { useClaim } from './kanban-claim-form.js';
 import { DeleteNote } from './kanban-comment-forms.js';
+import { useDropZone } from './kanban-attach-view.js';
+import { RemoveFile } from './kanban-files.js';
 import { STOPS_ID, Why } from './kanban-form-parts.js';
 import { Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
 import { newItem } from './kanban-new-form.js';
@@ -40,6 +42,7 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
  * @property {import('./kanban-brief.js').Brief} brief what the item of a claim says to do
  * @property {Entries} draft what was typed before the form was closed unsent
  * @property {readonly import('./kanban-requests.js').Similar[]} similar the items to answer about
+ * @property {import('./kanban-uploads.js').Attaching} attaching the files that go with it
  */
 
 /**
@@ -81,6 +84,7 @@ const explained = (words) => () => [words === undefined ? null : h('p', { class:
  * @property {boolean} [ends] whether it ends the item or its run
  * @property {boolean} [wide]
  * @property {boolean} [keeps] whether it keeps what was typed when it is closed
+ * @property {boolean} [attaches] whether files can go with it
  * @property {(props: BodyProps) => Fields} useFields a hook, called on every draw of its dialog
  */
 
@@ -88,7 +92,7 @@ const explained = (words) => () => [words === undefined ? null : h('p', { class:
 
 /** @type {Readonly<Record<Asking, Dialog>>} */
 const DIALOGS = Object.freeze({
-  new: { title: (_, pick, cards) => titleOfNew(pick, cards), send: 'Create', wide: true, keeps: true, useFields: newItem },
+  new: { title: (_, pick, cards) => titleOfNew(pick, cards), send: 'Create', wide: true, keeps: true, attaches: true, useFields: newItem },
   claim: { title: (label) => `Claim ${label}`, send: 'Claim', useFields: useClaim },
   stop: { title: (label) => `Stop the run of ${label}`, send: 'Stop the run', ends: true, useFields: aboutRun('stop') },
   resume: { title: (label) => `Have the run of ${label} go on`, send: 'Have it go on', useFields: aboutRun('resume') },
@@ -126,6 +130,7 @@ const DIALOGS = Object.freeze({
   'drop-pr': { title: () => 'Take back a pull request', send: 'Take it back', useFields: always(DropPull) },
   write: { title: (_, pick) => `Write to ${pick}`, send: 'Send', keeps: true, useFields: always(WriteTo) },
   'delete-note': { title: () => 'Delete a comment', send: 'Delete', ends: true, useFields: always(DeleteNote) },
+  'remove-file': { title: () => 'Remove a file', send: 'Remove', ends: true, useFields: always(RemoveFile) },
   unlink: { title: () => 'Take back a link', send: 'Take it back', useFields: unlink },
 });
 
@@ -153,7 +158,9 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, ask
   const [subject] = useState(() => (id === null ? null : { id, label: card?.ticket.label ?? `#${id}` }));
   const [draft] = useState(() => kanban.draft(ask, id, pick));
   const { busy, waits, why, similar, onSubmit } = useSending({ kanban, ask, subject, pick });
-  const { fields, stops, title = card?.title } = dialog.useFields({ board, id, card, item, pick, control, looked, brief, draft, similar });
+  const attaching = kanban.attaching(ask, id, pick);
+  const { fields, stops, title = card?.title } = dialog.useFields({ board, id, card, item, pick, control, looked, brief, draft, similar, attaching });
+  const { over, takes } = useDropZone(dialog.attaches === true ? attaching : null);
   const beside = useCloseBeside(kanban.dismiss);
 
   /** Keeps what the form says now; the locked fields of a request on its way say nothing. */
@@ -190,6 +197,8 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, ask
       'form',
       {
         ref: form,
+        class: over ? 'is-over' : undefined,
+        ...takes,
         onSubmit: (/** @type {SubmitEvent} */ event) => {
           if (stops === null) {
             keep();

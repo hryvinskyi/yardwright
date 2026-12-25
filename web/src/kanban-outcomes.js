@@ -77,6 +77,7 @@ const SAID = Object.freeze({
   'edit-note': () => 'Saved.',
   'delete-note': (_, body) => (body.removed === false ? 'The comment was gone already.' : 'The comment is deleted.'),
   react: () => '',
+  'remove-file': (_, body) => (body.removed === false ? 'The file was gone already.' : 'The file is removed.'),
   follow: ({ label }) => `You follow ${label}. What others do to it is in your News.`,
   unfollow: ({ label }) => `You do not follow ${label} any more.`,
   claim: ({ label }, body) => (body.order === undefined
@@ -131,10 +132,12 @@ const SAID = Object.freeze({
 export const saidOf = (ask, subject, body, filled, nameOf) => SAID[ask](subject, isRecord(body) ? body : {}, filled, nameOf);
 
 /**
- * What a person reads when a request got no answer, for those whose outcome the board does not show.
+ * What a person reads when a request got no answer, where looking at the board is not the way on.
  * @type {Readonly<Partial<Record<Ask, string>>>}
  */
 const UNSEEN = Object.freeze({
+  new: 'No answer came, so it may or may not be created. Send it again as it is: nothing is created twice.',
+  note: 'No answer came, so the comment may or may not be there. Send it again as it is: it is added once.',
   write: 'No answer came, so the message may or may not be sent. Look for it in your Inbox before you send it again.',
 });
 
@@ -153,6 +156,16 @@ export const unansweredText = (ask) => UNSEEN[ask]
  */
 export const createdItem = (body) => parseId(record(record(body, '$').item, '$.item').id, '$.item.id');
 
+/** The refusal of a comment one of whose files the server does not keep for it any more. */
+export const FILE_GONE = 'file_gone';
+
+/**
+ * The files such a refusal names; none for any other.
+ * @param {Readonly<Record<string, unknown>>} details the refusal's details
+ * @returns {readonly number[]}
+ */
+export const goneIn = ({ files }) => (files === undefined ? [] : list(parseId)(files, '$.files'));
+
 /** The refusal of a start whose item says something else than the person who asked read. */
 export const ITEM_CHANGED = 'run_item_changed';
 
@@ -169,6 +182,9 @@ const REFUSALS = Object.freeze({
     : `${String(holder)} holds ${String(area)}. Leave it out, or ask them to give it up.`),
   held: (details) => `${String(details.holder)} claimed it a moment ago.`,
   [ITEM_CHANGED]: () => 'Somebody changed the item after this form was opened. Read what it says now, then ask again.',
+  [FILE_GONE]: (details) => (goneIn(details).length > 1
+    ? 'The server does not have some of the files any more. Send the comment again, and they go with it.'
+    : 'The server does not have one of the files any more. Send the comment again, and the file goes with it.'),
   note_edited_meanwhile: () => 'This comment was changed after you began. Read what it says now, then save again.',
   project_moved: () => 'This project moved to another server. Here it can only be read.',
 });

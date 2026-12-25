@@ -145,8 +145,11 @@ const WhatItSays = ({ brief: { item } }) => (item === null ? null : h(
   { class: 'brief', 'aria-labelledby': BRIEF_ID },
   h('h3', { id: BRIEF_ID }, 'What your agents will work by'),
   item.summary === null
-    ? h('p', { class: 'hint' }, 'Nobody described it yet, so they have its title only.')
+    ? h('p', { class: 'hint' }, `Nobody described it yet, so they have its title${item.files.length === 0 ? '' : ' and its files'} only.`)
     : h('p', { class: 'brief__text', tabIndex: 0 }, plain(item.summary)),
+  item.files.length === 0
+    ? null
+    : h('p', { class: 'brief__files' }, `They read its ${item.files.length === 1 ? 'file' : `${item.files.length} files`} too: `, item.files.map(({ id, name }, at) => [at === 0 ? '' : ', ', h('span', { class: 'brief__file', key: id }, name)])),
   h('input', { type: 'hidden', name: 'seen', value: item.digest }),
 ));
 

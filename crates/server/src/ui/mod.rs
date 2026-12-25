@@ -44,6 +44,7 @@ mod claims;
 mod conversation;
 mod cookies;
 mod counted;
+pub mod files;
 mod inbox;
 mod item;
 mod kanban;
@@ -80,7 +81,7 @@ use serde::Deserialize;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::http::AppState;
-use crate::ui::links::query_value;
+use crate::percent::query_value;
 
 pub use api::FORM_TOKEN_HEADER;
 pub use assets::BUNDLE_HASH;

@@ -4,6 +4,7 @@
 
 mod aggregate;
 mod error;
+mod file;
 mod hold;
 mod link;
 mod note;
@@ -31,6 +32,10 @@ pub use aggregate::{
     FieldChange, FieldEdit, Item, ItemChanges, ItemField, ItemState, Queued, placement,
 };
 pub use error::ItemError;
+pub use file::{
+    AttachedFile, FileKind, FileName, FilePlace, FileRefused, FileRoom, FileSize, NoteFiles,
+    SendingKey,
+};
 pub use hold::{
     DeploymentContents, Fact, Hold, HoldKind, ItemMilestone, LiftReason, Lifts, NeedsPerson,
     Reaches, UntilCommit, UntilItem, WaitFor, wait_for,

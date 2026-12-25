@@ -493,7 +493,7 @@ test('the form of a new item opened again while it is on its way is locked, and 
   await form.getByLabel('Title').fill('Export orders as CSV');
   await againWhileSending();
   lose();
-  await expect(form.getByRole('alert')).toContainText('this may or may not be done');
+  await expect(form.getByRole('alert')).toContainText('nothing is created twice');
   await expect(form.getByLabel('Title')).toBeEnabled();
 
   await page.unroute('**/ui/api/items');

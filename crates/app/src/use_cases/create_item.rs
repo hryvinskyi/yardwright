@@ -8,7 +8,7 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{
     ChangeReason, ExternalRef, ItemRepository, ItemStatus, LinkKind, Listed, NameList, Priority,
-    Severity, SimilarAnswer, Stage, Summary, Title, decide_create_item,
+    SendingKey, Severity, SimilarAnswer, Stage, Summary, Title, decide_create_item,
 };
 use yw_domain::member::ExternalLogin;
 use yw_domain::ref_scheme::RefSchemeRegistry;
@@ -75,8 +75,8 @@ pub struct CreateItemInput {
     pub summary: Summary,
     /// The item it is part of.
     pub parent: Option<ItemId>,
-    /// The key of the scripted write that creates it, which only an admin gives: the item a key
-    /// was given to is answered as it is, so a script run twice creates each item once.
+    /// The key of the write that creates it: the item a key was given to is answered as it is, so a
+    /// script run twice creates each item once. A script's key only an admin gives.
     pub import_key: Option<SourceKey>,
     /// The repository it belongs to, by its id (`api`) or its remote's path (`acme/api`): one the
     /// project lists, and the one its reference names when that names one.
@@ -109,6 +109,12 @@ impl CreateItemInput {
             answers: Vec::new(),
             similarity: SimilarityCheck::Ask,
         }
+    }
+
+    /// Whether a script creates it, and no member by hand.
+    fn is_scripted(&self) -> bool {
+        let key = self.import_key.as_ref();
+        key.is_some_and(|key| !key.is_of_sending())
     }
 
     /// The answer given about `item`, when one was.
@@ -216,8 +222,8 @@ pub struct SimilarCandidate {
 /// publishes — the importer's, an admin's scripted one — files its opening for the worker in the
 /// transaction that creates the item.
 ///
-/// A person follows the item they create, unless they name a reference or an import key: such an
-/// item mirrors work that somebody else described.
+/// A person follows the item they create, unless they name a reference or a script creates it: such
+/// an item mirrors work that somebody else described.
 pub struct CreateItem {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -248,7 +254,7 @@ impl CreateItem {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an import key, or a skipped similarity check, from anyone but an
-    /// admin; [`AppError::SimilarItems`] naming the similar open items still unanswered;
+    /// admin, and for an import key kept for what members send; [`AppError::SimilarItems`] naming the similar open items still unanswered;
     /// [`AppError::UnlistedRepository`] for a repository the project does not list;
     /// [`AppError::Create`] for a person naming an unlisted repository by reference, or a
     /// reference naming another repository than the one asked for; [`AppError::Item`] for a
@@ -261,7 +267,41 @@ impl CreateItem {
         actor: &Actor,
         input: CreateItemInput,
     ) -> Result<CreatedItem, AppError> {
-        if input.import_key.is_some() || matches!(input.similarity, SimilarityCheck::Skip(_)) {
+        if let Some(key) = &input.import_key {
+            actor.require_admin()?;
+            if key.is_of_sending() {
+                return Err(AppError::Forbidden);
+            }
+        }
+        self.find_or_create(actor, input).await
+    }
+
+    /// Creates the item under a key of the sending, which a member gives to each item they send: the
+    /// same key sent again, after an answer that was lost, answers the item it made.
+    ///
+    /// # Errors
+    /// As [`CreateItem::execute`]; [`AppError::Forbidden`] for an integration, and for an item that
+    /// has an import key too.
+    pub async fn execute_sent(
+        &self,
+        actor: &Actor,
+        mut input: CreateItemInput,
+        key: &SendingKey,
+    ) -> Result<CreatedItem, AppError> {
+        actor.require_person()?;
+        if input.import_key.is_some() {
+            return Err(AppError::Forbidden);
+        }
+        input.import_key = Some(SourceKey::of_new_item(actor.member, key));
+        self.find_or_create(actor, input).await
+    }
+
+    async fn find_or_create(
+        &self,
+        actor: &Actor,
+        input: CreateItemInput,
+    ) -> Result<CreatedItem, AppError> {
+        if matches!(input.similarity, SimilarityCheck::Skip(_)) {
             actor.require_admin()?;
         }
         if let Some(found) = self.found(actor, &input).await? {
@@ -385,7 +425,7 @@ impl CreateItem {
         actor: &Actor,
         input: &CreateItemInput,
     ) -> Result<Option<Ready>, AppError> {
-        if !asks(actor, input) || input.import_key.is_some() || !self.publisher.connected() {
+        if !asks(actor, input) || input.is_scripted() || !self.publisher.connected() {
             return Ok(None);
         }
         let mut read = Work::begin_reading_for(&*self.store, actor).await?;
@@ -476,6 +516,7 @@ impl CreateItem {
         let module = listed(input.module.as_deref(), lists)?;
         let environment = listed(input.environment.as_deref(), lists)?;
         let work_type = listed(input.work_type.as_deref(), lists)?;
+        let made_by_hand = input.external_ref.is_none() && !input.is_scripted();
         let mut item = ItemRecord::new(
             ItemId(self.ids.next()),
             input.external_ref,
@@ -523,7 +564,6 @@ impl CreateItem {
         for (to, kind) in links {
             record_link(&mut work, item.id, *to, *kind, actor.member, now).await?;
         }
-        let made_by_hand = item.external_ref.is_none() && input.import_key.is_none();
         if made_by_hand && actor.role.is_person() {
             work.follow(actor.project, item.id, actor.member, FollowedBy::Deed)
                 .await?;

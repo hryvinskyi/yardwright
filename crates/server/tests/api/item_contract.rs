@@ -531,6 +531,59 @@ async fn a_note_is_kept_and_only_an_admin_may_give_it_a_source_key() {
 }
 
 #[tokio::test]
+async fn what_a_member_makes_under_a_key_of_its_sending_is_made_once() {
+    let team = Team::new().await;
+    let item = team.world.item(&team.alice, None, "Refund rounding").await;
+    let of_item = |what: &str| format!("/v1/items/{item}/{what}");
+    let note = |text| json!({"text": text, "key": "s-1"});
+    let hold = |text| json!({"text": text, "until": {"kind": "needs_person"}, "key": "s-1"});
+    let new = |title| json!({"title": title, "key": "s-1"});
+    let sendings = [
+        (of_item("notes"), "note", note("It rounds."), note("Seen.")),
+        (of_item("holds"), "hold", hold("The rule"), hold("The rate")),
+        (
+            "/v1/items".to_owned(),
+            "item",
+            new("Export the orders"),
+            new("Late fees"),
+        ),
+    ];
+    for (path, made, mut his, hers) in sendings {
+        let send = async |who: &Person, body: &Value| {
+            let answer = team.world.post(who, &path, body.clone()).await;
+            (answer.status, answer.body[made]["id"].clone())
+        };
+        let (status, first) = send(&team.bob, &his).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}: {first}");
+        assert_eq!(send(&team.bob, &his).await, (StatusCode::OK, first.clone()));
+        let (status, another) = send(&team.alice, &hers).await;
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "{made}: a key is its sender's own"
+        );
+        assert_ne!(another, first);
+
+        his["key"] = json!("S 1");
+        let refused = team.world.post(&team.bob, &path, his).await;
+        assert_error(
+            &refused,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_request",
+        );
+        assert_eq!(refused.body["error"]["details"]["field"], "key", "{made}");
+    }
+    let both = json!({"text": "It rounds.", "key": "s-1", "source_key": "board:7"});
+    let refused = team.world.post(&team.alice, &of_item("notes"), both).await;
+    assert_error(
+        &refused,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+    );
+    assert_eq!(refused.body["error"]["details"]["field"], "key");
+}
+
+#[tokio::test]
 async fn people_can_replay_their_run_note_without_replacing_or_adopting_another_members_note() {
     let team = Team::new().await;
     let item = team

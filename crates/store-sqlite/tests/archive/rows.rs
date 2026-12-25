@@ -37,6 +37,12 @@ INSERT INTO item_notes VALUES
 INSERT INTO note_reactions VALUES
     ({p}, ~62, ~12, 'looking', 1026),
     ({p}, ~62, ~11, 'agree', 1026);
+INSERT INTO item_files VALUES
+    ({p}, ~65, ~51, 'note', ~62, 'sort.png', 'png', 4, ~11, 1027, 'key-65'),
+    ({p}, ~66, ~51, 'draft', NULL, 'later.txt', 'text', 5, ~12, 1028, 'key-66');
+INSERT INTO file_contents VALUES
+    ({p}, ~65, x'89504e47'),
+    ({p}, ~66, CAST('later' AS BLOB));
 INSERT INTO item_evidence VALUES
     ({p}, ~51, ~11, 1022, 'The second page repeats the first', 'b'),
     ({p}, ~51, ~12, 1022, 'The log names no sort', 'a');

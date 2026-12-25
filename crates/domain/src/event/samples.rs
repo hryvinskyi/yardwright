@@ -10,8 +10,8 @@ use crate::grant::GrantDecision;
 use crate::handover::WithdrawReason;
 use crate::ids::{HoldId, NoteId};
 use crate::item::{
-    ChangeReason, EvidenceDigest, FieldChange, HoldKind, HoldText, ItemField, ItemMilestone,
-    LiftReason, LinkKind, Rank, Reaction, Stage, UntilItem,
+    ChangeReason, EvidenceDigest, FieldChange, FileName, HoldKind, HoldText, ItemField,
+    ItemMilestone, LiftReason, LinkKind, Rank, Reaction, Stage, UntilItem,
 };
 use crate::radar::{OrderRule, OverlapOrder};
 use crate::report::{DayCounts, Feedback, FeedbackReason, ReportDay};
@@ -420,6 +420,18 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             by: ALICE,
             reaction: Reaction::Looking,
             given: true,
+        }),
+        EventKind::FileAttached(HandledFile {
+            item: ITEM,
+            file: FileId(21),
+            by: BOB,
+            name: FileName::parse("rates.png").unwrap(),
+        }),
+        EventKind::FileRemoved(HandledFile {
+            item: ITEM,
+            file: FileId(21),
+            by: ALICE,
+            name: FileName::parse("rates.png").unwrap(),
         }),
         EventKind::Linked(Linked {
             from: OTHER,

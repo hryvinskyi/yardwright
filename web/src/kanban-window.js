@@ -7,6 +7,8 @@
 import { claimPage } from './kanban-card-work.js';
 import { columnName } from './kanban-columns.js';
 import { Comments } from './kanban-comments.js';
+import { useDropZone } from './kanban-attach-view.js';
+import { Files } from './kanban-files.js';
 import { sendAtOnce } from './kanban-form-sending.js';
 import { EditForm } from './kanban-item-forms.js';
 import { CardMenu } from './kanban-menu.js';
@@ -233,13 +235,15 @@ function Body(props) {
     edited.current = editing;
   }, [editing]);
 
+  const attaching = kanban.attachingTo(item.id);
+  const { over, takes } = useDropZone(writable ? attaching : null);
   const open = item.holding.kind === 'held' || (card !== null && card.done === null);
   return h(
     'div',
     { class: 'sheet__body' },
     h(
       'div',
-      { class: 'sheet__main' },
+      { class: `sheet__main${over ? ' is-over' : ''}`, ...takes },
       h('h2', { class: 'item-title', tabIndex: -1 }, h(Linked, { text: item.title, open: kanban.open })),
       writable && card !== null && card.done === null ? h(Steps, { ...props, card }) : null,
       refusal,
@@ -258,6 +262,7 @@ function Body(props) {
             : null,
           children: h('p', { class: 'prose' }, item.summary === null ? 'Nobody described it yet.' : h(Linked, { text: item.summary, open: kanban.open })),
         }),
+      h(Files, { kanban, item, attaching, writable, now }),
       h(Relations, { kanban, item, writable, open }),
       h(Pulls, { kanban, item, records: writable && card !== null && recordsPulls(card) }),
       h(Work, { item, open: kanban.open }),

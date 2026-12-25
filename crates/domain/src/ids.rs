@@ -54,6 +54,10 @@ id_type!(
     NoteId
 );
 id_type!(
+    /// A file attached to a work item.
+    FileId
+);
+id_type!(
     /// Something a member asked of their own machine from the browser.
     RunOrderId
 );

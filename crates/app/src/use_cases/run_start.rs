@@ -49,7 +49,8 @@ impl StartScene {
         let opening = existing_item(work, item)
             .await?
             .claim_opening(settings.tracker());
-        let digest = digest_of_item(work.aggregate(item).await?.state())?;
+        let files = work.files_of(project, item).await?;
+        let digest = digest_of_item(work.aggregate(item).await?.state(), &files)?;
         let claim = match work.claim(project, item).await? {
             Some(claim) => {
                 let holder = Names::load(work).await?.handle(claim.member)?;

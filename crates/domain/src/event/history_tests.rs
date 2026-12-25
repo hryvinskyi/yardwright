@@ -45,10 +45,10 @@ fn a_field_change_is_stored_with_its_author_reason_and_each_fields_old_and_new_v
     );
 }
 
-/// Every kind that is part of an item's history: its field changes, order, holds, notes, links,
+/// Every kind that is part of an item's history: its field changes, order, holds, notes, files, links,
 /// drops, stage moves, evidence and publication, its dependencies, the lifecycle of the claims on
 /// it, and every event its pull requests are read from.
-const KEPT: [&str; 32] = [
+const KEPT: [&str; 34] = [
     "item_created",
     "item_updated",
     "item_changed",
@@ -58,6 +58,8 @@ const KEPT: [&str; 32] = [
     "note_added",
     "note_changed",
     "note_removed",
+    "file_attached",
+    "file_removed",
     "linked",
     "unlinked",
     "item_dropped",

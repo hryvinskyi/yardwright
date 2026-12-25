@@ -84,3 +84,25 @@ test('a read given up by the page is no failure to show', async () => {
   });
   await assert.rejects(gateway.board(given.signal), { name: 'AbortError' });
 });
+
+const TO = { item: 7, name: 'звіт за день.csv', key: 'k1', draft: true };
+
+test('a file goes as its bytes, under its name and the token of the page', async () => {
+  const { gateway, sent } = door(json(201, { file: { id: 3 } }));
+  const answer = await gateway.upload(TO, new Blob(['a;b']), new AbortController().signal);
+  assert.deepEqual(answer, { kind: 'ok', body: { file: { id: 3 } } });
+  const [{ url, init } = { url: '', init: {} }] = sent;
+  const { pathname, searchParams } = new URL(url, 'https://yw.example.com');
+  assert.equal(pathname, '/ui/api/items/7/files');
+  assert.deepEqual(Object.fromEntries(searchParams), { name: 'звіт за день.csv', key: 'k1', draft: 'true' });
+  assert.equal(new Headers(init.headers).get('x-form-token'), 'form-token');
+  assert.equal(new Headers(init.headers).get('content-type'), 'application/octet-stream');
+  assert.equal(await new Response(init.body).text(), 'a;b');
+});
+
+test('a file that cannot be read on the computer any more is refused before anything is sent', async () => {
+  const { gateway, sent } = door(json(201, {}));
+  const moved = /** @type {Blob} */ ({ arrayBuffer: () => Promise.reject(new DOMException('moved', 'NotReadableError')) });
+  assert.equal((await gateway.upload(TO, moved, new AbortController().signal)).kind, 'refused');
+  assert.equal(sent.length, 0);
+});

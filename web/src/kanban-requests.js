@@ -9,8 +9,8 @@ import { formValues, touched } from './kanban-filled.js';
 /**
  * `part-of` and `apart` say what an item is part of and that it is no longer; `wait` and `wait-no-more`
  * what it waits for; `link` and `unlink` how it relates to another; `edit-note`, `delete-note` and
- * `react` are about one comment; `follow` and `unfollow` begin and end the news of an item.
- * @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'edit-note' | 'delete-note' | 'react' | 'withdraw'
+ * `react` are about one comment; `remove-file` about one file, of the item or of a comment; `follow` and `unfollow` begin and end the news of an item.
+ * @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'edit-note' | 'delete-note' | 'react' | 'remove-file' | 'withdraw'
  *   | 'follow' | 'unfollow'
  *   | 'part-of' | 'apart' | 'wait' | 'wait-no-more' | 'link' | 'unlink' | 'drop-pr'} Ask
  */
@@ -24,7 +24,11 @@ import { formValues, touched } from './kanban-filled.js';
 /** An open item that looks like the one being created. @typedef {{ id: number, title: string }} Similar */
 
 /** @typedef {import('./kanban-filled.js').Filled} Filled */
-/** @typedef {import('./kanban-gateway.js').Change} Change */
+/**
+ * A change, and whether it makes something new: sent twice, it would be made twice, but for a key
+ * that names the sending.
+ * @typedef {import('./kanban-gateway.js').Change & { makes?: true }} Change
+ */
 
 /** The start of the name of the field that answers how an item relates to a similar one. */
 export const ANSWER = 'answer-';
@@ -144,6 +148,7 @@ const ofRun = (kind) => (_, filled) => (filled.text('run') === ''
  */
 const CHANGES = Object.freeze({
   new: (_, filled, similar) => ({
+    makes: true,
     method: 'POST',
     path: '/items',
     body: {
@@ -163,9 +168,14 @@ const CHANGES = Object.freeze({
       : { method: 'PATCH', path: `/items/${subject.id}`, body: { ...changes, reason: filled.text('reason') } };
   },
   note: ({ id }, filled) => ({
+    makes: true,
     method: 'POST',
     path: `/items/${id}/notes`,
-    body: { text: filled.text('text'), ...(filled.text('publish') === '' ? {} : { publish: true }) },
+    body: {
+      text: filled.text('text'),
+      ...(filled.text('publish') === '' ? {} : { publish: true }),
+      ...(filled.all('file').length === 0 ? {} : { files: filled.all('file').map(Number) }),
+    },
   }),
   'edit-note': ({ id }, filled) => ({
     method: 'PATCH',
@@ -175,6 +185,9 @@ const CHANGES = Object.freeze({
   'delete-note': ({ id }, filled) => (filled.text('note') === ''
     ? null
     : { method: 'DELETE', path: `/items/${id}/notes/${filled.text('note')}` }),
+  'remove-file': ({ id }, filled) => (filled.text('file') === ''
+    ? null
+    : { method: 'DELETE', path: `/items/${id}/files/${filled.text('file')}` }),
   follow: ({ id }) => ({ method: 'PUT', path: `/items/${id}/follow` }),
   unfollow: ({ id }) => ({ method: 'DELETE', path: `/items/${id}/follow` }),
   react: ({ id }, filled) => ({
@@ -191,6 +204,7 @@ const CHANGES = Object.freeze({
   hold: ({ id }, filled) => (filled.text('until') === 'until_item' && filled.text('reaches') === 'done'
     ? { method: 'POST', path: `/items/${id}/dependencies`, body: { blocked_by: Number(filled.text('item')) } }
     : {
+      makes: true,
       method: 'POST',
       path: `/items/${id}/holds`,
       body: { until: WAITS[filled.text('until')]?.(filled), text: filled.text('text') },

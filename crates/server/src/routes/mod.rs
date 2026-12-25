@@ -8,6 +8,7 @@ pub mod dependencies;
 pub mod edit_check;
 pub mod escalations;
 pub mod events;
+pub mod files;
 pub mod grants;
 pub mod item_work;
 pub mod items;

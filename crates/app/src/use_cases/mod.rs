@@ -7,6 +7,7 @@ mod add_note;
 mod apply_fact;
 mod apply_settings;
 mod ask_grant;
+mod attach_file;
 mod authenticate;
 mod change_note;
 mod claim_ending;
@@ -45,6 +46,7 @@ mod link_items;
 mod list_claims;
 mod list_completed;
 mod list_events;
+mod list_files;
 mod list_items;
 mod list_members;
 mod list_threads;
@@ -56,6 +58,7 @@ mod news;
 mod no_session;
 mod notify;
 mod on_behalf;
+mod open_file;
 mod open_queue;
 mod open_ui_session;
 mod operate_project;
@@ -72,6 +75,7 @@ mod ready;
 mod register_session;
 mod release;
 mod remove_dependency;
+mod remove_file;
 mod remove_member;
 mod remove_note;
 mod reopen_project;
@@ -113,13 +117,16 @@ mod worktrees;
 mod writing;
 
 #[cfg(test)]
+mod files_tests;
+#[cfg(test)]
 mod moved_mid_pass_tests;
 #[cfg(test)]
 mod run_orders_tests;
 #[cfg(test)]
+mod sending_tests;
+#[cfg(test)]
 pub(crate) mod testing;
 
-pub use crate::evidence::digest_of_item;
 pub use crate::publishing::IssueState;
 pub use ack::{AckMessage, Acknowledged};
 pub use add_dependency::{AddDependency, DependencyChange, DependencyInput};
@@ -127,6 +134,7 @@ pub use add_note::{AddNote, AddNoteInput, InvalidRunNote, NoteMade, RunNote, Run
 pub use apply_fact::{ApplyFact, DeploymentFact, FactApplied};
 pub use apply_settings::{AppliedSettings, ApplySettings};
 pub use ask_grant::{AskGrant, AskGrantInput, AskGrantResult, GrantAsked, GrantedByDibs};
+pub use attach_file::{AttachFile, AttachFileInput, FileMade};
 pub use authenticate::Authenticate;
 pub use change_note::{ChangeNote, ChangeNoteInput, ChangedNote};
 pub use claim_item::{
@@ -178,6 +186,7 @@ pub use link_items::{LinkItems, LinkItemsInput, LinkMade};
 pub use list_claims::ListClaims;
 pub use list_completed::{CompletedItem, ListCompleted, MAX_COMPLETED};
 pub use list_events::{EventCursor, EventPage, ListEvents, MAX_PAGE};
+pub use list_files::{FilesListed, ListFiles};
 pub use list_items::{ItemListQuery, ItemQuery, ItemsPage, ListItems, ListedItem};
 pub use list_members::ListMembers;
 pub use list_threads::ListThreads;
@@ -192,6 +201,7 @@ pub use notify::{
     LinkReport, ManageChannels, NotifySweep, SendNotifications, SendReport, TakeChannelLinks,
     TickNotifications,
 };
+pub use open_file::OpenFile;
 pub use open_ui_session::{OpenUiSession, OpenedUiSession, UI_SESSION_LIFETIME};
 pub use operate_project::OperateProject;
 pub use post_message::{PostMessage, PostMessageInput, PostedMessage};
@@ -208,6 +218,7 @@ pub use ready::{ExcludedEntry, NamedNotReady, Ready, ReadyEntry, ReadyPage, Read
 pub use register_session::{RegisterSession, RegisterSessionInput};
 pub use release::Release;
 pub use remove_dependency::RemoveDependency;
+pub use remove_file::RemoveFile;
 pub use remove_member::{RemoveMember, RemovedMember};
 pub use remove_note::RemoveNote;
 pub use reopen_project::{ReopenError, ReopenProject};
@@ -323,6 +334,14 @@ pub struct UseCases {
     pub remove_note: RemoveNote,
     /// See [`ReactToNote`].
     pub react_to_note: ReactToNote,
+    /// See [`AttachFile`].
+    pub attach_file: AttachFile,
+    /// See [`ListFiles`].
+    pub list_files: ListFiles,
+    /// See [`OpenFile`].
+    pub open_file: OpenFile,
+    /// See [`RemoveFile`].
+    pub remove_file: RemoveFile,
     /// See [`FollowItem`].
     pub follow_item: FollowItem,
     /// See [`News`].
@@ -545,6 +564,10 @@ impl UseCases {
             change_note: ChangeNote::new(deps),
             remove_note: RemoveNote::new(deps),
             react_to_note: ReactToNote::new(deps),
+            attach_file: AttachFile::new(deps),
+            list_files: ListFiles::new(deps),
+            open_file: OpenFile::new(deps),
+            remove_file: RemoveFile::new(deps),
             follow_item: FollowItem::new(deps),
             news: News::new(deps),
             link_items: LinkItems::new(deps),

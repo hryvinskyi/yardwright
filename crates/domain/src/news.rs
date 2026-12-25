@@ -32,6 +32,7 @@ impl EventKind {
             | Self::HoldSet(_)
             | Self::HoldLifted(_)
             | Self::NoteAdded(_)
+            | Self::FileAttached(_)
             | Self::Linked(_)
             | Self::Unlinked(_)
             | Self::ItemDropped(_)
@@ -87,6 +88,7 @@ impl EventKind {
             | Self::NoteChanged(_)
             | Self::NoteRemoved(_)
             | Self::NoteReacted(_)
+            | Self::FileRemoved(_)
             | Self::EvidenceGiven(_)
             | Self::ItemPublished(_) => false,
         }
@@ -130,6 +132,7 @@ impl EventKind {
             Self::NoteChanged(e) => Some(e.by),
             Self::NoteRemoved(e) => Some(e.by),
             Self::NoteReacted(e) => Some(e.by),
+            Self::FileAttached(e) | Self::FileRemoved(e) => Some(e.by),
             Self::Linked(e) => Some(e.by),
             Self::Unlinked(e) => Some(e.by),
             Self::ItemDropped(e) => Some(e.by),

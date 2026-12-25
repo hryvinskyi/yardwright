@@ -664,6 +664,8 @@ mod archive {
              ALTER TABLE item_notes DROP COLUMN edited_at; \
              ALTER TABLE event_items DROP COLUMN news; \
              ALTER TABLE event_items DROP COLUMN done_by; \
+             DROP TABLE file_contents; \
+             DROP TABLE item_files; \
              DROP TABLE note_reactions; \
              DROP TABLE item_followers; \
              DROP TABLE news_read; \

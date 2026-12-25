@@ -35,11 +35,12 @@ use crate::auth::{Authed, Caller};
 use crate::error::ApiError;
 use crate::fields::{item_in_body, item_in_path, parse_required};
 use crate::http::AppState;
+use crate::routes::files::{self, let_go_by};
 use crate::routes::{claims, dependencies, item_work, items, news, notes, review, threads};
 use crate::ui::kanban;
 use crate::ui::run_control;
 use crate::ui::run_feed;
-use crate::ui::session::ScriptSession;
+use crate::ui::session::{ScriptSession, UiSession};
 use crate::ui::web_session::{browser_session, web_label};
 
 /// The header a script sends the page's form token in.
@@ -80,6 +81,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
             "/ui/api/items/{id}/follow",
             put(news::follow).delete(news::unfollow),
         )
+        .route("/ui/api/items/{id}/files/{file}", delete(files::remove))
         .route("/ui/api/items/{id}/stage", post(item_work::stage))
         .route("/ui/api/items/{id}/drop", post(item_work::drop))
         .route("/ui/api/items/{id}/claim", post(claim))
@@ -92,23 +94,18 @@ pub fn routes(state: AppState) -> Router<AppState> {
 
 /// Lets a request of a signed-in browser through as its member, and keeps the browser's cookie as
 /// long as the session it moved forward.
-async fn admit(
-    ScriptSession(session): ScriptSession,
+pub async fn admit(
+    session: Result<ScriptSession, ApiError>,
     mut request: Request,
     next: Next,
 ) -> Response {
-    let token = request
-        .headers()
-        .get(FORM_TOKEN_HEADER)
-        .and_then(|value| value.to_str().ok());
-    if !request.method().is_safe() && !session.accepts(token) {
-        return ApiError::new(
-            StatusCode::FORBIDDEN,
-            "form_expired",
-            "this page was opened under another session; reload it and try again",
-        )
-        .into_response();
-    }
+    let session = match session.and_then(|ScriptSession(session)| may_ask(session, &request)) {
+        Ok(session) => session,
+        Err(refused) => {
+            let_go_by(request.into_body()).await;
+            return refused.into_response();
+        }
+    };
     request
         .extensions_mut()
         .insert(Caller(session.actor().clone()));
@@ -117,6 +114,22 @@ async fn admit(
         response.headers_mut().append(header::SET_COOKIE, cookie);
     }
     response
+}
+
+/// The session, when the request changes nothing or carries its form token.
+fn may_ask(session: UiSession, request: &Request) -> Result<UiSession, ApiError> {
+    let token = request
+        .headers()
+        .get(FORM_TOKEN_HEADER)
+        .and_then(|value| value.to_str().ok());
+    if request.method().is_safe() || session.accepts(token) {
+        return Ok(session);
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "form_expired",
+        "this page was opened under another session; reload it and try again",
+    ))
 }
 
 /// The body of a claim made in the browser.

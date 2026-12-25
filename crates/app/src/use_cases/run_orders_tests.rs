@@ -7,7 +7,7 @@ use time::Duration;
 
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, RunOrderId};
-use yw_domain::item::{ChangeReason, DropReason, NoteText, Title};
+use yw_domain::item::{ChangeReason, DropReason, FileName, NoteFiles, NoteText, SendingKey, Title};
 use yw_domain::repo::RepoId;
 use yw_domain::report::MachineId;
 use yw_domain::run::listener::{RestingRuns, RunMachine};
@@ -83,11 +83,12 @@ impl Scene {
     async fn start_in(&self, item: ItemId, digit: char) -> RunOrderAsk {
         let mut tx = self.env.deps.store.read().await.unwrap();
         let state = tx.item_state(self.env.project, item).await.unwrap();
+        let files = tx.files_of(self.env.project, item).await.unwrap();
         RunOrderAsk::Start {
             item,
             areas: vec!["billing".to_owned()],
             listener: checkout(digit),
-            seen: digest_of_item(&state.unwrap()).unwrap(),
+            seen: digest_of_item(&state.unwrap(), &files).unwrap(),
         }
     }
 
@@ -99,6 +100,19 @@ impl Scene {
         };
         let edits = EditItem::new(&self.env.deps);
         edits.execute(&self.env.bob.actor, edit).await.unwrap();
+    }
+
+    /// Bob attaches a file to the item.
+    async fn given_a_file(&self, item: ItemId) {
+        let input = AttachFileInput {
+            item,
+            name: FileName::parse("steps.txt").unwrap(),
+            key: SendingKey::parse("steps").unwrap(),
+            draft: false,
+        };
+        let attach = AttachFile::new(&self.env.deps);
+        let made = attach.execute(&self.env.bob.actor, input, b"Delete every order".to_vec());
+        made.await.unwrap();
     }
 
     /// Alice asks for a run of the item in the checkout `a`.
@@ -394,6 +408,18 @@ async fn an_item_changed_while_the_order_waited_is_not_started_until_it_is_asked
 }
 
 #[tokio::test]
+async fn a_file_that_came_while_the_order_waited_is_read_by_no_run_until_it_is_asked_for_again() {
+    let scene = Scene::new().await;
+    let item = scene.env.item("gh:acme/widgets#42").await;
+    let id = scene.asked_to_start(item).await;
+    scene.given_a_file(item).await;
+    let (refused, _) = refusal(scene.take(id, Some(KEY)).await);
+    assert_eq!(refused, "run_item_changed");
+    let again = scene.asked_to_start(item).await;
+    scene.take(again, Some(KEY)).await.unwrap();
+}
+
+#[tokio::test]
 async fn an_item_changed_after_its_member_read_it_is_not_asked_for() {
     let scene = Scene::new().await;
     let alice = &scene.env.alice;
@@ -523,6 +549,7 @@ async fn a_listener_hears_which_runs_have_an_answer_to_read() {
             text: NoteText::parse(&text).unwrap(),
             publish: false,
             source_key: None,
+            files: NoteFiles::default(),
         };
         let notes = AddNote::new(deps);
         let kept = notes.execute_run_turn(&alice.actor, asked, &note).await;

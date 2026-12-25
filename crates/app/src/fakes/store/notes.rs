@@ -69,6 +69,7 @@ impl NoteRows for MemoryTx {
 
     async fn delete_note(&mut self, project: ProjectId, id: NoteId) -> StoreResult<()> {
         self.stored_note(project, id)?;
+        self.delete_files_on(project, id);
         let work = &mut self.work;
         work.reactions
             .retain(|(p, given)| *p != project || given.note != id);

@@ -25,7 +25,7 @@ use time::Duration;
 
 use yw_app::error::Missing;
 use yw_app::paging::{Page, PageSize};
-use yw_app::use_cases::{ItemListQuery, StatusView, digest_of_item};
+use yw_app::use_cases::{ItemListQuery, StatusView};
 use yw_app::{Actor, AppError};
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
@@ -365,7 +365,7 @@ pub async fn item(
         .await?;
     let answer = Item {
         id,
-        digest: digest_of_item(&shown.state)?,
+        digest: shown.digest,
         runs: runs::shown(&runs, &me.member.handle, now),
         following: shown.following,
         fields: Fields::of(&shown.state),

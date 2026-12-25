@@ -29,7 +29,7 @@ pub use ci::{CiCheck, CiStanding, judge_ci, mended_on_the_base, refused_for_a_pe
 pub use forge::{Forge, ForgeError, NewPullRequest, PrState};
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
-pub use prompts::{ItemBrief, after_a_cut, implementer_prompt, reviewer_prompt};
+pub use prompts::{FilesAtHand, ItemBrief, after_a_cut, implementer_prompt, reviewer_prompt};
 pub use publication::{
     Account, PublicationAttempt, PublicationPhase, PublicationTarget, commit_message,
     has_disallowed_commit_text, publication_text, work_subject, work_title,

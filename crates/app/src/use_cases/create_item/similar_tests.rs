@@ -4,8 +4,8 @@
 use yw_domain::event::EventKind;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{
-    ChangeReason, ExternalRef, ItemRepository, ItemStatus, LinkKind, SimilarAnswer, Stage, Summary,
-    Title,
+    ChangeReason, ExternalRef, ItemRepository, ItemStatus, LinkKind, SendingKey, SimilarAnswer,
+    Stage, Summary, Title,
 };
 use yw_domain::repo::RepoId;
 
@@ -207,6 +207,39 @@ async fn a_retried_creation_whose_import_key_exists_answers_its_item_without_ask
     assert_eq!(answer.outcome, CreateOutcome::Existing);
     assert_eq!(answer.item.item.id, created.item.item.id);
     assert_eq!(env.fakes.similarity.asked().len(), asked);
+}
+
+#[tokio::test]
+async fn a_members_new_item_under_a_key_asks_as_any_other_and_sent_again_is_the_one_created() {
+    let env = Env::new().await;
+    let rounding = open_item(&env, "Invoice totals round down", "").await;
+    similar(&env, &[(rounding, 0.03)]);
+    let creation = CreateItem::new(&env.deps);
+    let key = SendingKey::parse("a-1").unwrap();
+    let bob = &env.bob.actor;
+    let mut input = local("Totals lose half-cents");
+    let refused = creation.execute_sent(bob, input.clone(), &key).await;
+    assert_eq!(refused.unwrap_err().code(), "similar_items_need_answers");
+    input.answers = vec![answered(rounding, SimilarAnswer::Differs)];
+    let created = creation.execute_sent(bob, input, &key).await.unwrap();
+    assert_eq!(created.outcome, CreateOutcome::Created);
+    let new = created.item.item.id;
+    let asked = ItemContextInput {
+        item: new,
+        notes_budget: 0,
+    };
+    let read = GetItemContext::new(&env.deps).execute(bob, asked).await;
+    assert!(
+        read.unwrap().following,
+        "whoever creates an item follows it"
+    );
+    let before = env.events().await.len();
+
+    let again = local("Totals lose half-cents");
+    let answer = creation.execute_sent(bob, again, &key).await.unwrap();
+    assert_eq!(answer.outcome, CreateOutcome::Existing);
+    assert_eq!(answer.item.item.id, new);
+    assert_eq!(env.events().await.len(), before);
 }
 
 #[tokio::test]

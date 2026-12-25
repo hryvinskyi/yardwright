@@ -7,6 +7,11 @@ import { board } from './kanban-sample.js';
 /** @template T @typedef {import('../src/kanban-gateway.js').ReadOutcome<T>} ReadOutcome */
 /** @typedef {import('../src/kanban-gateway.js').ChangeOutcome} ChangeOutcome */
 
+/** @typedef {import('../src/kanban-gateway.js').Upload} Upload */
+
+/** The answer to a file the server took, which numbers it by its key. @param {Upload} to @returns {ChangeOutcome} */
+export const stored = ({ key }) => ({ kind: 'ok', body: { file: { id: 100 + Number(key) }, existing: false } });
+
 /** Lets every settled promise run its handlers. */
 export const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -14,16 +19,23 @@ export const NOTHING = filledWith([]);
 
 /**
  * A board over a server whose answers the test gives, one read at a time, and an address bar.
- * @param {{ href?: string, change?: ChangeOutcome | Promise<ChangeOutcome> }} [given] `change` is how the
- *   server answers every change, at once or later
+ * @param {{
+ *   href?: string,
+ *   change?: ChangeOutcome | Promise<ChangeOutcome> | (() => ChangeOutcome),
+ *   upload?: (to: Upload) => ChangeOutcome | Promise<ChangeOutcome>,
+ * }} [given] `change` is how the server answers every change, at once or later, and `upload` how it
+ *   answers a file
  */
-export function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: 'ok', body: {} } } = {}) {
+export function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: 'ok', body: {} }, upload = stored } = {}) {
   /** @type {((answer: ReadOutcome<import('../src/kanban-cards.js').Board>) => void)[]} */
   const boards = [];
   /** @type {{ id: number, answer: (answer: ReadOutcome<import('../src/kanban-item.js').Item>) => void }[]} */
   const items = [];
   /** @type {import('../src/kanban-gateway.js').Change[]} */
   const sent = [];
+  /** The files sent, in order. @type {Upload[]} */
+  const uploaded = [];
+  let keys = 0;
   /** The runs whose steps were asked for, with the helper. @type {string[]} */
   const read = [];
   /** @type {((answer: ReadOutcome<import('../src/kanban-steps.js').StepPage>) => void)[]} */
@@ -58,17 +70,27 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
       },
       send: async (one) => {
         sent.push(one);
-        return change;
+        return typeof change === 'function' ? change() : change;
       },
+      upload: async (to) => {
+        uploaded.push(to);
+        return upload(to);
+      },
+      text: async () => ({ kind: 'failed' }),
     },
     address: { href: () => bar.href, push, replace: go },
     timer: { set: (run, ms) => timers.push({ run, ms }), clear: () => {} },
     hidden: () => false,
+    newKey: () => {
+      keys += 1;
+      return String(keys);
+    },
+    now: () => new Date(2026, 2, 1, 10, 1, 5),
     onSignedOut: () => {
       signedOut += 1;
     },
   });
-  return { kanban, boards, items, sent, read, steps, controls, reads, timers, bar, signedOut: () => signedOut };
+  return { kanban, boards, items, sent, uploaded, read, steps, controls, reads, timers, bar, signedOut: () => signedOut };
 }
 
 /**

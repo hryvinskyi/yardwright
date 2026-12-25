@@ -34,6 +34,8 @@ mod publication;
 mod reconciliation;
 #[path = "review_claim_recovery.rs"]
 mod review_claim_recovery;
+#[path = "run_files.rs"]
+mod run_files;
 #[path = "run_reports.rs"]
 mod run_reports;
 #[path = "work_recovery.rs"]
@@ -47,7 +49,8 @@ mod work_recovery;
 /// the implementer write the fix and then work on until it is ended. The implementer writes the
 /// text of a file `writes-<n>` on its n-th call where there is one, and answers its reviewer with
 /// that of a file `replies-<n>`. What a file `prints-implement` or `prints-review` holds is printed
-/// first, as the events of the agent's work.
+/// first, as the events of the agent's work. The files its prompt names it reads, each into
+/// `<implement|review>-read-<name>`.
 const CLAUDE: &str = r#"#!/bin/sh
 if [ "$1" = --help ]; then echo '  --forward-subagent-text  Print what helpers say too'; exit 0; fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -56,6 +59,8 @@ n=$(( $(cat "$here/$what-count" 2>/dev/null || echo 0) + 1 ))
 echo $n > "$here/$what-count"
 cat > "$here/$what-prompt-$n"
 echo "$*" > "$here/$what-args-$n"
+files=$(sed -n 's/^<work-item-files folder="\(.*\)">$/\1/p' "$here/$what-prompt-$n")
+if [ -n "$files" ]; then for file in "$files"/*; do cat "$file" > "$here/$what-read-$(basename "$file")"; done; fi
 echo $what >> "$here/$(basename "$0")-calls"
 if [ -f "$here/prints-$what" ]; then cat "$here/prints-$what"; fi
 if [ -f "$here/crash-$what" ]; then rm "$here/crash-$what"; kill -9 $PPID; exit 1; fi

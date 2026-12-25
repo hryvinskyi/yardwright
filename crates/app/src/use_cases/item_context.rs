@@ -1,4 +1,4 @@
-//! An item as an agent reads it: its fields, holds, links, evidence and newest notes, and what yw
+//! An item as an agent reads it: its fields, holds, links, evidence, files and newest notes, and what yw
 //! computes about it, in an answer whose notes fit the budget the reader gives.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,17 +10,19 @@ use yw_domain::dependency::DependencySource;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, NoteId};
 use yw_domain::item::{
-    ExternalRef, ItemState, Link, Note, NoteOrigin, Reaction, Subtask, SubtaskCount,
+    ExternalRef, FilePlace, ItemState, Link, Note, NoteOrigin, Reaction, Subtask, SubtaskCount,
 };
 use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::run::order::ItemDigest;
 use yw_domain::settings::TrackerSettings;
 use yw_domain::tracker::{IssueNumber, TrackerRepo};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing};
+use crate::evidence::digest_of_item;
 use crate::item_facts::ComputedLinks;
-use crate::named::Names;
+use crate::named::{NamedFile, Names};
 use crate::ports::Store;
 use crate::records::{GivenReaction, ItemRecord, StoredNote};
 use crate::work::Work;
@@ -65,6 +67,8 @@ pub struct ItemContext {
     pub mentioned: BTreeMap<ItemId, ItemRecord>,
     /// The evidence given on it, in the order it was given.
     pub evidence: Vec<EvidenceExcerpt>,
+    /// The files that stand on the item itself, in the order they were attached.
+    pub files: Vec<NamedFile>,
     /// Its newest notes, newest first, as many as the budget holds.
     pub notes: Vec<NamedNote>,
     /// How many older notes the budget left out.
@@ -73,6 +77,16 @@ pub struct ItemContext {
     pub computed: ComputedLinks,
     /// Whether the reader follows it.
     pub following: bool,
+}
+
+impl ItemContext {
+    /// The digest of what the item says to do now, by which a run is asked for on what was read.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when what the item says cannot be put into its digest.
+    pub fn digest(&self) -> Result<ItemDigest, AppError> {
+        digest_of_item(&self.state, self.files.iter().map(|named| &named.file))
+    }
 }
 
 /// An item that another one is blocked by.
@@ -108,6 +122,8 @@ pub struct NamedNote {
     pub author: Handle,
     /// Each reaction somebody gave it, with the handles of those who did, in the order they did.
     pub reactions: Vec<(Reaction, Vec<Handle>)>,
+    /// Its files, in the order they were attached.
+    pub files: Vec<NamedFile>,
 }
 
 /// Reads one item of the caller's project as an agent reads it.
@@ -188,6 +204,7 @@ impl GetItemContext {
         let given = work.evidence_given(project, id).await?;
         let notes = work.notes_of(project, id).await?;
         let reactions = work.reactions_of(project, id).await?;
+        let files = work.files_of(project, id).await?;
         let following = work.follows(project, id, actor.member).await?;
         let mut computed = work.computed_links(project, id).await?;
         for reported in &mut computed.pull_requests {
@@ -217,6 +234,10 @@ impl GetItemContext {
                     .cloned()
             });
         let names = Names::load(&mut work).await?;
+        let files_at = |place: FilePlace| -> Result<Vec<NamedFile>, AppError> {
+            let there = files.iter().filter(|file| file.place == place);
+            there.map(|file| names.file(file.clone())).collect()
+        };
         let (notes, notes_left_out) = newest_within(notes, input.notes_budget);
         let notes = notes
             .into_iter()
@@ -224,6 +245,7 @@ impl GetItemContext {
                 Ok(NamedNote {
                     author: names.handle(stored.note.by)?,
                     reactions: reactions_to(stored.note.id, &reactions, &names)?,
+                    files: files_at(FilePlace::Note(stored.note.id))?,
                     origin: stored.origin(),
                     note: stored.note,
                 })
@@ -269,6 +291,7 @@ impl GetItemContext {
                 .collect(),
             links,
             evidence,
+            files: files_at(FilePlace::Item)?,
             notes,
             notes_left_out,
             computed,

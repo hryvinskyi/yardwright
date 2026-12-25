@@ -231,6 +231,7 @@ impl Factory {
             id: ItemId(42),
             title: "Skip refunds of zero",
             text: "Refunds of zero are charged.",
+            files: None,
         };
         rounds
             .work(&item, progress, &mut |progress| {

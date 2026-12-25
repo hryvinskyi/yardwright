@@ -105,6 +105,7 @@ impl Bench {
                 work: Work::Review,
                 budget: None,
                 profile: &yw_run::AgentProfile::DEFAULT,
+                readable: None,
             },
             Place {
                 run: &run,
@@ -366,6 +367,7 @@ impl Installed {
             work: Work::Review,
             budget: None,
             profile: &yw_run::AgentProfile::DEFAULT,
+            readable: None,
         };
         let launched = agents.launch(self, &order, place, time);
         (launched, heard.said.into_inner().unwrap())

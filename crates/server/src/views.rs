@@ -40,6 +40,7 @@ use yw_domain::session::{AgentLabel, HostName};
 
 use crate::error::ApiError;
 
+pub mod files;
 pub mod items;
 pub mod notify;
 pub mod slots;

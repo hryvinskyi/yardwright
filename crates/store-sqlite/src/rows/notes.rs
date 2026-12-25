@@ -128,6 +128,7 @@ impl NoteRows for SqliteTx {
                 .bind(project)
                 .bind(id);
         self.run(reactions).await?;
+        self.delete_files_on(project, id).await?;
         let note = sqlx::query("DELETE FROM item_notes WHERE project_id = ?1 AND id = ?2")
             .bind(project)
             .bind(id);

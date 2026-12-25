@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
 use yw_domain::ids::{HoldId, ItemId};
-use yw_domain::item::{ChangeReason, NoteText};
+use yw_domain::item::{ChangeReason, NoteFiles, NoteText};
 use yw_domain::notify::RETRY_AFTER;
 
 use super::*;
@@ -81,6 +81,7 @@ async fn ask(world: &World, item: ItemId, turn: u32) -> HoldId {
                 text: NoteText::parse(&text).unwrap(),
                 publish: false,
                 source_key: None,
+                files: NoteFiles::default(),
             },
             &note,
         )

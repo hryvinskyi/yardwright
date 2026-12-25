@@ -16,7 +16,7 @@ use yw_app::paging::{HistoryCursor, QueueCursor};
 use yw_app::records::ItemRecord;
 use yw_app::use_cases::{
     EvidenceExcerpt, HistoryPage, ItemContext, ItemView as ItemWithClaim, ItemsPage, ListedItem,
-    NamedNote, ReadyPage, SimilarCandidate, digest_of_item,
+    NamedNote, ReadyPage, SimilarCandidate,
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::event::Event;
@@ -33,6 +33,7 @@ use yw_domain::review::PrRef;
 use yw_domain::run::order::ItemDigest;
 
 use crate::versions::ClientReads;
+use crate::views::files::FileView;
 use crate::views::{ClaimView, EventView, ExcludedItemView, ItemView, NotReadyView, ReadyItemView};
 
 /// The most bytes the answer about one item holds.
@@ -54,7 +55,8 @@ pub struct ItemAnswer {
     pub item: ItemView,
     /// Its claim, live or stale.
     pub claim: Option<ClaimView>,
-    /// What its title, its summary and its areas say, in short: another text, another digest.
+    /// What its title, its summary, its areas and its own files say, in short: once one of them is
+    /// another, so is the digest.
     pub digest: ItemDigest,
     /// What an agent reads to work on it.
     pub context: ContextView,
@@ -69,15 +71,15 @@ impl ItemAnswer {
         Ok(Self {
             item: ItemView::of(item.item),
             claim: item.claim.map(ClaimView::of),
-            digest: digest_of_item(&context.state)?,
+            digest: context.digest()?,
             context: ContextView::of(context),
         })
     }
 
     /// Leaves out what matters least, one entry at a time, until the answer holds at most `limit`
-    /// bytes: the oldest notes first, then the oldest evidence, the footprints, the links, the
-    /// items it holds back, its last subtasks, the items it waits for, the oldest pull requests and
-    /// the last holds. Each list counts what it left out. An answer that already fits is left
+    /// bytes: the oldest notes first, then the oldest evidence, the footprints, its last files,
+    /// the links, the items it holds back, its last subtasks, the items it waits for, the oldest pull
+    /// requests and the last holds. Each list counts what it left out. An answer that already fits is left
     /// whole; the item and its claim are never cut.
     pub fn fit(&mut self, limit: usize) {
         loop {
@@ -108,10 +110,11 @@ impl ItemAnswer {
 /// Each list of a context in the order its entries are left out; each call leaves one entry out,
 /// counts it, and answers the bytes it took with the comma before it, or `None` when the list has
 /// no entry left.
-const LEAVE_OUT: [fn(&mut ContextView) -> Option<usize>; 9] = [
+const LEAVE_OUT: [fn(&mut ContextView) -> Option<usize>; 10] = [
     |view| last_out(&mut view.notes, &mut view.notes_left_out),
     |view| first_out(&mut view.evidence, &mut view.evidence_left_out),
     |view| last_out(&mut view.footprints, &mut view.footprints_left_out),
+    |view| last_out(&mut view.files, &mut view.files_left_out),
     |view| last_out(&mut view.links, &mut view.links_left_out),
     |view| last_out(&mut view.holds_back, &mut view.holds_back_left_out),
     |view| last_out(&mut view.subtasks, &mut view.subtasks_left_out),
@@ -185,6 +188,10 @@ pub struct ContextView {
     pub footprints: Vec<FootprintView>,
     /// How many footprints the answer left out.
     pub footprints_left_out: usize,
+    /// The files on the item itself, in the order they were attached.
+    pub files: Vec<FileView>,
+    /// How many of the last files the answer left out.
+    pub files_left_out: usize,
     /// The start of each piece of evidence given on it, oldest first.
     pub evidence: Vec<EvidenceView>,
     /// How many of the oldest pieces of evidence the answer left out.
@@ -241,6 +248,8 @@ impl ContextView {
                 .map(FootprintView::of)
                 .collect(),
             footprints_left_out: 0,
+            files: FileView::of_all(context.files),
+            files_left_out: 0,
             evidence: context.evidence.into_iter().map(EvidenceView::of).collect(),
             evidence_left_out: 0,
             notes: context.notes.into_iter().map(NoteView::of).collect(),
@@ -459,6 +468,9 @@ pub struct NoteView {
     /// The reactions to it. Left out of a note nobody reacted to.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reactions: Vec<ReactionView>,
+    /// Its files, in the order they were attached. Left out of a note without one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<FileView>,
 }
 
 /// A reaction to a note, with who gave it.
@@ -484,6 +496,7 @@ impl NoteView {
             reactions: (named.reactions.into_iter())
                 .map(|(reaction, by)| ReactionView { reaction, by })
                 .collect(),
+            files: FileView::of_all(named.files),
         }
     }
 }

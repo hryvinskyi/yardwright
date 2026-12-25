@@ -19,6 +19,8 @@ mod edits;
 #[cfg(test)]
 mod failures;
 #[cfg(test)]
+mod files;
+#[cfg(test)]
 mod hook;
 #[cfg(test)]
 mod login;

@@ -14,11 +14,12 @@ use crate::escalation::EscalationSubject;
 use crate::grant::GrantDecision;
 use crate::handover::WithdrawReason;
 use crate::ids::{
-    EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NoteId, ProjectId, SessionId, ThreadId,
+    EventId, FileId, GrantId, HoldId, ItemId, MemberId, MessageId, NoteId, ProjectId, SessionId,
+    ThreadId,
 };
 use crate::item::{
-    ChangeReason, DropReason, EvidenceDigest, ExternalRef, FieldChange, HoldKind, HoldText,
-    LiftReason, LinkKind, Rank, Reaction, SourceStatus, Stage, Title,
+    ChangeReason, DropReason, EvidenceDigest, ExternalRef, FieldChange, FileName, HoldKind,
+    HoldText, LiftReason, LinkKind, Rank, Reaction, SourceStatus, Stage, Title,
 };
 use crate::paths::RepoPath;
 use crate::radar::{BranchName, BranchSourceKind, Overlap, OverlapKind, OverlapOrder};
@@ -206,6 +207,10 @@ pub enum EventKind {
     NoteRemoved(AuthoredNote),
     /// A member reacted to a note, or took a reaction back.
     NoteReacted(NoteReacted),
+    /// A member attached a file to an item.
+    FileAttached(HandledFile),
+    /// A member removed a file of an item, or of a note on it.
+    FileRemoved(HandledFile),
     /// A member linked one item to another.
     Linked(Linked),
     /// A member took a link between two items back.
@@ -293,6 +298,8 @@ impl EventKind {
             Self::NoteChanged(_) => "note_changed",
             Self::NoteRemoved(_) => "note_removed",
             Self::NoteReacted(_) => "note_reacted",
+            Self::FileAttached(_) => "file_attached",
+            Self::FileRemoved(_) => "file_removed",
             Self::Linked(_) => "linked",
             Self::Unlinked(_) => "unlinked",
             Self::ItemDropped(_) => "item_dropped",
@@ -341,6 +348,8 @@ impl EventKind {
             | Self::NoteAdded(NoteAdded { item, .. })
             | Self::NoteChanged(AuthoredNote { item, .. })
             | Self::NoteRemoved(AuthoredNote { item, .. })
+            | Self::FileAttached(HandledFile { item, .. })
+            | Self::FileRemoved(HandledFile { item, .. })
             | Self::StageChanged(StageChanged { item, .. })
             | Self::EvidenceGiven(EvidenceGiven { item, .. })
             | Self::ItemPublished(ItemPublished { item, .. }) => vec![*item],
@@ -397,7 +406,7 @@ impl EventKind {
     }
 
     /// Whether the event is kept for good rather than pruned with the rest of the log: an item's
-    /// history is — its creation and field changes, its order, holds, notes, links, drop, stage
+    /// history is — its creation and field changes, its order, holds, notes, files, links, drop, stage
     /// moves, evidence, publication and dependencies, the lifecycle of the claims on it, and every
     /// event its pull requests are read from, so that a pull request reads the same after the
     /// retention as before. Heartbeat-like kinds (a renewal, slots, footprints, reports) and a
@@ -413,6 +422,8 @@ impl EventKind {
             | Self::NoteAdded(_)
             | Self::NoteChanged(_)
             | Self::NoteRemoved(_)
+            | Self::FileAttached(_)
+            | Self::FileRemoved(_)
             | Self::Linked(_)
             | Self::Unlinked(_)
             | Self::ItemDropped(_)
@@ -566,6 +577,7 @@ impl EventKind {
             Self::NoteAdded(e) => vec![Some(e.by)],
             Self::NoteChanged(e) | Self::NoteRemoved(e) => vec![Some(e.by)],
             Self::NoteReacted(e) => vec![Some(e.by)],
+            Self::FileAttached(e) | Self::FileRemoved(e) => vec![Some(e.by)],
             Self::Linked(e) => vec![Some(e.by)],
             Self::Unlinked(e) => vec![Some(e.by)],
             Self::ItemDropped(e) => vec![Some(e.by)],
@@ -648,6 +660,8 @@ impl EventKind {
             | Self::NoteChanged(_)
             | Self::NoteRemoved(_)
             | Self::NoteReacted(_)
+            | Self::FileAttached(_)
+            | Self::FileRemoved(_)
             | Self::Linked(_)
             | Self::Unlinked(_)
             | Self::ItemDropped(_)
@@ -735,6 +749,8 @@ impl EventKind {
             | Self::NoteChanged(_)
             | Self::NoteRemoved(_)
             | Self::NoteReacted(_)
+            | Self::FileAttached(_)
+            | Self::FileRemoved(_)
             | Self::Linked(_)
             | Self::Unlinked(_)
             | Self::ItemDropped(_)
@@ -836,6 +852,8 @@ impl EventKind {
             | Self::NoteChanged(_)
             | Self::NoteRemoved(_)
             | Self::NoteReacted(_)
+            | Self::FileAttached(_)
+            | Self::FileRemoved(_)
             | Self::Linked(_)
             | Self::Unlinked(_)
             | Self::ItemDropped(_)
@@ -1703,6 +1721,20 @@ pub struct NoteReacted {
     pub reaction: Reaction,
     /// Whether it was given rather than taken back.
     pub given: bool,
+}
+
+/// A file of an item or of a note on it, and the member who attached or removed it. It is named
+/// here as well, for whoever reads the history when the file is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandledFile {
+    /// The item.
+    pub item: ItemId,
+    /// The file.
+    pub file: FileId,
+    /// Who attached or removed it.
+    pub by: MemberId,
+    /// What it is called.
+    pub name: FileName,
 }
 
 /// A member linked one item to another.

@@ -1,18 +1,21 @@
-//! The key a scripted or ingested write carries, so that sending it again finds what it made.
+//! The key a write carries, so that sending it again finds what it made: one a script or the ingest
+//! gives, or the one of a member's sending.
 
 use std::fmt;
 
 use thiserror::Error;
 use yw_domain::ids::{ItemId, MemberId};
-use yw_domain::item::NoteOrigin;
+use yw_domain::item::{NoteOrigin, SendingKey};
 
 /// What the key of a note made of a comment on the tracker starts with.
 const TRACKER_COMMENT: &str = "gh-comment:";
 /// What the key of a note about a value the tracker's board shows starts with.
 const BOARD_VALUE: &str = "board-row:";
+/// What the key of something a member sent by hand starts with.
+const SENDING: &str = "sending:";
 
-/// The key a scripted or ingested note or hold carries: unique within its project, so a write
-/// sent again with the same key answers the record the first one made instead of making another.
+/// The key a note, a hold or an item was written under: unique within its project, so a write sent
+/// again with the same key answers the record the first one made instead of making another.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SourceKey(String);
 
@@ -64,9 +67,27 @@ impl SourceKey {
         Self(format!("{BOARD_VALUE}{item}:{field}"))
     }
 
-    /// How a note under this key got into the project.
+    /// The key of a note or a hold that `member` sent to `item` under a key of the sending.
+    pub(crate) fn of_sending(member: MemberId, item: ItemId, key: &SendingKey) -> Self {
+        Self(format!("{SENDING}{member}:{item}:{key}"))
+    }
+
+    /// The key of an item that `member` created under a key of the sending.
+    pub(crate) fn of_new_item(member: MemberId, key: &SendingKey) -> Self {
+        Self(format!("{SENDING}{member}:new:{key}"))
+    }
+
+    /// Whether what this key was given to was sent by a member's own hand. No script gives such a
+    /// key.
+    pub(crate) fn is_of_sending(&self) -> bool {
+        self.0.starts_with(SENDING)
+    }
+
+    /// How what was written under this key got into the project.
     pub fn origin(&self) -> NoteOrigin {
-        if [TRACKER_COMMENT, BOARD_VALUE]
+        if self.is_of_sending() {
+            NoteOrigin::ByHand
+        } else if [TRACKER_COMMENT, BOARD_VALUE]
             .iter()
             .any(|kind| self.0.starts_with(kind))
         {

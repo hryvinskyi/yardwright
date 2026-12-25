@@ -10,8 +10,9 @@ use yw_app::use_cases::HistoryPage;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{FieldChange, ItemField, Stage};
 
+use crate::percent::query_value;
 use crate::ui::item::view::stage_words;
-use crate::ui::links::{PersonView, query_value};
+use crate::ui::links::PersonView;
 use crate::ui::moments::{Moment, moment};
 
 /// What an absent value is called.

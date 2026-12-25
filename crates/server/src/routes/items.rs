@@ -33,6 +33,7 @@ use crate::auth::Authed;
 use crate::error::ApiError;
 use crate::fields::{item_in_body, item_in_path, parse, parse_required, record_id_text};
 use crate::http::AppState;
+use crate::routes::item_work::sending_key;
 use crate::routes::pages::{asked, fitted};
 use crate::versions::ClientReads;
 use crate::views::items::{ITEM_ANSWER_LIMIT, ItemAnswer, ItemsPageView, LIST_ANSWER_LIMIT};
@@ -229,6 +230,7 @@ pub struct CreateBody {
     work_type: Option<String>,
     summary: Option<String>,
     import_key: Option<String>,
+    key: Option<String>,
     repo: Option<String>,
     parent: Option<u64>,
     publish: Option<bool>,
@@ -261,7 +263,7 @@ impl AnswerBody {
 struct CreatedAnswer {
     item: ItemView,
     created: bool,
-    /// `created`, `existing` (its import key or reference named it) or `same` (an open item was
+    /// `created`, `existing` (its reference or a key named it) or `same` (an open item was
     /// answered the same work).
     outcome: &'static str,
     /// The item it is part of. One that was found keeps what it was part of, whatever was asked.
@@ -272,12 +274,12 @@ struct CreatedAnswer {
     issue: Option<IssueView>,
 }
 
-/// Creates a work item, or answers the one its reference or import key already names: `201` with
+/// Creates a work item, or answers the one its reference or a key already names: `201` with
 /// `created: true` when this call created it, `200` with `created: false` when it existed. An item
 /// without `ref` is local. Its priority places it in the queue; its module, environment and work
 /// type are names the project's settings list; `repo` names the listed repository it belongs to;
 /// `parent` the item it is part of; `publish: true` asks for it to be published in the tracker at
-/// once. Only an admin gives an `import_key`, or `check_similar: false` with a `reason`.
+/// once; `key` names the sending, so that one repeated after a lost answer creates nothing more. Only an admin gives an `import_key`, or `check_similar: false` with a `reason`.
 ///
 /// A member's new local item is first compared with the open items: while one similar to it has no
 /// entry in `answers` (`{item, kind}`, `kind` one of `same`, `follow_up`, `sibling`, `twin`,
@@ -307,6 +309,7 @@ pub async fn create(
     body: Result<Json<CreateBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let Json(body) = body?;
+    let key = sending_key(body.key.as_deref(), body.import_key.is_some())?;
     let mut input = CreateItemInput::new(
         body.external_ref
             .as_deref()
@@ -356,7 +359,11 @@ pub async fn create(
         )?),
         Some(true) | None => SimilarityCheck::Ask,
     };
-    let created = state.app.create_item.execute(&actor, input).await?;
+    let create = &state.app.create_item;
+    let created = match key {
+        Some(key) => create.execute_sent(&actor, input, &key).await?,
+        None => create.execute(&actor, input).await?,
+    };
     let (status, outcome) = match created.outcome {
         CreateOutcome::Created => (StatusCode::CREATED, "created"),
         CreateOutcome::Existing => (StatusCode::OK, "existing"),
