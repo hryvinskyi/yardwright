@@ -8,6 +8,7 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::RunOrderId;
 use yw_domain::repo::RepoId;
 use yw_domain::run::agents::MachineAgents;
+use yw_domain::run::ask::RunAsk;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{OrderState, RunOrder, Wanted};
 use yw_domain::run::{RunKey, RunReason};
@@ -17,7 +18,9 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, RunOrderRefused};
 use crate::ports::{Clock, Store, StoreError};
+use crate::run_asks::RunAsks;
 use crate::use_cases::RunQuestions;
+use crate::use_cases::run_asking::asker;
 use crate::use_cases::run_orders::own_order;
 use crate::use_cases::run_start::StartScene;
 use crate::work::Work;
@@ -50,6 +53,8 @@ pub struct ListenerOrders {
     pub taken: Vec<RunOrder>,
     /// The member's runs that asked something and have not read the answer that is there.
     pub answered: BTreeSet<RunKey>,
+    /// What is asked of the runs on its machine, the one asked first first.
+    pub asks: Vec<RunAsk>,
 }
 
 /// Serves the checkouts of a member that listen.
@@ -57,15 +62,17 @@ pub struct RunListeners {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
     hot_rules: Arc<HotRuleRegistry>,
+    asks: Arc<RunAsks>,
 }
 
 impl RunListeners {
-    /// Builds the use case.
-    pub fn new(deps: &Dependencies) -> Self {
+    /// Builds the use case. `asks` are those members place.
+    pub fn new(deps: &Dependencies, asks: Arc<RunAsks>) -> Self {
         Self {
             store: deps.store.clone(),
             clock: deps.clock.clone(),
             hot_rules: deps.hot_rules.clone(),
+            asks,
         }
     }
 
@@ -104,6 +111,7 @@ impl RunListeners {
             waiting: Vec::new(),
             taken: Vec::new(),
             answered: answered(&mut work, actor).await?,
+            asks: self.asks.waiting_for(asker(actor), &said.checkout, now),
         };
         let orders = work.run_orders_of(project, member).await?;
         let passes = !passed_on(&mut work, &kept, &orders, &said)

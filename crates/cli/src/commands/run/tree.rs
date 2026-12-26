@@ -217,14 +217,25 @@ pub(super) fn standalone_tree(record: &Record, path: &Path) -> Result<(), Failur
     if pooled(record) {
         return Err(missing_lease());
     }
-    let invalid = || {
-        Failure::refused(
-            "run_tree_unowned",
-            "The run cannot prove ownership of its standalone worktree. The tree was kept.",
-        )
-    };
+    if path != runs_root(&record.checkout).join(record.progress.run.key().as_str()) {
+        return Err(unowned_tree());
+    }
+    linked_tree(record, path)
+}
+
+fn unowned_tree() -> Failure {
+    Failure::refused(
+        "run_tree_unowned",
+        "The run cannot prove ownership of its standalone worktree. The tree was kept.",
+    )
+}
+
+/// What is at a path that runs of the checkout reserve is a linked tree of that checkout which no
+/// pool has, or nothing.
+pub(super) fn linked_tree(record: &Record, path: &Path) -> Result<(), Failure> {
+    let invalid = unowned_tree;
     let root = runs_root(&record.checkout);
-    if path != root.join(record.progress.run.key().as_str())
+    if path.parent() != Some(root.as_path())
         || [root.as_path(), path]
             .iter()
             .any(|entry| fs::symlink_metadata(entry).is_ok_and(|metadata| metadata.is_symlink()))

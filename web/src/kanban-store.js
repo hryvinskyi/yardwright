@@ -15,6 +15,7 @@ import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { nameIn } from './kanban-find-item.js';
 import { createOpenForm } from './kanban-open-form.js';
+import { NOTHING_HEARD } from './kanban-output-feed.js';
 import { ITEM_CHANGED } from './kanban-outcomes.js';
 import { createPlace, shownFirst } from './kanban-place.js';
 import { createReads } from './kanban-reads.js';
@@ -23,6 +24,7 @@ import { createRemarkSending } from './kanban-remark-sending.js';
 import { discardOf } from './kanban-requests.js';
 import { createSaid } from './kanban-said.js';
 import { createSending } from './kanban-sending.js';
+import { NOT_ASKED } from './kanban-tree-feed.js';
 import { createUploads } from './kanban-uploads.js';
 
 /** @typedef {import('./kanban-filter.js').Session} Session */
@@ -59,6 +61,8 @@ import { createUploads } from './kanban-uploads.js';
  *   `null` until the item says that the run is the viewer's
  * @property {import('./kanban-changes-feed.js').Latest<import('./kanban-changes.js').Changes>} changes what the run in the window changed
  * @property {import('./kanban-changes-feed.js').Latest<import('./kanban-reviewers.js').Reviewers>} reviewers what its reviewers said
+ * @property {import('./kanban-output-feed.js').OutputsState} outputs what its programs printed
+ * @property {import('./kanban-tree-feed.js').TreesState} trees where its work is on its machine
  * @property {import('./kanban-control.js').Known} control what the viewer's machines do for the board
  * @property {Asked | null} asked
  * @property {boolean} looked whether the machines were read since the form that is open asked for them
@@ -77,6 +81,7 @@ import { createUploads } from './kanban-uploads.js';
  * @property {import('./kanban-place.js').Address} address
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
+ * @property {() => boolean} opensFiles whether the person opens files in an editor from here
  * @property {() => string} newKey a name nobody else gives to a sending
  * @property {() => import('./tab-keep.js').Texts} storage where the tab keeps things
  * @property {() => Date} now
@@ -89,7 +94,7 @@ import { createUploads } from './kanban-uploads.js';
  * @template H
  * @param {StoreDeps<H>} deps
  */
-export function createKanban({ gateway, person, address, timer, hidden, newKey, storage, now, onSignedOut }) {
+export function createKanban({ gateway, person, address, timer, hidden, opensFiles, newKey, storage, now, onSignedOut }) {
   const control = openControlFeed({
     read: gateway.control,
     timer,
@@ -109,6 +114,8 @@ export function createKanban({ gateway, person, address, timer, hidden, newKey, 
     feed: null,
     changes: NOTHING_READ,
     reviewers: NOTHING_READ,
+    outputs: NOTHING_HEARD,
+    trees: NOT_ASKED,
     control: control.state(),
     asked: null,
     looked: false,
@@ -140,7 +147,7 @@ export function createKanban({ gateway, person, address, timer, hidden, newKey, 
     if (state.stream === 'ended') {
       return;
     }
-    reads.leaveRun();
+    reads.run.stop();
     control.stop();
     set({ stream: 'ended' });
     onSignedOut();
@@ -163,6 +170,7 @@ export function createKanban({ gateway, person, address, timer, hidden, newKey, 
     },
     timer,
     hidden,
+    opensFiles,
     state: () => state,
     set,
     onSignedOut: signedOut,
@@ -182,7 +190,7 @@ export function createKanban({ gateway, person, address, timer, hidden, newKey, 
    */
   const readBack = async (ask) => {
     if (OF_STEPS.has(ask)) {
-      await reads.newSteps();
+      await reads.run.feed()?.news();
       return;
     }
     const machines = control.news();
@@ -271,22 +279,57 @@ export function createKanban({ gateway, person, address, timer, hidden, newKey, 
 
     /** Reads the steps that come before the first one shown. */
     readOlderSteps() {
-      reads.olderSteps();
+      reads.run.feed()?.readOlder();
     },
 
     /** Reads the steps that came since the last one shown, at once. */
     readNewSteps() {
-      reads.newSteps();
+      reads.run.feed()?.news();
     },
 
     /** Reads once more what the run in the window changed. */
     readChanges() {
-      reads.changesAgain();
+      reads.run.changesAgain();
     },
 
     /** Reads once more what the reviewers of the run in the window said. */
     readReviewers() {
-      reads.reviewersAgain();
+      reads.run.reviewersAgain();
+    },
+
+    /** Reads what was printed before what is shown of an output. */
+    readOlderOutput() {
+      reads.run.olderOutput();
+    },
+
+    /** The person reads above the end of what is shown of an output, or is at it again. @param {boolean} above */
+    readsAbove(above) {
+      reads.run.readsAbove(above);
+    },
+
+    /** The person chose another editor, or none. */
+    editorChosen() {
+      reads.run.watch();
+    },
+
+    /** The person looks at where the work of the run in the window is from now on, or no more. @param {boolean} looks */
+    looksAtFiles(looks) {
+      reads.run.looksAtFiles(looks);
+    },
+
+    /** Has the machine of the run in the window tell once more where its work is. */
+    findTrees() {
+      reads.run.trees()?.look();
+    },
+
+    /** Has the work of the run in the window opened in a tree for the viewer. */
+    openTree() {
+      reads.run.trees()?.open();
+    },
+
+    /** Has the tree removed that was opened for the viewer. */
+    closeTree() {
+      reads.run.trees()?.close();
     },
 
     /** The remarks on what runs changed that are not sent yet. */
@@ -297,7 +340,7 @@ export function createKanban({ gateway, person, address, timer, hidden, newKey, 
 
     /** Reads at once what is not read while nobody can see the page: the steps and the machines. */
     seenAgain() {
-      reads.newSteps();
+      reads.run.feed()?.news();
       control.news();
     },
 

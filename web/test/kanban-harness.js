@@ -45,10 +45,12 @@ export function tab() {
  *   upload?: (to: Upload) => ChangeOutcome | Promise<ChangeOutcome>,
  *   storage?: () => import('../src/tab-keep.js').Texts,
  *   keysAfter?: number,
+ *   opensFiles?: () => boolean,
  * }} [given] `change` is how the server answers every change, at once or later, `upload` how it answers
- *   a file, `storage` where the tab keeps things, and `keysAfter` the number its keys go on from
+ *   a file, `storage` where the tab keeps things, `keysAfter` the number its keys go on from,
+ *   and `opensFiles` whether the person opens files in an editor
  */
-export function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: 'ok', body: {} }, upload = stored, storage = () => tab(), keysAfter = 0 } = {}) {
+export function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: 'ok', body: {} }, upload = stored, storage = () => tab(), keysAfter = 0, opensFiles = () => false } = {}) {
   /** @type {((answer: ReadOutcome<import('../src/kanban-cards.js').Board>) => void)[]} */
   const boards = [];
   /** @type {{ id: number, answer: (answer: ReadOutcome<import('../src/kanban-item.js').Item>) => void }[]} */
@@ -96,6 +98,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
         const answer = controls.length > 1 ? controls.shift() : controls[0];
         return answer ?? { kind: 'failed' };
       },
+      answer: () => new Promise(() => {}),
       send: async (one) => {
         sent.push(one);
         return typeof change === 'function' ? change() : change;
@@ -110,6 +113,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
     address: { href: () => bar.href, push, replace: go },
     timer: { set: (run, ms) => timers.push({ run, ms }), clear: () => {} },
     hidden: () => false,
+    opensFiles,
     newKey: () => {
       keys += 1;
       return String(keys);

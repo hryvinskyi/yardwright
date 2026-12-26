@@ -132,7 +132,7 @@ fn done(answer: &Answer) {
 async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_comes_back() {
     let desk = Desk::new().await;
     let item = desk.world.item(&desk.alice, None, "Round the bill").await;
-    let nothing = json!({"waiting": [], "taken": [], "answered": []});
+    let nothing = json!({"waiting": [], "taken": [], "answered": [], "asks": []});
     assert_eq!(desk.listens().await, nothing);
 
     let mut ask = desk.start(item).await;

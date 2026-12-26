@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * The place a person reads at in a list that grows at both of its ends: new steps come below it and
- * older ones above it, and neither moves what is in sight.
+ * The place a person reads at in a list that grows at both of its ends: what is new comes below it and
+ * what is older above it, and neither moves what is in sight. Nor does it when the oldest leaves.
  */
 
 import { useLayoutEffect, useRef, useState } from './preact.js';
@@ -12,6 +12,27 @@ const NEAR_END = 60;
 /** How much of what stands above a step stays in sight when a person goes to it, in pixels. */
 const ABOVE = 12;
 
+/** An entry of the list, and where it stood. @typedef {{ seq: string, top: number }} Known */
+
+/** The first and the last entry of the list. @param {HTMLElement} box @returns {readonly Known[]} */
+const endsIn = (box) => {
+  const entries = box.querySelectorAll('[data-seq]');
+  return [entries[0], entries[entries.length - 1]].flatMap((entry) => (
+    entry instanceof HTMLElement ? [{ seq: entry.dataset.seq ?? '', top: entry.offsetTop }] : []
+  ));
+};
+
+/** How far the first of the entries that is still there went from where it stood. @param {HTMLElement} box @param {readonly Known[]} entries */
+function movedBy(box, entries) {
+  for (const { seq, top } of entries) {
+    const entry = box.querySelector(`[data-seq="${seq}"]`);
+    if (entry instanceof HTMLElement) {
+      return entry.offsetTop - top;
+    }
+  }
+  return 0;
+}
+
 /** Whether a person is selecting text, which must not move under them. */
 const isSelecting = () => document.getSelection()?.isCollapsed === false;
 
@@ -19,7 +40,9 @@ const isSelecting = () => document.getSelection()?.isCollapsed === false;
  * Keeps the place a person reads at: the end while it is in sight, however the steps and the window
  * around them change their size, and otherwise the same step when older ones come before it.
  * @param {number} newest the number of the last step read
- * @param {(box: HTMLElement) => void} fill asks for older steps when those there are leave room
+ * @param {{ fill?: (box: HTMLElement) => void, onLeave?: (above: boolean) => void }} told `fill` asks for
+ *   older steps when those there are leave room; `onLeave` hears that the person reads above the end, or
+ *   is at it again
  * @returns {{
  *   box: { current: HTMLDivElement | null },
  *   below: boolean,
@@ -31,14 +54,20 @@ const isSelecting = () => document.getSelection()?.isCollapsed === false;
  * }} the element that scrolls, whether steps came below what is in sight, what a person does, and the
  *   step they went to, until they scroll away from it
  */
-export function useReadingPlace(newest, fill) {
+export function useReadingPlace(newest, { fill = () => {}, onLeave = () => {} }) {
   const box = useRef(/** @type {HTMLDivElement | null} */ (null));
   const atEnd = useRef(true);
   const lastTop = useRef(0);
-  const known = useRef({ newest: 0, first: /** @type {{ seq: string, top: number } | null} */ (null) });
+  const known = useRef({ newest: 0, ends: /** @type {readonly Known[]} */ ([]) });
   const [below, setBelow] = useState(false);
   const [at, setAt] = useState(/** @type {number | null} */ (null));
   const wentTo = useRef(0);
+  const setAtEnd = (/** @type {boolean} */ is) => {
+    if (atEnd.current !== is) {
+      atEnd.current = is;
+      onLeave(!is);
+    }
+  };
   const settle = (/** @type {HTMLElement} */ element) => {
     if (atEnd.current && !isSelecting()) {
       element.scrollTop = element.scrollHeight;
@@ -64,21 +93,17 @@ export function useReadingPlace(newest, fill) {
     if (element === null) {
       return;
     }
-    const { first, newest: before } = known.current;
-    const top = element.querySelector('[data-seq]');
-    if (!atEnd.current && first !== null && top instanceof HTMLElement && top.dataset.seq !== first.seq) {
-      const held = element.querySelector(`[data-seq="${first.seq}"]`);
+    const { ends, newest: before } = known.current;
+    const now = endsIn(element);
+    if (!atEnd.current && now[0]?.seq !== ends[0]?.seq) {
       const isThere = element.scrollTop === wentTo.current;
-      element.scrollTop += held instanceof HTMLElement ? held.offsetTop - first.top : 0;
+      element.scrollTop += movedBy(element, ends);
       wentTo.current = isThere ? element.scrollTop : wentTo.current;
     }
     if (newest > before && !atEnd.current) {
       setBelow(true);
     }
-    known.current = {
-      newest,
-      first: top instanceof HTMLElement ? { seq: top.dataset.seq ?? '', top: top.offsetTop } : null,
-    };
+    known.current = { newest, ends: now };
     settle(element);
   });
 
@@ -92,10 +117,10 @@ export function useReadingPlace(newest, fill) {
         setAt(null);
       }
       if (scrollHeight - scrollTop - clientHeight < NEAR_END) {
-        atEnd.current = true;
+        setAtEnd(true);
         setBelow(false);
       } else if (scrollTop < lastTop.current) {
-        atEnd.current = false;
+        setAtEnd(false);
       }
       lastTop.current = scrollTop;
       fill(element);
@@ -132,7 +157,7 @@ export function useReadingPlace(newest, fill) {
       toEnd();
       return;
     }
-    atEnd.current = false;
+    setAtEnd(false);
     element.scrollTop = next === undefined ? 0 : next.top - ABOVE;
     wentTo.current = element.scrollTop;
     if (element.scrollTop === scrollTop) {
@@ -147,8 +172,6 @@ export function useReadingPlace(newest, fill) {
     below,
     onScroll,
     toEnd,
-    stay: () => {
-      atEnd.current = false;
-    },
+    stay: () => setAtEnd(false),
   };
 }

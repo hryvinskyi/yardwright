@@ -833,7 +833,7 @@ async fn the_pages_a_script_draws_carry_what_it_starts_from() {
 }
 
 #[tokio::test]
-async fn a_run_its_helpers_and_the_files_it_changed_have_addresses_under_their_item() {
+async fn the_views_of_a_run_have_addresses_under_their_item() {
     let desk = Desk::new().await;
     let item = desk.world.item(&desk.alice, None, "Round the bill").await;
     let other = desk.world.item(&desk.alice, None, "Search is slow").await;
@@ -852,6 +852,8 @@ async fn a_run_its_helpers_and_the_files_it_changed_have_addresses_under_their_i
         (format!("{item}/runs/{run}"), ok),
         (format!("{item}/runs/{run}/agents/toolu_1%2F2"), ok),
         (format!("{item}/runs/{run}/changes/src%2Fround.rs"), ok),
+        (format!("{item}/runs/{run}/output"), ok),
+        (format!("{item}/runs/{run}/output/2"), ok),
         (format!("{other}/runs/{run}"), gone),
         (format!("{item}/runs/r-ffffffffffff"), gone),
         (format!("{item}/runs/capabilities"), gone),

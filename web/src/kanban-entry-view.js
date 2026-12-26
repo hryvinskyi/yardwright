@@ -30,6 +30,7 @@ import { h, useState } from './preact.js';
  * @property {(end: import('./kanban-steps.js').HelperEnd | null) => HelperState} helperState
  * @property {(helper: string) => import('./kanban-references.js').Link} linkTo the steps of a helper
  * @property {(path: string) => import('./kanban-references.js').Link | null} linkToFile all the run changed in a file
+ * @property {(output: number) => import('./kanban-references.js').Link} linkToOutput all a program of the run printed
  * @property {number | null} at the entry a person went to, by its number
  * @property {import('./kanban-parts.js').Open} open
  */
@@ -257,7 +258,7 @@ const VIEWS = {
     now,
     children: text === null || isEmpty(text) ? null : h(Words, { text }),
   }),
-  check: ({ seq, at, what: { name, passed, output }, drawing }) => {
+  check: ({ seq, at, what: { name, passed, output, whole }, drawing }) => {
     const line = [
       h(Icon, { name: passed ? 'check' : 'shell' }),
       h('span', { class: 'entry__what' }, h('b', {}, name), passed ? ' passed' : ' did not pass'),
@@ -266,7 +267,17 @@ const VIEWS = {
     const kind = passed ? 'entry--passed' : 'entry--failed';
     return isEmpty(output)
       ? h(Line, { line, class: kind })
-      : h(Fold, { seq, drawing, line, class: kind, unfolded: !passed, children: h(Printed, { text: output, label: `What ${name} printed` }) });
+      : h(Fold, {
+        seq,
+        drawing,
+        line,
+        class: kind,
+        unfolded: !passed,
+        children: [
+          h(Printed, { text: output, label: `What ${name} printed` }),
+          whole === null ? null : h(Anchor, { link: drawing.linkToOutput(whole), open: drawing.open, class: 'mini', children: 'All it printed' }),
+        ],
+      });
   },
   asked: ({ at, what: { text }, drawing: { now, waits } }) => h(Box, {
     name: 'The agent asked',

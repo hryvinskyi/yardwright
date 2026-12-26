@@ -7,6 +7,7 @@ mod crews;
 mod decide;
 mod desk;
 mod equipment;
+mod openers;
 mod runs;
 
 use std::fs::{File, OpenOptions, TryLockError};
@@ -19,7 +20,9 @@ use futures_util::future::{Either, select};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::watch;
 
-use yw_client::api::{EndRunOrder, GivenRunOrder, ListenRequest, RunOrderWork, TakeRunOrder};
+use yw_client::api::{
+    EndRunOrder, GivenRunAsk, GivenRunOrder, ListenRequest, RunOrderWork, TakeRunOrder,
+};
 use yw_client::private_file::Principal;
 use yw_client::state::StateDir;
 use yw_domain::ids::{ItemId, RunOrderId};
@@ -32,9 +35,10 @@ use yw_run::RunKey;
 use attendants::{Aim, News};
 use crews::Crews;
 pub(super) use decide::Standing;
-use decide::{Step, is_fresh};
+use decide::{Here, Step, is_fresh};
 use desk::{Desk, Place};
 use equipment::Equipment;
+use openers::{TreeAim, TreeNews};
 
 use super::lock::release_named;
 use super::order::{Wanted, Word};
@@ -272,6 +276,10 @@ impl Listener<'_> {
         for (run, news) in self.desk.news() {
             self.say_news(&run, &news);
         }
+        self.desk.tidy();
+        for (run, news) in self.desk.tree_news() {
+            self.say_tree_news(&run, &news);
+        }
         given.answered.extend(self.desk.unfinished_answers(&here));
         let mut undecided = None;
         for step in here.next(&given) {
@@ -283,7 +291,45 @@ impl Listener<'_> {
                 undecided.get_or_insert(failure);
             }
         }
+        for ask in &given.asks {
+            if *self.stop.borrow() {
+                break;
+            }
+            if let Err(failure) = self.show(ask, &here).await {
+                passing(failure.clone())?;
+                undecided.get_or_insert(failure);
+            }
+        }
         undecided.map_or(Ok(()), Err)
+    }
+
+    /// Answers what the member asks of a run while they look at it. What cannot be read is asked for again
+    /// for as long as the member waits.
+    async fn show(&mut self, ask: &GivenRunAsk, here: &Here) -> Result<(), Failure> {
+        let answer = match self.desk.answer(ask, here) {
+            Ok((answer, news)) => {
+                if let Some(news) = news {
+                    self.say_tree_news(&ask.run, &news);
+                }
+                answer
+            }
+            Err(error) => {
+                tracing::debug!(%error, run = %ask.run, "what is asked of a run could not be read");
+                return Ok(());
+            }
+        };
+        let client = &self.connection.client;
+        let telling = client.answer_run_ask(&ask.run, ask.id, &answer);
+        let Some(told) = within_grace(&self.stop, telling).await else {
+            return Ok(());
+        };
+        match told.map_err(|error| self.connection.failed(error)) {
+            Err(failure) if is_decided(&failure) => {
+                tracing::debug!(code = failure.code, "nobody waits for the answer any more");
+                Ok(())
+            }
+            told => told,
+        }
     }
 
     async fn take_step(&mut self, step: Step, taken: &[GivenRunOrder]) -> Result<(), Failure> {
@@ -425,6 +471,26 @@ impl Listener<'_> {
                 format!("has a question that could not be put on the item: {why}")
             }
             News::Failed(Aim::Answer, why) => format!("does not go on with your answer: {why}"),
+        };
+        println!("{}run {run} {went}", of_item(self.desk.item(run)));
+    }
+
+    fn say_tree_news(&self, run: &RunKey, news: &TreeNews) {
+        let left = news.left.iter().map(|path| path.display().to_string());
+        let left = left.collect::<Vec<_>>().join(", ");
+        let went = match (news.aim, &news.failed) {
+            (TreeAim::Open, None) => "has a tree open for you.".to_owned(),
+            (TreeAim::Open, Some(why)) => format!("has no tree ready for you: {why}"),
+            (TreeAim::Close, None) if left.is_empty() => "has your tree removed.".to_owned(),
+            (TreeAim::Close, None) => {
+                format!(
+                    "has your tree removed. Files of removed trees could not be deleted: {left}."
+                )
+            }
+            (TreeAim::Clear, None) => {
+                format!("has files of removed trees that could not be deleted: {left}.")
+            }
+            (TreeAim::Close | TreeAim::Clear, Some(why)) => format!("keeps your tree: {why}"),
         };
         println!("{}run {run} {went}", of_item(self.desk.item(run)));
     }

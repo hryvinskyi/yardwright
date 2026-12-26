@@ -67,6 +67,19 @@ export function hunksOf(patch) {
 }
 
 /**
+ * The line of a file, as it is now, that its first change is at: where lines were only taken away, the one
+ * after them, or the one before when none follows.
+ * @param {readonly Hunk[]} hunks
+ * @returns {number}
+ */
+export function firstChanged(hunks) {
+  const lines = hunks.flatMap(({ lines }) => lines);
+  const at = Math.max(0, lines.findIndex(({ kind }) => kind !== 'kept'));
+  const isThere = (/** @type {Line} */ { now }) => now !== null;
+  return (lines.slice(at).find(isThere) ?? lines.slice(0, at).filter(isThere).at(-1))?.now ?? 1;
+}
+
+/**
  * The runs of lines that changed, with the kept lines between them.
  * @param {readonly Line[]} lines
  * @returns {readonly ({ kept: Line } | { removed: readonly Line[], added: readonly Line[] })[]}

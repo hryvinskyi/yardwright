@@ -174,10 +174,12 @@ export function Steps({ kanban, item, run, session, feed, control, live, working
   const own = ownWordsOf(seen);
   const narrowed = isNarrowed(asked);
   const goesOn = feed.older && !feed.readingOlder && feed.status === 'shown';
-  const { box, below, onScroll, toEnd, stay, at, goAmong } = useReadingPlace(feed.steps.at(-1)?.seq ?? 0, (element) => {
-    if (goesOn && !narrowed && element.clientHeight > 0 && element.scrollTop < NEAR_START) {
-      kanban.readOlderSteps();
-    }
+  const { box, below, onScroll, toEnd, stay, at, goAmong } = useReadingPlace(feed.steps.at(-1)?.seq ?? 0, {
+    fill: (element) => {
+      if (goesOn && !narrowed && element.clientHeight > 0 && element.scrollTop < NEAR_START) {
+        kanban.readOlderSteps();
+      }
+    },
   });
 
   const works = working && (session.helper === null || feed.helpers.some(({ helper, end }) => helper === session.helper && end === null));
@@ -193,7 +195,8 @@ export function Steps({ kanban, item, run, session, feed, control, live, working
     at,
     linkToFile: (path) => (feed.changed === null || path.startsWith('/')
       ? null
-      : { href: pathOf({ item, session: { run: session.run, helper: null, changes: true, file: path } }), outside: false }),
+      : { href: pathOf({ item, session: { run: session.run, helper: null, shows: 'changes', file: path } }), outside: false }),
+    linkToOutput: (output) => ({ href: pathOf({ item, session: { run: session.run, helper: null, shows: 'output', output } }), outside: false }),
     linkTo: (helper) => ({ href: pathOf({ item, session: { run: session.run, helper } }), outside: false }),
     open: kanban.open,
   };

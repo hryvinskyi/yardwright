@@ -18,11 +18,26 @@ import { useLayoutEffect } from './preact.js';
  * @property {(text: string) => Promise<void>} copy
  * @property {(link: import('./kanban-references.js').Link) => void} follow opens an address
  * @property {string} origin the address of this service, before a path
+ * @property {() => import('./editors.js').Editor | null} editor the one the person chose in this browser
  * @property {() => Date} now
  * @property {Pick<import('./browser-alerts.js').BrowserAlerts, 'state' | 'toggle' | 'toggleSound'>} alerts
  * @property {Pick<import('./offers.js').Offers<import('./key-help-view.js').KeyGroup>, 'offer'>} keyHelp
  * @property {Pick<import('./offers.js').Offers<import('./palette-commands.js').Command>, 'offer'>} commands
  */
+
+/**
+ * What the window of an item does through the page: it copies a text and says so, and knows the editor of
+ * the person.
+ * @param {Pick<PagePorts, 'copy' | 'editor'>} page
+ * @param {Pick<import('./kanban-store.js').Kanban, 'say'>} kanban
+ * @returns {import('./kanban-session.js').Desk}
+ */
+export const deskOn = (page, kanban) => ({
+  editor: page.editor(),
+  copy: (text, said) => {
+    page.copy(text).then(() => kanban.say(said), () => kanban.say('This browser did not let it be copied.'));
+  },
+});
 
 /**
  * Joins the board to its page for as long as it is drawn.

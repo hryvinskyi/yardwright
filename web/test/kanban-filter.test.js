@@ -12,7 +12,9 @@ test('an address opens the board as it was left: the filters, the layout and the
   /** @type {import('../src/kanban-list.js').Layout} */
   const layout = { view: 'list', group: 'area', sort: 'newest' };
   const run = 'r-0123456789ab';
-  for (const session of [null, { run, helper: null }, { run, helper: 'toolu/1 é' }, { run, helper: null, changes: true }, { run, helper: null, changes: true, file: 'src/a b#1?.rs' }]) {
+  /** @type {(import('../src/kanban-filter.js').Session | null)[]} */
+  const sessions = [null, { run, helper: null }, { run, helper: 'toolu/1 é' }, { run, helper: null, shows: 'changes' }, { run, helper: null, shows: 'changes', file: 'src/a b#1?.rs' }, { run, helper: null, shows: 'output' }, { run, helper: null, shows: 'output', output: 12 }];
+  for (const session of sessions) {
     const place = { filter, layout, spot: { item: 12, session } };
     assert.deepEqual(placeOf(`${ORIGIN}${addressOf(place)}`), place);
   }
@@ -23,6 +25,13 @@ test('a word of an address that means nothing here is left out, and the rest is 
   const { filter, layout } = placeOf(`${ORIGIN}/ui/kanban?view=wall&group=person&sort=luck&pri=3,9,1,1`);
   assert.deepEqual(layout, { view: 'board', group: 'person', sort: 'queue' });
   assert.equal(filter.pri, '1,3');
+});
+
+test('an output that no program can have is as none named', () => {
+  const session = { run: 'r-1', helper: null, shows: 'output' };
+  for (const part of ['0', 'last', '1.5', '%']) {
+    assert.deepEqual(spotAt(`/ui/kanban/items/7/runs/r-1/output/${part}`), { item: 7, session }, part);
+  }
 });
 
 test('a pressed priority joins the ones chosen, and leaves them when it is pressed again', () => {

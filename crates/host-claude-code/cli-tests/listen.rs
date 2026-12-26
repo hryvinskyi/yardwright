@@ -12,6 +12,11 @@ use yw_test_server::Browser;
 use super::checks::append;
 use super::*;
 
+#[path = "opened_trees.rs"]
+mod opened_trees;
+#[path = "outputs.rs"]
+mod outputs;
+
 /// How long anything a test waits for may take.
 const PATIENCE: Duration = Duration::from_secs(90);
 
@@ -223,6 +228,19 @@ fn browser(lab: &Lab) -> Browser {
     lab.server.browser(&lab.alice).unwrap()
 }
 
+/// What the machine that listens answers when this is asked of the run `key`.
+fn asked_of(browser: &Browser, key: &str, ask: &Value) -> Value {
+    let path = format!("/ui/api/runs/{key}/asks");
+    let asked = browser.change(&path, ask).unwrap();
+    let path = format!("{path}/{}", asked["ask"]);
+    let mut answer = Value::Null;
+    until("the machine answers", || {
+        answer = browser.read(&path).unwrap()["answer"].clone();
+        !answer.is_null()
+    });
+    answer
+}
+
 fn control(browser: &Browser) -> Value {
     browser.read("/ui/api/run-control").unwrap()
 }
@@ -324,6 +342,10 @@ fn a_run_asked_for_from_another_branch_works_from_it_proposes_to_it_and_stays_wi
     git(&lab.api, &["checkout", "-q", "release/2"]);
     released(&lab, "Two\n");
     git(&lab.api, &["checkout", "-q", "main"]);
+    let driver = lab.journal(&key).with_file_name("driver");
+    until("the process of the run ended", || {
+        fs::File::open(&driver).unwrap().try_lock_shared().is_ok()
+    });
     let brought = lab.yw(&["run", "bring-in-base", &key]);
     assert!(brought.status.success(), "{}", text(&brought.stderr));
     assert_eq!(notes(), "Two\n");

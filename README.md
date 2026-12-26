@@ -807,7 +807,9 @@ In a checkout of the run's project:
 
 ```sh
 yw run status                                   # one line per run of this project on this machine; settles merged and closed pull requests
-yw run log r-3f9c0a1b2d4e                       # what the run did, step by step
+yw run log r-3f9c0a1b2d4e                       # what the run did, step by step, and what its programs printed
+yw run log r-3f9c0a1b2d4e --output 4            # all that one of them printed, by its number in that list
+yw run tree r-3f9c0a1b2d4e                      # where its work can be looked at; --close removes what was opened
 yw run stop r-3f9c0a1b2d4e                      # end its agent or check
 yw run resume r-3f9c0a1b2d4e                    # go on with a run that stopped before it was done, where it stopped
 yw run answer r-3f9c0a1b2d4e "No fee."          # answer what its agent asked, and go on
@@ -841,6 +843,23 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
 
   What the run has not heard yet waits until you take it back. What it had begun on stays with the run, and cannot be
   taken back. The run still does what it owes the pull request, such as the comment after its checks.
+- **What its programs printed.** `yw run log <run>` ends with a numbered list: each agent, each check and each command
+  of `[[run.prepare]]`, `[[run.checks]]` and `[[run.before_push]]` that was started, with its stage, its round, how it
+  ended and its size. `yw run log <run> --output <number>` prints one of them as the program printed it. Each start has
+  an output of its own, so a check that failed in the first round can still be read after the third. The outputs stay on
+  the machine that runs the work. `yw run status` and `yw run listen` delete those of a run that is over 30 days after
+  its last program ended. The steps stay, and so does the list, which then says `deleted`. A run started by an earlier
+  version of yw has no list.
+- **Looking at the work.** `yw run tree <run>` prints the path of the worktree the run works in. When the run has none
+  now, as while its pull request waits for you, it opens one for you at `<checkout>-runs/<run>-open`, at the last commit
+  of the run's branch and on no branch itself, and runs the commands of `[[run.prepare]]` there. The run goes on with
+  its branch as ever. When a command fails, the worktree stays, and the next `yw run tree <run>` prepares it again. It
+  is not moved when the run commits again: close it and open it anew.
+- **Removing that worktree.** `yw run tree <run> --close` removes it, and names what it could not delete. It stays when
+  it holds changes, or commits that no branch or tag has: commit them to a branch or undo them, and close it again.
+  Files that git ignores do not count and go with it. In a submodule, a commit counts when its remote does not have it.
+  Once the run is over, `yw run listen` removes the worktree by itself under the same rule. No worktree is opened for a
+  run that is over; its work is in its branch.
 - **Checking a merge.** `yw run status` reads each waiting run's pull request. The project’s delivery rules determine
   which merges count. Closing a PR without delivery can return its claim to work. A project that requires
   separate QA evidence still needs that evidence before its tracker closes an issue.
@@ -876,6 +895,10 @@ their lines, and how many lines are new and gone. The team sees the counts on th
 *Changes* beside the steps. The server keeps the latest of these until the steps go. The lines of one file are kept up to
 256 KiB, and those of all files together up to about 900 KiB. On a slow connection fewer of them are sent. Where they are
 left out, the page says so and keeps the counts.
+
+The whole of what a program printed never goes to the server by itself. While you look at *Output* on the page of a run,
+the server asks your machine for it, passes it on to you and forgets it within two minutes
+(see [Start, stop and resume runs from the browser](#start-stop-and-resume-runs-from-the-browser)).
 
 ### Start, stop and resume runs from the browser
 
@@ -931,6 +954,20 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   *Read again*. *Add to the remarks* adds a conversation to your remark on that line, where you can change it. When the
   line is not in sight any more, the agent is told that the reviewer saw it in an earlier commit. The agent hears only what
   you send. Your remarks are not posted on GitHub.
+- **Read all a program printed** under *Output*: the agents, the checks and the commands around them, by round. What
+  works now is shown first, then what failed in the last round, from its end. New lines come by themselves, and the text
+  stays where you read. *Find in the output* finds words: it begins at the last place, `Enter` goes to the one before
+  and `Shift+Enter` to the next. It looks only through what was read, and *Earlier output* reads more. A check in the
+  steps leads there with *All it printed*. While you follow the end of a long output, the page keeps the last 4 MiB of
+  it. What you read above the end stays until you go back to the end. The list has the last 200 outputs; the page names
+  `yw run log <run>`, which tells them all, when the run's machine does not listen.
+- **Open the work in your editor** with *Files on* and the name of the machine. It shows the path of the worktree the
+  run works in, or opens one for you as `yw run tree` does (*Open the work here*). Choose your editor once in
+  *Settings*: VS Code, Cursor, Windsurf, Zed, PhpStorm or IntelliJ IDEA. *Open in* and its name then opens the worktree,
+  and under *Changes* a single file at its first changed line, unless the worktree opened for you is at another commit
+  than the changes on the page. The link opens the path on the computer your browser is on, so it works only where the
+  run's machine is that computer; *Copy path* works everywhere. *Remove it* removes the worktree, once its commands have
+  ended when they still run. When it holds changes, the page says so and does not offer that.
 - **Questions.** Answers you give on **Questions** are picked up without `--wait-for-answers`. A question a run could not
   put on its item, as when the server was away, is put there by the listener. The listener also tells the server how a run
   ended when the server could not be told at that moment.
@@ -1250,7 +1287,9 @@ yw self-update [--version 1.2.3]                # install a newer release, check
 yw run 12 [--area billing] [--base release/2]   # hand item 12 to agents, up to a pull request (see Runs)
 yw run 12 --profile thorough                    # the same with the agents of a profile in run.toml
 yw run status                                   # the runs of this project on this machine; settles merged and closed pull requests
-yw run log <run>                                # what a run did; `yw run stop <run>` and `yw run resume <run>` too
+yw run log <run> [--output 4]                   # what a run did, or all that one of its programs printed
+yw run tree <run> [--close]                     # where its work can be looked at; opens a worktree, or removes it
+yw run stop <run>                               # end its agent or check; `yw run resume <run>` has it go on
 yw run answer <run> "No fee."                   # answer what a run's agent asked, and go on with the run
 yw run tell <run> "Keep the button."            # tell a run's agent something while it works; `-` reads it from standard input
 yw run tell <run> --take-back                   # take back what it has not heard yet; `--instead "…"` replaces it
@@ -1360,15 +1399,16 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   there why a run of yours stopped, and what its agent did: every step as it happens, with a filter, a search and a line
   that says what the agent does now. The arrows beside *You said* go between your own words to the agent. A helper the
   agent started has its own steps and its own address. *Changes* shows the files the run changed, in one column or side
-  by side, and the name of a file in a step opens it there. A comment you began and did not send stays in that browser
-  tab, through a reload too. While a machine of yours [listens](#start-stop-and-resume-runs-from-the-browser), you also
-  start a run from here, stop yours and have it go on. *List* shows the same cards as rows, under their column, area,
-  person, priority or parent, in the order you choose; the address keeps both, so you can send it. The arrow keys or `h`
-  `j` `k` `l` go from card to card, `Enter` opens one, `m` opens the places it can go to, and `n` starts a new item.
-  *Alerts* has your browser call you when a run of yours stops by itself, when its pull request is ready for you, and
-  when an agent asks you something; *Sound* adds a sound. Your choice of both lasts for that tab, also while it is
-  hidden. A run calls you only while the tab shows the board; an agent's question calls you on every page. An alert
-  never names the item.
+  by side, and the name of a file in a step opens it there. *Output* shows all that the run's agents and checks printed,
+  and *Files on* your machine leads to its worktree and into your editor. A comment you began and did not send stays in
+  that browser tab, through a reload too. While a machine of yours
+  [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have it go on.
+  *List* shows the same cards as rows, under their column, area, person, priority or parent, in the order you choose;
+  the address keeps both, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to card, `Enter` opens one,
+  `m` opens the places it can go to, and `n` starts a new item. *Alerts* has your browser call you when a run of yours
+  stops by itself, when its pull request is ready for you, and when an agent asks you something; *Sound* adds a sound.
+  Your choice of both lasts for that tab, also while it is hidden. A run calls you only while the tab shows the board;
+  an agent's question calls you on every page. An alert never names the item.
 - **Agents** (`/ui/agents`): the agents of the project's managed runs, in their office. Each is named after its item and
   is in the room its work puts it in: *Working*, *Checks*, *Review* (with another agent beside it while that one reviews
   the work), *Needs you* (it waits for its person, or its machine went silent) or *Resting* (its run was stopped or
@@ -1411,10 +1451,11 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   and `⌘Enter` (`Ctrl+Enter` elsewhere) opens its page outside, in a new tab. The palette also does things: it goes to a
   screen, starts a new item, and on Kanban it does what the menu of the open item, or of the card in focus, does.
 - **Settings** (`/ui/settings`): light or dark colours or those of the system, whether the rail is folded, whether
-  `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the browser alerts, and
-  what your machines that [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many more runs
-  each takes, and with which agents. A choice acts at once. Your browser keeps the colours, the rail and the key for all
-  its tabs, and the alerts for one tab. The settings of a machine are changed in its `.git/yw/run.toml`.
+  `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the editor that opens the files
+  of a run, the browser alerts, and what your machines that [listen](#start-stop-and-resume-runs-from-the-browser) say
+  of themselves: how many more runs each takes, and with which agents. A choice acts at once. Your browser keeps the
+  colours, the rail, the key and the editor for all its tabs, and the alerts for one tab. The settings of a machine are
+  changed in its `.git/yw/run.toml`.
 - **Keys**: `?` shows the keys of the page you are on. `g` and then a letter goes to a screen: `g` `k` to Kanban, `g` `i`
   to Inbox. No such key acts while you write in a field. A keyboard set to another alphabet works too: a letter counts by
   its place then.
@@ -1490,7 +1531,8 @@ over made-up data, to open from a checkout; the server's pages are the source of
   [What an agent of a run may do](#what-an-agent-of-a-run-may-do). What its agents say, what their commands and tools
   print, the beginning of each file they read and the lines they change go to the server as the steps of the run and as
   what it changed, as they are. No setting turns this off. yw shows them to you alone, but whoever operates the server can read them in the
-  database and in a snapshot. Keep secrets out of what a run prints and out of the files its agents can read. A machine
+  database and in a snapshot. The whole output of a program is read from your machine only while you look at it, and the
+  server does not keep it. Keep secrets out of what a run prints and out of the files its agents can read. A machine
   starts runs for the browser only while `yw run listen` runs on it, and then for whoever is signed in as you: see
   [Who can start a run on your machine](docs/operations.md#who-can-start-a-run-on-your-machine).
 - **Unsigned binaries.** See [Install](#install) for what that means on macOS and Windows.

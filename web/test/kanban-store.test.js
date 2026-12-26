@@ -76,6 +76,11 @@ const withRuns = (id, runs) => ({
   }),
 });
 
+/** The item with its runs at another state. @param {ReturnType<typeof withRuns>} read @param {import('../src/kanban-runs.js').RunState} state @returns {ReturnType<typeof withRuns>} */
+const moved = (read, state) => (read.kind === 'ok'
+  ? { kind: 'ok', value: { ...read.value, runs: read.value.runs.map((run) => ({ ...run, standing: standing({ state }) })) } }
+  : read);
+
 test('the steps of a run are asked for once its item says that it is the viewer’s', async () => {
   const { kanban, items, read } = harness({ href: 'https://yw.example.com/ui/kanban/items/1/runs/r-1/agents/h-1' });
   kanban.refresh();
@@ -106,6 +111,55 @@ test('word of a change to the item has the steps of the run in its window read a
   assert.equal(boards.length, 2);
 });
 
+test('the machine of a run is asked for what is looked at, and once more where its work is when the run moved on', async () => {
+  const { kanban, items, sent } = await showing([card({ id: 1 })], { change: { kind: 'ok', body: { ask: 1 } } });
+  const asked = () => sent.map(({ path, body }) => [path, body]);
+  const outputs = ['/runs/r-1/asks', { want: 'outputs' }];
+  const trees = ['/runs/r-1/asks', { want: 'trees' }];
+  kanban.open(1, { run: 'r-1', helper: null });
+  items[0]?.answer(withRuns(1, { 'r-1': 'mine' }));
+  await settle();
+  kanban.looksAtFiles(true);
+  assert.deepEqual(asked(), [trees], 'nobody looks at what was printed yet');
+
+  kanban.open(1, { run: 'r-1', helper: null, shows: 'output' });
+  assert.deepEqual(asked(), [trees, outputs]);
+
+  const now = withRuns(1, { 'r-1': 'mine' });
+  items[1]?.answer(now);
+  await settle();
+  assert.deepEqual(asked(), [trees, outputs], 'it stands as it did');
+  kanban.refresh();
+  items[2]?.answer(moved(now, 'waiting_for_person'));
+  await settle();
+  assert.deepEqual(asked(), [trees, outputs, trees]);
+  kanban.looksAtFiles(false);
+  kanban.refresh();
+  items[3]?.answer(moved(now, 'checking'));
+  await settle();
+  assert.deepEqual(asked(), [trees, outputs, trees], 'nobody looks at where the work is any more');
+
+  kanban.open(1, { run: 'r-2', helper: null });
+  assert.deepEqual([kanban.state().trees.status, kanban.state().outputs.outputs], ['unasked', null], 'what one run told is not shown of another');
+});
+
+test('whoever opens files in an editor finds where they are when they come to what a run changed, or choose one there', async () => {
+  let hasEditor = false;
+  const { kanban, items, sent } = await showing([card({ id: 1 })], { change: { kind: 'ok', body: { ask: 1 } }, opensFiles: () => hasEditor });
+  const asked = () => sent.map(({ body }) => body);
+  kanban.open(1, { run: 'r-1', helper: null, shows: 'changes' });
+  items[0]?.answer(withRuns(1, { 'r-1': 'mine' }));
+  await settle();
+  assert.deepEqual(asked(), []);
+  hasEditor = true;
+  kanban.editorChosen();
+  kanban.open(1, { run: 'r-1', helper: null, shows: 'changes', file: 'src/round.rs' });
+  assert.deepEqual(asked(), [{ want: 'trees' }]);
+  kanban.open(1, { run: 'r-1', helper: null });
+  kanban.open(1, { run: 'r-1', helper: null, shows: 'changes' });
+  assert.deepEqual(asked(), [{ want: 'trees' }, { want: 'trees' }]);
+});
+
 /** The steps of a run that told its changes so many times. @param {number | null} changed @returns {ReadOutcome<import('../src/kanban-steps.js').StepPage>} */
 const changedTo = (changed) => ({ kind: 'ok', value: { steps: [], more: false, helpers: [], ended: false, full: false, removed: false, words: null, changed } });
 
@@ -121,7 +175,7 @@ test('what a run changed is read while it is looked at, and again once its steps
   await settle();
   assert.equal(changes.length, 0, 'nobody looks at it yet');
 
-  kanban.open(1, { run: 'r-1', helper: null, changes: true });
+  kanban.open(1, { run: 'r-1', helper: null, shows: 'changes' });
   assert.equal(bar.href, 'https://yw.example.com/ui/kanban/items/1/runs/r-1/changes');
   assert.deepEqual(changes.map(({ run }) => run), ['r-1']);
   changes[0]?.answer(changesTo('4ead'));
@@ -169,7 +223,7 @@ test('what reviewers said is read again each time the changes are looked at', as
   steps[0]?.(changedTo(1));
   await settle();
   kanban.open(1, { run: 'r-1', helper: null });
-  kanban.open(1, { run: 'r-1', helper: null, changes: true });
+  kanban.open(1, { run: 'r-1', helper: null, shows: 'changes' });
   assert.equal(reviewers.length, 2, 'they write while the run tells nothing');
   assert.equal(changes.length, 1, 'the run changed nothing meanwhile');
   kanban.refresh();

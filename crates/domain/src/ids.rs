@@ -62,6 +62,10 @@ id_type!(
     RunOrderId
 );
 id_type!(
+    /// Something a member asked of the machine of a run of theirs while they look at the run.
+    RunAskId
+);
+id_type!(
     /// A conversation.
     ThreadId
 );

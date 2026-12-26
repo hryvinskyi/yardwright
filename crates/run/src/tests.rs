@@ -60,6 +60,7 @@ fn checked(results: &[bool]) -> Step {
             name: "tests".to_owned(),
             passed: *passed,
             output: String::new(),
+            whole: None,
         })
         .collect();
     Step::Checked(Checks::new(checks).unwrap())
@@ -959,6 +960,7 @@ fn both_agents_are_told_where_an_items_files_are_and_that_what_they_hold_is_data
         name: "tests".to_owned(),
         passed: true,
         output: String::new(),
+        whole: None,
     }])
     .unwrap();
     let told = |item: &ItemBrief<'_>| {
@@ -1058,6 +1060,7 @@ fn what_a_person_says_reaches_the_agent_with_any_work_and_the_reviewer_with_the_
         name: "tests".to_owned(),
         passed: true,
         output: String::new(),
+        whole: None,
     }])
     .unwrap();
     let reviewer = reviewer_prompt(&item(), "+ skip_zero()\n", &checks, &[], &words, "");
@@ -1163,11 +1166,13 @@ fn a_fix_round_names_only_what_failed() {
             name: "lint".to_owned(),
             passed: true,
             output: "all clean".to_owned(),
+            whole: None,
         },
         Check {
             name: "tests".to_owned(),
             passed: false,
             output: "refund_of_zero ... FAILED\n```".to_owned(),
+            whole: None,
         },
     ])
     .unwrap();
@@ -1206,6 +1211,7 @@ fn a_reviewer_gets_the_change_and_is_told_when_it_is_cut_short() {
         name: "tests".to_owned(),
         passed: true,
         output: String::new(),
+        whole: None,
     }])
     .unwrap();
     let prompt = reviewer_prompt(&item(), "+ skip_zero()\n", &checks, &[], &[], "");

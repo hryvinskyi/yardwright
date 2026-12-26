@@ -3,7 +3,7 @@
 //! that is read from the run.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
 
@@ -161,7 +161,7 @@ impl Attendants {
                 };
                 self.tried.insert(run, tried);
             } else {
-                let why = self.last_words(&run);
+                let why = last_words(&self.dir.join(run.as_str()));
                 let failed = self.failed(&run, aim, turn, why);
                 news.extend(failed.map(|failed| (run, failed)));
             }
@@ -184,18 +184,18 @@ impl Attendants {
         });
         (!is_known).then_some(News::Failed(aim, why))
     }
+}
 
-    /// The failure the process of `run` printed. It is told in the terminal the listener runs in and
-    /// nowhere else.
-    fn last_words(&self, run: &RunKey) -> String {
-        std::fs::read_to_string(self.dir.join(run.as_str()).join("output"))
-            .ok()
-            .and_then(|printed| {
-                let mut said = printed.lines().filter_map(|line| line.strip_prefix("yw: "));
-                said.next_back().map(sentence)
-            })
-            .unwrap_or_else(|| "Its process ended without saying why.".to_owned())
-    }
+/// The failure a process printed whose output is kept in `dir`. It is told in the terminal the listener
+/// runs in and nowhere else.
+pub(super) fn last_words(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("output"))
+        .ok()
+        .and_then(|printed| {
+            let mut said = printed.lines().filter_map(|line| line.strip_prefix("yw: "));
+            said.next_back().map(sentence)
+        })
+        .unwrap_or_else(|| "Its process ended without saying why.".to_owned())
 }
 
 /// What became of a run a process was begun for at its question `turn`, by what is written of it

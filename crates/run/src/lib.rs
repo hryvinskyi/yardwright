@@ -41,7 +41,7 @@ pub use run::{Bringing, Conflict, Exchange, Run, Step, StepRefused, TakenUp, Wor
 pub use state::{Assignment, Failure, State, Unfinished};
 pub use steps::{Silent, StepReader, StepSink, ToldStep};
 pub use yw_domain::run::questions::{Question, Questions, QuestionsError};
-pub use yw_domain::run::{RunKey, RunKeyError, step};
+pub use yw_domain::run::{RunKey, RunKeyError, output, step};
 
 #[cfg(test)]
 mod tests;

@@ -485,6 +485,8 @@ export async function askFromRun(baseUrl, token, item, run, text) {
 
 /** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], base?: string, profile?: string, run?: string }} Order */
 
+/** What a member asks of a run's machine while they look at the run. @typedef {{ id: number, run: string, want: string, part?: { number: number, place: 'end' | { before: number } | { after: number } } }} RunAsk */
+
 /**
  * Says that a checkout of `api` on a machine listens for what its member asks on the board, as the
  * machine does every other second.
@@ -493,15 +495,36 @@ export async function askFromRun(baseUrl, token, item, run, text) {
  * @param {string} checkout
  * @param {Machine} machine
  * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown> }} [over]
- * @returns {Promise<Order[]>} what waits for that checkout
+ * @returns {Promise<{ waiting: Order[], asks: RunAsk[] }>} what waits for that checkout, and what is asked of the
+ *   runs of that machine
  */
-export async function listenForRuns(baseUrl, token, checkout, machine, over = {}) {
+export async function hearAll(baseUrl, token, checkout, machine, over = {}) {
   const says = { machine, repository: 'api', room: 2, resting: [], ...over };
   const body = await send(baseUrl, token, 'PUT', `/v1/run-listeners/${checkout}`, says, 200);
-  if (!isRecord(body) || !Array.isArray(body.waiting)) {
+  if (!isRecord(body) || !Array.isArray(body.waiting) || !Array.isArray(body.asks)) {
     throw new Error('the answer says nothing of what waits');
   }
-  return body.waiting;
+  return { waiting: body.waiting, asks: body.asks };
+}
+
+/**
+ * Listens as {@link hearAll} does, for what waits for the checkout alone.
+ * @param {Parameters<typeof hearAll>} says
+ * @returns {Promise<Order[]>}
+ */
+export const listenForRuns = async (...says) => (await hearAll(...says)).waiting;
+
+/**
+ * Answers what a member asked of a run, as its machine does.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {string} run
+ * @param {number} ask
+ * @param {Record<string, unknown>} answer
+ * @returns {Promise<void>}
+ */
+export async function answerAsk(baseUrl, token, run, ask, answer) {
+  await send(baseUrl, token, 'PUT', `/v1/runs/${run}/asks/${ask}`, answer, 200);
 }
 
 /**

@@ -13,7 +13,8 @@
 //!   each selects in its inspector;
 //! - `GET /ui/kanban` and `GET /ui/kanban/items/{item}`: the board, and an item's window over it,
 //!   with `…/runs/{run}` and `…/runs/{run}/agents/{helper}` for what a run and a helper of it did,
-//!   and `…/runs/{run}/changes` for what it changed, with `…/changes/{file}` for one file of it;
+//!   `…/runs/{run}/changes` for what it changed, with `…/changes/{file}` for one file of it, and
+//!   `…/runs/{run}/output` for what its programs printed, with `…/output/{number}` for one of them;
 //! - `GET /ui/agents`: the agents at work, in their office;
 //! - `GET /ui/settings`: how the pages look and what calls the viewer in their browser, and what
 //!   their machines are set to;
@@ -121,6 +122,14 @@ pub fn routes(state: AppState) -> Router<AppState> {
         )
         .route(
             "/ui/kanban/items/{id}/runs/{run}/changes/{file}",
+            get(kanban::session),
+        )
+        .route(
+            "/ui/kanban/items/{id}/runs/{run}/output",
+            get(kanban::session),
+        )
+        .route(
+            "/ui/kanban/items/{id}/runs/{run}/output/{number}",
             get(kanban::session),
         )
         .route("/ui/agents", get(agents::page))

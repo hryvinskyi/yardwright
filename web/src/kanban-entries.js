@@ -46,7 +46,7 @@
  *   }
  *   | { kind: 'task', text: StepText }
  *   | { kind: 'result', state: import('./kanban-steps.js').HelperEnd, text: StepText | null }
- *   | { kind: 'check', name: string, passed: boolean, output: StepText }
+ *   | { kind: 'check', name: string, passed: boolean, output: StepText, whole: number | null }
  *   | { kind: 'asked', text: StepText }
  *   | { kind: 'told', text: StepText }
  *   | { kind: 'cut' }
@@ -165,7 +165,7 @@ function reading(helper) {
         amend(`helper ${ended}`, 'helper', (what) => ({ ...what, end: { state, summary } }));
       }
     },
-    checked: ({ name, passed, output }, step) => add(step, { kind: 'check', name, passed, output }),
+    checked: ({ name, passed, output, whole }, step) => add(step, { kind: 'check', name, passed, output, whole }),
     asked: ({ text }, step) => add(step, { kind: 'asked', text }),
     told: ({ text }, step) => add(step, { kind: 'told', text }),
     cut_off: (_, step) => divide(step, { kind: 'cut' }),

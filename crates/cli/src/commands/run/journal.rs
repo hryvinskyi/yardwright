@@ -22,14 +22,22 @@ use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId, SessionId};
 use yw_domain::item::ExternalRef;
 use yw_domain::run::RunReport;
+use yw_domain::run::output::OutputStage;
 use yw_run::{PublicationAttempt, PublicationTarget, RunKey, Workplace};
-use yw_run_local::{HOOKS_SEEN, Progress, RunSettings, StageEvent, StageMetric, StageResult};
+use yw_run_local::{
+    HOOKS_SEEN, Outputs, Progress, RunSettings, StageEvent, StageMetric, StageResult,
+};
 
 use super::lock::release_named;
 use super::steps::StepLog;
 
+#[path = "opened_tree.rs"]
+mod opened_tree;
 #[path = "pending.rs"]
 mod pending;
+#[path = "review_look.rs"]
+mod review_look;
+pub(super) use opened_tree::{Opened, OpenedHold, OpenedStage, Removal};
 pub(super) use pending::{PendingCode, PendingNotice, PublicationPending};
 
 /// A run, and what its work needs from the item and the checkout.
@@ -370,9 +378,25 @@ impl Journal {
     /// # Errors
     /// When the hold's file cannot be opened or written.
     pub async fn drive_within(&self, patience: Duration) -> io::Result<Option<Driving>> {
+        self.lock_within(Some(std::process::id()), patience).await
+    }
+
+    /// The hold [`Journal::settle`] gives, waited for as [`Journal::drive_within`] waits.
+    ///
+    /// # Errors
+    /// When the hold's file cannot be opened or written.
+    pub async fn settle_within(&self, patience: Duration) -> io::Result<Option<Driving>> {
+        self.lock_within(None, patience).await
+    }
+
+    async fn lock_within(
+        &self,
+        driver: Option<u32>,
+        patience: Duration,
+    ) -> io::Result<Option<Driving>> {
         let from = Instant::now();
         loop {
-            let driving = self.drive()?;
+            let driving = self.lock(driver)?;
             if driving.is_some() || self.driver().is_some() || from.elapsed() >= patience {
                 return Ok(driving);
             }
@@ -397,6 +421,7 @@ impl Journal {
         file.set_len(0)?;
         if let Some(pid) = driver {
             writeln!(file, "{pid}")?;
+            self.end_unseen(|stage| stage != OutputStage::Opening);
         }
         // Another process may have written the run since this one last did.
         self.written.send_replace(None);
@@ -405,6 +430,27 @@ impl Journal {
             file,
             steps: Arc::clone(&self.steps),
         }))
+    }
+
+    /// Nobody saw the programs end that an earlier process left without an end at the stages `of`
+    /// says. The process that has those stages in hand now notes it before it starts others.
+    pub fn end_unseen(&self, of: impl Fn(OutputStage) -> bool) {
+        if let Err(error) = Outputs::of(&self.records()).end_unseen(of) {
+            tracing::debug!(%error, "the programs of an earlier process could not be ended");
+        }
+    }
+
+    /// Whether a process is still at what was started at `stage`, of a run that one works on when
+    /// `is_driven`.
+    pub fn is_at_work(&self, stage: OutputStage, is_driven: bool) -> bool {
+        match stage {
+            OutputStage::Opening => self.is_opened_held(),
+            OutputStage::Preparing
+            | OutputStage::Implementing
+            | OutputStage::Checking
+            | OutputStage::Reviewing
+            | OutputStage::Publishing => is_driven,
+        }
     }
 
     /// The id of the process doing the run's work now; none when no process is.
@@ -420,6 +466,16 @@ impl Journal {
                 .and_then(|text| text.trim().parse().ok()),
             Ok(()) | Err(TryLockError::Error(_)) => None,
         }
+    }
+
+    /// The file `name` of the run, which is there to be locked.
+    fn lock_file(&self, name: &str) -> io::Result<File> {
+        OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(self.dir.join(name))
     }
 
     fn driver_file(&self) -> io::Result<File> {

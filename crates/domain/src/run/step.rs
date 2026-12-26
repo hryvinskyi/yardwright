@@ -7,6 +7,7 @@ use thiserror::Error;
 use time::OffsetDateTime;
 
 use super::RunState;
+use super::output::OutputNumber;
 use crate::text::{has_control, one_line, string_value};
 
 #[cfg(test)]
@@ -459,6 +460,9 @@ pub enum RunStepBody {
         passed: bool,
         /// What it printed.
         output: StepText,
+        /// Where all it printed is among the outputs of the run; `None` when it ran elsewhere.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        whole: Option<OutputNumber>,
     },
     /// The agent asked the person who runs it.
     Asked {

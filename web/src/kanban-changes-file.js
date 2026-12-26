@@ -5,8 +5,8 @@
  * file, and the arrows from line to line within one.
  */
 
-import { besidesSpaces, hunksOf, pairsOf } from './kanban-diff.js';
-import { Amount, Icon } from './kanban-parts.js';
+import { besidesSpaces, firstChanged, hunksOf, pairsOf } from './kanban-diff.js';
+import { Amount, Hidden, Icon } from './kanban-parts.js';
 import { RemarkView, shownOf } from './kanban-remark-view.js';
 import { isSameLine, lineKey, placed, sideOf } from './kanban-remarks.js';
 import { toldOf } from './kanban-reviewers.js';
@@ -188,11 +188,19 @@ const became = ({ kind, from }) => {
   return { added: 'new file', deleted: 'deleted', changed: '' }[kind];
 };
 
+/** Where the files of a run are on this computer, and the editor to open them in. @typedef {{ tree: string, editor: import('./editors.js').Editor }} Desk */
+
+/** The way into the editor, at the first line that changed. @param {{ file: ChangedFile, desk: Desk }} props */
+function ToEditor({ file: { path, patch }, desk: { tree, editor } }) {
+  const line = useMemo(() => (patch.kind === 'text' ? firstChanged(hunksOf(patch.text)) : null), [patch]);
+  return h('a', { class: 'mini dfile__editor', href: editor.linkTo(`${tree}/${path}`, line) }, 'Open', h(Hidden, { children: ` ${path}` }), ` in ${editor.name}`);
+}
+
 /**
- * @param {{ id: string, file: ChangedFile, folded: boolean, fold: () => void, reading: Reading, writing: Writing, talks: readonly Talk[], now: Date }} props
+ * @param {{ id: string, file: ChangedFile, folded: boolean, fold: () => void, reading: Reading, writing: Writing, talks: readonly Talk[], desk: Desk | null, now: Date }} props
  *   `talks` is what reviewers said on the file
  */
-export function FileChange({ id, file, folded, fold, reading, writing, talks, now }) {
+export function FileChange({ id, file, folded, fold, reading, writing, talks, desk, now }) {
   const { split, wrap, spaces } = reading;
   const { commit, may, remarks, open } = writing;
   const said = became(file);
@@ -212,6 +220,7 @@ export function FileChange({ id, file, folded, fold, reading, writing, talks, no
       ),
       said === '' ? null : h('span', { class: 'tag' }, said),
       h(Amount, file),
+      desk === null || file.kind === 'deleted' ? null : h(ToEditor, { file, desk }),
     ),
     lines,
   );

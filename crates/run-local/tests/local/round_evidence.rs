@@ -87,6 +87,7 @@ fn a_stop_at_evidence_collection_takes_precedence_over_a_changed_tree() {
         name: "check".to_owned(),
         passed: true,
         output: String::new(),
+        whole: None,
     }])
     .unwrap();
     let mut run = Run::new(key("r-1"), ItemId(42), settings.limits)

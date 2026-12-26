@@ -19,9 +19,11 @@ use crate::supervise::{CaptureError, NEVER, capture};
 
 mod brought_back;
 mod brought_in;
+mod opened;
 mod published;
 
 pub use brought_back::{Standing, branch_at};
+pub use opened::Closed;
 
 /// How many branches one item may have from attempts before this one.
 const MOST_ATTEMPTS: u32 = 100;
@@ -35,6 +37,19 @@ pub enum TreeError {
     /// Git could not be started.
     #[error("git could not be run: {0}")]
     NotRun(#[from] io::Error),
+    /// The system does not move the tree.
+    #[error("the tree could not be moved: {0}")]
+    NotMoved(#[source] io::Error),
+    /// A tree that left its place cannot go back there: something else is there, or the system does
+    /// not let it.
+    #[error("the tree could not be moved back from {}: {error}", files.display())]
+    NotPutBack {
+        /// Where it is.
+        files: PathBuf,
+        /// What the system said.
+        #[source]
+        error: io::Error,
+    },
     /// Git refused.
     #[error("git {command} failed: {said}")]
     Refused {
@@ -74,6 +89,8 @@ impl TreeError {
     pub const fn diagnostic(&self) -> &'static str {
         match self {
             Self::NotRun(_) => "git could not be run",
+            Self::NotMoved(_) => "it cannot be moved from its place",
+            Self::NotPutBack { .. } => "it cannot be moved back to its place",
             Self::Refused { .. } => "git could not complete its work",
             Self::Commit(_) => "git did not identify a valid commit",
             Self::Branch(_) => "the branch name is invalid",

@@ -80,37 +80,61 @@ async fn ask_to_stop(
     Ok(None)
 }
 
-// Signal handlers only set atomics. Write the activity entry on the driver thread,
-// including on early returns, and remove both registrations when the driver exits.
-pub(super) struct SignalLog<'a> {
-    journal: &'a Journal,
+/// The signals that ask this process to end, heard until this is dropped. Their handlers only set
+/// atomics.
+pub(super) struct Signals {
     received: Arc<std::sync::atomic::AtomicUsize>,
     registrations: Vec<signal_hook::SigId>,
 }
 
-impl Drop for SignalLog<'_> {
-    fn drop(&mut self) {
+impl Signals {
+    /// The name of the last one that came; none when none did.
+    fn name(&self) -> Option<&'static str> {
         use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+        match i32::try_from(self.received.load(Ordering::SeqCst)) {
+            Ok(SIGTERM) => Some("SIGTERM"),
+            Ok(SIGINT) => Some("SIGINT"),
+            Ok(SIGHUP) => Some("SIGHUP"),
+            _ => None,
+        }
+    }
+}
+
+impl Drop for Signals {
+    fn drop(&mut self) {
         for id in self.registrations.drain(..) {
             signal_hook::low_level::unregister(id);
         }
-        let name = match i32::try_from(self.received.load(Ordering::SeqCst)) {
-            Ok(SIGTERM) => "SIGTERM",
-            Ok(SIGINT) => "SIGINT",
-            Ok(SIGHUP) => "SIGHUP",
-            _ => return,
-        };
-        self.journal.note(&format!("stop_signal {name}"));
+    }
+}
+
+/// Notes in a run's journal which signal asked its driver to end: on the driver's thread, also when it
+/// returns early.
+pub(super) struct SignalLog<'a> {
+    journal: &'a Journal,
+    signals: Signals,
+}
+
+impl Drop for SignalLog<'_> {
+    fn drop(&mut self) {
+        if let Some(name) = self.signals.name() {
+            self.journal.note(&format!("stop_signal {name}"));
+        }
     }
 }
 
 /// Sets the flag it answers once a signal asks this process to end, and notes in the journal which.
 pub(super) fn stop_on_signals(journal: &Journal) -> (Arc<AtomicBool>, SignalLog<'_>) {
+    let (stop, signals) = signals();
+    (stop, SignalLog { journal, signals })
+}
+
+/// Sets the flag it answers once a signal asks this process to end.
+pub(super) fn signals() -> (Arc<AtomicBool>, Signals) {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
     use signal_hook::flag;
     let stop = Arc::new(AtomicBool::new(false));
-    let mut log = SignalLog {
-        journal,
+    let mut signals = Signals {
         received: Arc::default(),
         registrations: Vec::new(),
     };
@@ -118,15 +142,15 @@ pub(super) fn stop_on_signals(journal: &Journal) -> (Arc<AtomicBool>, SignalLog<
         let value = usize::try_from(signal).unwrap_or_default();
         for registration in [
             flag::register(signal, Arc::clone(&stop)),
-            flag::register_usize(signal, Arc::clone(&log.received), value),
+            flag::register_usize(signal, Arc::clone(&signals.received), value),
         ] {
             match registration {
-                Ok(id) => log.registrations.push(id),
+                Ok(id) => signals.registrations.push(id),
                 Err(error) => {
                     tracing::debug!(error = %error, "could not register run signal handler")
                 }
             }
         }
     }
-    (stop, log)
+    (stop, signals)
 }

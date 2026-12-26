@@ -7,6 +7,7 @@
 
 import { CALLED, arrivals } from './alerts.js';
 import { isRelevant } from './change-following.js';
+import { editorOf } from './editors.js';
 import { refuseDrops } from './kanban-attach-view.js';
 import { addressOf, asksForNew, placeOf } from './kanban-filter.js';
 import { kanbanGateway } from './kanban-gateway.js';
@@ -32,6 +33,7 @@ const AGES_MS = 60_000;
  * @property {import('./stream-catch-up.js').SubscribeAfter} subscribe
  * @property {Window} window
  * @property {import('./browser-alerts.js').BrowserAlerts} alerts
+ * @property {import('./editors.js').EditorChoice} editors
  * @property {import('./offers.js').Offers<import('./key-help-view.js').KeyGroup>} keyHelp
  * @property {import('./offers.js').Offers<import('./palette-commands.js').Command>} commands
  * @property {() => void} onSignedOut
@@ -45,7 +47,7 @@ const AGES_MS = 60_000;
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks the board's configuration
  */
-export function mountKanban(root, app, { clock, subscribe, window, alerts, keyHelp, commands, onSignedOut }) {
+export function mountKanban(root, app, { clock, subscribe, window, alerts, editors, keyHelp, commands, onSignedOut }) {
   const { stream, kinds } = parseScreenConfig(app.dataset);
   const { document, history, location, navigator } = window;
   const person = text(root.dataset.me, '$.me');
@@ -60,6 +62,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, keyHe
     },
     timer: PAGE_TIMER,
     hidden: () => document.hidden,
+    opensFiles: () => editorOf(editors.chosen()) !== null,
     newKey: () => Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''),
     storage: () => ofPerson(window.sessionStorage, person),
     now: () => clock.now(),
@@ -67,7 +70,8 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, keyHe
   });
   /** @type {import('./kanban-on-page.js').PagePorts} */
   const page = {
-    copy: (text) => navigator.clipboard.writeText(text),
+    // A page that was not opened over a secure connection has no clipboard, which is a refusal like any other.
+    copy: async (text) => navigator.clipboard.writeText(text),
     follow: ({ href, outside }) => {
       if (outside) {
         window.open(href, '_blank', 'noopener,noreferrer');
@@ -76,6 +80,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, keyHe
       }
     },
     origin: location.origin,
+    editor: () => editorOf(editors.chosen()),
     now: () => clock.now(),
     alerts,
     keyHelp,
@@ -120,6 +125,10 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, keyHe
   kanban.subscribe(draw);
   kanban.subscribe(call);
   const leaveAlerts = alerts.subscribe(onAlerts);
+  const leaveEditors = editors.subscribe(() => {
+    kanban.editorChosen();
+    draw();
+  });
   draw();
   if (wantsNew) {
     // The address asks once: read again, it shows the board alone. A board that could not be read keeps
@@ -161,6 +170,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, keyHe
     controller.abort();
     clearInterval(ages);
     leaveAlerts();
+    leaveEditors();
     unsubscribe();
     refreshes.stop();
     kanban.stop();

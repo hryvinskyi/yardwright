@@ -263,6 +263,10 @@ pub fn router(
             "/v1/runs/{run}/changes",
             put(routes::run_changes::tell).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
+        .route(
+            "/v1/runs/{run}/asks/{ask}",
+            put(routes::run_asks::answer).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
+        )
         .route("/v1/runs/{run}/words/take", post(routes::run_words::take))
         .route("/v1/runs/{run}/words/heard", post(routes::run_words::heard))
         .route(

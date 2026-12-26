@@ -12,6 +12,7 @@ mod launch;
 mod metrics;
 #[cfg(test)]
 mod metrics_tests;
+mod outputs;
 mod processes;
 mod programs;
 mod publish;
@@ -31,13 +32,14 @@ pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull};
 pub use item_files::ItemFiles;
 pub use launch::{Agents, Launched, Outcome, Place};
 pub use metrics::{Stage, StageEvent, StageMetric, StageResult};
+pub use outputs::{Outputs, StageRecords};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, on_path};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
-pub use rounds::{HOOKS_SEEN, Progress, Rounds, before_publication};
+pub use rounds::{HOOKS_SEEN, Progress, Rounds, before_publication, opening_records};
 pub use settings::{
     CheckCommand, CiComment, CiSettings, LabelVerifier, PullRequestSettings, RunFile, RunSettings,
     SettingsError, WorktreeMode,
 };
-pub use trees::{Standing, TreeError, Trees, branch_at, branch_for, remakes_merges};
+pub use trees::{Closed, Standing, TreeError, Trees, branch_at, branch_for, remakes_merges};
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
 pub use words::{Words, next_words, unheard};

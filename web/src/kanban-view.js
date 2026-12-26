@@ -15,7 +15,7 @@ import { focusedLink, giveFocus, itemOf } from './kanban-focus.js';
 import { FOLDED_AT_FIRST, grouped } from './kanban-list.js';
 import { ListView } from './kanban-list-view.js';
 import { needsViewer } from './kanban-next-steps.js';
-import { useBoardOnPage } from './kanban-on-page.js';
+import { deskOn, useBoardOnPage } from './kanban-on-page.js';
 import { Anchor, Hidden, plural } from './kanban-parts.js';
 import { ItemWindow } from './kanban-window.js';
 import { h, useEffect, useLayoutEffect, useRef, useState } from './preact.js';
@@ -229,7 +229,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
       ],
     opened === null
       ? null
-      : h(ItemWindow, { key: 'window', kanban, state, opened, actions, menu, setMenu, clock: page.now, now, refusal: h(RefusedMove, { kanban, state }), notice: h(Standing, { kanban, state, inWindow: true }) }),
+      : h(ItemWindow, { key: 'window', kanban, state, opened, actions, desk: deskOn(page, kanban), menu, setMenu, clock: page.now, now, refusal: h(RefusedMove, { kanban, state }), notice: h(Standing, { kanban, state, inWindow: true }) }),
     asked !== null && hasDialog(asked.ask)
       ? h(RequestDialog, {
         key: `${asked.ask} ${asked.id ?? ''} ${asked.pick}`,

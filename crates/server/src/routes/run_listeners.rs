@@ -13,11 +13,12 @@ use serde_json::Value;
 
 use yw_app::use_cases::{ListenInput, ListenerOrders};
 use yw_domain::area::QualifiedArea;
-use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::ids::{ItemId, RunAskId, RunOrderId};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::run::RunKey;
 use yw_domain::run::agents::ProfileName;
+use yw_domain::run::ask::{RunAsk, RunWant};
 use yw_domain::run::listener::{MachineLack, RestingRuns};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
 use yw_domain::session::CheckoutToken;
@@ -82,6 +83,23 @@ struct ListenerAnswer {
     taken: Vec<GivenOrder>,
     /// The member's runs whose question has an answer they have not read.
     answered: BTreeSet<RunKey>,
+    /// What the member asks of their runs there while they look at them, the one asked first first.
+    asks: Vec<GivenAsk>,
+}
+
+/// Something asked of the machine of a run.
+#[derive(Serialize)]
+struct GivenAsk {
+    id: RunAskId,
+    run: RunKey,
+    #[serde(flatten)]
+    want: RunWant,
+}
+
+impl From<RunAsk> for GivenAsk {
+    fn from(RunAsk { id, run, want }: RunAsk) -> Self {
+        Self { id, run, want }
+    }
 }
 
 /// An order, as the machine that carries it out reads it.
@@ -162,6 +180,7 @@ impl ListenerAnswer {
             waiting: given(orders.waiting),
             taken: given(orders.taken),
             answered: orders.answered,
+            asks: orders.asks.into_iter().map(GivenAsk::from).collect(),
         }
     }
 }

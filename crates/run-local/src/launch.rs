@@ -11,12 +11,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use yw_run::output::OutputStream;
 use yw_run::{
     AgentIsolation, AgentIsolationError, AgentProfile, AgentProgram, Answer, Argument, Exit, Order,
     RunKey, StepReader, StepSink,
 };
 
 use crate::environment::{Environment, RUN_VAR};
+use crate::outputs::{StageRecords, end_of};
 use crate::rounds::HOOKS_SEEN;
 use crate::supervise::{Ended, capture, follow};
 use crate::tail::Tail;
@@ -34,9 +36,9 @@ pub struct Place<'a> {
     pub run: &'a RunKey,
     /// The directory it is started in: the run's tree.
     pub tree: &'a Path,
-    /// The directory its prompt and what it prints are kept in, outside the tree and private to the
-    /// person: they hold whatever the agent read.
-    pub records: &'a Path,
+    /// Where its prompt and what it prints are kept, outside the tree and private to the person: they
+    /// hold whatever the agent read.
+    pub records: &'a StageRecords,
 }
 
 /// What became of an order.
@@ -252,8 +254,8 @@ impl<'a> Agents<'a> {
     ) -> io::Result<Option<Exit>> {
         let options = self.options_of(program, place, isolation)?;
         let invocation = program.invocation(order, &options);
-        let [input, stdout, stderr] =
-            ["prompt", "stdout", "stderr"].map(|name| place.records.join(name));
+        let records = place.records.dir();
+        let input = records.join("prompt");
         use std::io::Write as _;
         private_record(&input)?.write_all(invocation.input.as_bytes())?;
         let mut arguments = Vec::with_capacity(invocation.arguments.len());
@@ -261,7 +263,7 @@ impl<'a> Agents<'a> {
             arguments.push(match argument {
                 Argument::Text(text) => OsString::from(text),
                 Argument::File { name, content } => {
-                    let file = place.records.join("files").join(name);
+                    let file = records.join("files").join(name);
                     if let Some(dir) = file.parent() {
                         fs::DirBuilder::new()
                             .recursive(true)
@@ -273,20 +275,27 @@ impl<'a> Agents<'a> {
                 }
             });
         }
-        let mut child = self
-            .command(program, &invocation.program, place, isolation)?
+        let mut command = self.command(program, &invocation.program, place, isolation)?;
+        let begin = |stream, kind| place.records.begin(program.name(), stream, kind);
+        let out = begin(OutputStream::Out, "stdout")?;
+        let err = begin(OutputStream::Err, "stderr")?;
+        let mut child = command
             .args(&arguments)
             .stdin(File::open(&input)?)
-            .stdout(private_record(&stdout)?)
-            .stderr(private_record(&stderr)?)
+            .stdout(out.file()?)
+            .stderr(err.file()?)
             .spawn()?;
         let ended = match self.sink {
             None => follow(&mut child, time, self.grace, &self.stop),
-            Some(sink) => while_read(&stdout, program.steps(place.tree), sink, || {
+            Some(sink) => while_read(out.path(), program.steps(place.tree), sink, || {
                 follow(&mut child, time, self.grace, &self.stop)
             }),
-        };
-        let Ended::Exited(status) = ended? else {
+        }?;
+        let (stdout, stderr) = (out.path().to_owned(), err.path().to_owned());
+        for recording in [out, err] {
+            recording.end(end_of(&ended));
+        }
+        let Ended::Exited(status) = ended else {
             return Ok(None);
         };
         let read = |path| fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
@@ -409,11 +418,7 @@ fn refused(reason: String, answer: Option<Answer>) -> Outcome {
 }
 
 fn clear_hook_proof(place: Place<'_>) -> io::Result<std::path::PathBuf> {
-    let records = place
-        .records
-        .parent()
-        .ok_or_else(|| io::Error::other("no run records directory"))?;
-    let file = records.join(HOOKS_SEEN);
+    let file = place.records.root().join(HOOKS_SEEN);
     match fs::remove_file(&file) {
         Ok(()) => Ok(file),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(file),

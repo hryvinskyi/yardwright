@@ -3,15 +3,16 @@
 
 use std::collections::BTreeSet;
 
-use serde::de::Error as _;
+use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use yw_domain::area::QualifiedArea;
-use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::ids::{ItemId, RunAskId, RunOrderId};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::run::agents::{MachineAgents, ProfileName};
+use yw_domain::run::ask::RunWant;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
 use yw_domain::run::order::ItemDigest;
 use yw_domain::run::{RunKey, RunReason};
@@ -35,8 +36,8 @@ pub struct ListenRequest {
     pub agents: Option<MachineAgents>,
 }
 
-/// What a listening checkout is told. An order this client cannot read is left out of it, so that
-/// one of a kind a newer server gives keeps no other from being carried out.
+/// What a listening checkout is told. An order or an ask this client cannot read is left out of it,
+/// so that one of a kind a newer server gives keeps no other from being carried out.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RunOrdersGiven {
     /// What it was asked and has not taken, the one asked first first.
@@ -47,6 +48,22 @@ pub struct RunOrdersGiven {
     pub taken: Vec<GivenRunOrder>,
     /// The member's runs whose question has an answer they have not read.
     pub answered: BTreeSet<RunKey>,
+    /// What the member asks of their runs here while they look at them, the one asked first first.
+    #[serde(default, deserialize_with = "readable")]
+    pub asks: Vec<GivenRunAsk>,
+}
+
+/// Something asked of the machine of a run.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GivenRunAsk {
+    /// Its id.
+    pub id: RunAskId,
+    /// The run.
+    #[serde(deserialize_with = "made")]
+    pub run: RunKey,
+    /// What is asked.
+    #[serde(flatten)]
+    pub want: RunWant,
 }
 
 /// An order.
@@ -120,13 +137,13 @@ pub struct EndRunOrder {
     pub refused: Option<RunReason>,
 }
 
-fn readable<'de, D: Deserializer<'de>>(given: D) -> Result<Vec<GivenRunOrder>, D::Error> {
-    let orders = Vec::<Value>::deserialize(given)?;
-    Ok(orders
+fn readable<'de, D: Deserializer<'de>, T: DeserializeOwned>(given: D) -> Result<Vec<T>, D::Error> {
+    let asked = Vec::<Value>::deserialize(given)?;
+    Ok(asked
         .into_iter()
-        .filter_map(|order| {
-            serde_json::from_value(order)
-                .inspect_err(|error| tracing::debug!(%error, "an order cannot be read"))
+        .filter_map(|one| {
+            serde_json::from_value(one)
+                .inspect_err(|error| tracing::debug!(%error, "what is asked cannot be read"))
                 .ok()
         })
         .collect())

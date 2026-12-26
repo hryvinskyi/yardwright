@@ -19,6 +19,7 @@ import { SettingsView } from './settings-view.js';
  * @property {Window} window
  * @property {import('./look.js').PageLook} look
  * @property {import('./send-key.js').SendKey} sends
+ * @property {import('./editors.js').EditorChoice} editors
  * @property {import('./browser-alerts.js').BrowserAlerts} alerts
  * @property {() => void} showHelp
  * @property {() => void} onSignedOut
@@ -31,10 +32,10 @@ import { SettingsView } from './settings-view.js';
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks its configuration
  */
-export function mountSettings(root, { window, look, sends, alerts, showHelp, onSignedOut }) {
+export function mountSettings(root, { window, look, sends, editors, alerts, showHelp, onSignedOut }) {
   const { document } = window;
   const commandKey = commandKeyOf(window);
-  const ports = { look, sends, alerts, showHelp };
+  const ports = { look, sends, editors, alerts, showHelp };
   const gateway = kanbanGateway(doorOf(root.dataset));
   const machines = openControlFeed({
     read: gateway.control,
@@ -57,9 +58,12 @@ export function mountSettings(root, { window, look, sends, alerts, showHelp, onS
 
   root.replaceChildren();
   draw();
+  // The parts are drawn after the browser looked for the one its address names.
+  document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
   read();
   const leaveLook = look.subscribe(draw);
   const leaveSends = sends.subscribe(draw);
+  const leaveEditors = editors.subscribe(draw);
   const leaveAlerts = alerts.subscribe(draw);
   document.addEventListener('visibilitychange', seen);
 
@@ -67,6 +71,7 @@ export function mountSettings(root, { window, look, sends, alerts, showHelp, onS
     document.removeEventListener('visibilitychange', seen);
     leaveLook();
     leaveSends();
+    leaveEditors();
     leaveAlerts();
     machines.stop();
     render(null, root);

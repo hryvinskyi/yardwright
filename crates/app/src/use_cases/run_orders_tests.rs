@@ -2,6 +2,7 @@
 //! it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use time::Duration;
 
@@ -21,6 +22,7 @@ use super::*;
 use crate::AppError;
 use crate::actor::Actor;
 use crate::evidence::digest_of_item;
+use crate::run_asks::RunAsks;
 
 const KEY: &str = "r-0123456789ab";
 const OTHER_KEY: &str = "r-ba9876543210";
@@ -54,15 +56,18 @@ struct Scene {
     env: Env,
     listeners: RunListeners,
     orders: RunOrders,
+    asking: RunAsking,
 }
 
 impl Scene {
     /// Alice listens in the checkout `a` on alice-mac.
     async fn new() -> Self {
         let env = Env::new().await;
+        let asks = Arc::new(RunAsks::default());
         let scene = Self {
-            listeners: RunListeners::new(&env.deps),
+            listeners: RunListeners::new(&env.deps, asks.clone()),
             orders: RunOrders::new(&env.deps),
+            asking: RunAsking::new(&env.deps, asks),
             env,
         };
         scene.hears(&scene.env.alice, 'a', "alice-mac").await;
@@ -745,3 +750,6 @@ async fn orders_and_listeners_are_kept_7_days_past_their_end_wherever_the_projec
         assert_eq!(kept(env, &env.alice).await, left, "{passed}");
     }
 }
+
+#[path = "run_asking_tests.rs"]
+mod asking;

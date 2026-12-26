@@ -14,6 +14,7 @@ import { parseChanges } from './kanban-changes.js';
 import { parseReviewers } from './kanban-reviewers.js';
 import { parseControl } from './kanban-control.js';
 import { parseItem } from './kanban-item.js';
+import { parseAnswer } from './kanban-machine-answer.js';
 import { parseSteps } from './kanban-steps.js';
 
 /** How long an answer may take, in milliseconds: longer than the server lets a request run. */
@@ -57,6 +58,8 @@ const TOKEN_HEADER = 'x-form-token';
  *   what the reviewers of a run's pull request said at its lines
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-control.js').Control>>} control the
  *   viewer's machines, and what was asked of them
+ * @property {(run: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-machine-answer.js').MachineAnswer | null>>} answer
+ *   what the machine of a run answered to an ask; `null` while it did not
  * @property {(change: Change) => Promise<ChangeOutcome>} send
  * @property {(to: Upload, content: Blob, signal: AbortSignal) => Promise<ChangeOutcome>} upload
  * @property {(href: string, signal: AbortSignal) => Promise<ReadOutcome<string>>} text what a text file holds
@@ -190,6 +193,7 @@ export function kanbanGateway({ base, token, fetchImpl = fetch, timeoutMs = TIME
     changes: (run, signal) => read(`/runs/${encodeURIComponent(run)}/changes`, parseChanges, signal),
     reviewers: (run, signal) => read(`/runs/${encodeURIComponent(run)}/reviewers`, parseReviewers, signal),
     control: (signal) => read('/run-control', parseControl, signal),
+    answer: (run, ask, signal) => read(`/runs/${encodeURIComponent(run)}/asks/${ask}`, parseAnswer, signal),
     send: ({ method, path, body }) => ask(path, {
       method,
       type: 'application/json',

@@ -251,14 +251,16 @@ exit 1
         .unwrap()
         .path()
         .join(&key);
-    for path in [
-        run_dir.join("run.json"),
-        run_dir
-            .join("records")
-            .join("0-implementing")
-            .join("stderr"),
-    ] {
-        assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o077, 0);
+    let printed: Vec<_> = fs::read_dir(run_dir.join("records").join("0-implementing"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_file())
+        .collect();
+    assert!(!printed.is_empty());
+    let list = run_dir.join("records").join("outputs");
+    for path in printed.into_iter().chain([run_dir.join("run.json"), list]) {
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "{}", path.display());
     }
 
     fs::remove_file(git(&working, &["rev-parse", "--git-path", "index.lock"]).trim()).unwrap();

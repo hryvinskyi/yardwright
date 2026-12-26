@@ -20,6 +20,7 @@ use crate::error::{AppError, Missing, RunOrderRefused};
 use crate::ports::{Clock, IdGen, Store, StoreError};
 use crate::use_cases::common::resolve_areas;
 use crate::use_cases::run_start::StartScene;
+use crate::use_cases::run_steps::own_run;
 use crate::work::Work;
 
 /// What a member asks for.
@@ -223,7 +224,7 @@ impl RunOrders {
             let item = match &order.wanted {
                 Wanted::Start { item, .. } => *item,
                 Wanted::Stop { run } | Wanted::Resume { run } | Wanted::BringInBase { run } => {
-                    started_for(&own_run(&mut work, actor, run).await?)?
+                    started_for(&own_run(&mut work, actor, run.clone()).await?)?
                 }
             };
             orders.push(shown(order, item, now));
@@ -233,7 +234,7 @@ impl RunOrders {
 }
 
 /// Whom an order is for.
-enum Addressee {
+pub(super) enum Addressee {
     /// The checkout the member chose.
     Checkout(CheckoutToken),
     /// The checkout heard last on the machine a run works on: any of them there reaches the run.
@@ -244,7 +245,7 @@ enum Addressee {
 impl Addressee {
     /// The one of `heard`, the member's checkouts, that the order goes to, when it listens at `now`.
     /// The refusal names the machine when one of them, or the run's reports, did.
-    fn listening<'a>(
+    pub(super) fn listening<'a>(
         &self,
         heard: &'a [RunListener],
         now: OffsetDateTime,
@@ -285,22 +286,13 @@ pub(super) async fn own_order(
         .ok_or(AppError::NotFound(Missing::RunOrder(id)))
 }
 
-/// The caller's run of this key. Another member's is reported as missing.
-async fn own_run(work: &mut Work, actor: &Actor, run: &RunKey) -> Result<KeptRun, AppError> {
-    let project = work.project_id();
-    work.reported_run(project, run)
-        .await?
-        .filter(|kept| kept.member == actor.member)
-        .ok_or_else(|| AppError::NotFound(Missing::Run(run.clone())))
-}
-
 /// The caller's run of this key, unless it is over.
 async fn run_that_goes_on(
     work: &mut Work,
     actor: &Actor,
     run: &RunKey,
 ) -> Result<KeptRun, AppError> {
-    let kept = own_run(work, actor, run).await?;
+    let kept = own_run(work, actor, run.clone()).await?;
     if kept.report.standing.state.is_over() {
         return Err(RunOrderRefused::RunOver { run: kept.run }.into());
     }

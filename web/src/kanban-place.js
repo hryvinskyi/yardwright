@@ -50,7 +50,7 @@ export const focusOn = ({ focus }, id) => ({ focus: { card: id, turn: focus.turn
  * @param {Address} deps.address
  * @param {() => KanbanState} deps.state
  * @param {(change: Partial<KanbanState>) => void} deps.set
- * @param {Pick<ReturnType<typeof import('./kanban-reads.js').createReads>, 'item' | 'watch'>} deps.reads
+ * @param {Pick<ReturnType<typeof import('./kanban-reads.js').createReads>, 'item' | 'run'>} deps.reads
  */
 export function createPlace({ address, state, set, reads }) {
   /**
@@ -60,7 +60,7 @@ export function createPlace({ address, state, set, reads }) {
    */
   const show = (spot, change = {}) => {
     set({ ...change, opened: openedAt(spot, state().opened), asked: null, refused: null });
-    reads.watch();
+    reads.run.watch();
   };
 
   return {

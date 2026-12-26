@@ -86,6 +86,7 @@ mod review;
 mod revoke_grant;
 mod revoke_token;
 mod rotate_token;
+mod run_asking;
 mod run_changes;
 mod run_claim;
 mod run_listeners;
@@ -237,6 +238,7 @@ pub use review::{
 pub use revoke_grant::RevokeGrant;
 pub use revoke_token::RevokeToken;
 pub use rotate_token::{RotateToken, RotatedToken};
+pub use run_asking::RunAsking;
 pub use run_changes::RunChangesKept;
 pub use run_listeners::{ListenInput, ListenerOrders, RunListeners};
 pub use run_orders::{RunControl, RunOrderAsk, RunOrders, ShownOrder};
@@ -283,7 +285,10 @@ pub use worktrees::{
     WorktreeBeatInput, WorktreeRelease, WorktreeSweepReport, Worktrees, WorktreesView,
 };
 
+use std::sync::Arc;
+
 use crate::dependencies::Dependencies;
+use crate::run_asks::RunAsks;
 
 /// Every use case a server runs, built once from the same dependencies. [`ExportProject`],
 /// [`ImportProject`] and [`ReopenProject`] are the operator's commands' own: each is built there
@@ -337,6 +342,8 @@ pub struct UseCases {
     pub run_listeners: RunListeners,
     /// See [`RunOrders`].
     pub run_orders: RunOrders,
+    /// See [`RunAsking`].
+    pub run_asking: RunAsking,
     /// See [`RunQuestions`].
     pub run_questions: RunQuestions,
     /// See [`AddNote`].
@@ -550,6 +557,7 @@ pub struct UseCases {
 impl UseCases {
     /// Builds every use case.
     pub fn new(deps: &Dependencies) -> Self {
+        let asks = Arc::new(RunAsks::default());
         Self {
             authenticate: Authenticate::new(deps),
             me: Me::new(deps),
@@ -573,8 +581,9 @@ impl UseCases {
             run_changes: RunChangesKept::new(deps),
             run_reviewers: RunReviewers::new(deps),
             run_words: RunWordsKept::new(deps),
-            run_listeners: RunListeners::new(deps),
+            run_listeners: RunListeners::new(deps, asks.clone()),
             run_orders: RunOrders::new(deps),
+            run_asking: RunAsking::new(deps, asks),
             run_questions: RunQuestions::new(deps),
             add_note: AddNote::new(deps),
             change_note: ChangeNote::new(deps),

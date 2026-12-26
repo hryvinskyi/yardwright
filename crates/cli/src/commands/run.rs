@@ -94,7 +94,29 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             })
             .await
         }
-        Some(RunAction::Log { run }) => work::log(&run, ctx),
+        Some(RunAction::Log { run, output: None }) => work::printed::log(&run, ctx),
+        Some(RunAction::Log {
+            run,
+            output: Some(output),
+        }) => work::printed::output(&run, output, ctx),
+        Some(RunAction::Tree {
+            run,
+            close: false,
+            once_over: _,
+            in_turn,
+        }) => work::opened::open(&run, in_turn, ctx),
+        Some(RunAction::Tree {
+            run,
+            close: true,
+            once_over: false,
+            in_turn,
+        }) => work::opened::close(&run, in_turn, ctx),
+        Some(RunAction::Tree {
+            run,
+            close: true,
+            once_over: true,
+            in_turn,
+        }) => work::opened::close_once_over(&run, in_turn, ctx).await,
         Some(RunAction::Watch { run, once }) => {
             let patience = if once {
                 work::Patience::Once

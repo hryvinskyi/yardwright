@@ -12,10 +12,11 @@ fn a_role_timeout_shortens_the_child_deadline_and_ends_its_descendants() {
         Arc::default(),
     );
     let script = Script("set -m; sleep 300 & echo $! > command; while :; do sleep 0.1; done");
+    let records = bench.kept();
     let place = Place {
         run: &run,
         tree: bench.tree.path(),
-        records: bench.records.path(),
+        records: &records,
     };
     for (role, total, expected) in [(1, 5, true), (5, 1, false)] {
         let profile = AgentProfile {

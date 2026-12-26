@@ -15,6 +15,7 @@
 
 import { browserAlerts } from './browser-alerts.js';
 import { mountCopy } from './copy.js';
+import { editorChoice } from './editors.js';
 import { mountInspector } from './inspector.js';
 import { mountKeyLabels } from './key-labels.js';
 import { localizeTimes, rememberZone } from './local-times.js';
@@ -72,16 +73,12 @@ function showSignedOut(doc) {
  * Draws the board of the page that has one. Its modules are loaded once a page needs them.
  * @param {HTMLElement} board
  * @param {HTMLElement} app
- * @param {import('./stream-catch-up.js').SubscribeAfter} subscribe
- * @param {import('./browser-alerts.js').BrowserAlerts} alerts
- * @param {import('./offers.js').Offers<import('./key-help-view.js').KeyGroup>} keyHelp
- * @param {import('./offers.js').Offers<import('./palette-commands.js').Command>} commands
- * @param {() => void} onSignedOut
+ * @param {Omit<import('./kanban.js').BoardDeps, 'clock' | 'window'>} deps
  * @returns {void}
  */
-function startBoard(board, app, subscribe, alerts, keyHelp, commands, onSignedOut) {
+function startBoard(board, app, deps) {
   import('./kanban.js')
-    .then(({ mountKanban }) => mountKanban(board, app, { clock, subscribe, window, alerts, keyHelp, commands, onSignedOut }))
+    .then(({ mountKanban }) => mountKanban(board, app, { ...deps, clock, window }))
     .catch((error) => {
       console.error('yw: the board could not be drawn', error);
     });
@@ -197,16 +194,14 @@ function startScreen(app, look) {
   const screen = mountScreen(app, { fetchRegions: pages, location: window.location, onSwap, backgroundAlerts: alerts.active });
   subscribe = catchingUp(screen.subscribe, CATCH_UP_EVENTS);
   const newsRead = newsReadNotice(window, screen.refresh);
-  const board = app.querySelector('[data-kanban]');
-  const office = app.querySelector('[data-agents]');
-  const settings = app.querySelector('[data-settings]');
-  if (board instanceof HTMLElement) {
-    startBoard(board, app, subscribe, alerts, keyHelp, commands, signedOut);
-  } else if (office instanceof HTMLElement) {
-    startOffice(office, app, subscribe, look, signedOut);
-  } else if (settings instanceof HTMLElement) {
-    startSettings(settings, { look, sends, alerts, showHelp, onSignedOut: signedOut });
-  } else {
+  /** What draws and refreshes itself, by the element it is drawn in. @type {Readonly<Record<string, (element: HTMLElement) => void>>} */
+  const ownScreens = {
+    '[data-kanban]': (board) => startBoard(board, app, { subscribe, alerts, editors: editorChoice(window), keyHelp, commands, onSignedOut: signedOut }),
+    '[data-agents]': (office) => startOffice(office, app, subscribe, look, signedOut),
+    '[data-settings]': (settings) => startSettings(settings, { look, sends, editors: editorChoice(window), alerts, showHelp, onSignedOut: signedOut }),
+  };
+  /** Wires a page whose regions the server draws. */
+  const startServed = () => {
     mountInspector(app, {
       address,
       fetchRegions: pages,
@@ -225,7 +220,12 @@ function startScreen(app, look) {
       },
       onForm: newsRead.tellFromNextPage,
     });
-  }
+  };
+  const own = Object.entries(ownScreens).flatMap(([where, begin]) => {
+    const element = app.querySelector(where);
+    return element instanceof HTMLElement ? [() => begin(element)] : [];
+  });
+  (own.length === 0 ? [startServed] : own).forEach((begin) => begin());
   mountKeyLabels(doc, app);
   mountPalette(doc, app, {
     fetchRegions: pages,

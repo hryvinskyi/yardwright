@@ -203,6 +203,7 @@ cause of an internal failure and answers `internal`.
 | `DELETE /v1/runs/{run}/words` | people | Take it back. |
 | `POST /v1/runs/{run}/words/take` | people | Read what was said to a run of yours, as the run. |
 | `POST /v1/runs/{run}/words/heard` | people | Say that the run has written it down. |
+| `PUT /v1/runs/{run}/asks/{ask}` | people | Answer what you asked in the browser of the machine a run of yours works on. |
 | `PUT /v1/run-listeners/{checkout}` | people | Say that a checkout of yours listens, and read what you asked of it in the browser. |
 | `DELETE /v1/run-listeners/{checkout}` | people | Say that it listens no more. |
 | `POST /v1/run-orders/{id}/take` | people | Take a request of yours, before anything is begun for it. |
@@ -1374,7 +1375,7 @@ own agent. `kind` says what else it holds:
 | `edited` | `call`, the call that changed the file and that ends with this step, or `null`; `path`, `change` (`added`, `changed`, `deleted`), `diff` or `null` |
 | `helper_started` | `helper`, `call` or `null`, `role`, `title`, `task` |
 | `helper_ended` | `helper`, `state` (`done`, `failed`, `stopped`), `summary` or `null` |
-| `checked` | `name`, `passed`, `output` |
+| `checked` | `name`, `passed`, `output`, and `whole`, the number of the output on the machine that holds all of it, left out when there is none |
 | `asked` | `text` |
 | `told` | `text`: what the member who runs it said to the agent |
 | `cut_off` | nothing: the agent ended before its answer, and the run starts it again |
@@ -1474,7 +1475,8 @@ for with a profile. A checkout that sends nothing for 45 seconds does not count 
                 "base": "release/2", "profile": "thorough" },
               { "id": 8, "kind": "stop", "run": "r-000000000001" }],
   "taken": [{ "id": 6, "kind": "resume", "run": "r-000000000002" }],
-  "answered": ["r-000000000003"] }
+  "answered": ["r-000000000003"],
+  "asks": [{ "id": 41, "run": "r-000000000001", "want": "trees" }] }
 ```
 
 `waiting` lists the requests to this checkout that nobody took, the oldest first, and `taken` those it took without
@@ -1497,6 +1499,49 @@ refused for good and keeps that reason. A request of a member whose token was ro
 `POST /v1/run-orders/{id}/end` with `{ "listener": "<checkout>" }` says that the request was carried out: the run began,
 was stopped or goes on. With `"refused": "The pool of worktrees is full."`, one line of 1 to 500 characters, it was not,
 and the member reads why. Answers `{}`.
+
+`asks` lists what the member asks of their runs there while they look at them, the oldest first, until each is answered
+with `PUT /v1/runs/{run}/asks/{ask}`. `want` says what:
+
+| `want` | Is answered with |
+|---|---|
+| `outputs` | `outputs`, and `part` when the ask has one. The ask's `part` is `{ "number": 4, "place": "end" }`, or a `place` of `{ "before": 262144 }` or `{ "after": 262144 }`, a number of bytes from the beginning of the output. |
+| `trees` | `trees` |
+| `open_tree` | `trees`, once a worktree is on its way for the member, or is prepared once more |
+| `close_tree` | `trees`, once that worktree is being removed, or is to be when the commands that prepare it have ended |
+
+```json
+{ "outputs": [{ "number": 4, "program": "unit", "stage": "checking", "round": 1, "stream": "all", "size": 18,
+                "is_kept": true, "began_at": "2026-03-01T10:03:20Z", "ended_at": "2026-03-01T10:03:41Z",
+                "end": "failed" }],
+  "part": { "number": 4, "from": 0, "to": 18, "text": "1 test failed of 7" } }
+```
+
+```json
+{ "trees": { "own": null,
+             "opened": { "standing": "open", "path": "/Users/alice/work/widgets-runs/r-000000000001-open",
+                         "at": "4ead0c1b2d3e4f5061728394a5b6c7d8e9f00112", "is_ready": true, "holds_changes": false,
+                         "why": null } } }
+```
+
+`outputs` are 200 at most, in the order of their numbers: the last ones, and among them the one asked for when it is
+older. `stage` is `preparing`, `opening` (a worktree is prepared for the member), `implementing`, `checking`,
+`reviewing` or `publishing`. `stream` is `all`, or `out` and `err` for a program whose answer is kept apart from what
+else it prints. `size` is how many bytes were printed, and `is_kept` is `false` once they are not on the machine any
+more. `ended_at` and `end` are `null` while the program works, and `ended_at` stays `null` when nobody saw it end; `end`
+is `passed`, `failed`, `disturbed` (something other than the work made it fail), `stopped`, `out_of_time` or `unknown`.
+`part` holds 262144 bytes at most, from `from` to `to`; a sign stands for a byte that is no text. Leave it out when
+there is no such output, or its text is not there any more. `own` is the worktree the run works in, or `null`. `opened`
+is the one opened for the member, by its `standing`: `none` (there is none, and none can be opened now; `why` says why,
+or that the removal of the last one was cut off, and is `null` while the run has one of its own), `closed` (one can be
+opened; `why` says why the last one did not open, or that its removal was cut off), `opening` and `closing` with the
+`path`, or `open` as above, where `why` says why it is not ready or was not removed. A path is absolute, on one line and
+4096 bytes at most.
+
+Both kinds answer `{}`, also when sent again. Refusals: `not_found` when nobody waits for the answer, or it is of the
+other kind; `invalid_request` for an answer that breaks a rule. An ask can be answered, and its answer read, for one
+minute. The server keeps both in memory, 16 of one member at most, the oldest giving way, forgets them within half a
+minute after that, and never writes them to the database.
 
 A request can be taken for 12 hours. One that was taken and not ended within 10 minutes is shown to the member as
 unanswered. It can still be ended, but not taken again. `DELETE /v1/run-listeners/{checkout}` ends the listening and
@@ -3016,6 +3061,8 @@ there is refused.
 | `GET /ui/kanban/items/{id}/runs/{run}` | Kanban, with what that run of the item did in the item's window. A member who does not run it is told whose run it is. A run that is not one of the item's answers `404` with the board all the same. |
 | `GET /ui/kanban/items/{id}/runs/{run}/agents/{helper}` | The same, with the steps of a helper of the run. |
 | `GET /ui/kanban/items/{id}/runs/{run}/changes` | The same, with what the run changed. |
+| `GET /ui/kanban/items/{id}/runs/{run}/output` | The same, with what the programs of the run printed. |
+| `GET /ui/kanban/items/{id}/runs/{run}/output/{number}` | The same, beginning at one output, by its number. |
 | `GET /ui/kanban/items/{id}/runs/{run}/changes/{file}` | The same, beginning at one file: its path in the repository, as one part of the address (`src%2Ffees.rs`). |
 | `GET /ui/agents` | Agents: the page the agents of the managed runs are drawn on, from `GET /ui/api/kanban` and, for the viewer's own runs, `GET /ui/api/runs/{run}/steps`. |
 | `GET /ui/claims` | Claims: the live and silent claims by holder. |
@@ -3028,7 +3075,7 @@ there is refused.
 | `GET /ui/areas/{repo}:{area}` | Areas, with that area, written as yw writes it (`api:billing`), in the inspector. |
 | `GET /ui/inbox` | Inbox: the conversations. People lists those from people: holding a message a member wrote, or one waiting for your acknowledgement; Grants, the grant requests waiting for your decision; From yw, every other one, one row per item with how many messages yw wrote and how many are unread; News, what others did to the items you follow, which holds no conversation. People's count is the conversations with unread messages from people, and the rail's adds the unread news to it. |
 | `GET /ui/inbox/{thread}` | Inbox, with that conversation and its reply form in the inspector; reading it marks it read. |
-| `GET /ui/settings` | Settings: how the pages look, which key sends what is typed and what calls the viewer, all of it kept by their browser, and what `GET /ui/api/run-control` says of the viewer's machines. |
+| `GET /ui/settings` | Settings: how the pages look, which key sends what is typed, which editor opens the files of a run and what calls the viewer, all of it kept by their browser, and what `GET /ui/api/run-control` says of the viewer's machines. |
 | `GET /ui/questions` | Questions: what the viewer's runs ask, with the form that answers each turn, and which channels tell the viewer of a question. |
 | `GET /ui/search` | Search: claims, pull requests, tickets in the queue, branches, areas, people, conversations and slots. |
 | `POST /ui/login` | Opens a session for a pasted token and answers `303` to `/ui/`; a refused token shows the form again. |
@@ -3105,6 +3152,8 @@ in the `x-form-token` header; without it, or with another session's, it is answe
 | `GET /ui/api/runs/{run}/changes` | What a run of the viewer changed, as its machine sent it (`changes`), or `null` when nothing is kept of it. Another member's run is `not_found`. |
 | `GET /ui/api/runs/{run}/reviewers` | What reviewers said at the lines of the open pull request of a run of the viewer, read from GitHub at each call with the token of the project's `reader`. `status` is `said`; `no_pull` when the run has none open; `not_read` when the project's `tracker` table does not name the repository, or the reader has no token yw can use; or `unanswered`: GitHub did not answer in 8 seconds, it told the token to wait, or fewer than 1,000 requests are left to the `reader`, which are for the server's own passes. `pr` names the pull request, or is `null`. `talks`: the conversations, the oldest first, each with `path`, `side` (`old` or `now`), `line` (where it stood when the conversation began, once the line is gone; `null` for one about the whole file), the `quote` of the line as it was then, whether it is `settled`, and its `comments`: `author` (`null` for an account that is gone), `text`, whether it was `cut`, `at` and `url`. `more` says whether GitHub has others. Another member's run is `not_found`. |
 | `PUT /ui/api/runs/{run}/words`, `DELETE /ui/api/runs/{run}/words` | What the same route under `/v1` answers. |
+| `POST /ui/api/runs/{run}/asks` | Asks the machine of a run of the viewer's: `{ "want": "outputs", "part": { "number": 4, "place": "end" } }`, or `want` alone with `outputs`, `trees`, `open_tree` or `close_tree`; what each means is under *Runs asked for in the browser*. Answers `201` with `ask`, the id its answer is read under. Refusals: `nobody_listens` when no checkout listens on the run's machine, `not_found` for another member's run, `invalid_request`. |
+| `GET /ui/api/runs/{run}/asks/{ask}` | `answer`: what the machine said, or `null` while it said nothing. `not_found` once the ask is a minute old. |
 | `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room`, `resting`, `lacks` and `agents`: the agents a run can be started with, first those of a run that names no profile, each with its `profile` (`null` for those), the `implementer` and the `reviewer` (`program`, `model`, `effort`), and `why`, the reason when no run can work with them; empty when the machine does not say. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`, `bring_in_base`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
 | `POST /ui/api/run-orders` | Asks a machine of the viewer's: `{ "kind": "start", "item": 42, "areas": ["web:orders"], "listener": "…", "seen": "…" }` with the `digest` of the item as the member read it in `seen` and, when it is not to start from the branch the machine's settings name, a `base`, and, for the agents of a profile, its name in `profile`; or `{ "kind": "stop", "run": "r-…" }`, or the same with `resume` or `bring_in_base`. A field it does not know is refused. Answers `201` with `order`, as above. Refusals: `nobody_listens`, `run_profile_unknown` (the machine names no such profile), `run_order_open` (the same is asked already, or the run is asked to stop), `run_over`, `run_item_held`, `run_at_work`, `run_item_changed` (the item says something else than what `seen` names), `item_closed`, `unknown_area`, `ambiguous_area`, `not_found`. |
 | `DELETE /ui/api/run-orders/{id}` | Takes a request back, or puts away one that came to nothing. `run_order_taken` while its machine carries it out. |
@@ -3122,7 +3171,11 @@ comes right from its first frame, the sign-in page too: `yw_theme` is `light` or
 other value counts as none: the colours of the system, and the whole rail. The steps of a run come by no event: while a
 window shows them, or the Agents screen an agent at work, the script asks for new ones every 2 to 10 seconds, and not
 while the tab is hidden. When the run is over it goes on for about 15 seconds after the last step it read, because the
-last steps may come after the end. No event tells of the viewer's machines either. The board reads
+last steps may come after the end. While a window shows what the programs of a run printed, the script asks the run's
+machine for more every 2 seconds as long as the program shown works, and every 5 seconds while the run does; while a
+worktree is opened or removed, every second. While somebody looks at the worktree the run works in, it asks every 10
+seconds whether that is still there. It looks for each answer twice a second while the tab is seen, and after an ask
+that came to nothing it asks again 10 seconds later. No event tells of the viewer's machines either. The board reads
 `GET /ui/api/run-control` whenever it reads itself, and so does the Agents screen. It asks again every 3 to 10 seconds
 while a request waits or is carried out, while a form is open that starts, stops or resumes a run, and after a read that
 failed. While a run of the viewer is at work and none of these holds, it asks every 10 seconds, to learn that the run

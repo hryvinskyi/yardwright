@@ -6,12 +6,11 @@
  */
 
 import { crewOf } from './agents-crew.js';
+import { openBoardRead } from './kanban-board-read.js';
 import { hasOwnRunAtWork } from './kanban-cards.js';
-import { NOTHING_READ } from './kanban-changes-feed.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { openFeed } from './kanban-feed.js';
-import { createReads } from './kanban-reads.js';
 import { hasAgentAtWork } from './kanban-runs.js';
 
 /** @typedef {import('./agents-crew.js').Agent} Agent */
@@ -32,7 +31,7 @@ import { hasAgentAtWork } from './kanban-runs.js';
 /**
  * @template H
  * @typedef {object} AgentsDeps
- * @property {Pick<import('./kanban-gateway.js').KanbanGateway, 'board' | 'item' | 'steps' | 'changes' | 'reviewers' | 'control'>} gateway
+ * @property {Pick<import('./kanban-gateway.js').KanbanGateway, 'board' | 'steps' | 'control'>} gateway
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
  * @property {() => Date} now
@@ -115,19 +114,13 @@ export function createAgents({ gateway, timer, hidden, now, onSignedOut }) {
     onSignedOut: signedOut,
   });
 
-  const reads = createReads({
-    read: gateway,
-    timer,
-    hidden,
-    state: () => ({ board: state.board, failed: state.failed, opened: null, feed: null, changes: NOTHING_READ, reviewers: NOTHING_READ }),
-    set: ({ board = null, failed = false }) => {
-      if (board !== null) {
-        set({ readAt: now(), failed: false });
-        show(board);
-      } else {
-        set({ failed });
-      }
+  const read = openBoardRead({
+    read: gateway.board,
+    onRead: (board) => {
+      set({ readAt: now(), failed: false });
+      show(board);
     },
+    onFailed: () => set({ failed: true }),
     onSignedOut: signedOut,
   });
 
@@ -143,7 +136,7 @@ export function createAgents({ gateway, timer, hidden, now, onSignedOut }) {
     /** Reads the board again, and beside it what the machines do. */
     refresh() {
       control.news();
-      return reads.all();
+      return read.again();
     },
 
     /** Shows how the page's event stream stands; a session it finds ended is over for the page too. @param {import('./live-stream.js').StreamState} stream */
@@ -163,7 +156,7 @@ export function createAgents({ gateway, timer, hidden, now, onSignedOut }) {
 
     /** Stops every read under way. */
     stop() {
-      reads.stop();
+      read.stop();
       control.stop();
       leave(() => true);
       listeners.clear();

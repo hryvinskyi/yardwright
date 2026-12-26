@@ -55,7 +55,8 @@ pub use notify::{
     ConfirmAnswer, ConfirmChannel, NotifyChannel, NotifyChannels, SetChannel, SetChannelAnswer,
 };
 pub use run_orders::{
-    EndRunOrder, GivenRunOrder, ListenRequest, RunOrderWork, RunOrdersGiven, TakeRunOrder,
+    EndRunOrder, GivenRunAsk, GivenRunOrder, ListenRequest, RunOrderWork, RunOrdersGiven,
+    TakeRunOrder,
 };
 pub use slots::{
     ForceReleaseSlotRequest, HoldMode, PendingOffer, ReleaseSlotRequest, Slot, SlotAnswer,

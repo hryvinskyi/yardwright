@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use yw_domain::paths::RelPath;
+use yw_domain::run::output::OutputNumber;
 
 /// One check after it ran.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,6 +15,9 @@ pub struct Check {
     pub passed: bool,
     /// The last lines it printed.
     pub output: String,
+    /// Where all it printed is among the outputs of the run; `None` when it ran elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole: Option<OutputNumber>,
 }
 
 /// The project's checks after they ran: one at least, since work nothing checked is not checked

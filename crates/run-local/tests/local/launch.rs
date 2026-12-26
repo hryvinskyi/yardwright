@@ -10,12 +10,13 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
+use yw_run::output::{OutputEnd, OutputStage, OutputStream};
 use yw_run::step::{RunStepBody, StepText};
 use yw_run::{
     AgentProgram, Answer, Exit, Invocation, Order, Report, RunKey, Said, StepReader, StepSink,
     ToldStep, Work,
 };
-use yw_run_local::{Agents, Environment, Launched, Outcome, Place};
+use yw_run_local::{Agents, Environment, Launched, Outcome, Outputs, Place, StageRecords};
 
 #[path = "profile_timeout.rs"]
 mod profile_timeout;
@@ -110,10 +111,16 @@ impl Bench {
             Place {
                 run: &run,
                 tree: self.tree.path(),
-                records: self.records.path(),
+                records: &self.kept(),
             },
             time,
         )
+    }
+
+    /// Where a round of work keeps what its agent prints.
+    fn kept(&self) -> StageRecords {
+        let name = "0-implementing".to_owned();
+        StageRecords::make(self.records.path(), name, OutputStage::Implementing, 1).unwrap()
     }
 
     /// What a script that must finish printed.
@@ -357,10 +364,11 @@ impl Installed {
         let stop = Arc::default();
         let agents = Agents::new(Environment::new(&own, &[]), Duration::ZERO, stop).telling(&heard);
         let run = RunKey::parse("r-1").unwrap();
+        let records = bench.kept();
         let place = Place {
             run: &run,
             tree: bench.tree.path(),
-            records: bench.records.path(),
+            records: &records,
         };
         let order = Order {
             prompt: "Fix the refund",
@@ -449,4 +457,34 @@ fn an_option_is_used_only_when_the_installed_program_names_it() {
         let (_, heard) = agent.heard(&bench, Duration::from_secs(60));
         assert_eq!(heard, [heard_of], "{help}");
     }
+}
+
+#[test]
+fn an_agent_started_again_leaves_what_the_first_one_printed_and_how_each_ended_is_told() {
+    let bench = Bench::new();
+    let time = Duration::from_secs(60);
+    bench.launch(&Script("echo one; echo a warning >&2"), time, time);
+    let short = Duration::from_millis(500);
+    bench.launch(&Script("echo two; sleep 30"), short, Duration::ZERO);
+
+    let outputs = Outputs::of(bench.records.path());
+    let listed = outputs.told(|_| true, None).unwrap();
+    let told: Vec<_> = listed
+        .iter()
+        .map(|one| {
+            let file = outputs.open(one.number).unwrap().unwrap();
+            let printed = std::io::read_to_string(file).unwrap();
+            (one.program.as_str(), one.stream, one.end.unwrap(), printed)
+        })
+        .collect();
+    let line = |stream, end, printed: &str| ("The script", stream, end, printed.to_owned());
+    // Nothing was printed to the second one's error stream, so it is not told of.
+    assert_eq!(
+        told,
+        [
+            line(OutputStream::Out, OutputEnd::Passed, "one\n"),
+            line(OutputStream::Err, OutputEnd::Passed, "a warning\n"),
+            line(OutputStream::Out, OutputEnd::OutOfTime, "two\n"),
+        ]
+    );
 }

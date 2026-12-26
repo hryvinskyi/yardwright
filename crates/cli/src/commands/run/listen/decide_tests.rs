@@ -68,6 +68,7 @@ fn told(waiting: &[GivenRunOrder], taken: &[GivenRunOrder], answered: &[&str]) -
         waiting: waiting.to_vec(),
         taken: taken.to_vec(),
         answered: answered.iter().map(|run| key(run)).collect(),
+        asks: Vec::new(),
     }
 }
 
@@ -197,6 +198,35 @@ fn room_is_what_the_runs_and_the_processes_on_their_way_to_one_leave() {
     assert_eq!(here.room(), 1);
     here.at_once = 2;
     assert_eq!(here.room(), 0);
+}
+
+#[test]
+fn a_run_counts_as_driven_from_the_moment_a_process_is_on_its_way_to_it() {
+    let rests = || machine(1).run(RUN, Standing::Works, false);
+    assert!(!rests().is_driven(&key(RUN)));
+    assert!(
+        !rests()
+            .order(1, resume(RUN), Stage::Asking)
+            .is_driven(&key(RUN))
+    );
+    let carried = rests().order(1, resume(RUN), Stage::Carried);
+    assert!(carried.is_driven(&key(RUN)));
+    assert!(!carried.is_driven(&key(OTHER)));
+    assert!(
+        machine(1)
+            .run(RUN, Standing::Works, true)
+            .is_driven(&key(RUN))
+    );
+    let begun: [fn(&mut Here) -> &mut BTreeSet<RunKey>; 3] = [
+        |here| &mut here.elsewhere,
+        |here| &mut here.asking,
+        |here| &mut here.answering,
+    ];
+    for runs in begun {
+        let mut here = rests();
+        runs(&mut here).insert(key(RUN));
+        assert!(here.is_driven(&key(RUN)));
+    }
 }
 
 #[test]

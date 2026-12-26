@@ -276,6 +276,44 @@ fn patch_forge(lab: &Lab, needle: &str, body: &str) {
 }
 
 #[test]
+fn a_look_at_the_pull_request_keeps_nobody_from_the_run() {
+    let lab = lab(true);
+    let item = lab.item(78, "Look at slow requests");
+    let key = Lab::key(&succeeded(lab.yw(&["run", &item])));
+    patch_forge(
+        &lab,
+        "\"GET repos/acme/api/pulls/\"*)",
+        r#"
+  if rm "$here/hangs" 2>/dev/null; then
+    echo > "$here/looks"
+    until [ -f "$here/may-answer" ]; do sleep 0.05; done
+  fi"#,
+    );
+    let closes = ["run", "tree", key.as_str(), "--close", "--once-over"];
+    for looks in [&["run", "status"][..], &closes] {
+        for file in ["looks", "may-answer"] {
+            let _ = fs::remove_file(lab.bin.join(file));
+        }
+        write(&lab.bin, "hangs", "");
+        let looking = lab
+            .process(looks)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let from = Instant::now();
+        while !lab.bin.join("looks").exists() && from.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let meanwhile = lab.yw(&["run", "resume", &key]);
+        write(&lab.bin, "may-answer", "");
+        let looked = looking.wait_with_output().unwrap();
+        succeeded(meanwhile);
+        succeeded(looked);
+    }
+}
+
+#[test]
 fn status_preserves_a_forge_retry_delay_and_clears_it_after_the_pr_is_read() {
     let lab = lab(true);
     let item = lab.item(75, "Keep forge retry advice");

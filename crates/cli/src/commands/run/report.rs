@@ -46,9 +46,9 @@ const STEPS_EVERY: Duration = Duration::from_secs(1);
 /// How long the end of a run's work waits for the server to hear the last report.
 pub(super) const LAST_WORD: Duration = Duration::from_secs(10);
 
-/// How long a process that only settles a run may hold it: the last report, and some time to ask the
-/// forge of its pull request.
-const SETTLING: Duration = LAST_WORD.saturating_add(Duration::from_secs(5));
+/// How long a process that only settles a run may hold it: the last report, and some time to tell the
+/// server how its pull request ended.
+pub(super) const SETTLING: Duration = LAST_WORD.saturating_add(Duration::from_secs(5));
 
 /// The hold on a run's work, during which the server is told where the run stands. The last report
 /// is sent before the run is free for another process, which numbers its own after it.
@@ -605,6 +605,7 @@ mod tests {
             name: "tests".to_owned(),
             passed: *passed,
             output: String::new(),
+            whole: None,
         };
         Step::Checked(Checks::new(results.iter().map(check).collect()).unwrap())
     }

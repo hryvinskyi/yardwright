@@ -2,17 +2,19 @@
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
+use yw_run::output::{OutputEnd, OutputStream};
 use yw_run::{Check, Checks};
 
 use crate::environment::Environment;
-use crate::launch::{Place, private_record};
+use crate::launch::Place;
+use crate::outputs::end_of;
 use crate::settings::CheckCommand;
 use crate::supervise::{Ended, follow};
 use crate::trees::TreeError;
@@ -21,7 +23,7 @@ use crate::trees::TreeError;
 const KEPT_LINES: usize = 60;
 const KEPT_BYTES: usize = 8 * 1024;
 
-/// The private record of what the check run last printed.
+/// What the names of the files begin with that hold what a check printed.
 const OUTPUT: &str = "check";
 
 /// The exit status by which a command says that something other than the work made it fail:
@@ -140,9 +142,9 @@ impl<'a> Checker<'a> {
             let said = self.one(command, place, left(), evidence_head);
             verify_tree()
                 .map_err(|error| CheckedOutcome::WorkChanged(error.diagnostic().to_owned()))?;
-            match said {
+            let printed = match said {
                 Ok(Ok(Said::Judged(check))) => return Ok(check),
-                Ok(Ok(Said::NotTheWork)) => {}
+                Ok(Ok(Said::NotTheWork(printed))) => printed,
                 Ok(Err(ended)) => return Err(ended),
                 Err(error) => {
                     return Err(CheckedOutcome::NotRun(format!(
@@ -150,13 +152,13 @@ impl<'a> Checker<'a> {
                         command.name
                     )));
                 }
-            }
+            };
             let Some(wait) = waits.next() else {
                 return Err(CheckedOutcome::HeldUp(format!(
                     "The check '{}' says each time that something other than the work made it \
                      fail (exit status {NOT_THE_WORK}). What it printed is in {}",
                     command.name,
-                    place.records.join(OUTPUT).display()
+                    printed.display()
                 )));
             };
             self.pause((*wait).min(left()));
@@ -184,7 +186,7 @@ impl<'a> Checker<'a> {
         evidence_head: Option<&CommitSha>,
     ) -> io::Result<Result<Said, CheckedOutcome>> {
         let cwd = if evidence_head.is_some() {
-            let records = place.records.canonicalize()?;
+            let records = place.records.dir().canonicalize()?;
             if records.starts_with(place.tree.canonicalize()?) {
                 return Err(io::Error::other(
                     "evidence commands need a directory outside the tree",
@@ -194,8 +196,9 @@ impl<'a> Checker<'a> {
         } else {
             place.tree.to_path_buf()
         };
-        let log = place.records.join(OUTPUT);
-        let output = private_record(&log)?;
+        let recording = place
+            .records
+            .begin(&check.name, OutputStream::All, OUTPUT)?;
         let mut command = Command::new("sh");
         command
             .arg("-c")
@@ -205,24 +208,34 @@ impl<'a> Checker<'a> {
             .envs(self.environment.of_command(place.run, &[]))
             .env_remove("YW_CHECKED_SHA")
             .stdin(Stdio::null())
-            .stdout(output.try_clone()?)
-            .stderr(output);
+            .stdout(recording.file()?)
+            .stderr(recording.file()?);
         if let Some(head) = evidence_head {
             command.env("YW_CHECKED_SHA", head.as_str());
         }
         let mut child = command.spawn()?;
-        let status = match follow(&mut child, time, self.grace, &self.stop)? {
+        let ended = follow(&mut child, time, self.grace, &self.stop)?;
+        let is_disturbed =
+            matches!(ended, Ended::Exited(status) if status.code() == Some(NOT_THE_WORK));
+        let (number, printed) = (recording.number(), recording.path().to_owned());
+        recording.end(if is_disturbed {
+            OutputEnd::Disturbed
+        } else {
+            end_of(&ended)
+        });
+        let status = match ended {
             Ended::Exited(status) => status,
             Ended::OutOfTime => return Ok(Err(CheckedOutcome::OutOfTime)),
             Ended::Stopped => return Ok(Err(CheckedOutcome::Stopped)),
         };
-        if status.code() == Some(NOT_THE_WORK) {
-            return Ok(Ok(Said::NotTheWork));
+        if is_disturbed {
+            return Ok(Ok(Said::NotTheWork(printed)));
         }
         Ok(Ok(Said::Judged(Check {
             name: check.name.clone(),
             passed: status.success(),
-            output: end_of(&log)?,
+            output: end_of_file(&printed)?,
+            whole: Some(number),
         })))
     }
 }
@@ -231,12 +244,12 @@ impl<'a> Checker<'a> {
 enum Said {
     /// Whether the work holds.
     Judged(Check),
-    /// Nothing about the work: something else made the command fail.
-    NotTheWork,
+    /// Nothing about the work: something else made the command fail, which printed to this file.
+    NotTheWork(PathBuf),
 }
 
 /// The last lines of what a check printed.
-fn end_of(log: &Path) -> io::Result<String> {
+fn end_of_file(log: &Path) -> io::Result<String> {
     Ok(last_lines(&fs::read(log)?))
 }
 

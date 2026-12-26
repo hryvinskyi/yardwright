@@ -2,14 +2,14 @@
 //! what came of it handed to the run, whose rules say what comes next.
 
 use std::fmt::Write as _;
-use std::os::unix::fs::DirBuilderExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 
 use yw_domain::commit::CommitSha;
+use yw_run::output::OutputStage;
 use yw_run::{
     AgentProgram, AgentSession, Answer, Assignment, Conflict, Decision, Failure, Given, ItemBrief,
     Limit, Order, Run, Said, Spent, State, Step, Work, Workplace, after_a_cut, commit_message,
@@ -19,6 +19,7 @@ use yw_run::{
 use crate::checks::{CheckedOutcome, Checker};
 use crate::launch::{Agents, Launched, Outcome, Place};
 use crate::metrics::{Stage, StageEvent, StageMetric, StageResult};
+use crate::outputs::StageRecords;
 use crate::publish::{Publication, PublishError, Publisher, PushEvidence};
 use crate::settings::{CheckCommand, RunSettings};
 use crate::template::pull_request_template;
@@ -677,11 +678,16 @@ impl Rounds<'_> {
         .run(commands, place, run, head, evidence_head, stage)
     }
 
-    fn records_of(&self, run: &Run) -> Result<PathBuf, String> {
+    fn records_of(&self, run: &Run) -> Result<StageRecords, String> {
         records_of(self.records, run)
     }
 
-    fn place<'p>(&self, run: &'p Run, place: &'p Workplace, records: &'p Path) -> Place<'p> {
+    fn place<'p>(
+        &self,
+        run: &'p Run,
+        place: &'p Workplace,
+        records: &'p StageRecords,
+    ) -> Place<'p> {
         step_place(run, place, records)
     }
 }
@@ -787,7 +793,7 @@ impl RequiredChecks<'_> {
 }
 
 /// Each state and round keeps its records in its own directory.
-fn records_of(root: &Path, run: &Run) -> Result<PathBuf, String> {
+fn records_of(root: &Path, run: &Run) -> Result<StageRecords, String> {
     let mut name = format!("{}-{}", run.fixes(), run.state().name());
     if run.asked() > 0 {
         let _ = write!(name, "-after-{}-answers", run.asked());
@@ -796,16 +802,23 @@ fn records_of(root: &Path, run: &Run) -> Result<PathBuf, String> {
     if words > 0 {
         let _ = write!(name, "-after-{words}-words");
     }
-    let records = root.join(name);
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&records)
-        .map_err(|error| format!("{} could not be made: {error}", records.display()))?;
-    Ok(records)
+    let stage = OutputStage::of(run.state().plain());
+    let round = run.fixes().saturating_add(1);
+    let dir = root.join(&name);
+    StageRecords::make(root, name, stage, round)
+        .map_err(|error| format!("{} could not be made: {error}", dir.display()))
 }
 
-fn step_place<'p>(run: &'p Run, place: &'p Workplace, records: &'p Path) -> Place<'p> {
+/// Where the commands print to that prepare the tree opened for the member of `run`.
+///
+/// # Errors
+/// The directory cannot be made.
+pub fn opening_records(records: &Path, run: &Run) -> io::Result<StageRecords> {
+    let round = run.fixes().saturating_add(1);
+    StageRecords::make(records, "opened".to_owned(), OutputStage::Opening, round)
+}
+
+fn step_place<'p>(run: &'p Run, place: &'p Workplace, records: &'p StageRecords) -> Place<'p> {
     Place {
         run: run.key(),
         tree: &place.tree,

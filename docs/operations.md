@@ -1032,6 +1032,24 @@ to the machine.
   When the file cannot be used, the server hears only that, and the listener prints why. The listener itself sends nothing
   else of the file. The reports of a run carry its limits: the time, the cost, the tokens and the fix rounds it may take.
   Only you can read all this there. The listener reads the file again every few seconds, so a change needs no restart.
+- **What it reads out while you look.** While a page of yours shows the output of a run or where its files are, the
+  server passes on what you ask of the run's machine: the list of what its programs printed, up to 256 KiB of one of
+  them at a time, the paths of the run's worktrees, and that a worktree be opened for you or removed. The listener
+  answers with its next request. The server holds an ask and its answer in memory for a minute and a half at most and
+  writes neither to the database. An ask that no listener answered within a minute is gone, and a restart of the server
+  forgets them all.
+- **Worktrees opened for you** are at `<checkout>-runs/<run>-open` (see
+  [Follow, stop and pick up runs](../README.md#follow-stop-and-pick-up-runs)). When it starts and then every 10 minutes,
+  the listener looks for those whose run is over, or whose pull request waits, reads that pull request as `yw run
+  status` does, and removes the worktree once the run is settled. One that holds changes stays, and `yw run tree <run>
+  --close` says so. While it is looked at for the last time it is at `<checkout>-runs/<run>-open-closing`. When the
+  process ends then, as with a restart of the machine, the next `yw run tree <run>`, with `--close` or without, moves it
+  back first. Files that the system does not let it delete are left at `<checkout>-runs/<run>-open-closed-1`. The
+  listener names that directory once, when it removed the worktree or at the next such look, and once more after it was
+  started again; when the run is over it tries again every 10 minutes.
+- **What the programs of a run printed** stays on the machine, in the state directory of yw. Once a day the listener
+  deletes it for every run that is over and whose last program ended more than 30 days ago; `yw run status` does the
+  same for the runs it shows. The list of the programs stays, with how much each printed.
 - **What the machine lacks.** It asks `gh auth token` once a minute whether `gh` is signed in to github.com, and every 5
   seconds while it is not. It throws the token away and tells the server only that `gh` is missing or signed out. The
   board then starts no run there. `gh auth login` on the machine puts it right.
@@ -1043,15 +1061,19 @@ to the machine.
 #### Who can start a run on your machine
 
 While `yw run listen` runs, whoever is signed in to the web pages as you can start, stop and resume runs in that
-checkout, and have them bring their base in. Your yw token is enough to sign in there, and it lies in the credential store of every machine you ran
-`yw login` on. No other member can do it, an admin included, unless they have a token of yours. An admin can make a new
-token for you with `yw admin token rotate`, and whoever operates the server can change its database.
+checkout, and have them bring their base in. They can also read all that the programs of your runs printed, and have a
+worktree opened for a run, which runs the commands of `[[run.prepare]]`. Your yw token is enough to sign in there, and
+it lies in the credential store of every machine you ran `yw login` on. No other member can do it, an admin included,
+unless they have a token of yours. An admin can make a new token for you with `yw admin token rotate`, and whoever
+operates the server can change its database.
 
 A request names only the item, a digest of what the item said to whoever asked, areas to add, the branch to start from,
 a profile, the checkout and the key of a run. The digest can only stop a start: an item that says something else by then is
 not started. The branch is one of the remote your `run.toml` names. The profile is one your `run.toml` describes: a
 request can choose it and cannot change what it says. Such a request carries no command and no path, and the branch and the
-profile are the only settings it can change. The item's title and text reach the agent as they do with `yw run`.
+profile are the only settings it can change. An ask for an output names the run and the number of the output, and one
+for a worktree names the run alone: the machine finds the file and the path itself. The item's title and text reach the
+agent as they do with `yw run`.
 
 Your token can also tell a run of yours something: up to 8,000 characters of instructions, which the agent follows where
 they differ from the item. A run that is at work hears them whether `yw run listen` runs or not. One whose pull request
@@ -1266,30 +1288,25 @@ the journal records the assignment. Use `yw run stop <run>`, then check `yw item
 Stopping releases only a claim the run can prove it acquired. A renewed claim or one without
 ownership evidence can remain. Check who holds it before starting a new run.
 
-1. Read `yw run log <run>`. Inspect the saved branch or retained tree before changing it. Keep the
-   journal private. It can contain the item text, tool output and answers.
-   For a stopped run, check the activity lines or the `events` array from `yw run log <run> --json`.
-   `stop_signal` records the last observed SIGTERM, SIGINT or SIGHUP. An explicit `yw run stop`
-   also records a request to stop the driver. `lease_unheard` means the server did not answer
-   when the driver confirmed its worktree, and `lease_heard` that it answered again. The run
-   works on meanwhile. After 30 minutes without an answer, not counting the time the machine
-   slept, it stops with `stop_lease heartbeat_network` or `stop_lease heartbeat_timeout`.
-   `stop_lease remote_hold_missing` means the server returned no matching hold. Check the
-   current holder before starting again. `report_unsupported` means that the server takes no word
-   of where the run stands from this machine, and the code after it says why: `server_too_old`
-   (upgrade the server), `client_too_old` (upgrade `yw`), `unauthorized` (sign in again with
-   `yw login`) or `unexpected` (something other than yw answered, for example a proxy).
-   `report_refused` means that the server refused one report, with its code.
-   `steps_unsupported` and `steps_refused` say the same of what its agents did, and
-   `steps_unreadable` that the file `steps.jsonl` beside the run's journal could not be read.
-   `changes_unsupported` and `changes_refused` say the same of the files it changed: under
-   *Changes* the Kanban screen shows what was told before that, or nothing. `changes_unreadable`
-   means that git could not read them, with its reason. It is tried again while the run works. After
-   that `yw run status` or the listener tries it, twice at most. The run works on, and the Kanban
-   screen shows less of it. Older journals may contain only `stopped`, which does not identify the
-   cause.
-   An agent that ends before its answer is started again, in its session if it has one, three
-   times in a row at most. Then the run fails with *the agent did not return a usable response*.
+1. Read `yw run log <run>`, and with `--output <number>` what a program of the run printed. Inspect the saved branch or
+   retained tree before changing it. Keep the journal private. It can contain the item text, tool output and answers.
+   For a stopped run, check the activity lines or the `events` array from `yw run log <run> --json`. `stop_signal`
+   records the last observed SIGTERM, SIGINT or SIGHUP. An explicit `yw run stop` also records a request to stop the
+   driver. `lease_unheard` means the server did not answer when the driver confirmed its worktree, and `lease_heard`
+   that it answered again. The run works on meanwhile. After 30 minutes without an answer, not counting the time the
+   machine slept, it stops with `stop_lease heartbeat_network` or `stop_lease heartbeat_timeout`. `stop_lease
+   remote_hold_missing` means the server returned no matching hold. Check the current holder before starting again.
+   `report_unsupported` means that the server takes no word of where the run stands from this machine, and the code
+   after it says why: `server_too_old` (upgrade the server), `client_too_old` (upgrade `yw`), `unauthorized` (sign in
+   again with `yw login`) or `unexpected` (something other than yw answered, for example a proxy). `report_refused`
+   means that the server refused one report, with its code. `steps_unsupported` and `steps_refused` say the same of what
+   its agents did, and `steps_unreadable` that the file `steps.jsonl` beside the run's journal could not be read.
+   `changes_unsupported` and `changes_refused` say the same of the files it changed: under *Changes* the Kanban screen
+   shows what was told before that, or nothing. `changes_unreadable` means that git could not read them, with its
+   reason. It is tried again while the run works. After that `yw run status` or the listener tries it, twice at most.
+   The run works on, and the Kanban screen shows less of it. Older journals may contain only `stopped`, which does not
+   identify the cause. An agent that ends before its answer is started again, in its session if it has one, three times
+   in a row at most. Then the run fails with *the agent did not return a usable response*.
 2. For an interrupted run, restore the original settings and selected programs. Use `yw run resume <run>`
    from that checkout. Saved limits remain in force. A changed commit requires new checks and review.
    If a capped turn lost its usage, further agent work stops. Inspect what survived before starting over.

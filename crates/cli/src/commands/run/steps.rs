@@ -369,6 +369,7 @@ fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> {
                 name: StepLine::of(&check.name)?,
                 passed: check.passed,
                 output: StepText::of(&check.output),
+                whole: check.whole,
             })
         }));
     }

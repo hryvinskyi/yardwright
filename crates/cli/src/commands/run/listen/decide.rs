@@ -202,6 +202,17 @@ impl Here {
         RestingRuns::new(resting).unwrap_or_default()
     }
 
+    /// Whether a process is at the run, or on its way to it.
+    pub fn is_driven(&self, run: &RunKey) -> bool {
+        let is_carried =
+            |order: &OrderHere| order.stage == Stage::Carried && order.wanted.run() == run;
+        self.runs.get(run).is_some_and(|here| here.driven)
+            || [&self.elsewhere, &self.asking, &self.answering]
+                .iter()
+                .any(|runs| runs.contains(run))
+            || self.orders.values().any(is_carried)
+    }
+
     /// The orders whose processes said how they went.
     pub fn said(&self) -> Vec<RunOrderId> {
         let said = self

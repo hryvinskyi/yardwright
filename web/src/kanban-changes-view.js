@@ -109,8 +109,11 @@ const Wait = () => h('p', { class: 'dim changes__wait', role: 'status' }, 'Readi
  *   view: View,
  *   lay: (change: Partial<View>) => void,
  *   at: string | null,
+ *   desk: import('./kanban-changes-file.js').Desk | null,
+ *   elsewhere: string | null,
  *   now: Date,
- * }} props `at` is the file to begin at
+ * }} props `at` is the file to begin at, `desk` where the files are open to the person's editor, and
+ *   `elsewhere` the commit of the person's tree when the files are not in it as they are here
  */
 export function ChangesView({ changes: { status, value: changes }, ...props }) {
   const { kanban, run, feed } = props;
@@ -148,7 +151,7 @@ const NotAmong = ({ path, unnamed }) => {
 };
 
 /** @param {Omit<Parameters<typeof ChangesView>[0], 'changes'> & { changes: Changes, status: import('./kanban-changes-feed.js').Latest<Changes>['status'] }} props */
-function Read({ kanban, item, run, feed, changes, reviewers, status, writable, view, lay, at, now }) {
+function Read({ kanban, item, run, feed, changes, reviewers, status, writable, view, lay, at, desk, elsewhere: treeElsewhere, now }) {
   const [find, look] = useState('');
   const files = useRef(/** @type {HTMLDivElement | null} */ (null));
   const folds = useMemo(() => foldsWith(view.folds, changes.files), [view.folds, changes]);
@@ -220,6 +223,7 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, writable, v
       status === 'failed' || feed.status === 'failed'
         ? h('button', { type: 'button', class: 'mini', onClick: feed.status === 'failed' ? kanban.readNewSteps : kanban.readChanges }, 'Newer ones could not be read. Read them again')
         : null,
+      treeElsewhere === null ? null : h('p', { class: 'dim' }, 'The tree opened for you is at ', h('span', { class: 'mono' }, shortCommit(treeElsewhere)), ', so no file is opened from here.'),
       paths.length === 0 ? null : h(
         'div',
         { class: 'changes__opts' },
@@ -248,7 +252,7 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, writable, v
         elsewhere.map((remark) => h(RemarkView, { key: lineKey(remark), remark, writing, where: `${remark.path}, line ${remark.line}` })),
       ),
       seen.map((file) => h(FileChange, {
-        key: file.path, id: idOf(file.path), file, folded: isFolded(file.path), fold: () => fold([file.path], !isFolded(file.path)), reading: view, writing, talks: talks.get(file.path) ?? NONE, now,
+        key: file.path, id: idOf(file.path), file, folded: isFolded(file.path), fold: () => fold([file.path], !isFolded(file.path)), reading: view, writing, talks: talks.get(file.path) ?? NONE, desk, now,
       })),
       changes.tally.files === 0 ? h('p', { class: 'dim' }, 'What the run committed leaves every file as it was.') : null,
       unnamed > 0 ? h('p', { class: 'dim' }, `${plural(unnamed, 'more file')} changed. Read the rest in the repository.`) : null,

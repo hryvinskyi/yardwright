@@ -217,54 +217,109 @@ fn a_failed_create_checkpoint_stops_the_post_and_resume_reuses_the_push() {
 }
 
 #[test]
-fn only_one_status_process_settles_a_run() {
-    let lab = lab(true);
-    let item = lab.item(37, "Skip refunds of zero");
-    let ran = lab.yw(&["run", &item]);
-    assert!(text(&ran.stdout).contains("waits for you on"));
-    fs::write(lab.bin.join("state"), "MERGED").unwrap();
-    report_merge(&lab);
-    let pause = lab.bin.join("pause-pr-read");
-    fs::write(&pause, "").unwrap();
-    let first = lab
-        .process(&["run", "status"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let reading = lab.bin.join("reading-pr");
-    let until = Instant::now() + Duration::from_secs(8);
-    while !reading.exists() && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(20));
+fn only_one_process_settles_a_run_and_the_others_do_not_wait_for_it() {
+    for settles in ["status", "bring-in-base"] {
+        let lab = lab(true);
+        let item = lab.item(37, "Skip refunds of zero");
+        let ran = lab.yw(&["run", &item]);
+        let key = Lab::key(&ran);
+        assert!(text(&ran.stdout).contains("waits for you on"));
+        fs::write(lab.bin.join("state"), "MERGED").unwrap();
+        report_merge(&lab);
+        let pause = lab.bin.join("pause-pr-read");
+        fs::write(&pause, "").unwrap();
+        let start = |args: &[&str]| lab.process(args).stdout(Stdio::piped()).spawn().unwrap();
+        let first = match settles {
+            "status" => start(&["run", "status"]),
+            _ => start(&["run", "bring-in-base", &key]),
+        };
+        let reading = lab.bin.join("reading-pr");
+        let until = Instant::now() + Duration::from_secs(8);
+        while !reading.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let reading = reading.exists();
+        let report = lab.journal(&key).with_file_name("report.json");
+        let written = || -> serde_json::Value {
+            serde_json::from_slice(&fs::read(&report).unwrap()).unwrap()
+        };
+        let mut unsent = written();
+        unsent["fate"] = "unheard".into();
+        fs::write(&report, unsent.to_string()).unwrap();
+        let mut second = start(&["run", "status"]);
+        let mut closing = start(&["run", "tree", &key, "--close", "--once-over"]);
+        let mut ended =
+            || second.try_wait().unwrap().is_some() && closing.try_wait().unwrap().is_some();
+        let until = Instant::now() + Duration::from_secs(8);
+        while !ended() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let ended_meanwhile = ended();
+        let meanwhile = written()["fate"].clone();
+        fs::remove_file(pause).unwrap();
+        let first = first.wait_with_output().unwrap();
+        let second = second.wait_with_output().unwrap();
+        assert!(reading && ended_meanwhile, "waited for {settles}");
+        assert!(closing.wait().unwrap().success());
+        assert_eq!(
+            [meanwhile, written()["fate"].clone()],
+            ["unheard", "taken"],
+            "what the server has yet to hear is left to the process at the run"
+        );
+        assert!(
+            text(&second.stdout).contains("waits for you on"),
+            "{}",
+            text(&second.stdout)
+        );
+        assert!(
+            text(&first.stdout).contains("merged"),
+            "{}",
+            text(&first.stdout)
+        );
+        assert_eq!(lab.item_json(&item)["item"]["status"], "done");
     }
-    let reading = reading.exists();
-    let mut second = lab
-        .process(&["run", "status"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let until = Instant::now() + Duration::from_secs(2);
-    while second.try_wait().unwrap().is_none() && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(20));
+}
+
+/// A process that only tells the server of a run holds it for a moment, and says so to nobody.
+#[test]
+fn a_merge_that_was_seen_is_settled_once_a_short_hold_of_the_run_is_over() {
+    for looks in ["status", "close"] {
+        let lab = lab(true);
+        let item = lab.item(37, "Skip refunds of zero");
+        let key = Lab::key(&lab.yw(&["run", &item]));
+        fs::write(lab.bin.join("state"), "MERGED").unwrap();
+        report_merge(&lab);
+        let pause = lab.bin.join("pause-pr-read");
+        fs::write(&pause, "").unwrap();
+        let closes = ["run", "tree", key.as_str(), "--close", "--once-over"];
+        let mut looking = lab
+            .process(if looks == "status" {
+                &["run", "status"]
+            } else {
+                &closes
+            })
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let reading = lab.bin.join("reading-pr");
+        let until = Instant::now() + Duration::from_secs(8);
+        while !reading.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let hold = fs::File::open(lab.journal(&key).with_file_name("driver")).unwrap();
+        hold.try_lock().unwrap();
+        fs::remove_file(pause).unwrap();
+        let until = Instant::now() + Duration::from_secs(1);
+        while looking.try_wait().unwrap().is_none() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        hold.unlock().unwrap();
+        assert!(looking.wait().unwrap().success());
+        let settled = fs::read_to_string(lab.journal(&key)).unwrap();
+        let settled: serde_json::Value = serde_json::from_str(&settled).unwrap();
+        let state = &settled["progress"]["run"]["state"];
+        assert!(state.get("merged").is_some(), "{looks}: {state}");
     }
-    let observed_while_locked = second.try_wait().unwrap().is_some();
-    fs::remove_file(pause).unwrap();
-    let first = first.wait_with_output().unwrap();
-    let second = second.wait_with_output().unwrap();
-    assert!(
-        reading && observed_while_locked,
-        "the second status waited for settlement"
-    );
-    assert!(
-        text(&second.stdout).contains("waits for you on"),
-        "{}",
-        text(&second.stdout)
-    );
-    assert!(
-        text(&first.stdout).contains("merged as"),
-        "{}",
-        text(&first.stdout)
-    );
-    assert_eq!(lab.item_json(&item)["item"]["status"], "done");
 }
 
 #[test]

@@ -13,14 +13,17 @@ use crate::ids::{ItemId, MemberId};
 use crate::text::{has_control, is_slug, one_line, string_value};
 
 pub mod agents;
+pub mod ask;
 pub mod changes;
 mod helpers;
 mod kept_steps;
 pub mod listener;
 pub mod order;
+pub mod output;
 pub mod questions;
 pub mod spending;
 pub mod step;
+pub mod tree;
 pub mod words;
 
 use changes::ChangedSoFar;

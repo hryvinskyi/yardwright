@@ -10,7 +10,8 @@ use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    ActionId, EventId, FileId, GrantId, ItemId, MessageId, NoteId, RunOrderId, SessionId, ThreadId,
+    ActionId, EventId, FileId, GrantId, ItemId, MessageId, NoteId, RunAskId, RunOrderId, SessionId,
+    ThreadId,
 };
 use yw_domain::import::BatchRefused;
 use yw_domain::item::{
@@ -61,6 +62,11 @@ pub enum Missing {
     /// Nothing of that id the caller asked of a machine of theirs.
     #[error("there is no run order {0} of yours")]
     RunOrder(RunOrderId),
+    /// Nothing of that id the caller asked of the machine of a run of theirs, or no longer.
+    #[error(
+        "nothing is asked under {0} of the machine of a run of yours; an ask is kept for a minute"
+    )]
+    RunAsk(RunAskId),
     /// No such thread, or one the caller may not read.
     #[error("there is no thread {0}")]
     Thread(ThreadId),

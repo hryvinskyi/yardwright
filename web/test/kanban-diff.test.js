@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { besidesSpaces, hunksOf, pairsOf } from '../src/kanban-diff.js';
+import { besidesSpaces, firstChanged, hunksOf, pairsOf } from '../src/kanban-diff.js';
 
 /** @typedef {import('../src/kanban-diff.js').Line} Line */
 
@@ -40,6 +40,19 @@ test('a line that changed nothing but its spaces is taken as kept, and what stan
 test('of lines that say the same each stands for one, in their order', () => {
   const lines = linesOf('@@ -1,3 +1,3 @@\n-x\n-y\n-x\n+ y\n+ x\n+ x\n');
   assert.deepEqual(besidesSpaces(lines).map(told), ['-1/_ x', ' 2/1  y', ' 3/2  x', '+_/3  x']);
+});
+
+test('the first change is at the line as the file is now, or at the one beside what was taken away', () => {
+  /** @type {[string, number][]} */
+  const patches = [
+    ['@@ -6,2 +6,2 @@\n a\n-b\n+c\n@@ -20 +20,2 @@\n x\n+y\n', 7],
+    ['@@ -6,3 +6,2 @@\n a\n-b\n c\n', 7],
+    ['@@ -6,2 +6 @@\n a\n-b\n', 6],
+    ['@@ -1 +0,0 @@\n-a\n', 1],
+  ];
+  for (const [patch, line] of patches) {
+    assert.equal(firstChanged(hunksOf(patch)), line, patch);
+  }
 });
 
 test('side by side, what came in place of lines stands beside them, and the longer side goes on alone', () => {

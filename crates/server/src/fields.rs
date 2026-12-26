@@ -13,8 +13,8 @@ use yw_app::AppError;
 use yw_app::error::Missing;
 use yw_app::use_cases::EventCursor;
 use yw_domain::ids::{
-    ActionId, EventId, FileId, GrantId, HoldId, ItemId, MessageId, NoteId, RunOrderId, SessionId,
-    ThreadId,
+    ActionId, EventId, FileId, GrantId, HoldId, ItemId, MessageId, NoteId, RunAskId, RunOrderId,
+    SessionId, ThreadId,
 };
 use yw_domain::report::MachineId;
 use yw_domain::run::RunKey;
@@ -205,6 +205,15 @@ pub fn checkout_in_path(text: &str) -> Result<CheckoutToken, ApiError> {
 /// The not-found refusal for text that is not an id.
 pub fn run_order_in_path(text: &str) -> Result<RunOrderId, ApiError> {
     record_in_path(text, RunOrderId, "run order")
+}
+
+/// What was asked of the machine of a run under the id a path segment names. Text that is not an id
+/// names nothing of the caller's.
+///
+/// # Errors
+/// The not-found refusal for text that is not an id.
+pub fn run_ask_in_path(text: &str) -> Result<RunAskId, ApiError> {
+    record_in_path(text, RunAskId, "ask of a run")
 }
 
 /// The field `machine` of a body: the machine a run works on, or a listening checkout is on.

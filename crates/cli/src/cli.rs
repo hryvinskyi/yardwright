@@ -29,6 +29,7 @@ use yw_domain::settings::parse_duration;
 use yw_domain::slot::{Purpose, SlotName};
 use yw_domain::worktree::{AgentKey, WorktreeName};
 use yw_run::RunKey;
+use yw_run::output::OutputNumber;
 
 use crate::commands::work::branch::NamedBranch;
 
@@ -491,6 +492,13 @@ fn parse_note(text: &str) -> Result<NoteId, String> {
     parse_number(text, "note").map(NoteId)
 }
 
+fn output_number(text: &str) -> Result<OutputNumber, String> {
+    let number = text.parse::<u32>().ok();
+    number
+        .and_then(|number| OutputNumber::try_from(number).ok())
+        .ok_or_else(|| "an output is named by its number, from 1".to_owned())
+}
+
 fn parse_file(text: &str) -> Result<FileId, String> {
     parse_number(text, "file").map(FileId)
 }
@@ -921,11 +929,31 @@ pub enum RunAction {
         #[arg(long, hide = true)]
         order: Option<PathBuf>,
     },
-    /// Show what a run did, step by step.
+    /// Show what a run did, step by step, and list what its programs printed.
     Log {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
+        /// Print the output of this number, as its program printed it.
+        #[arg(long, value_name = "NUMBER", value_parser = output_number)]
+        output: Option<OutputNumber>,
+    },
+    /// Print where the work of a run can be looked at and tried. When the run has no worktree of its
+    /// own now, one is opened for you at the commit of its work, and prepared as your run settings
+    /// say.
+    Tree {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// Remove the worktree that was opened for you. One with changes stays.
+        #[arg(long)]
+        close: bool,
+        /// Remove it only when nothing more happens in the run, as `yw run listen` does.
+        #[arg(long, hide = true, requires = "close")]
+        once_over: bool,
+        /// Wait for as long as another process has the worktree in hand, as `yw run listen` does.
+        #[arg(long, hide = true)]
+        in_turn: bool,
     },
     /// Wait for web answers to this run's questions and continue on this machine.
     Watch {

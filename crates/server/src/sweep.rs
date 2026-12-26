@@ -15,7 +15,9 @@
 //! it was asked. For overlaps — the order of each collision between two live claims is worked out
 //! again from the claims as they are now, a change is told to both holders, and a change to a tie
 //! goes to the project's arbiters. For notifications — what fell due for a member outside their
-//! sessions is recorded for the sender, and what was shown or settled meanwhile is withdrawn.
+//! sessions is recorded for the sender, and what was shown or settled meanwhile is withdrawn. For what
+//! members ask of the machines of their runs — an ask that is gone is forgotten with its answer, which
+//! holds what a program printed.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +31,7 @@ pub const SWEEP_EVERY: Duration = Duration::from_secs(30);
 
 /// Sweeps every `every` until `stop` is given: the slots first, then the worktree pools, then the
 /// waiting areas, then the claims, then the requests for grants, then the overlaps' orders, then
-/// the notifications. A sweep that fails for one project, or one pool, is logged and the others
+/// the notifications, then what the machines of runs were asked. A sweep that fails for one project, or one pool, is logged and the others
 /// are applied; a sweep already running when the stop comes is finished first.
 pub async fn run_sweeper(app: Arc<UseCases>, every: Duration, mut stop: StopSignal) {
     tracing::info!(every_s = every.as_secs(), "the sweep is scheduled");
@@ -45,6 +47,10 @@ pub async fn run_sweeper(app: Arc<UseCases>, every: Duration, mut stop: StopSign
         sweep_grants(&app).await;
         sweep_overlaps(&app).await;
         sweep_notifications(&app).await;
+        let forgotten = app.run_asking.forget();
+        if forgotten > 0 {
+            tracing::debug!(asks = forgotten, "what machines were asked was forgotten");
+        }
     }
 }
 

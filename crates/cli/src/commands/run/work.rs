@@ -26,8 +26,8 @@ use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::agents::ProfileName;
 use yw_run::{
-    Failure as RunFailure, ItemBrief, Limit, Questions, Run, RunKey, Spent, State, Step,
-    commit_message,
+    Failure as RunFailure, ItemBrief, Limit, PublicationAttempt, Questions, Run, RunKey, Spent,
+    State, Step, commit_message,
 };
 use yw_run_local::{
     Agents, CheckedPrStatus, Checker, Environment, GhForge, ObservedPull, Programs, Progress,
@@ -44,7 +44,7 @@ use super::journal::{
 };
 use super::lease::{Lease, UNHEARD_LIMIT};
 use super::order::{Carrying, Refusal, may_begin, places};
-use super::report::{LAST_WORD, ReportedWork, is_due};
+use super::report::{LAST_WORD, ReportedWork, SETTLING, is_due};
 use super::wording::why;
 use super::words::SaidOnServer;
 use crate::commands::check::push::{PushedTo, check_push};
@@ -57,10 +57,16 @@ const GH: &str = "gh";
 
 #[path = "ci.rs"]
 mod ci;
+#[path = "found.rs"]
+mod found;
 #[path = "legacy_review.rs"]
 mod legacy_review;
+#[path = "opened.rs"]
+pub(super) mod opened;
 #[path = "ordered.rs"]
 mod ordered;
+#[path = "printed.rs"]
+pub(super) mod printed;
 #[path = "publication.rs"]
 mod publication;
 #[path = "stop.rs"]
@@ -660,15 +666,39 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         if journal.driver().is_none() {
             current.interrupt_stage();
             item_files::clear(&journal, &current);
+            printed::delete_old(&journal, &current);
         }
-        let can_settle = matches!(current.progress.run.state(), State::WaitingForPerson(_))
-            && ((current.publication.is_none() && current.standing.is_none())
-                || publication::handoffs_complete(&current));
-        if !can_settle && (patience.is_zero() || !is_due(&journal, &current)) {
+        let waits = waits_for_a_review(&current);
+        let turn = waits
+            .then(|| journal.look())
+            .transpose()
+            .unwrap_or_else(|error| {
+                tracing::debug!(error = %error, "a run's pull request could not be looked at in turn");
+                None
+            })
+            .flatten();
+        // The process whose turn it is needs the hold on the run next, and says all that is due.
+        if waits && turn.is_none() {
             records.push(current);
             continue;
         }
-        let driving = match journal.settle() {
+        let seen = if waits {
+            let server = connection.get_or_init(|| async { ctx.connect().await.ok() });
+            server.await.as_ref().and_then(|_| Seen::of(&current))
+        } else {
+            None
+        };
+        if seen.is_none() && (patience.is_zero() || !is_due(&journal, &current)) {
+            records.push(current);
+            continue;
+        }
+        // What was seen is not lost to a process that only tells the server of the run.
+        let held_for = if seen.is_some() {
+            SETTLING
+        } else {
+            Duration::ZERO
+        };
+        let driving = match journal.settle_within(held_for).await {
             Ok(Some(driving)) => driving,
             Ok(None) => {
                 records.push(current);
@@ -690,10 +720,8 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         record.interrupt_stage();
         let server = connection.get_or_init(|| async { ctx.connect().await.ok() });
         if let Some(connection) = server.await {
-            if can_settle
-                && let State::WaitingForPerson(pull_request) = record.progress.run.state().clone()
-            {
-                reconcile_review(connection, &journal, &mut record, &pull_request).await?;
+            if let Some(seen) = seen {
+                seen.settle(connection, &journal, &mut record).await?;
             }
             if !patience.is_zero() && is_due(&journal, &record) {
                 patience = ReportedWork::new(connection, &journal, driving).finish(patience);
@@ -720,31 +748,125 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Whether all that is left of a run is that its pull request is merged or closed.
+fn waits_for_a_review(record: &Record) -> bool {
+    matches!(record.progress.run.state(), State::WaitingForPerson(_))
+        && ((record.publication.is_none() && record.standing.is_none())
+            || publication::handoffs_complete(record))
+}
+
+/// Settles the run in `journal` when its pull request was merged or closed, and tells the server. A
+/// run that a process has in hand, or whose pull request one looks at, is left to it.
+async fn settle_a_review(journal: &Journal, ctx: &Context) -> Result<(), Failure> {
+    let connection = ctx.connect().await?;
+    let key = journal.key();
+    let unheld = |error: std::io::Error| {
+        Failure::config(
+            "run_lock",
+            format!("The lock of run {key} cannot be used: {error}."),
+        )
+    };
+    let Some(_turn) = journal.look().map_err(unheld)? else {
+        return Ok(());
+    };
+    let seen = Seen::of(&read(journal, key)?);
+    let Some(driving) = journal.settle_within(SETTLING).await.map_err(unheld)? else {
+        return Ok(());
+    };
+    let mut record = read(journal, key)?;
+    if let Some(seen) = seen {
+        seen.settle(&connection, journal, &mut record).await?;
+    }
+    if is_due(journal, &record) {
+        ReportedWork::new(&connection, journal, driving).finish(LAST_WORD);
+    }
+    Ok(())
+}
+
+/// The pull request of a run that waits for its review, as GitHub shows it.
+struct Seen {
+    pull: PrRef,
+    /// The publication the run was written down with when it was looked at.
+    publication: Option<PublicationAttempt>,
+    /// The publication it is of, and how it stands; or why that could not be seen.
+    shown: Result<(PublicationAttempt, ObservedPull), PendingNotice>,
+}
+
+impl Seen {
+    /// Looks at the pull request of a run that only waits for its review; none for any other run.
+    /// That can take as long as GitHub does, and it changes nothing, so nobody has to hold the run
+    /// meanwhile.
+    fn of(record: &Record) -> Option<Self> {
+        let State::WaitingForPerson(pull) = record.progress.run.state() else {
+            return None;
+        };
+        waits_for_a_review(record)
+            .then(|| Self::at(record, pull))
+            .flatten()
+    }
+
+    /// Looks at `pull`; none while its publication is not finished.
+    fn at(record: &Record, pull: &PrRef) -> Option<Self> {
+        let shown = match &record.publication {
+            Some(attempt) if publication::handoffs_complete(record) => {
+                GhForge::new(Path::new(GH), &record.checkout)
+                    .checked_pull(&attempt.target, pull)
+                    .map(|observed| (attempt.clone(), observed))
+                    .map_err(|error| PendingNotice::forge(&error, PendingCode::StatusRead))
+            }
+            Some(_) => return None,
+            None => legacy_review::observe(record, pull),
+        };
+        Some(Self {
+            pull: pull.clone(),
+            publication: record.publication.clone(),
+            shown,
+        })
+    }
+
+    /// Settles by it the run that this process holds, unless the run went on since it was looked at.
+    async fn settle(
+        self,
+        connection: &Connection,
+        journal: &Journal,
+        record: &mut Record,
+    ) -> Result<(), Failure> {
+        let is_same = matches!(record.progress.run.state(), State::WaitingForPerson(pull) if *pull == self.pull)
+            && record.publication == self.publication;
+        if is_same && waits_for_a_review(record) {
+            settle_by(connection, journal, record, &self.pull, self.shown).await?;
+        }
+        Ok(())
+    }
+}
+
+/// Looks at `pull`, the pull request of the run this process holds, and settles the run by it.
 async fn reconcile_review(
     connection: &Connection,
     journal: &Journal,
     record: &mut Record,
     pull: &PrRef,
 ) -> Result<(), Failure> {
-    let observed = match &record.publication {
-        Some(attempt) if publication::handoffs_complete(record) => {
-            GhForge::new(Path::new(GH), &record.checkout)
-                .checked_pull(&attempt.target, pull)
-                .map_err(|error| PendingNotice::forge(&error, PendingCode::StatusRead))
-        }
-        Some(_) => return Ok(()),
-        None => match legacy_review::observe(record, pull) {
-            Ok((attempt, observed)) => {
+    match Seen::at(record, pull) {
+        Some(seen) => settle_by(connection, journal, record, pull, seen.shown).await,
+        None => Ok(()),
+    }
+}
+
+async fn settle_by(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+    pull: &PrRef,
+    shown: Result<(PublicationAttempt, ObservedPull), PendingNotice>,
+) -> Result<(), Failure> {
+    match shown {
+        Ok((attempt, observed)) => {
+            if record.publication.is_none() {
                 record.publication = Some(attempt);
                 record.acknowledged.insert(record.item());
                 checkpoint(journal, record)?;
-                Ok(observed)
             }
-            Err(notice) => Err(notice),
-        },
-    };
-    match observed {
-        Ok(observed) => {
             clear_status_read_failure(journal, record)?;
             if observed.status != CheckedPrStatus::Open {
                 publication::settle_claims(connection, journal, record, pull, &observed).await?;
@@ -761,36 +883,6 @@ async fn reconcile_review(
         }
         Err(_) => {}
     }
-    Ok(())
-}
-
-/// Prints the log of the run `key`.
-///
-/// # Errors
-/// A [`Failure`] when there is no such run.
-pub fn log(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
-    let locations = ctx.locations()?;
-    let runs = Journal::all_under(locations.state_dir(), key, principal(ctx));
-    let (record, events) = runs
-        .iter()
-        .find_map(|journal| {
-            let mut record = journal.read().ok()?;
-            if journal.driver().is_none() {
-                record.interrupt_stage();
-            }
-            Some((record, journal.log().unwrap_or_default()))
-        })
-        .ok_or_else(|| no_run(key))?;
-    let report = summary(&record);
-    ctx.printer.show(
-        &serde_json::json!({"run": report, "events": events.lines().collect::<Vec<_>>()}),
-        || {
-            let mut text = events;
-            write_stages(&mut text, &record);
-            let _ = writeln!(text, "{}", line(&record));
-            text
-        },
-    );
     Ok(())
 }
 

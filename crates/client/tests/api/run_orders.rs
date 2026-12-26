@@ -5,11 +5,15 @@
 use std::collections::BTreeSet;
 
 use yw_client::ClientError;
-use yw_client::api::{EndRunOrder, GivenRunOrder, ListenRequest, RunOrderWork, TakeRunOrder};
+use yw_client::api::{
+    EndRunOrder, GivenRunAsk, GivenRunOrder, ListenRequest, RunOrderWork, TakeRunOrder,
+};
 use yw_domain::area::QualifiedArea;
-use yw_domain::ids::RunOrderId;
+use yw_domain::ids::{RunAskId, RunOrderId};
 use yw_domain::report::MachineId;
+use yw_domain::run::ask::RunWant;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
+use yw_domain::run::output::{OutputNumber, OutputPlace, WantedOutput};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
@@ -136,7 +140,7 @@ fn a_server_that_takes_no_orders_is_older_than_this_client() {
 }
 
 #[test]
-fn an_order_this_client_cannot_read_is_left_out_and_the_others_are_given() {
+fn what_this_client_cannot_read_of_what_is_asked_is_left_out_and_the_rest_is_given() {
     let url = yw_test_server::fixed_answer(
         200,
         "application/json",
@@ -151,7 +155,16 @@ fn an_order_this_client_cannot_read_is_left_out_and_the_others_are_given() {
             ],
             "taken": [{"id": 5, "kind": "start", "item": 42, "areas": [], "run": "r-1",
                  "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],
-            "answered": []
+            "answered": [],
+            "asks": [
+                {"id": 7, "run": "r-question", "want": "outputs", "part": null},
+                {"id": 8, "run": "r-0123456789ab", "want": "outputs",
+                 "part": {"number": 1, "place": "middle"}},
+                {"id": 9, "run": "r-0123456789ab", "want": "outputs",
+                 "part": {"number": 1, "place": {"after": 12}}},
+                {"id": 10, "run": "r-0123456789ab", "want": "dance"},
+                {"id": 11, "run": "r-0123456789ab", "want": "open_tree"}
+            ]
         }"#,
     )
     .unwrap();
@@ -159,11 +172,20 @@ fn an_order_this_client_cannot_read_is_left_out_and_the_others_are_given() {
     let run = key("r-0123456789ab");
     let readable = [
         (4, RunOrderWork::Resume { run: run.clone() }),
-        (6, RunOrderWork::BringInBase { run }),
+        (6, RunOrderWork::BringInBase { run: run.clone() }),
     ]
     .map(|(id, work)| GivenRunOrder {
         id: RunOrderId(id),
         work,
     });
     assert_eq!((heard.waiting, heard.taken), (readable.to_vec(), vec![]));
+    let part = Some(WantedOutput {
+        number: OutputNumber::FIRST,
+        place: OutputPlace::After(12),
+    });
+    let asks = [(9, RunWant::Outputs { part }), (11, RunWant::OpenTree)].map(|(id, want)| {
+        let (id, run) = (RunAskId(id), run.clone());
+        GivenRunAsk { id, run, want }
+    });
+    assert_eq!(heard.asks, asks);
 }

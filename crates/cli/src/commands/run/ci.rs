@@ -450,6 +450,7 @@ fn judged(watch: &Watch<'_>, target: &PublicationTarget, jobs: &[CiJob], fixable
                         .and_then(|id| watch.forge.ci_log(target, id))
                         .unwrap_or_else(|| "Its log could not be read.".to_owned())
                 },
+                whole: None,
             }
         })
         .collect();
