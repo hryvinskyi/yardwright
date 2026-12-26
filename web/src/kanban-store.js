@@ -7,17 +7,17 @@
  * a fault of theirs leaves it as it is.
  */
 
+import { ASKS_MACHINE, MEANT, OF_STEPS, READ_FOR } from './kanban-asked.js';
 import { UNREAD, createBrief } from './kanban-brief.js';
-import { holdToLift } from './kanban-card-work.js';
 import { NOTHING_READ } from './kanban-changes-feed.js';
-import { hasOwnRunAtWork, ownRun } from './kanban-cards.js';
+import { hasOwnRunAtWork } from './kanban-cards.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { pickedIn } from './kanban-filled.js';
 import { addressOf, placeOf } from './kanban-filter.js';
 import { nameIn } from './kanban-find-item.js';
 import { planMove } from './kanban-moves.js';
-import { copyPicked, startedFrom } from './kanban-new-item.js';
+import { startedFrom } from './kanban-new-item.js';
 import { ITEM_CHANGED, createdItem } from './kanban-outcomes.js';
 import { createReads } from './kanban-reads.js';
 import { createRemarkBox } from './kanban-remark-box.js';
@@ -88,35 +88,8 @@ const SAID_MS = 5000;
 
 /** @typedef {ReturnType<typeof createKanban>} Kanban */
 
-/** The requests a machine of the viewer's is asked for. @type {ReadonlySet<import('./kanban-requests.js').Ask>} */
-const ASKS_MACHINE = new Set(/** @type {const} */ (['claim', 'stop', 'resume', 'bring-in-base']));
-
-/** The requests that only the steps of a run show. @type {ReadonlySet<import('./kanban-requests.js').Ask>} */
-const OF_STEPS = new Set(/** @type {const} */ (['tell', 'untell', 'remark']));
-
-/**
- * What each request is about when nothing was picked with it, for those that depend on what the card
- * shows as the form opens: the hold that keeps the card where it is, or the run on it.
- * @type {Readonly<Partial<Record<import('./kanban-requests.js').Ask, (card: import('./kanban-cards.js').Card) => string>>>}
- */
-const MEANT = Object.freeze({
-  lift: (card) => String(holdToLift(card)?.id ?? ''),
-  stop: (card) => ownRun(card)?.run ?? '',
-  resume: (card) => ownRun(card)?.run ?? '',
-  'bring-in-base': (card) => ownRun(card)?.run ?? '',
-});
-
 /** What an open window shows. @param {Opened | null} opened @returns {import('./kanban-filter.js').Spot | null} */
 const spotOf = (opened) => (opened === null ? null : { item: opened.id, session: opened.session });
-
-/**
- * The item whose words the form of a request shows, by the item it is about and what was picked.
- * @type {Readonly<Partial<Record<import('./kanban-requests.js').Ask, (id: number | null, pick: string) => number | null>>>}
- */
-const READ_FOR = Object.freeze({
-  claim: (id) => id,
-  new: (_, pick) => copyPicked(pick),
-});
 
 /**
  * @template H
