@@ -4,7 +4,8 @@
  * runs it goes there from the item and sees new steps without a reload; what they opened stays open;
  * a failed command says so while folded. What the run took stands above. The steps of a helper have
  * an address of their own. What is read keeps its place when older steps come before it and new ones
- * after it. The steps of an earlier run are still there, and a teammate is told whose run it is and
+ * after it. The person goes between their own words, and from a file in a step to all the run changed
+ * in it. The steps of an earlier run are still there, and a teammate is told whose run it is and
  * shown none.
  */
 
@@ -12,7 +13,7 @@ import { expect, test } from './fixtures.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { heardWords, runOn, sayToRun, sendSteps, startRun, takeWords } from './yw-api.js';
+import { heardWords, runOn, sayToRun, sendSteps, startRun, takeWords, tellChanges } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
 
@@ -249,6 +250,9 @@ test('a change that is being typed outlives a server that does not answer, and o
   const field = tell.getByRole('textbox', { name: 'Tell the agent something' });
   await tell.getByRole('button', { name: 'Change it' }).click();
   await field.fill('Keep the old button.');
+  await page.reload();
+  await expect(field, 'a change goes on where it was left').toHaveValue('Keep the old button.');
+  await expect(tell.getByRole('button', { name: 'Save' })).toBeVisible();
 
   const reads = `**/ui/api/runs/${RUN}/steps**`;
   await page.route(reads, (route) => route.abort());
@@ -291,6 +295,104 @@ test('a change that is being typed outlives a server that does not answer, and o
   await report({ state: 'waiting_for_answer' });
   await tell.getByRole('button', { name: 'Take it back' }).click();
   await expect(tell).toHaveCount(0);
+});
+
+test('the person goes between their own words in a long talk', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'implementing' });
+  const long = Array.from({ length: 60 }, (_, at) => said(`Line ${at}`));
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [
+    STARTED, ...long.slice(0, 30), { kind: 'told', text: { start: 'Keep the button' } }, ...long.slice(30), { kind: 'told', text: { start: 'And its label' } }, said('Both stay'),
+  ]);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const ways = page.getByRole('group', { name: 'What you said' });
+  const first = steps(page).getByText('Keep the button');
+  const last = steps(page).getByText('And its label');
+  await expect(last).toBeInViewport();
+  await expect(ways).toContainText('You said 2');
+
+  await ways.getByRole('button', { name: 'What you said before' }).click();
+  await expect(first).toBeInViewport();
+  await expect(last).not.toBeInViewport();
+  await expect(ways).toContainText('1 of 2');
+  await ways.getByRole('button', { name: 'What you said after' }).click();
+  await expect(last).toBeInViewport();
+  await expect(ways).toContainText('2 of 2');
+
+  await ways.getByRole('button', { name: 'What you said after' }).click();
+  await sendSteps(yw.url, yw.adminToken, RUN, 65, long.slice(0, 40));
+  await expect(steps(page).getByText('Line 39').last(), 'after the last words the steps are followed').toBeInViewport();
+  await expect(page.getByRole('button', { name: 'New steps below' })).toHaveCount(0);
+
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.getByRole('dialog', { name: 'Search, or do something' }).getByRole('option').filter({ hasText: 'Copy link' })).toHaveCount(1);
+});
+
+test('the words a person went to stay marked while older steps come before them', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'implementing' });
+  const talk = Array.from({ length: 250 }, (_, at) => (at === 154 ? { kind: 'told', text: { start: 'Keep the button' } } : said(`Step number ${at + 1}.`)));
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, talk);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  await expect(steps(page).getByText('Step number 250.')).toBeInViewport();
+  await expect(steps(page).getByText('Step number 60.')).toHaveCount(0);
+  await page.getByRole('group', { name: 'What you said' }).getByRole('button', { name: 'What you said before' }).click();
+  await expect(steps(page).getByText('Step number 60.')).toHaveCount(1);
+  await expect(steps(page).getByText('Keep the button')).toBeInViewport();
+  await expect(steps(page).locator('.is-here')).toContainText('Keep the button');
+});
+
+test('a file named in a step opens what the run changed in it', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'implementing' });
+  const [first, path] = ['src/billing/fees.rs', 'web/src/pay button.js'];
+  /** @param {string} file */
+  const edited = (file) => ({ kind: 'edited', call: null, path: file, change: 'changed', diff: { start: '@@ -1 +1 @@\n-old\n+new\n' } });
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [STARTED, edited(first), edited(path), edited('src/tried.rs'), edited('src/late.rs'), edited('src/round.rs')]);
+  await signIn(page, yw.url, yw.adminToken);
+  const window = `${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`;
+  await page.goto(window);
+  await steps(page).locator('summary').filter({ hasText: path }).click();
+  await expect(steps(page).getByRole('link', { name: path })).toHaveCount(0);
+
+  const patch = { text: `@@ -1 +1,90 @@\n-old\n${'+new\n'.repeat(90)}` };
+  const files = [first, path].map((one) => ({ path: one, kind: 'changed', added: 90, removed: 1, patch }));
+  await tellChanges(yw.url, yw.adminToken, RUN, '4ead'.repeat(10), files);
+  await sendSteps(yw.url, yw.adminToken, RUN, 7, [said('Committed')]);
+  await steps(page).getByRole('link', { name: path }).click();
+  await expect(page).toHaveURL(`${window}/changes/web%2Fsrc%2Fpay%20button.js`);
+  const there = page.getByRole('region', { name: path });
+  await expect(there.getByRole('button').first()).toBeFocused();
+  await expect(there).toBeInViewport();
+  await page.reload();
+  await expect(there).toBeInViewport();
+
+  await page.goBack();
+  await steps(page).locator('summary').filter({ hasText: 'src/tried.rs' }).click();
+  await steps(page).getByRole('link', { name: 'src/tried.rs' }).click();
+  await expect(page.getByText('What the run committed leaves src/tried.rs as it was.')).toBeVisible();
+
+  await page.goBack();
+  await tellChanges(yw.url, yw.adminToken, RUN, 'c0de'.repeat(10), [
+    ...files, { path: 'src/tried.rs', kind: 'added', added: 90, removed: 0, patch }, { path: 'src/billing/late.rs', from: 'src/late.rs', kind: 'changed', added: 90, removed: 1, patch },
+  ], 1);
+  await sendSteps(yw.url, yw.adminToken, RUN, 8, [said('Committed again')]);
+  await expect(steps(page).getByText('Committed again')).toHaveCount(1);
+  await steps(page).getByRole('link', { name: 'src/tried.rs' }).click();
+  await expect(page.getByRole('region', { name: 'src/tried.rs' }).getByRole('button').first(), 'also when only the newer changes hold it').toBeFocused();
+  await page.goBack();
+  await steps(page).locator('summary').filter({ hasText: 'src/late.rs' }).click();
+  await steps(page).getByRole('link', { name: 'src/late.rs' }).click();
+  await expect(page.getByRole('region', { name: 'src/billing/late.rs' }).getByRole('button').first(), 'a file that was moved is found by its old name').toBeFocused();
+  await page.goBack();
+  await steps(page).locator('summary').filter({ hasText: 'src/round.rs' }).click();
+  await steps(page).getByRole('link', { name: 'src/round.rs' }).click();
+  await expect(page.getByText('src/round.rs is not among the files named here. It may be one of those that are not.')).toBeVisible();
 });
 
 test('the steps of an earlier run are still there', async ({ page, yw }) => {

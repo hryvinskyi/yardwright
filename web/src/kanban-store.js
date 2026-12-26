@@ -1,33 +1,29 @@
 // @ts-check
 /**
- * What the board shows and what a person did to it: the board and the open item as last read, the
- * filters, the form asked for, the last refusal, the steps of the run a person looks at and what it
- * changed, their remarks on that, and what the person's machines do for the board. Every change goes to the server and the board is read again;
- * nothing is shown as done before the server says so. The machines are read apart from the board, so
- * a fault of theirs leaves it as it is.
+ * What the board shows, put together of its parts: the board and the open item as last read, where on
+ * it the person is, the form they asked for, the steps of the run they look at and what it changed,
+ * their remarks on that, and what their machines do for the board. Every change goes to the server and
+ * the board is read again; nothing is shown as done before the server says so. The machines are read
+ * apart from the board, so a fault of theirs leaves it as it is.
  */
 
-import { ASKS_MACHINE, MEANT, OF_STEPS, READ_FOR } from './kanban-asked.js';
+import { ASKS_MACHINE, OF_STEPS } from './kanban-asked.js';
 import { UNREAD, createBrief } from './kanban-brief.js';
 import { NOTHING_READ } from './kanban-changes-feed.js';
 import { hasOwnRunAtWork } from './kanban-cards.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
-import { pickedIn } from './kanban-filled.js';
-import { addressOf, placeOf } from './kanban-filter.js';
 import { nameIn } from './kanban-find-item.js';
-import { planMove } from './kanban-moves.js';
-import { startedFrom } from './kanban-new-item.js';
-import { ITEM_CHANGED, createdItem } from './kanban-outcomes.js';
+import { createOpenForm } from './kanban-open-form.js';
+import { ITEM_CHANGED } from './kanban-outcomes.js';
+import { createPlace, shownFirst } from './kanban-place.js';
 import { createReads } from './kanban-reads.js';
 import { createRemarkBox } from './kanban-remark-box.js';
 import { createRemarkSending } from './kanban-remark-sending.js';
 import { discardOf } from './kanban-requests.js';
+import { createSaid } from './kanban-said.js';
 import { createSending } from './kanban-sending.js';
 import { createUploads } from './kanban-uploads.js';
-
-/** How long what was said stays, in milliseconds. */
-const SAID_MS = 5000;
 
 /** @typedef {import('./kanban-filter.js').Session} Session */
 
@@ -77,42 +73,23 @@ const SAID_MS = 5000;
  * @template H
  * @typedef {object} StoreDeps
  * @property {import('./kanban-gateway.js').KanbanGateway} gateway
- * @property {{ href(): string, push(path: string): void, replace(path: string): void }} address
+ * @property {string} person the member the page was drawn for
+ * @property {import('./kanban-place.js').Address} address
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
  * @property {() => string} newKey a name nobody else gives to a sending
- * @property {() => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>} storage where the tab keeps things
+ * @property {() => import('./tab-keep.js').Texts} storage where the tab keeps things
  * @property {() => Date} now
  * @property {() => void} onSignedOut
  */
 
 /** @typedef {ReturnType<typeof createKanban>} Kanban */
 
-/** What an open window shows. @param {Opened | null} opened @returns {import('./kanban-filter.js').Spot | null} */
-const spotOf = (opened) => (opened === null ? null : { item: opened.id, session: opened.session });
-
 /**
  * @template H
  * @param {StoreDeps<H>} deps
  */
-export function createKanban({ gateway, address, timer, hidden, newKey, storage, now, onSignedOut }) {
-  const at = placeOf(address.href());
-
-  /**
-   * The window an address opens. What was read of the item stays while its window turns to a run of it
-   * and back.
-   * @param {import('./kanban-filter.js').Spot | null} spot
-   * @param {Opened | null} before
-   * @returns {Opened | null}
-   */
-  const openedAt = (spot, before) => {
-    if (spot === null) {
-      return null;
-    }
-    const { item: id, session } = spot;
-    return before?.id === id ? { ...before, session } : { id, session, status: 'reading', item: null };
-  };
-
+export function createKanban({ gateway, person, address, timer, hidden, newKey, storage, now, onSignedOut }) {
   const control = openControlFeed({
     read: gateway.control,
     timer,
@@ -128,9 +105,7 @@ export function createKanban({ gateway, address, timer, hidden, newKey, storage,
     board: null,
     failed: false,
     stream: 'live',
-    filter: at.filter,
-    layout: at.layout,
-    opened: openedAt(at.spot, null),
+    ...shownFirst(address.href()),
     feed: null,
     changes: NOTHING_READ,
     reviewers: NOTHING_READ,
@@ -144,8 +119,6 @@ export function createKanban({ gateway, address, timer, hidden, newKey, storage,
   };
   /** @type {Set<() => void>} */
   const listeners = new Set();
-  /** @type {{ handle: H } | null} */
-  let saying = null;
 
   /** @param {Partial<KanbanState>} change */
   const set = (change) => {
@@ -173,21 +146,19 @@ export function createKanban({ gateway, address, timer, hidden, newKey, storage,
     onSignedOut();
   };
 
-  /** @param {string} words */
-  const say = (words) => {
-    if (saying !== null) {
-      timer.clear(saying.handle);
-    }
-    saying = { handle: timer.set(() => set({ said: '' }), SAID_MS) };
-    set({ said: words });
-  };
+  const said = createSaid({ timer, show: (words) => set({ said: words }) });
 
   const reads = createReads({
     read: {
       ...gateway,
       board: async (signal) => {
         const answer = await gateway.board(signal);
-        return answer.kind === 'ok' ? { kind: 'ok', value: tended(answer.value) } : answer;
+        if (answer.kind !== 'ok') {
+          return answer;
+        }
+        // Whoever signed in since in another tab reads this board from now on. What the page shows and
+        // keeps is of the member it was drawn for, so to it the session is over.
+        return answer.value.me === person ? { kind: 'ok', value: tended(answer.value) } : { kind: 'signed-out' };
       },
     },
     timer,
@@ -218,47 +189,8 @@ export function createKanban({ gateway, address, timer, hidden, newKey, storage,
     await Promise.all([reads.all(), ...(ASKS_MACHINE.has(ask) || ask === 'withdraw' ? [machines] : [])]);
   };
 
-  /**
-   * Shows the window of an item, or the board alone, with no form left over it.
-   * @param {import('./kanban-filter.js').Spot | null} spot
-   * @param {Partial<KanbanState>} [change] what else changes with it
-   */
-  const show = (spot, change = {}) => {
-    set({ ...change, opened: openedAt(spot, state.opened), asked: null, refused: null });
-    reads.watch();
-  };
-
   /** @param {number} id @returns {import('./kanban-cards.js').Card | null} */
   const card = (id) => state.board?.cards.find((one) => one.id === id) ?? null;
-
-  /** @param {number} id @returns {Pick<KanbanState, 'focus'>} */
-  const focusOn = (id) => ({ focus: { card: id, turn: state.focus.turn + 1 } });
-
-  /**
-   * The form of a request. Which hold it lifts, or which run it is about, is settled here, so the form
-   * never turns to another when the card does meanwhile: the one that was picked, or else the one the
-   * card shows now. What an item says is forgotten before the form that shows it is first drawn. What
-   * the machines do is not: until `looked`, the state has it as it was read for something else.
-   * @param {import('./kanban-requests.js').Ask} ask
-   * @param {number | null} id
-   * @param {string} pick
-   */
-  const openForm = (ask, id, pick) => {
-    const about = pick === '' && id !== null ? card(id) : null;
-    const read = READ_FOR[ask]?.(id, pick) ?? null;
-    if (read !== null) {
-      brief.open(read);
-    }
-    const asked = { ask, id, pick: about === null ? pick : MEANT[ask]?.(about) ?? pick };
-    set({ asked, looked: false, refused: null });
-    if (ASKS_MACHINE.has(ask)) {
-      control.news().then(() => {
-        if (state.asked === asked) {
-          set({ looked: true });
-        }
-      });
-    }
-  };
 
   /**
    * Sends a change. When the item says something else than the person read, what it says now is read
@@ -282,7 +214,7 @@ export function createKanban({ gateway, address, timer, hidden, newKey, storage,
     now,
     readBack: () => reads.all(),
     nameOf: (item) => nameIn(state.board?.cards ?? [], String(item)),
-    say,
+    say: said.say,
     redraw: () => set({}),
     onSignedOut: signedOut,
   });
@@ -296,11 +228,22 @@ export function createKanban({ gateway, address, timer, hidden, newKey, storage,
     },
     files: uploads,
     newKey,
-    say,
+    storage,
+    say: said.say,
     redraw: () => set({}),
     onSignedOut: signedOut,
   });
   const remarkSending = createRemarkSending({ box: remarks, send: requests.send, newKey, redraw: () => set({}) });
+
+  const place = createPlace({ address, state: () => state, set, reads });
+  const form = createOpenForm({
+    state: () => state,
+    set,
+    card,
+    readMachines: control.news,
+    readBrief: brief.open,
+    send: requests.send,
+  });
 
   return {
     state: () => state,
@@ -313,7 +256,9 @@ export function createKanban({ gateway, address, timer, hidden, newKey, storage,
 
     refresh,
     card,
-    say,
+    say: said.say,
+    ...place,
+    ...form,
 
     /** @param {import('./live-stream.js').StreamState} stream */
     follow(stream) {
@@ -321,38 +266,6 @@ export function createKanban({ gateway, address, timer, hidden, newKey, storage,
         signedOut();
       } else if (state.stream !== 'ended') {
         set({ stream });
-      }
-    },
-
-    /** Shows what the address names, after the browser went back or forward. */
-    showAddress() {
-      const { filter, layout, spot } = placeOf(address.href());
-      if (addressOf({ filter, layout, spot }) === addressOf({ filter, layout, spot: spotOf(state.opened) })) {
-        set({ filter, layout });
-        return Promise.resolve();
-      }
-      show(spot, { filter, layout });
-      return spot === null ? Promise.resolve() : reads.item(spot.item);
-    },
-
-    /**
-     * Opens the window of an item, or what a run of it did in that window.
-     * @param {number} item
-     * @param {Session | null} [session]
-     */
-    open(item, session = null) {
-      const spot = { item, session };
-      address.push(addressOf({ ...state, spot }));
-      show(spot);
-      return reads.item(item);
-    },
-
-    /** Closes the window and gives the focus back to the item's card. */
-    close() {
-      const { opened } = state;
-      if (opened !== null) {
-        address.push(addressOf({ ...state, spot: null }));
-        show(null, focusOn(opened.id));
       }
     },
 
@@ -388,71 +301,6 @@ export function createKanban({ gateway, address, timer, hidden, newKey, storage,
       control.news();
     },
 
-    /** @param {Partial<import('./kanban-filter.js').Filter>} change */
-    narrow(change) {
-      const filter = { ...state.filter, ...change };
-      address.replace(addressOf({ ...state, filter, spot: spotOf(state.opened) }));
-      set({ filter });
-    },
-
-    /**
-     * Lays the cards out in another way. Going from the columns to the list, or back, is a step the
-     * browser can take back; other groups or another order of the same list are not.
-     * @param {Partial<import('./kanban-list.js').Layout>} change
-     */
-    arrange(change) {
-      const layout = { ...state.layout, ...change };
-      const path = addressOf({ filter: state.filter, layout, spot: spotOf(state.opened) });
-      if (layout.view === state.layout.view) {
-        address.replace(path);
-      } else {
-        address.push(path);
-      }
-      set({ layout });
-    },
-
-    /**
-     * Opens the form of a request.
-     * @param {import('./kanban-requests.js').Ask} ask
-     * @param {number | null} id
-     * @param {string} [pick]
-     */
-    ask(ask, id, pick = '') {
-      openForm(ask, id, pick);
-    },
-
-    /** Closes the form and gives the focus back to the card it was about, or that a new item was started from. */
-    dismiss() {
-      const id = state.asked?.id ?? startedFrom(state.asked?.pick ?? '');
-      set({ asked: null, ...(id === null ? {} : focusOn(id)) });
-    },
-
-    /**
-     * Asks for what putting a card into a column means, or says why it cannot be put there.
-     * @param {number} id
-     * @param {import('./kanban-cards.js').ColumnId} to
-     * @param {string} [place] where in the queue it was dropped, which only a reorder asks about
-     */
-    move(id, to, place = '') {
-      const moved = card(id);
-      if (moved === null) {
-        return;
-      }
-      const plan = planMove(moved, to);
-      if (plan.ok) {
-        openForm(plan.request, id, plan.request === 'reorder' ? place : '');
-      } else {
-        set({ asked: null, refused: { id, why: plan.why, next: plan.next } });
-      }
-    },
-
-    /** Takes the refusal away and gives the focus back to its card. */
-    settle() {
-      if (state.refused !== null) {
-        set({ refused: null, ...focusOn(state.refused.id) });
-      }
-    },
-
     /** The files a person adds to an item itself. */
     attachingTo: uploads.ofItem,
     attaching: requests.attaching,
@@ -473,30 +321,10 @@ export function createKanban({ gateway, address, timer, hidden, newKey, storage,
 
     progress: requests.progress,
     draft: requests.draft,
+    left: requests.left,
+    unmade: requests.unmade,
     keep: requests.keep,
     forget: requests.forget,
-
-    /**
-     * Sends a filled form. Once its request is made, closes the dialog that sent it, and one opened
-     * again for it meanwhile unless something else was picked with that one than was sent, and gives
-     * the focus to the card it was about.
-     * @param {import('./kanban-requests.js').Ask} ask
-     * @param {import('./kanban-requests.js').Subject | null} subject the item it is about; none for a new one
-     * @param {import('./kanban-filled.js').Filled} filled
-     * @param {readonly import('./kanban-requests.js').Similar[]} similar the items it answers about
-     * @param {string} [pick] what was picked with it
-     * @returns {Promise<import('./kanban-sending.js').Sent>}
-     */
-    async send(ask, subject, filled, similar, pick = '') {
-      const sender = state.asked;
-      const sent = await requests.send(ask, subject, filled, similar, pick);
-      const form = state.asked;
-      const answered = form === sender || (form?.pick === '' && form.id !== null) || form?.pick === pickedIn(ask, filled);
-      if (sent.kind === 'done' && form?.ask === ask && form.id === (subject?.id ?? null) && answered) {
-        set({ asked: null, ...focusOn(subject?.id ?? createdItem(sent.body)) });
-      }
-      return sent;
-    },
 
     /** Stops every read under way. */
     stop() {
@@ -505,9 +333,7 @@ export function createKanban({ gateway, address, timer, hidden, newKey, storage,
       brief.stop();
       uploads.stop();
       listeners.clear();
-      if (saying !== null) {
-        timer.clear(saying.handle);
-      }
+      said.stop();
     },
   };
 }

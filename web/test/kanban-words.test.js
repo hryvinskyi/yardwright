@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { filledWith } from '../src/kanban-filled.js';
-import { roomOfWords, roomToSay, startOf, typedBeside } from '../src/kanban-words.js';
+import { isChangeOf, roomOfWords, roomToSay, startOf, typedBeside } from '../src/kanban-words.js';
 import { standing } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-runs.js').RunState} RunState */
@@ -40,6 +40,11 @@ test('what was typed when other words came is kept beside them, and is added whe
   assert.equal(startOf(typed('Keep the old button.', 'w-1'), words), 'Keep the old button.');
   assert.equal(typedBeside(typed('Keep the button.'), words), '', 'these words are what was typed');
   assert.equal(startOf(filledWith([]), words), 'Keep the button.');
+  assert.deepEqual(
+    [typed('Keep the old button.', 'w-1'), typed('Keep the button.', 'w-1'), typed('', 'w-1'), typed('And the label.')].map((left) => isChangeOf(left, words)),
+    [true, false, false, false],
+    'only another text for these words changes them',
+  );
   assert.equal(typedBeside(typed('And the label.', 'w-1'), null), 'And the label.');
   assert.equal(startOf(typed('And the label.', 'w-1'), null), 'And the label.');
 });

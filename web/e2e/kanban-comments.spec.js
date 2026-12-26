@@ -118,6 +118,53 @@ test('a comment changed or deleted in another tab keeps what is typed here and o
   await expect(sheet.getByText('This comment was deleted.')).toBeVisible();
   await expect(field).toHaveValue('Half even, as banks do.');
   await expect(sheet.getByRole('button', { name: 'Save' })).toHaveCount(0);
-  await sheet.getByRole('button', { name: 'Cancel' }).click();
-  await expect(field).toHaveCount(0);
+  let sent = 0;
+  page.on('request', (request) => {
+    sent += request.method() === 'PATCH' ? 1 : 0;
+  });
+  await field.press('ControlOrMeta+Enter');
+
+  await page.reload();
+  const lost = sheet.getByRole('group', { name: 'An unsaved change of a comment' });
+  await expect(lost).toContainText('The comment you were changing was deleted.');
+  await expect(lost).toContainText('Half even, as banks do.');
+  await lost.getByRole('button', { name: 'Put it away' }).click();
+  await expect(lost).toHaveCount(0);
+  await page.reload();
+  await expect(sheet.getByLabel('Write a comment')).toBeVisible();
+  await expect(lost).toHaveCount(0);
+  expect(sent).toBe(0);
+});
+
+test('a change that was saved without an answer is not offered again when the comment was changed since', async ({ page, yw }) => {
+  const { queued } = await seedWidgets(yw);
+  await openItem(page, yw, queued);
+  const sheet = windowOf(page, 'widgets#3');
+  await write(sheet, 'Half up?');
+  const field = sheet.getByLabel('Change the comment');
+  await comment(sheet, 'Half up?').getByRole('button', { name: 'Edit' }).click();
+  await field.fill('Half even?');
+  const notes = '**/ui/api/items/*/notes/*';
+  await page.route(notes, async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(comment(sheet, 'Half even?')).toBeVisible();
+  await page.unroute(notes);
+
+  await page.reload();
+  await expect(comment(sheet, 'Half even?')).toBeVisible();
+  const tab = await page.context().newPage();
+  await tab.goto(`${yw.url}/ui/kanban/items/${queued}`);
+  const there = windowOf(tab, 'widgets#3');
+  await comment(there, 'Half even?').getByRole('button', { name: 'Edit' }).click();
+  await there.getByLabel('Change the comment').fill('Half down?');
+  await there.getByRole('button', { name: 'Save' }).click();
+  await expect(comment(sheet, 'Half down?')).toBeVisible();
+  await page.reload();
+  await expect(comment(sheet, 'Half down?')).toBeVisible();
+  await expect(field, 'nothing is left of the change that was made').toHaveCount(0);
+  await comment(sheet, 'Half down?').getByRole('button', { name: 'Edit' }).click();
+  await expect(field).toHaveValue('Half down?');
 });

@@ -117,6 +117,26 @@ test('an item written down on the board stands in Ready, with the focus on its c
   await expect(page.getByRole('status').filter({ hasText: 'is created' })).toBeVisible();
 });
 
+test('the form of a new item asked for by its address opens once the board could be read', async ({ page, yw }) => {
+  await seedWidgets(yw);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.route('**/ui/api/kanban', (route) => route.abort());
+  await page.goto(`${yw.url}/ui/kanban?new=1`);
+  await expect(page).toHaveURL(`${yw.url}/ui/kanban`);
+  const again = page.getByRole('button', { name: /again/i });
+  await expect(again).toBeVisible();
+  const form = page.getByRole('dialog', { name: 'New item', exact: true });
+  await expect(form).toHaveCount(0);
+  await page.unroute('**/ui/api/kanban');
+  await again.click();
+  await expect(form).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('link', { name: TITLES.working })).toBeVisible();
+  await expect(form).toHaveCount(0);
+});
+
 test('a card dragged to Working is claimed once its form is sent', async ({ page, yw }) => {
   await seedWidgets(yw);
   await importItems(yw.url, yw.adminToken, [{ ref: 'gh:acme/widgets#4', title: 'Export orders', areas_hint: ['api:search'] }]);

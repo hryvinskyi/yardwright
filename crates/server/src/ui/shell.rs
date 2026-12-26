@@ -26,6 +26,7 @@ use crate::ui::counted::Counted;
 use crate::ui::inbox::summary::{count_unread_among_people, waiting_grants};
 use crate::ui::links::{LinkContext, LinkedText, PersonView, TicketView, places};
 use crate::ui::live::latest_event;
+use crate::ui::look::Look;
 use crate::ui::moments::{Ago, Moment, Span, moment, span};
 use crate::ui::now;
 use crate::ui::session::UiSession;
@@ -88,6 +89,8 @@ pub enum Screen {
     Search,
     /// One item, read-only.
     Item,
+    /// What the viewer sets for their browser, and what their machines are set to.
+    Settings,
 }
 
 impl Screen {
@@ -104,6 +107,7 @@ impl Screen {
             Self::Questions => "questions",
             Self::Search => "search",
             Self::Item => "item",
+            Self::Settings => "settings",
         }
     }
 
@@ -120,6 +124,7 @@ impl Screen {
             Self::Questions => "/ui/questions",
             Self::Search => "/ui/search",
             Self::Item => "/ui/items",
+            Self::Settings => "/ui/settings",
         }
     }
 
@@ -136,6 +141,23 @@ impl Screen {
             Self::Questions => "Questions",
             Self::Search => "Search",
             Self::Item => "Item",
+            Self::Settings => "Settings",
+        }
+    }
+
+    /// The letter that goes to the screen after `g`; none for a screen the rail has no link to.
+    pub const fn letter(self) -> Option<char> {
+        match self {
+            Self::Now => Some('n'),
+            Self::Kanban => Some('k'),
+            Self::Agents => Some('a'),
+            Self::Claims => Some('c'),
+            Self::Queue => Some('q'),
+            Self::Areas => Some('r'),
+            Self::Inbox => Some('i'),
+            Self::Questions => Some('u'),
+            Self::Settings => Some('s'),
+            Self::Search | Self::Item => None,
         }
     }
 
@@ -143,14 +165,20 @@ impl Screen {
     pub const fn has_inspector(self) -> bool {
         !matches!(
             self,
-            Self::Now | Self::Kanban | Self::Agents | Self::Questions | Self::Search | Self::Item
+            Self::Now
+                | Self::Kanban
+                | Self::Agents
+                | Self::Questions
+                | Self::Search
+                | Self::Item
+                | Self::Settings
         )
     }
 
     /// Whether a script of its own draws the screen and keeps it current, so the refresh that
     /// swaps the other screens' regions leaves its region as it is.
     pub const fn draws_itself(self) -> bool {
-        matches!(self, Self::Kanban | Self::Agents)
+        matches!(self, Self::Kanban | Self::Agents | Self::Settings)
     }
 
     /// The kinds of event that change this screen alone, and nothing the rail shows.
@@ -165,7 +193,8 @@ impl Screen {
             | Self::Areas
             | Self::Inbox
             | Self::Questions
-            | Self::Search => "",
+            | Self::Search
+            | Self::Settings => "",
         }
     }
 }
@@ -261,6 +290,8 @@ pub struct ShellView {
     pub handle: String,
     /// The session's form token.
     pub csrf: String,
+    /// How the browser wants the page drawn.
+    pub look: Look,
     /// The screen shown.
     pub screen: Screen,
     /// The rail.
@@ -283,6 +314,12 @@ pub struct MovedNotice {
 }
 
 impl ShellView {
+    /// Where a new item is written, from a screen that is not the board itself; none in a project that
+    /// can only be read.
+    pub fn new_item(&self) -> Option<&'static str> {
+        (self.moved.is_none() && self.screen != Screen::Kanban).then_some("/ui/kanban?new=1")
+    }
+
     /// The frame of a page that answers a form: the browser's address is the form's, which the
     /// page's script cannot ask for again, so no change refreshes it; the stream still tells it when
     /// the session ends.
@@ -465,6 +502,7 @@ pub async fn load(
         project: loaded.me.project.slug.to_string(),
         handle: loaded.me.member.handle.to_string(),
         csrf: session.form_token(),
+        look: session.look(),
         screen,
         rail: RailView::of(&loaded, &links, screen, here.slot.as_deref()),
         after: loaded.after,
@@ -635,7 +673,7 @@ mod tests {
             .collect()
     }
 
-    const ALL: [Screen; 10] = [
+    const ALL: [Screen; 11] = [
         Screen::Now,
         Screen::Kanban,
         Screen::Agents,
@@ -646,6 +684,7 @@ mod tests {
         Screen::Questions,
         Screen::Search,
         Screen::Item,
+        Screen::Settings,
     ];
 
     /// The kinds that change nothing a screen or the rail shows.

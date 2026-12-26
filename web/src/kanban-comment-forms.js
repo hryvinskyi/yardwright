@@ -5,7 +5,7 @@
  */
 
 import { filledWith } from './kanban-filled.js';
-import { Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
+import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
 import { Hidden, Linked } from './kanban-parts.js';
 import { parts, plainText } from './kanban-quote.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
@@ -41,7 +41,7 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
   const [draft] = useState(() => filledWith(kanban.draft('edit-note', item.id, pick)));
   const [began, setBegan] = useState(() => draft.text('only_from'));
   const [read, setRead] = useState('');
-  const { busy, waits, why, onSubmit } = useSending(
+  const { busy, waits, why, left, onTyped, onSubmit } = useSending(
     { kanban, ask: 'edit-note', subject: { id: item.id, label: item.ticket.label }, pick },
     close,
   );
@@ -66,6 +66,7 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
       onInput: () => {
         if (form.current !== null) {
           kanban.keep('edit-note', item.id, entriesOf(form.current), pick);
+          onTyped();
           setBegan((before) => before || says);
         }
       },
@@ -83,6 +84,7 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
           rows: 3,
           required: true,
           'aria-label': 'Change the comment',
+          'data-sends': gone ? undefined : true,
           defaultValue: draft.text('text') || says,
         }),
       ],
@@ -102,6 +104,7 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
         )
         : null,
     ),
+    h(Left, { words: gone || draft.text('text') === says ? '' : left }),
     h(Refusal, { why }),
     h(
       'div',
@@ -118,6 +121,19 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
     ),
   );
 }
+
+/**
+ * What its author typed to change a comment that the item does not list any more.
+ * @param {{ text: string, deleted: boolean, putAway: () => void }} props `deleted` is whether it is known
+ *   to be gone, and not only too old to be shown
+ */
+export const LostChange = ({ text, deleted, putAway }) => h(
+  'div',
+  { class: 'reply', role: 'group', 'aria-label': 'An unsaved change of a comment' },
+  h('p', { class: 'hint' }, h('b', {}, deleted ? 'The comment you were changing was deleted.' : 'The comment you were changing is not shown any more.'), ' You typed:'),
+  h('p', { class: 'msg__body' }, text),
+  h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn', onClick: putAway }, 'Put it away')),
+);
 
 /** @param {import('./kanban-dialog.js').BodyProps} props */
 export const DeleteNote = ({ item, pick }) => {

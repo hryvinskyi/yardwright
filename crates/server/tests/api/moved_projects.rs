@@ -303,8 +303,11 @@ async fn the_pages_of_a_moved_project_sign_a_member_in_show_a_conversation_and_a
 /// The notice a page of a moved project carries: the sentence, and the link it ends with.
 const MOVED_SENTENCE: &str = "Here it can only be read.";
 
+/// Where a page's script finds the form of a new item.
+const NEW_ITEM: &str = r#"data-new-item="/ui/kanban?new=1""#;
+
 #[tokio::test]
-async fn a_screen_of_a_moved_project_says_so_and_links_to_where_it_moved_when_that_is_known() {
+async fn a_screen_of_a_moved_project_says_so_links_to_where_it_moved_and_offers_no_new_item() {
     let team = team().await;
     let browser = sign_in(&team.world, &team.bob).await;
     let screens = ["/ui/".to_owned(), format!("/ui/inbox/{}", team.thread)];
@@ -315,6 +318,7 @@ async fn a_screen_of_a_moved_project_says_so_and_links_to_where_it_moved_when_th
         assert!(page.text.contains("Signed in as bob"), "{path}");
         assert!(!page.text.contains("This project moved"), "{path}");
         assert!(!page.text.contains("Open it there"), "{path}");
+        assert!(page.text.contains(NEW_ITEM), "{path}: {}", page.text);
     }
 
     team.move_away(None).await;
@@ -329,6 +333,7 @@ async fn a_screen_of_a_moved_project_says_so_and_links_to_where_it_moved_when_th
             page.text
         );
         assert!(!page.text.contains("Open it there"), "{path}");
+        assert!(!page.text.contains(NEW_ITEM), "{path}: {}", page.text);
     }
 
     team.move_away(Some("https://yw.example.com:8443")).await;

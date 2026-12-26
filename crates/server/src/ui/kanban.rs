@@ -104,17 +104,17 @@ pub async fn inspect(
     draw(&state, &session, &here, status, id).await
 }
 
-/// What the address of a run in the window of its item names; a helper of the run beside them is for
-/// the script to look for.
+/// What the address of a run in the window of its item names; a helper of the run or a file it changed
+/// beside them is for the script to look for.
 #[derive(Deserialize)]
 pub struct RunPath {
     id: String,
     run: String,
 }
 
-/// `GET /ui/kanban/items/{id}/runs/{run}`, `…/agents/{helper}` and `…/changes`: the board with what a
-/// run did open in the window of its item. An address that names no run of the item answers `404` with the
-/// board all the same.
+/// `GET /ui/kanban/items/{id}/runs/{run}`, `…/agents/{helper}`, `…/changes` and `…/changes/{file}`: the
+/// board with what a run did open in the window of its item. An address that names no run of the item
+/// answers `404` with the board all the same.
 ///
 /// # Errors
 /// The answer for a use case's failure.

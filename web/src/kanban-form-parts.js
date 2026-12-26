@@ -184,7 +184,7 @@ export const Publish = ({ words, ticked, onTick, because = null }) => h(
     value: 'yes',
     checked: ticked || because !== null,
     disabled: because !== null,
-    onChange: (/** @type {Event} */ { currentTarget }) => {
+    onInput: (/** @type {Event} */ { currentTarget }) => {
       if (currentTarget instanceof HTMLInputElement) {
         onTick(currentTarget.checked);
       }

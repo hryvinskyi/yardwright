@@ -99,6 +99,13 @@ test('a project that can only be read shows the item and offers to change nothin
   await page.getByRole('link', { name: 'List', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Export orders' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Actions for/ })).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'Export orders' }).focus();
+  await page.keyboard.press('ControlOrMeta+k');
+  const does = page.getByRole('dialog', { name: 'Search, or do something' }).getByRole('option');
+  await expect(does.filter({ hasText: 'Go to Inbox' })).toHaveCount(1);
+  await expect(does.filter({ hasText: 'New item' })).toHaveCount(0);
+  await expect(does.filter({ hasText: 'Export orders' })).toHaveCount(0);
 });
 
 test('on a phone the window of an item does not scroll sideways, and its forms take the whole screen', async ({ page, yw }) => {

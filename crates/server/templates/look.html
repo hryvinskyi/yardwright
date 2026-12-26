@@ -1,0 +1,1 @@
+{% macro root(look) %}<html lang="en"{% if let Some(theme) = look.theme() %} data-theme="{{ theme }}"{% endif %}{% if look.rail_folded() %} data-rail="folded"{% endif %}>{% endmacro %}{% macro scheme(look) %}<meta name="color-scheme" content="{{ look.color_scheme() }}">{% endmacro %}

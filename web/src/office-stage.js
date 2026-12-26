@@ -10,6 +10,7 @@ import { drawOffice } from './office-drawing.js';
 import { paintsOf } from './office-pixels.js';
 import { TILE, planFor } from './office-plan.js';
 import { openOffice } from './office-walk.js';
+import { pageColours } from './page-colours.js';
 
 /** @typedef {import('./office-plan.js').Room} Room */
 
@@ -76,10 +77,7 @@ export function openStage(root, { window, onPoint }) {
   let last = 0;
   let clock = 0;
 
-  const readPaints = () => {
-    const style = window.getComputedStyle(root);
-    return paintsOf((name) => style.getPropertyValue(name));
-  };
+  const readPaints = () => paintsOf(pageColours(canvas));
   let paints = readPaints();
 
   /** @param {HTMLElement} element @param {number} x @param {number} y in the office's pixels */

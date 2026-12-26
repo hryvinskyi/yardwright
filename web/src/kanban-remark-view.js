@@ -55,14 +55,12 @@ function Form({ remark, writing: { box, run }, back }) {
   };
   /** @param {KeyboardEvent} event */
   const byKey = (event) => {
-    const isKept = event.key === 'Enter' && (event.ctrlKey || event.metaKey);
-    if (!isKept && event.key !== 'Escape') {
-      return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      // Nothing else closes with the form.
+      event.stopPropagation();
+      leave();
     }
-    event.preventDefault();
-    // Nothing else closes with the form.
-    event.stopPropagation();
-    (isKept ? keep : leave)();
   };
   return h(
     'form',
@@ -79,6 +77,7 @@ function Form({ remark, writing: { box, run }, back }) {
       class: 'textarea',
       rows: 2,
       required: true,
+      'data-sends': true,
       'aria-label': `Remark on line ${remark.line}`,
       placeholder: 'What should be different here?',
       defaultValue: box.typed(run),

@@ -52,9 +52,9 @@
     </fieldset>
     {% endif %}
     {% endfor %}
-    <label>In your own words<textarea name="answer" data-own-words{% if asked.need_words() %} required{% endif %} rows="3" placeholder="{% if asked.need_words() %}Tell the agent how to proceed{% else %}What the choices leave out{% endif %}"></textarea></label>
+    <label>In your own words<textarea name="answer" data-sends data-own-words{% if asked.need_words() %} required{% endif %} rows="3" placeholder="{% if asked.need_words() %}Tell the agent how to proceed{% else %}What the choices leave out{% endif %}"></textarea></label>
     {% else %}
-    <label>Your answer<textarea name="answer" required rows="3" placeholder="Tell the agent how to proceed"></textarea></label>
+    <label>Your answer<textarea name="answer" data-sends required rows="3" placeholder="Tell the agent how to proceed"></textarea></label>
     {% endif %}
     <div class="question__foot"><span>Saved in the item's notes. Leave out passwords and tokens.</span>
       <button class="btn btn--pri" type="submit">Send answer</button></div>

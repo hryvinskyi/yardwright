@@ -280,9 +280,12 @@ export function ItemWindow(props) {
   const card = kanban.card(id);
   const beside = useCloseBeside(kanban.close);
 
+  // What is in the window is drawn once it is open: nothing in a closed one has a place to scroll to.
+  const [isOpen, setOpen] = useState(false);
   useLayoutEffect(() => {
     const element = box.current;
     element?.showModal();
+    setOpen(true);
     return () => element?.close();
   }, []);
 
@@ -292,7 +295,7 @@ export function ItemWindow(props) {
     if (!reading) {
       box.current?.querySelector('h2')?.focus();
     }
-  }, [id, session?.run, session?.helper, reading, empty]);
+  }, [isOpen, id, session?.run, session?.helper, reading, empty]);
 
   return h(
     'dialog',
@@ -323,7 +326,7 @@ export function ItemWindow(props) {
         h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onClick: kanban.close }, '×'),
       ),
     ),
-    item === null
+    !isOpen ? null : item === null
       ? h('div', { class: 'notice-page' }, NOTHING[opened.status](id))
       : session === null
         ? h(Body, { ...props, key: id, item, card })

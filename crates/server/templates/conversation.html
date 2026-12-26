@@ -26,7 +26,7 @@
   <h3 id="reply-h" class="label">Reply</h3>
   <input type="hidden" name="csrf" value="{{ shell.csrf }}">
   <label class="visually-hidden" for="reply-body">Message</label>
-  <textarea class="textarea" id="reply-body" name="body" required{% if view.conversation.problem.is_some() %} aria-invalid="true" aria-describedby="reply-error"{% endif %}>{{ view.conversation.draft }}</textarea>
+  <textarea class="textarea" id="reply-body" name="body" data-sends required{% if view.conversation.problem.is_some() %} aria-invalid="true" aria-describedby="reply-error"{% endif %}>{{ view.conversation.draft }}</textarea>
   {% if let Some(problem) = view.conversation.problem %}<p class="field-error" id="reply-error"><span aria-hidden="true">▲</span>{% match problem %}{% when ReplyProblem::Empty %}Write a message before sending.{% when ReplyProblem::TooLong %}This message is longer than 16 KiB; shorten it or split it in two.{% when ReplyProblem::Nul %}This message holds a character that can't be sent; remove it and try again.{% endmatch %}</p>{% endif %}
   <div class="acts"><button class="btn btn--pri" type="submit">Send</button><label class="check"><input type="checkbox" name="require_ack" value="1"{% if view.conversation.draft_asks_ack %} checked{% endif %}>Ask everyone to acknowledge</label></div>
 </form>

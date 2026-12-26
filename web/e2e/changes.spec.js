@@ -109,6 +109,27 @@ test('a person who writes a remark while the run commits again goes on where the
   await expect(page.getByRole('searchbox', { name: 'Find a file' })).toBeFocused();
 });
 
+test('a person who began to read is not taken to the file of the address when the run commits it later', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'implementing' });
+  const long = { text: `@@ -1 +1,90 @@\n-old\n${'+new\n'.repeat(90)}` };
+  const fees = { path: 'src/fees.rs', kind: 'changed', added: 90, removed: 1, patch: long };
+  await tellChanges(yw.url, yw.adminToken, RUN, '4ead'.repeat(10), [fees]);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}/changes/src%2Flate.rs`);
+  await expect(page.getByText('What the run committed leaves src/late.rs as it was.')).toBeVisible();
+  const file = page.getByRole('region', { name: 'src/fees.rs' });
+  await file.getByRole('button', { name: 'Remark on added line 2: new' }).click();
+  await page.keyboard.type('Round ');
+
+  await tellChanges(yw.url, yw.adminToken, RUN, 'c0de'.repeat(10), [fees, { ...fees, path: 'src/late.rs' }]);
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [{ kind: 'said', text: { start: 'Committed again' } }]);
+  await expect(page.getByRole('region', { name: 'src/late.rs' })).toHaveCount(1);
+  await page.keyboard.type('this up.');
+  await expect(file.getByRole('textbox')).toHaveValue('Round this up.');
+});
+
 test('remarks on work that waits for its person are heard once they have the run go on', async ({ page, yw }) => {
   const { window, report } = await changedRun(yw);
   await report({ state: 'waiting_for_person' });

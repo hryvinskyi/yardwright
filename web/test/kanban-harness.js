@@ -17,16 +17,38 @@ export const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 export const NOTHING = filledWith([]);
 
+/** What a tab keeps. @returns {import('../src/tab-keep.js').Store & import('../src/tab-keep.js').Texts} */
+export function tab() {
+  /** @type {Map<string, string>} */
+  const kept = new Map();
+  return {
+    get length() {
+      return kept.size;
+    },
+    key: (at) => [...kept.keys()][at] ?? null,
+    names: () => [...kept.keys()],
+    getItem: (name) => kept.get(name) ?? null,
+    setItem: (name, text) => {
+      kept.set(name, text);
+    },
+    removeItem: (name) => {
+      kept.delete(name);
+    },
+  };
+}
+
 /**
  * A board over a server whose answers the test gives, one read at a time, and an address bar.
  * @param {{
  *   href?: string,
  *   change?: ChangeOutcome | Promise<ChangeOutcome> | (() => ChangeOutcome),
  *   upload?: (to: Upload) => ChangeOutcome | Promise<ChangeOutcome>,
- * }} [given] `change` is how the server answers every change, at once or later, and `upload` how it
- *   answers a file
+ *   storage?: () => import('../src/tab-keep.js').Texts,
+ *   keysAfter?: number,
+ * }} [given] `change` is how the server answers every change, at once or later, `upload` how it answers
+ *   a file, `storage` where the tab keeps things, and `keysAfter` the number its keys go on from
  */
-export function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: 'ok', body: {} }, upload = stored } = {}) {
+export function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: 'ok', body: {} }, upload = stored, storage = () => tab(), keysAfter = 0 } = {}) {
   /** @type {((answer: ReadOutcome<import('../src/kanban-cards.js').Board>) => void)[]} */
   const boards = [];
   /** @type {{ id: number, answer: (answer: ReadOutcome<import('../src/kanban-item.js').Item>) => void }[]} */
@@ -35,7 +57,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
   const sent = [];
   /** The files sent, in order. @type {Upload[]} */
   const uploaded = [];
-  let keys = 0;
+  let keys = keysAfter;
   /** The runs whose steps were asked for, with the helper. @type {string[]} */
   const read = [];
   /** @type {((answer: ReadOutcome<import('../src/kanban-steps.js').StepPage>) => void)[]} */
@@ -84,6 +106,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
       },
       text: async () => ({ kind: 'failed' }),
     },
+    person: 'alice',
     address: { href: () => bar.href, push, replace: go },
     timer: { set: (run, ms) => timers.push({ run, ms }), clear: () => {} },
     hidden: () => false,
@@ -91,7 +114,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
       keys += 1;
       return String(keys);
     },
-    storage: () => ({ getItem: () => null, setItem: () => {}, removeItem: () => {} }),
+    storage,
     now: () => new Date(2026, 2, 1, 10, 1, 5),
     onSignedOut: () => {
       signedOut += 1;

@@ -7,6 +7,7 @@
  */
 
 import { isSameLine, keptIn } from './kanban-remarks.js';
+import { tabKeep } from './tab-keep.js';
 
 /** @typedef {import('./kanban-remarks.js').Remark} Remark */
 /** @typedef {import('./kanban-remarks.js').Kept} Kept */
@@ -24,11 +25,12 @@ const endOf = ({ length }) => ({ start: length, end: length });
 
 /**
  * @param {object} deps
- * @param {() => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>} deps.storage where the tab keeps
- *   things; when it is refused to the page, the remarks last as long as the page does
+ * @param {() => import('./tab-keep.js').Texts} deps.storage where the tab keeps things; when it is
+ *   refused to the page, the remarks last as long as the page does
  * @param {() => void} deps.redraw
  */
 export function createRemarkBox({ storage, redraw }) {
+  const tab = tabKeep(storage);
   /** @type {Map<string, Kept>} */
   const box = new Map();
   /**
@@ -38,18 +40,9 @@ export function createRemarkBox({ storage, redraw }) {
    */
   const forms = new Map();
 
-  /** @param {(kept: ReturnType<typeof storage>) => string | null | void} use @returns {string | null} */
-  const whereKept = (use) => {
-    try {
-      return use(storage()) ?? null;
-    } catch {
-      return null;
-    }
-  };
-
   /** @param {string} run @returns {Kept} */
   const keptOf = (run) => {
-    const kept = box.get(run) ?? keptIn(whereKept((tab) => tab.getItem(placeOf(run))));
+    const kept = box.get(run) ?? keptIn(tab.read(placeOf(run)));
     box.set(run, kept);
     return kept;
   };
@@ -60,7 +53,7 @@ export function createRemarkBox({ storage, redraw }) {
   /** @param {string} run @param {readonly Remark[]} remarks @param {import('./kanban-remarks.js').Going | null} [going] */
   const set = (run, remarks, going = null) => {
     box.set(run, { remarks, going });
-    whereKept((tab) => (remarks.length === 0 ? tab.removeItem(placeOf(run)) : tab.setItem(placeOf(run), JSON.stringify({ remarks, going }))));
+    tab.write(placeOf(run), remarks.length === 0 ? null : JSON.stringify({ remarks, going }));
   };
 
   /** Closes the form of a run; what was typed into it is a remark from then on. @param {string} run */

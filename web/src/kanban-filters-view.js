@@ -49,7 +49,7 @@ export function ViewSwitch({ kanban, state }) {
 
 /**
  * Whether the browser calls the person when a run of theirs stops or is ready, and with a sound.
- * @param {{ kanban: Kanban, alerts: import('./kanban-view.js').PagePorts['alerts'] }} props
+ * @param {{ kanban: Kanban, alerts: import('./kanban-on-page.js').PagePorts['alerts'] }} props
  */
 export function AlertSwitch({ kanban, alerts }) {
   const { alerts: stand, sound, note } = alerts.state();

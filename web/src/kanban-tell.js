@@ -8,10 +8,10 @@
  */
 
 import { filledWith } from './kanban-filled.js';
-import { Lock, Refusal, entriesOf, sendAtOnce, useSending } from './kanban-form-sending.js';
+import { Left, Lock, Refusal, entriesOf, sendAtOnce, useSending } from './kanban-form-sending.js';
 import { When } from './kanban-parts.js';
 import { GO_ON } from './kanban-moves.js';
-import { LONGEST, roomOfWords, roomToSay, startOf, typedBeside } from './kanban-words.js';
+import { LONGEST, isChangeOf, roomOfWords, roomToSay, startOf, typedBeside } from './kanban-words.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-item.js').Run} Run */
@@ -100,7 +100,7 @@ function Write({ instead, close, ...props }) {
   const form = useRef(/** @type {HTMLFormElement | null} */ (null));
   const field = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   const [text] = useState(() => startOf(filledWith(kanban.draft('tell', item.id, run.run)), instead));
-  const { busy, waits, why, onSubmit } = useSending(about(props, 'tell'));
+  const { busy, waits, why, left, onTyped, onSubmit } = useSending(about(props, 'tell'));
   useLayoutEffect(() => {
     // The form can come back by itself, while the person writes somewhere else: they do not when the
     // focus is on what holds the form.
@@ -118,6 +118,7 @@ function Write({ instead, close, ...props }) {
       onInput: () => {
         if (form.current !== null) {
           kanban.keep('tell', item.id, entriesOf(form.current), run.run);
+          onTyped();
         }
       },
     },
@@ -138,15 +139,11 @@ function Write({ instead, close, ...props }) {
           'aria-label': 'Tell the agent something',
           'aria-describedby': 'kb-tell-hint',
           defaultValue: text,
-          onKeyDown: (/** @type {KeyboardEvent} */ event) => {
-            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-              event.preventDefault();
-              form.current?.requestSubmit();
-            }
-          },
+          'data-sends': true,
         }),
       ],
     }),
+    h(Left, { words: left }),
     h(Refusal, { why }),
     h(
       'div',
@@ -211,6 +208,13 @@ export function Tell({ words, now, ...props }) {
       setChanging(null);
     }
   }, [isOutrun]);
+  // A change left on an earlier visit goes on where it was left.
+  const isLeft = words !== null && !isChanging && !sending && isChangeOf(typed, words);
+  useLayoutEffect(() => {
+    if (isLeft) {
+      setChanging({ words, turn: done });
+    }
+  }, [isLeft]);
 
   if (!writes && waiting === null && unsent === null) {
     return null;

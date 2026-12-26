@@ -2,24 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { createRemarkBox } from '../src/kanban-remark-box.js';
+import { tab } from './kanban-harness.js';
 
 /** @param {number} line @param {string} [text] @returns {import('../src/kanban-remarks.js').Remark} */
 const on = (line, text = '') => ({ path: 'src/fees.rs', side: 'now', line, quote: `line ${line}`, text, commit: '4ead' });
-
-/** What a tab keeps. */
-function tab() {
-  /** @type {Map<string, string>} */
-  const kept = new Map();
-  return {
-    getItem: (/** @type {string} */ key) => kept.get(key) ?? null,
-    setItem: (/** @type {string} */ key, /** @type {string} */ value) => {
-      kept.set(key, value);
-    },
-    removeItem: (/** @type {string} */ key) => {
-      kept.delete(key);
-    },
-  };
-}
 
 /** @param {ReturnType<typeof tab>} storage */
 const boxOver = (storage) => createRemarkBox({ storage: () => storage, redraw: () => {} });

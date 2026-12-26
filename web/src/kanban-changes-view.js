@@ -108,8 +108,9 @@ const Wait = () => h('p', { class: 'dim changes__wait', role: 'status' }, 'Readi
  *   writable: boolean,
  *   view: View,
  *   lay: (change: Partial<View>) => void,
+ *   at: string | null,
  *   now: Date,
- * }} props
+ * }} props `at` is the file to begin at
  */
 export function ChangesView({ changes: { status, value: changes }, ...props }) {
   const { kanban, run, feed } = props;
@@ -135,8 +136,19 @@ export function ChangesView({ changes: { status, value: changes }, ...props }) {
     : { title: 'Nothing is kept of what this run changed', text: 'It committed nothing, its machine did not send it, or it was removed with the steps of old runs.' });
 }
 
+/**
+ * What is said of a file that was asked for and is not among those shown.
+ * @param {{ path: string, unnamed: number }} props `unnamed` is how many changed files are not named
+ */
+const NotAmong = ({ path, unnamed }) => {
+  const name = h('span', { class: 'mono' }, path);
+  return h('p', { class: 'dim', role: 'status' }, unnamed === 0
+    ? ['What the run committed leaves ', name, ' as it was.']
+    : [name, ' is not among the files named here. It may be one of those that are not.']);
+};
+
 /** @param {Omit<Parameters<typeof ChangesView>[0], 'changes'> & { changes: Changes, status: import('./kanban-changes-feed.js').Latest<Changes>['status'] }} props */
-function Read({ kanban, item, run, feed, changes, reviewers, status, writable, view, lay, now }) {
+function Read({ kanban, item, run, feed, changes, reviewers, status, writable, view, lay, at, now }) {
   const [find, look] = useState('');
   const files = useRef(/** @type {HTMLDivElement | null} */ (null));
   const folds = useMemo(() => foldsWith(view.folds, changes.files), [view.folds, changes]);
@@ -174,6 +186,22 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, writable, v
     section?.scrollIntoView({ block: 'start' });
     section?.querySelector('button')?.focus({ preventScroll: true });
   };
+  // The file asked for by its name now, or by the one it had before the run moved it.
+  const asked = at === null ? null : (changes.files.find(({ path }) => path === at) ?? changes.files.find(({ from }) => from === at))?.path ?? null;
+  // It can come with newer changes only. A person who did something here meanwhile is not taken to it.
+  const isAwaited = useRef(false);
+  useLayoutEffect(() => {
+    isAwaited.current = at !== null;
+  }, [at]);
+  useLayoutEffect(() => {
+    if (isAwaited.current && asked !== null) {
+      isAwaited.current = false;
+      go(asked);
+    }
+  }, [at, asked]);
+  const begin = () => {
+    isAwaited.current = false;
+  };
   /** @param {'split' | 'wrap' | 'spaces'} name @param {string} label */
   const choice = (name, label) => h(
     'label',
@@ -184,7 +212,7 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, writable, v
 
   return h(
     'div',
-    { class: 'changes' },
+    { class: 'changes', onPointerDown: begin, onKeyDown: begin, onWheel: begin },
     h(
       'div',
       { class: 'changes__bar' },
@@ -205,6 +233,7 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, writable, v
     h(
       'div',
       { ref: files, class: 'changes__files' },
+      at === null || asked !== null || status !== 'shown' ? null : h(NotAmong, { path: at, unnamed }),
       h(ReviewersLine, { reviewers, again: kanban.readReviewers }),
       talksElsewhere.length === 0 ? null : h(
         'section',

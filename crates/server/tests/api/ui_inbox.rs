@@ -25,6 +25,12 @@ fn settings() -> Value {
     })
 }
 
+/// What the rail's entry for Inbox says when it counts `n`.
+fn rail_inbox(n: u64) -> String {
+    let hot = if n > 0 { " k--hot" } else { "" };
+    format!(r#"Inbox<span class="k{hot}">{n}</span><span class="visually-hidden">unread</span>"#)
+}
+
 /// alice (the viewer) with a conversation of every kind.
 struct Seeded {
     world: World,
@@ -260,10 +266,10 @@ async fn the_tabs_count_unread_people_waiting_grants_and_unread_notices() {
         r#"<a href="/ui/inbox" aria-current="true">People<span class="k">2</span></a>"#,
         r#"<a href="/ui/inbox?tab=grants">Grants<span class="k">1</span></a>"#,
         r#"<a href="/ui/inbox?tab=dibs">From yw<span class="k">1</span></a>"#,
-        r#"<a href="/ui/inbox" aria-current="page">Inbox<span class="k k--hot">2</span>"#,
     ] {
         assert!(page.text.contains(tab), "{tab} in {}", page.text);
     }
+    assert_eq!(page.entry("/ui/inbox"), rail_inbox(2));
 }
 
 #[tokio::test]
@@ -285,19 +291,19 @@ async fn what_yw_writes_in_a_members_name_is_from_yw_until_a_member_answers_it()
     assert_eq!(left["thread"]["author"], "alice", "started in alice's name");
     let left = left["thread"]["id"].as_u64().unwrap();
     let browser = sign_in(&world, &bob).await;
-    let tabs = |people: u64, yw: u64, rail: &str| {
+    let tabs = |people: u64, yw: u64| {
         [
             format!(
                 r#"<a href="/ui/inbox" aria-current="true">People<span class="k">{people}</span></a>"#
             ),
             format!(r#"<a href="/ui/inbox?tab=dibs">From yw<span class="k">{yw}</span></a>"#),
-            format!(r#"<a href="/ui/inbox" aria-current="page">Inbox{rail}"#),
         ]
     };
     let before = browser.get(&world, "/ui/inbox").await;
-    for tab in tabs(0, 1, r#"<span class="k">0</span>"#) {
+    for tab in tabs(0, 1) {
         assert!(before.text.contains(&tab), "{tab} in {}", before.text);
     }
+    assert_eq!(before.entry("/ui/inbox"), rail_inbox(0));
     assert!(
         !lists(&before, &format!("/ui/inbox/{left}")),
         "{}",
@@ -318,9 +324,10 @@ async fn what_yw_writes_in_a_members_name_is_from_yw_until_a_member_answers_it()
         .await;
     assert_eq!(answered.status, StatusCode::CREATED, "{}", answered.body);
     let after = browser.get(&world, "/ui/inbox").await;
-    for tab in tabs(1, 0, r#"<span class="k k--hot">1</span>"#) {
+    for tab in tabs(1, 0) {
         assert!(after.text.contains(&tab), "{tab} in {}", after.text);
     }
+    assert_eq!(after.entry("/ui/inbox"), rail_inbox(1));
     assert!(
         lists(&after, &format!("/ui/inbox/{left}")),
         "{}",
@@ -341,9 +348,7 @@ async fn opening_a_conversation_takes_it_off_the_rails_count_on_that_very_answer
     let page = seeded.page(&format!("/ui/inbox/{}", seeded.from_bob)).await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
     assert!(
-        page.text.contains(
-            r#"<a href="/ui/inbox" aria-current="page">Inbox<span class="k k--hot">1</span>"#
-        ),
+        page.is_at("/ui/inbox") && page.entry("/ui/inbox") == rail_inbox(1),
         "{}",
         page.text
     );
@@ -911,7 +916,7 @@ async fn twelve_waiting_grant_requests_are_all_grants_and_none_counts_as_a_messa
     let people = seeded.page("/ui/inbox").await;
     for count in [
         r#"<a href="/ui/inbox" aria-current="true">People<span class="k">2</span></a>"#,
-        r#"<a href="/ui/inbox" aria-current="page">Inbox<span class="k k--hot">2</span>"#,
+        &rail_inbox(2),
     ] {
         assert!(people.text.contains(count), "{count} in {}", people.text);
     }
@@ -1088,10 +1093,10 @@ async fn an_unread_message_from_yw_in_a_conversation_among_people_counts_on_peop
     for count in [
         r#"<a href="/ui/inbox" aria-current="true">People<span class="k">1</span></a>"#,
         r#"<a href="/ui/inbox?tab=dibs">From yw<span class="k">0</span></a>"#,
-        r#"<a href="/ui/inbox" aria-current="page">Inbox<span class="k k--hot">1</span>"#,
     ] {
         assert!(page.text.contains(count), "{count} in {}", page.text);
     }
+    assert_eq!(page.entry("/ui/inbox"), rail_inbox(1));
     assert!(
         row(&page, &href).starts_with(r#"><span class="s s--review" aria-hidden="true"></span>"#),
         "{}",

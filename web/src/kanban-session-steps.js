@@ -8,16 +8,17 @@
 import { runningText } from './amount-text.js';
 import { helperStateOf } from './kanban-crew.js';
 import { doingWords } from './kanban-doing.js';
-import { doingNow, entriesOf, groupSizes, isNarrowed, seenOf } from './kanban-entries.js';
+import { doingNow, entriesOf } from './kanban-entries.js';
+import { groupSizes, isNarrowed, ownWordsOf, seenOf } from './kanban-entry-filter.js';
 import { EntryView } from './kanban-entry-view.js';
 import { pathOf } from './kanban-filter.js';
-import { plural } from './kanban-parts.js';
+import { Icon, plural } from './kanban-parts.js';
 import { useReadingPlace } from './kanban-reading-place.js';
 import { RunWhy } from './kanban-run-view.js';
 import { isAtWork } from './kanban-runs.js';
 import { h, useEffect, useRef, useState } from './preact.js';
 
-/** @typedef {import('./kanban-entries.js').Group} Group */
+/** @typedef {import('./kanban-entry-filter.js').Group} Group */
 /** @typedef {import('./kanban-entries.js').Entry} Entry */
 /** @typedef {import('./kanban-feed.js').FeedState} FeedState */
 /** @typedef {import('./kanban-filter.js').Session} Session */
@@ -40,15 +41,35 @@ const GROUPS = Object.freeze([
 ]);
 
 /**
- * What of the steps to show.
+ * The ways between what the person themself said to the agent.
+ * @param {{ own: readonly number[], older: boolean, at: number | null, go: (way: 'before' | 'after') => void }} props
+ */
+const OwnWords = ({ own, older, at, go }) => h(
+  'div',
+  { class: 'feedbar__own', role: 'group', 'aria-label': 'What you said' },
+  h(
+    'span',
+    { role: 'status' },
+    'You said ',
+    h('span', { class: 'k' }, `${at !== null && own.includes(at) && !older ? `${own.indexOf(at) + 1} of ` : ''}${own.length}${older ? '+' : ''}`),
+  ),
+  h('button', { type: 'button', 'aria-label': 'What you said before', title: 'What you said before', onClick: () => go('before') }, h(Icon, { name: 'up' })),
+  h('button', { type: 'button', 'aria-label': 'What you said after', title: 'What you said after', onClick: () => go('after') }, h(Icon, { name: 'down' })),
+);
+
+/**
+ * What of the steps to show, and the ways between the person's own words among them.
  * @param {{
  *   sizes: ReadonlyMap<Group, number>,
  *   older: boolean,
- *   asked: import('./kanban-entries.js').Asked,
- *   ask: (asked: import('./kanban-entries.js').Asked) => void,
+ *   asked: import('./kanban-entry-filter.js').Asked,
+ *   ask: (asked: import('./kanban-entry-filter.js').Asked) => void,
+ *   own: readonly number[],
+ *   at: number | null,
+ *   go: (way: 'before' | 'after') => void,
  * }} props
  */
-const FeedFilters = ({ sizes, older, asked, ask }) => h(
+const FeedFilters = ({ sizes, older, asked, ask, own, at, go }) => h(
   'div',
   { class: 'feedbar' },
   h(
@@ -61,6 +82,7 @@ const FeedFilters = ({ sizes, older, asked, ask }) => h(
       group === 'all' ? null : h('span', { class: 'k' }, `${sizes.get(group) ?? 0}${older ? '+' : ''}`),
     )),
   ),
+  own.length === 0 ? null : h(OwnWords, { own, older, at, go }),
   h('input', {
     class: 'input feedbar__find',
     type: 'search',
@@ -146,33 +168,40 @@ function useEntries(steps, helper) {
  * }} props
  */
 export function Steps({ kanban, item, run, session, feed, control, live, working, folds, clock, now }) {
-  const [asked, setAsked] = useState(/** @type {import('./kanban-entries.js').Asked} */ ({ group: 'all', find: '' }));
+  const [asked, setAsked] = useState(/** @type {import('./kanban-entry-filter.js').Asked} */ ({ group: 'all', find: '' }));
   const entries = useEntries(feed.steps, session.helper);
   const seen = seenOf(entries, asked);
+  const own = ownWordsOf(seen);
   const narrowed = isNarrowed(asked);
   const goesOn = feed.older && !feed.readingOlder && feed.status === 'shown';
-  const { box, below, onScroll, toEnd, stay } = useReadingPlace(feed.steps.at(-1)?.seq ?? 0, (element) => {
+  const { box, below, onScroll, toEnd, stay, at, goAmong } = useReadingPlace(feed.steps.at(-1)?.seq ?? 0, (element) => {
     if (goesOn && !narrowed && element.clientHeight > 0 && element.scrollTop < NEAR_START) {
       kanban.readOlderSteps();
     }
   });
 
-  const own = working && (session.helper === null || feed.helpers.some(({ helper, end }) => helper === session.helper && end === null));
-  const doing = own ? doingNow(entries) : null;
+  const works = working && (session.helper === null || feed.helpers.some(({ helper, end }) => helper === session.helper && end === null));
+  const doing = works ? doingNow(entries) : null;
   /** @type {import('./kanban-entry-view.js').Drawing} */
   const drawing = {
     now,
-    working: own,
+    working: works,
     waits: run.standing.state === 'waiting_for_answer',
     folds,
     onUnfold: stay,
     helperState: (end) => helperStateOf(end, working),
+    at,
+    linkToFile: (path) => (feed.changed === null || path.startsWith('/')
+      ? null
+      : { href: pathOf({ item, session: { run: session.run, helper: null, changes: true, file: path } }), outside: false }),
     linkTo: (helper) => ({ href: pathOf({ item, session: { run: session.run, helper } }), outside: false }),
     open: kanban.open,
   };
 
   return [
-    entries.length < 4 && !feed.older ? null : h(FeedFilters, { sizes: groupSizes(entries), older: feed.older, asked, ask: setAsked }),
+    entries.length < 4 && !feed.older ? null : h(FeedFilters, {
+      sizes: groupSizes(entries), older: feed.older, asked, ask: setAsked, own, at, go: (way) => goAmong(own, way),
+    }),
     h(
       'div',
       {

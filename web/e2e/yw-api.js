@@ -603,12 +603,13 @@ export async function sendSteps(baseUrl, token, run, from, steps) {
  * @param {string} token the bearer token of the member who runs it
  * @param {string} run
  * @param {string} head the last commit of the work
- * @param {readonly { path: string, kind: string, added: number, removed: number, patch: unknown }[]} files
+ * @param {readonly { path: string, from?: string, kind: string, added: number, removed: number, patch: unknown }[]} files
+ * @param {number} [unnamed] how many more files it changed than it names
  */
-export async function tellChanges(baseUrl, token, run, head, files) {
+export async function tellChanges(baseUrl, token, run, head, files, unnamed = 0) {
   /** @param {'added' | 'removed'} which */
   const all = (which) => files.reduce((sum, file) => sum + file[which], 0);
-  const tally = { files: files.length, added: all('added'), removed: all('removed') };
+  const tally = { files: files.length + unnamed, added: all('added'), removed: all('removed') };
   await send(baseUrl, token, 'PUT', `/v1/runs/${run}/changes`, { changes: { base: 'b'.repeat(40), head, files, tally } }, 200);
 }
 

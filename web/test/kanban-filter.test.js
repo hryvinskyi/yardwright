@@ -11,7 +11,8 @@ test('an address opens the board as it was left: the filters, the layout and the
   const filter = { who: 'bob', area: 'api:billing', pri: '0,1', q: 'round & sum' };
   /** @type {import('../src/kanban-list.js').Layout} */
   const layout = { view: 'list', group: 'area', sort: 'newest' };
-  for (const session of [null, { run: 'r-0123456789ab', helper: null }, { run: 'r-0123456789ab', helper: 'toolu/1 é' }]) {
+  const run = 'r-0123456789ab';
+  for (const session of [null, { run, helper: null }, { run, helper: 'toolu/1 é' }, { run, helper: null, changes: true }, { run, helper: null, changes: true, file: 'src/a b#1?.rs' }]) {
     const place = { filter, layout, spot: { item: 12, session } };
     assert.deepEqual(placeOf(`${ORIGIN}${addressOf(place)}`), place);
   }

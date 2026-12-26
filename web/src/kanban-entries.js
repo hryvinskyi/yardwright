@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * The steps of a run made into what a person reads: a call with what it answered and the files it
- * changed is one entry, and so is a helper from its start to its end. Also which entries a person
- * asked to see, and what the agent does now. Pure, so it is proven without a page.
+ * changed is one entry, and so is a helper from its start to its end. Also what the agent does now.
+ * Pure, so it is proven without a page.
  */
 
 /** @typedef {import('./kanban-steps.js').Step} Step */
@@ -62,8 +62,6 @@
 
 /** @typedef {Extract<What, { kind: 'call' }>} Call */
 /** @typedef {Extract<What, { kind: 'helper' }>} HelperEntry */
-
-/** What a person can ask to see of a run. @typedef {'all' | 'messages' | 'commands' | 'files' | 'helpers'} Group */
 
 /**
  * Whether a call goes on: nothing ended it, and the agent that made it is not gone.
@@ -195,117 +193,6 @@ export function entriesOf(steps, helper) {
   const { entries, take } = reading(helper);
   steps.forEach(take);
   return entries;
-}
-
-/** @type {Readonly<Record<import('./kanban-steps.js').ToolKind, Group | null>>} */
-const GROUP_OF_TOOL = Object.freeze({ read: 'files', search: 'files', edit: 'files', run: 'commands', web: null, other: null });
-
-/**
- * The group each kind of entry belongs to; `null` for one that is in none and shows only among
- * everything.
- * @type {Readonly<Record<Exclude<What['kind'], 'call'>, Group | null>>}
- */
-const GROUP_OF = Object.freeze({
-  state: null,
-  said: 'messages',
-  thought: 'messages',
-  plan: 'messages',
-  edit: 'files',
-  helper: 'helpers',
-  task: 'messages',
-  result: 'messages',
-  check: 'commands',
-  asked: 'messages',
-  told: 'messages',
-  cut: null,
-  lost: null,
-});
-
-/** The kinds that divide the others, so they stay in sight whatever group is asked for. @type {ReadonlySet<What['kind']>} */
-const DIVIDERS = new Set(/** @type {const} */ (['state', 'cut', 'lost']));
-
-/** @param {What} what @returns {Group | null} */
-const groupOf = (what) => (what.kind === 'call' ? GROUP_OF_TOOL[what.does] : GROUP_OF[what.kind]);
-
-/** @param {StepText | null | undefined} text @returns {string[]} */
-const wordsOf = (text) => (text === null || text === undefined ? [] : [text.start, text.end]);
-
-/** @param {Edit} edit */
-const wordsOfEdit = ({ path, diff }) => [path, ...wordsOf(diff)];
-
-/**
- * The words each kind of entry is found by.
- * @type {{ [K in What['kind']]: (what: Extract<What, { kind: K }>) => string[] }}
- */
-const WORDS = {
-  state: () => [],
-  said: ({ text }) => wordsOf(text),
-  thought: ({ text }) => wordsOf(text),
-  plan: ({ entries }) => entries.map(({ text }) => text),
-  call: ({ tool, title, input, answer, edits }) => [tool, title, ...wordsOf(input), ...wordsOf(answer?.output), ...edits.flatMap(wordsOfEdit)],
-  edit: ({ edit }) => wordsOfEdit(edit),
-  helper: ({ role, title, end }) => [role, title, ...wordsOf(end?.summary)],
-  task: ({ text }) => wordsOf(text),
-  result: ({ text }) => wordsOf(text),
-  check: ({ name, output }) => [name, ...wordsOf(output)],
-  asked: ({ text }) => wordsOf(text),
-  told: ({ text }) => wordsOf(text),
-  cut: () => [],
-  lost: () => [],
-};
-
-/**
- * @template {What['kind']} K
- * @param {Extract<What, { kind: K }>} what
- * @param {string} words in lower case
- * @returns {boolean}
- */
-function holds(what, words) {
-  /** @type {(what: Extract<What, { kind: K }>) => string[]} */
-  const said = WORDS[/** @type {K} */ (what.kind)];
-  return said(what).some((text) => text.toLowerCase().includes(words));
-}
-
-/**
- * What a person asked to see: a group of entries, and words to find in them.
- * @typedef {{ group: Group, find: string }} Asked
- */
-
-/**
- * Whether anything is left out of what a person sees.
- * @param {Asked} asked
- * @returns {boolean}
- */
-export const isNarrowed = ({ group, find }) => group !== 'all' || find.trim() !== '';
-
-/**
- * The entries a person asked to see.
- * @param {readonly Entry[]} entries
- * @param {Asked} asked
- * @returns {readonly Entry[]}
- */
-export function seenOf(entries, { group, find }) {
-  const words = find.trim().toLowerCase();
-  return entries.filter(({ what }) => (
-    words === '' && (group === 'all' || DIVIDERS.has(what.kind) || groupOf(what) === group)
-  ) || (words !== '' && (group === 'all' || groupOf(what) === group) && holds(what, words)));
-}
-
-/**
- * How many entries each group has.
- * @param {readonly Entry[]} entries
- * @returns {ReadonlyMap<Group, number>}
- */
-export function groupSizes(entries) {
-  /** @type {Map<Group, number>} */
-  const sizes = new Map();
-  for (const { what } of entries) {
-    const group = groupOf(what);
-    if (group !== null) {
-      sizes.set(group, (sizes.get(group) ?? 0) + 1);
-    }
-  }
-  return sizes;
 }
 
 /**

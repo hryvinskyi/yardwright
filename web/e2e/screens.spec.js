@@ -36,10 +36,11 @@ const SCREENS = [
   { name: 'Inbox', address: '/ui/inbox', nav: '/ui/inbox', inspect: (seeded) => `/ui/inbox/${seeded.thread}` },
   { name: 'Questions', address: '/ui/questions', nav: '/ui/questions', inspect: null },
   { name: 'Search', address: '/ui/search?q=widgets', nav: null, inspect: null },
+  { name: 'Settings', address: '/ui/settings', nav: '/ui/settings', inspect: null },
 ];
 
 /** The screens whose header holds no field to narrow the list with. */
-const WITHOUT_FILTER = new Set(['Now', 'Agents', 'Questions']);
+const WITHOUT_FILTER = new Set(['Now', 'Agents', 'Questions', 'Settings']);
 
 /** @type {readonly ('light' | 'dark')[]} */
 const THEMES = ['light', 'dark'];
@@ -124,7 +125,7 @@ async function expectSound(page, baseUrl, screen, theme) {
   expect(answer?.status()).toBe(200);
   expect(await page.evaluate(() => window.matchMedia('(prefers-color-scheme: dark)').matches)).toBe(theme === 'dark');
 
-  const current = page.getByRole('navigation', { name: 'Main' }).locator('a[aria-current="page"]');
+  const current = page.locator('#rail a[aria-current="page"]');
   if (screen.nav === null) {
     await expect(current).toHaveCount(0);
   } else {

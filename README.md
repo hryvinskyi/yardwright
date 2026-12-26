@@ -916,10 +916,11 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   limit where it has one. A cost or a number of tokens reads *at least* when a program did not report all of it, and
   *unknown* when none reported any. Only you see it. It is brought up to date when the run comes to its next stage: what
   an agent takes is added when it is done.
-- **Tell the agent something** under its steps, in *What the agent does*; `Ctrl` or `⌘` with `Enter` sends it. This
-  works for a run in a terminal too, with nothing listening. *Change it* and *Take it back* work until the run asks for
-  your words. From then on they are among the steps. What you typed and did not send stays in sight. When the pull
-  request waits for you, *Have it go on…* gives the agent your words. For this the run's machine has to listen.
+- **Tell the agent something** under its steps, in *What the agent does*; `Ctrl` or `⌘` with `Enter` sends it, or
+  `Enter` alone once you choose so in *Settings*. This works for a run in a terminal too, with nothing listening.
+  *Change it* and *Take it back* work until the run asks for your words. From then on they are among the steps. What you
+  typed and did not send stays in sight. When the pull request waits for you, *Have it go on…* gives the agent your
+  words. For this the run's machine has to listen.
 - **Remark on a line** it changed, under *Changes*: press the number of the line. From the keyboard, `Tab` goes from file
   to file, the up and down arrows from line to line, and `Enter` opens the remark. *Send to the agent* sends all your
   remarks as one message, each with its file, line and words; when something waits for the agent already, they are added
@@ -1325,11 +1326,12 @@ itself, so it refuses what an importer and an outside pull-request job send (`tr
 
 The server also serves pages for people at `/ui`, where you sign in with your token. Every page is drawn in one frame:
 
-- **The rail**: the project, one search (`⌘K`, `Ctrl+K` or `/`), the screens with their counts, the people with
-  their claims and how many of them are silent, the slots and the worktrees held. Each slot is marked free, held,
-  queued, stalled (its run stopped sending heartbeats) or offered, with its holder, and opens to show the hold's
+- **The rail**: the project, one search (`⌘K`, `Ctrl+K` or `/`), the screens with their counts and *Settings*, the
+  people with their claims and how many of them are silent, the slots and the worktrees held. Each slot is marked free,
+  held, queued, stalled (its run stopped sending heartbeats) or offered, with its holder, and opens to show the hold's
   purpose, when its holder was last seen and until when it lasts, who it is offered to, who waits for it, its note and
-  how long a hold may last. Each worktree held shows its holder, the host it is held on, its purpose and its ticket.
+  how long a hold may last. Each worktree held shows its holder, the host it is held on, its purpose and its ticket. On
+  a wide screen the button beside the project's name folds the rail, on every page and until you unfold it.
 - **The list and the inspector**: the screen's list, and beside it, on four screens, an inspector for the object you
   select, with *Copy link*. A click on a row opens it in place; `Escape` closes it.
 - **Now** (`/ui/`): what waits for a person's look, as cards that show only while they have something: unread
@@ -1356,15 +1358,17 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   round it is on and how many of its checks passed. A card opens the item in a window over the board. There you also
   change what the item is part of, its subtasks, what it waits for and its links, and you see its runs. Only you see
   there why a run of yours stopped, and what its agent did: every step as it happens, with a filter, a search and a line
-  that says what the agent does now. A helper the agent started has its own steps and its own address. *Changes* shows the
-  files the run changed, in one column or side by side. While a machine
-  of yours [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have
-  it go on. *List* shows the same cards as rows, under their column, area, person, priority or parent, in the order you
-  choose; the address keeps both, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to card, `Enter`
-  opens one, `m` opens the places it can go to, and `n` starts a new item. *Alerts* has your browser call you when a run
-  of yours stops by itself, when its pull request is ready for you, and when an agent asks you something; *Sound* adds a
-  sound. Your choice of both lasts for that tab, also while it is hidden. A run calls you only while the tab shows the
-  board; an agent's question calls you on every page. An alert never names the item.
+  that says what the agent does now. The arrows beside *You said* go between your own words to the agent. A helper the
+  agent started has its own steps and its own address. *Changes* shows the files the run changed, in one column or side
+  by side, and the name of a file in a step opens it there. A comment you began and did not send stays in that browser
+  tab, through a reload too. While a machine of yours [listens](#start-stop-and-resume-runs-from-the-browser), you also
+  start a run from here, stop yours and have it go on. *List* shows the same cards as rows, under their column, area,
+  person, priority or parent, in the order you choose; the address keeps both, so you can send it. The arrow keys or `h`
+  `j` `k` `l` go from card to card, `Enter` opens one, `m` opens the places it can go to, and `n` starts a new item.
+  *Alerts* has your browser call you when a run of yours stops by itself, when its pull request is ready for you, and
+  when an agent asks you something; *Sound* adds a sound. Your choice of both lasts for that tab, also while it is
+  hidden. A run calls you only while the tab shows the board; an agent's question calls you on every page. An alert
+  never names the item.
 - **Agents** (`/ui/agents`): the agents of the project's managed runs, in their office. Each is named after its item and
   is in the room its work puts it in: *Working*, *Checks*, *Review* (with another agent beside it while that one reviews
   the work), *Needs you* (it waits for its person, or its machine went silent) or *Resting* (its run was stopped or
@@ -1404,7 +1408,16 @@ The server also serves pages for people at `/ui`, where you sign in with your to
 - **Search** (`/ui/search`): finds claims, pull requests, tickets in the queue, branches, areas, people, conversations
   and slots by words from their names, in any order; a number (`42` or `#42`) brings the tickets and pull requests of
   that number first. The rail's search opens a palette: the arrow keys move between hits, Enter opens the hit here,
-  and `⌘Enter` (`Ctrl+Enter` elsewhere) opens its page outside, in a new tab.
+  and `⌘Enter` (`Ctrl+Enter` elsewhere) opens its page outside, in a new tab. The palette also does things: it goes to a
+  screen, starts a new item, and on Kanban it does what the menu of the open item, or of the card in focus, does.
+- **Settings** (`/ui/settings`): light or dark colours or those of the system, whether the rail is folded, whether
+  `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the browser alerts, and
+  what your machines that [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many more runs
+  each takes, and with which agents. A choice acts at once. Your browser keeps the colours, the rail and the key for all
+  its tabs, and the alerts for one tab. The settings of a machine are changed in its `.git/yw/run.toml`.
+- **Keys**: `?` shows the keys of the page you are on. `g` and then a letter goes to a screen: `g` `k` to Kanban, `g` `i`
+  to Inbox. No such key acts while you write in a field. A keyboard set to another alphabet works too: a letter counts by
+  its place then.
 - **Links**: every ticket, pull request, branch and file links to the tracker or the forge (GitHub today), every area,
   person and conversation to its page here, and the references inside a title, a message or a note are linked too. A
   ticket opens its claim or its place in the queue, with an arrow beside it to the tracker. A reference whose address
@@ -1421,12 +1434,12 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   started, answered, acknowledged or deleted; a form you are writing in is kept, and a banner offers a reload
   instead. An open conversation shows new messages as they arrive, those posted while it was opening included.
 
-The pages are rendered on the server and enhanced by a few scripts of its own, so every page but Kanban and
-Agents also works without them; those two are drawn by their scripts, and say so when they are off.
-Light and dark follow the system. The fonts, IBM Plex Sans and Mono, are served by the server itself under the SIL
-Open Font License 1.1 (`web/fonts/LICENSE.txt`). The session cookie is `Secure`, so use the pages over HTTPS (or on
-`localhost`). [`docs/design/prototype.html`](docs/design/prototype.html) is a static copy of their design over made-up
-data, to open from a checkout; the server's pages are the source of truth.
+The pages are rendered on the server and enhanced by a few scripts of its own, so every page but Kanban, Agents and
+Settings also works without them; those three are drawn by their scripts, and say so when they are off. Light and dark
+follow the system until you choose one in *Settings*. The fonts, IBM Plex Sans and Mono, are served by the server itself
+under the SIL Open Font License 1.1 (`web/fonts/LICENSE.txt`). The session cookie is `Secure`, so use the pages over
+HTTPS (or on `localhost`). [`docs/design/prototype.html`](docs/design/prototype.html) is a static copy of their design
+over made-up data, to open from a checkout; the server's pages are the source of truth.
 
 ## Security
 

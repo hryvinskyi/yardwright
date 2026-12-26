@@ -7,6 +7,8 @@
 
 import { drawnLinks, focusedLink, itemOf, rowOf } from './kanban-focus.js';
 import { WALK_KEYS, walkTo } from './kanban-walk.js';
+import { keyName, keySign } from './key-name.js';
+import { isTaken } from './key-taken.js';
 
 /**
  * What the keys act on.
@@ -34,47 +36,71 @@ const walk = (key) => ({ root }) => {
   return to !== null;
 };
 
-/** @type {Readonly<Record<string, KeyAction>>} */
-const KEYS = Object.freeze({
-  ...Object.fromEntries(WALK_KEYS.map((key) => [key, walk(key)])),
-  Escape: ({ kanban }) => {
-    kanban.settle();
-    return false;
+/**
+ * Keys that do one thing, with what the list of the keys says of it.
+ * @typedef {{ keys: readonly string[], words: string, changes?: boolean, act: (key: string) => KeyAction }} BoardKey
+ */
+
+/** @type {readonly BoardKey[]} */
+const BOARD_KEYS = Object.freeze([
+  { keys: WALK_KEYS, words: 'Go from card to card', act: walk },
+  {
+    keys: ['m'],
+    words: 'Show where the card can go',
+    changes: true,
+    act: () => ({ openMenu }) => {
+      const link = focusedLink();
+      const button = link?.closest('.card, .row')?.querySelector('.card__more');
+      if (link === null || !(button instanceof HTMLElement)) {
+        return false;
+      }
+      openMenu({ id: itemOf(link), row: rowOf(link), kind: 'moves', button });
+      return true;
+    },
   },
-  n: ({ kanban, writable }) => {
-    if (writable) {
+  {
+    keys: ['n'],
+    words: 'Start a new item',
+    changes: true,
+    act: () => ({ kanban }) => {
       kanban.ask('new', null);
-    }
-    return writable;
+      return true;
+    },
   },
-  m: ({ writable, openMenu }) => {
-    const link = focusedLink();
-    const button = link?.closest('.card, .row')?.querySelector('.card__more');
-    if (!writable || link === null || !(button instanceof HTMLElement)) {
+  {
+    keys: ['Escape'],
+    words: 'Close what is open over the board',
+    act: () => ({ kanban }) => {
+      kanban.settle();
       return false;
-    }
-    openMenu({ id: itemOf(link), row: rowOf(link), kind: 'moves', button });
-    return true;
+    },
   },
-});
+]);
+
+/** The keys that work now. @param {boolean} writable */
+const working = (writable) => BOARD_KEYS.filter(({ changes = false }) => writable || !changes);
 
 /**
- * Whether a key is meant for something else than the board: a shortcut of the browser, a field, or
- * what lies over the board.
- * @param {KeyboardEvent} event
- * @returns {boolean}
+ * What the list of the keys says of the board's.
+ * @param {boolean} writable
+ * @returns {import('./key-help-view.js').KeyGroup}
  */
-const isTaken = (event) => event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey
-  || document.querySelector('dialog[open], .menu') !== null
-  || (event.target instanceof Element && event.target.closest('input, textarea, select, .rail') !== null);
+export const boardKeyGroup = (writable) => ({
+  title: 'On the board',
+  rows: working(writable).map(({ keys, words }) => ({ keys: keys.map(keySign), words })),
+});
 
 /**
  * @param {KeyBoard} board
  * @returns {(event: KeyboardEvent) => void}
  */
 export const boardKeys = (board) => (event) => {
-  const action = Object.hasOwn(KEYS, event.key) && !isTaken(event) ? KEYS[event.key] : undefined;
-  if (action?.(board) === true) {
+  const key = keyName(event);
+  const inRail = event.target instanceof Element && event.target.closest('.rail') !== null;
+  if (inRail || isTaken(event, document)) {
+    return;
+  }
+  if (working(board.writable).find(({ keys }) => keys.includes(key))?.act(key)(board) === true) {
     event.preventDefault();
   }
 };

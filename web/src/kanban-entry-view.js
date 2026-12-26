@@ -29,6 +29,8 @@ import { h, useState } from './preact.js';
  * @property {() => void} onUnfold
  * @property {(end: import('./kanban-steps.js').HelperEnd | null) => HelperState} helperState
  * @property {(helper: string) => import('./kanban-references.js').Link} linkTo the steps of a helper
+ * @property {(path: string) => import('./kanban-references.js').Link | null} linkToFile all the run changed in a file
+ * @property {number | null} at the entry a person went to, by its number
  * @property {import('./kanban-parts.js').Open} open
  */
 
@@ -66,16 +68,27 @@ const LINES = Object.freeze({ '+': 'is-add', '-': 'is-del', '@': 'is-hunk' });
 const patchLines = (text) => text.trimEnd().split('\n')
   .map((line, at) => h('span', { key: at, class: LINES[line.charAt(0)] }, line));
 
-/** The change made to a file. @param {{ edit: Edit }} props */
-function Patch({ edit: { path, change, diff } }) {
+/**
+ * The name of a file, which leads to all the run changed in it where the run told of its changes.
+ * @param {{ path: string, drawing: Drawing }} props
+ */
+function FileName({ path, drawing: { linkToFile, open } }) {
+  const link = linkToFile(path);
+  return link === null
+    ? h('span', { class: 'mono' }, path)
+    : h(Anchor, { link, open, class: 'mono entry__file', title: `What the run changed in ${path}`, children: path });
+}
+
+/** The change made to a file. @param {{ edit: Edit, drawing: Drawing }} props */
+function Patch({ edit: { path, change, diff }, drawing }) {
   return diff === null || isEmpty(diff)
-    ? h('p', { class: 'faint' }, h('span', { class: 'mono' }, path), ` was ${change}.`)
-    : h(
+    ? h('p', { class: 'faint' }, h(FileName, { path, drawing }), ` was ${change}.`)
+    : [h('p', { class: 'faint' }, h(FileName, { path, drawing })), h(
       'pre',
       { class: 'out out--patch mono', tabIndex: 0, role: 'group', 'aria-label': `The change of ${path}` },
       patchLines(diff.start),
       diff.leftOut === 0 ? null : [h('span', { class: 'cut' }, cutText(diff.leftOut)), patchLines(diff.end)],
-    );
+    )];
 }
 
 /** How much the changes of files add and take away. @param {{ edits: readonly Edit[] }} props */
@@ -163,7 +176,7 @@ function CallEntry({ seq, at, what, drawing }) {
       line,
       children: [
         input === null ? null : h(Printed, { text: input, label: 'What it was given' }),
-        edits.map((edit, place) => h(Patch, { key: place, edit })),
+        edits.map((edit, place) => h(Patch, { key: place, edit, drawing })),
         printed === null || (edits.length > 0 && answer?.failed === false) ? null : h(Printed, { text: printed, label: 'What it printed' }),
       ],
     });
@@ -216,11 +229,11 @@ const VIEWS = {
   edit: ({ seq, at, what: { edit }, drawing }) => {
     const line = [
       h(Icon, { name: 'pen' }),
-      h('span', { class: 'entry__what mono' }, edit.path),
+      edit.diff === null ? h(FileName, { path: edit.path, drawing }) : h('span', { class: 'entry__what mono' }, edit.path),
       edit.diff === null ? h('span', { class: 'entry__end' }, edit.change) : h(Changed, { edits: [edit] }),
       h(At, { at, now: drawing.now }),
     ];
-    return edit.diff === null ? h(Line, { line }) : h(Fold, { seq, drawing, line, children: h(Patch, { edit }) });
+    return edit.diff === null ? h(Line, { line }) : h(Fold, { seq, drawing, line, children: h(Patch, { edit, drawing }) });
   },
   helper: ({ at, what: { helper, role, title, end }, drawing: { now, helperState, linkTo, open } }) => {
     const { words, atWork, bad } = helperState(end?.state ?? null);
@@ -274,5 +287,5 @@ const VIEWS = {
 export function EntryView(props) {
   /** @type {(props: Props<K>) => Children} */
   const view = VIEWS[/** @type {K} */ (props.what.kind)];
-  return h('div', { class: 'step', 'data-seq': String(props.seq) }, h(view, props));
+  return h('div', { class: `step${props.drawing.at === props.seq ? ' is-here' : ''}`, 'data-seq': String(props.seq) }, h(view, props));
 }

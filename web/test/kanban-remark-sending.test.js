@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { createRemarkBox } from '../src/kanban-remark-box.js';
 import { createRemarkSending, outlookOf } from '../src/kanban-remark-sending.js';
 import { LONGEST } from '../src/kanban-words.js';
+import { tab } from './kanban-harness.js';
 import { standing } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-remarks.js').Remark} Remark */
@@ -64,17 +65,8 @@ test('a message without an answer goes again as it was, whatever waits by then',
 
 /** Remarks on a run and a server whose answers the test gives. @param {(sent: number) => Sent} answer */
 function sending(answer) {
-  /** @type {Map<string, string>} */
-  const kept = new Map();
-  const storage = () => ({
-    getItem: (/** @type {string} */ key) => kept.get(key) ?? null,
-    setItem: (/** @type {string} */ key, /** @type {string} */ value) => {
-      kept.set(key, value);
-    },
-    removeItem: (/** @type {string} */ key) => {
-      kept.delete(key);
-    },
-  });
+  const kept = tab();
+  const storage = () => kept;
   /** @type {string[]} */
   const keys = [];
   let named = 0;

@@ -15,6 +15,7 @@ import { runFacts } from './kanban-runs.js';
 import { PORTRAIT, drawPortrait } from './office-drawing.js';
 import { paintsOf } from './office-pixels.js';
 import { openStage } from './office-stage.js';
+import { pageColours } from './page-colours.js';
 import { h, useEffect, useMemo, useRef, useState } from './preact.js';
 
 /** @typedef {import('./agents-crew.js').Agent} Agent */
@@ -110,9 +111,8 @@ function Portrait({ agent: { colour, place }, dark }) {
   useEffect(() => {
     const context = canvas.current?.getContext('2d') ?? null;
     if (canvas.current !== null && context !== null) {
-      const style = getComputedStyle(canvas.current);
       context.clearRect(0, 0, PORTRAIT.width, PORTRAIT.height);
-      drawPortrait(context, { colour, place }, paintsOf((name) => style.getPropertyValue(name)));
+      drawPortrait(context, { colour, place }, paintsOf(pageColours(canvas.current)));
     }
   }, [colour, place, dark]);
   return h('canvas', { ref: canvas, class: 'agent__face', width: PORTRAIT.width, height: PORTRAIT.height, 'aria-hidden': 'true' });

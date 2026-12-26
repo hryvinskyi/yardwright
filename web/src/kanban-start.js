@@ -80,6 +80,13 @@ const LACKING = Object.freeze({
 });
 
 /**
+ * What a machine lacks to open the pull request of a run, and what changes it; `null` when it lacks
+ * nothing.
+ * @param {Machine} machine
+ */
+export const lackOf = ({ lacks: [lack] }) => (lack === undefined ? null : LACKING[lack]);
+
+/**
  * @param {Place} place
  * @returns {(machine: Machine) => Fit}
  */
@@ -87,10 +94,9 @@ const fitting = ({ repositories, areas }) => (machine) => {
   if (repositories.length > 0 && !repositories.includes(machine.repository)) {
     return { machine, fits: false, note: `${areas} are in ${repositories.join(' and ')}.`, remedy: null };
   }
-  const [lack] = machine.lacks;
-  if (lack !== undefined) {
-    const { says, remedy } = LACKING[lack];
-    return { machine, fits: false, note: `There ${says}, so a run could not open its pull request.`, remedy };
+  const lack = lackOf(machine);
+  if (lack !== null) {
+    return { machine, fits: false, note: `There ${lack.says}, so a run could not open its pull request.`, remedy: lack.remedy };
   }
   return { machine, fits: true, note: machine.room === 0 ? 'No room now: it starts once another run there ends.' : null, remedy: null };
 };

@@ -8,8 +8,9 @@
  * form sent again as it was goes under the same one, so nothing is made twice when an answer was lost.
  */
 
+import { createDrafts } from './kanban-drafts.js';
 import { alsoFilledWith } from './kanban-filled.js';
-import { FILE_GONE, askedAbout, createdItem, goneIn, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
+import { FILE_GONE, askedAbout, createdItem, goneIn, leftText, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
 import { changeOf } from './kanban-requests.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
@@ -47,6 +48,7 @@ const BROKEN = 'Something went wrong here. Reload the page and look at the board
  *   change can take one off the board before its answer comes
  * @property {Pick<ReturnType<typeof import('./kanban-uploads.js').createUploads>, 'ofForm' | 'ready' | 'made' | 'gone' | 'forget'>} files
  * @property {() => string} newKey a name nobody else gives to a sending
+ * @property {() => import('./tab-keep.js').Texts} storage where the tab keeps things
  * @property {(words: string) => void} say
  * @property {() => void} redraw
  * @property {() => void} onSignedOut
@@ -83,14 +85,20 @@ const OF_WORDS = new Set(/** @type {const} */ (['edit-note', 'delete-note', 'rea
  */
 const keyOf = (ask, id, pick = '') => `${ask} ${id ?? ''} ${OF_PICK.has(ask) ? pick : ''}`;
 
+/**
+ * The form of a request.
+ * @param {Ask} ask
+ * @param {number | null} id
+ * @param {string} [pick]
+ * @returns {import('./kanban-uploads.js').OfForm}
+ */
+const formOf = (ask, id, pick) => ({ ask, item: id, key: keyOf(ask, id, pick) });
+
 /** @param {SendingDeps} deps */
-export function createSending({ deliver, readBack, namesNow, files, newKey, say, redraw, onSignedOut }) {
-  /** @type {Map<string, Entries>} */
-  const drafts = new Map();
+export function createSending({ deliver, readBack, namesNow, files, newKey, storage, say, redraw, onSignedOut }) {
+  const drafts = createDrafts({ storage });
   /** @type {Map<string, Progress>} */
   const requests = new Map();
-  /** What each form sent last to make something new, and the key it went under. @type {Map<string, { told: string, key: string }>} */
-  const makings = new Map();
 
   /** @param {string} key */
   const progressOf = (key) => requests.get(key) ?? UNSENT;
@@ -101,20 +109,24 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, say,
     redraw();
   };
 
+  /** How many files are chosen in a form now. @param {import('./kanban-uploads.js').OfForm} form */
+  const chosenIn = (form) => files.ofForm(form, false).choice.files.length;
+
   /**
    * A change as it goes to the server: what makes something new, under the key of its sending.
-   * @param {string} form
+   * @param {import('./kanban-uploads.js').OfForm} form
    * @param {import('./kanban-requests.js').Change} asked
+   * @param {boolean} whole whether what was typed makes all of it
    * @returns {import('./kanban-gateway.js').Change}
    */
-  const underKey = (form, { makes, ...change }) => {
+  const underKey = (form, { makes, ...change }, whole) => {
     if (makes === undefined) {
       return change;
     }
     const told = JSON.stringify(change);
-    const last = makings.get(form);
+    const last = drafts.making(form);
     const key = last?.told === told ? last.key : newKey();
-    makings.set(form, { told, key });
+    drafts.going(form, { told, key, whole });
     return { ...change, body: { ...change.body, key } };
   };
 
@@ -127,7 +139,7 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, say,
    * @returns {Sent}
    */
   const refuse = (form, refusal, lost = false) => {
-    const kept = drafts.has(form.key);
+    const kept = drafts.entries(form).length > 0;
     if (!kept) {
       files.forget(form);
     }
@@ -139,10 +151,28 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, say,
     /** @param {Ask} ask @param {number | null} id @param {string} [pick] */
     progress: (ask, id, pick) => progressOf(keyOf(ask, id, pick)),
 
-    /** The files chosen in a form. @param {Ask} ask @param {number | null} id @param {string} [pick] */
+    /**
+     * The files chosen in a form.
+     * @param {Ask} ask
+     * @param {number | null} id
+     * @param {string} [pick]
+     * @returns {import('./kanban-uploads.js').Attaching}
+     */
     attaching(ask, id, pick) {
-      const key = keyOf(ask, id, pick);
-      return files.ofForm({ ask, item: id, key }, progressOf(key).sending);
+      const form = formOf(ask, id, pick);
+      const chosen = files.ofForm(form, progressOf(form.key).sending);
+      /**
+       * Does it, and notes how many files are chosen then.
+       * @template {readonly unknown[]} A
+       * @template R
+       * @param {(...given: A) => R} act
+       */
+      const noted = (act) => (/** @type {A} */ ...given) => {
+        const answer = act(...given);
+        drafts.withFiles(form, chosenIn(form));
+        return answer;
+      };
+      return { ...chosen, add: noted(chosen.add), paste: noted(chosen.paste), take: noted(chosen.take) };
     },
 
     /**
@@ -152,7 +182,36 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, say,
      * @param {string} [pick]
      * @returns {Entries}
      */
-    draft: (ask, id, pick) => drafts.get(keyOf(ask, id, pick)) ?? [],
+    draft: (ask, id, pick) => drafts.entries(formOf(ask, id, pick)),
+
+    /**
+     * What was picked with each form of a request about an item that words are left in.
+     * @param {Ask} ask
+     * @param {number} id
+     * @returns {readonly string[]}
+     */
+    unmade(ask, id) {
+      const start = `${ask} ${id} `;
+      return drafts.named(ask, start).map((key) => key.slice(start.length));
+    },
+
+    /**
+     * What to say of what was left in a form; `''` when that is nothing.
+     * @param {Ask} ask
+     * @param {number | null} id
+     * @param {string} [pick]
+     * @param {boolean} [goesOn] whether the person typed since they opened it
+     */
+    left(ask, id, pick, goesOn = false) {
+      const form = formOf(ask, id, pick);
+      return leftText(ask, {
+        hasWords: drafts.hasWords(form),
+        sent: drafts.making(form),
+        changed: drafts.isChanged(form),
+        goesOn,
+        filesGone: drafts.filesGone(form),
+      });
+    },
 
     /**
      * Keeps what is typed into a form until it is made.
@@ -162,7 +221,7 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, say,
      * @param {string} [pick]
      */
     keep(ask, id, entries, pick) {
-      drafts.set(keyOf(ask, id, pick), entries);
+      drafts.keep(formOf(ask, id, pick), entries);
     },
 
     /**
@@ -173,13 +232,12 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, say,
      * @param {string} [pick]
      */
     forget(ask, id, pick) {
-      const key = keyOf(ask, id, pick);
-      drafts.delete(key);
-      makings.delete(key);
-      if (!progressOf(key).sending) {
-        files.forget({ ask, item: id, key });
+      const form = formOf(ask, id, pick);
+      drafts.forget(form);
+      if (!progressOf(form.key).sending) {
+        files.forget(form);
       }
-      requests.set(key, { ...progressOf(key), refusal: null });
+      requests.set(form.key, { ...progressOf(form.key), refusal: null });
     },
 
     /**
@@ -192,9 +250,9 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, say,
      * @returns {Promise<Sent>}
      */
     async send(ask, subject, filled, similar, pick) {
-      const key = keyOf(ask, subject?.id ?? null, pick);
+      const form = formOf(ask, subject?.id ?? null, pick);
+      const { key } = form;
       const about = subject ?? { id: 0, label: '' };
-      const form = { ask, item: subject?.id ?? null, key };
       if (changeOf(ask, about, filled, similar) === null) {
         return refuse(form, { why: UNCHANGED, similar });
       }
@@ -206,7 +264,10 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, say,
         if (change === null) {
           return refuse(form, { why: 'why' in ready ? ready.why : UNCHANGED, similar });
         }
-        const answer = await deliver(underKey(key, change));
+        const answer = await deliver(underKey(form, change, 'entries' in ready && ready.entries.length === 0));
+        if (answer.kind === 'signed-out' || answer.kind === 'refused') {
+          drafts.refused(form);
+        }
         if (answer.kind === 'signed-out') {
           onSignedOut();
           return refuse(form, { why: 'Your session ended. Sign in again.', similar });
@@ -225,10 +286,10 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, say,
           return refuse(form, { why: unansweredText(ask), similar }, true);
         }
         const { body } = answer;
+        drafts.made(form);
         say(`${saidOf(ask, about, body, filled, nameOf)}${files.made(form, () => createdItem(body))}`);
         await readBack(ask);
-        drafts.delete(key);
-        makings.delete(key);
+        drafts.forget(form);
         go(key, { sending: false, refusal: null, done: progressOf(key).done + 1 });
         return { kind: 'done', body: answer.body };
       } catch (error) {

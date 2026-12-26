@@ -4,9 +4,10 @@
  * quote it, react to it, and change or delete their own.
  */
 
-import { CommentText, EditNoteForm } from './kanban-comment-forms.js';
+import { CommentText, EditNoteForm, LostChange } from './kanban-comment-forms.js';
 import { isGone, withEdited } from './kanban-comment-order.js';
 import { FileRow } from './kanban-files.js';
+import { filledWith } from './kanban-filled.js';
 import { entriesOf, sendAtOnce } from './kanban-form-sending.js';
 import { NoteForm } from './kanban-item-forms.js';
 import { Avatar, Block, Hidden, When, plural } from './kanban-parts.js';
@@ -113,6 +114,21 @@ function Comment({ kanban, item, note, writable, editing, gone, edit, quote, now
 }
 
 /**
+ * The changes of comments that their author left unsaved, each with its comment, or `null` when the item
+ * does not list that any more.
+ * @param {Kanban} kanban
+ * @param {import('./kanban-item.js').Item} item
+ */
+const leftChanges = (kanban, item) => kanban.unmade('edit-note', item.id).map((pick) => ({
+  pick,
+  text: filledWith(kanban.draft('edit-note', item.id, pick)).text('text'),
+  note: item.notes.find(({ id }) => String(id) === pick) ?? null,
+}));
+
+/** Whether a comment says by now what it was to be changed to. @param {{ text: string, note: Note }} change */
+const isSaved = ({ text, note }) => text === plainText(note.text).trim();
+
+/**
  * The comments, the newest first, under the form of the next one. One that its author is changing
  * stays, whatever becomes of it meanwhile, until they save or cancel.
  * @param {{
@@ -124,7 +140,15 @@ function Comment({ kanban, item, note, writable, editing, gone, edit, quote, now
  */
 export function Comments({ kanban, board, item, now }) {
   const field = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
-  const [edits, setEdits] = useState(() => item.notes.filter((note) => kanban.draft('edit-note', item.id, String(note.id)).length > 0));
+  const [edits, setEdits] = useState(() => leftChanges(kanban, item)
+    .flatMap(({ text, note }) => (note === null || isSaved({ text, note }) ? [] : [note])));
+  const [, setPutAway] = useState(0);
+  const closed = leftChanges(kanban, item).filter(({ pick }) => edits.every(({ id }) => String(id) !== pick));
+  // A change whose answer was lost was made all the same: the next one begins from what the comment says.
+  const saved = closed.filter(({ text, note }) => note !== null && isSaved({ text, note })).map(({ pick }) => pick);
+  useLayoutEffect(() => {
+    saved.forEach((pick) => kanban.forget('edit-note', item.id, pick));
+  }, [saved.join(' ')]);
   const count = item.notes.length + item.notesLeftOut;
 
   /** @param {Note} note @param {boolean} on */
@@ -143,11 +167,20 @@ export function Comments({ kanban, board, item, now }) {
     kanban.keep('note', item.id, entriesOf(area.form));
   };
 
+  /** @param {string} pick */
+  const putAway = (pick) => {
+    kanban.forget('edit-note', item.id, pick);
+    setPutAway((times) => times + 1);
+  };
+
   return h(Block, {
     title: 'Comments',
     count: count === 0 ? null : String(count),
     children: [
       board.writable ? h(NoteForm, { kanban, board, item, field }) : null,
+      closed.filter(({ note }) => note === null).map(({ pick, text }) => h(LostChange, {
+        key: `lost ${pick}`, text, deleted: item.notesLeftOut === 0, putAway: () => putAway(pick),
+      })),
       withEdited(item.notes, edits).map((note) => h(Comment, {
         key: note.id,
         kanban,

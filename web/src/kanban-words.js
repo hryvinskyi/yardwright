@@ -48,6 +48,14 @@ export function roomOfWords({ standing, ended }, { taken }) {
 }
 
 /**
+ * Whether what was typed changes the words that wait.
+ * @param {import('./kanban-filled.js').Filled} typed
+ * @param {Pick<import('./kanban-steps.js').WaitingWords, 'key' | 'text'>} words
+ * @returns {boolean}
+ */
+export const isChangeOf = (typed, { key, text }) => typed.text('instead_of') === key && !['', text].includes(typed.text('text'));
+
+/**
  * What was typed and is not among the words that wait: neither those words, nor how they are being
  * changed.
  * @param {import('./kanban-filled.js').Filled} typed

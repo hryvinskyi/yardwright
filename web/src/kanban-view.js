@@ -9,13 +9,13 @@ import { counted } from './kanban-card-parts.js';
 import { ColumnView, Shelf } from './kanban-columns-view.js';
 import { COLUMNS } from './kanban-columns.js';
 import { RequestDialog, hasDialog } from './kanban-dialog.js';
-import { NO_FILTER, filtered, narrows, pathOf, spotAt } from './kanban-filter.js';
+import { NO_FILTER, filtered, narrows } from './kanban-filter.js';
 import { AlertSwitch, Filters, ViewSwitch } from './kanban-filters-view.js';
 import { focusedLink, giveFocus, itemOf } from './kanban-focus.js';
-import { boardKeys } from './kanban-keys.js';
 import { FOLDED_AT_FIRST, grouped } from './kanban-list.js';
 import { ListView } from './kanban-list-view.js';
 import { needsViewer } from './kanban-next-steps.js';
+import { useBoardOnPage } from './kanban-on-page.js';
 import { Anchor, Hidden, plural } from './kanban-parts.js';
 import { ItemWindow } from './kanban-window.js';
 import { h, useEffect, useLayoutEffect, useRef, useState } from './preact.js';
@@ -116,17 +116,7 @@ function useKeptFocus(opened, focusCard) {
 }
 
 /**
- * What the board needs of the page it stands in.
- * @typedef {object} PagePorts
- * @property {(text: string) => Promise<void>} copy
- * @property {(link: import('./kanban-references.js').Link) => void} follow opens an address
- * @property {string} origin the address of this service, before a path
- * @property {() => Date} now
- * @property {Pick<import('./browser-alerts.js').BrowserAlerts, 'state' | 'toggle' | 'toggleSound'>} alerts
- */
-
-/**
- * @param {{ kanban: Kanban, state: KanbanState, root: HTMLElement, page: PagePorts, now: Date }} props
+ * @param {{ kanban: Kanban, state: KanbanState, root: HTMLElement, page: import('./kanban-on-page.js').PagePorts, now: Date }} props
  */
 export function KanbanView({ kanban, state, root, page, now }) {
   const { board, opened, asked, focus } = state;
@@ -145,14 +135,10 @@ export function KanbanView({ kanban, state, root, page, now }) {
     }
   }, [focus.turn]);
 
-  useLayoutEffect(() => {
-    const onKeyDown = boardKeys({ root, kanban, writable, openMenu: setMenu });
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [writable]);
-
   useMenuOfButton(menu, setMenu);
   useKeptFocus(opened?.id ?? null, focusCard);
+
+  const actions = useBoardOnPage({ root, kanban, writable, page, menu, setMenu });
 
   if (board === null) {
     return [
@@ -163,32 +149,6 @@ export function KanbanView({ kanban, state, root, page, now }) {
     ];
   }
 
-  /** @type {import('./kanban-menu.js').MenuActions} */
-  const actions = {
-    ask: (ask, id, pick) => {
-      setMenu(null);
-      kanban.ask(ask, id, pick);
-    },
-    move: (id, to) => {
-      setMenu(null);
-      kanban.move(id, to);
-    },
-    follow: (link) => {
-      setMenu(null);
-      const spot = spotAt(link.href);
-      if (spot === null) {
-        page.follow(link);
-      } else {
-        kanban.open(spot.item, spot.session);
-      }
-    },
-    showMoves: () => setMenu(menu === null ? null : { ...menu, kind: 'moves' }),
-    copyLink: (item, session = null) => {
-      setMenu(null);
-      const link = `${page.origin}${pathOf({ item, session })}`;
-      page.copy(link).then(() => kanban.say('Link copied.'), () => kanban.say(link));
-    },
-  };
   const narrowed = narrows(state.filter);
   const seen = filtered(board.cards, state.filter);
   const clear = () => {

@@ -36,6 +36,9 @@ const holdsFocus = (form) => document.activeElement === document.body || form?.c
  * A form that is opened while its request is on its way and kept nothing of what was sent waits for
  * the answer: its fields would show something else than what was sent.
  *
+ * Of words that were left in the form before it was opened, `left` says how they stand until the form is
+ * sent, by what `onTyped` tells of what the person goes on typing.
+ *
  * The focus of the fields goes while they are locked, and comes back with them unless the person
  * moved it elsewhere.
  * @param {Sending} sending
@@ -46,6 +49,8 @@ export function useSending({ kanban, ask, subject, pick }, onDone = () => {}) {
   const id = subject?.id ?? null;
   const { sending, refusal, done } = kanban.progress(ask, id, pick);
   const [earlier] = useState(refusal);
+  const [found] = useState(() => ({ any: kanban.left(ask, id, pick) !== '', done }));
+  const [typed, setTyped] = useState(0);
   const similar = refusal?.similar ?? NONE;
   const sent = useRef(/** @type {{ form: HTMLFormElement, focus: Element | null } | null} */ (null));
   const seen = useRef(done);
@@ -91,6 +96,8 @@ export function useSending({ kanban, ask, subject, pick }, onDone = () => {}) {
     busy: sending,
     waits: waits.current,
     why: sending || refusal === earlier ? '' : refusal?.why ?? '',
+    left: !found.any || sending || refusal !== earlier || done !== found.done ? '' : kanban.left(ask, id, pick, typed > 0),
+    onTyped: () => setTyped((times) => times + 1),
     similar,
     onSubmit,
   };
@@ -132,6 +139,9 @@ export const Lock = ({ busy, waits = false, children }) => (waits
  */
 export const entriesOf = (form) => Array.from(new FormData(form).entries()).flatMap(([name, value]) =>
   (typeof value === 'string' ? [/** @type {const} */ ([name, value])] : []));
+
+/** How the words stand that were left in a form. @param {{ words: string }} props */
+export const Left = ({ words }) => (words === '' ? null : h('p', { class: 'hint' }, words));
 
 /**
  * Why a form was refused.

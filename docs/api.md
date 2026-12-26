@@ -2994,9 +2994,9 @@ only they and the admins read.
 ## The web pages
 
 The pages under `/ui` are for people in a browser. They are rendered on the server from templates, all but the Kanban
-board and the office of the agents, which their scripts draw. They are not part of the API, and carry a content security policy that allows only the
-server's own scripts, styles, images, fonts and connections. A page needs the session cookie (`dibs_ui`, `HttpOnly`,
-`Secure`, `SameSite=Strict`, scoped to `/ui`). Without one a page answers `303` to `/ui/login`; with one whose session
+board, the office of the agents and the settings, which their scripts draw. They are not part of the API, and carry a
+content security policy that allows only the server's own scripts, styles, images, fonts and connections. A page needs
+the session cookie (`dibs_ui`, `HttpOnly`, `Secure`, `SameSite=Strict`, scoped to `/ui`). Without one a page answers `303` to `/ui/login`; with one whose session
 ended it answers `401` with a page that says so and removes the cookie. A session ends 12 hours after the page last used
 it.
 
@@ -3011,11 +3011,12 @@ there is refused.
 | `GET /ui/login` | The sign-in form, with a one-hour cookie (`dibs_login`) tying the form to this browser. |
 | `GET /ui` | `308` to `/ui/`. |
 | `GET /ui/` | Now: what waits for a person's look, every claim by how long it has been held, and what happened today. |
-| `GET /ui/kanban` | Kanban: the page the board is drawn on. The board itself is read from `GET /ui/api/kanban`. |
+| `GET /ui/kanban` | Kanban: the page the board is drawn on. The board itself is read from `GET /ui/api/kanban`. With `?new=1` the form of a new item opens over it, for a viewer who may change the project. |
 | `GET /ui/kanban/items/{id}` | Kanban, with the window of that item open over it. An address that names no item of the project answers `404` with the board all the same. |
 | `GET /ui/kanban/items/{id}/runs/{run}` | Kanban, with what that run of the item did in the item's window. A member who does not run it is told whose run it is. A run that is not one of the item's answers `404` with the board all the same. |
 | `GET /ui/kanban/items/{id}/runs/{run}/agents/{helper}` | The same, with the steps of a helper of the run. |
 | `GET /ui/kanban/items/{id}/runs/{run}/changes` | The same, with what the run changed. |
+| `GET /ui/kanban/items/{id}/runs/{run}/changes/{file}` | The same, beginning at one file: its path in the repository, as one part of the address (`src%2Ffees.rs`). |
 | `GET /ui/agents` | Agents: the page the agents of the managed runs are drawn on, from `GET /ui/api/kanban` and, for the viewer's own runs, `GET /ui/api/runs/{run}/steps`. |
 | `GET /ui/claims` | Claims: the live and silent claims by holder. |
 | `GET /ui/claims/{item}` | Claims, with the claim on that work item in the inspector: among what it shows, the conversations about the item that hold a member's message, and how many messages yw wrote about it and how many of those are unread. |
@@ -3027,6 +3028,7 @@ there is refused.
 | `GET /ui/areas/{repo}:{area}` | Areas, with that area, written as yw writes it (`api:billing`), in the inspector. |
 | `GET /ui/inbox` | Inbox: the conversations. People lists those from people: holding a message a member wrote, or one waiting for your acknowledgement; Grants, the grant requests waiting for your decision; From yw, every other one, one row per item with how many messages yw wrote and how many are unread; News, what others did to the items you follow, which holds no conversation. People's count is the conversations with unread messages from people, and the rail's adds the unread news to it. |
 | `GET /ui/inbox/{thread}` | Inbox, with that conversation and its reply form in the inspector; reading it marks it read. |
+| `GET /ui/settings` | Settings: how the pages look, which key sends what is typed and what calls the viewer, all of it kept by their browser, and what `GET /ui/api/run-control` says of the viewer's machines. |
 | `GET /ui/questions` | Questions: what the viewer's runs ask, with the form that answers each turn, and which channels tell the viewer of a question. |
 | `GET /ui/search` | Search: claims, pull requests, tickets in the queue, branches, areas, people, conversations and slots. |
 | `POST /ui/login` | Opens a session for a pasted token and answers `303` to `/ui/`; a refused token shows the form again. |
@@ -3115,20 +3117,25 @@ which the service reads before it reads what the page shows. A page's script ask
 its stream is refused: `204` while the session lives, `401` once it ended, and `410 cursor_expired` with `details.latest`
 when the retention removed events after its cursor, so the page reads its state again and follows the stream from
 `latest`. A script also records the browser's offset from UTC in the `dibs_tz` cookie, so that *Today* on Now starts at
-the viewer's midnight; UTC's is used without it. The steps of a run come by no event: while a window shows them, or the
-Agents screen an agent at work, the script asks for new ones every 2 to 10 seconds, and not while the tab is hidden. When the run is over it goes on for about 15
-seconds after the last step it read, because the last steps may come after the end. No event tells of the viewer's
-machines either. The board reads `GET /ui/api/run-control` whenever it reads itself, and so does the Agents screen. It asks again every 3 to 10 seconds
+the viewer's midnight; UTC's is used without it. Two more cookies hold what a person chose in Settings, so that a page
+comes right from its first frame, the sign-in page too: `yw_theme` is `light` or `dark`, and `yw_rail` is `folded`. Any
+other value counts as none: the colours of the system, and the whole rail. The steps of a run come by no event: while a
+window shows them, or the Agents screen an agent at work, the script asks for new ones every 2 to 10 seconds, and not
+while the tab is hidden. When the run is over it goes on for about 15 seconds after the last step it read, because the
+last steps may come after the end. No event tells of the viewer's machines either. The board reads
+`GET /ui/api/run-control` whenever it reads itself, and so does the Agents screen. It asks again every 3 to 10 seconds
 while a request waits or is carried out, while a form is open that starts, stops or resumes a run, and after a read that
 failed. While a run of the viewer is at work and none of these holds, it asks every 10 seconds, to learn that the run
-lost its process. It never asks while the tab is hidden.
+lost its process. The settings ask every 3 to 10 seconds. None of them asks while the tab is hidden.
 
-**The scripts.** The scripts enhance pages that work without them; only the Kanban board and the
-office of the agents are drawn by their own, which read the board again after each change and each burst of events. On the other screens they fetch a page of this service and swap its
+**The scripts.** The scripts enhance pages that work without them; only the Kanban board, the office of the agents and
+the settings are drawn by their own. The first two read the board again after each change and each burst of events, and
+the settings ask for the viewer's machines. On the other screens the scripts fetch a page of this service and swap its
 named regions (`data-region`: `rail`, `list`, `inspector`, `results`) into the page shown, and read nothing else out of
 an answer. A click on a link that selects an object loads the page at its address and swaps the inspector in place; the
 address goes into the browser's history, and `Escape` closes the inspector. After an event of a kind the screen shows,
 the screen fetches its own address again, once per burst of events and not while the tab is hidden. A region the person
 is writing in is left as it is and a banner offers a reload, and a conversation follows the stream by itself. The search
-palette asks `GET /ui/search?q=…&palette=1` after a pause in the typing. An answer that is not the page of a live
-session, such as the sign-in page, never reaches the page: the script shows that the session ended instead.
+palette asks `GET /ui/search?q=…&palette=1` after a pause in the typing; what it can do beside finding, the page's
+script knows itself. An answer that is not the page of a live session, such as the sign-in page, never reaches the page:
+the script shows that the session ended instead.

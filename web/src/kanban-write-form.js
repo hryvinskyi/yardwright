@@ -25,6 +25,7 @@ export function WriteTo({ card, pick, draft }) {
         name: 'body',
         rows: 4,
         required: true,
+        'data-sends': true,
         defaultValue: kept.text('body'),
         'aria-describedby': 'kb-message-hint',
       }),

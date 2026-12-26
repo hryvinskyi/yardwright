@@ -25,6 +25,7 @@ const AGES_MS = 60_000;
  * @property {{ now(): Date }} clock
  * @property {import('./stream-catch-up.js').SubscribeAfter} subscribe
  * @property {Window} window
+ * @property {Pick<import('./look.js').PageLook, 'isDark' | 'subscribe'>} look
  * @property {() => void} onSignedOut
  */
 
@@ -36,11 +37,10 @@ const AGES_MS = 60_000;
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks its configuration
  */
-export function mountAgents(root, app, { clock, subscribe, window, onSignedOut }) {
+export function mountAgents(root, app, { clock, subscribe, window, look, onSignedOut }) {
   const { stream, kinds } = parseScreenConfig(app.dataset);
   const { document } = window;
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const dark = window.matchMedia('(prefers-color-scheme: dark)');
   const agents = createAgents({
     gateway: kanbanGateway(doorOf(root.dataset)),
     timer: PAGE_TIMER,
@@ -56,7 +56,7 @@ export function mountAgents(root, app, { clock, subscribe, window, onSignedOut }
     }
   };
   const draw = () => render(h(AgentsView, {
-    agents, state: agents.state(), sight: { calm: calm.matches, dark: dark.matches }, now: clock.now(),
+    agents, state: agents.state(), sight: { calm: calm.matches, dark: look.isDark() }, now: clock.now(),
   }), root);
   const refreshes = scheduleRefreshes({
     windowMs: BURST_MS,
@@ -86,12 +86,13 @@ export function mountAgents(root, app, { clock, subscribe, window, onSignedOut }
     }
   }, { signal });
   calm.addEventListener('change', draw, { signal });
-  dark.addEventListener('change', draw, { signal });
+  const leaveLook = look.subscribe(draw);
   const ages = setInterval(draw, AGES_MS);
 
   return () => {
     controller.abort();
     clearInterval(ages);
+    leaveLook();
     unsubscribe();
     refreshes.stop();
     agents.stop();

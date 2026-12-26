@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { doingNow, entriesOf, groupSizes, isUnderWay, linesChanged, seenOf } from '../src/kanban-entries.js';
+import { doingNow, entriesOf, isUnderWay, linesChanged } from '../src/kanban-entries.js';
+import { groupSizes, seenOf } from '../src/kanban-entry-filter.js';
 import { standing, stepsOf, text } from './kanban-sample.js';
 
 const called = (/** @type {string} */ call, over = {}) => (
@@ -61,7 +62,7 @@ test('a group keeps the lines that divide the work, and words are looked for in 
   const steps = stepsOf(entered, said('I round to the CENT'), called('c-1'), answered('c-1', { output: { start: 'head', leftOut: 9, end: 'in cents' } }), started('h-1'), failed);
   const entries = entriesOf(steps, null);
 
-  /** @type {readonly [import('../src/kanban-entries.js').Asked, readonly string[]][]} */
+  /** @type {readonly [import('../src/kanban-entry-filter.js').Asked, readonly string[]][]} */
   const cases = [
     [{ group: 'all', find: '' }, ['1 state', '2 said', '3 call', '5 helper', '6 check']],
     [{ group: 'commands', find: '' }, ['1 state', '3 call', '6 check']],

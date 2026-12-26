@@ -25,6 +25,7 @@ use yw_app::{Actor, AppError};
 use crate::error::ApiError;
 use crate::http::AppState;
 use crate::ui::cookies;
+use crate::ui::look::Look;
 use askama::Template;
 
 use crate::ui::assets::BUNDLE_HASH;
@@ -37,11 +38,12 @@ pub const SESSION_COOKIE: &str = "dibs_ui";
 /// derived under it, so it keeps its spelling with the session cookie's.
 const FORM_TOKEN_LABEL: &[u8] = b"dibs ui form token\0";
 
-/// A signed-in browser: the member and the secret of its session.
+/// A signed-in browser: the member, the secret of its session and how it wants the pages drawn.
 #[derive(Debug, Clone)]
 pub struct UiSession {
     actor: Actor,
     secret: String,
+    look: Look,
 }
 
 impl UiSession {
@@ -53,6 +55,11 @@ impl UiSession {
     /// The session's secret, as the cookie carries it.
     pub fn secret(&self) -> &str {
         &self.secret
+    }
+
+    /// How the browser wants the pages drawn.
+    pub fn look(&self) -> Look {
+        self.look
     }
 
     /// The form token every form of this session carries.
@@ -99,6 +106,7 @@ pub async fn resolve(headers: &HeaderMap, state: &AppState) -> Resolved {
         Ok(actor) => Resolved::Signed(UiSession {
             actor,
             secret: secret.to_owned(),
+            look: Look::of(headers),
         }),
         Err(AppError::Unauthorized) => Resolved::Ended,
         Err(error) => Resolved::Failed(error.into()),
@@ -117,7 +125,7 @@ impl FromRequestParts<AppState> for PageSession {
         match resolve(&parts.headers, state).await {
             Resolved::Signed(session) => Ok(Self(session)),
             Resolved::Missing => Err(see_other("/ui/login")),
-            Resolved::Ended => Err(session_ended()),
+            Resolved::Ended => Err(session_ended(Look::of(&parts.headers))),
             Resolved::Failed(error) => Err(error.into_response()),
         }
     }
@@ -164,12 +172,14 @@ impl FromRequestParts<AppState> for FileReader {
 #[template(path = "session_ended.html")]
 struct SessionEndedPage {
     assets: &'static str,
+    look: Look,
 }
 
 /// The session-ended page, `401`, removing the cookie.
-pub fn session_ended() -> Response {
+pub fn session_ended(look: Look) -> Response {
     let page = SessionEndedPage {
         assets: BUNDLE_HASH,
+        look,
     };
     let mut response = html(StatusCode::UNAUTHORIZED, &page);
     if let Ok(clear) = cookies::clear(SESSION_COOKIE) {

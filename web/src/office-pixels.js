@@ -13,7 +13,7 @@
  * @typedef {readonly [number, number, number, number, I]} Patch
  */
 
-/** The parts of the page's colours the office takes. @typedef {(name: string) => string} Token */
+/** A colour of the page by the name of its token, as `#rrggbb`. @typedef {(name: string) => string} Token */
 
 /** What a picture is painted on. @typedef {Pick<CanvasRenderingContext2D, 'fillStyle' | 'fillRect'>} Canvas */
 
@@ -100,11 +100,11 @@ export function paintsOf(token) {
       trimLit: mix(things.trim, WHITE, 0.2),
       hem: dark ? 'rgb(255 255 255 / .1)' : 'rgb(42 32 80 / .1)',
     },
-    crew: [1, 2, 3, 4, 5, 6].map((colour) => token(`--p${colour}`).trim()),
-    on: token('--ok').trim(),
-    warn: token('--warn').trim(),
-    bad: token('--danger').trim(),
-    accent: token('--accent').trim(),
+    crew: [1, 2, 3, 4, 5, 6].map((colour) => token(`--p${colour}`)),
+    on: token('--ok'),
+    warn: token('--warn'),
+    bad: token('--danger'),
+    accent: token('--accent'),
   };
 }
 

@@ -775,6 +775,9 @@ async fn a_message_written_on_the_board_reaches_the_members_inbox_and_names_the_
     assert_error(&nobody, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
 }
 
+/// How a page tells its script where the form of a new item is; the board has the form itself.
+const NEW_ITEM: &str = "data-new-item=";
+
 #[tokio::test]
 async fn the_pages_a_script_draws_carry_what_it_starts_from() {
     let desk = Desk::new().await;
@@ -783,19 +786,14 @@ async fn the_pages_a_script_draws_carry_what_it_starts_from() {
     assert_eq!(board.status, StatusCode::OK);
     assert!(
         board.text.contains(&format!(
-            r#"data-kanban data-api="/ui/api" data-form-token="{}">"#,
+            r#"data-kanban data-me="alice" data-api="/ui/api" data-form-token="{}">"#,
             desk.browser.token
         )),
         "{}",
         board.text
     );
-    assert!(
-        board
-            .text
-            .contains(r#"<a href="/ui/kanban" aria-current="page">Kanban</a>"#),
-        "{}",
-        board.text
-    );
+    assert!(board.is_at("/ui/kanban"), "{}", board.text);
+    assert!(!board.text.contains(NEW_ITEM), "{}", board.text);
 
     let open = format!("/ui/kanban/items/{item}");
     let window = desk.browser.get(&desk.world, &open).await;
@@ -809,10 +807,25 @@ async fn the_pages_a_script_draws_carry_what_it_starts_from() {
         desk.browser.token
     );
     assert!(office.text.contains(&token), "{}", office.text);
-    let here = r#"<a href="/ui/agents" aria-current="page">Agents</a>"#;
-    assert!(office.text.contains(here), "{}", office.text);
+    assert!(office.is_at("/ui/agents"), "{}", office.text);
+    assert!(office.text.contains(NEW_ITEM), "{}", office.text);
     let without_scripts = r#"<noscript><p class="note">The office needs scripts. Without them, <a class="lnk" href="/ui/claims">Claims</a>"#;
     assert!(office.text.contains(without_scripts), "{}", office.text);
+
+    let settings = desk.browser.get(&desk.world, "/ui/settings").await;
+    assert_eq!(settings.status, StatusCode::OK);
+    let token = format!(
+        r#"data-settings data-api="/ui/api" data-form-token="{}">"#,
+        desk.browser.token
+    );
+    assert!(settings.text.contains(&token), "{}", settings.text);
+    assert!(
+        settings
+            .text
+            .contains(r#"<a class="rail__settings" href="/ui/settings" data-go="s" data-go-name="Settings" aria-current="page">Settings</a>"#),
+        "{}",
+        settings.text
+    );
 
     let gone = desk.browser.get(&desk.world, "/ui/kanban/items/999").await;
     assert_eq!(gone.status, StatusCode::NOT_FOUND);
@@ -820,7 +833,7 @@ async fn the_pages_a_script_draws_carry_what_it_starts_from() {
 }
 
 #[tokio::test]
-async fn a_run_and_its_helpers_have_addresses_under_their_item() {
+async fn a_run_its_helpers_and_the_files_it_changed_have_addresses_under_their_item() {
     let desk = Desk::new().await;
     let item = desk.world.item(&desk.alice, None, "Round the bill").await;
     let other = desk.world.item(&desk.alice, None, "Search is slow").await;
@@ -838,6 +851,7 @@ async fn a_run_and_its_helpers_have_addresses_under_their_item() {
     for (address, status) in [
         (format!("{item}/runs/{run}"), ok),
         (format!("{item}/runs/{run}/agents/toolu_1%2F2"), ok),
+        (format!("{item}/runs/{run}/changes/src%2Fround.rs"), ok),
         (format!("{other}/runs/{run}"), gone),
         (format!("{item}/runs/r-ffffffffffff"), gone),
         (format!("{item}/runs/capabilities"), gone),

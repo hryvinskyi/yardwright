@@ -8,6 +8,7 @@
 import { CALLED, arrivals } from './alerts.js';
 import { isRelevant } from './change-following.js';
 import { refuseDrops } from './kanban-attach-view.js';
+import { addressOf, asksForNew, placeOf } from './kanban-filter.js';
 import { kanbanGateway } from './kanban-gateway.js';
 import { createKanban } from './kanban-store.js';
 import { KanbanView } from './kanban-view.js';
@@ -15,6 +16,8 @@ import { PAGE_TIMER } from './page-timer.js';
 import { h, render } from './preact.js';
 import { scheduleRefreshes } from './refresh-scheduler.js';
 import { doorOf, parseScreenConfig } from './screen-config.js';
+import { text } from './shape.js';
+import { ofPerson } from './tab-keep.js';
 
 /** How long the events of one burst are gathered before the board is read, in milliseconds. */
 const BURST_MS = 500;
@@ -29,6 +32,8 @@ const AGES_MS = 60_000;
  * @property {import('./stream-catch-up.js').SubscribeAfter} subscribe
  * @property {Window} window
  * @property {import('./browser-alerts.js').BrowserAlerts} alerts
+ * @property {import('./offers.js').Offers<import('./key-help-view.js').KeyGroup>} keyHelp
+ * @property {import('./offers.js').Offers<import('./palette-commands.js').Command>} commands
  * @property {() => void} onSignedOut
  */
 
@@ -40,11 +45,14 @@ const AGES_MS = 60_000;
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks the board's configuration
  */
-export function mountKanban(root, app, { clock, subscribe, window, alerts, onSignedOut }) {
+export function mountKanban(root, app, { clock, subscribe, window, alerts, keyHelp, commands, onSignedOut }) {
   const { stream, kinds } = parseScreenConfig(app.dataset);
   const { document, history, location, navigator } = window;
+  const person = text(root.dataset.me, '$.me');
+  const wantsNew = asksForNew(location.href);
   const kanban = createKanban({
     gateway: kanbanGateway(doorOf(root.dataset)),
+    person,
     address: {
       href: () => location.href,
       push: (path) => history.pushState(null, '', path),
@@ -53,11 +61,11 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, onSig
     timer: PAGE_TIMER,
     hidden: () => document.hidden,
     newKey: () => Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''),
-    storage: () => window.sessionStorage,
+    storage: () => ofPerson(window.sessionStorage, person),
     now: () => clock.now(),
     onSignedOut,
   });
-  /** @type {import('./kanban-view.js').PagePorts} */
+  /** @type {import('./kanban-on-page.js').PagePorts} */
   const page = {
     copy: (text) => navigator.clipboard.writeText(text),
     follow: ({ href, outside }) => {
@@ -70,6 +78,8 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, onSig
     origin: location.origin,
     now: () => clock.now(),
     alerts,
+    keyHelp,
+    commands,
   };
   const controller = new AbortController();
   const { signal } = controller;
@@ -111,6 +121,20 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, onSig
   kanban.subscribe(call);
   const leaveAlerts = alerts.subscribe(onAlerts);
   draw();
+  if (wantsNew) {
+    // The address asks once: read again, it shows the board alone. A board that could not be read keeps
+    // the wish until it was.
+    history.replaceState(null, '', addressOf(placeOf(location.href)));
+    const leave = kanban.subscribe(() => {
+      const { board, asked } = kanban.state();
+      if (board !== null) {
+        leave();
+        if (board.writable && asked === null) {
+          kanban.ask('new', null);
+        }
+      }
+    });
+  }
   kanban.refresh().catch(onError);
   const unsubscribe = subscribe({
     onEvent: (event) => {

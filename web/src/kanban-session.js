@@ -117,6 +117,7 @@ export function SessionView({ kanban, state, item, session, clock, now }) {
         reviewers: state.reviewers,
         writable: state.board?.writable === true,
         view,
+        at: session.file ?? null,
         lay: (change) => setView((before) => ({ ...before, ...change })),
         now,
       })

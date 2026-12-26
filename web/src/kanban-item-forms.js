@@ -8,7 +8,7 @@ import { ChosenFiles, PickFiles, useDropZone } from './kanban-attach-view.js';
 import { opensIssue } from './kanban-cards.js';
 import { filledWith, formValues, touched } from './kanban-filled.js';
 import { Field, FilesStay, Publish, Sorting, Why } from './kanban-form-parts.js';
-import { Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
+import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
 import { isReferenced } from './kanban-references.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
@@ -132,7 +132,7 @@ export function NoteForm({ kanban, board, item, field }) {
   const { over, takes } = useDropZone(attaching);
   const [draft] = useState(() => filledWith(kanban.draft('note', item.id)));
   const [publish, setPublish] = useState(draft.text('publish') !== '');
-  const { busy, why, onSubmit } = useSending(
+  const { busy, why, left, onTyped, onSubmit } = useSending(
     { kanban, ask: 'note', subject: { id: item.id, label: item.ticket.label } },
     (focused) => {
       setPublish(false);
@@ -154,6 +154,7 @@ export function NoteForm({ kanban, board, item, field }) {
       onInput: () => {
         if (form.current !== null) {
           kanban.keep('note', item.id, entriesOf(form.current));
+          onTyped();
         }
       },
     },
@@ -167,6 +168,7 @@ export function NoteForm({ kanban, board, item, field }) {
           rows: 2,
           required: true,
           'aria-label': 'Write a comment',
+          'data-sends': true,
           placeholder: 'Write a comment',
           defaultValue: draft.text('text'),
         }),
@@ -177,6 +179,7 @@ export function NoteForm({ kanban, board, item, field }) {
     }),
     h(ChosenFiles, { attaching, button }),
     h(FilesStay, { goes: publish, files: attaching.choice.files }),
+    h(Left, { words: left }),
     h(Refusal, { why }),
     h(
       'div',

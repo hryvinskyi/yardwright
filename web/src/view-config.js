@@ -34,11 +34,13 @@ import { ContractError } from './shape.js';
  */
 
 /**
+ * An attribute that must hold something.
  * @param {DataAttributes} data
  * @param {string} name
  * @returns {string}
+ * @throws {ContractError}
  */
-function required(data, name) {
+export function required(data, name) {
   const value = data[name];
   if (value === undefined || value.trim() === '') {
     throw new ContractError(`dataset.${name}`, 'a value');
