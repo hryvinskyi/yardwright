@@ -108,10 +108,11 @@ impl Tracker for GitHubTracker {
         let url = self
             .transport
             .url(&format!("/repos/{}/issues", issue.repo), &[]);
+        let assignees: Vec<&str> = issue.assignee.iter().map(ExternalLogin::as_str).collect();
         let mut call = Call::write(
             Method::POST,
             url,
-            json!({ "title": issue.title.as_str(), "body": issue.body }),
+            json!({ "title": issue.title.as_str(), "body": issue.body, "assignees": assignees }),
         );
         call.deadline = Some(std::time::Duration::try_from(deadline).unwrap_or_default());
         let answer = self.transport.rest(token, call).await?;
