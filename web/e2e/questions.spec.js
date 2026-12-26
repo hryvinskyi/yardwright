@@ -46,6 +46,49 @@ test('live questions preserve a draft and only the answered turn leaves the badg
   });
 });
 
+test('what an agent offers to choose from is answered by a choice, and what it leaves open in words', async ({ yw, page }) => {
+  const { queued } = await seedWidgets(yw);
+  const asked = '1. Which <rate> applies?\n   a) The published one\n   b) None\n2. Which currency?';
+  await ask(yw, queued, 'r-first', `Run r-first asks:\n${asked}\n\nAnswer with: yw run answer r-first "<your answer>"\n\nQuestion turn 1.`);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/questions`);
+  const send = page.getByRole('button', { name: 'Send answer' });
+  const rate = page.getByRole('group', { name: '1. Which <rate> applies?' });
+  const words = page.getByLabel('In your own words');
+  await rate.getByRole('radio', { name: 'None' }).check();
+  await words.fill(' ');
+  await send.click();
+  await expect(words).toBeFocused();
+  await expect(rate.getByRole('radio', { name: 'None' })).toBeChecked();
+  await words.evaluate((field) => field instanceof HTMLTextAreaElement && field.form?.submit());
+  await expect(page.getByText(/each question needs one of the answers it offers, or words of your own/i)).toBeVisible();
+
+  await page.goto(`${yw.url}/ui/questions`);
+  await rate.getByRole('radio', { name: 'None' }).check();
+  await words.fill('Euro.');
+  await send.click();
+  await expect(page.getByText('Answer saved', { exact: true })).toBeVisible();
+  await expect(page.locator('.question__reply .question__text')).toHaveText('1. None\n\nEuro.', { useInnerText: true });
+});
+
+test('own words chosen and not written are asked for with the choices kept, and another choice does without them', async ({ yw, page }) => {
+  const { queued } = await seedWidgets(yw);
+  const asked = '1. Which rate?\n   a) The published one\n2. Which currency?\n   a) Euro';
+  await ask(yw, queued, 'r-first', `Run r-first asks:\n${asked}\n\nAnswer with: yw run answer r-first "<your answer>"\n\nQuestion turn 1.`);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/questions`);
+  const send = page.getByRole('button', { name: 'Send answer' });
+  const currency = page.getByRole('group', { name: '2. Which currency?' });
+  await page.getByRole('radio', { name: 'The published one' }).check();
+  await currency.getByRole('radio', { name: 'In my own words, below' }).check();
+  await send.click();
+  await expect(page.getByLabel('In your own words')).toBeFocused();
+  await expect(page.getByRole('radio', { name: 'The published one' })).toBeChecked();
+  await currency.getByRole('radio', { name: 'Euro' }).check();
+  await send.click();
+  await expect(page.locator('.question__reply .question__text')).toHaveText('1. The published one\n2. Euro', { useInnerText: true });
+});
+
 test('the questions page rejects expired forms and keeps the answer open', async ({ yw, page }) => {
   const { queued } = await seedWidgets(yw);
   await ask(yw, queued, 'r-first', 'Which rate?');

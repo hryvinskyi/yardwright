@@ -11,6 +11,7 @@ use yw_domain::area::QualifiedArea;
 use yw_domain::ids::{ItemId, RunOrderId};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
+use yw_domain::run::agents::{MachineAgents, ProfileName};
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
 use yw_domain::run::order::ItemDigest;
 use yw_domain::run::{RunKey, RunReason};
@@ -29,6 +30,9 @@ pub struct ListenRequest {
     pub resting: RestingRuns,
     /// What the machine lacks to open a run's pull request.
     pub lacks: BTreeSet<MachineLack>,
+    /// The agents its runs work with; `None` when they cannot be told.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agents: Option<MachineAgents>,
 }
 
 /// What a listening checkout is told. An order this client cannot read is left out of it, so that
@@ -70,6 +74,10 @@ pub enum RunOrderWork {
         /// The branch the run is to work from; `None` for the one the settings here name.
         #[serde(default)]
         base: Option<BranchName>,
+        /// The profile whose agents are to do the work; `None` for those the settings here name for
+        /// every run.
+        #[serde(default)]
+        profile: Option<ProfileName>,
         /// The run that was begun; `None` until the order is taken.
         #[serde(default, deserialize_with = "made_unless_absent")]
         run: Option<RunKey>,

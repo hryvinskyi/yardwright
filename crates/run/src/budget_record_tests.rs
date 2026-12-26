@@ -56,7 +56,7 @@ fn questions_cannot_split_a_line_or_break_an_item_note() {
         "a\u{2028}b",
         "a\u{2029}b",
     ] {
-        assert!(Questions::new(vec![invalid.into()]).is_err());
+        assert!(Questions::new(vec![invalid.to_owned()]).is_err());
     }
 }
 
@@ -72,10 +72,8 @@ fn legacy_waiting_questions_with_line_breaks_survive_resume() {
     );
     let restored: Run = serde_json::from_str(&legacy).unwrap();
     let told = walk(restored, [answered()]);
-    assert_eq!(
-        told.exchange().unwrap().questions.all(),
-        &["Fee?\nWhich\tcurrency?"]
-    );
+    let questions = &told.exchange().unwrap().questions;
+    assert_eq!(questions.all()[0].text(), "Fee?\nWhich\tcurrency?");
     assert!(
         read_report(r#"{"summary":"","assumptions":[],"questions":["Fee?\nWhich\tcurrency?"]}"#)
             .is_err()

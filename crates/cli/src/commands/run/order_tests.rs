@@ -14,6 +14,7 @@ fn wanted() -> Wanted {
         areas: BTreeSet::from([QualifiedArea::parse("web:orders").unwrap()]),
         seen: ItemDigest::parse(&"a".repeat(64)).unwrap(),
         base: Some(BranchName::parse("release/2").unwrap()),
+        profile: Some(ProfileName::parse("quick").unwrap()),
         run: key("r-0123456789ab"),
     }
 }
@@ -102,8 +103,9 @@ fn an_order_to_stop_a_run_that_is_not_stopped_yet_is_not_said_to_be_carried_out(
         carrying.stopped(is_stopped);
         match dir.word().unwrap() {
             Word::Begun => assert!(is_stopped),
-            Word::Refused { why, .. } => {
+            Word::Refused { refusal, .. } => {
                 assert!(!is_stopped);
+                let why = refusal.why;
                 assert!(why.contains("is not stopped yet"), "{why}");
             }
         }

@@ -121,9 +121,18 @@ const toStage = ({ id }, stage, from, filled) => ({
 const pullNamed = (typed) => typed.replace(/^https?:\/\/[^/]+\/(.+?)(?:\/-)?\/(?:pull|pulls|merge_requests)\/(\d+).*$/, '$1#$2');
 
 /**
+ * A field a request holds only when it was filled.
+ * @param {Filled} filled
+ * @param {string} name
+ * @returns {Record<string, string>}
+ */
+const given = (filled, name) => (filled.text(name) === '' ? {} : { [name]: filled.text(name) });
+
+/**
  * The claim of an item, by who works on it. For the person's agents a machine of theirs is asked to
  * start a run, which claims the item itself, with the areas it names and those added, and works from
- * the branch the person named, if any; the request names what the item said to the person.
+ * the branch and with the agents the person named, if any; the request names what the item said to the
+ * person.
  * @type {Readonly<Record<import('./kanban-start.js').Who, (subject: Subject, filled: Filled) => Change>>}
  */
 const CLAIMED_FOR = Object.freeze({
@@ -136,7 +145,8 @@ const CLAIMED_FOR = Object.freeze({
       areas: filled.all('area'),
       listener: filled.text('listener'),
       seen: filled.text('seen'),
-      ...(filled.text('base') === '' ? {} : { base: filled.text('base') }),
+      ...given(filled, 'base'),
+      ...given(filled, 'profile'),
     },
   }),
   me: ({ id }, filled) => ({ method: 'POST', path: `/items/${id}/claim`, body: { areas: filled.all('area') } }),
@@ -160,7 +170,7 @@ const ofRun = (kind) => (_, filled) => (filled.text('run') === ''
 const saidToRun = (_, filled) => ({
   method: 'PUT',
   path: `/runs/${filled.text('run')}/words`,
-  body: { text: filled.text('text'), ...(filled.text('instead_of') === '' ? {} : { instead_of: filled.text('instead_of') }) },
+  body: { text: filled.text('text'), ...given(filled, 'instead_of') },
 });
 
 /**

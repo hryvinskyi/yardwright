@@ -68,10 +68,15 @@ async fn setup() -> (World, Arc<RecordingSender>, RunQuestions) {
 }
 
 async fn ask(world: &World, item: ItemId, turn: u32) -> HoldId {
+    ask_with(world, item, turn, "").await
+}
+
+/// Asks a question with the lines of `choices` under it.
+async fn ask_with(world: &World, item: ItemId, turn: u32, choices: &str) -> HoldId {
     let who = &world.env.alice.actor;
     let note = RunNote::parse(RUN, turn, RunNoteKind::Question).unwrap();
     let text = format!(
-        "Run {RUN} asks:\n1. Which rate?\n\nAnswer with: yw run answer {RUN} \"<your answer>\"\n\nQuestion turn {turn}."
+        "Run {RUN} asks:\n1. Which rate?\n{choices}\nAnswer with: yw run answer {RUN} \"<your answer>\"\n\nQuestion turn {turn}."
     );
     AddNote::new(&world.deps)
         .execute_run_turn(
@@ -385,50 +390,53 @@ async fn an_answer_behind_a_full_batch_is_saved_in_the_same_pass() {
 
 #[tokio::test]
 async fn a_reply_that_cannot_be_an_answer_does_not_block_the_next_update() {
-    let (world, _, questions) = setup().await;
-    let who = &world.env.alice.actor;
-    questions
-        .set_preference(who, ChannelKind::Telegram, true)
-        .await
-        .unwrap();
-    ask(&world, world.env.item("gh:acme/widgets#56").await, 1).await;
-    assert_eq!(questions.send_pending().await.unwrap(), 1);
-    let valid = LinkUpdate {
-        chat: ChannelAddress::parse(ChannelKind::Telegram, CHAT).unwrap(),
-        private: true,
-        reply_to: Some(sent(FIRST_MESSAGE)),
-        text: "Zero.".to_owned(),
-        sent_at: world.now(),
-    };
-    world.inbox.deliver(Ok(vec![
-        LinkUpdate {
-            text: " ".to_owned(),
-            ..valid.clone()
-        },
-        valid,
-    ]));
-    let inbox = TakeChannelLinks::new(&world.deps);
+    for choices in ["", "   a) None\n"] {
+        let (world, _, questions) = setup().await;
+        let who = &world.env.alice.actor;
+        questions
+            .set_preference(who, ChannelKind::Telegram, true)
+            .await
+            .unwrap();
+        let item = world.env.item("gh:acme/widgets#56").await;
+        ask_with(&world, item, 1, choices).await;
+        assert_eq!(questions.send_pending().await.unwrap(), 1);
+        let valid = LinkUpdate {
+            chat: ChannelAddress::parse(ChannelKind::Telegram, CHAT).unwrap(),
+            private: true,
+            reply_to: Some(sent(FIRST_MESSAGE)),
+            text: "Zero.".to_owned(),
+            sent_at: world.now(),
+        };
+        world.inbox.deliver(Ok(vec![
+            LinkUpdate {
+                text: " ".to_owned(),
+                ..valid.clone()
+            },
+            valid,
+        ]));
+        let inbox = TakeChannelLinks::new(&world.deps);
 
-    let processed = inbox.execute().await.unwrap();
-    assert_eq!(processed.read, 2);
-    let told = world
-        .telegram
-        .taken()
-        .into_iter()
-        .filter_map(|call| match call.what {
-            Outgoing::Plain(text) => Some(text),
-            Outgoing::Notice { .. } => None,
-        });
-    assert_eq!(
-        told.collect::<Vec<_>>(),
-        [
-            "Not saved: the answer is empty or too long. Reply to the question again with a shorter one.",
-            "Answer saved in yw."
-        ]
-    );
-    assert_eq!(
-        questions.list(who).await.unwrap()[0].answer.as_deref(),
-        Some("Zero.")
-    );
-    assert_eq!(inbox.execute().await.unwrap().read, 0);
+        let processed = inbox.execute().await.unwrap();
+        assert_eq!(processed.read, 2);
+        let told = world
+            .telegram
+            .taken()
+            .into_iter()
+            .filter_map(|call| match call.what {
+                Outgoing::Plain(text) => Some(text),
+                Outgoing::Notice { .. } => None,
+            });
+        assert_eq!(
+            told.collect::<Vec<_>>(),
+            [
+                "Not saved: the answer is empty or too long. Reply to the question again with a shorter one.",
+                "Answer saved in yw."
+            ]
+        );
+        assert_eq!(
+            questions.list(who).await.unwrap()[0].answer.as_deref(),
+            Some("Zero.")
+        );
+        assert_eq!(inbox.execute().await.unwrap().read, 0);
+    }
 }

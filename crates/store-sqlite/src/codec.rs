@@ -195,6 +195,11 @@ impl<'r> Fields<'r> {
         self.parse(column, |text| serde_json::from_str::<T>(text))
     }
 
+    /// A JSON column read into the value it holds; `None` for NULL.
+    pub(crate) fn opt_json<T: DeserializeOwned>(&self, column: &str) -> StoreResult<Option<T>> {
+        self.opt_parse(column, |text| serde_json::from_str::<T>(text))
+    }
+
     /// A JSON object column from each key to a time, as [`times_by`] writes it.
     pub(crate) fn times_by<K: DeserializeOwned + Ord>(
         &self,

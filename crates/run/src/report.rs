@@ -2,14 +2,16 @@
 //! same for every program. It either did the work, with the choices it made where the item left
 //! one open, or it asks the person who runs it what no reasonable choice can settle.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use thiserror::Error;
+
+use yw_domain::run::questions::{Question, Questions, QuestionsError};
 
 use crate::agent::Said;
 
 /// The JSON schema an implementer's closing answer is asked to meet. Every property is required and
 /// none may be added, which is what a provider that enforces schemas takes.
-pub const IMPLEMENT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["title","summary","assumptions","questions","reply"],"properties":{"title":{"type":"string"},"summary":{"type":"string"},"assumptions":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","maxItems":5,"items":{"type":"string","maxLength":300}},"reply":{"type":"string"}}}"#;
+pub const IMPLEMENT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["title","summary","assumptions","questions","reply"],"properties":{"title":{"type":"string"},"summary":{"type":"string"},"assumptions":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,"required":["question","choices"],"properties":{"question":{"type":"string","maxLength":300},"choices":{"type":"array","maxItems":4,"items":{"type":"string","maxLength":100}}}}},"reply":{"type":"string"}}}"#;
 
 /// The work an implementer did.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -49,90 +51,6 @@ fn is_of_a_path(character: char) -> bool {
     character.is_alphanumeric() || matches!(character, '/' | '_' | '-')
 }
 
-/// What an implementer asks the person who runs it: one to five questions of one to 300 characters.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(into = "Vec<String>")]
-pub struct Questions(Vec<String>);
-
-impl<'de> Deserialize<'de> for Questions {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        // Older journals can contain line breaks. Keep the text used in the original item note.
-        Self::from_journal(Vec::deserialize(deserializer)?).map_err(serde::de::Error::custom)
-    }
-}
-
-/// Why questions cannot be put to a person.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum QuestionsError {
-    /// None, or more than [`Questions::MOST`].
-    #[error("an agent asks one to {} questions at a time", Questions::MOST)]
-    Count,
-    /// One is empty or longer than [`Questions::LONGEST`] characters.
-    #[error("a question is 1 to {} characters", Questions::LONGEST)]
-    Length,
-    /// Questions must fit on a single line of the note.
-    #[error("a question must be one line without control characters")]
-    InvalidLine,
-}
-
-impl Questions {
-    /// The most questions asked at a time.
-    pub const MOST: usize = 5;
-
-    /// The most characters of one question.
-    pub const LONGEST: usize = 300;
-
-    /// The questions, each trimmed.
-    ///
-    /// # Errors
-    /// [`QuestionsError`] when they break the rules above.
-    pub fn new(questions: Vec<String>) -> Result<Self, QuestionsError> {
-        if questions.iter().any(|q| {
-            q.chars()
-                .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
-        }) {
-            return Err(QuestionsError::InvalidLine);
-        }
-        Self::from_journal(questions)
-    }
-
-    fn from_journal(questions: Vec<String>) -> Result<Self, QuestionsError> {
-        if questions.is_empty() || questions.len() > Self::MOST {
-            return Err(QuestionsError::Count);
-        }
-        let questions: Vec<String> = questions
-            .iter()
-            .map(|question| question.trim().to_owned())
-            .collect();
-        if questions
-            .iter()
-            .any(|question| question.is_empty() || question.chars().count() > Self::LONGEST)
-        {
-            return Err(QuestionsError::Length);
-        }
-        Ok(Self(questions))
-    }
-
-    /// The questions, in the order asked.
-    pub fn all(&self) -> &[String] {
-        &self.0
-    }
-}
-
-impl TryFrom<Vec<String>> for Questions {
-    type Error = QuestionsError;
-
-    fn try_from(questions: Vec<String>) -> Result<Self, Self::Error> {
-        Self::new(questions)
-    }
-}
-
-impl From<Questions> for Vec<String> {
-    fn from(questions: Questions) -> Self {
-        questions.0
-    }
-}
-
 /// Why a text is not an implementer's closing answer.
 #[derive(Debug, Error)]
 pub enum ReportUnreadable {
@@ -150,7 +68,7 @@ struct Written {
     title: String,
     summary: String,
     assumptions: Vec<String>,
-    questions: Vec<String>,
+    questions: Vec<Question>,
     #[serde(default)]
     reply: String,
 }

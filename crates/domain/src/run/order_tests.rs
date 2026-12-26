@@ -47,6 +47,7 @@ fn start(item: u64) -> Wanted {
         areas: areas(&["web:orders"]),
         seen: digest("a"),
         base: None,
+        profile: None,
     }
 }
 
@@ -200,6 +201,7 @@ fn listener(digit: &str, id: u128) -> RunListener {
         room: 1,
         resting: RestingRuns::default(),
         lacks: std::collections::BTreeSet::new(),
+        agents: None,
         seen_at: PLACED,
     }
 }
@@ -332,6 +334,7 @@ fn run(member: MemberId, state: RunState, claimed: Option<i64>) -> KeptRun {
             }])
             .unwrap(),
             machine: Some(machine()),
+            spending: None,
         },
         started_at: PLACED,
         reported_at: PLACED,

@@ -347,7 +347,7 @@ mod tests {
             panic!("{:?}", answer.said)
         };
         assert_eq!(questions.all().len(), 5);
-        assert!(questions.all()[0].starts_with("Which rounding mode"));
+        assert!(questions.all()[0].text().starts_with("Which rounding mode"));
     }
 
     #[test]

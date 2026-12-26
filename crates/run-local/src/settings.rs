@@ -3,7 +3,9 @@
 //! The file names commands that run as the person. It lies where no branch can carry it, so those
 //! commands are only ever the person's own.
 
-use std::collections::BTreeSet;
+mod profiles;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -12,9 +14,13 @@ use time::Duration;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::item::EvidenceDigest;
+use yw_domain::run::agents::{ProfileName, Profiles};
 use yw_domain::settings::parse_duration;
 use yw_domain::tracker::IssueLabel;
 use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError};
+
+use profiles::RolesTable;
+pub use profiles::RunFile;
 
 /// How runs work in one repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +33,9 @@ pub struct RunSettings {
     pub implementer_profile: AgentProfile,
     /// Overrides given only to the independent reviewer.
     pub reviewer_profile: AgentProfile,
+    /// The profile whose agents these are, in place of those the file names for every run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<ProfileName>,
     /// Where this run must get its worktree.
     #[serde(default)]
     pub worktree: WorktreeMode,
@@ -256,13 +265,23 @@ pub enum SettingsError {
     #[error("run: {0}")]
     Limits(#[from] LimitsError),
     /// An option of a role's profile is invalid.
-    #[error("run.{role}_profile: {error}")]
+    #[error("{table}.{role}_profile: {error}")]
     Profile {
+        /// The table that names the role.
+        table: String,
         /// The role the profile belongs to.
         role: &'static str,
         /// Which option was invalid.
         error: ProfileError,
     },
+    /// A profile leaves every agent as it is.
+    #[error(
+        "run.profiles.{0} names no agent; give it an implementer, a reviewer, or the options of one"
+    )]
+    EmptyProfile(ProfileName),
+    /// There are more profiles than a person can be shown to choose from.
+    #[error("run.profiles holds {} profiles at most", Profiles::MAX)]
+    ManyProfiles,
 }
 
 #[derive(Deserialize)]
@@ -280,6 +299,8 @@ struct Table {
     implementer_profile: ProfileTable,
     #[serde(default)]
     reviewer_profile: ProfileTable,
+    #[serde(default)]
+    profiles: BTreeMap<ProfileName, RolesTable>,
     #[serde(default)]
     worktree: WorktreeMode,
     time: Option<String>,
@@ -374,8 +395,13 @@ struct ProfileTable {
 }
 
 impl ProfileTable {
-    fn parse(self, role: &'static str) -> Result<AgentProfile, SettingsError> {
-        let invalid = |error| SettingsError::Profile { role, error };
+    /// The options of `role`, which `table` names.
+    fn parse(self, table: &str, role: &'static str) -> Result<AgentProfile, SettingsError> {
+        let invalid = |error| SettingsError::Profile {
+            table: table.to_owned(),
+            role,
+            error,
+        };
         let timeout = self
             .timeout
             .as_deref()
@@ -393,24 +419,15 @@ impl ProfileTable {
 }
 
 impl RunSettings {
-    /// The name of the file, in yw's own directory of the repository's git directory.
-    pub const FILE: &'static str = "run.toml";
-
     /// Those of `issues` that a generated commit refers to: all, or none where the project does not
     /// want them in its commits.
     pub fn referred<'a>(&self, issues: &'a [u64]) -> &'a [u64] {
         if self.refs { issues } else { &[] }
     }
 
-    /// Parses the file's text. Without limits of its own a run gets an hour, two fix rounds and ten
-    /// dollars.
-    ///
-    /// # Errors
-    /// [`SettingsError`] naming the first rule broken.
-    pub fn parse(text: &str) -> Result<Self, SettingsError> {
-        let file: File = toml::from_str(text)
-            .map_err(|error| SettingsError::Form(error.message().to_owned()))?;
-        let table = file.run.ok_or(SettingsError::NoChecks)?;
+    /// The settings every run gets that names no profile. Without limits of its own a run gets an
+    /// hour, two fix rounds and ten dollars.
+    fn of(table: Table) -> Result<Self, SettingsError> {
         let time = match table.time {
             Some(text) => parse_duration(&text).map_err(|_| SettingsError::Time(text))?,
             None => Duration::HOUR,
@@ -445,8 +462,9 @@ impl RunSettings {
         Ok(Self {
             implementer: table.implementer,
             reviewer: table.reviewer,
-            implementer_profile: table.implementer_profile.parse("implementer")?,
-            reviewer_profile: table.reviewer_profile.parse("reviewer")?,
+            implementer_profile: table.implementer_profile.parse("run", "implementer")?,
+            reviewer_profile: table.reviewer_profile.parse("run", "reviewer")?,
+            profile: None,
             worktree: table.worktree,
             limits: Limits::new(
                 time,
@@ -492,11 +510,16 @@ mod tests {
     #[path = "stage_tests.rs"]
     mod stage_tests;
 
+    /// How a run works by this file when it names no profile.
+    fn parsed(text: &str) -> Result<RunSettings, SettingsError> {
+        RunFile::parse(text).map(|file| file.settings)
+    }
+
     const CHECK: &str = "[[run.checks]]\nname = \"tests\"\ncommand = \"cargo test\"\n";
 
     #[test]
     fn a_check_is_all_a_repository_must_name() {
-        let settings = RunSettings::parse(CHECK).unwrap();
+        let settings = parsed(CHECK).unwrap();
         assert_eq!(
             settings.limits,
             Limits::new(Duration::HOUR, 2, Some(Money::from_dollars(10.0))).unwrap()
@@ -507,7 +530,7 @@ mod tests {
 
     #[test]
     fn a_repository_sets_its_own_limits() {
-        let settings = RunSettings::parse(&format!(
+        let settings = parsed(&format!(
             "[run]\ntime = \"90m\"\nrounds = 0\nbudget_usd = 2.5\nbase = \"main\"\n{CHECK}"
         ))
         .unwrap();
@@ -520,7 +543,7 @@ mod tests {
 
     #[test]
     fn a_comment_for_an_accepted_commit_names_that_commit() {
-        let settings = |ci: &str| RunSettings::parse(&format!("[run.ci]\n{ci}\n{CHECK}"));
+        let settings = |ci: &str| parsed(&format!("[run.ci]\n{ci}\n{CHECK}"));
         let ci = settings("comment = \"/deploy {commit}\"\ntimeout = \"20m\"")
             .unwrap()
             .ci
@@ -553,7 +576,7 @@ mod tests {
             (once.to_owned(), 30),
             (format!("{once}bring_in_base = true\n"), 60),
         ] {
-            let settings = RunSettings::parse(&format!("{CHECK}[run.ci]\n{options}")).unwrap();
+            let settings = parsed(&format!("{CHECK}[run.ci]\n{options}")).unwrap();
             assert_eq!(
                 settings.ci.unwrap().longest_wait(),
                 Duration::minutes(minutes)
@@ -563,7 +586,7 @@ mod tests {
 
     #[test]
     fn settings_no_run_could_follow_are_refused() {
-        let refused = |text: &str| RunSettings::parse(text).unwrap_err();
+        let refused = |text: &str| parsed(text).unwrap_err();
         assert_eq!(refused(""), SettingsError::NoChecks);
         assert_eq!(refused("[run]\nrounds = 1\n"), SettingsError::NoChecks);
         assert_eq!(

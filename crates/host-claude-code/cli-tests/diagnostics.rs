@@ -43,7 +43,7 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
     let state = lab.root.path().join("fresh-state");
     settings(
         &lab,
-        "reviewer = 'codex'\n[run.implementer_profile]\nmodel = 'example-model'",
+        "reviewer = 'codex'\n[run.implementer_profile]\nmodel = 'example-model'\n[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'",
     );
     write(&lab.bin, "codex", "#!/bin/sh\ntouch launched-codex\n");
     fs::set_permissions(lab.bin.join("codex"), fs::Permissions::from_mode(0o700)).unwrap();
@@ -69,6 +69,9 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
         preflight["profiles"]["implementer"]["model"],
         "example-model"
     );
+    let quick = &preflight["named_profiles"]["quick"];
+    assert_eq!(quick["implementer"]["model"], "example-quick");
+    assert_eq!(quick["reviewer"], preflight["profiles"]["reviewer"]);
     assert_eq!(
         preflight["profiles"]["reviewer"]["hooks"]["status"],
         "live_only"

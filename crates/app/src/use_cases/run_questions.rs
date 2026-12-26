@@ -9,12 +9,14 @@ mod delivery;
 pub use delivery::QuestionChannel;
 pub(crate) use delivery::TelegramReply;
 use yw_domain::item::{HoldKind, ItemError, Note, NoteFiles, NoteText};
+use yw_domain::run::questions::Questions;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing};
 use crate::ports::{Clock, Store};
 use crate::records::{SourceKey, StoredNote};
+use crate::run_note_text::answer_header;
 use crate::use_cases::{AddNote, AddNoteInput, RunNote, RunNoteKind, RunQuestionHold};
 use crate::work::Work;
 
@@ -32,6 +34,48 @@ pub struct RunQuestion {
     pub question: String,
     /// The response already recorded for the runner, if any.
     pub answer: Option<String>,
+}
+
+impl RunQuestion {
+    /// What the agent asked, while it waits for an answer and offers some to choose from.
+    pub fn to_choose_from(&self) -> Option<Questions> {
+        if self.answer.is_some() {
+            return None;
+        }
+        Questions::read(&self.question).filter(Questions::offer)
+    }
+}
+
+/// What a member answers their run.
+#[derive(Debug, Clone, Default)]
+pub struct RunAnswer {
+    /// The answers they took of those the agent offers, by the number of the question and of the
+    /// answer, both counted from one.
+    pub taken: BTreeMap<usize, usize>,
+    /// Their own words.
+    pub words: String,
+}
+
+impl From<String> for RunAnswer {
+    fn from(words: String) -> Self {
+        Self {
+            words,
+            ..Self::default()
+        }
+    }
+}
+
+impl RunAnswer {
+    /// What it says to the questions that `asked` holds.
+    fn said_to(self, asked: &str) -> Result<String, AppError> {
+        match Questions::read(asked).filter(Questions::offer) {
+            Some(asked) => asked
+                .answered(&self.taken, &self.words)
+                .ok_or(AppError::RunAnswerIncomplete),
+            None if self.taken.is_empty() => Ok(self.words),
+            None => Err(AppError::RunAnswerIncomplete),
+        }
+    }
 }
 
 /// Reads and answers the current questions of one member.
@@ -128,13 +172,14 @@ impl RunQuestions {
     ///
     /// # Errors
     /// The caller is an integration or no longer a member, the question is missing or stale, the
-    /// response is invalid or differs from a response already accepted, or the store failed.
+    /// response is invalid, leaves a question without an answer or differs from a response already
+    /// accepted, or the store failed.
     pub async fn answer(
         &self,
         actor: &Actor,
         item: ItemId,
         turn: &RunQuestionHold,
-        answer: &str,
+        answer: RunAnswer,
     ) -> Result<(), AppError> {
         actor.require_person()?;
         let work = Work::begin_for(&*self.store, actor).await?;
@@ -147,7 +192,7 @@ impl RunQuestions {
         member: MemberId,
         item: ItemId,
         turn: &RunQuestionHold,
-        answer: &str,
+        answer: RunAnswer,
     ) -> Result<(), AppError> {
         let now = self.clock.now();
         let project = work.project_id();
@@ -161,12 +206,13 @@ impl RunQuestions {
         let stored = work.private_notes_by_member(project, item, member).await?;
         let current = current_question(turn, member, item, &stored)?
             .ok_or(AppError::NotFound(Missing::RunQuestion))?;
+        let answer = answer.said_to(question_text(turn, current.question.text.as_str()))?;
         let normalized = answer.replace("\r\n", "\n");
         let typed = normalized.trim();
         if typed.is_empty() {
             return Err(ItemError::Note.into());
         }
-        let text = NoteText::parse(&format!("{}{typed}", answer_header(turn)))?;
+        let text = NoteText::parse(&format!("{}{typed}", answer_header(&turn.run)))?;
         if let Some(saved) = current.answer {
             return if saved.text == text {
                 Ok(())
@@ -240,24 +286,14 @@ fn current_question<'a>(
 }
 
 fn question_text<'a>(turn: &RunQuestionHold, text: &'a str) -> &'a str {
-    let prefix = format!("Run {} asks:\n", turn.run);
-    let hint = format!(
-        "\nAnswer with: yw run answer {} \"<your answer>\"",
-        turn.run
-    );
-    let suffix = format!("{hint}\n\nQuestion turn {}.", turn.turn);
-    text.strip_prefix(&prefix)
-        .and_then(|body| {
-            body.strip_suffix(&suffix)
-                .or_else(|| body.strip_suffix(&hint))
-        })
-        .map_or(text, str::trim_end)
-}
-
-fn answer_header(turn: &RunQuestionHold) -> String {
-    format!("Answer to run {}:\n", turn.run)
+    match Questions::asked(&turn.run, text) {
+        Some((asked, number)) if number.is_none_or(|number| number == turn.turn) => {
+            asked.trim_end()
+        }
+        _ => text,
+    }
 }
 
 fn answer_text<'a>(turn: &RunQuestionHold, text: &'a str) -> &'a str {
-    text.strip_prefix(&answer_header(turn)).unwrap_or(text)
+    text.strip_prefix(&answer_header(&turn.run)).unwrap_or(text)
 }

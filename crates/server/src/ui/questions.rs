@@ -1,5 +1,7 @@
 //! Questions waiting on the signed-in member and replies awaiting pickup by their runs.
 
+use std::collections::BTreeMap;
+
 use askama::Template;
 use axum::Form;
 use axum::extract::rejection::{FormRejection, PathRejection};
@@ -8,7 +10,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Deserialize;
 
-use yw_app::use_cases::{QuestionChannel, RunQuestion, RunQuestionHold};
+use yw_app::use_cases::{QuestionChannel, RunAnswer, RunQuestion, RunQuestionHold};
 use yw_domain::notify::ChannelKind;
 
 use crate::error::ApiError;
@@ -52,6 +54,29 @@ pub async fn page(
 pub struct AnswerForm {
     csrf: Option<String>,
     answer: Option<String>,
+    /// `choice-<number of the question>`: the number of the answer taken, empty for the member's own
+    /// words.
+    #[serde(flatten)]
+    choices: BTreeMap<String, String>,
+}
+
+impl AnswerForm {
+    fn said(self) -> Result<RunAnswer, ApiError> {
+        let number = |text: &str| {
+            text.parse::<usize>()
+                .map_err(|error| ApiError::invalid_field("choice", &error))
+        };
+        let taken = self.choices.iter().filter_map(|(name, choice)| {
+            let question = name.strip_prefix("choice-")?;
+            (!choice.is_empty()).then_some((question, choice))
+        });
+        Ok(RunAnswer {
+            taken: taken
+                .map(|(question, choice)| Ok((number(question)?, number(choice)?)))
+                .collect::<Result<_, ApiError>>()?,
+            words: self.answer.unwrap_or_default().trim().to_owned(),
+        })
+    }
 }
 
 /// Queues a reply for exactly the turn shown when the member began typing.
@@ -80,11 +105,11 @@ pub async fn answer(
         let item = item_in_path(&id)?;
         let question = RunQuestionHold::parse(&run, turn)
             .map_err(|error| ApiError::invalid_field("run_question", &error))?;
-        let answer = form.and_then(|form| form.answer).unwrap_or_default();
+        let answer = form.map(AnswerForm::said).transpose()?.unwrap_or_default();
         state
             .app
             .run_questions
-            .answer(session.actor(), item, &question, answer.trim())
+            .answer(session.actor(), item, &question, answer)
             .await?;
         Ok(())
     }

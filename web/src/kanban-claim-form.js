@@ -1,10 +1,11 @@
 // @ts-check
 /**
- * The form of a claim: who works on the item — the person, or their agents on one of their machines —
- * what the item tells those agents to do, the areas nobody else may edit meanwhile, and what claiming
- * the item brings with it.
+ * The form of a claim: who works on the item — the person, or their agents on one of their machines,
+ * and which agents — what the item tells those agents to do, the areas nobody else may edit
+ * meanwhile, and what claiming the item brings with it.
  */
 
+import { Machines, ToRun, WhichAgents } from './kanban-claim-agents.js';
 import { NOT_KNOWN } from './kanban-control.js';
 import { Field, Stops } from './kanban-form-parts.js';
 import { isReferenced, plain } from './kanban-references.js';
@@ -53,14 +54,6 @@ function AreaChoice({ area, taken, me, fixed, ticked, onTick }) {
     fixed && taken === null ? h('span', { class: 'faint' }, 'the item names it, so agents take it') : null,
   );
 }
-
-/**
- * What to run on a machine so that it can be chosen, after the words that say why it cannot.
- * @param {{ remedy: import('./kanban-start.js').Remedy | null }} props
- */
-const ToRun = ({ remedy }) => (remedy === null
-  ? null
-  : [` ${remedy.words} `, h('span', { class: 'mono run__command' }, remedy.command)]);
 
 /** The id of why agents cannot be chosen. */
 const OBSTACLE_ID = 'kb-agents-why';
@@ -114,30 +107,6 @@ function WhoWorks({ offer: { obstacle, known }, chosen, choose }) {
     }),
   );
 }
-
-/**
- * The machines that listen, for the agents to work on. One that does not fit is out of reach and says
- * why.
- * @param {{ machines: Offer['machines'], chosen: Chosen, choose: (chosen: Chosen) => void }} props
- */
-const Machines = ({ machines, chosen, choose }) => h(
-  'fieldset',
-  { class: 'choices' },
-  h('legend', {}, 'On which machine'),
-  machines.map(({ machine, fits, note, remedy }) => h(
-    'label',
-    { class: 'choice', key: machine.listener },
-    h('input', {
-      type: 'radio',
-      name: 'listener',
-      value: machine.listener,
-      checked: fits && chosen.who === 'agents' && chosen.machine?.listener === machine.listener,
-      disabled: !fits || chosen.who !== 'agents',
-      onChange: () => choose({ ...chosen, machine }),
-    }),
-    h('span', {}, h('b', {}, `${machine.host} · ${machine.repository}`), note === null ? null : h('small', {}, note, h(ToRun, { remedy }))),
-  )),
-);
 
 /** The branch the agents work from, where it is not the one their machine's settings name. */
 const BaseBranch = () => h(Field, {
@@ -202,6 +171,7 @@ export function useClaim({ board, card, control, looked, brief }) {
 
   const agents = chosen.who === 'agents';
   const stops = startStops(chosen, offer, brief.status);
+  const on = offer.machines.find(({ machine, fits }) => fits && machine.listener === chosen.machine?.listener)?.machine;
   const given = agents ? says : null;
   const likely = (given ?? card)?.areas.map((area) => area.full) ?? [];
   const listed = [...likely, ...added.filter((area) => !likely.includes(area))];
@@ -211,6 +181,7 @@ export function useClaim({ board, card, control, looked, brief }) {
     offer.machines.length > 0 && (agents || offer.machines.every(({ fits }) => !fits))
       ? h(Machines, { machines: offer.machines, chosen, choose })
       : null,
+    agents && on !== undefined ? h(WhichAgents, { key: on.listener, pairs: on.agents, chosen, choose }) : null,
     agents ? h(BaseBranch, {}) : null,
     agents ? h(WhatItSays, { brief }) : null,
     h(

@@ -35,7 +35,7 @@ pub use programs::{ProgramError, Programs, choose, choose_explicit, on_path};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
 pub use rounds::{HOOKS_SEEN, Progress, Rounds, before_publication};
 pub use settings::{
-    CheckCommand, CiComment, CiSettings, LabelVerifier, PullRequestSettings, RunSettings,
+    CheckCommand, CiComment, CiSettings, LabelVerifier, PullRequestSettings, RunFile, RunSettings,
     SettingsError, WorktreeMode,
 };
 pub use trees::{Standing, TreeError, Trees, branch_at, branch_for, remakes_merges};

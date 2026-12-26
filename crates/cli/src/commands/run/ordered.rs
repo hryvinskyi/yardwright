@@ -32,10 +32,10 @@ pub(in crate::commands::run) async fn go_on_as_ordered(
     if !order.is_said() {
         match recorded(order, ctx)? {
             Some(record) => match not_gone_on(&record, order.why()) {
-                Some(why) => order.refused(&why),
+                Some(refusal) => order.refused(refusal),
                 None => order.begun(),
             },
-            None => order.refused(&format!(
+            None => order.refused(format!(
                 "Run {} cannot be read on that machine.",
                 order.run()
             )),
@@ -53,17 +53,17 @@ fn recorded(order: &Carrying, ctx: &Context) -> Result<Option<Record>, Failure> 
 
 /// Why a run whose work did not begin again does not go on, `noted` being what was in its way; none
 /// for one that waits on its pull request, which has no work to begin.
-fn not_gone_on(record: &Record, noted: Option<String>) -> Option<String> {
+fn not_gone_on(record: &Record, noted: Option<Refusal>) -> Option<Refusal> {
     let run = &record.progress.run;
-    let in_the_way = || noted.or_else(|| why(record).map(|why| sentence(&why)));
+    let in_the_way = || noted.or_else(|| why(record).map(|why| sentence(&why).into()));
     let key = run.key();
     match run.state() {
         State::WaitingForCi(_) | State::WaitingForPerson(_) => None,
         State::WaitingForAnswer(_) => {
-            Some(format!("Run {key} waits for an answer to its question."))
+            Some(format!("Run {key} waits for an answer to its question.").into())
         }
         State::Merged(_) | State::Rejected(_) | State::Failed(_) | State::Stopped => {
-            Some(in_the_way().unwrap_or_else(|| format!("Run {key} is over.")))
+            Some(in_the_way().unwrap_or_else(|| format!("Run {key} is over.").into()))
         }
         State::Preparing
         | State::Implementing(_)
@@ -71,7 +71,7 @@ fn not_gone_on(record: &Record, noted: Option<String>) -> Option<String> {
         | State::Reviewing
         | State::Publishing
         | State::Rechecking => Some(in_the_way().unwrap_or_else(|| {
-            format!("Run {key} did not go on; yw run log {key} on that machine shows why.")
+            format!("Run {key} did not go on; yw run log {key} on that machine shows why.").into()
         })),
     }
 }

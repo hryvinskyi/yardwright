@@ -661,6 +661,29 @@ accept, add `[run.ci]`. See [Follow the checks on the pull request](docs/operati
 For a pull request that opens as a draft or follows the repository's template, see
 [Choose how the pull request opens](docs/operations.md#choose-how-the-pull-request-opens).
 
+### Name agents to choose from
+
+A profile gives a run other agents than `[run]` names. Add up to 20 to `.git/yw/run.toml`, each under a name of your
+choice (lowercase letters, digits, `-` and `_`, 40 characters at most):
+
+```toml
+[run.profiles.thorough]
+reviewer = "codex"
+
+[run.profiles.thorough.reviewer_profile]
+reasoning_effort = "xhigh"
+```
+
+- A profile takes `implementer`, `reviewer`, `implementer_profile` and `reviewer_profile`, with the values they have
+  under `[run]`. It needs one of them at least.
+- A role the profile does not name keeps the agent `[run]` gives it, with that agent's settings.
+- A role the profile names gets only what the profile says of it: the `model`, `reasoning_effort` and `timeout` under
+  `[run]` do not carry over.
+- The checks, the limits and everything else stay those of `[run]`.
+
+`yw run preflight` lists the profiles and says which of them no run can work with. Choose one with
+`yw run 12 --profile thorough`, or on the Kanban screen under *Which agents*. A run keeps its profile when it is resumed.
+
 ### Start a run
 
 In the checkout, as yourself:
@@ -687,7 +710,8 @@ r-3f9c0a1b2d4e  #12  waits for you on acme/widgets#7  14 min, cost unknown, 0 fi
 `yw run` stays in the foreground until the run ends, up to its `time`. The wait for the checks on the pull request
 does not count towards `time`; it has a limit of its own. `--area <area>` adds an area to the ones the
 item names. Repeat it for several. `--base <branch>` has this one run start from another branch than `base` names, on the
-same remote, and open its pull request into it: `yw run 12 --base release/2`. Use `--related <item>` for each additional item you already hold that
+same remote, and open its pull request into it: `yw run 12 --base release/2`. `--profile <name>` gives this one run the
+agents of a [profile](#name-agents-to-choose-from). Use `--related <item>` for each additional item you already hold that
 the same pull request delivers. Set `refs = true` under `[run]` to include `Refs #N` for every linked
 issue in each generated commit. This requires issue references in the target repository.
 
@@ -723,19 +747,23 @@ the pool hold or removing the standalone tree. If it cannot safely save or verif
 
 ### When the agent asks
 
-Codex and Claude Code can ask one to five questions about choices that would be hard to undo.
-The implementer leaves the tree unchanged and the run waits for your answer.
+Codex and Claude Code can ask one to five questions about choices that would be hard to undo. A question can offer
+up to four answers to choose from. When the questions with their answers are too long for one note, the last ones come
+without theirs. The implementer leaves the tree unchanged and the run waits for your answer.
 
 ```text
 r-3f9c0a1b2d4e  #12  waits for your answer to its question  2 min, $0.12
 1. Is a refund of zero charged a fee?
+   a) No fee
+   b) The usual fee
 Answer with yw run answer r-3f9c0a1b2d4e "<your answer>", or stop the run with yw run stop r-3f9c0a1b2d4e.
 ```
 
 - **The item says so too.** The questions are a note on the item, and a hold that needs a person keeps it off
   everybody's ready list; `yw item <item>` and the board show both. The run keeps its claim and its tree.
 - **No limit counts** while the run waits, and a question costs no fix round.
-- **Answer** in a checkout of the run's project, in your own words; `-` reads the answer from standard input:
+- **Answer** in a checkout of the run's project, in your own words, whether the question offers answers or not; `-` reads
+  the answer from standard input:
 
   ```sh
   yw run answer r-3f9c0a1b2d4e "No fee: skip refunds of zero."
@@ -751,8 +779,8 @@ Answer with yw run answer r-3f9c0a1b2d4e "<your answer>", or stop the run with y
 Start a run with `yw run --wait-for-answers <item>` to let the local process pick up replies.
 Sign in to the same project as the run owner and open **Questions** at `/ui/questions`.
 The count in the navigation shows unanswered turns. Open the linked item for context, then
-answer the numbered questions together. Keep secrets out of the reply. Questions and answers
-are recorded in the item's notes.
+answer the numbered questions together. Where a question offers answers, choose one or choose *In my own words, below*
+and write yours. Keep secrets out of the reply. Questions and answers are recorded in the item's notes.
 
 Choose **Enable browser alerts** to hear about new questions while that tab stays open.
 Allow notifications when the browser asks. The alert omits the item and question text.
@@ -864,15 +892,17 @@ Listening on alice-mac for widgets, as alice. Start, stop and resume runs from t
 #12: run r-3f9c0a1b2d4e started.
 ```
 
-`yw run listen` stays in the foreground and prints a line for each thing it was asked to do. A run it starts is the one
+`yw run listen` stays in the foreground and prints a line for each thing it was asked to do. It begins when a run could
+start here with the agents of `[run]` or of any profile, and otherwise says why none can. A run it starts is the one
 `yw run 12` starts: the same `run.toml`, checks, limits and rules, on the same machine, as you.
 
 - **Start.** On the Kanban screen open a card and choose *Claim it…*, then *My agents*. With several machines or
   checkouts that listen, choose one. The form shows the description your agents will work by. *Base branch* takes another
-  branch than the machine's `run.toml` names; leave it empty for that one. The run takes the areas the
-  item names and those you add. It starts only on an item that nobody holds, you included, and that still says what you
-  read: when somebody changed the title, the description, the areas or the item's own files since, it does not start.
-  Read the item again and ask again.
+  branch than the machine's `run.toml` names; leave it empty for that one. *Which agents* offers the
+  [profiles](#name-agents-to-choose-from) of that machine, each with its programs, models and reasoning effort. One that no
+  run can work with is out of reach and says why. The run takes the areas the item names and those you add. It starts only
+  on an item that nobody holds, you included, and that still says what you read: when somebody changed the title, the
+  description, the areas or the item's own files since, it does not start. Read the item again and ask again.
 - **A machine that cannot open pull requests** is not offered: without `gh`, or with `gh` signed out, a run would do its
   work and end without one. The form names the command to run there, and offers the machine within seconds of it. The
   listener prints the same.
@@ -882,6 +912,10 @@ Listening on alice-mac for widgets, as alice. Start, stop and resume runs from t
 - **Stop** with *Stop the run…*. It does what `yw run stop` does. It is not offered while the run opens its pull request.
 - **Resume** with *Have it go on…*, for a run its machine holds up and for one that nothing works on, as after a restart
   of the machine. It does what `yw run resume` does.
+- **What a run took** stands above its steps: the time of its work, the cost, the tokens and the fix rounds, each with its
+  limit where it has one. A cost or a number of tokens reads *at least* when a program did not report all of it, and
+  *unknown* when none reported any. Only you see it. It is brought up to date when the run comes to its next stage: what
+  an agent takes is added when it is done.
 - **Tell the agent something** under its steps, in *What the agent does*; `Ctrl` or `⌘` with `Enter` sends it. This
   works for a run in a terminal too, with nothing listening. *Change it* and *Take it back* work until the run asks for
   your words. From then on they are among the steps. What you typed and did not send stays in sight. When the pull
@@ -1213,6 +1247,7 @@ yw worktree upkeep                              # send the signs of life, stop t
 yw sync [--force] [--quiet] [--update] [--report] [--heartbeat-only]   # heartbeat and refresh what this machine remembers
 yw self-update [--version 1.2.3]                # install a newer release, checked against the release key
 yw run 12 [--area billing] [--base release/2]   # hand item 12 to agents, up to a pull request (see Runs)
+yw run 12 --profile thorough                    # the same with the agents of a profile in run.toml
 yw run status                                   # the runs of this project on this machine; settles merged and closed pull requests
 yw run log <run>                                # what a run did; `yw run stop <run>` and `yw run resume <run>` too
 yw run answer <run> "No fee."                   # answer what a run's agent asked, and go on with the run

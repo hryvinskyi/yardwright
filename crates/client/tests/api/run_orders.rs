@@ -33,6 +33,7 @@ fn listening() -> ListenRequest {
         room: 3,
         resting: RestingRuns::new(BTreeSet::from([key("r-ba9876543210")])).unwrap(),
         lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
+        agents: None,
     }
 }
 
@@ -75,6 +76,7 @@ fn a_listener_is_given_an_order_takes_it_twice_and_ends_it_once() {
                 areas: BTreeSet::from([QualifiedArea::parse("web:checkout").unwrap()]),
                 seen: seen.clone(),
                 base: None,
+                profile: None,
                 run: run.map(key),
             },
         };

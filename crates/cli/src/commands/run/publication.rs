@@ -806,6 +806,7 @@ fn found(
 
 pub(super) fn forge_failure(error: yw_run::ForgeError) -> Failure {
     Failure::refused("forge_publication", sentence(&error.to_string()))
+        .telling("The forge did not do what the run asked of it.")
 }
 
 pub(super) fn handoffs_complete(record: &Record) -> bool {

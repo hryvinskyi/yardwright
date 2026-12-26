@@ -1,0 +1,331 @@
+//! The programs a run works in, by its settings: which they are, whether each can be used on this
+//! machine as the settings have it, and what may be told elsewhere when one cannot.
+
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
+
+use yw_client::git_dirs::GitDirs;
+use yw_client::locations::Locations;
+use yw_domain::run::agents::ProfileName;
+use yw_run::{AgentIsolation, AgentIsolationError, AgentProgram, ProfileError};
+use yw_run_local::{ProgramError, Programs, RunSettings, choose_explicit};
+
+use crate::context::Context;
+use crate::failure::{Failure, sentence};
+use crate::hosts;
+
+/// How long a program may take to prove that it works apart from the person's own setup.
+const PROOF: Duration = Duration::from_secs(8);
+
+/// Why no run can work with the agents that settings name.
+#[derive(Debug)]
+pub(super) enum Unusable {
+    /// No program stands for a role.
+    Program(ProgramError),
+    /// A program does not take the options of its role.
+    Options {
+        program: &'static str,
+        role: &'static str,
+        profile: Option<ProfileName>,
+        error: ProfileError,
+    },
+    /// A program cannot be kept apart from the person's own setup.
+    Isolation {
+        program: &'static str,
+        error: AgentIsolationError,
+    },
+}
+
+impl Unusable {
+    /// It in words, for a person at another machine. What the settings hold in place of a program's
+    /// name stays here: it can be anything, a path too.
+    pub(super) fn told(&self) -> String {
+        match self {
+            Self::Program(ProgramError::Unknown { known, .. }) => format!(
+                "The settings in run.toml name a program yw does not run; yw runs {known} unattended."
+            ),
+            Self::Program(error) => sentence(&error.to_string()),
+            Self::Options {
+                program,
+                role,
+                profile: None,
+                error,
+            } => format!("run.{role}_profile for {program}: {error}."),
+            Self::Options {
+                program,
+                role,
+                profile: Some(name),
+                error,
+            } => format!(
+                "The {role} options of the profile {name} for {program}: {error}. A role the profile leaves as it is has those of run.{role}_profile."
+            ),
+            Self::Isolation { program, error } => format!("{program} {error}."),
+        }
+    }
+}
+
+impl From<Unusable> for Failure {
+    fn from(why: Unusable) -> Self {
+        let told = why.told();
+        let message = match &why {
+            Unusable::Program(error) => sentence(&error.to_string()),
+            Unusable::Options { .. } | Unusable::Isolation { .. } => told.clone(),
+        };
+        let code = match why {
+            Unusable::Program(_) => "no_agent_program",
+            Unusable::Options { .. } => "invalid_run_settings",
+            Unusable::Isolation { .. } => "agent_isolation",
+        };
+        Self::config(code, message).telling(told)
+    }
+}
+
+/// What was found of the programs that settings name, each proven once however many of them name it.
+#[derive(Default)]
+pub(super) struct Proofs(BTreeMap<&'static str, Option<AgentIsolationError>>);
+
+impl Proofs {
+    /// Whether a run can work with the agents of `settings`.
+    ///
+    /// # Errors
+    /// [`Unusable`] when it cannot.
+    pub(super) fn usable(&mut self, settings: &RunSettings, ctx: &Context) -> Result<(), Unusable> {
+        let programs = selected(settings, &|name| ctx.var(name))?;
+        self.kept_apart(programs.implementer, ctx)?;
+        self.kept_apart(programs.reviewer, ctx)
+    }
+
+    fn kept_apart(&mut self, program: &dyn AgentProgram, ctx: &Context) -> Result<(), Unusable> {
+        let found = self
+            .0
+            .entry(program.command())
+            .or_insert_with(|| isolation(program, ctx).err());
+        match *found {
+            None => Ok(()),
+            Some(error) => Err(Unusable::Isolation {
+                program: program.name(),
+                error,
+            }),
+        }
+    }
+}
+
+/// The programs a run of the repository works with, among those installed on the path, each proven
+/// to be kept apart where it has to be.
+pub(super) fn programs(
+    settings: &RunSettings,
+    ctx: &Context,
+) -> Result<Programs<'static>, Unusable> {
+    let mut programs = selected(settings, &|name| ctx.var(name))?;
+    for program in [programs.implementer, programs.reviewer] {
+        if !programs.isolations.contains_key(program.command())
+            && let Some(isolation) =
+                isolation(program, ctx).map_err(|error| Unusable::Isolation {
+                    program: program.name(),
+                    error,
+                })?
+        {
+            programs.isolations.insert(program.command(), isolation);
+        }
+    }
+    Ok(programs)
+}
+
+/// The installed programs the two roles work in by `settings`, each fit for its options.
+pub(super) fn selected(
+    settings: &RunSettings,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<Programs<'static>, Unusable> {
+    let programs = select(
+        settings.implementer.as_deref(),
+        settings.reviewer.as_deref(),
+        lookup,
+    )
+    .map_err(Unusable::Program)?;
+    for (role, program, options) in [
+        (
+            "implementer",
+            programs.implementer,
+            &settings.implementer_profile,
+        ),
+        ("reviewer", programs.reviewer, &settings.reviewer_profile),
+    ] {
+        program
+            .validate_profile(options)
+            .map_err(|error| Unusable::Options {
+                program: program.name(),
+                role,
+                profile: settings.profile.clone(),
+                error,
+            })?;
+    }
+    Ok(programs)
+}
+
+/// The installed programs of these names for the two roles, whatever their options.
+pub(super) fn select(
+    implementer: Option<&str>,
+    reviewer: Option<&str>,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<Programs<'static>, ProgramError> {
+    let path = lookup("PATH").map(OsString::from);
+    let (explicit, refused) = if hosts::opted_in(lookup) {
+        (hosts::EXPLICIT_AGENT_PROGRAMS.as_slice(), &[][..])
+    } else {
+        (&[][..], hosts::REFUSED_AGENT_PROGRAMS.as_slice())
+    };
+    choose_explicit(
+        &hosts::AGENT_PROGRAMS,
+        explicit,
+        refused,
+        implementer,
+        reviewer,
+        &|command| executable(path.as_deref(), command),
+    )
+}
+
+/// Whether `command` can be started from a directory of `path`.
+pub(super) fn executable(path: Option<&OsStr>, command: &str) -> bool {
+    path.is_some_and(|path| {
+        std::env::split_paths(path).any(|dir| {
+            fs::metadata(dir.join(command))
+                .is_ok_and(|entry| entry.is_file() && entry.permissions().mode() & 0o111 != 0)
+        })
+    })
+}
+
+/// How `program` is kept apart from the person's own setup, proven now; nothing for one that needs
+/// no such thing.
+pub(super) fn isolation(
+    program: &dyn AgentProgram,
+    ctx: &Context,
+) -> Result<Option<AgentIsolation>, AgentIsolationError> {
+    let locations = ctx.locations().ok();
+    let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
+    let directory = GitDirs::around(&ctx.cwd).map_or_else(
+        || ctx.cwd.clone(),
+        |dirs| {
+            dirs.main_work_tree()
+                .unwrap_or_else(|| dirs.work_tree().to_owned())
+        },
+    );
+    program.isolation(&directory, &own, PROOF)
+}
+
+/// A variable as the programs of a run get it.
+pub(super) fn run_variable(
+    ctx: &Context,
+    locations: Option<&Locations>,
+    name: &str,
+) -> Option<OsString> {
+    match (name, locations) {
+        ("YW_CONFIG_DIR", Some(locations)) => locations
+            .credentials_file()
+            .parent()
+            .map(|directory| directory.as_os_str().to_owned()),
+        ("YW_STATE_DIR", Some(locations)) => Some(locations.state_dir().as_os_str().to_owned()),
+        _ => ctx.var(name).map(OsString::from),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use yw_client::ClientOptions;
+    use yw_run::{Answer, Exit, Invocation, Order};
+    use yw_run_local::RunFile;
+
+    use super::*;
+    use crate::output::Printer;
+
+    /// A program that counts how often it is asked to prove that it is kept apart, and never is.
+    #[derive(Default)]
+    struct NeverApart(AtomicUsize);
+
+    impl AgentProgram for NeverApart {
+        fn name(&self) -> &'static str {
+            "never-apart"
+        }
+
+        fn command(&self) -> &'static str {
+            "never-apart"
+        }
+
+        fn variables(&self) -> &'static [&'static str] {
+            &[]
+        }
+
+        fn isolation(
+            &self,
+            _directory: &Path,
+            _lookup: &dyn Fn(&str) -> Option<OsString>,
+            _timeout: Duration,
+        ) -> Result<Option<AgentIsolation>, AgentIsolationError> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Err(AgentIsolationError("it shares the settings of the person"))
+        }
+
+        fn invocation(&self, _order: &Order<'_>, _options: &[&'static str]) -> Invocation {
+            unreachable!("it is never started")
+        }
+
+        fn read(&self, _order: &Order<'_>, _exit: &Exit) -> Answer {
+            unreachable!("it is never started")
+        }
+
+        fn without_hooks(&self) -> &'static str {
+            ""
+        }
+    }
+
+    #[test]
+    fn a_program_that_several_profiles_name_is_proven_once() {
+        let place = tempfile::tempdir().unwrap();
+        let ctx = Context::new(
+            HashMap::new(),
+            place.path().to_owned(),
+            Printer::new(false, false),
+            ClientOptions::default(),
+        );
+        let program = NeverApart::default();
+        let mut proofs = Proofs::default();
+        for _ in 0..3 {
+            let why = proofs.kept_apart(&program, &ctx).unwrap_err().told();
+            assert!(
+                why.contains("it shares the settings of the person"),
+                "{why}"
+            );
+        }
+        assert_eq!(program.0.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn options_a_program_does_not_take_are_told_by_the_table_that_may_hold_them() {
+        let bin = tempfile::tempdir().unwrap();
+        let (_, program) = hosts::AGENT_PROGRAMS[0];
+        let command = bin.path().join(program.command());
+        fs::write(&command, "").unwrap();
+        fs::set_permissions(&command, fs::Permissions::from_mode(0o700)).unwrap();
+        let path = bin.path().to_str().unwrap().to_owned();
+        let refusal = |settings: &RunSettings| {
+            let lookup = |name: &str| (name == "PATH").then(|| path.clone());
+            selected(settings, &lookup).err().unwrap().told()
+        };
+        let file = "[run]\n[run.reviewer_profile]\nreasoning_effort = 'nonesuch'\n\
+                    [run.profiles.quick.implementer_profile]\nmodel = 'example'\n\
+                    [[run.checks]]\nname = 'tests'\ncommand = 'true'\n";
+        let file = RunFile::parse(file).unwrap();
+        let usual = refusal(&file.settings);
+        assert!(usual.starts_with("run.reviewer_profile for "), "{usual}");
+        let quick = file.with(&"quick".parse().unwrap()).unwrap();
+        let quick = refusal(&quick);
+        assert!(quick.starts_with("The reviewer options of the profile quick for "));
+        assert!(quick.ends_with(" has those of run.reviewer_profile."));
+    }
+}

@@ -2,6 +2,7 @@
 //! client wrote has nothing else to know it by.
 
 use yw_domain::run::RunKey;
+use yw_domain::run::questions::Questions;
 
 /// What the note that answers this run begins with.
 pub(crate) fn answer_header(run: &str) -> String {
@@ -10,12 +11,7 @@ pub(crate) fn answer_header(run: &str) -> String {
 
 /// Whether the text is a question of this run, as it is spelled without the number of its turn.
 pub(crate) fn is_question_of(run: &str, text: &str) -> bool {
-    text.strip_prefix("Run ")
-        .and_then(|text| text.strip_prefix(run))
-        .and_then(|text| text.strip_prefix(" asks:\n"))
-        .and_then(|body| body.rsplit_once("\nAnswer with: yw run answer "))
-        .and_then(|(_, instruction)| instruction.strip_prefix(run))
-        == Some(" \"<your answer>\"")
+    matches!(Questions::asked(run, text), Some((_, None)))
 }
 
 /// Whether the text is a question of a run or the answer to one, whichever run it is. A run whose

@@ -9,6 +9,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use yw_app::use_cases::{ListenInput, ListenerOrders};
 use yw_domain::area::QualifiedArea;
@@ -16,15 +17,21 @@ use yw_domain::ids::{ItemId, RunOrderId};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::run::RunKey;
+use yw_domain::run::agents::ProfileName;
 use yw_domain::run::listener::{MachineLack, RestingRuns};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
 use yw_domain::session::CheckoutToken;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::{MachineBody, checkout_in_path, made_run, parse, parse_required, required};
+use crate::fields::{
+    MachineBody, checkout_in_path, made_run, parse, parse_required, required, shaped,
+};
 use crate::http::AppState;
 use crate::views::{Done, reply};
+
+/// What a machine says of the agents of its runs.
+const AGENTS: &str = "it has 'usual' and may have 'profiles', at most 20 by name; each is 'ready' with an 'implementer' and a 'reviewer', of a 'program' and perhaps a 'model' and an 'effort', or 'unready' with one line of 1 to 500 characters that says why";
 
 /// The body of `PUT /v1/run-listeners/{checkout}`.
 #[derive(Deserialize)]
@@ -34,6 +41,7 @@ pub struct ListenBody {
     room: Option<u32>,
     resting: Option<Vec<String>>,
     lacks: Option<Vec<String>>,
+    agents: Option<Value>,
 }
 
 impl ListenBody {
@@ -48,6 +56,10 @@ impl ListenBody {
             .iter()
             .map(|lack| parse("lacks", lack, MachineLack::parse))
             .collect::<Result<BTreeSet<_>, _>>()?;
+        let agents = self
+            .agents
+            .map(|agents| shaped("agents", agents, AGENTS))
+            .transpose()?;
         Ok(ListenInput {
             checkout,
             machine: required("machine", self.machine)?.machine()?,
@@ -56,6 +68,7 @@ impl ListenBody {
             resting: RestingRuns::new(resting)
                 .map_err(|error| ApiError::invalid_field("resting", &error))?,
             lacks,
+            agents,
         })
     }
 }
@@ -92,6 +105,10 @@ enum OrderedWork {
         /// The branch the run is to work from; absent for the one the machine's settings name.
         #[serde(skip_serializing_if = "Option::is_none")]
         base: Option<BranchName>,
+        /// The profile whose agents are to do the work; absent for those the machine gives a run
+        /// that names none.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        profile: Option<ProfileName>,
         /// The run that was begun; absent until the order is taken.
         #[serde(skip_serializing_if = "Option::is_none")]
         run: Option<RunKey>,
@@ -121,11 +138,13 @@ impl GivenOrder {
                     areas,
                     seen,
                     base,
+                    profile,
                 } => OrderedWork::Start {
                     item,
                     areas,
                     seen,
                     base,
+                    profile,
                     run: begun,
                 },
                 Wanted::Stop { run } => OrderedWork::Stop { run },

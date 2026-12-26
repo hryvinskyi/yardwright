@@ -7,6 +7,7 @@ use thiserror::Error;
 use time::{Duration, OffsetDateTime};
 
 use super::RunKey;
+use super::agents::{MachineAgents, ProfileName};
 use crate::ids::MemberId;
 use crate::repo::RepoId;
 use crate::report::MachineId;
@@ -121,6 +122,8 @@ pub struct RunListener {
     pub resting: RestingRuns,
     /// What the machine lacks to open a run's pull request.
     pub lacks: BTreeSet<MachineLack>,
+    /// The agents its runs work with; `None` when it does not say.
+    pub agents: Option<MachineAgents>,
     /// When it was last heard.
     pub seen_at: OffsetDateTime,
 }
@@ -138,6 +141,12 @@ impl RunListener {
         now - self.seen_at <= Self::SILENT
     }
 
+    /// Whether its machine names this profile, so that a run can be started there with its agents.
+    pub fn names(&self, profile: &ProfileName) -> bool {
+        let agents = self.agents.as_ref();
+        agents.is_some_and(|agents| agents.profiles.all().contains_key(profile))
+    }
+
     /// Whether this word is worth writing down over `kept`, the one written of the same checkout:
     /// it says something else, or that one has grown old.
     pub fn is_news(&self, kept: Option<&Self>) -> bool {
@@ -147,6 +156,7 @@ impl RunListener {
                 || self.room != kept.room
                 || self.resting != kept.resting
                 || self.lacks != kept.lacks
+                || self.agents != kept.agents
                 || self.seen_at - kept.seen_at > Self::TOLD_EVERY
         })
     }

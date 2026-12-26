@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
+use yw_domain::run::spending::{Amount, Measure, RunSpending};
 use yw_domain::run::step::RunStep;
 use yw_domain::run::{
     ChecksTally, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState,
@@ -49,6 +50,7 @@ pub struct ReportBody {
     checks: Option<ChecksBody>,
     reason: Option<String>,
     machine: Option<MachineBody>,
+    spending: Option<SpendingBody>,
 }
 
 #[derive(Deserialize)]
@@ -61,6 +63,21 @@ struct ItemBody {
 struct ChecksBody {
     passed: Option<u32>,
     total: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct SpendingBody {
+    time_ms: Option<MeasureBody>,
+    cost_micros: Option<MeasureBody>,
+    tokens: Option<MeasureBody>,
+    fixes: Option<MeasureBody>,
+}
+
+#[derive(Deserialize)]
+struct MeasureBody {
+    taken: Option<u64>,
+    partial: Option<bool>,
+    limit: Option<u64>,
 }
 
 impl ItemBody {
@@ -85,6 +102,27 @@ impl ChecksBody {
         )
         .map_err(|error| ApiError::invalid_field("checks", &error))
     }
+}
+
+impl SpendingBody {
+    fn spending(self) -> Result<RunSpending, ApiError> {
+        Ok(RunSpending {
+            time_ms: measure("spending.time_ms", self.time_ms)?,
+            cost_micros: measure("spending.cost_micros", self.cost_micros)?,
+            tokens: measure("spending.tokens", self.tokens)?,
+            fixes: measure("spending.fixes", self.fixes)?,
+        })
+    }
+}
+
+/// The measure under `field` of the body.
+fn measure(field: &str, body: Option<MeasureBody>) -> Result<Measure, ApiError> {
+    let body = required(field, body)?;
+    Ok(Measure {
+        taken: required(&format!("{field}.taken"), body.taken)?.into(),
+        partial: body.partial.unwrap_or(false),
+        limit: body.limit.map(Amount::from),
+    })
 }
 
 impl ReportBody {
@@ -117,6 +155,7 @@ impl ReportBody {
                 .as_ref()
                 .map(MachineBody::machine)
                 .transpose()?,
+            spending: self.spending.map(SpendingBody::spending).transpose()?,
         })
     }
 }

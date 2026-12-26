@@ -45,9 +45,9 @@ mod work_recovery;
 /// is beside it, the implementer writes the fix, the reviewer approves. Each call keeps its prompt
 /// and its arguments beside it, as `<implement|review>-prompt-<n>` and `-args-<n>`. A file
 /// `crash-implement` or `crash-review` beside it ends the run's process instead, once; a file
-/// `ask-implement` has the implementer ask a question instead, once; a file `hang-implement` has
-/// the implementer write the fix and then work on until it is ended, and a file `hang-review` the
-/// reviewer. The implementer writes the text of a file `writes-<n>` on its n-th call where there is
+/// `ask-implement` has the implementer ask a question instead, once, or what the file holds; a file
+/// `hang-implement` has the implementer write the fix and then work on until it is ended, and a file
+/// `hang-review` the reviewer. The implementer writes the text of a file `writes-<n>` on its n-th call where there is
 /// one, and answers its reviewer with that of a file `replies-<n>`. What a file `prints-implement`
 /// or `prints-review` holds is printed first, as the events of the agent's work. The files its
 /// prompt names it reads, each into `<implement|review>-read-<name>`.
@@ -68,8 +68,9 @@ if [ -f "$here/crash-$what" ]; then rm "$here/crash-$what"; kill -9 $PPID; exit 
 [ -f "$here/no-hooks" ] || printf '{"session_id":"s-%s","transcript_path":"/home/alice/s.jsonl","cwd":"%s","permission_mode":"default","hook_event_name":"SessionStart","source":"startup"}' $what "$PWD" | "@YW@" hook claude-code session-start > /dev/null 2>&1
 if [ $what = implement ]; then
   if [ -f "$here/ask-implement" ]; then
-    rm "$here/ask-implement"
-    echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"","assumptions":[],"questions":["Is a refund of zero charged a fee?"]},"terminal_reason":"completed"}'
+    asks=$(cat "$here/ask-implement"); rm "$here/ask-implement"
+    [ -n "$asks" ] || asks='["Is a refund of zero charged a fee?"]'
+    echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"","assumptions":[],"questions":'"$asks"'},"terminal_reason":"completed"}'
     exit 0
   fi
   if [ -f "$here/writes-$n" ]; then cat "$here/writes-$n" > refund.rs; else echo 'fn refund() { skip_zero() }' > refund.rs; fi

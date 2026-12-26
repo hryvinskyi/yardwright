@@ -4,6 +4,8 @@
 use std::fmt::Display;
 
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -45,6 +47,18 @@ pub fn parse<T, E: Display>(
     parse: impl FnOnce(&str) -> Result<T, E>,
 ) -> Result<T, ApiError> {
     parse(text).map_err(|reason| ApiError::invalid_field(field, &reason))
+}
+
+/// The field's JSON read as a `T`, or the refusal naming the field and `rule`, the shape it is to have.
+/// What the reading said of it names types of this program, so it goes to the log.
+///
+/// # Errors
+/// [`ApiError::invalid_field`] when the value has another shape or breaks a rule of a part of it.
+pub fn shaped<T: DeserializeOwned>(field: &str, value: Value, rule: &str) -> Result<T, ApiError> {
+    serde_json::from_value(value).map_err(|error| {
+        tracing::debug!(field, %error, "a field was refused");
+        ApiError::invalid_field(field, &rule)
+    })
 }
 
 /// The required field's text parsed by `parse`.

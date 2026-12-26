@@ -269,7 +269,7 @@ fn matching_answer(run: &Run, question: RunQuestion) -> Option<RemoteAnswer> {
     if question.item != run.item()
         || question.run != run.key().as_str()
         || question.turn != run.asked()
-        || question.question != numbered(local).trim_end()
+        || question.question != local.to_string().trim_end()
     {
         return None;
     }

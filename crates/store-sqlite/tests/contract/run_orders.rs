@@ -6,6 +6,10 @@ use super::*;
 use yw_domain::ids::RunOrderId;
 use yw_domain::report::MachineId;
 use yw_domain::retention::RunOrdersPast;
+use yw_domain::run::agents::{
+    AgentChoice, AgentProgramName, AgentWord, MachineAgents, ProfileName, Profiles, RunAgent,
+    RunAgents,
+};
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
 use yw_domain::run::{
@@ -31,6 +35,31 @@ fn checkout(digit: &str) -> CheckoutToken {
     CheckoutToken::parse(&digit.repeat(32)).unwrap()
 }
 
+fn quick() -> ProfileName {
+    ProfileName::parse("quick").unwrap()
+}
+
+/// One agent for both roles, and a profile no run can work with.
+fn agents() -> MachineAgents {
+    let word = |text: &str| Some(AgentWord::parse(text).unwrap());
+    let agent = RunAgent {
+        program: AgentProgramName::parse("Some Agent").unwrap(),
+        model: word("example-1"),
+        effort: None,
+    };
+    let unready = AgentChoice::Unready(RunReason::parse("none is installed").unwrap());
+    MachineAgents {
+        usual: AgentChoice::Ready(RunAgents {
+            implementer: agent.clone(),
+            reviewer: RunAgent {
+                effort: word("high"),
+                ..agent
+            },
+        }),
+        profiles: Profiles::new([(quick(), unready)].into()).unwrap(),
+    }
+}
+
 fn listener(member: MemberId, digit: &str, seen: i64) -> RunListener {
     RunListener {
         member,
@@ -43,6 +72,7 @@ fn listener(member: MemberId, digit: &str, seen: i64) -> RunListener {
         room: 3,
         resting: RestingRuns::new(BTreeSet::from([key(KEY)])).unwrap(),
         lacks: BTreeSet::from([MachineLack::ForgeTool]),
+        agents: Some(agents()),
         seen_at: at(seen),
     }
 }
@@ -53,6 +83,7 @@ fn start(item: ItemId) -> Wanted {
         areas: areas(&["web:billing", "web:search"]),
         seen: ItemDigest::parse(&"d".repeat(64)).unwrap(),
         base: Some(BranchName::parse("release/2").unwrap()),
+        profile: Some(quick()),
     }
 }
 
@@ -120,6 +151,7 @@ async fn seed_run(store: &Arc<dyn Store>) {
             }])
             .unwrap(),
             machine: None,
+            spending: None,
         },
         started_at: at(1),
         reported_at: at(1),
@@ -168,6 +200,7 @@ async fn a_listener_is_one_per_checkout_of_a_member_and_is_replaced_whole(store:
         room: 0,
         resting: RestingRuns::default(),
         lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
+        agents: None,
         seen_at: at(30),
         ..first.clone()
     };

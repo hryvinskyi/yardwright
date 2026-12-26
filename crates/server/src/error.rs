@@ -416,6 +416,7 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::RunWorktreeRequired
         | AppError::RunOrder(
             RunOrderRefused::NobodyListens { .. }
+            | RunOrderRefused::ProfileUnknown { .. }
             | RunOrderRefused::Open { .. }
             | RunOrderRefused::RunOver { .. }
             | RunOrderRefused::Taken { .. }
@@ -487,6 +488,7 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::UnlistedRepository { .. }
         | AppError::BranchNamedTwice { .. }
         | AppError::RunOrder(RunOrderRefused::Key)
+        | AppError::RunAnswerIncomplete
         | AppError::Review(Refusal {
             reason: ReviewRefused::UnknownRepository { .. },
             ..

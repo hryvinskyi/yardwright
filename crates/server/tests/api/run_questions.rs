@@ -181,3 +181,22 @@ async fn only_the_owner_sees_current_turns_with_both_a_keyed_question_and_hold()
         "not_found",
     );
 }
+
+#[tokio::test]
+async fn own_words_left_empty_answer_no_question_that_offers_choices() {
+    let team = Team::new().await;
+    let item = team.world.item(&team.alice, None, "Round the fee").await;
+    let offering = question(1).replace("rate?\n", "rate?\n   a) None\n");
+    note(&team, item, 1, "question", &offering).await;
+    hold(&team, item, 1).await;
+    let answer = format!("{INBOX}/{item}/{RUN}/1/answer");
+    let empty = team
+        .world
+        .post(&team.alice, &answer, json!({"answer": " "}))
+        .await;
+    assert_error(
+        &empty,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "run_answer_incomplete",
+    );
+}

@@ -11,12 +11,12 @@ use yw_domain::item::SendingKey;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunKey;
+use yw_domain::run::questions::Questions;
 use yw_domain::run::words::SaidToRun;
 
 use crate::limits::{Limit, Limits, Spent};
 use crate::outcome::{Checks, Decision, Review};
 use crate::prompts::Given;
-use crate::report::Questions;
 use crate::state::{Assignment, Failure, State, Unfinished};
 
 /// Where a run's work is.
@@ -680,7 +680,7 @@ impl Run {
         self.limits
     }
 
-    /// What it took.
+    /// What it took, with an agent at work now counted as one whose usage is not known.
     pub fn spent(&self) -> Spent {
         if self.agent_in_flight {
             self.spent
@@ -688,6 +688,11 @@ impl Run {
         } else {
             self.spent
         }
+    }
+
+    /// What it took without the agent at work now, whose usage nobody knows before it ends.
+    pub const fn accounted(&self) -> Spent {
+        self.spent
     }
 
     /// Accounts for a completed stage before a checkpointed external effect, without changing

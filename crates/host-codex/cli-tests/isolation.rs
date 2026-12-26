@@ -1,7 +1,8 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use yw_client::credentials::CredentialKey;
@@ -12,8 +13,8 @@ use yw_domain::ids::ItemId;
 use yw_domain::project::ProjectSlug;
 use yw_domain::radar::BranchName;
 use yw_run::{Questions, Run, RunKey, Spent, Step, Workplace};
-use yw_run_local::{Progress, RunSettings};
-use yw_test_server::{TestServer, two_repositories};
+use yw_run_local::{Progress, RunFile};
+use yw_test_server::{Person, TestServer, two_repositories};
 
 use crate::support::succeeded;
 
@@ -23,8 +24,18 @@ struct Sandbox {
     root: tempfile::TempDir,
     checkout: PathBuf,
     runs: PathBuf,
-    token: String,
-    _server: TestServer,
+    alice: Person,
+    server: TestServer,
+}
+
+/// A process that ends with the test.
+struct Ends(Child);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 impl Sandbox {
@@ -59,8 +70,8 @@ impl Sandbox {
             root,
             checkout,
             runs,
-            token: alice.token,
-            _server: server,
+            alice,
+            server,
         };
         sandbox.git(&["init", "-qb", "main"]);
         sandbox.git(&["remote", "add", "origin", "https://github.com/acme/api.git"]);
@@ -111,12 +122,14 @@ impl Sandbox {
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
     }
 
+    fn yw_process(&self, args: &[&str]) -> Command {
+        let mut command = self.process(env!("CARGO_BIN_EXE_yw"));
+        command.env("YW_TOKEN", &self.alice.token).args(args);
+        command
+    }
+
     fn yw(&self, args: &[&str]) -> Output {
-        self.process(env!("CARGO_BIN_EXE_yw"))
-            .env("YW_TOKEN", &self.token)
-            .args(args)
-            .output()
-            .unwrap()
+        self.yw_process(args).output().unwrap()
     }
 
     fn item(&self) -> String {
@@ -178,9 +191,8 @@ impl Sandbox {
 }
 
 fn preparing(key: &RunKey, item: &str) -> Run {
-    let limits = RunSettings::parse(&format!("[run]\n{SETTINGS}"))
-        .unwrap()
-        .limits;
+    let file = RunFile::parse(&format!("[run]\n{SETTINGS}")).unwrap();
+    let limits = file.settings.limits;
     Run::new(key.clone(), ItemId(item.parse().unwrap()), limits)
 }
 
@@ -249,6 +261,37 @@ fn naming_the_unverified_implementer_refuses_before_starting_a_run() {
 #[test]
 fn naming_the_unverified_reviewer_refuses_before_starting_a_run() {
     assert_start_is_refused("reviewer");
+}
+
+#[test]
+fn a_machine_that_listens_offers_no_agent_whose_isolation_it_cannot_prove() {
+    let sandbox = Sandbox::new();
+    sandbox.settings("implementer = 'claude-code'\nreviewer = 'claude-code'");
+    let settings = sandbox.checkout.join(".git/yw/run.toml");
+    let usual = fs::read_to_string(&settings).unwrap();
+    let apart = "[run.profiles.apart]\nimplementer = 'codex'\n";
+    fs::write(&settings, format!("{usual}\n{apart}")).unwrap();
+    let mut listening = sandbox.yw_process(&["run", "listen"]);
+    listening
+        .env("YW_CODEX_ROOT", sandbox.root.path().join("missing-root"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _listener = Ends(listening.spawn().unwrap());
+    let browser = sandbox.server.browser(&sandbox.alice).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let agents = loop {
+        let control: Value = browser.read("/ui/api/run-control").unwrap();
+        if let Some(listener) = control["listeners"].get(0) {
+            break listener["agents"].clone();
+        }
+        assert!(Instant::now() < deadline, "it never listened: {control}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(agents[0]["why"], Value::Null);
+    assert_eq!(agents[1]["profile"], "apart");
+    let why = agents[1]["why"].as_str().unwrap();
+    assert!(why.contains("isolation could not be verified"), "{why}");
 }
 
 #[test]

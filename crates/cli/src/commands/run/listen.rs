@@ -3,6 +3,7 @@
 //! do each thing, so that nothing it began ends with it.
 
 mod attendants;
+mod crews;
 mod decide;
 mod desk;
 mod equipment;
@@ -29,6 +30,7 @@ use yw_domain::session::CheckoutToken;
 use yw_run::RunKey;
 
 use attendants::{Aim, News};
+use crews::Crews;
 pub(super) use decide::Standing;
 use decide::{Step, is_fresh};
 use desk::{Desk, Place};
@@ -52,8 +54,8 @@ const NOT_BEGUN: &str = "yw run listen ended before it started it.";
 /// work on this machine. The runs at work then go on.
 ///
 /// # Errors
-/// A [`Failure`] when no run could start here, when another process listens in this checkout, or
-/// when asking the server again would not mend its refusal.
+/// A [`Failure`] when no run could start here, whatever its agents, when another process listens in
+/// this checkout, or when asking the server again would not mend its refusal.
 pub async fn listen(at_once: u32, ctx: &Context) -> Result<(), Failure> {
     let checkout = work::ready(ctx)?;
     let mut ctx = ctx.clone();
@@ -67,11 +69,13 @@ pub async fn listen(at_once: u32, ctx: &Context) -> Result<(), Failure> {
     let token = seat.place.token.clone();
     let equipment = Equipment::of(seat.place.checkout.clone());
     let mut listener = Listener {
+        ctx,
         connection: &connection,
         machine: seat.machine,
         repository: seat.repository,
         desk: Desk::new(seat.place, at_once, ctx)?,
         equipment,
+        crews: Crews::default(),
         stop,
         asked: false,
         listens: false,
@@ -184,11 +188,13 @@ impl Drop for Turn {
 }
 
 struct Listener<'a> {
+    ctx: &'a Context,
     connection: &'a Connection,
     machine: RunMachine,
     repository: RepoId,
     desk: Desk,
     equipment: Equipment,
+    crews: Crews,
     stop: watch::Receiver<bool>,
     /// Whether the server may know that this checkout listens.
     asked: bool,
@@ -230,6 +236,12 @@ impl Listener<'_> {
         if news {
             println!("{}", equipment::told(&lacks));
         }
+        let Some((agents, news)) = within_grace(&self.stop, self.crews.look(self.ctx)).await else {
+            return Ok(());
+        };
+        if let Some(news) = news {
+            println!("{news}");
+        }
         let here = self.desk.look();
         let listening = ListenRequest {
             machine: self.machine.clone(),
@@ -237,6 +249,7 @@ impl Listener<'_> {
             room: here.room(),
             resting: here.resting(),
             lacks,
+            agents,
         };
         self.asked = true;
         let asked = self
@@ -417,23 +430,21 @@ impl Listener<'_> {
     }
 
     fn went(&self, wanted: &Wanted, word: &Word) -> String {
-        match (wanted, word) {
-            (Wanted::Start { item, .. }, Word::Refused { why, .. }) => not_started(*item, why),
-            (Wanted::Stop { run }, Word::Refused { why, .. }) => self.not_stopped(run, why),
-            (Wanted::Resume { run }, Word::Refused { why, .. }) => self.not_resumed(run, why),
-            (Wanted::BringInBase { run }, Word::Refused { why, .. }) => {
-                self.not_brought_in(run, why)
-            }
-            (Wanted::Start { item, run, .. }, Word::Begun) => {
+        match (wanted, word.in_full()) {
+            (Wanted::Start { item, .. }, Some(why)) => not_started(*item, why),
+            (Wanted::Stop { run }, Some(why)) => self.not_stopped(run, why),
+            (Wanted::Resume { run }, Some(why)) => self.not_resumed(run, why),
+            (Wanted::BringInBase { run }, Some(why)) => self.not_brought_in(run, why),
+            (Wanted::Start { item, run, .. }, None) => {
                 format!("#{item}: run {run} started.")
             }
-            (Wanted::Stop { run }, Word::Begun) => {
+            (Wanted::Stop { run }, None) => {
                 format!("{}run {run} stopped.", of_item(self.desk.item(run)))
             }
-            (Wanted::Resume { run }, Word::Begun) => {
+            (Wanted::Resume { run }, None) => {
                 format!("{}run {run} goes on.", of_item(self.desk.item(run)))
             }
-            (Wanted::BringInBase { run }, Word::Begun) => {
+            (Wanted::BringInBase { run }, None) => {
                 format!(
                     "{}run {run} brings its base in.",
                     of_item(self.desk.item(run))

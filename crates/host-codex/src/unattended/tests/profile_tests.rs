@@ -55,7 +55,7 @@ fn the_implementation_schema_distinguishes_questions_from_finished_work() {
     let question = r#"{"type":"item.completed","item":{"type":"agent_message","text":"{\"summary\":\"\",\"assumptions\":[],\"questions\":[\"Which fee?\"]}"}}
 {"type":"turn.completed"}"#;
     assert!(
-        matches!(read(IMPLEMENT, true, question).said, Said::Asked(q) if q.all()==["Which fee?"])
+        matches!(read(IMPLEMENT, true, question).said, Said::Asked(q) if q.all()[0].text() == "Which fee?")
     );
     let session = AgentSession {
         id: "resume-test".into(),

@@ -9,9 +9,12 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::Duration;
 
+use yw_domain::run::agents::AgentWord;
+use yw_domain::run::questions::Questions;
+
 use crate::limits::Money;
 use crate::outcome::Review;
-use crate::report::{Questions, Report};
+use crate::report::Report;
 use crate::steps::{Silent, StepReader};
 
 /// A program that works as an agent with no person at it.
@@ -89,7 +92,7 @@ pub struct AgentIsolation {
 }
 
 /// Why an isolated program cannot be started or its output trusted.
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Copy, Error)]
 #[error("isolation could not be verified: {0}")]
 pub struct AgentIsolationError(pub &'static str);
 
@@ -134,12 +137,8 @@ impl AgentProfile {
     /// # Errors
     /// An override is malformed.
     pub fn validate(&self) -> Result<(), ProfileError> {
-        if self.model.as_ref().is_some_and(|model| {
-            !model.starts_with(|c: char| c.is_ascii_alphanumeric())
-                || !model
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "-._/:".contains(c))
-        }) {
+        let model = self.model.as_deref();
+        if model.is_some_and(|model| AgentWord::parse(model).is_err()) {
             return Err(ProfileError::Model);
         }
         if self.reasoning_effort.as_ref().is_some_and(|effort| {

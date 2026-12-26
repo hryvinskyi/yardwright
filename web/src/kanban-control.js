@@ -11,6 +11,18 @@ import { count, id, list, nullable, oneOf, record, text } from './shape.js';
 /** @typedef {import('./kanban-cards.js').RunTag} RunTag */
 
 /**
+ * An agent as a machine names it: its program, and the model and the effort it is told to use, `null`
+ * for the program's own.
+ * @typedef {{ program: string, model: string | null, effort: string | null }} Agent
+ */
+
+/**
+ * The two agents a run can be started with: those a profile names, or, under no name, those of a run
+ * that names none. While no run can work with them it says why.
+ * @typedef {{ profile: string | null, does: Agent, reviews: Agent, why: null } | { profile: string | null, does: null, reviews: null, why: string }} Pair
+ */
+
+/**
  * A checkout on one of the viewer's machines that listens for what is asked on the board.
  * @typedef {object} Machine
  * @property {string} listener the checkout, which a request names
@@ -20,6 +32,8 @@ import { count, id, list, nullable, oneOf, record, text } from './shape.js';
  * @property {number} room how many more runs it takes now
  * @property {readonly string[]} resting the runs of that machine that no process carries
  * @property {readonly Lack[]} lacks what it lacks to open the pull request of a run
+ * @property {readonly Pair[]} agents those a run can be started with, the ones under no name first; none
+ *   when the machine does not say
  */
 
 /**
@@ -70,6 +84,26 @@ const STANDINGS = ['waiting', 'taken', 'refused', 'lapsed', 'unheard'];
 /** @type {readonly Lack[]} */
 const LACKS = ['forge_tool', 'forge_sign_in'];
 
+/** @type {import('./shape.js').Parse<Agent>} */
+const agent = (value, path) => {
+  const raw = record(value, path);
+  return {
+    program: text(raw.program, `${path}.program`),
+    model: nullable(text)(raw.model, `${path}.model`),
+    effort: nullable(text)(raw.effort, `${path}.effort`),
+  };
+};
+
+/** @type {import('./shape.js').Parse<Pair>} */
+const pair = (value, path) => {
+  const raw = record(value, path);
+  const profile = nullable(text)(raw.profile, `${path}.profile`);
+  const why = nullable(text)(raw.why, `${path}.why`);
+  return why === null
+    ? { profile, does: agent(raw.implementer, `${path}.implementer`), reviews: agent(raw.reviewer, `${path}.reviewer`), why }
+    : { profile, does: null, reviews: null, why };
+};
+
 /** @type {import('./shape.js').Parse<Machine>} */
 const machine = (value, path) => {
   const raw = record(value, path);
@@ -81,6 +115,7 @@ const machine = (value, path) => {
     room: count(raw.room, `${path}.room`),
     resting: list(text)(raw.resting, `${path}.resting`),
     lacks: list(oneOf(LACKS))(raw.lacks, `${path}.lacks`),
+    agents: list(pair)(raw.agents, `${path}.agents`),
   };
 };
 

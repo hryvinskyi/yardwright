@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use yw_domain::review::PrRef;
 use yw_domain::run::RunState;
+use yw_domain::run::questions::Questions;
 
 use crate::limits::Limit;
-use crate::report::Questions;
 
 /// Where a run stands. Each state before [`State::WaitingForPerson`] names the work to do next, so
 /// a run picked up after a crash does the work of its state again.

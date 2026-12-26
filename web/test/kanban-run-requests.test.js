@@ -20,10 +20,10 @@ const SENT = [
     { method: 'POST', path: '/run-orders', body: { kind: 'start', item: 7, areas: ['web:cart'], listener: LISTENER, seen: SEEN } },
   ],
   [
-    'a branch to work from is named only when the person wrote one',
+    'a branch to work from and the profile of the agents are named only when the person chose them',
     'claim',
-    [['who', 'agents'], ['listener', LISTENER], ['seen', SEEN], ['base', 'release/2']],
-    { method: 'POST', path: '/run-orders', body: { kind: 'start', item: 7, areas: [], listener: LISTENER, seen: SEEN, base: 'release/2' } },
+    [['who', 'agents'], ['listener', LISTENER], ['seen', SEEN], ['base', 'release/2'], ['profile', 'quick']],
+    { method: 'POST', path: '/run-orders', body: { kind: 'start', item: 7, areas: [], listener: LISTENER, seen: SEEN, base: 'release/2', profile: 'quick' } },
   ],
   ['a claim that does not say who works on it sends nothing', 'claim', [['area', 'web:cart']], null],
   ['a stop names the run, and not the item', 'stop', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'stop', run: RUN } }],

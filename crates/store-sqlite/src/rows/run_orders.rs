@@ -11,6 +11,7 @@ use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::report::MachineId;
 use yw_domain::retention::RunOrdersPast;
+use yw_domain::run::agents::ProfileName;
 use yw_domain::run::listener::{RunListener, RunMachine};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
 use yw_domain::run::{RunKey, RunReason};
@@ -32,7 +33,7 @@ const BRING_IN_BASE: &str = "bring_in_base";
 macro_rules! order_columns {
     () => {
         "id, member_id, listener, host, kind, item_id, run, areas, seen, placed_at, taken_at, \
-         made_run, refused_at, why, base"
+         made_run, refused_at, why, base, profile"
     };
 }
 
@@ -50,6 +51,7 @@ fn listener(row: &SqliteRow) -> StoreResult<RunListener> {
         room: u32::try_from(room).map_err(|error| f.bad("room", error))?,
         resting: f.json("resting")?,
         lacks: f.json("lacks")?,
+        agents: f.opt_json("agents")?,
         seen_at: f.time("seen_at")?,
     })
 }
@@ -61,6 +63,7 @@ fn wanted(f: &Fields<'_>) -> StoreResult<Wanted> {
             areas: f.json("areas")?,
             seen: f.parse("seen", ItemDigest::parse)?,
             base: f.opt_parse("base", BranchName::parse)?,
+            profile: f.opt_parse("profile", ProfileName::parse)?,
         }),
         STOP => Ok(Wanted::Stop {
             run: f.parse("run", RunKey::parse)?,
@@ -111,8 +114,8 @@ impl RunOrderRows for SqliteTx {
         member: MemberId,
     ) -> StoreResult<Vec<RunListener>> {
         let statement = sqlx::query(
-            "SELECT member_id, checkout, machine, host, repository, room, resting, seen_at, lacks \
-             FROM run_listeners WHERE project_id = ?1 AND member_id = ?2 ORDER BY checkout",
+            "SELECT member_id, checkout, machine, host, repository, room, resting, seen_at, lacks, \
+             agents FROM run_listeners WHERE project_id = ?1 AND member_id = ?2 ORDER BY checkout",
         )
         .bind(int(project.get())?)
         .bind(int(member.get())?);
@@ -126,13 +129,13 @@ impl RunOrderRows for SqliteTx {
     ) -> StoreResult<()> {
         let statement = sqlx::query(
             "INSERT INTO run_listeners (project_id, member_id, checkout, machine, host, \
-             repository, room, resting, seen_at, lacks) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+             repository, room, resting, seen_at, lacks, agents) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
              ON CONFLICT (project_id, member_id, checkout) DO UPDATE SET \
              machine = excluded.machine, host = excluded.host, \
              repository = excluded.repository, room = excluded.room, \
              resting = excluded.resting, seen_at = excluded.seen_at, \
-             lacks = excluded.lacks",
+             lacks = excluded.lacks, agents = excluded.agents",
         )
         .bind(int(project.get())?)
         .bind(int(listener.member.get())?)
@@ -143,7 +146,8 @@ impl RunOrderRows for SqliteTx {
         .bind(i64::from(listener.room))
         .bind(json(&listener.resting)?)
         .bind(nanos(listener.seen_at)?)
-        .bind(json(&listener.lacks)?);
+        .bind(json(&listener.lacks)?)
+        .bind(listener.agents.as_ref().map(json).transpose()?);
         self.run(statement).await?;
         Ok(())
     }
@@ -201,19 +205,26 @@ impl RunOrderRows for SqliteTx {
 
     async fn save_run_order(&mut self, project: ProjectId, order: &RunOrder) -> StoreResult<()> {
         let none = BTreeSet::new();
-        let (kind, item, run, areas, seen, base) = match &order.wanted {
+        let about = |kind, run| (kind, None, Some(run), &none, None, None, None);
+        let (kind, item, run, areas, seen, base, profile) = match &order.wanted {
             Wanted::Start {
                 item,
                 areas,
                 seen,
                 base,
-            } => {
-                let item = Some(int(item.get())?);
-                (START, item, None, areas, Some(seen), base.as_ref())
-            }
-            Wanted::Stop { run } => (STOP, None, Some(run), &none, None, None),
-            Wanted::Resume { run } => (RESUME, None, Some(run), &none, None, None),
-            Wanted::BringInBase { run } => (BRING_IN_BASE, None, Some(run), &none, None, None),
+                profile,
+            } => (
+                START,
+                Some(int(item.get())?),
+                None,
+                areas,
+                Some(seen),
+                base.as_ref(),
+                profile.as_ref(),
+            ),
+            Wanted::Stop { run } => about(STOP, run),
+            Wanted::Resume { run } => about(RESUME, run),
+            Wanted::BringInBase { run } => about(BRING_IN_BASE, run),
         };
         let (taken_at, made_run, refused_at, why) = match &order.state {
             OrderState::Waiting => (None, None, None, None),
@@ -222,15 +233,15 @@ impl RunOrderRows for SqliteTx {
         };
         let statement = sqlx::query(
             "INSERT INTO run_orders (id, project_id, member_id, listener, host, kind, item_id, \
-             run, areas, seen, placed_at, taken_at, made_run, refused_at, why, base) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) \
+             run, areas, seen, placed_at, taken_at, made_run, refused_at, why, base, profile) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
              ON CONFLICT (id) DO UPDATE SET project_id = excluded.project_id, \
              member_id = excluded.member_id, listener = excluded.listener, \
              host = excluded.host, kind = excluded.kind, item_id = excluded.item_id, \
              run = excluded.run, areas = excluded.areas, seen = excluded.seen, \
              placed_at = excluded.placed_at, taken_at = excluded.taken_at, \
              made_run = excluded.made_run, refused_at = excluded.refused_at, \
-             why = excluded.why, base = excluded.base",
+             why = excluded.why, base = excluded.base, profile = excluded.profile",
         )
         .bind(int(order.id.get())?)
         .bind(int(project.get())?)
@@ -247,7 +258,8 @@ impl RunOrderRows for SqliteTx {
         .bind(made_run.map(RunKey::as_str))
         .bind(opt_nanos(refused_at)?)
         .bind(why.map(RunReason::as_str))
-        .bind(base.map(BranchName::as_str));
+        .bind(base.map(BranchName::as_str))
+        .bind(profile.map(ProfileName::as_str));
         self.run(statement).await?;
         Ok(())
     }

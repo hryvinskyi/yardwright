@@ -8,8 +8,8 @@
  * put it, and an area they add decides which machine fits while it is ticked. The form of a stop names
  * the machine that does not listen and lets it go once that machine listens. A run nothing works on
  * says so, and goes on from its window. A machine that could not open a pull request is not given an
- * item until it can, and the branch the person names goes with the request. The base is brought into
- * the branch of a run whose pull request waits.
+ * item until it can, and the branch the person names goes with the request. The agents a machine names
+ * are chosen by their profile. The base is brought into the branch of a run whose pull request waits.
  */
 
 import { expect, test } from './fixtures.js';
@@ -272,6 +272,47 @@ test('a machine that is not signed in to the forge is given an item once it is, 
   await expect(form).toHaveCount(0);
   const waiting = await listenForRuns(url, token, CHECKOUTS.alice, MAC);
   expect(waiting.map(({ kind, base }) => ({ kind, base }))).toEqual([{ kind: 'start', base: 'release/2' }]);
+});
+
+test('an item is given to the agents of a profile, and one no run can work with is out of reach and says why', async ({ page, yw }) => {
+  const item = await readyItem(yw);
+  const { url, adminToken: token } = yw;
+  const reviewer = { program: 'Other Agent', effort: 'high' };
+  const ready = (/** @type {string} */ model) => ({ ready: { implementer: { program: 'Some Agent', model }, reviewer } });
+  const agents = { usual: ready('example-1'), profiles: { odd: { unready: 'no agent named nobody is known' }, quick: ready('example-2') } };
+  await listenForRuns(url, token, CHECKOUTS.alice, MAC, { agents });
+  await openBoard(page, yw, item);
+  await dialog(page, 'Item widgets#42').getByRole('button', { name: 'Claim it…' }).click();
+
+  const which = dialog(page, 'Claim widgets#42').getByRole('group', { name: 'Which agents' });
+  await expect(which.getByRole('radio', { name: 'As the machine is set Work: Some Agent · example-1 Review: Other Agent · high' })).toBeChecked();
+  await expect(which.getByRole('radio', { name: 'odd No agent named nobody is known.' })).toBeDisabled();
+  await which.getByRole('radio', { name: 'quick' }).check();
+  await dialog(page, 'Claim widgets#42').getByRole('button', { name: 'Claim', exact: true }).click();
+  await expect(dialog(page, 'Claim widgets#42')).toHaveCount(0);
+  const waiting = await listenForRuns(url, token, CHECKOUTS.alice, MAC, { agents });
+  expect(waiting.map(({ kind, profile }) => ({ kind, profile }))).toEqual([{ kind: 'start', profile: 'quick' }]);
+});
+
+test('a chosen profile the machine names no more gives way to the agents the machine is set to', async ({ page, yw }) => {
+  const item = await readyItem(yw);
+  const { url, adminToken: token } = yw;
+  const ready = { ready: { implementer: { program: 'Some Agent' }, reviewer: { program: 'Other Agent' } } };
+  await listenForRuns(url, token, CHECKOUTS.alice, MAC, { agents: { usual: ready, profiles: { quick: ready } } });
+  await openBoard(page, yw, item);
+  await dialog(page, 'Item widgets#42').getByRole('button', { name: 'Claim it…' }).click();
+  const form = dialog(page, 'Claim widgets#42');
+  const which = form.getByRole('group', { name: 'Which agents' });
+  await which.getByRole('radio', { name: 'quick' }).check();
+
+  const agents = { usual: ready };
+  await listenForRuns(url, token, CHECKOUTS.alice, MAC, { agents });
+  await expect(form.getByText(`${MAC.host} names no profile quick any more. Choose other agents.`)).toBeVisible();
+  await which.getByRole('radio', { name: 'As the machine is set' }).check();
+  await form.getByRole('button', { name: 'Claim', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  const waiting = await listenForRuns(url, token, CHECKOUTS.alice, MAC, { agents });
+  expect(waiting.map(({ kind, profile }) => ({ kind, profile: profile ?? null }))).toEqual([{ kind: 'start', profile: null }]);
 });
 
 test('the base is brought into the branch of a run whose pull request waits, from the branches of its item', async ({ page, yw }) => {

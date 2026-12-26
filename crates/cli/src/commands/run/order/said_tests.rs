@@ -12,8 +12,6 @@ fn hidden() -> Vec<PathBuf> {
 
 #[test]
 fn a_refusal_leaves_the_machine_as_one_sentence_that_names_no_place_on_it() {
-    let said =
-        |code: &str, message: &str| for_the_server(&Failure::config(code, message), &hidden());
     for (what, message, sentence) in [
         (
             "nothing to hide",
@@ -46,15 +44,6 @@ fn a_refusal_leaves_the_machine_as_one_sentence_that_names_no_place_on_it() {
             "The file run.toml is not valid: line 3.",
         ),
     ] {
-        assert_eq!(said("some_code", message), sentence, "{what}");
+        assert_eq!(for_the_server(message, &hidden()), sentence, "{what}");
     }
-}
-
-#[test]
-fn what_a_program_printed_stays_on_the_machine() {
-    let failure = Failure::refused("forge_publication", "Gh refused: token abc123");
-    assert_eq!(
-        for_the_server(&failure, &hidden()),
-        "The forge did not do what the run asked of it."
-    );
 }

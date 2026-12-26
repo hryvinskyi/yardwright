@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::{Duration, OffsetDateTime};
 
+use super::agents::ProfileName;
 use super::listener::{RunListener, RunMachine};
 use super::{KeptRun, RunKey, RunReason, RunState};
 use crate::area::QualifiedArea;
@@ -59,6 +60,9 @@ pub enum Wanted {
         seen: ItemDigest,
         /// The branch the run is to work from; `None` for the one its machine's settings name.
         base: Option<BranchName>,
+        /// The profile whose agents are to do the work; `None` for those its machine gives a run
+        /// that names none.
+        profile: Option<ProfileName>,
     },
     /// A run stops.
     Stop {

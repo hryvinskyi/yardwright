@@ -28,7 +28,8 @@
 {% for q in questions %}
 <section class="question" aria-labelledby="turn-{{ q.item }}-{{ q.run }}-{{ q.turn }}">
   <h2 id="turn-{{ q.item }}-{{ q.run }}-{{ q.turn }}"><a href="/ui/items/{{ q.item }}">Item #{{ q.item }}</a> <span class="mono">{{ q.run }} · Turn {{ q.turn }}</span></h2>
-  <p class="question__text">{{ q.question }}</p>
+  {% let choosing = q.to_choose_from() %}
+  {% if choosing.is_none() || shell.moved.is_some() %}<p class="question__text">{{ q.question }}</p>{% endif %}
   {% if let Some(reply) = q.answer %}
   <div class="question__reply"><strong>Answer saved</strong><p class="question__text">{{ reply }}</p>
     <p class="faint">Waiting for the local runner to pick it up. Your answer stays here while that machine is offline.</p>
@@ -36,7 +37,25 @@
   {% else if shell.moved.is_none() %}
   <form method="post" action="/ui/questions/{{ q.item }}/{{ q.run }}/{{ q.turn }}/answer">
     <input type="hidden" name="csrf" value="{{ shell.csrf }}">
+    {% if let Some(asked) = choosing %}
+    {% for question in asked.all() %}
+    {% let number = loop.index %}
+    {% if question.choices().is_empty() %}
+    <p class="question__text question__asked">{{ number }}. {{ question.text() }}</p>
+    {% else %}
+    <fieldset class="choices">
+      <legend>{{ number }}. {{ question.text() }}</legend>
+      {% for choice in question.choices() %}
+      <label class="choice"><input type="radio" name="choice-{{ number }}" value="{{ loop.index }}" required><span>{{ choice }}</span></label>
+      {% endfor %}
+      <label class="choice"><input type="radio" name="choice-{{ number }}" value="" required><span>In my own words, below</span></label>
+    </fieldset>
+    {% endif %}
+    {% endfor %}
+    <label>In your own words<textarea name="answer" data-own-words{% if asked.need_words() %} required{% endif %} rows="3" placeholder="{% if asked.need_words() %}Tell the agent how to proceed{% else %}What the choices leave out{% endif %}"></textarea></label>
+    {% else %}
     <label>Your answer<textarea name="answer" required rows="3" placeholder="Tell the agent how to proceed"></textarea></label>
+    {% endif %}
     <div class="question__foot"><span>Saved in the item's notes. Leave out passwords and tokens.</span>
       <button class="btn btn--pri" type="submit">Send answer</button></div>
   </form>

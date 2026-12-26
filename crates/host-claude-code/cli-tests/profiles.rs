@@ -124,3 +124,47 @@ fn unsupported_effort_is_refused_before_claim_or_agent() {
     assert_eq!(lab.item_json(&item)["claim"], Value::Null);
     assert_eq!(lab.calls("implement"), 0);
 }
+
+/// A profile that has the work done by another model.
+const QUICK: &str = "[run.profiles.quick.implementer_profile]\nmodel = \"example-quick\"\nreasoning_effort = \"low\"";
+
+#[test]
+fn a_run_works_with_the_agents_of_the_profile_it_is_started_with_and_goes_on_only_with_them() {
+    let lab = lab(true);
+    let usual = "[run.implementer_profile]\nmodel = \"example-usual\"";
+    configured(&lab, &format!("{usual}\n{QUICK}"));
+    fs::write(lab.bin.join("ask-implement"), "").unwrap();
+    let item = lab.item(55, "Skip refunds of zero");
+    let unknown = lab.yw(&["run", &item, "--profile", "quik"]);
+    assert!(!unknown.status.success());
+    let why = text(&unknown.stderr);
+    assert!(why.contains("no profile quik. They name quick."), "{why}");
+    assert_eq!(lab.item_json(&item)["claim"], Value::Null);
+
+    let asked = lab.yw(&["run", &item, "--profile", "quick"]);
+    assert!(asked.status.success(), "{}", text(&asked.stderr));
+    let args = |call: u32| {
+        let file = lab.bin.join(format!("implement-args-{call}"));
+        fs::read_to_string(file).unwrap()
+    };
+    let quick = "--model example-quick --effort low";
+    assert!(args(1).contains(quick), "{}", args(1));
+
+    let path = lab.api.join(".git/yw/run.toml");
+    let whole = fs::read_to_string(&path).unwrap();
+    fs::write(&path, whole.replace(QUICK, "")).unwrap();
+    let key = Lab::key(&asked);
+    let answer = || lab.yw(&["run", "answer", &key, "No fee: skip it."]);
+    let gone = answer();
+    assert!(!gone.status.success());
+    let why = text(&gone.stderr);
+    assert!(why.contains("the agents of the profile quick"), "{why}");
+    assert_eq!(lab.calls("implement"), 1);
+
+    fs::write(&path, whole).unwrap();
+    let answered = answer();
+    assert!(answered.status.success(), "{}", text(&answered.stderr));
+    assert!(args(2).contains(quick), "{}", args(2));
+    let ended = text(&answered.stdout);
+    assert!(ended.contains("waits for you on"), "{ended}");
+}

@@ -9,6 +9,7 @@ use serde_json::json;
 use yw_domain::member::Role;
 use yw_test_server::Browser;
 
+use super::checks::append;
 use super::*;
 
 /// How long anything a test waits for may take.
@@ -329,6 +330,79 @@ fn a_run_asked_for_from_another_branch_works_from_it_proposes_to_it_and_stays_wi
 }
 
 #[test]
+fn a_machine_tells_its_profiles_and_a_run_asked_for_with_one_works_with_its_agents() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    append(
+        &lab,
+        "[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'\n[run.profiles.odd]\nimplementer = '/srv/alice/agent'\n",
+    );
+    let (_, item) = new_item(&lab, 212);
+    let mut listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    let mut order = start_of(&browser, item, &[]);
+    let told = control(&browser)["listeners"][0]["agents"].clone();
+    let model = |at: usize| (&told[at]["profile"], &told[at]["implementer"]["model"]);
+    assert_eq!(model(0), (&Value::Null, &Value::Null));
+    assert_eq!(told[0]["implementer"]["program"], "Claude Code");
+    assert_eq!(model(1), (&json!("odd"), &Value::Null));
+    let why = told[1]["why"].as_str().unwrap();
+    assert!(why.contains("a program yw does not run"), "{why}");
+    assert!(!why.contains("alice"), "{why}");
+    assert_eq!(model(2), (&json!("quick"), &json!("example-quick")));
+
+    order["profile"] = json!("quick");
+    ask(&browser, &order);
+    let key = listener.started(item);
+    until("the pull request is open", || {
+        stands(&lab, item, &key) == Some(yw_domain::run::RunState::WaitingForPerson)
+    });
+    let args = fs::read_to_string(lab.bin.join("implement-args-1")).unwrap();
+    assert!(args.contains("--model example-quick"), "{args}");
+}
+
+#[test]
+fn a_machine_that_has_the_agents_of_a_profile_alone_listens_and_says_why_the_usual_ones_are_out() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let settings = lab.api.join(".git/yw/run.toml");
+    let usual = fs::read_to_string(&settings).unwrap();
+    let missing = usual.replace("implementer = \"claude-code\"", "implementer = \"nobody\"");
+    assert_ne!(missing, usual);
+    let quick = "[run.profiles.quick]\nimplementer = 'claude-code'\n";
+    fs::write(&settings, format!("{missing}\n{quick}")).unwrap();
+    let _listener = Listener::start(&lab, &[]);
+    let told = control(&browser(&lab))["listeners"][0]["agents"].clone();
+    assert!(told[0]["why"].is_string(), "{told}");
+    assert_eq!(told[1]["profile"], "quick");
+    assert_eq!(told[1]["why"], Value::Null);
+}
+
+#[test]
+fn run_settings_that_break_while_a_machine_listens_leave_it_no_agents_to_offer_until_they_are_mended()
+ {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let settings = lab.api.join(".git/yw/run.toml");
+    let sound = fs::read_to_string(&settings).unwrap();
+    let mut listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    let agents = || control(&browser)["listeners"][0]["agents"].clone();
+    assert_eq!(agents()[0]["why"], Value::Null);
+
+    fs::write(&settings, format!("{sound}\nsecret = 'example'\n")).unwrap();
+    let said = listener.says("No run can be started from the board");
+    assert!(said.contains("run.toml"), "{said}");
+    until("the board knows", || agents()[0]["why"].is_string());
+    let why = agents()[0]["why"].as_str().unwrap().to_owned();
+    assert!(!why.contains("secret") && !why.contains(".git"), "{why}");
+
+    fs::write(&settings, sound).unwrap();
+    listener.says("The run settings can be used again");
+    until("the board knows", || agents()[0]["why"] == Value::Null);
+}
+
+#[test]
 fn a_machine_whose_gh_is_not_signed_in_says_so_until_it_is() {
     let lab = lab(true);
     let _ends = Ends(&lab);
@@ -602,11 +676,16 @@ fn ctrl_c_names_the_run_that_goes_on_and_the_browser_sees_the_machine_no_more() 
     assert!(agent_runs(&lab));
 }
 
-/// The one order of the browser's, once the machine said why it did not carry it out.
-fn refusal(browser: &Browser) -> Value {
+/// The order of the item, once the machine said why it did not carry it out.
+fn refusal(browser: &Browser, item: u64) -> Value {
     let mut shown = Value::Null;
     until("the order is refused", || {
-        shown = control(browser)["orders"][0].clone();
+        let control = control(browser);
+        let mut orders = control["orders"].as_array().unwrap().iter();
+        shown = orders
+            .find(|order| order["item"] == item)
+            .cloned()
+            .unwrap_or_default();
         shown["standing"] == "refused"
     });
     shown
@@ -623,7 +702,7 @@ fn a_run_whose_claim_is_refused_ends_and_says_who_is_in_the_way() {
     ask_to_start(&browser, item, &["api:billing"]);
 
     let line = listener.says(&format!("#{item}: not started: "));
-    let shown = refusal(&browser);
+    let shown = refusal(&browser, item);
     let why = shown["why"].as_str().unwrap();
     assert!(why.contains("bob"), "{why}");
     assert_eq!(line, format!("#{item}: not started: {why}"));
@@ -644,7 +723,7 @@ fn a_run_that_fails_before_its_claim_is_over_and_the_item_can_be_asked_for_again
     lab.server.refuse_once("GET", "/v1/worktrees");
     ask_to_start(&browser, item, &[]);
     listener.says(&format!("#{item}: not started: "));
-    refusal(&browser);
+    refusal(&browser, item);
     let failed = runs(&lab).pop().unwrap();
     let key = failed.file_name().unwrap().to_str().unwrap();
     assert!(state_of(&lab, key).get("failed").is_some());
@@ -701,7 +780,7 @@ fn a_run_that_died_before_it_heard_of_its_claim_goes_on_with_that_claim_when_ask
 fn a_run_that_could_not_learn_what_it_was_told_does_not_count_as_going_on() {
     let lab = lab(true);
     let _ends = Ends(&lab);
-    let (item, _) = new_item(&lab, 220);
+    let (item, id) = new_item(&lab, 220);
     let key = Lab::key(&lab.yw(&["run", &item]));
     let told = lab.yw(&["run", "tell", &key, "Keep the old button."]);
     assert!(told.status.success(), "{}", text(&told.stderr));
@@ -711,7 +790,7 @@ fn a_run_that_could_not_learn_what_it_was_told_does_not_count_as_going_on() {
 
     let browser = browser(&lab);
     ask(&browser, &json!({"kind": "resume", "run": key}));
-    refusal(&browser);
+    refusal(&browser, id);
     assert_eq!(lab.calls("implement"), 1);
 }
 
@@ -788,7 +867,7 @@ fn a_run_that_cannot_go_on_says_what_is_in_its_way() {
     let browser = browser(&lab);
     ask(&browser, &json!({"kind": "resume", "run": key}));
     let line = listener.says(&format!("#{id}: run {key} "));
-    let shown = refusal(&browser);
+    let shown = refusal(&browser, id);
     let why = shown["why"].as_str().unwrap();
     assert!(why.contains("bob"), "{why}");
     assert_eq!(line, format!("#{id}: run {key} does not go on: {why}"));
@@ -881,20 +960,70 @@ fn the_server_hears_from_the_listener_how_a_run_ended_while_the_server_was_away(
 }
 
 #[test]
-fn a_checkout_without_run_settings_says_so_without_saying_where_it_is() {
+fn a_checkout_whose_run_settings_cannot_be_used_says_so_and_not_where_it_is_or_what_they_hold() {
     let lab = lab(true);
     let _ends = Ends(&lab);
-    let (_, item) = new_item(&lab, 210);
+    let settings = lab.api.join(".git/yw/run.toml");
+    let sound = fs::read_to_string(&settings).unwrap();
     let mut listener = Listener::start(&lab, &[]);
-    fs::remove_file(lab.api.join(".git/yw/run.toml")).unwrap();
     let browser = browser(&lab);
-    ask_to_start(&browser, item, &[]);
-
-    let line = listener.says(&format!("#{item}: "));
-    let why = "The file run.toml does not exist.";
-    assert_eq!(line, format!("#{item}: not started: {why}"));
-    assert_eq!(refusal(&browser)["why"], why);
+    let private = "/srv/alice/agent --key s3cret";
+    let unusable = sound.replace("\"main\"", &format!("'{private}'"));
+    assert_ne!(unusable, sound);
+    for (number, held, why, here) in [
+        (
+            210,
+            None,
+            "The file run.toml does not exist.",
+            "The file run.toml does not exist.",
+        ),
+        (
+            221,
+            Some(unusable),
+            "The run settings of this checkout cannot be used. The terminal of yw run listen on that machine says why.",
+            "run.toml is not valid: ",
+        ),
+    ] {
+        let (_, item) = new_item(&lab, number);
+        match held {
+            Some(held) => fs::write(&settings, held).unwrap(),
+            None => fs::remove_file(&settings).unwrap(),
+        }
+        ask_to_start(&browser, item, &[]);
+        let line = listener.says(&format!("#{item}: not started: "));
+        assert!(line.contains(here), "{line}");
+        assert_eq!(refusal(&browser, item)["why"], why);
+    }
     assert!(runs(&lab).is_empty());
+}
+
+#[test]
+fn a_machine_that_listens_does_not_start_git_again_at_each_look_at_its_settings() {
+    let lab = lab(true);
+    append(
+        &lab,
+        "[run.ci]\nperson = ['alice']\ncomment = '/deploy {commit}'\nbring_in_base = true\n",
+    );
+    let started = lab.bin.join("git-versions");
+    before_git(
+        &lab,
+        &format!(
+            "[ \"$1\" = --version ] && echo asked >> '{}'\n",
+            started.display()
+        ),
+    );
+    let _listener = Listener::start(&lab, &[]);
+    let times = || fs::read_to_string(&started).unwrap().lines().count();
+    let looks = || {
+        let paths = lab.server.request_paths();
+        paths
+            .iter()
+            .filter(|path| path.contains("/run-listeners/"))
+            .count()
+    };
+    let (asked, looked) = (times(), looks());
+    until("it looks twice more", || looks() >= looked + 2);
+    assert_eq!(times(), asked);
 }
 
 #[test]

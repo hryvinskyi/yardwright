@@ -1,7 +1,6 @@
 //! Starting, resuming and following runs.
 
 use std::collections::BTreeSet;
-use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,24 +24,26 @@ use yw_domain::ids::{ItemId, SessionId};
 use yw_domain::item::{ItemKey, NoteText};
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
+use yw_domain::run::agents::ProfileName;
 use yw_run::{
     Failure as RunFailure, ItemBrief, Limit, Questions, Run, RunKey, Spent, State, Step,
     commit_message,
 };
 use yw_run_local::{
     Agents, CheckedPrStatus, Checker, Environment, GhForge, ObservedPull, Programs, Progress,
-    Publisher, Rounds, RunSettings, Stage, StageEvent, StageMetric, StageResult, Trees,
+    Publisher, Rounds, RunFile, RunSettings, Stage, StageEvent, StageMetric, StageResult, Trees,
     WorktreeMode, branch_for,
 };
 
-use super::diagnostics::{require_pool, select, settings, usable_settings};
+use super::agents::{Proofs, programs, run_variable};
+use super::diagnostics::{chosen, require_pool, run_file, usable_file};
 use super::item_files;
 use super::journal::{
     Destination, Driving, Journal, LinkedClaim, PendingCode, PendingNotice, Policy,
     PublicationPending, Record,
 };
 use super::lease::{Lease, UNHEARD_LIMIT};
-use super::order::{Carrying, for_the_server, may_begin, places};
+use super::order::{Carrying, Refusal, may_begin, places};
 use super::report::{LAST_WORD, ReportedWork, is_due};
 use super::wording::why;
 use super::words::SaidOnServer;
@@ -102,9 +103,31 @@ impl Caller<'_> {
     /// Says that what was asked for is not done, whatever else the process goes on with.
     fn refused(&self, failure: &Failure, ctx: &Context) {
         if let Some(order) = self.order {
-            order.refused(&for_the_server(failure, &places(ctx)));
+            order.refused(Refusal::of(failure, &places(ctx)));
         }
     }
+}
+
+/// The checkout around the directory a command runs in, by its git directories and its main work
+/// tree.
+fn checkout_here(ctx: &Context) -> Result<(GitDirs, PathBuf), Failure> {
+    let dirs = GitDirs::around(&ctx.cwd).ok_or_else(|| {
+        Failure::config(
+            "no_checkout",
+            "Run yw run in a checkout of the repository the item is about.",
+        )
+    })?;
+    let checkout = dirs
+        .main_work_tree()
+        .unwrap_or_else(|| dirs.work_tree().to_path_buf());
+    Ok((dirs, checkout))
+}
+
+/// Where the pull requests of runs with `settings` go.
+fn destination(trees: &Trees, settings: &RunSettings) -> Result<Destination, Failure> {
+    let forge = checkout_forge(trees, settings)?;
+    let (repository, base) = forge.target().map_err(publication::forge_failure)?;
+    Ok(Destination::new(repository, base))
 }
 
 /// What a run of a checkout works with, checked before anything is asked of the server.
@@ -117,29 +140,24 @@ struct Means {
 
 impl Means {
     /// What a run started here works with: from the branch `base` when one is given, else from the
-    /// one the settings name.
-    fn here(ctx: &Context, base: Option<&BranchName>) -> Result<Self, Failure> {
-        let dirs = GitDirs::around(&ctx.cwd).ok_or_else(|| {
-            Failure::config(
-                "no_checkout",
-                "Run yw run in a checkout of the repository the item is about.",
-            )
-        })?;
-        let checkout = dirs
-            .main_work_tree()
-            .unwrap_or_else(|| dirs.work_tree().to_path_buf());
-        let mut settings = usable_settings(&dirs)?;
+    /// one the settings name, and with the agents of `profile` when one is named.
+    fn here(
+        ctx: &Context,
+        base: Option<&BranchName>,
+        profile: Option<&ProfileName>,
+    ) -> Result<Self, Failure> {
+        let (dirs, checkout) = checkout_here(ctx)?;
+        let mut settings = chosen(usable_file(&dirs)?, profile)?;
         require_pool(&dirs, settings.worktree)?;
         let programs = programs(&settings, ctx)?;
         let trees = Trees::new(&checkout, &runs_root(&checkout));
         if let Some(base) = base {
             settings.base = trees.beside(&settings.base, base).map_err(|error| {
                 Failure::config("unreadable_remotes", sentence(&error.to_string()))
+                    .telling(sentence(error.diagnostic()))
             })?;
         }
-        let forge = checkout_forge(&trees, &settings)?;
-        let (repository, base) = forge.target().map_err(publication::forge_failure)?;
-        let destination = Destination::new(repository, base);
+        let destination = destination(&trees, &settings)?;
         Ok(Self {
             checkout,
             settings,
@@ -149,12 +167,25 @@ impl Means {
     }
 }
 
-/// Makes the checks of [`start`] that need no item, and answers the checkout a run would work from.
+/// Makes the checks of [`start`] that need no item, and answers the checkout a run would work from:
+/// with the agents a run usually has, or those of any profile.
 ///
 /// # Errors
-/// The [`Failure`] every run started here would end with.
+/// The [`Failure`] a run that names no profile would end with, when none can start here.
 pub(super) fn ready(ctx: &Context) -> Result<PathBuf, Failure> {
-    Means::here(ctx, None).map(|means| means.checkout)
+    let (dirs, checkout) = checkout_here(ctx)?;
+    let file = usable_file(&dirs)?;
+    require_pool(&dirs, file.settings.worktree)?;
+    let mut proofs = Proofs::default();
+    if let Err(usual) = proofs.usable(&file.settings, ctx) {
+        let mut others = file.profiles().filter_map(|name| file.with(name));
+        if !others.any(|settings| proofs.usable(&settings, ctx).is_ok()) {
+            return Err(usual.into());
+        }
+    }
+    let trees = Trees::new(&checkout, &runs_root(&checkout));
+    destination(&trees, &file.settings)?;
+    Ok(checkout)
 }
 
 /// A run to start.
@@ -167,6 +198,8 @@ pub struct Start {
     pub related: Vec<ItemKey>,
     /// The branch it works from; `None` for the one the settings name.
     pub base: Option<BranchName>,
+    /// The profile whose agents do the work; `None` for those the settings name for every run.
+    pub profile: Option<ProfileName>,
     /// Whether it goes on by itself once a question of its agent is answered.
     pub wait_for_answers: bool,
 }
@@ -183,6 +216,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         areas,
         related,
         base,
+        profile,
         wait_for_answers,
     } = start;
     let Means {
@@ -190,7 +224,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         settings,
         programs,
         destination,
-    } = Means::here(ctx, base.as_ref())?;
+    } = Means::here(ctx, base.as_ref(), profile.as_ref())?;
     let connection = ctx.connect().await?;
     if wait_for_answers {
         watch::supported(&connection).await?;
@@ -285,7 +319,8 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     let record = initial
         .persist(|record| journal.write(record))
         .map_err(|error| unwritable(&key, &error))?;
-    journal.note(&format!("started for #{item}"));
+    let agents = profile.map_or_else(String::new, |name| format!(" with the profile {name}"));
+    journal.note(&format!("started for #{item}{agents}"));
     println!("Run {key} of #{item} started; yw run log {key} shows what it does.");
     let (stop, _signals) = stop_on_signals(&journal);
     let caller = Caller {
@@ -334,7 +369,7 @@ async fn end_unbegun(
     order: &Carrying,
     ctx: &Context,
 ) -> Result<(), Failure> {
-    let failure = failure.map(|failure| for_the_server(failure, &places(ctx)));
+    let failure = failure.map(|failure| Refusal::of(failure, &places(ctx)));
     let mut record = journal
         .read()
         .map_err(|error| unwritable(order.run(), &error))?;
@@ -342,17 +377,17 @@ async fn end_unbegun(
     let noted = order
         .why()
         .or(failure)
-        .or_else(|| why(&record).map(|why| sentence(&why)));
+        .or_else(|| why(&record).map(|why| sentence(&why).into()));
     let ended = if record.progress.run.state().is_open() {
-        let why = noted
-            .clone()
-            .unwrap_or_else(|| "it ended before it began".to_owned());
+        let why = noted.as_ref().map_or_else(
+            || "it ended before it began".to_owned(),
+            |refusal| refusal.why.clone(),
+        );
         end_here(connection, journal, &mut record, broken(why), ctx).await
     } else {
         Ok(())
     };
-    let why = noted.unwrap_or_else(|| "The run was stopped before it began.".to_owned());
-    order.refused(&why);
+    order.refused(noted.unwrap_or_else(|| "The run was stopped before it began.".into()));
     ended
 }
 
@@ -487,7 +522,7 @@ pub async fn resume(
             record.progress.run.state(),
             State::Merged(_) | State::Rejected(_)
         ) {
-            let current = usable_settings(&checkout_of(&record)?)?;
+            let current = usable_file(&checkout_of(&record)?)?.settings;
             wait_as_now(&mut record, &current);
             checkpoint(&journal, &record)?;
         }
@@ -912,7 +947,7 @@ async fn drive_once(
                 Step::Stopped
             } else if let Err(failure) = brought {
                 if let Some(order) = order {
-                    order.because(for_the_server(&failure, &places(ctx)));
+                    order.because(Refusal::of(&failure, &places(ctx)));
                 }
                 broken(format!(
                     "the item's files could not be copied for its agents ({})",
@@ -1181,7 +1216,7 @@ async fn drive_once(
     item_files::clear(journal, &record);
     println!("{}", line(&record));
     if let State::WaitingForAnswer(questions) = record.progress.run.state() {
-        print!("{}", numbered(questions));
+        print!("{questions}");
         println!("{}", how_to_answer(&key));
     }
     if record.progress.run.held_up().is_some() {
@@ -1325,18 +1360,6 @@ fn how_to_answer(key: &RunKey) -> String {
     )
 }
 
-/// `questions`, one numbered line each.
-fn numbered(questions: &Questions) -> String {
-    questions
-        .all()
-        .iter()
-        .enumerate()
-        .fold(String::new(), |mut text, (at, question)| {
-            let _ = writeln!(text, "{}. {question}", at + 1);
-            text
-        })
-}
-
 /// The run's tree, a branch the member may push, and its claim; the step that says how that went.
 async fn prepare(
     connection: &Connection,
@@ -1411,7 +1434,7 @@ async fn prepare(
     // Whoever ordered the run reads why it did not begin in the browser, where it has no log.
     let refused = |failure: &Failure| {
         if let Some(order) = order {
-            order.because(for_the_server(failure, &places(ctx)));
+            order.because(Refusal::of(failure, &places(ctx)));
         }
     };
     if let Err(refusal) = check_push(&push, to, ctx).await {
@@ -1618,10 +1641,7 @@ async fn ask(
     }
     let run = &record.progress.run;
     let (key, item, turn) = (run.key(), run.item(), run.asked());
-    let note = format!(
-        "Run {key} asks:\n{}\nAnswer with: yw run answer {key} \"<your answer>\"\n\nQuestion turn {turn}.",
-        numbered(questions)
-    );
+    let note = questions.note(key, turn);
     connection
         .client
         .note_run_turn(item, key.as_str(), turn, RunNoteKind::Question, &note)
@@ -1945,10 +1965,10 @@ fn checkout_of(record: &Record) -> Result<GitDirs, Failure> {
 
 fn require_recorded_worktree(record: &Record) -> Result<(), Failure> {
     if let Some(dirs) = GitDirs::at(&record.checkout)
-        && let Ok(current) = settings(&dirs)
+        && let Ok(RunFile { settings, .. }) = run_file(&dirs)
     {
-        require_pool(&dirs, current.worktree)?;
-        if (current.worktree == WorktreeMode::Pool) != pooled(record) {
+        require_pool(&dirs, settings.worktree)?;
+        if (settings.worktree == WorktreeMode::Pool) != pooled(record) {
             return Err(changed_policy(record.progress.run.key()));
         }
     }
@@ -1966,8 +1986,26 @@ fn wait_as_now(record: &mut Record, current: &RunSettings) {
     }
 }
 
+/// How the run works by the run file as it is now, with the agents of the profile it was started
+/// with.
+fn as_started(file: &RunFile, record: &Record) -> Result<RunSettings, Failure> {
+    let started = record.policy.as_ref();
+    let Some(profile) = started.and_then(|policy| policy.settings.profile.as_ref()) else {
+        return Ok(file.settings.clone());
+    };
+    file.with(profile).ok_or_else(|| {
+        let key = record.progress.run.key();
+        Failure::refused(
+            "run_profile_gone",
+            format!(
+                "Run {key} works with the agents of the profile {profile}, which the run settings name no more. Put the profile back to continue, or stop the run and start a new one."
+            ),
+        )
+    })
+}
+
 fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunSettings, Failure> {
-    let mut current = usable_settings(dirs)?;
+    let mut current = as_started(&usable_file(dirs)?, record)?;
     require_pool(dirs, current.worktree)?;
     wait_as_now(record, &current);
     if let Some(policy) = &record.policy {
@@ -2063,7 +2101,8 @@ fn verify_active_policy(checkout: &Path, pinned: &Policy, ctx: &Context) -> Resu
         "the run policy changed or could not be verified; start a new run with the intended settings".to_owned()
     };
     let dirs = GitDirs::at(checkout).ok_or_else(changed)?;
-    let mut current = settings(&dirs).map_err(|_| changed())?;
+    let file = run_file(&dirs).map_err(|_| changed())?;
+    let mut current = chosen(file, pinned.settings.profile.as_ref()).map_err(|_| changed())?;
     keep_what_it_started_with(&mut current, pinned);
     // How a run waits for the forge's checks can change for another run while this one works.
     current.ci.clone_from(&pinned.settings.ci);
@@ -2075,71 +2114,6 @@ fn verify_active_policy(checkout: &Path, pinned: &Policy, ctx: &Context) -> Resu
         return Err(changed());
     }
     Ok(())
-}
-
-/// The programs a run of the repository works with, among those installed on the path.
-fn programs(settings: &RunSettings, ctx: &Context) -> Result<Programs<'static>, Failure> {
-    let mut programs = select(
-        settings.implementer.as_deref(),
-        settings.reviewer.as_deref(),
-        &|name| ctx.var(name),
-    )
-    .map_err(|error| Failure::config("no_agent_program", sentence(&error.to_string())))?;
-    for (role, program, profile) in [
-        (
-            "implementer",
-            programs.implementer,
-            &settings.implementer_profile,
-        ),
-        ("reviewer", programs.reviewer, &settings.reviewer_profile),
-    ] {
-        program.validate_profile(profile).map_err(|error| {
-            Failure::config(
-                "invalid_run_settings",
-                format!("run.{role}_profile for {}: {error}.", program.name()),
-            )
-        })?;
-    }
-    let locations = ctx.locations().ok();
-    let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
-    let directory = GitDirs::around(&ctx.cwd).map_or_else(
-        || ctx.cwd.clone(),
-        |dirs| {
-            dirs.main_work_tree()
-                .unwrap_or_else(|| dirs.work_tree().to_owned())
-        },
-    );
-    let mut validate = |program: &dyn yw_run::AgentProgram| {
-        if let Some(profile) = program
-            .isolation(&directory, &own, Duration::from_secs(8))
-            .map_err(|error| {
-                Failure::config("agent_isolation", format!("{} {error}.", program.name()))
-            })?
-        {
-            programs.isolations.insert(program.command(), profile);
-        }
-        Ok::<(), Failure>(())
-    };
-    validate(programs.implementer)?;
-    if programs.reviewer.command() != programs.implementer.command() {
-        validate(programs.reviewer)?;
-    }
-    Ok(programs)
-}
-
-fn run_variable(
-    ctx: &Context,
-    locations: Option<&yw_client::locations::Locations>,
-    name: &str,
-) -> Option<OsString> {
-    match (name, locations) {
-        ("YW_CONFIG_DIR", Some(locations)) => locations
-            .credentials_file()
-            .parent()
-            .map(|directory| directory.as_os_str().to_owned()),
-        ("YW_STATE_DIR", Some(locations)) => Some(locations.state_dir().as_os_str().to_owned()),
-        _ => ctx.var(name).map(OsString::from),
-    }
 }
 
 /// Where the trees of a checkout's runs lie: beside it, as `<checkout>-runs`.
@@ -2212,16 +2186,20 @@ fn principal(ctx: &Context) -> Principal {
 }
 
 #[cfg(test)]
+#[path = "told_tests.rs"]
+mod told_tests;
+
+#[cfg(test)]
 mod initial_journal {
     use super::*;
 
     /// A run as it starts, with nothing done yet.
     pub(super) fn initial() -> InitialRun {
         let key = RunKey::parse("r-0123456789ab").unwrap();
-        let settings = RunSettings::parse(
+        let file = RunFile::parse(
             "[run]\nbase='origin/release'\n[[run.checks]]\nname='build'\ncommand='true'",
-        )
-        .unwrap();
+        );
+        let settings = file.unwrap().settings;
         InitialRun {
             title: "Adjust totals".into(),
             text: String::new(),

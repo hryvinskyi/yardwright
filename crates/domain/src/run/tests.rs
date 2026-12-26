@@ -1,4 +1,5 @@
 use super::listener::RunMachine;
+use super::spending::Amount;
 use super::*;
 use crate::report::MachineId;
 use crate::session::HostName;
@@ -31,6 +32,7 @@ fn report(seq: u64) -> RunReport {
         reason: None,
         items: items(Some(0)),
         machine: None,
+        spending: None,
     }
 }
 
@@ -177,9 +179,10 @@ fn a_later_report_moves_the_run_when_others_see_it_differ() {
     for (index, change) in seen.into_iter().enumerate() {
         assert_eq!(moved(change), Reported::Taken { moved: true }, "{index}");
     }
-    let unseen: [fn(&mut RunReport); 2] = [
+    let unseen: [fn(&mut RunReport); 3] = [
         |next| next.reason = RunReason::of("the disk is full"),
         |next| next.machine = Some(alice_mac()),
+        |next| next.spending = Some(RunSpending::default()),
     ];
     for (index, change) in unseen.into_iter().enumerate() {
         assert_eq!(moved(change), Reported::Taken { moved: false }, "{index}");
@@ -188,17 +191,29 @@ fn a_later_report_moves_the_run_when_others_see_it_differ() {
 }
 
 #[test]
-fn the_machine_a_run_works_on_is_told_to_its_own_member_alone() {
+fn the_machine_a_run_works_on_and_what_it_took_are_told_to_its_own_member_alone() {
     let mut run = kept("r-1", ALICE, 0, 0, None);
     run.report.machine = Some(alice_mac());
-    assert_eq!(run.clone().as_read_by(BOB).report.machine, None);
-    assert_eq!(run.as_read_by(ALICE).report.machine, Some(alice_mac()));
+    run.report.spending = Some(RunSpending::default());
+    let theirs = run.clone().as_read_by(BOB).report;
+    assert_eq!((theirs.machine, theirs.spending), (None, None));
+    assert_eq!(run.clone().as_read_by(ALICE).report, run.report);
 }
 
 #[test]
-fn a_report_that_names_no_machine_is_read_and_written_without_one() {
+fn an_amount_no_browser_holds_exactly_is_the_largest_it_does() {
+    let read = |text| serde_json::from_str::<Amount>(text).map(u64::from);
+    assert_eq!(read("9007199254740991").unwrap(), 9_007_199_254_740_991);
+    assert_eq!(read("9007199254740992").unwrap(), 9_007_199_254_740_991);
+}
+
+#[test]
+fn a_report_that_names_no_machine_and_no_spending_is_read_and_written_without_them() {
     let written = serde_json::to_value(report(1)).unwrap();
-    assert_eq!(written.get("machine"), None);
+    assert_eq!(
+        (written.get("machine"), written.get("spending")),
+        (None, None)
+    );
     assert_eq!(
         serde_json::from_value::<RunReport>(written).unwrap(),
         report(1)

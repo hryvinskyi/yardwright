@@ -393,7 +393,7 @@ fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> {
         });
         if let State::WaitingForAnswer(questions) = is.state() {
             steps.extend(questions.all().iter().map(|question| RunStepBody::Asked {
-                text: StepText::of(question),
+                text: StepText::of(&question.to_string()),
             }));
         }
     } else if was.is_some_and(|was| is.cuts() > was.cuts()) {

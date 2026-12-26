@@ -162,9 +162,11 @@ async fn changes_that_break_a_rule_are_refused_naming_the_field() {
     miscounted["tally"]["files"] = json!(0);
     let mut unnamed = changes("bbbbbbb", "");
     unnamed["files"][0]["path"] = json!("");
-    for broken in [miscounted, unnamed, Value::Null] {
+    for broken in [miscounted, unnamed, json!("all of it"), Value::Null] {
         let answer = desk.tell(&desk.bob.0, broken).await;
         assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
         assert_eq!(answer.body["error"]["details"]["field"], "changes");
+        let said = answer.body["error"]["message"].as_str().unwrap();
+        assert!(!said.contains("expected"), "{said}");
     }
 }

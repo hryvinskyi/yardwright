@@ -5,7 +5,7 @@ import { parseControl, tending } from '../src/kanban-control.js';
 import { orderLine, orderOn } from '../src/kanban-orders.js';
 import { runAsk } from '../src/kanban-run-ask.js';
 import { ContractError } from '../src/shape.js';
-import { RUN, bob, card, claim, known, machine, order, run } from './kanban-sample.js';
+import { RUN, bob, card, claim, known, machine, order, pair, run } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-control.js').Order} Order */
 
@@ -17,6 +17,10 @@ const LISTENER = {
   room: 2,
   resting: ['r-ba9876543210'],
   lacks: ['forge_sign_in'],
+  agents: [
+    { profile: null, implementer: { program: 'Some Agent', model: 'example-1' }, reviewer: { program: 'Other Agent', effort: 'high' }, why: null },
+    { profile: 'quick', implementer: null, reviewer: null, why: 'None is installed.' },
+  ],
 };
 const PLACED = {
   id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, placed_at: '2026-03-02T09:00:00Z',
@@ -26,6 +30,7 @@ test('what the server says of the machines and of what they were asked is read, 
   assert.deepEqual(parseControl({ listeners: [LISTENER], orders: [PLACED] }), {
     machines: [{
       listener: LISTENER.listener, id: LISTENER.machine, host: 'alice-mac', repository: 'web', room: 2, resting: ['r-ba9876543210'], lacks: ['forge_sign_in'],
+      agents: [pair(null, 'example-1'), { profile: 'quick', does: null, reviews: null, why: 'None is installed.' }],
     }],
     orders: [{
       id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null,
@@ -35,6 +40,7 @@ test('what the server says of the machines and of what they were asked is read, 
   const broken = [
     [{ listeners: [{ ...LISTENER, room: -1 }], orders: [] }, '$.listeners[0].room'],
     [{ listeners: [{ ...LISTENER, lacks: ['patience'] }], orders: [] }, '$.listeners[0].lacks[0]'],
+    [{ listeners: [{ ...LISTENER, agents: [{ profile: 'quick', implementer: null, reviewer: null, why: null }] }], orders: [] }, '$.listeners[0].agents[0].implementer'],
     [{ listeners: [], orders: [{ ...PLACED, kind: 'erase' }] }, '$.orders[0].kind'],
     [{ listeners: [], orders: [{ ...PLACED, standing: 'lost' }] }, '$.orders[0].standing'],
   ];

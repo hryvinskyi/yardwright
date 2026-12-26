@@ -25,6 +25,7 @@ use yw_domain::area::QualifiedArea;
 use yw_domain::ids::{ItemId, RunOrderId};
 use yw_domain::radar::BranchName;
 use yw_domain::run::RunReason;
+use yw_domain::run::agents::ProfileName;
 use yw_domain::run::order::ItemDigest;
 use yw_domain::session::CheckoutToken;
 use yw_run::{Run, RunKey};
@@ -33,7 +34,7 @@ use super::lock::release;
 use crate::context::Context;
 use crate::failure::Failure;
 
-pub(super) use said::{for_the_server, places};
+pub(super) use said::{Refusal, SAID_THERE, places};
 
 const ORDER: &str = "order.json";
 const STARTED: &str = "started";
@@ -59,6 +60,9 @@ pub(super) enum Wanted {
         /// The branch it works from; `None` for the one the settings name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         base: Option<BranchName>,
+        /// The profile whose agents do the work; `None` for those the settings name for every run.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<ProfileName>,
         /// The key it begins under.
         run: RunKey,
     },
@@ -109,8 +113,9 @@ pub(super) enum Word {
     Begun,
     /// It did not.
     Refused {
-        /// Why, in a sentence.
-        why: String,
+        /// Why.
+        #[serde(flatten)]
+        refusal: Refusal,
         /// Whether the sentence sends its reader to what the process printed.
         #[serde(default)]
         in_output: bool,
@@ -119,9 +124,9 @@ pub(super) enum Word {
 
 impl Word {
     /// That the order was not carried out, and why.
-    pub(super) fn refused(why: impl Into<String>) -> Self {
+    pub(super) fn refused(refusal: impl Into<Refusal>) -> Self {
         Self::Refused {
-            why: why.into(),
+            refusal: refusal.into(),
             in_output: false,
         }
     }
@@ -129,9 +134,10 @@ impl Word {
     /// That nobody knows why the order was not carried out, and that `output` may tell.
     pub(super) fn unexplained(output: &str) -> Self {
         Self::Refused {
-            why: format!(
+            refusal: format!(
                 "Its process ended without saying why; what it printed is in {output}, in the state directory of yw on that machine."
-            ),
+            )
+            .into(),
             in_output: true,
         }
     }
@@ -140,9 +146,17 @@ impl Word {
     pub(super) fn reason(&self) -> Option<RunReason> {
         match self {
             Self::Begun => None,
-            Self::Refused { why, .. } => {
-                RunReason::of(why).or_else(|| RunReason::of("It was not carried out."))
+            Self::Refused { refusal, .. } => {
+                RunReason::of(&refusal.why).or_else(|| RunReason::of("It was not carried out."))
             }
+        }
+    }
+
+    /// Why it was not carried out, for whoever is at this machine; none when it was.
+    pub(super) fn in_full(&self) -> Option<&str> {
+        match self {
+            Self::Begun => None,
+            Self::Refused { refusal, .. } => Some(refusal.in_full()),
         }
     }
 }
@@ -358,7 +372,7 @@ pub(super) struct Carrying {
     /// Kept here too: the order is cleared away once its word was read.
     said: Cell<bool>,
     /// Why the work is about to end, in words better than those it ends with.
-    because: RefCell<Option<String>>,
+    because: RefCell<Option<Refusal>>,
     _hold: Hold,
 }
 
@@ -440,7 +454,7 @@ impl Carrying {
         if is_stopped {
             self.begun();
         } else {
-            self.refused(&format!(
+            self.refused(format!(
                 "Run {} was asked to stop and is not stopped yet; yw run status on that machine shows how it stands.",
                 self.run()
             ));
@@ -448,8 +462,8 @@ impl Carrying {
     }
 
     /// Says that it was not, and why. A word that was said stands.
-    pub(super) fn refused(&self, why: &str) {
-        self.say(&Word::refused(why));
+    pub(super) fn refused(&self, refusal: impl Into<Refusal>) {
+        self.say(&Word::refused(refusal));
     }
 
     /// Whether how it went is said.
@@ -458,12 +472,12 @@ impl Carrying {
     }
 
     /// Notes why the work ends, for [`Self::why`].
-    pub(super) fn because(&self, why: String) {
-        self.because.replace(Some(why));
+    pub(super) fn because(&self, refusal: Refusal) {
+        self.because.replace(Some(refusal));
     }
 
     /// Why the work ends, when that was noted.
-    pub(super) fn why(&self) -> Option<String> {
+    pub(super) fn why(&self) -> Option<Refusal> {
         self.because.borrow().clone()
     }
 
@@ -494,7 +508,7 @@ pub(super) async fn carry_out(
     let done = work(&carrying).await;
     match &done {
         Ok(()) => carrying.begun(),
-        Err(failure) => carrying.refused(&for_the_server(failure, &places(ctx))),
+        Err(failure) => carrying.refused(Refusal::of(failure, &places(ctx))),
     }
     done
 }

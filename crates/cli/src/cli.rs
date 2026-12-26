@@ -24,6 +24,7 @@ use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::report::RefusalId;
 use yw_domain::review::PrRef;
+use yw_domain::run::agents::ProfileName;
 use yw_domain::settings::parse_duration;
 use yw_domain::slot::{Purpose, SlotName};
 use yw_domain::worktree::{AgentKey, WorktreeName};
@@ -858,6 +859,10 @@ pub struct RunArgs {
     /// name. It is a branch of the same remote.
     #[arg(long, value_parser = BranchName::parse)]
     pub base: Option<BranchName>,
+    /// The profile whose agents do the work, in place of those the run settings name for every run:
+    /// a name under `run.profiles` in them. `yw run preflight` lists them.
+    #[arg(long, value_parser = ProfileName::parse)]
+    pub profile: Option<ProfileName>,
     /// Stay running and continue when you answer the agent in the web interface.
     #[arg(long)]
     pub wait_for_answers: bool,

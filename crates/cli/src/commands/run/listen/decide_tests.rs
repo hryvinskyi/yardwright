@@ -18,6 +18,7 @@ fn start(run: &str) -> Wanted {
         areas: BTreeSet::new(),
         seen: ItemDigest::parse(&"a".repeat(64)).unwrap(),
         base: None,
+        profile: None,
         run: key(run),
     }
 }
@@ -42,12 +43,14 @@ fn given(id: u64, wanted: &Wanted) -> GivenRunOrder {
             areas,
             seen,
             base,
+            profile,
             run: _,
         } => RunOrderWork::Start {
             item,
             areas,
             seen,
             base,
+            profile,
             run: None,
         },
         Wanted::Stop { run } => RunOrderWork::Stop { run },

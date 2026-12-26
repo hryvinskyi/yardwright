@@ -433,12 +433,14 @@ fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
             areas,
             seen,
             base,
+            profile,
             run: _,
         } => Wanted::Start {
             item: *item,
             areas: areas.clone(),
             seen: seen.clone(),
             base: base.clone(),
+            profile: profile.clone(),
             run: new_key()?,
         },
         RunOrderWork::Stop { run } => Wanted::Stop { run: run.clone() },
@@ -452,10 +454,15 @@ fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
 fn arguments(wanted: &Wanted) -> Vec<String> {
     match wanted {
         Wanted::Start {
-            item, areas, base, ..
+            item,
+            areas,
+            base,
+            profile,
+            ..
         } => std::iter::once(item.to_string())
             .chain(areas.iter().map(|area| format!("--area={area}")))
             .chain(base.iter().map(|base| format!("--base={base}")))
+            .chain(profile.iter().map(|name| format!("--profile={name}")))
             .collect(),
         Wanted::Stop { run } => vec!["stop".to_owned(), run.to_string()],
         Wanted::Resume { run } => vec!["resume".to_owned(), run.to_string()],

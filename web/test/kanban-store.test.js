@@ -71,6 +71,7 @@ const withRuns = (id, runs) => ({
       ended: null,
       steps: whose === 'mine' ? 'kept' : null,
       machine: null,
+      spending: null,
     })),
   }),
 });

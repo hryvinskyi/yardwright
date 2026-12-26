@@ -277,7 +277,9 @@ mod archive {
                         let event: i64 = value.trim_matches('\'').parse().unwrap();
                         format!("'{}'", event + events)
                     }
-                    ("tracker_passes", "leased_until") | ("runs", "reason") => "NULL".to_owned(),
+                    ("tracker_passes", "leased_until") | ("runs", "reason" | "spending") => {
+                        "NULL".to_owned()
+                    }
                     _ => value.clone(),
                 };
                 (column.clone(), value)

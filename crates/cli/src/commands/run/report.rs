@@ -11,6 +11,7 @@ use tokio::sync::watch;
 
 use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::run::listener::RunMachine;
+use yw_domain::run::spending::{Amount, Measure, RunSpending};
 use yw_domain::run::{ChecksTally, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding};
 
 use super::journal::{Driving, Journal, LastReport, Record, ReportFate};
@@ -120,8 +121,9 @@ pub(super) fn is_due(journal: &Journal, record: &Record) -> bool {
     }
 }
 
-/// The next report of the run, when it says anything `last` did not. The machine alone is no news of
-/// a run that is over: nobody asks anything more of it there.
+/// The next report of the run, when it says anything `last` did not. What the run took goes with it
+/// and is no news alone. The machine alone is no news of a run that is over: nobody asks anything
+/// more of it there.
 fn news(
     last: Option<&LastReport>,
     record: &Record,
@@ -131,6 +133,7 @@ fn news(
     let mut report = report(record, said.map_or(0, |said| said.seq), machine)?;
     let heard = said.is_some_and(|said| {
         let mut said = said.clone();
+        said.spending = report.spending;
         if report.standing.state.is_over() {
             said.machine.clone_from(&report.machine);
         }
@@ -179,7 +182,39 @@ fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) -> Option<Run
         reason: why(record).as_deref().and_then(RunReason::of),
         items: RunItems::new(items).ok()?,
         machine: machine.cloned(),
+        spending: Some(spending(record)),
     })
+}
+
+/// What the run took so far of what it may take.
+fn spending(record: &Record) -> RunSpending {
+    let run = &record.progress.run;
+    let (spent, limits) = (run.accounted(), run.limits());
+    let ms = |time: time::Duration| {
+        Amount::from(u64::try_from(time.whole_milliseconds()).unwrap_or_default())
+    };
+    RunSpending {
+        time_ms: Measure {
+            taken: ms(spent.worked()),
+            partial: false,
+            limit: Some(ms(limits.time())),
+        },
+        cost_micros: Measure {
+            taken: spent.known_cost().micros().into(),
+            partial: spent.cost().is_none(),
+            limit: limits.budget().map(|budget| budget.micros().into()),
+        },
+        tokens: Measure {
+            taken: spent.known_tokens().into(),
+            partial: spent.tokens_unknown() || !record.safe_diagnostics,
+            limit: limits.tokens().map(Amount::from),
+        },
+        fixes: Measure {
+            taken: u64::from(run.fixes()).into(),
+            partial: false,
+            limit: Some(u64::from(limits.fix_rounds()).into()),
+        },
+    }
 }
 
 /// The thread that tells the server.
@@ -559,7 +594,7 @@ mod tests {
     use yw_domain::run::RunState;
     use yw_domain::run::step::{HelperEnd, RunStepBody, StepId, StepLine, StepText};
     use yw_fake_endpoints::{FakeHttp, HttpAnswer, HttpRequest};
-    use yw_run::{Check, Checks, Failure, RunKey, Step, StepSink, ToldStep};
+    use yw_run::{Check, Checks, Failure, Money, RunKey, Spent, Step, StepSink, ToldStep};
 
     use super::changes::tests::{Repository, client_of};
     use super::*;
@@ -875,6 +910,40 @@ mod tests {
             let named = news(Some(&unnamed), &record, Some(&machine));
             let named = named.map(|news| (news.report.seq, news.report.machine));
             assert_eq!(named, goes_on.then(|| (2, Some(machine.clone()))));
+        }
+    }
+
+    #[test]
+    fn what_a_run_took_goes_with_what_else_is_told_of_it_and_is_no_news_alone() {
+        let measure = |taken: u64, partial, limit: Option<u64>| Measure {
+            taken: taken.into(),
+            partial,
+            limit: limit.map(Amount::from),
+        };
+        for (cost, tokens) in [(Some(40), None), (None, Some(7))] {
+            let mut record = record(vec![], true);
+            let took = Spent::agent(time::Duration::MINUTE, cost.map(Money::from_micros), tokens);
+            let run = &record.progress.run;
+            record.progress.run = run.after(Step::Implemented, took).unwrap();
+            let mut told = news(None, &record, None).unwrap();
+            let spending = RunSpending {
+                time_ms: measure(60_000, false, Some(3_600_000)),
+                cost_micros: measure(cost.unwrap_or_default(), cost.is_none(), None),
+                tokens: measure(tokens.unwrap_or_default(), tokens.is_none(), None),
+                fixes: measure(0, false, Some(3)),
+            };
+            assert_eq!(told.report.spending, Some(spending));
+
+            told.report.spending = None;
+            assert!(news(Some(&told), &record, None).is_none());
+
+            record.progress.run.mark_agent_in_flight();
+            let at_work = news(None, &record, None).unwrap().report.spending;
+            assert_eq!(
+                at_work,
+                Some(spending),
+                "an agent at work kept nothing back yet"
+            );
         }
     }
 

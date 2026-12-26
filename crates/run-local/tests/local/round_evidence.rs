@@ -74,11 +74,11 @@ fn a_stop_at_evidence_collection_takes_precedence_over_a_changed_tree() {
     use yw_run_local::before_publication;
 
     let bench = Bench::new();
-    let settings = RunSettings::parse(
+    let file = RunFile::parse(
         "[[run.checks]]\nname = 'check'\ncommand = 'true'\n\
          [[run.before_push]]\nname = 'proof'\ncommand = 'true'\n",
-    )
-    .unwrap();
+    );
+    let settings = file.unwrap().settings;
     let place = bench
         .trees
         .make(&key("r-1"), &branch(), &settings.base)

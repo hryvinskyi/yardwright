@@ -22,6 +22,7 @@ use yw_domain::notify::{AddressError, ConfirmRefused};
 use yw_domain::repo::RepoId;
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::run::RunKey;
+use yw_domain::run::agents::ProfileName;
 use yw_domain::run::order::{OrderRefusal, RunOrder};
 use yw_domain::run::words::WordsRefused;
 use yw_domain::session::HostName;
@@ -173,6 +174,14 @@ pub enum RunOrderRefused {
         /// The machine, when yw knows which one it is.
         host: Option<HostName>,
     },
+    /// The machine names no such profile, or names it no more.
+    #[error("{host} names no profile {profile} for its agents, so no run was started")]
+    ProfileUnknown {
+        /// The machine.
+        host: HostName,
+        /// The profile that was asked for.
+        profile: ProfileName,
+    },
     /// The same was asked already, or the run is asked to stop.
     #[error(
         "what you asked {host} to do here is still open; take it back, or wait until it is done"
@@ -228,6 +237,7 @@ impl RunOrderRefused {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::NobodyListens { .. } => "nobody_listens",
+            Self::ProfileUnknown { .. } => "run_profile_unknown",
             Self::Open { .. } => "run_order_open",
             Self::RunOver { .. } => "run_over",
             Self::Taken { .. } => "run_order_taken",
@@ -581,6 +591,9 @@ pub enum AppError {
     /// The claim was refused; the refusal carries the handle of the member in the way.
     #[error(transparent)]
     Claim(#[from] Refusal<ClaimRefused>),
+    /// An answer to a run leaves one of its questions open, or takes a choice the agent did not offer.
+    #[error("each question needs one of the answers it offers, or words of your own")]
+    RunAnswerIncomplete,
     /// A different answer is already queued for the run turn.
     #[error("this run turn already has a different answer")]
     RunNoteChanged,
@@ -810,6 +823,7 @@ impl AppError {
                 DeliveryRefused::Reserved { .. } => "reserved",
             },
             Self::ImportanceLimited(_) => "importance_limited",
+            Self::RunAnswerIncomplete => "run_answer_incomplete",
             Self::RunNoteChanged => "run_note_changed",
             Self::RunSessionMismatch => "run_session_mismatch",
             Self::RunWorktreeRequired => "run_worktree_required",

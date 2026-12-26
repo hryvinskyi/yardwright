@@ -174,9 +174,10 @@ of a request to a Telegram bot holds its token. No log line and no refusal at st
 Open **Questions** at `/ui/questions` to see your active questions and answer one. The question and
 its answer are saved as notes of the item, which yw does not publish to the tracker. Everyone in the
 project, and every integration with a token of the project, can read them. If the machine that started
-the run goes offline, the answer waits there. Start with `yw run --wait-for-answers <item>` for
-automatic pickup, or start `yw run watch <run>` in the same checkout after a pause. A saved answer is
-final for that turn.
+the run goes offline, the answer waits there. A question can offer answers to choose from. The page then takes one of them
+or your own words for each question, and refuses a reply that leaves such a question open. Start with
+`yw run --wait-for-answers <item>` for automatic pickup, or start `yw run watch <run>` in the same checkout after a pause.
+A saved answer is final for that turn.
 
 Browser alerts are optional for the current tab. Keep the tab open. Browser or operating system
 limits on background tabs can delay delivery. For alerts when the browser is closed, configure
@@ -192,7 +193,7 @@ link and sign in to the right project. Disabling a channel, changing its address
 another bot invalidates replies to earlier messages. Answer those questions on their cards.
 
 The server reads the bot's messages only while a delivered question or a link waits, and reads only their
-text. If the bot says nothing, check the card.
+text. If the bot says nothing, check the card. The bot takes a reply in words also where a question offers answers.
 
 The notifier checks for unanswered questions every 15 seconds. They share the hourly channel limit
 with other alerts. A transient failure follows the normal retry schedule. Delivery can repeat if
@@ -1021,6 +1022,16 @@ to the machine.
 - **What it keeps.** `run-orders/` in the state directory, readable by the member alone, holds a directory for each
   request under way. It is cleared once the server knows how the request went. When a process ends without a reason, the
   refusal names the file with what it printed, and that file stays for 7 days. No line of it goes to the server.
+- **What a refusal says.** The server gets one sentence. Where the reason repeats what Git or `gh` printed or what
+  `run.toml` holds, the sentence leaves that out, and the terminal in which `yw run listen` runs prints the whole reason.
+- **What it tells of your settings.** The names of the profiles in `run.toml` and, for each and for `[run]` itself, the
+  programs of both roles with their model and reasoning effort, or why no run can work with them. A program that has to be
+  kept apart from your own setup is started to prove that it is, once a minute, and every 15 seconds while it is not.
+  That takes 8 seconds at most, and a listener told to stop meanwhile ends after it. With `bring_in_base` Git is asked for
+  its version as often.
+  When the file cannot be used, the server hears only that, and the listener prints why. The listener itself sends nothing
+  else of the file. The reports of a run carry its limits: the time, the cost, the tokens and the fix rounds it may take.
+  Only you can read all this there. The listener reads the file again every few seconds, so a change needs no restart.
 - **What the machine lacks.** It asks `gh auth token` once a minute whether `gh` is signed in to github.com, and every 5
   seconds while it is not. It throws the token away and tells the server only that `gh` is missing or signed out. The
   board then starts no run there. `gh auth login` on the machine puts it right.
@@ -1037,10 +1048,10 @@ checkout, and have them bring their base in. Your yw token is enough to sign in 
 token for you with `yw admin token rotate`, and whoever operates the server can change its database.
 
 A request names only the item, a digest of what the item said to whoever asked, areas to add, the branch to start from,
-the checkout and the key of a run. The digest can only stop a start: an item that says something else by then is not
-started. The branch is one of the remote your `run.toml` names. Such a request carries no command and no path, and the
-branch is the only setting it can change. The item's title and text reach the agent as they do
-with `yw run`.
+a profile, the checkout and the key of a run. The digest can only stop a start: an item that says something else by then is
+not started. The branch is one of the remote your `run.toml` names. The profile is one your `run.toml` describes: a
+request can choose it and cannot change what it says. Such a request carries no command and no path, and the branch and the
+profile are the only settings it can change. The item's title and text reach the agent as they do with `yw run`.
 
 Your token can also tell a run of yours something: up to 8,000 characters of instructions, which the agent follows where
 they differ from the item. A run that is at work hears them whether `yw run listen` runs or not. One whose pull request
@@ -1163,9 +1174,10 @@ Git 2.41 or newer.
 
 `yw run resume <run>` follows `[run.ci]` as it reads now, not as it read when the run started. The other settings stay
 those of the start. You can change `[run.ci]`, the limits of a run and the `timeout` of `[run.implementer_profile]` and
-`[run.reviewer_profile]` while other runs work: they keep what these said when they started. After a change of any other
-setting, a run at work that has not published yet ends without a pull request, and an interrupted one does not resume
-until you take the change back. If `run.toml` is not valid, the run does not resume. If `[run.ci]` is gone, a run that waited for the checks is left to you.
+`[run.reviewer_profile]`, also those of a profile, while other runs work: they keep what these said when they started.
+After a change of any other setting, a run at work that has not published yet ends without a pull request, and an
+interrupted one does not resume until you take the change back. If `run.toml` is not valid, the run does not resume. If
+`[run.ci]` is gone, a run that waited for the checks is left to you.
 
 `yw --json run status` says where the checks stand in `ci`: the `commit` they judge, the `outcome` of the last wait and
 whether the comment is posted (`commented`). `outcome` is `accepted`, `refused`, `interrupted`, `timed_out` or
@@ -1239,8 +1251,9 @@ name it in its answer and say what becomes of it. When it does neither, the work
 - It is another thing than `bring_in_base` under `[run.ci]`, which has GitHub merge the base, only when checks named in
   `person` refuse the commit, and never settles a conflict.
 
-An older yw cannot read the record of a run while it settles such a conflict, and refuses to go on with a run that was
-started with `--base`. Update yw on the machine instead of going back.
+An older yw cannot read the record of a run that is settling such a conflict, or whose agent asked a question that offers
+answers. It refuses to go on with a run that was started with `--base` or `--profile`, and refuses a `run.toml` that names
+profiles. Update yw on the machine instead of going back.
 
 ### Recover a run
 
@@ -1795,8 +1808,9 @@ comment that names item 12 still does.
 The numbers of events and of tracker actions change.
 
 **What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed
-runs did step by step, what they changed and why they stopped, which only the member who ran them may read, what members
-asked of their machines in the browser, and the search index, which the other server makes again within seconds of the import.
+runs did step by step, what they changed, what they took and why they stopped, which only the member who ran them may
+read, what members asked of their machines in the browser, and the search index, which the other server makes again within
+seconds of the import.
 
 ### Before you start
 

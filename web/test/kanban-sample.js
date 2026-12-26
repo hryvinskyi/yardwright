@@ -61,9 +61,14 @@ export const run = (over = {}, tag = {}) => ({
   run: RUN, standing: standing(over), machine: MAC, started: new Date('2026-03-01T09:30:00Z'), runner: null, changed: null, tended: 'unknown', ...tag,
 });
 
+/** Agents of a machine a run can work with, under this profile. @param {string | null} profile @param {string | null} [model] @returns {import('../src/kanban-control.js').Pair} */
+export const pair = (profile, model = null) => ({
+  profile, does: { program: 'Some Agent', model, effort: null }, reviews: { program: 'Other Agent', model: null, effort: 'high' }, why: null,
+});
+
 /** A machine that listens, with room. @param {Partial<import('../src/kanban-control.js').Machine>} [over] @returns {import('../src/kanban-control.js').Machine} */
 export const machine = (over = {}) => ({
-  listener: 'a11ce000a11ce000a11ce000a11ce000', id: MAC.id, host: MAC.host, repository: 'api', room: 2, resting: [], lacks: [], ...over,
+  listener: 'a11ce000a11ce000a11ce000a11ce000', id: MAC.id, host: MAC.host, repository: 'api', room: 2, resting: [], lacks: [], agents: [], ...over,
 });
 
 /** What the viewer asked the machine above to do with item 7. @param {Partial<import('../src/kanban-control.js').Order>} [over] @returns {import('../src/kanban-control.js').Order} */

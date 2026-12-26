@@ -6,6 +6,7 @@
 
 import { area, branch, hold, linkedText, localPath, moment, person, pullRequest, subtaskCount, ticket } from './kanban-references.js';
 import { runMachine, standing } from './kanban-runs.js';
+import { spending } from './kanban-spending.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
 /**
@@ -83,6 +84,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {import('./kanban-runs.js').Standing} standing
  * @property {import('./kanban-runs.js').RunMachine | null} machine when the viewer runs it and the
  *   machine said which one it is
+ * @property {import('./kanban-spending.js').Spending | null} spending what it took so far, when the
+ *   viewer runs it and the machine said that
  * @property {string | null} reason why it stopped or waits, when the viewer runs it
  * @property {Date} started
  * @property {Date | null} ended
@@ -268,6 +271,7 @@ const run = (value, path) => {
     mine: flag(raw.mine, `${path}.mine`),
     standing: standing(raw, path),
     machine: nullable(runMachine)(raw.machine, `${path}.machine`),
+    spending: nullable(spending)(raw.spending, `${path}.spending`),
     reason: nullable(text)(raw.reason, `${path}.reason`),
     started: moment(raw.started_at, `${path}.started_at`),
     ended: nullable(moment)(raw.ended_at, `${path}.ended_at`),

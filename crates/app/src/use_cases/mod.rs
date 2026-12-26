@@ -240,7 +240,7 @@ pub use rotate_token::{RotateToken, RotatedToken};
 pub use run_changes::RunChangesKept;
 pub use run_listeners::{ListenInput, ListenerOrders, RunListeners};
 pub use run_orders::{RunControl, RunOrderAsk, RunOrders, ShownOrder};
-pub use run_questions::{QuestionChannel, RunQuestion, RunQuestions};
+pub use run_questions::{QuestionChannel, RunAnswer, RunQuestion, RunQuestions};
 pub use run_reviewers::{ReviewersSaid, RunReviewers};
 pub use run_steps::{RunFeed, RunSteps, StepsTaken};
 pub use run_words::RunWordsKept;

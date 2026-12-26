@@ -483,7 +483,7 @@ export async function askFromRun(baseUrl, token, item, run, text) {
 
 /** A machine as it names itself: 32 lowercase hexadecimal characters, and its host name. @typedef {{ id: string, host: string }} Machine */
 
-/** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], base?: string, run?: string }} Order */
+/** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], base?: string, profile?: string, run?: string }} Order */
 
 /**
  * Says that a checkout of `api` on a machine listens for what its member asks on the board, as the
@@ -492,7 +492,7 @@ export async function askFromRun(baseUrl, token, item, run, text) {
  * @param {string} token the member's token
  * @param {string} checkout
  * @param {Machine} machine
- * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[] }} [over]
+ * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown> }} [over]
  * @returns {Promise<Order[]>} what waits for that checkout
  */
 export async function listenForRuns(baseUrl, token, checkout, machine, over = {}) {
@@ -533,7 +533,7 @@ export async function endOrder(baseUrl, token, order, checkout, refused = null) 
 
 /**
  * Where a run stands, as its machine reports it; what is left out reads as a first round at work.
- * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, reason?: string, machine?: Machine }} RunStanding
+ * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, reason?: string, machine?: Machine, spending?: Record<string, { taken: number, partial?: boolean, limit?: number }> }} RunStanding
  */
 
 /**

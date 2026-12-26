@@ -1,10 +1,8 @@
 //! Read-only run prerequisites and the validation shared by commands that take action.
 
 use std::collections::{BTreeMap, HashMap};
-use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs::{self, File, TryLockError};
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use serde::Serialize;
@@ -14,14 +12,13 @@ use yw_client::git_dirs::GitDirs;
 use yw_client::locations::Locations;
 use yw_client::paths::{own_dir, plain};
 use yw_client::worktree_pool::{read_settings, settings_file};
+use yw_domain::run::agents::ProfileName;
 use yw_run::{AgentProfile, AgentProgram, Spent};
-use yw_run_local::{
-    ProgramError, Programs, RunSettings, WorktreeMode, choose_explicit, remakes_merges,
-};
+use yw_run_local::{ProgramError, RunFile, RunSettings, WorktreeMode, remakes_merges};
 
+use super::agents::{executable, select};
 use crate::commands::worktree::pool::Pool;
 use crate::failure::Failure;
-use crate::hosts;
 
 pub(super) fn require_pool(dirs: &GitDirs, mode: WorktreeMode) -> Result<(), Failure> {
     if mode == WorktreeMode::Pool {
@@ -43,24 +40,41 @@ fn missing_pool() -> Failure {
     )
 }
 
-/// The run settings of the repository, for work that is to follow all of them: refused where this
-/// machine's Git cannot do what they ask.
-pub(super) fn usable_settings(dirs: &GitDirs) -> Result<RunSettings, Failure> {
-    let settings = settings(dirs)?;
-    if settings.ci.as_ref().is_some_and(|ci| ci.bring_in_base)
-        && !remakes_merges().is_ok_and(|able| able)
-    {
-        return Err(Failure::config(
-            "git_too_old",
-            "bring_in_base needs Git 2.41 or newer: the run makes the forge's merge again to compare it.",
-        ));
+/// What is told elsewhere of run settings that cannot be read. Why can repeat them.
+pub(super) const NO_SETTINGS: &str = "The run settings of this checkout cannot be used.";
+
+/// The run file of the repository, for work that is to follow all of it: refused where this
+/// machine's Git cannot do what it asks.
+pub(super) fn usable_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
+    let file = run_file(dirs)?;
+    if needs_merges(&file) {
+        able_git()?;
     }
-    Ok(settings)
+    Ok(file)
 }
 
-/// The run settings of the repository as they read now.
-pub(super) fn settings(dirs: &GitDirs) -> Result<RunSettings, Failure> {
-    let path = own_dir(&plain(dirs.common_dir())).join(RunSettings::FILE);
+/// Whether runs by `file` make the forge's merges again.
+pub(super) fn needs_merges(file: &RunFile) -> bool {
+    file.settings.ci.as_ref().is_some_and(|ci| ci.bring_in_base)
+}
+
+/// Asks this machine's Git whether it can make the forge's merges again.
+///
+/// # Errors
+/// A [`Failure`] when it cannot.
+pub(super) fn able_git() -> Result<(), Failure> {
+    if remakes_merges().is_ok_and(|able| able) {
+        return Ok(());
+    }
+    Err(Failure::config(
+        "git_too_old",
+        "bring_in_base needs Git 2.41 or newer: the run makes the forge's merge again to compare it.",
+    ))
+}
+
+/// The run file of the repository as it reads now.
+pub(super) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
+    let path = own_dir(&plain(dirs.common_dir())).join(RunFile::NAME);
     let text = fs::read_to_string(&path).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             Failure::config(
@@ -75,48 +89,39 @@ pub(super) fn settings(dirs: &GitDirs) -> Result<RunSettings, Failure> {
             Failure::config("unreadable_run_settings", "The run settings could not be read.")
         }
     })?;
-    let mut settings = RunSettings::parse(&text).map_err(|error| {
+    let mut file = RunFile::parse(&text).map_err(|error| {
         Failure::config(
             "invalid_run_settings",
             format!("{} is not valid: {error}", path.display()),
         )
+        .telling(NO_SETTINGS)
     })?;
     if read_settings(dirs, &dirs.main_work_tree().ok_or_else(missing_pool)?)
         .map_err(|_| missing_pool())?
         .is_some()
     {
-        settings.worktree = WorktreeMode::Pool;
+        file.settings.worktree = WorktreeMode::Pool;
     }
-    Ok(settings)
+    Ok(file)
 }
 
-pub(super) fn select(
-    implementer: Option<&str>,
-    reviewer: Option<&str>,
-    lookup: &dyn Fn(&str) -> Option<String>,
-) -> Result<Programs<'static>, ProgramError> {
-    let path = lookup("PATH").map(OsString::from);
-    let (explicit, refused) = if hosts::opted_in(lookup) {
-        (hosts::EXPLICIT_AGENT_PROGRAMS.as_slice(), &[][..])
-    } else {
-        (&[][..], hosts::REFUSED_AGENT_PROGRAMS.as_slice())
+/// How a run works by `file` with the agents of `profile`; with those of every run when none is
+/// named.
+pub(super) fn chosen(file: RunFile, profile: Option<&ProfileName>) -> Result<RunSettings, Failure> {
+    let Some(name) = profile else {
+        return Ok(file.settings);
     };
-    choose_explicit(
-        &hosts::AGENT_PROGRAMS,
-        explicit,
-        refused,
-        implementer,
-        reviewer,
-        &|command| executable(path.as_deref(), command),
-    )
-}
-
-fn executable(path: Option<&std::ffi::OsStr>, command: &str) -> bool {
-    path.is_some_and(|path| {
-        std::env::split_paths(path).any(|dir| {
-            fs::metadata(dir.join(command))
-                .is_ok_and(|entry| entry.is_file() && entry.permissions().mode() & 0o111 != 0)
-        })
+    file.with(name).ok_or_else(|| {
+        let known: Vec<&str> = file.profiles().map(ProfileName::as_str).collect();
+        let known = if known.is_empty() {
+            "They name none.".to_owned()
+        } else {
+            format!("They name {}.", known.join(", "))
+        };
+        Failure::config(
+            "unknown_run_profile",
+            format!("The run settings here name no profile {name}. {known}"),
+        )
     })
 }
 
@@ -297,12 +302,39 @@ fn pool_readiness(states: impl Iterator<Item = PoolLocal>) -> PoolLocal {
         .unwrap_or(PoolLocal::Exhausted)
 }
 
+/// The agents of a run, by their roles.
+type Roles = BTreeMap<&'static str, Profile>;
+
+fn roles(settings: &RunSettings, lookup: &dyn Fn(&str) -> Option<String>) -> Roles {
+    let selected = select(
+        settings.implementer.as_deref(),
+        settings.reviewer.as_deref(),
+        lookup,
+    );
+    let alone = |named: &Option<String>| {
+        select(named.as_deref(), None, lookup).map(|programs| programs.implementer)
+    };
+    let (implementer, reviewer) = match &selected {
+        Ok(programs) => (Ok(programs.implementer), Ok(programs.reviewer)),
+        Err(_) => (alone(&settings.implementer), alone(&settings.reviewer)),
+    };
+    BTreeMap::from([
+        (
+            "implementer",
+            profile(implementer, &settings.implementer_profile),
+        ),
+        ("reviewer", profile(reviewer, &settings.reviewer_profile)),
+    ])
+}
+
 /// What can be established without starting programs or contacting the server.
 #[derive(Serialize)]
 pub(in crate::commands) struct Report {
     settings: Finding,
     dependencies: BTreeMap<&'static str, Finding>,
-    profiles: BTreeMap<&'static str, Profile>,
+    profiles: Roles,
+    /// The agents of each profile a run can be started with, by the profile's name.
+    named_profiles: BTreeMap<String, Roles>,
     limits: Option<Limits>,
     checks: Checks,
     pool: PoolReport,
@@ -311,9 +343,9 @@ pub(in crate::commands) struct Report {
 pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) -> Report {
     let lookup = |name: &str| env.get(name).cloned();
     let dirs = GitDirs::around(cwd);
-    let settings = dirs.as_ref().map_or_else(
+    let file = dirs.as_ref().map_or_else(
         || Err(Failure::config("no_checkout", "No git checkout was found.")),
-        usable_settings,
+        usable_file,
     );
     let path = env.get("PATH").map(std::ffi::OsStr::new);
     let mut dependencies: BTreeMap<_, _> = ["git", "gh", "sh"]
@@ -343,35 +375,19 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
         "host_auth",
         Finding::new(Status::LiveOnly, "requires_host_authentication"),
     );
-    let mut profiles = BTreeMap::new();
-    let config = match &settings {
-        Ok(settings) => {
-            let selected = select(
-                settings.implementer.as_deref(),
-                settings.reviewer.as_deref(),
-                &lookup,
-            );
-            let implementer = selected
-                .as_ref()
-                .map(|programs| programs.implementer)
-                .map_err(|_| ())
-                .or_else(|()| {
-                    select(settings.implementer.as_deref(), None, &lookup).map(|p| p.implementer)
-                });
-            let reviewer = selected
-                .as_ref()
-                .map(|programs| programs.reviewer)
-                .map_err(|_| ())
-                .or_else(|()| {
-                    select(settings.reviewer.as_deref(), None, &lookup).map(|p| p.implementer)
-                });
-            profiles.insert(
-                "implementer",
-                profile(implementer, &settings.implementer_profile),
-            );
-            profiles.insert("reviewer", profile(reviewer, &settings.reviewer_profile));
-            Finding::new(Status::Verified, "settings_valid")
-        }
+    let named = |file: &RunFile| {
+        let named = file.profiles().filter_map(|name| {
+            let settings = file.with(name)?;
+            Some((name.to_string(), roles(&settings, &lookup)))
+        });
+        named.collect()
+    };
+    let (profiles, named_profiles) = file.as_ref().map_or_else(
+        |_| Default::default(),
+        |file| (roles(&file.settings, &lookup), named(file)),
+    );
+    let config = match &file {
+        Ok(_) => Finding::new(Status::Verified, "settings_valid"),
         Err(failure) => Finding::new(
             Status::Blocked,
             match failure.code.as_str() {
@@ -383,7 +399,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
             },
         ),
     };
-    let (checks, mode, limits) = match settings {
+    let (checks, mode, limits) = match file.map(|file| file.settings) {
         Ok(settings) => (
             Checks {
                 finding: if executable(path, "sh") {
@@ -458,6 +474,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
         settings: config,
         dependencies,
         profiles,
+        named_profiles,
         limits,
         checks,
         pool: PoolReport {
@@ -469,14 +486,42 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
     }
 }
 
+const fn word(status: Status) -> &'static str {
+    match status {
+        Status::Verified => "verified",
+        Status::Blocked => "blocked",
+        Status::LiveOnly => "live only",
+    }
+}
+
+fn write_roles(out: &mut String, indent: &str, roles: &Roles) {
+    for (role, profile) in roles {
+        let _ = writeln!(
+            out,
+            "{indent}{role} {} ({}), hooks {} ({})",
+            profile.host.unwrap_or("unavailable"),
+            word(profile.profile.status),
+            word(profile.hooks.status),
+            profile.hooks.code
+        );
+        let timeout = profile
+            .timeout_ms
+            .map_or_else(|| "run limit".to_owned(), |ms| format!("{ms} ms"));
+        let _ = writeln!(
+            out,
+            "{indent}  model {}, effort {}, timeout {timeout}",
+            profile.model.as_deref().unwrap_or("host default"),
+            profile
+                .reasoning_effort
+                .as_deref()
+                .unwrap_or("host default")
+        );
+    }
+}
+
 impl Report {
     pub(in crate::commands) fn text(&self) -> String {
         let mut out = String::new();
-        let word = |status| match status {
-            Status::Verified => "verified",
-            Status::Blocked => "blocked",
-            Status::LiveOnly => "live only",
-        };
         let _ = writeln!(
             out,
             "Run settings {} ({})",
@@ -486,27 +531,10 @@ impl Report {
         for (name, finding) in &self.dependencies {
             let _ = writeln!(out, "  {name} {} ({})", word(finding.status), finding.code);
         }
-        for (role, profile) in &self.profiles {
-            let _ = writeln!(
-                out,
-                "  {role} {} ({}), hooks {} ({})",
-                profile.host.unwrap_or("unavailable"),
-                word(profile.profile.status),
-                word(profile.hooks.status),
-                profile.hooks.code
-            );
-            let timeout = profile
-                .timeout_ms
-                .map_or_else(|| "run limit".to_owned(), |ms| format!("{ms} ms"));
-            let _ = writeln!(
-                out,
-                "    model {}, effort {}, timeout {timeout}",
-                profile.model.as_deref().unwrap_or("host default"),
-                profile
-                    .reasoning_effort
-                    .as_deref()
-                    .unwrap_or("host default")
-            );
+        write_roles(&mut out, "  ", &self.profiles);
+        for (name, roles) in &self.named_profiles {
+            let _ = writeln!(out, "  Profile {name}");
+            write_roles(&mut out, "    ", roles);
         }
         if let Some(limits) = &self.limits {
             let budget = limits.budget_micros.map_or_else(

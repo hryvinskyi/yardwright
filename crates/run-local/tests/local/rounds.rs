@@ -18,7 +18,7 @@ use yw_run::{
     Report, Run, Said, Spent, State, Step, TakenUp, Work, read_report, read_review,
 };
 use yw_run_local::{
-    Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Progress, Publisher, Rounds,
+    Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Progress, Publisher, Rounds, RunFile,
     RunSettings, Words,
 };
 
@@ -226,10 +226,10 @@ impl Factory {
         fs::write(&gh, GH).unwrap();
         Command::new("chmod").arg("+x").arg(&gh).status().unwrap();
         let logs = bench.dir.path().join("agents");
-        let settings = RunSettings::parse(&format!(
+        let file = RunFile::parse(&format!(
             "[run]\nrounds = {rounds}\ncommands = [\"cargo fmt\"]\n[[run.checks]]\nname = \"tests\"\ncommand = \"grep -q skip_zero refund.rs\"\n"
-        ))
-        .unwrap();
+        ));
+        let settings = file.unwrap().settings;
         Self {
             implementer: Scripted::new(logs.join("implementer"), implementer),
             reviewer: Scripted::new(logs.join("reviewer"), reviewer),
@@ -657,7 +657,10 @@ fn work_that_asks_waits_for_the_answer_with_nothing_checked() {
     let State::WaitingForAnswer(questions) = progress.run.state() else {
         panic!("{:?}", progress.run.state())
     };
-    assert_eq!(questions.all(), ["Is a refund of zero charged a fee?"]);
+    assert_eq!(
+        questions.to_string(),
+        "1. Is a refund of zero charged a fee?\n"
+    );
     assert_eq!(progress.run.checks(), None);
     assert_eq!(progress.run.fixes(), 0);
     assert_eq!(

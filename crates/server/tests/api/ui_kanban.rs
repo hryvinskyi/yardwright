@@ -337,7 +337,7 @@ async fn the_board_tells_the_viewers_work_from_another_members_and_what_was_comp
 }
 
 #[tokio::test]
-async fn a_teammates_run_moves_the_card_and_why_it_stopped_and_where_it_works_is_told_to_them_alone()
+async fn a_teammates_run_moves_the_card_and_why_it_stopped_where_it_works_and_what_it_took_is_theirs()
  {
     let desk = Desk::new().await;
     let world = &desk.world;
@@ -352,6 +352,12 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_and_where_it_works_is
         .await;
     let run = "r-0123456789ab";
     let machine = json!({"id": "00000000000000000000000000000b0b", "host": "bob-mac"});
+    let spending = json!({
+        "time_ms": {"taken": 60_000, "partial": false, "limit": 7_200_000},
+        "cost_micros": {"taken": 1_420_000, "partial": true},
+        "tokens": {"taken": 12, "partial": false},
+        "fixes": {"taken": 1, "partial": false, "limit": 3},
+    });
     let (bob, claimed_at) = (&desk.bob, &claimed.body["claim"]["claimed_at"]);
     let report = |seq: u64, state: &'static str, reason: Value| {
         let body = json!({
@@ -363,6 +369,7 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_and_where_it_works_is
             "checks": {"passed": 4, "total": 5},
             "reason": reason,
             "machine": machine,
+            "spending": spending,
         });
         async move {
             let path = format!("/v1/runs/{run}");
@@ -398,14 +405,22 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_and_where_it_works_is
     let board = bobs.script(world, Method::GET, BOARD, None).await;
     let theirs = card(&board.body, item).unwrap();
     assert_eq!(theirs["run"]["machine"], machine, "{theirs}");
-    for (browser, mine, reason, steps, works_on) in [
-        (&desk.browser, false, Value::Null, Value::Null, &Value::Null),
+    for (browser, mine, reason, steps, works_on, took) in [
+        (
+            &desk.browser,
+            false,
+            Value::Null,
+            Value::Null,
+            &Value::Null,
+            &Value::Null,
+        ),
         (
             &bobs,
             true,
             json!("The disk is full"),
             json!("none"),
             &machine,
+            &spending,
         ),
     ] {
         let read = browser.script(world, Method::GET, &window, None).await;
@@ -413,7 +428,7 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_and_where_it_works_is
         assert_eq!(shown["holder"]["handle"], "bob", "{}", read.body);
         assert_eq!((&shown["mine"], &shown["reason"]), (&json!(mine), &reason));
         assert_eq!(shown["steps"], steps, "what is kept of it is theirs alone");
-        assert_eq!(&shown["machine"], works_on);
+        assert_eq!((&shown["machine"], &shown["spending"]), (works_on, took));
         assert_eq!(shown["state"], "implementing");
     }
 }

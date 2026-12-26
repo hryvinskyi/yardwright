@@ -657,14 +657,19 @@ fn an_implementers_closing_answer_is_read_or_refused_and_never_guessed() {
     assert_eq!(asking, Said::Asked(questions()));
 
     let many = r#"["a","b","c","d","e","f"]"#;
-    let long = format!(r#"["{}"]"#, "q".repeat(Questions::LONGEST + 1));
-    let longest = format!(r#"["{}"]"#, "q".repeat(Questions::LONGEST));
+    let long = format!(r#"["{}"]"#, "q".repeat(Question::LONGEST + 1));
+    let longest = format!(r#"["{}"]"#, "q".repeat(Question::LONGEST));
     let with = |questions: &str| {
         read_report(&format!(
             r#"{{"summary":"","assumptions":[],"questions":{questions}}}"#
         ))
     };
     assert!(matches!(with(&longest), Ok(Said::Asked(_))));
+    let offering = r#"[{"question":"Which fee?","choices":["None","The usual one"]}]"#;
+    let Ok(Said::Asked(offering)) = with(offering) else {
+        panic!("it asks, and offers what to choose from")
+    };
+    assert_eq!(offering.all()[0].choices(), ["None", "The usual one"]);
     for bad in [many, long.as_str(), r#"["  "]"#] {
         assert!(with(bad).is_err(), "{bad}");
     }

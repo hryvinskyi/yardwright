@@ -1,12 +1,13 @@
 // @ts-check
 /**
  * Who works on an item that is claimed on the board: the person, or their agents on one of their
- * machines. Which machines can start it, why none can, what the form chooses by itself and what it
- * waits for before it is sent; agents get no item whose description the person does not have before
- * them. Pure: the form only draws what is said here.
+ * machines, and which agents there. Which machines can start it, why none can, what the form chooses
+ * by itself and what it waits for before it is sent; agents get no item whose description the person
+ * does not have before them. Pure: the form only draws what is said here.
  */
 
 import { LISTEN, isOpen } from './kanban-control.js';
+import { pairStops } from './kanban-pairs.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./kanban-control.js').Known} Known */
@@ -30,12 +31,12 @@ import { LISTEN, isOpen } from './kanban-control.js';
 
 /**
  * What is chosen in the form; nothing until the machines and the item are read, unless the person
- * chooses.
- * @typedef {{ who: Who | null, machine: Machine | null }} Chosen
+ * chooses. The profile names the agents; `null` for those the machine gives every run.
+ * @typedef {{ who: Who | null, machine: Machine | null, profile: string | null }} Chosen
  */
 
 /** @type {Readonly<Chosen>} */
-export const UNCHOSEN = Object.freeze({ who: null, machine: null });
+export const UNCHOSEN = Object.freeze({ who: null, machine: null, profile: null });
 
 /**
  * What the form offers by: what the board shows, and what was read for the form.
@@ -194,8 +195,20 @@ export function settle(chosen, { known, obstacle, machines }) {
   const who = chosen.who ?? (obstacle === null ? 'agents' : 'me');
   const fits = machines.filter((one) => one.fits);
   const only = who === 'agents' && fits.length === 1 ? fits[0]?.machine ?? null : null;
-  return { who, machine: chosen.machine ?? only };
+  return { who, machine: chosen.machine ?? only, profile: chosen.profile };
 }
+
+/**
+ * The choice with another machine. The profile stays where that machine names it too.
+ * @param {Chosen} chosen
+ * @param {Machine} machine
+ * @returns {Chosen}
+ */
+export const onMachine = (chosen, machine) => ({
+  ...chosen,
+  machine,
+  profile: machine.agents.some(({ profile }) => profile === chosen.profile) ? chosen.profile : null,
+});
 
 /**
  * Why agents are not given the item yet, by how the read of what it says went.
@@ -215,7 +228,7 @@ const NOT_READ = Object.freeze({
  * @param {import('./kanban-brief.js').Brief['status']} brief how the read of what the item says went
  * @returns {string | null}
  */
-export function startStops({ who, machine }, { obstacle, machines }, brief) {
+export function startStops({ who, machine, profile }, { obstacle, machines }, brief) {
   if (who === 'me') {
     return null;
   }
@@ -229,5 +242,7 @@ export function startStops({ who, machine }, { obstacle, machines }, brief) {
   if (listening === undefined) {
     return `${machine.host} does not listen any more. Choose another machine.`;
   }
-  return listening.fits ? NOT_READ[brief] : `${listening.note} Choose another machine.`;
+  return listening.fits
+    ? pairStops(listening.machine, profile) ?? NOT_READ[brief]
+    : `${listening.note} Choose another machine.`;
 }

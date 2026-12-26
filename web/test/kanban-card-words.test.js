@@ -70,6 +70,7 @@ test('only a run that has work left is said to have stopped with its machine', (
     run: {
       run: run().run,
       machine: MAC,
+      spending: null,
       holder: bob,
       mine: true,
       standing: standing({ state }),

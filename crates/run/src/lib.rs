@@ -36,12 +36,11 @@ pub use publication::{
     Account, PublicationAttempt, PublicationPhase, PublicationTarget, commit_message,
     has_disallowed_commit_text, publication_text, work_subject, work_title,
 };
-pub use report::{
-    IMPLEMENT_SCHEMA, Questions, QuestionsError, Report, ReportUnreadable, read_report,
-};
+pub use report::{IMPLEMENT_SCHEMA, Report, ReportUnreadable, read_report};
 pub use run::{Bringing, Conflict, Exchange, Run, Step, StepRefused, TakenUp, Workplace};
 pub use state::{Assignment, Failure, State, Unfinished};
 pub use steps::{Silent, StepReader, StepSink, ToldStep};
+pub use yw_domain::run::questions::{Question, Questions, QuestionsError};
 pub use yw_domain::run::{RunKey, RunKeyError, step};
 
 #[cfg(test)]

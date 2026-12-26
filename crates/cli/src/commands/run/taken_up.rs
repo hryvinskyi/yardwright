@@ -300,11 +300,12 @@ async fn bring_back(
         .map_err(not_brought_back)
 }
 
-fn not_brought_back(error: yw_run_local::TreeError) -> Failure {
-    Failure::refused(
-        "run_branch_not_brought_back",
+pub(super) fn not_brought_back(error: yw_run_local::TreeError) -> Failure {
+    let said = |why: &str| {
         sentence(&format!(
-            "the run's branch could not be checked out again: {error}"
-        )),
-    )
+            "the run's branch could not be checked out again: {why}"
+        ))
+    };
+    Failure::refused("run_branch_not_brought_back", said(&error.to_string()))
+        .telling(said(error.diagnostic()))
 }

@@ -3,7 +3,8 @@ use super::*;
 #[path = "live_policy.rs"]
 mod live_policy;
 
-fn append(lab: &Lab, options: &str) {
+/// Adds `options` to the run file.
+pub(super) fn append(lab: &Lab, options: &str) {
     let path = lab.api.join(".git/yw/run.toml");
     let settings = fs::read_to_string(&path).unwrap();
     fs::write(path, format!("{settings}\n{options}")).unwrap();

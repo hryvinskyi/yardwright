@@ -149,9 +149,13 @@ fn a_recorded_answer_cannot_be_replaced_and_the_same_text_is_allowed_on_another_
 fn remote_answers_continue_a_run_through_two_questions() {
     let lab = lab(true);
     let item = lab.item(108, "Skip refunds of zero");
-    write(&lab.bin, "ask-implement", "");
+    let offers = r#"[{"question":"Which fee?","choices":["None","The usual one"]}]"#;
+    write(&lab.bin, "ask-implement", offers);
     let child = remote_watcher(&lab, &["run", "--wait-for-answers", &item]);
-    let key = run_of(&question_note(&lab, &item, 1));
+    let note = question_note(&lab, &item, 1);
+    let asked = "asks:\n1. Which fee?\n   a) None\n   b) The usual one\n\nAnswer with";
+    assert!(note.contains(asked), "{note}");
+    let key = run_of(&note);
     write(&lab.bin, "ask-implement", "");
     record_remote_answer(&lab, &item, &key, 1, "The fee should be zero.");
     question_note(&lab, &item, 2);

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::RunOrderId;
 use yw_domain::repo::RepoId;
+use yw_domain::run::agents::MachineAgents;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{OrderState, RunOrder, Wanted};
 use yw_domain::run::{RunKey, RunReason};
@@ -36,6 +37,8 @@ pub struct ListenInput {
     pub resting: RestingRuns,
     /// What the machine lacks to open a run's pull request.
     pub lacks: BTreeSet<MachineLack>,
+    /// The agents its runs work with; `None` when it does not say.
+    pub agents: Option<MachineAgents>,
 }
 
 /// What a listening checkout is told.
@@ -92,6 +95,7 @@ impl RunListeners {
             room: input.room,
             resting: input.resting,
             lacks: input.lacks,
+            agents: input.agents,
             seen_at: now,
         };
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;

@@ -2,9 +2,10 @@
 /**
  * What a run did, in the window of its item, in a real browser against the real server: the member who
  * runs it goes there from the item and sees new steps without a reload; what they opened stays open;
- * a failed command says so while folded. The steps of a helper have an address of their own. What is
- * read keeps its place when older steps come before it and new ones after it. The steps of an earlier
- * run are still there, and a teammate is told whose run it is and shown none.
+ * a failed command says so while folded. What the run took stands above. The steps of a helper have
+ * an address of their own. What is read keeps its place when older steps come before it and new ones
+ * after it. The steps of an earlier run are still there, and a teammate is told whose run it is and
+ * shown none.
  */
 
 import { expect, test } from './fixtures.js';
@@ -31,13 +32,21 @@ const HELPER = [
   { ...said('It is in round.rs'), agent: 'toolu_1' },
 ];
 
+/** What a run took: some of its cost was not told. */
+const SPENDING = {
+  time_ms: { taken: 2_460_000, limit: 7_200_000 },
+  cost_micros: { taken: 1_420_000, partial: true, limit: 10_000_000 },
+  tokens: { taken: 1_240_000 },
+  fixes: { taken: 1, limit: 3 },
+};
+
 /** The steps in the window of an item. @param {import('@playwright/test').Page} page */
 const steps = (page) => page.getByRole('region', { name: 'Steps' });
 
 test('the member who runs it sees what the agent does as it does it, and what they opened stays open', async ({ page, yw }) => {
   const seeded = await seedWidgets(yw);
   const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
-  await report({ state: 'implementing' });
+  await report({ state: 'implementing', spending: SPENDING });
   await sendSteps(yw.url, yw.adminToken, RUN, 1, [STARTED, said('I read the tests first'), ran('c-1', 'cargo test'), answered('c-1', 'expected 3, was 2', 101)]);
 
   await signIn(page, yw.url, yw.adminToken);
@@ -45,6 +54,7 @@ test('the member who runs it sees what the agent does as it does it, and what th
   await page.getByRole('link', { name: 'What the agent does' }).click();
   await expect(page).toHaveURL(`${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
   await expect(page.getByRole('heading', { name: TITLES.queued })).toBeFocused();
+  await expect(page.locator('.session__spent')).toHaveText(/Worked\s*41 min of 2 h\s*Cost\s*at least \$1\.42 of \$10\.00\s*Tokens\s*1\.2M\s*Fix rounds\s*1 of 3/);
   await markDocument(page);
 
   const failed = steps(page).locator('summary').filter({ hasText: 'cargo test' });

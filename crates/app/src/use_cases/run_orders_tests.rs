@@ -1,7 +1,7 @@
 //! What a member asks of their own machines from the browser, and what those machines are given of
 //! it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use time::Duration;
 
@@ -10,6 +10,7 @@ use yw_domain::ids::{ItemId, RunOrderId};
 use yw_domain::item::{ChangeReason, DropReason, FileName, NoteFiles, NoteText, SendingKey, Title};
 use yw_domain::repo::RepoId;
 use yw_domain::report::MachineId;
+use yw_domain::run::agents::{AgentChoice, MachineAgents, ProfileName, Profiles};
 use yw_domain::run::listener::{RestingRuns, RunMachine};
 use yw_domain::run::order::{OrderStanding, OrderState, Wanted};
 use yw_domain::run::{RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState};
@@ -45,6 +46,7 @@ fn says(digit: char, host: &str) -> ListenInput {
         room: 3,
         resting: RestingRuns::default(),
         lacks: std::collections::BTreeSet::new(),
+        agents: None,
     }
 }
 
@@ -91,6 +93,7 @@ impl Scene {
             listener: checkout(digit),
             seen: digest_of_item(&state.unwrap(), &files).unwrap(),
             base: None,
+            profile: None,
         }
     }
 
@@ -179,6 +182,7 @@ impl Scene {
             }])
             .unwrap(),
             machine: host.map(machine),
+            spending: None,
         };
         let runs = ReportedRuns::new(&self.env.deps);
         runs.report(&who.actor, key(run), report).await.unwrap();
@@ -247,6 +251,42 @@ async fn what_was_asked_waits_once_for_the_listener_chosen_for_it() {
     let shown = scene.orders.shown(&alice.actor).await.unwrap();
     let newest_first: Vec<ItemId> = shown.orders.iter().map(|order| order.item).collect();
     assert_eq!(newest_first, [second, first]);
+}
+
+#[tokio::test]
+async fn a_start_names_only_a_profile_its_machine_names_and_the_machine_is_given_it() {
+    let scene = Scene::new().await;
+    let alice = &scene.env.alice;
+    let item = scene.env.item("gh:acme/widgets#42").await;
+    let quick = ProfileName::parse("quick").unwrap();
+    let mut ask = scene.start(item).await;
+    if let RunOrderAsk::Start { profile, .. } = &mut ask {
+        *profile = Some(quick.clone());
+    }
+    let unknown = refusal(scene.place(alice, ask.clone()).await);
+    assert_eq!(unknown.0, "run_profile_unknown");
+    assert!(unknown.1.contains("alice-mac names no profile quick"));
+
+    let nobody = AgentChoice::Unready(RunReason::parse("none is installed").unwrap());
+    let profiles = BTreeMap::from([(quick.clone(), nobody.clone())]);
+    let said = || ListenInput {
+        agents: Some(MachineAgents {
+            usual: nobody.clone(),
+            profiles: Profiles::new(profiles.clone()).unwrap(),
+        }),
+        ..says('a', "alice-mac")
+    };
+    let listens = || scene.listeners.listen(&alice.actor, said());
+    listens().await.unwrap();
+    scene.place(alice, ask).await.unwrap();
+    let given = listens().await.unwrap().waiting;
+    let [order] = &given[..] else {
+        panic!("one order: {given:?}")
+    };
+    assert!(
+        matches!(&order.wanted, Wanted::Start { profile, .. } if *profile == Some(quick)),
+        "{order:?}"
+    );
 }
 
 #[tokio::test]
@@ -564,7 +604,8 @@ async fn a_listener_hears_which_runs_have_an_answer_to_read() {
         let held = holds.run_question(&alice.actor, item, &turn).await;
         held.unwrap();
         if run == KEY {
-            let answer = questions.answer(&alice.actor, item, &turn, "The new one");
+            let answer =
+                questions.answer(&alice.actor, item, &turn, "The new one".to_owned().into());
             answer.await.unwrap();
         }
     }

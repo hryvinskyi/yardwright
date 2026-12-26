@@ -13,6 +13,7 @@ import { Anchor, Icon, Linked, RunLine, When } from './kanban-parts.js';
 import { plain } from './kanban-references.js';
 import { hasAgentAtWork } from './kanban-runs.js';
 import { Steps } from './kanban-session-steps.js';
+import { spendingWords } from './kanban-spending.js';
 import { Tell } from './kanban-tell.js';
 import { h, useRef, useState } from './preact.js';
 
@@ -42,6 +43,13 @@ function Views({ kanban, item, session, files }) {
     view({ run, helper: null, changes: true }, changes, ['Changes ', files === null ? null : h('span', { class: 'k' }, files)]),
   );
 }
+
+/** What the run took of what it may take. @param {{ spending: import('./kanban-spending.js').Spending }} props */
+const Spent = ({ spending }) => h(
+  'dl',
+  { class: 'session__spent' },
+  spendingWords(spending).map(({ name, words }) => h('div', { key: name }, h('dt', {}, name), h('dd', {}, words))),
+);
 
 /** @param {{ title: Children, text: Children }} props */
 const Instead = ({ title, text }) => h('div', { class: 'notice-page' }, h('h2', { tabIndex: -1 }, title), h('p', {}, text));
@@ -95,6 +103,7 @@ export function SessionView({ kanban, state, item, session, clock, now }) {
         helper === null ? h(RunLine, { run: run.standing, tended }) : [h(StateMark, { state: helperStateOf(helper.end, working) }), h('span', { class: 'faint' }, `Helper · ${helper.role}`)],
         h('span', { class: 'faint' }, h('span', { class: 'mono' }, run.run), ' · started ', h(When, { at: run.started, now }), run.ended === null ? null : [' · ended ', h(When, { at: run.ended, now })]),
       ),
+      helper === null && run.spending !== null ? h(Spent, { spending: run.spending }) : null,
       run.mine ? h(Views, { kanban, item: item.id, session, files }) : null,
       run.mine && feed !== null && session.changes !== true ? h(Crew, { kanban, item: item.id, name: nameOn(state.board?.cards ?? [], { id: item.id, title: plain(item.title), ticket: item.ticket }), session, feed, working }) : null,
     ),

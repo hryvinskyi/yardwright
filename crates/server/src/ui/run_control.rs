@@ -2,7 +2,7 @@
 //! checkouts of the member that listen, and what the member asks of them. Each member reads and
 //! changes their own alone.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -18,6 +18,7 @@ use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::report::MachineId;
 use yw_domain::run::RunKey;
+use yw_domain::run::agents::{AgentChoice, MachineAgents, ProfileName, RunAgent};
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener};
 use yw_domain::run::order::{ItemDigest, OrderState, Wanted};
 use yw_domain::session::{CheckoutToken, HostName};
@@ -54,6 +55,22 @@ struct ListenerView {
     resting: RestingRuns,
     /// What the machine lacks to open a run's pull request: `forge_tool` or `forge_sign_in`.
     lacks: BTreeSet<MachineLack>,
+    /// The agents a run can be started with there: first those of a run that names no profile, then
+    /// each profile's. Empty when the machine does not say.
+    agents: Vec<AgentsView>,
+}
+
+/// Agents a run can be started with.
+#[derive(Serialize)]
+struct AgentsView {
+    /// The profile that names them; `None` for those of a run that names none.
+    profile: Option<ProfileName>,
+    /// The one that does the work; `None` when no run can work with them.
+    implementer: Option<RunAgent>,
+    /// The one that reviews it; `None` when no run can work with them.
+    reviewer: Option<RunAgent>,
+    /// Why no run can work with them, a sentence.
+    why: Option<String>,
 }
 
 /// An order.
@@ -85,6 +102,29 @@ struct PlacedView {
     order: OrderView,
 }
 
+impl AgentsView {
+    fn of(profile: Option<ProfileName>, choice: AgentChoice) -> Self {
+        let (implementer, reviewer, why) = match choice {
+            AgentChoice::Ready(agents) => (Some(agents.implementer), Some(agents.reviewer), None),
+            AgentChoice::Unready(why) => (None, None, Some(sentence(why.as_str()))),
+        };
+        Self {
+            profile,
+            implementer,
+            reviewer,
+            why,
+        }
+    }
+
+    fn all(agents: MachineAgents) -> Vec<Self> {
+        let named = BTreeMap::from(agents.profiles).into_iter();
+        let named = named.map(|(name, choice)| Self::of(Some(name), choice));
+        std::iter::once(Self::of(None, agents.usual))
+            .chain(named)
+            .collect()
+    }
+}
+
 impl ListenerView {
     fn of(listener: RunListener) -> Self {
         Self {
@@ -95,6 +135,7 @@ impl ListenerView {
             room: listener.room,
             resting: listener.resting,
             lacks: listener.lacks,
+            agents: listener.agents.map_or_else(Vec::new, AgentsView::all),
         }
     }
 }
@@ -154,6 +195,9 @@ pub enum OrderBody {
         seen: String,
         /// The branch to work from; the one the machine's settings name when it is left out.
         base: Option<String>,
+        /// The profile whose agents are to do the work; those the machine gives a run that names
+        /// none when it is left out.
+        profile: Option<String>,
     },
     /// Stop a run.
     Stop {
@@ -181,6 +225,7 @@ impl OrderBody {
                 listener,
                 seen,
                 base,
+                profile,
             } => RunOrderAsk::Start {
                 item: item_in_body("item", Some(item))?,
                 areas,
@@ -188,6 +233,9 @@ impl OrderBody {
                 seen: parse("seen", &seen, ItemDigest::parse)?,
                 base: base
                     .map(|base| parse("base", &base, BranchName::parse))
+                    .transpose()?,
+                profile: profile
+                    .map(|profile| parse("profile", &profile, ProfileName::parse))
                     .transpose()?,
             },
             Self::Stop { run } => RunOrderAsk::Stop {

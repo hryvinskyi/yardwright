@@ -3,6 +3,8 @@
 //! `yw-run-local`; this command reads the item and the settings, tells the server what the run
 //! holds and how it ended, and keeps the run's journal.
 
+#[cfg(unix)]
+mod agents;
 pub(crate) mod binding;
 #[cfg(unix)]
 pub(super) mod diagnostics;
@@ -127,6 +129,7 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
                 areas: args.areas,
                 related: args.related,
                 base: args.base,
+                profile: args.profile,
                 wait_for_answers: args.wait_for_answers,
             };
             match args.order {

@@ -13,9 +13,12 @@ use yw_domain::run::changes::RunChanges;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::{required, run_in_path};
+use crate::fields::{required, run_in_path, shaped};
 use crate::http::AppState;
 use crate::views::{Done, reply};
+
+/// What the changes of a run are.
+const SHAPE: &str = "it has 'base' and 'head', the 'files' changed between them, each with its 'path', 'kind', 'added', 'removed' and 'patch', and the 'tally' of all of them, which counts every file named; one file takes at most 256 KiB of JSON and all together 1.75 MiB";
 
 /// The body of `PUT /v1/runs/{run}/changes`.
 #[derive(Deserialize)]
@@ -25,8 +28,7 @@ pub struct ChangesBody {
 
 impl ChangesBody {
     fn changes(self) -> Result<RunChanges, ApiError> {
-        serde_json::from_value(required("changes", self.changes)?)
-            .map_err(|error| ApiError::invalid_field("changes", &error))
+        shaped("changes", required("changes", self.changes)?, SHAPE)
     }
 }
 

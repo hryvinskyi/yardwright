@@ -11,6 +11,7 @@ use yw_domain::run::changes::{
     ChangeKind, ChangedFile, ChangedPath, ChangedSoFar, FilePatch, RunChanges,
 };
 use yw_domain::run::listener::RunMachine;
+use yw_domain::run::spending::{Measure, RunSpending};
 use yw_domain::run::step::{HelperEnd, RunStep, RunStepBody, StepId, StepLine, StepText};
 use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordsStand};
 use yw_domain::run::{
@@ -55,6 +56,14 @@ fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
             machine: Some(RunMachine {
                 id: MachineId::from_bits(7),
                 host: HostName::parse("alice-mac").unwrap(),
+            }),
+            spending: Some(RunSpending {
+                time_ms: Measure {
+                    taken: 60_000.into(),
+                    partial: true,
+                    limit: Some(3_600_000.into()),
+                },
+                ..RunSpending::default()
             }),
         },
         started_at: at(started),
@@ -106,6 +115,7 @@ async fn a_run_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
             }])
             .unwrap(),
             machine: None,
+            spending: None,
         },
         ended_at: None,
         ..first

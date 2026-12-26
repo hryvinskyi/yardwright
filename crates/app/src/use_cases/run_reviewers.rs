@@ -263,6 +263,7 @@ mod tests {
             }])
             .unwrap(),
             machine: None,
+            spending: None,
         };
         let runs = ReportedRuns::new(&env.deps);
         let bob = &env.bob.actor;

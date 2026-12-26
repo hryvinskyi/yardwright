@@ -83,6 +83,7 @@ fn a_run_another_checkouts_listener_has_just_begun_takes_a_place_on_the_machine(
         areas: BTreeSet::new(),
         seen: ItemDigest::parse(&"a".repeat(64)).unwrap(),
         base: None,
+        profile: None,
         run: run("r-00000000000a"),
     };
     let stop = Wanted::Stop {
