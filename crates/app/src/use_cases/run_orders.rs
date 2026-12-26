@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::radar::BranchName;
 use yw_domain::run::listener::{RunListener, RunMachine};
 use yw_domain::run::order::{ItemDigest, OrderStanding, OrderState, RunOrder, Wanted};
 use yw_domain::run::{KeptRun, RunKey};
@@ -34,6 +35,8 @@ pub enum RunOrderAsk {
         listener: CheckoutToken,
         /// What the item said to the member who asks.
         seen: ItemDigest,
+        /// The branch to work from; `None` for the one the machine's settings name.
+        base: Option<BranchName>,
     },
     /// The end of a run of theirs, on the machine it works on.
     Stop {
@@ -45,6 +48,11 @@ pub enum RunOrderAsk {
         /// The run.
         run: RunKey,
     },
+    /// That a run of theirs brings its base into its branch, on the machine it worked on.
+    BringInBase {
+        /// The run.
+        run: RunKey,
+    },
 }
 
 /// An order as its member is shown it.
@@ -52,7 +60,7 @@ pub enum RunOrderAsk {
 pub struct ShownOrder {
     /// The order.
     pub order: RunOrder,
-    /// The item it is about: for a stop or a resume, the one the run was started for.
+    /// The item it is about: for an order about a run, the one that run was started for.
     pub item: ItemId,
     /// The run it is about: for a start, the one its machine took it with, and `None` before that.
     pub run: Option<RunKey>,
@@ -89,8 +97,8 @@ impl RunOrders {
     }
 
     /// Places an order for a machine of the caller that listens now. It takes the place of one that
-    /// asked the same and is no longer open, and a stop takes that of a resume of the same run that
-    /// still waits.
+    /// asked the same and is no longer open, and that of one that still waits as
+    /// [`RunOrder::gives_way_to`] says.
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for an unknown item, and
@@ -112,6 +120,7 @@ impl RunOrders {
                 areas,
                 listener,
                 seen,
+                base,
             } => {
                 let scene =
                     StartScene::read(&mut work, &self.hot_rules, actor.member, item).await?;
@@ -119,26 +128,25 @@ impl RunOrders {
                     return Err(refused);
                 }
                 let areas = resolve_areas(&scene.settings, &areas)?;
-                let wanted = Wanted::Start { item, areas, seen };
+                let wanted = Wanted::Start {
+                    item,
+                    areas,
+                    seen,
+                    base,
+                };
                 (wanted, item, Addressee::Checkout(listener))
             }
             RunOrderAsk::Stop { run } => {
-                let kept = run_that_goes_on(&mut work, actor, &run).await?;
-                let item = started_for(&kept)?;
-                (
-                    Wanted::Stop { run },
-                    item,
-                    Addressee::Machine(kept.report.machine),
-                )
+                let (item, addressee) = where_it_goes_on(&mut work, actor, &run).await?;
+                (Wanted::Stop { run }, item, addressee)
             }
             RunOrderAsk::Resume { run } => {
-                let kept = run_that_goes_on(&mut work, actor, &run).await?;
-                let item = started_for(&kept)?;
-                (
-                    Wanted::Resume { run },
-                    item,
-                    Addressee::Machine(kept.report.machine),
-                )
+                let (item, addressee) = where_it_goes_on(&mut work, actor, &run).await?;
+                (Wanted::Resume { run }, item, addressee)
+            }
+            RunOrderAsk::BringInBase { run } => {
+                let (item, addressee) = where_it_goes_on(&mut work, actor, &run).await?;
+                (Wanted::BringInBase { run }, item, addressee)
             }
         };
         for kept in work.run_orders_of(project, actor.member).await? {
@@ -199,7 +207,7 @@ impl RunOrders {
         for order in work.run_orders_of(project, member).await?.into_iter().rev() {
             let item = match &order.wanted {
                 Wanted::Start { item, .. } => *item,
-                Wanted::Stop { run } | Wanted::Resume { run } => {
+                Wanted::Stop { run } | Wanted::Resume { run } | Wanted::BringInBase { run } => {
                     started_for(&own_run(&mut work, actor, run).await?)?
                 }
             };
@@ -284,6 +292,17 @@ async fn run_that_goes_on(
     Ok(kept)
 }
 
+/// The item of a run of the caller's that is not over, and the machine it works on.
+async fn where_it_goes_on(
+    work: &mut Work,
+    actor: &Actor,
+    run: &RunKey,
+) -> Result<(ItemId, Addressee), AppError> {
+    let kept = run_that_goes_on(work, actor, run).await?;
+    let item = started_for(&kept)?;
+    Ok((item, Addressee::Machine(kept.report.machine)))
+}
+
 /// The item a run was started for: the first of those it names, and it names one at least.
 fn started_for(run: &KeptRun) -> Result<ItemId, AppError> {
     let first = run.report.items.all().first();
@@ -296,7 +315,9 @@ fn started_for(run: &KeptRun) -> Result<ItemId, AppError> {
 
 fn shown(order: RunOrder, item: ItemId, now: OffsetDateTime) -> ShownOrder {
     let run = match (&order.wanted, &order.state) {
-        (Wanted::Stop { run } | Wanted::Resume { run }, _) => Some(run.clone()),
+        (Wanted::Stop { run } | Wanted::Resume { run } | Wanted::BringInBase { run }, _) => {
+            Some(run.clone())
+        }
         (Wanted::Start { .. }, OrderState::Taken { run, .. }) => run.clone(),
         (Wanted::Start { .. }, OrderState::Waiting | OrderState::Refused { .. }) => None,
     };

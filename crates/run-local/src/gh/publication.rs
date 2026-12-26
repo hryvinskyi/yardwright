@@ -151,11 +151,16 @@ impl GhForge {
         Ok(())
     }
 
-    /// Creates a pull request and verifies the returned identity and exact checked source.
+    /// Creates a pull request, a draft when asked for one, and verifies the returned identity and
+    /// exact checked source.
     ///
     /// # Errors
     /// A forge error when creation cannot be confirmed.
-    pub fn open_checked(&self, target: &PublicationTarget) -> Result<PrRef, ForgeError> {
+    pub fn open_checked(
+        &self,
+        target: &PublicationTarget,
+        draft: bool,
+    ) -> Result<PrRef, ForgeError> {
         self.require_target(target)?;
         let (title, body) = target.text();
         let pull = self.create(&NewPullRequest {
@@ -163,6 +168,7 @@ impl GhForge {
             base: target.base.as_str(),
             title: &title,
             body: &body,
+            draft,
         })?;
         self.require_checked(&pull, target)?;
         self.reference(&target.repository, pull.number)

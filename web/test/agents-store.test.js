@@ -45,6 +45,7 @@ function page(first) {
         return { kind: 'ok', value: { steps: [], more: false, helpers: [{ helper: 'h-1', role: 'tester', title: 'Write the tests', end: null }], ended: false, full: false, removed: false, words: null, changed: null } };
       },
       changes: async () => ({ kind: 'missing' }),
+      reviewers: async () => ({ kind: 'missing' }),
       control: async () => (answers === 'signed-out' ? { kind: answers } : { kind: 'ok', value: { machines, orders: [] } }),
     },
     timer: { set: () => 0, clear: () => {} },

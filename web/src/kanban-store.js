@@ -9,7 +9,7 @@
 
 import { UNREAD, createBrief } from './kanban-brief.js';
 import { holdToLift } from './kanban-card-work.js';
-import { CHANGES_UNREAD } from './kanban-changes-feed.js';
+import { NOTHING_READ } from './kanban-changes-feed.js';
 import { hasOwnRunAtWork, ownRun } from './kanban-cards.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
@@ -61,7 +61,8 @@ const SAID_MS = 5000;
  * @property {Opened | null} opened
  * @property {import('./kanban-feed.js').FeedState | null} feed the steps of the run in the window;
  *   `null` until the item says that the run is the viewer's
- * @property {import('./kanban-changes-feed.js').ChangesState} changes what the run in the window changed
+ * @property {import('./kanban-changes-feed.js').Latest<import('./kanban-changes.js').Changes>} changes what the run in the window changed
+ * @property {import('./kanban-changes-feed.js').Latest<import('./kanban-reviewers.js').Reviewers>} reviewers what its reviewers said
  * @property {import('./kanban-control.js').Known} control what the viewer's machines do for the board
  * @property {Asked | null} asked
  * @property {boolean} looked whether the machines were read since the form that is open asked for them
@@ -88,7 +89,7 @@ const SAID_MS = 5000;
 /** @typedef {ReturnType<typeof createKanban>} Kanban */
 
 /** The requests a machine of the viewer's is asked for. @type {ReadonlySet<import('./kanban-requests.js').Ask>} */
-const ASKS_MACHINE = new Set(/** @type {const} */ (['claim', 'stop', 'resume']));
+const ASKS_MACHINE = new Set(/** @type {const} */ (['claim', 'stop', 'resume', 'bring-in-base']));
 
 /** The requests that only the steps of a run show. @type {ReadonlySet<import('./kanban-requests.js').Ask>} */
 const OF_STEPS = new Set(/** @type {const} */ (['tell', 'untell', 'remark']));
@@ -102,6 +103,7 @@ const MEANT = Object.freeze({
   lift: (card) => String(holdToLift(card)?.id ?? ''),
   stop: (card) => ownRun(card)?.run ?? '',
   resume: (card) => ownRun(card)?.run ?? '',
+  'bring-in-base': (card) => ownRun(card)?.run ?? '',
 });
 
 /** What an open window shows. @param {Opened | null} opened @returns {import('./kanban-filter.js').Spot | null} */
@@ -157,7 +159,8 @@ export function createKanban({ gateway, address, timer, hidden, newKey, storage,
     layout: at.layout,
     opened: openedAt(at.spot, null),
     feed: null,
-    changes: CHANGES_UNREAD,
+    changes: NOTHING_READ,
+    reviewers: NOTHING_READ,
     control: control.state(),
     asked: null,
     looked: false,
@@ -393,6 +396,11 @@ export function createKanban({ gateway, address, timer, hidden, newKey, storage,
     /** Reads once more what the run in the window changed. */
     readChanges() {
       reads.changesAgain();
+    },
+
+    /** Reads once more what the reviewers of the run in the window said. */
+    readReviewers() {
+      reads.reviewersAgain();
     },
 
     /** The remarks on what runs changed that are not sent yet. */

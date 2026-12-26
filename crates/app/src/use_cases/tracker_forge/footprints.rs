@@ -14,7 +14,7 @@ use yw_domain::settings::TrackedRepo;
 
 use super::Forge;
 use super::record::answered;
-use crate::ports::{BranchMeasure, ComparedBranch, Conditional, DefaultBranch, Etag, SeenPull};
+use crate::ports::{BranchMeasure, ComparedBranch, Conditional, Etag, SeenPull};
 use crate::use_cases::radar::FootprintRecorded;
 use crate::use_cases::reader_pass::{PassRun, PassStep, StepFault, StepResult};
 use crate::work::Work;
@@ -52,8 +52,9 @@ struct ClaimedBranch<'a> {
 }
 
 impl ClaimedBranch<'_> {
-    /// Whether one of its claims has no footprint of this comparison in `repo` among `footprints`:
-    /// it is owed one, which only the whole comparison gives it.
+    /// Whether one of its claims has no footprint of this comparison in `repo` among `footprints`,
+    /// or one that does not say how far the branch is from its base: it is owed one, which only the
+    /// whole comparison gives it.
     fn owes(&self, repo: &RepoId, footprints: &[Footprint]) -> bool {
         self.claims.iter().any(|claim| {
             !footprints.iter().any(|footprint| {
@@ -61,6 +62,7 @@ impl ClaimedBranch<'_> {
                     && footprint.repo == *repo
                     && footprint.branch == self.compared.branch
                     && footprint.base.branch == self.compared.base
+                    && footprint.distance.is_some()
             })
         })
     }
@@ -75,46 +77,6 @@ pub(super) struct FootprintsStep<'a> {
 impl<'a> FootprintsStep<'a> {
     pub(super) const fn new(forge: &'a Forge, tracked: TrackedRepo) -> Self {
         Self { forge, tracked }
-    }
-
-    /// The repository's default branch, read once a step with the tag of the last answer; `None`
-    /// when it could not be had.
-    async fn default_branch(&self, run: &mut PassRun<'_>) -> Result<Option<BranchName>, StepFault> {
-        let forge = self.forge;
-        let repo = &self.tracked.repo;
-        let kept = {
-            let mut read = forge.store.read().await?;
-            read.forge_default_branch(run.project, repo).await?
-        };
-        let result = forge
-            .reads
-            .default_branch(
-                &run.token,
-                repo,
-                kept.as_ref().and_then(|kept| kept.etag.as_ref()),
-            )
-            .await;
-        let what = || format!("default branch {repo}");
-        match answered(run, what, result)? {
-            None => Ok(None),
-            Some(Conditional::Unchanged) => {
-                if kept.is_none() {
-                    run.could_not_read(format!("default branch {repo}"));
-                }
-                Ok(kept.map(|kept| kept.name))
-            }
-            Some(Conditional::Changed { value, etag }) => {
-                let mut work = Work::begin_unattended(&*forge.store, run.project).await?;
-                let branch = DefaultBranch {
-                    name: value.clone(),
-                    etag,
-                };
-                work.put_forge_default_branch(run.project, repo, &branch)
-                    .await?;
-                work.commit_quietly().await?;
-                Ok(Some(value))
-            }
-        }
     }
 
     /// Whether the work of `branch` is in its base. It is when a stored pull request merged the
@@ -221,6 +183,7 @@ impl<'a> FootprintsStep<'a> {
                     sha: measure.base_sha.clone(),
                     at: measure.base_at,
                 },
+                distance: Some(measure.distance),
                 paths: measure.paths.clone(),
                 truncated: measure.truncated,
             };
@@ -323,7 +286,7 @@ impl PassStep for FootprintsStep<'_> {
                 Some(base) => Some(base),
                 None => {
                     if default.is_none() {
-                        default = Some(self.default_branch(run).await?);
+                        default = Some(forge.default_branch(run, &self.tracked.repo).await?);
                     }
                     default.clone().flatten()
                 }
@@ -379,14 +342,16 @@ impl PassStep for FootprintsStep<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::sync::Arc;
 
-    use time::Duration;
+    use time::{Duration, OffsetDateTime};
 
     use yw_domain::commit::CommitSha;
     use yw_domain::event::EventKind;
     use yw_domain::ids::ItemId;
     use yw_domain::paths::RelPath;
+    use yw_domain::radar::BaseDistance;
     use yw_domain::tracker::{IssueNumber, PullEnd, TrackerRepo};
 
     use super::super::TrackerForgePass;
@@ -432,6 +397,7 @@ mod tests {
                 repo: tracked(),
                 number: IssueNumber::new(number).unwrap(),
                 end,
+                draft: false,
                 merged_at: end.map(|_| env.now()),
                 updated_at: env.now(),
                 author: None,
@@ -444,11 +410,18 @@ mod tests {
         });
     }
 
-    /// `on` changes `path` against `main`.
+    /// `on` changes `path` against `main`, in one commit.
     fn changes(env: &Env, on: &str, path: &str) {
+        stands(env, on, path, env.now(), 0);
+    }
+
+    /// `on` left `main` at `since`, changes `path` in one commit, and `main` got `behind` commits
+    /// meanwhile.
+    fn stands(env: &Env, on: &str, path: &str, since: OffsetDateTime, behind: u64) {
         let measure = BranchMeasure {
+            distance: BaseDistance { ahead: 1, behind },
             base_sha: CommitSha::parse("0a0b0c0d").unwrap(),
-            base_at: env.now(),
+            base_at: since,
             paths: [RelPath::parse(path).unwrap()].into(),
             truncated: false,
         };
@@ -466,12 +439,72 @@ mod tests {
         assert!(report.failed.is_empty(), "{:?}", report.failed);
     }
 
-    /// The paths of the footprint `item`'s claim has, if it has one.
-    async fn footprint(env: &Env, item: ItemId) -> Option<Vec<String>> {
+    /// The footprint `item`'s claim has, if it has one, with its paths.
+    async fn kept(env: &Env, item: ItemId) -> Option<(Footprint, BTreeSet<RelPath>)> {
         let mut read = env.deps.store.read().await.unwrap();
         let repo = RepoId::parse("widgets").unwrap();
-        let stored = read.footprint(env.project, item, &repo).await.unwrap();
+        read.footprint(env.project, item, &repo).await.unwrap()
+    }
+
+    /// The paths of the footprint `item`'s claim has, if it has one.
+    async fn footprint(env: &Env, item: ItemId) -> Option<Vec<String>> {
+        let stored = kept(env, item).await;
         stored.map(|(_, paths)| paths.iter().map(|path| path.as_str().to_owned()).collect())
+    }
+
+    /// How far the branch of `item`'s claim is from its base, as far as anybody measured it.
+    async fn distance(env: &Env, item: ItemId) -> Option<BaseDistance> {
+        kept(env, item)
+            .await
+            .and_then(|(footprint, _)| footprint.distance)
+    }
+
+    #[tokio::test]
+    async fn a_base_that_moves_on_is_seen_and_is_no_news_of_the_branch() {
+        let env = Env::new().await;
+        env.read_the_tracker().await;
+        let item = claim_on(&env, &env.bob, 1, "bob/refunds").await;
+        let since = env.now();
+        stands(&env, "bob/refunds", "refunds.rs", since, 0);
+        pass(&env).await;
+        stands(&env, "bob/refunds", "refunds.rs", since, 4);
+        pass(&env).await;
+
+        let apart = BaseDistance {
+            ahead: 1,
+            behind: 4,
+        };
+        assert_eq!(distance(&env, item).await, Some(apart));
+        let told = env.kinds_after(0).await;
+        let changed = |kind: &&EventKind| matches!(kind, EventKind::FootprintChanged(_));
+        assert_eq!(told.iter().filter(changed).count(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_footprint_that_does_not_say_how_far_the_base_is_learns_it_though_the_branch_stands_still()
+     {
+        let env = Env::new().await;
+        env.read_the_tracker().await;
+        let item = claim_on(&env, &env.bob, 1, "bob/refunds").await;
+        stands(&env, "bob/refunds", "refunds.rs", env.now(), 4);
+        pass(&env).await;
+        let (measured, paths) = kept(&env, item).await.unwrap();
+        let unmeasured = Footprint {
+            distance: None,
+            ..measured.clone()
+        };
+        let mut work = Work::begin_unattended(&*env.deps.store, env.project)
+            .await
+            .unwrap();
+        work.save_footprint(env.project, &unmeasured, &paths)
+            .await
+            .unwrap();
+        work.commit_quietly().await.unwrap();
+        assert_eq!(distance(&env, item).await, None);
+
+        pass(&env).await;
+        assert!(measured.distance.is_some());
+        assert_eq!(distance(&env, item).await, measured.distance);
     }
 
     #[tokio::test]

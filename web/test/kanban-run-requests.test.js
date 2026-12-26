@@ -19,9 +19,16 @@ const SENT = [
     [['who', 'agents'], ['listener', LISTENER], ['area', 'web:cart'], ['seen', SEEN]],
     { method: 'POST', path: '/run-orders', body: { kind: 'start', item: 7, areas: ['web:cart'], listener: LISTENER, seen: SEEN } },
   ],
+  [
+    'a branch to work from is named only when the person wrote one',
+    'claim',
+    [['who', 'agents'], ['listener', LISTENER], ['seen', SEEN], ['base', 'release/2']],
+    { method: 'POST', path: '/run-orders', body: { kind: 'start', item: 7, areas: [], listener: LISTENER, seen: SEEN, base: 'release/2' } },
+  ],
   ['a claim that does not say who works on it sends nothing', 'claim', [['area', 'web:cart']], null],
   ['a stop names the run, and not the item', 'stop', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'stop', run: RUN } }],
   ['going on names the run', 'resume', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'resume', run: RUN } }],
+  ['bringing the base in names the run', 'bring-in-base', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'bring_in_base', run: RUN } }],
   [
     'words for an agent name its run, and those they take the place of when there are any',
     'tell',
@@ -49,6 +56,7 @@ test('what a request came to is said of the machine that does it, and never that
   assert.equal(saidOf('claim', SUBJECT, body, filledWith([]), String), 'alice-mac starts widgets#7.');
   assert.equal(saidOf('stop', SUBJECT, body, filledWith([]), String), 'alice-mac stops the run of widgets#7.');
   assert.equal(saidOf('resume', SUBJECT, body, filledWith([]), String), 'alice-mac goes on with widgets#7.');
+  assert.equal(saidOf('bring-in-base', SUBJECT, body, filledWith([]), String), 'alice-mac brings the base into the branch of widgets#7.');
 });
 
 test('a card names the machine of its run to the member who runs it, and whose run it is while nobody has claimed the item', () => {

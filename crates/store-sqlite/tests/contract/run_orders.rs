@@ -6,7 +6,7 @@ use super::*;
 use yw_domain::ids::RunOrderId;
 use yw_domain::report::MachineId;
 use yw_domain::retention::RunOrdersPast;
-use yw_domain::run::listener::{RestingRuns, RunListener, RunMachine};
+use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
 use yw_domain::run::{
     KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState,
@@ -42,6 +42,7 @@ fn listener(member: MemberId, digit: &str, seen: i64) -> RunListener {
         repository: RepoId::parse("web").unwrap(),
         room: 3,
         resting: RestingRuns::new(BTreeSet::from([key(KEY)])).unwrap(),
+        lacks: BTreeSet::from([MachineLack::ForgeTool]),
         seen_at: at(seen),
     }
 }
@@ -51,6 +52,7 @@ fn start(item: ItemId) -> Wanted {
         item,
         areas: areas(&["web:billing", "web:search"]),
         seen: ItemDigest::parse(&"d".repeat(64)).unwrap(),
+        base: Some(BranchName::parse("release/2").unwrap()),
     }
 }
 
@@ -60,6 +62,10 @@ fn stop() -> Wanted {
 
 fn resume() -> Wanted {
     Wanted::Resume { run: key(KEY) }
+}
+
+fn bring_in() -> Wanted {
+    Wanted::BringInBase { run: key(KEY) }
 }
 
 /// An order of Alice's, placed at the moment of its id.
@@ -161,6 +167,7 @@ async fn a_listener_is_one_per_checkout_of_a_member_and_is_replaced_whole(store:
         repository: RepoId::parse("api").unwrap(),
         room: 0,
         resting: RestingRuns::default(),
+        lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
         seen_at: at(30),
         ..first.clone()
     };
@@ -186,6 +193,7 @@ async fn an_order_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
         order(1, start(FIRST), taken(5, Some(KEY))),
         order(2, stop(), refused(6)),
         order(3, resume(), OrderState::Waiting),
+        order(4, bring_in(), OrderState::Waiting),
     ];
     // The one placed last is stored first.
     let mut stored = orders.clone();
@@ -194,7 +202,7 @@ async fn an_order_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
     let mut tx = store.begin().await.unwrap();
     assert_eq!(tx.run_orders_of(A, ALICE).await.unwrap(), orders);
     assert_eq!(tx.run_orders_of(A, BOB).await.unwrap(), []);
-    let [first, second, third] = &orders;
+    let [first, second, third, fourth] = &orders;
     let read = tx.run_order(A, first.id).await.unwrap();
     assert_eq!(read.as_ref(), Some(first));
     assert_eq!(tx.run_order(B, first.id).await.unwrap(), None);
@@ -202,7 +210,8 @@ async fn an_order_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
     let now = order(1, start(FIRST), refused(7));
     tx.save_run_order(A, &now).await.unwrap();
     let kept = tx.run_orders_of(A, ALICE).await.unwrap();
-    assert_eq!(kept, [now, second.clone(), third.clone()]);
+    let rest = [second.clone(), third.clone(), fourth.clone()];
+    assert_eq!(kept, [&[now][..], &rest].concat());
     for _ in 0..2 {
         tx.delete_run_order(A, second.id).await.unwrap();
     }

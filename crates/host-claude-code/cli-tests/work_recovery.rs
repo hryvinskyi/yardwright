@@ -2,7 +2,6 @@ use std::path::PathBuf;
 use std::process::Output;
 
 use super::*;
-use lab::write;
 
 #[path = "claim_recovery.rs"]
 mod claim_recovery;

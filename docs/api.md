@@ -1438,7 +1438,8 @@ of another form, a body without `steps`, more than 100 of them, and an `at` outs
 for a step of another shape or with a text that is too long; `not_found` for a run nobody reported and for another
 member's. One refused step refuses the whole batch.
 
-**Runs asked for in the browser.** A member asks a machine of theirs to start, stop or resume a run on the Kanban screen.
+**Runs asked for in the browser.** A member asks a machine of theirs to start, stop or resume a run on the Kanban screen,
+or to bring its base in.
 No route under `/v1` places such a request. `yw run listen` on the machine reads and answers them with four calls.
 `{checkout}` names the checkout it runs in: 32 lowercase hexadecimal digits, the same as a session's.
 
@@ -1446,14 +1447,16 @@ No route under `/v1` places such a request. `yw run listen` on the machine reads
 
 ```json
 { "machine": { "id": "0123456789abcdef0123456789abcdef", "host": "alice-mac" },
-  "repository": "web", "room": 2, "resting": ["r-000000000001"] }
+  "repository": "web", "room": 2, "resting": ["r-000000000001"], "lacks": [] }
 ```
 
-All fields are required. `room` is how many more runs may begin there. `resting` names at most 50 runs of that machine
-that should be at work while no process is. A checkout that sends nothing for 45 seconds does not count as listening. Answers
+All fields but `lacks` are required. `room` is how many more runs may begin there. `resting` names at most 50 runs of that
+machine that should be at work while no process is. `lacks` names what the machine misses to open a pull request:
+`forge_tool` when `gh` is not installed, `forge_sign_in` when it is not signed in; left out, nothing. A checkout that sends nothing for 45 seconds does not count as listening. Answers
 
 ```json
-{ "waiting": [{ "id": 7, "kind": "start", "item": 42, "areas": ["web:orders"], "seen": "9f2c…" },
+{ "waiting": [{ "id": 7, "kind": "start", "item": 42, "areas": ["web:orders"], "seen": "9f2c…",
+                "base": "release/2" },
               { "id": 8, "kind": "stop", "run": "r-000000000001" }],
   "taken": [{ "id": 6, "kind": "resume", "run": "r-000000000002" }],
   "answered": ["r-000000000003"] }
@@ -1461,8 +1464,11 @@ that should be at work while no process is. A checkout that sends nothing for 45
 
 `waiting` lists the requests to this checkout that nobody took, the oldest first, and `taken` those it took without
 saying how they went. A `start` in `taken` also has the `run` it was taken with. Its `seen` is the `digest` of the item
-as the member read it: do not begin when the item read for the run has another one. `answered` lists the member's runs,
-on any machine, whose question has an answer that was not read. A `stop` or a `resume` that waits for a checkout which
+as the member read it: do not begin when the item read for the run has another one. Its `base` is the branch the run
+starts from and proposes its work to, on the remote the checkout's own settings name; it is left out when the member chose
+none. A request of kind `bring_in_base` names a `run`, as `stop` and `resume` do: merge what the base got meanwhile into
+the branch of that run. `answered` lists the member's runs,
+on any machine, whose question has an answer that was not read. A request about a run that waits for a checkout which
 listens no more goes to the next checkout on the run's machine that sends this. A `start` waits for the checkout the
 member chose.
 
@@ -1706,8 +1712,13 @@ in `free_areas_at` (the claim gives up every area and keeps the item), or the sw
 claim's stored footprints falls in and that saw no edit of the claim's work for `idle_area_after`. Declaring the area
 again takes it back while it is free. A claim may record several
 pull requests — an API change and its client in two repositories, or a series — and `more: true` says more pull
-requests of the item follow the ones recorded: the latest request decides it. Recording one the claim has changes `more`
-and, when the request names a `head` or yw has learned the pull request's head since, the claim's branch; nothing else.
+requests of the item follow the ones recorded: the latest request decides it. yw records some pull requests itself, and
+a run records its own. While the holder recorded none, yw works `more` out: it is true while a repository the claim has a
+branch in has no pull request recorded, and none whose merge delivered its work (`delivered` of `pr_merged` says so; a
+merge logged before 0.8.0 does not say, and does not count). yw works it out again when the claim gets a branch, and when
+a pull request is recorded or dropped. Once a pull request is set aside (below), `more` stays true until the holder's
+next request. Recording one the claim has changes `more` and, when the request names a `head` or yw has learned the pull
+request's head since, the claim's branch; nothing else.
 
 One pull request may deliver several items: its holder records it on each of their claims, one request for each item,
 and every one of those claims is in review on it, with a `more` of its own. The claims that record one pull request
@@ -1726,9 +1737,9 @@ first), `pr_recorded` (`409`: another member's claim recorded it; `details` name
 For a managed claim, include `run` with the exact key from the claim. Omit `run` for an ordinary claim.
 For a live managed claim, a missing or mismatched key returns `run_review_changed` (`409`).
 An authoritative end for the original claim and pull request takes precedence over that key check.
-It preserves the claim's current `more` setting and answers `{ "acknowledged": true }` if it records the pull request,
-already records it, or has an authoritative end for that claim and pull request. Renewals preserve the original claim
-identity. A replacement claim or a dropped pull request answers `run_review_changed` (`409`).
+It keeps a `more` the holder gave, works it out otherwise, and answers `{ "acknowledged": true }` if it records the
+pull request, already records it, or has an authoritative end for that claim and pull request. Renewals preserve the
+original claim identity. A replacement claim or a dropped pull request answers `run_review_changed` (`409`).
 
 `POST /v1/items/{id}/review/run/settle` accepts `pr`, `claimed_at`, and `state` (`merged` or `closed`). A merge also
 requires the checked target `base` branch and the run's `evidence` text. One transaction verifies the original claim
@@ -1741,9 +1752,9 @@ a recorded completion adds the checked evidence once. Projects that close issues
 ordinary QA evidence. A caller connected to an older server that lacks these routes leaves settlement pending.
 
 `POST /v1/items/{id}/review/drop`, body `{ "pr": "acme/api#12" }`, removes a pull request the holder recorded by mistake
-(`pr_dropped`). With others left the claim stays in review as it was; with none left it is worked on again, seen now
-(`review_ended`). Other claims that record it keep it. Answers as recording one does. Refusals: `no_claim`,
-`pr_not_recorded` (`409`, `details.pr`), `not_holder` (`403`).
+(`pr_dropped`). With others left the claim stays in review as it was, and yw works `more` out again unless the holder
+gave it; with none left it is worked on again, seen now (`review_ended`). Other claims that record it keep it. Answers
+as recording one does. Refusals: `no_claim`, `pr_not_recorded` (`409`, `details.pr`), `not_holder` (`403`).
 
 A pull request leaves a claim through its holder's removal, or through a report that it was merged or closed, matched
 against the pull requests claims in review recorded — never by a ticket number read from a branch or a description. Both
@@ -2526,7 +2537,8 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `pruned` | `counts`: `{ threads, messages, events, tracker_writes, forge_statuses }` (the last two 0 in an event logged before 0.3.0) |
 | `thread_deleted` | `thread`, `by` (the admin; `null` for the operator) |
 | `review_started` | `item`, `member`, `prs` (every pull request the claim records now) |
-| `pr_merged`, `pr_closed`, `pr_dropped` | `item`, `member`, `pr` (`pr_dropped`: its holder removed it) |
+| `pr_merged` | `item`, `member`, `pr`, `delivered` (whether the merge delivered the work; absent from an event stored before 0.8.0) |
+| `pr_closed`, `pr_dropped` | `item`, `member`, `pr` (`pr_dropped`: its holder removed it) |
 | `review_ended` | `item`, `member` (the claim is worked on again), `by` (the member who ended it by taking the last pull request back; absent when that one was closed, or merged with more to follow, and from an event stored before 0.8.0) |
 | `completed_by_merge` | `item`, `member` (the merge of its last pull request completed the claim) |
 | `completed_by_close` | `item`, `member` (the tracker closed the claim's item; the server completed the claim) |
@@ -3068,9 +3080,10 @@ in the `x-form-token` header; without it, or with another session's, it is answe
 | `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them, whether the viewer follows it (`following`), all the files of it and of each note, each with its address (`href`) and whether the viewer may remove it (`may_remove`), the `digest` of its title, description, areas and own files, which a request to start a run names, and all its `runs`, the one started last first: each as on a card, `machine` included, with its `holder`, `started_at` and `ended_at`, and, when the viewer runs it (`mine`), `reason` and `steps`: `none` when its machine sent none, `kept`, or `removed` once they were deleted, or when the project moved here without them. |
 | `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title` and how it ended (`end`, `null` until then), `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone, `words` what the viewer said to the agent and the run has not written down (`key`, `text`, `said_at`, and `taken` while it can no longer be changed), or `null`, and `changed` how many times the run told what it changed, or `null` when nothing is kept of it: another number means that `GET /ui/api/runs/{run}/changes` has something new. Another member's run is `not_found`. |
 | `GET /ui/api/runs/{run}/changes` | What a run of the viewer changed, as its machine sent it (`changes`), or `null` when nothing is kept of it. Another member's run is `not_found`. |
+| `GET /ui/api/runs/{run}/reviewers` | What reviewers said at the lines of the open pull request of a run of the viewer, read from GitHub at each call with the token of the project's `reader`. `status` is `said`; `no_pull` when the run has none open; `not_read` when the project's `tracker` table does not name the repository, or the reader has no token yw can use; or `unanswered`: GitHub did not answer in 8 seconds, it told the token to wait, or fewer than 1,000 requests are left to the `reader`, which are for the server's own passes. `pr` names the pull request, or is `null`. `talks`: the conversations, the oldest first, each with `path`, `side` (`old` or `now`), `line` (where it stood when the conversation began, once the line is gone; `null` for one about the whole file), the `quote` of the line as it was then, whether it is `settled`, and its `comments`: `author` (`null` for an account that is gone), `text`, whether it was `cut`, `at` and `url`. `more` says whether GitHub has others. Another member's run is `not_found`. |
 | `PUT /ui/api/runs/{run}/words`, `DELETE /ui/api/runs/{run}/words` | What the same route under `/v1` answers. |
-| `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room` and `resting`. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
-| `POST /ui/api/run-orders` | Asks a machine of the viewer's: `{ "kind": "start", "item": 42, "areas": ["web:orders"], "listener": "…", "seen": "…" }` with the `digest` of the item as the member read it in `seen`, or `{ "kind": "stop", "run": "r-…" }`, or the same with `resume`. A field it does not know is refused. Answers `201` with `order`, as above. Refusals: `nobody_listens`, `run_order_open` (the same is asked already, or the run is asked to stop), `run_over`, `run_item_held`, `run_at_work`, `run_item_changed` (the item says something else than what `seen` names), `item_closed`, `unknown_area`, `ambiguous_area`, `not_found`. |
+| `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room`, `resting` and `lacks`. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`, `bring_in_base`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
+| `POST /ui/api/run-orders` | Asks a machine of the viewer's: `{ "kind": "start", "item": 42, "areas": ["web:orders"], "listener": "…", "seen": "…" }` with the `digest` of the item as the member read it in `seen` and, when it is not to start from the branch the machine's settings name, a `base`; or `{ "kind": "stop", "run": "r-…" }`, or the same with `resume` or `bring_in_base`. A field it does not know is refused. Answers `201` with `order`, as above. Refusals: `nobody_listens`, `run_order_open` (the same is asked already, or the run is asked to stop), `run_over`, `run_item_held`, `run_at_work`, `run_item_changed` (the item says something else than what `seen` names), `item_closed`, `unknown_area`, `ambiguous_area`, `not_found`. |
 | `DELETE /ui/api/run-orders/{id}` | Takes a request back, or puts away one that came to nothing. `run_order_taken` while its machine carries it out. |
 | `POST /ui/api/items/{id}/claim` | Claims the item for a person, with `areas` alone in the body. The server keeps one session for the member's browser and claims from it. |
 | `POST /ui/api/threads` | Writes to one member about an item: `{ "item": 42, "to": "bob", "subject": "…", "body": "…", "key": "…" }`. Answers and refuses as `POST /v1/threads`; `item` and `to` are required. |

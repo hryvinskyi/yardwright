@@ -118,6 +118,7 @@ fn creation_reports_when_the_request_never_left_the_client() {
         base: "main",
         title: "Work",
         body: "Checked.",
+        draft: false,
     };
     let errors = [
         (Instant::now(), false),

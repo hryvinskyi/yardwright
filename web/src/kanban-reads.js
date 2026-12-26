@@ -1,21 +1,21 @@
 // @ts-check
 /**
  * Reading what the board shows: the board, the item whose window is open, the steps of the run a person
- * looks at in it, and what that run changed while they look at that.
+ * looks at in it, and, while they look at that, what the run changed and what its reviewers said.
  *
  * Several reads may be under way at once — one for an event, one after the person's own change — so
  * each is numbered, and an answer older than the one shown is dropped.
  */
 
-import { CHANGES_UNREAD, openChanges } from './kanban-changes-feed.js';
+import { NOTHING_READ, openLatest } from './kanban-changes-feed.js';
 import { openFeed } from './kanban-feed.js';
 
-/** What the reads fill in. @typedef {Pick<import('./kanban-store.js').KanbanState, 'board' | 'failed' | 'opened' | 'feed' | 'changes'>} Shown */
+/** What the reads fill in. @typedef {Pick<import('./kanban-store.js').KanbanState, 'board' | 'failed' | 'opened' | 'feed' | 'changes' | 'reviewers'>} Shown */
 
 /**
  * @template H
  * @typedef {object} ReadsDeps
- * @property {Pick<import('./kanban-gateway.js').KanbanGateway, 'board' | 'item' | 'steps' | 'changes'>} read
+ * @property {Pick<import('./kanban-gateway.js').KanbanGateway, 'board' | 'item' | 'steps' | 'changes' | 'reviewers'>} read
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
  * @property {() => Shown} state
@@ -31,8 +31,9 @@ export function createReads({ read, timer, hidden, state, set, onSignedOut }) {
   const stopped = new AbortController();
   /** @type {import('./kanban-feed.js').Feed | null} */
   let feed = null;
-  /** @type {import('./kanban-changes-feed.js').ChangesFeed | null} */
-  let changes = null;
+  /** What the run changed and what its reviewers said. @type {{ changes: import('./kanban-changes-feed.js').LatestFeed, reviewers: import('./kanban-changes-feed.js').LatestFeed } | null} */
+  let looked = null;
+  let looking = false;
   let asked = 0;
   let shown = { board: 0, item: 0 };
 
@@ -79,20 +80,34 @@ export function createReads({ read, timer, hidden, state, set, onSignedOut }) {
     }
   };
 
-  /** Reads what the run in the window changed while it is looked at, as often as its steps say it was told. */
+  const leaveChanges = () => {
+    looked?.changes.stop();
+    looked?.reviewers.stop();
+  };
+
+  /**
+   * Reads what the run in the window changed while it is looked at, as often as its steps say it was told.
+   * What reviewers say is read at each look as well: they write while the run waits and tells nothing.
+   */
   const watchChanges = () => {
     const run = feed?.whose.run ?? null;
-    if (changes !== null && changes.run !== run) {
-      changes.stop();
-      changes = null;
-      set({ changes: CHANGES_UNREAD });
+    if (looked !== null && looked.changes.run !== run) {
+      leaveChanges();
+      looked = null;
+      set({ changes: NOTHING_READ, reviewers: NOTHING_READ });
     }
     const told = feed?.state().changed ?? null;
-    if (run === null || told === null || state().opened?.session?.changes !== true) {
+    const isEntered = !looking;
+    looking = run !== null && told !== null && state().opened?.session?.changes === true;
+    if (!looking || run === null || told === null) {
       return;
     }
-    changes ??= openChanges({ read: read.changes, onChange: (now) => set({ changes: now }), onSignedOut }, run);
-    changes.follow(told);
+    looked ??= {
+      changes: openLatest({ read: read.changes, onChange: (now) => set({ changes: now }), onSignedOut }, run),
+      reviewers: openLatest({ read: read.reviewers, onChange: (now) => set({ reviewers: now }), onSignedOut }, run),
+    };
+    looked.changes.follow(told);
+    looked.reviewers.follow(told, isEntered);
   };
 
   /** Reads what the window shows of a run, once the item says that the run is the viewer's. */
@@ -157,20 +172,25 @@ export function createReads({ read, timer, hidden, state, set, onSignedOut }) {
 
     /** Reads once more what the run changed. */
     changesAgain() {
-      changes?.again();
+      looked?.changes.again();
+    },
+
+    /** Reads once more what the reviewers of the run said. */
+    reviewersAgain() {
+      looked?.reviewers.again();
     },
 
     /** Leaves the run whose steps are read. */
     leaveRun() {
       feed?.stop();
-      changes?.stop();
+      leaveChanges();
     },
 
     /** Stops every read under way. */
     stop() {
       stopped.abort();
       feed?.stop();
-      changes?.stop();
+      leaveChanges();
     },
   };
 }

@@ -599,7 +599,7 @@ a.sq:hover { transform: scale(1.2); }
 .msg__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; }
 .msg__tools { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; min-height: 24px; align-items: center; }
 .msg__in > .reply { margin-top: 6px; }
-.reply .textarea { field-sizing: content; max-height: 40vh; }
+:is(.reply, .remark) .textarea { field-sizing: content; max-height: 40vh; }
 .is-over { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 8px; }
 .sheet__main.is-over, .dlg > .is-over { outline-offset: -8px; border-radius: 14px; }
 .sec__head:has(.attach) { align-items: center; }
@@ -789,6 +789,16 @@ button.ln:focus-visible { outline-offset: -2px; }
 .remark__where code { font: 400 12px var(--mono); }
 .remark .acts { display: flex; flex-wrap: wrap; gap: 8px 10px; }
 .remark .mini { color: var(--accent); }
+.talk { position: sticky; left: 52px; width: min(620px, 100cqw - 64px); margin: 6px 12px 8px 52px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font: 400 13px/1.45 var(--sans); }
+.talk summary { cursor: pointer; overflow-wrap: anywhere; }
+.talk code { font: 400 12px var(--mono); }
+.talk__said { margin-top: 8px; }
+.talk__text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.talk .acts { margin-top: 8px; }
+.talk .mini { color: var(--accent); }
+.reviewers { padding: 8px 12px; font-size: 13px; color: var(--text-2); }
+.reviewers .mini { color: var(--accent); }
+.k--said { color: var(--accent); }
 .remark-bar { grid-area: 3 / 1 / auto / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 28px; border-top: 1px solid var(--line); background: var(--accent-soft); font-size: 13px; }
 .remark-bar .btn { margin-left: auto; }
 .tell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 12px max(28px, 50% - 382px) 14px; border-top: 1px solid var(--line); background: var(--surface); outline: none; }
@@ -856,6 +866,7 @@ button.ln:focus-visible { outline-offset: -2px; }
   .sheet__top .x { padding: 6px 12px; }
   .sheet__main, .sheet__side { padding: 18px 16px 32px; }
   .sheet .rowlist li { flex-wrap: wrap; }
+  .sheet .rowlist .r { white-space: normal; overflow-wrap: anywhere; }
   .session__head { padding: 10px 16px 0; }
   .session__title { font-size: 17px; }
   .feedbar { padding: 8px 16px; }
@@ -876,7 +887,7 @@ button.ln:focus-visible { outline-offset: -2px; }
   .dfile__head { top: 0; }
   .ln { padding: 0 6px 0 2px; }
   .dl, .diff:not(.diff--wrap) .dl { grid-template-columns: 44px minmax(0, 1fr); }
-  .remark { left: 12px; width: calc(100cqw - 24px); margin-left: 12px; }
+  :is(.remark, .talk) { left: 12px; width: calc(100cqw - 24px); margin-left: 12px; }
   .board .input, .board .textarea, .board .search { font-size: 16px; }
 }
 /* End of screen: kanban */

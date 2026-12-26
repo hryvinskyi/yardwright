@@ -13,6 +13,7 @@ fn wanted() -> Wanted {
         item: ItemId(42),
         areas: BTreeSet::from([QualifiedArea::parse("web:orders").unwrap()]),
         seen: ItemDigest::parse(&"a".repeat(64)).unwrap(),
+        base: Some(BranchName::parse("release/2").unwrap()),
         run: key("r-0123456789ab"),
     }
 }

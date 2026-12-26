@@ -34,18 +34,15 @@ impl RunOrdersState {
             .iter()
             .filter_map(|((p, _), order)| match &order.wanted {
                 Wanted::Start { item, .. } => Some((*p, *item)),
-                Wanted::Stop { .. } | Wanted::Resume { .. } => None,
+                Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => None,
             })
     }
 
-    /// Every run that is asked to stop or to go on.
+    /// Every run something is asked of.
     pub(super) fn runs(&self) -> impl Iterator<Item = (ProjectId, &RunKey)> + '_ {
         self.orders
             .iter()
-            .filter_map(|((p, _), order)| match &order.wanted {
-                Wanted::Stop { run } | Wanted::Resume { run } => Some((*p, run)),
-                Wanted::Start { .. } => None,
-            })
+            .filter_map(|((p, _), order)| Some((*p, order.wanted.run()?)))
     }
 }
 
@@ -54,8 +51,15 @@ fn same_target(one: &Wanted, other: &Wanted) -> bool {
     match (one, other) {
         (Wanted::Start { item: one, .. }, Wanted::Start { item: other, .. }) => one == other,
         (Wanted::Stop { run: one }, Wanted::Stop { run: other })
-        | (Wanted::Resume { run: one }, Wanted::Resume { run: other }) => one == other,
-        (Wanted::Start { .. } | Wanted::Stop { .. } | Wanted::Resume { .. }, _) => false,
+        | (Wanted::Resume { run: one }, Wanted::Resume { run: other })
+        | (Wanted::BringInBase { run: one }, Wanted::BringInBase { run: other }) => one == other,
+        (
+            Wanted::Start { .. }
+            | Wanted::Stop { .. }
+            | Wanted::Resume { .. }
+            | Wanted::BringInBase { .. },
+            _,
+        ) => false,
     }
 }
 

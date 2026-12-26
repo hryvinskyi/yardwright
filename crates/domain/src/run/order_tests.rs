@@ -46,6 +46,7 @@ fn start(item: u64) -> Wanted {
         item: ItemId(item),
         areas: areas(&["web:orders"]),
         seen: digest("a"),
+        base: None,
     }
 }
 
@@ -55,6 +56,10 @@ fn stop(run: &str) -> Wanted {
 
 fn resume(run: &str) -> Wanted {
     Wanted::Resume { run: key(run) }
+}
+
+fn bring_in(run: &str) -> Wanted {
+    Wanted::BringInBase { run: key(run) }
 }
 
 fn order(wanted: Wanted, state: OrderState) -> RunOrder {
@@ -194,6 +199,7 @@ fn listener(digit: &str, id: u128) -> RunListener {
         repository: RepoId::parse("web").unwrap(),
         room: 1,
         resting: RestingRuns::default(),
+        lacks: std::collections::BTreeSet::new(),
         seen_at: PLACED,
     }
 }
@@ -292,6 +298,12 @@ fn an_open_order_stands_against_the_same_one_and_a_stop_against_a_resume() {
         (resume(KEY), OrderState::Waiting, stop(OTHER_KEY), Ok(false)),
         (stop(KEY), OrderState::Waiting, resume(KEY), open),
         (stop(KEY), refused(), resume(KEY), Ok(false)),
+        (bring_in(KEY), taken(None), bring_in(KEY), open),
+        (bring_in(KEY), OrderState::Waiting, stop(KEY), Ok(true)),
+        (bring_in(KEY), OrderState::Waiting, resume(KEY), Ok(false)),
+        (resume(KEY), OrderState::Waiting, bring_in(KEY), Ok(true)),
+        (resume(KEY), taken(None), bring_in(KEY), Ok(false)),
+        (stop(KEY), OrderState::Waiting, bring_in(KEY), open),
     ] {
         let kept = order(kept, state);
         let answer = kept.gives_way_to(&new, now);

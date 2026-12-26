@@ -903,6 +903,7 @@ impl TestServer {
             item: ItemId(item),
             areas: areas.iter().map(|area| (*area).to_owned()).collect(),
             listener: CheckoutToken::parse(listener).map_err(failed("the checkout is named"))?,
+            base: None,
         };
         self.runtime
             .block_on(self.app.run_orders.place(&who.actor, ask))

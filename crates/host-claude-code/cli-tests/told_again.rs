@@ -36,16 +36,21 @@ fn wait_for(lab: &Lab, file: &str) {
 /// Has run `key` go on with what it was told and stops it while an agent is at `piece` of the work:
 /// `implement`, once something is written, or `review`.
 fn cut_short(lab: &Lab, key: &str, piece: &str) {
+    cut_short_at(lab, &["run", "resume", key], piece);
+}
+
+/// Stops the run that `command` has go on, while an agent is at `piece` of the work.
+fn cut_short_at(lab: &Lab, command: &[&str; 3], piece: &str) {
     let hangs = lab.bin.join(format!("hang-{piece}"));
     fs::write(&hangs, "").unwrap();
     let again = lab
-        .process(&["run", "resume", key])
+        .process(command)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     wait_for(lab, "agent");
-    let stopped = lab.yw(&["run", "stop", key]);
+    let stopped = lab.yw(&["run", "stop", command[2]]);
     assert!(stopped.status.success(), "{}", text(&stopped.stderr));
     let out = text(&again.wait_with_output().unwrap().stdout);
     assert!(out.contains("its work was stopped"), "{out}");
@@ -213,9 +218,11 @@ fn a_run_that_gave_up_goes_on_from_the_work_it_left_once_it_is_told_how() {
     assert!(out.contains("not in the pull request yet"), "{out}");
     tell(&lab, &key, "What is missing?");
     cut_short(&lab, &key, "implement");
-    let out = resume(&lab, &key);
+    let again = lab.yw(&["run", "bring-in-base", &key]);
+    let out = text(&again.stdout);
+    assert!(out.contains("holds its base as it is now"), "{out}");
     assert!(out.contains("Its agent answered: The skipping."), "{out}");
-    assert_eq!(published(&lab, &item), before);
+    assert_eq!(published(&lab, &item), before, "no base came in");
     assert_eq!(lab.calls("review"), reviews);
 
     tell(&lab, &key, "Skip zero as well.");
@@ -226,35 +233,194 @@ fn a_run_that_gave_up_goes_on_from_the_work_it_left_once_it_is_told_how() {
     assert_eq!(said(&lab), [format!("/deploy {head}")]);
 }
 
+/// A run that gave up on its work, with the base merged into its pull request on the forge since:
+/// its key, the commit it left and the one the pull request shows. An agent that writes what
+/// `writes-3` and `writes-4` hold changes nothing.
+fn left_beside_the_forges_merge(lab: &Lab, item: &str) -> (String, String, String) {
+    fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
+    for call in ["writes-2", "writes-3", "writes-4"] {
+        fs::write(lab.bin.join(call), "fn refund() { receipt() }\n").unwrap();
+    }
+    let key = Lab::key(&lab.yw(&["run", item]));
+    let left = git(&lab.api, &["rev-parse", &lab.branch(item)]);
+    mend_the_base(lab);
+    (key, left.trim().to_owned(), merged_on_the_forge(lab, item))
+}
+
 #[test]
-fn work_that_was_left_before_the_forge_brought_the_base_in_is_not_put_over_that() {
+fn a_question_cut_short_leaves_the_pull_request_as_it_is_also_beside_the_forges_merge() {
+    let lab = watched("rounds = 1", "");
+    fs::write(lab.bin.join("replies-4"), "The skipping.").unwrap();
+    let item = lab.item(97, "Skip refunds of zero");
+    let (key, _, merge) = left_beside_the_forges_merge(&lab, &item);
+    let reviews = lab.calls("review");
+    tell(&lab, &key, "What is missing?");
+    cut_short(&lab, &key, "implement");
+    let out = resume(&lab, &key);
+    assert!(out.contains("Its agent answered: The skipping."), "{out}");
+    assert_eq!(published(&lab, &item), merge);
+    assert_eq!(lab.calls("review"), reviews);
+}
+
+#[test]
+fn work_that_was_left_before_the_forge_brought_the_base_in_goes_on_with_that_in_it() {
+    let lab = watched("rounds = 1", "");
+    let item = lab.item(98, "Skip refunds of zero");
+    let branch = lab.branch(&item);
+    let (key, left, merge) = left_beside_the_forges_merge(&lab, &item);
+
+    fs::remove_file(lab.bin.join("writes-4")).unwrap();
+    fs::write(lab.bin.join("replies-3"), "The skipping.").unwrap();
+    tell(&lab, &key, "What is missing?");
+    let out = resume(&lab, &key);
+    assert!(out.contains("Its agent answered: The skipping."), "{out}");
+    assert_eq!(published(&lab, &item), merge, "a question changes nothing");
+    let brought = git(&lab.api, &["log", "-1", "--format=%s", &branch]);
+    assert_eq!(
+        brought.trim(),
+        format!("Merge what the pull request holds into {branch}")
+    );
+
+    tell(&lab, &key, "Skip zero as well.");
+    fs::remove_file(lab.bin.join("ci-wants")).unwrap();
+    resume(&lab, &key);
+    let now = published(&lab, &item);
+    for held in [&left, &merge] {
+        git(&lab.api, &["merge-base", "--is-ancestor", held, &now]);
+    }
+}
+
+#[test]
+fn work_left_before_a_base_whose_conflicts_were_cut_short_stays_off_the_pull_request() {
     let lab = watched("rounds = 1", "");
     fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
-    fs::write(lab.bin.join("writes-2"), "fn refund() { receipt() }\n").unwrap();
-    let item = lab.item(98, "Skip refunds of zero");
+    for call in ["writes-2", "writes-3", "writes-4"] {
+        fs::write(lab.bin.join(call), "fn refund() { receipt() }\n").unwrap();
+    }
+    fs::write(lab.bin.join("replies-4"), "The skipping.").unwrap();
+    let item = lab.item(99, "Skip refunds of zero");
     let key = Lab::key(&lab.yw(&["run", &item]));
-    let branch = lab.branch(&item);
-    let left = git(&lab.api, &["rev-parse", &branch]);
+    let (before, reviews) = (published(&lab, &item), lab.calls("review"));
+    base_gets(&lab, "refund.rs", "fn refund() { charge(); log() }\n");
 
-    mend_the_base(&lab);
+    tell(&lab, &key, "What is missing?");
+    cut_short_at(&lab, &["run", "bring-in-base", &key], "implement");
+    assert!(prompt(&lab, 3).contains("- `refund.rs`"), "a conflict");
+    let out = resume(&lab, &key);
+    assert!(out.contains("Its agent answered: The skipping."), "{out}");
+    assert_eq!(published(&lab, &item), before);
+    assert_eq!(lab.calls("review"), reviews);
+}
+
+/// Has the forge merge the base into the pull request of `item`, and answers what that shows then.
+fn merged_on_the_forge(lab: &Lab, item: &str) -> String {
+    let branch = lab.branch(item);
     let forge = lab.root.path().join("forge");
     let add = ["worktree", "add", "-q", "--detach", forge.to_str().unwrap()];
-    git(&lab.api, &[&add[..], &[&published(&lab, &item)]].concat());
+    git(&lab.api, &[&add[..], &[&published(lab, item)]].concat());
     let by_the_forge = ["-c", "user.email=noreply@github.com"];
     let merge = ["merge", "-q", "--no-edit", "main"];
     git(&forge, &[&by_the_forge[..], &merge].concat());
     git(&forge, &["push", "-q", "origin", &format!("HEAD:{branch}")]);
-    let merge = published(&lab, &item);
+    published(lab, item)
+}
 
-    tell(&lab, &key, "Skip zero as well.");
-    let resumed = lab.yw(&["run", "resume", &key]);
-    let why = text(&resumed.stderr);
-    assert!(
-        !resumed.status.success() && why.contains("The base was merged into the pull request"),
-        "{why}"
+/// Puts `text` in `file` of the base on the forge.
+fn base_gets(lab: &Lab, file: &str, text: &str) -> String {
+    fs::write(lab.api.join(file), text).unwrap();
+    git(&lab.api, &["add", file]);
+    git(&lab.api, &["commit", "-q", "-m", "Meanwhile"]);
+    git(&lab.api, &["push", "-q", "origin", "main"]);
+    git(&lab.api, &["rev-parse", "main"]).trim().to_owned()
+}
+
+#[test]
+fn a_base_is_brought_into_a_run_that_waits_for_its_person_and_only_once() {
+    let lab = watched("rounds = 0\nrefs = true", "");
+    let item = lab.item(31, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    let base = base_gets(&lab, "other.rs", "fn other() {}\n");
+
+    let brought = lab.yw(&["run", "bring-in-base", &key]);
+    assert!(brought.status.success(), "{}", text(&brought.stderr));
+    let now = published(&lab, &item);
+    git(&lab.api, &["merge-base", "--is-ancestor", &base, &now]);
+    let message = git(&lab.remote(), &["log", "-1", "--format=%B", &now]);
+    let into = lab.branch(&item);
+    assert_eq!(
+        message.trim(),
+        format!("Merge the base into {into}\n\nRefs #31")
     );
-    assert_eq!(published(&lab, &item), merge);
-    assert_eq!(git(&lab.api, &["rev-parse", &branch]), left);
+
+    let again = lab.yw(&["run", "bring-in-base", &key]);
+    let said = text(&again.stdout);
+    assert!(said.contains("holds its base as it is now"), "{said}");
+    assert_eq!(published(&lab, &item), now);
+}
+
+#[test]
+fn a_base_only_the_runs_own_commits_hold_is_brought_in_again_also_beside_a_question() {
+    for question in [None, Some("Why is the button gone?")] {
+        let lab = watched("rounds = 0", "");
+        let item = lab.item(98, "Skip refunds of zero");
+        let key = Lab::key(&lab.yw(&["run", &item]));
+        let before = published(&lab, &item);
+        let base = base_gets(&lab, "other.rs", "fn other() {}\n");
+        let bring_in = ["run", "bring-in-base", key.as_str()];
+        cut_short_at(&lab, &bring_in, "review");
+        assert_eq!(published(&lab, &item), before);
+
+        if let Some(question) = question {
+            tell(&lab, &key, question);
+        }
+        let brought = lab.yw(&bring_in);
+        assert!(brought.status.success(), "{}", text(&brought.stderr));
+        let now = published(&lab, &item);
+        let held = git(&lab.remote(), &["merge-base", &base, &now]);
+        assert_eq!(held.trim(), base, "{question:?}");
+    }
+}
+
+#[test]
+fn a_newer_base_comes_in_after_what_the_forge_put_beside_the_work_that_was_left() {
+    let lab = watched("rounds = 0", "");
+    let item = lab.item(98, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    tell_of_the_button(&lab, &key);
+    cut_short(&lab, &key, "review");
+    let left = git(&lab.api, &["rev-parse", &lab.branch(&item)]);
+    mend_the_base(&lab);
+    let merge = merged_on_the_forge(&lab, &item);
+    let base = base_gets(&lab, "other.rs", "fn other() {}\n");
+    let reviews = lab.calls("review");
+
+    let brought = lab.yw(&["run", "bring-in-base", &key]);
+    assert!(brought.status.success(), "{}", text(&brought.stderr));
+    let now = published(&lab, &item);
+    for part in [left.trim(), &merge, &base] {
+        let held = git(&lab.api, &["merge-base", part, &now]);
+        assert_eq!(held.trim(), part);
+    }
+    let again = lab.calls("review") - reviews;
+    assert_eq!(again, 1, "both are in the work before it is reviewed");
+}
+
+#[test]
+fn a_base_is_brought_into_no_run_that_does_not_wait_for_its_person() {
+    let lab = watched("", "");
+    let item = lab.item(98, "Skip refunds of zero");
+    let mut run = waiting(&lab, &item);
+    let key = key_of_the_run(&lab);
+    let before = published(&lab, &item);
+    run.kill().unwrap();
+    run.wait().unwrap();
+    base_gets(&lab, "other.rs", "fn other() {}\n");
+
+    let refused = lab.yw(&["run", "bring-in-base", &key, "--json"]);
+    let said = text(&refused.stdout);
+    assert!(!refused.status.success());
+    assert!(said.contains("\"run_has_its_branch\""), "{said}");
+    assert_eq!(published(&lab, &item), before);
 }
 
 #[test]

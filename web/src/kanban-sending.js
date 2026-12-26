@@ -63,7 +63,7 @@ const UNSENT = Object.freeze({ sending: false, refusal: null, done: 0 });
  * @type {ReadonlySet<Ask>}
  */
 const OF_PICK = new Set(/** @type {const} */ ([
-  'new', 'lift', 'stop', 'resume', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
+  'new', 'lift', 'stop', 'resume', 'bring-in-base', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
   'remove-file', 'tell', 'untell', 'remark',
 ]));
 

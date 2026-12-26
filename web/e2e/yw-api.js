@@ -483,7 +483,7 @@ export async function askFromRun(baseUrl, token, item, run, text) {
 
 /** A machine as it names itself: 32 lowercase hexadecimal characters, and its host name. @typedef {{ id: string, host: string }} Machine */
 
-/** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], run?: string }} Order */
+/** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], base?: string, run?: string }} Order */
 
 /**
  * Says that a checkout of `api` on a machine listens for what its member asks on the board, as the
@@ -492,7 +492,7 @@ export async function askFromRun(baseUrl, token, item, run, text) {
  * @param {string} token the member's token
  * @param {string} checkout
  * @param {Machine} machine
- * @param {{ room?: number, resting?: string[], repository?: string }} [over]
+ * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[] }} [over]
  * @returns {Promise<Order[]>} what waits for that checkout
  */
 export async function listenForRuns(baseUrl, token, checkout, machine, over = {}) {

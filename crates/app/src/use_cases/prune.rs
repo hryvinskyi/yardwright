@@ -368,6 +368,7 @@ mod tests {
                 repo: widgets(),
                 number: yw_domain::tracker::IssueNumber::new(4).unwrap(),
                 end: None,
+                draft: false,
                 merged_at: None,
                 updated_at: env.now(),
                 author: None,
@@ -379,6 +380,7 @@ mod tests {
             etag: None,
             reported: None,
             mergeable_told: None,
+            recorded: false,
         };
         tx.put_forge_pull(env.project, &open).await.unwrap();
         for written in [

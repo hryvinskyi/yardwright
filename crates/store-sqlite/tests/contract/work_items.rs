@@ -6,7 +6,7 @@ use super::*;
 
 use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::records::{QueuedItem, SourceKey};
-use yw_domain::event::{Linked, PrReported, Renewed, ReviewStarted};
+use yw_domain::event::{Linked, PrMerged, Renewed, ReviewStarted};
 use yw_domain::ids::HoldId;
 use yw_domain::item::{
     Environment, Hold, HoldKind, HoldText, ItemMilestone, ItemState, Link, LinkKind, Listed,
@@ -508,10 +508,11 @@ async fn the_retention_keeps_the_events_of_items_and_claims_and_remembers_the_ne
         ),
         (
             22,
-            EventKind::PrMerged(PrReported {
+            EventKind::PrMerged(PrMerged {
                 item: FIRST,
                 member: ALICE,
                 pr: pr.clone(),
+                delivered: Some(true),
             }),
         ),
         (

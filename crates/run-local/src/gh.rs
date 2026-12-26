@@ -355,7 +355,14 @@ impl GhForge {
             format!("title={}", request.title),
             format!("body={}", request.body),
         ];
-        let output = self.answer(self.budget(), "POST", &endpoint, &fields, None)?;
+        let mut command = self.request("POST", &endpoint);
+        for field in &fields {
+            command.args(["--raw-field", field]);
+        }
+        if request.draft {
+            command.args(["--field", "draft=true"]);
+        }
+        let output = self.sent(command, self.budget(), "POST", None)?;
         let response = Response::parse(&output.stdout);
         if let Some(reply) = response
             .as_ref()

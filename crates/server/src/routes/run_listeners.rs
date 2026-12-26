@@ -13,9 +13,10 @@ use serde::{Deserialize, Serialize};
 use yw_app::use_cases::{ListenInput, ListenerOrders};
 use yw_domain::area::QualifiedArea;
 use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::run::RunKey;
-use yw_domain::run::listener::RestingRuns;
+use yw_domain::run::listener::{MachineLack, RestingRuns};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
 use yw_domain::session::CheckoutToken;
 
@@ -32,6 +33,7 @@ pub struct ListenBody {
     repository: Option<String>,
     room: Option<u32>,
     resting: Option<Vec<String>>,
+    lacks: Option<Vec<String>>,
 }
 
 impl ListenBody {
@@ -40,6 +42,12 @@ impl ListenBody {
             .iter()
             .map(|run| parse("resting", run, made_run))
             .collect::<Result<BTreeSet<_>, _>>()?;
+        let lacks = self
+            .lacks
+            .unwrap_or_default()
+            .iter()
+            .map(|lack| parse("lacks", lack, MachineLack::parse))
+            .collect::<Result<BTreeSet<_>, _>>()?;
         Ok(ListenInput {
             checkout,
             machine: required("machine", self.machine)?.machine()?,
@@ -47,6 +55,7 @@ impl ListenBody {
             room: required("room", self.room)?,
             resting: RestingRuns::new(resting)
                 .map_err(|error| ApiError::invalid_field("resting", &error))?,
+            lacks,
         })
     }
 }
@@ -80,6 +89,9 @@ enum OrderedWork {
         areas: BTreeSet<QualifiedArea>,
         /// What the item said to the member who asked.
         seen: ItemDigest,
+        /// The branch the run is to work from; absent for the one the machine's settings name.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        base: Option<BranchName>,
         /// The run that was begun; absent until the order is taken.
         #[serde(skip_serializing_if = "Option::is_none")]
         run: Option<RunKey>,
@@ -88,6 +100,9 @@ enum OrderedWork {
         run: RunKey,
     },
     Resume {
+        run: RunKey,
+    },
+    BringInBase {
         run: RunKey,
     },
 }
@@ -101,14 +116,21 @@ impl GivenOrder {
         Self {
             id: order.id,
             work: match order.wanted {
-                Wanted::Start { item, areas, seen } => OrderedWork::Start {
+                Wanted::Start {
                     item,
                     areas,
                     seen,
+                    base,
+                } => OrderedWork::Start {
+                    item,
+                    areas,
+                    seen,
+                    base,
                     run: begun,
                 },
                 Wanted::Stop { run } => OrderedWork::Stop { run },
                 Wanted::Resume { run } => OrderedWork::Resume { run },
+                Wanted::BringInBase { run } => OrderedWork::BringInBase { run },
             },
         }
     }

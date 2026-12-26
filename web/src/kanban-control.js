@@ -19,9 +19,15 @@ import { count, id, list, nullable, oneOf, record, text } from './shape.js';
  * @property {string} repository
  * @property {number} room how many more runs it takes now
  * @property {readonly string[]} resting the runs of that machine that no process carries
+ * @property {readonly Lack[]} lacks what it lacks to open the pull request of a run
  */
 
-/** What a machine is asked to do. @typedef {'start' | 'stop' | 'resume'} OrderKind */
+/**
+ * What a machine can lack to open a pull request: the program that talks to the forge, or its sign-in.
+ * @typedef {'forge_tool' | 'forge_sign_in'} Lack
+ */
+
+/** What a machine is asked to do. @typedef {'start' | 'stop' | 'resume' | 'bring_in_base'} OrderKind */
 
 /**
  * How a request stands: it waits for its machine; the machine took it; the machine refused it; no
@@ -56,10 +62,13 @@ export const NOT_KNOWN = Object.freeze({ status: 'reading', machines: [], orders
 export const LISTEN = 'yw run listen';
 
 /** @type {readonly OrderKind[]} */
-const KINDS = ['start', 'stop', 'resume'];
+const KINDS = ['start', 'stop', 'resume', 'bring_in_base'];
 
 /** @type {readonly OrderStanding[]} */
 const STANDINGS = ['waiting', 'taken', 'refused', 'lapsed', 'unheard'];
+
+/** @type {readonly Lack[]} */
+const LACKS = ['forge_tool', 'forge_sign_in'];
 
 /** @type {import('./shape.js').Parse<Machine>} */
 const machine = (value, path) => {
@@ -71,6 +80,7 @@ const machine = (value, path) => {
     repository: text(raw.repository, `${path}.repository`),
     room: count(raw.room, `${path}.room`),
     resting: list(text)(raw.resting, `${path}.resting`),
+    lacks: list(oneOf(LACKS))(raw.lacks, `${path}.lacks`),
   };
 };
 

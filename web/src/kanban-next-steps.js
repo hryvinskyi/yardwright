@@ -4,7 +4,7 @@
  * their machines to do with it. Pure.
  */
 
-import { claimPage, claimable, decision, handedOver, standsStill, stoppable, underRun } from './kanban-card-work.js';
+import { OVER, claimPage, claimable, decision, handedOver, standsStill, stoppable, underRun } from './kanban-card-work.js';
 import { ownRun } from './kanban-cards.js';
 import { GO_ON, STOP_IT, planMove } from './kanban-moves.js';
 import { isHeldUp, isWithPeople } from './kanban-runs.js';
@@ -93,6 +93,7 @@ const POSSIBLE = Object.freeze({
   start: (card) => card.claim === null && card.done === null && ownRun(card) === null && claimable(card),
   stop: stoppable,
   resume: standsStill,
+  bring_in_base: (card) => isWithPeople(ownRun(card)?.standing ?? OVER),
 });
 
 /**

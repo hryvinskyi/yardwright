@@ -140,6 +140,17 @@ pub struct KeptWork {
     /// Whether it is work on what the run was told and had not ended: that is published also when
     /// the agent finds nothing left to do.
     pub owed: bool,
+    /// Whether the run brings the base in now, for its person to have on the pull request. That takes
+    /// this work along, and no longer does once the run ended without it.
+    #[serde(default)]
+    pub goes_along: bool,
+}
+
+impl KeptWork {
+    /// Whether it stays off the pull request until something is added to it.
+    pub const fn stays_off(&self) -> bool {
+        !self.owed && !self.goes_along
+    }
 }
 
 /// The wait for the forge's checks on one published commit.
@@ -276,6 +287,9 @@ impl Record {
 pub struct Policy {
     /// The parsed settings, with the run's persisted limits.
     pub settings: RunSettings,
+    /// Whether the run's member chose its base when it started, in place of the settings' own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub base_chosen: bool,
     /// The host chosen to implement.
     pub implementer: String,
     /// The host chosen to review.

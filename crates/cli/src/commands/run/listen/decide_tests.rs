@@ -17,6 +17,7 @@ fn start(run: &str) -> Wanted {
         item: ItemId(42),
         areas: BTreeSet::new(),
         seen: ItemDigest::parse(&"a".repeat(64)).unwrap(),
+        base: None,
         run: key(run),
     }
 }
@@ -29,19 +30,29 @@ fn resume(run: &str) -> Wanted {
     Wanted::Resume { run: key(run) }
 }
 
+fn bring_in_base(run: &str) -> Wanted {
+    Wanted::BringInBase { run: key(run) }
+}
+
 /// The order as the server gives it; it names the run of a start only once that was taken.
 fn given(id: u64, wanted: &Wanted) -> GivenRunOrder {
     let work = match wanted.clone() {
         Wanted::Start {
-            item, areas, seen, ..
+            item,
+            areas,
+            seen,
+            base,
+            run: _,
         } => RunOrderWork::Start {
             item,
             areas,
             seen,
+            base,
             run: None,
         },
         Wanted::Stop { run } => RunOrderWork::Stop { run },
         Wanted::Resume { run } => RunOrderWork::Resume { run },
+        Wanted::BringInBase { run } => RunOrderWork::BringInBase { run },
     };
     GivenRunOrder {
         id: RunOrderId(id),
@@ -343,6 +354,15 @@ fn a_process_gone_without_a_word_did_what_its_run_shows_and_is_doubted_otherwise
         (resume(RUN), run(Standing::Unasked, false), true),
         (resume(RUN), run(Standing::Waits, false), true),
         (resume(RUN), run(Standing::Over, false), true),
+        (bring_in_base(RUN), None, false),
+        (bring_in_base(RUN), run(Standing::Works, false), false),
+        (bring_in_base(RUN), run(Standing::HeldUp, false), false),
+        (bring_in_base(RUN), run(Standing::Unreadable, false), false),
+        (bring_in_base(RUN), run(Standing::Waits, false), false),
+        (bring_in_base(RUN), run(Standing::Works, true), true),
+        (bring_in_base(RUN), run(Standing::Asks, false), true),
+        (bring_in_base(RUN), run(Standing::Unasked, false), true),
+        (bring_in_base(RUN), run(Standing::Over, false), true),
     ] {
         assert_eq!(is_done(&wanted, run.as_ref()), done, "{wanted:?} {run:?}");
     }

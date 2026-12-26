@@ -96,6 +96,7 @@ const PICKED = Object.freeze({
   reorder: (filled) => placePicked(filled.text('place')),
   stop: (filled) => filled.text('run'),
   resume: (filled) => filled.text('run'),
+  'bring-in-base': (filled) => filled.text('run'),
 });
 
 /**

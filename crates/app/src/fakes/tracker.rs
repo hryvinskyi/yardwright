@@ -120,7 +120,7 @@ struct TrackerState {
     gate: Option<Gate>,
 }
 
-/// An opening of an issue held until the test lets it go.
+/// A call held until the test lets it go.
 #[derive(Debug, Clone)]
 pub struct Gate {
     arrived: Arc<Semaphore>,
@@ -128,6 +128,20 @@ pub struct Gate {
 }
 
 impl Gate {
+    /// A gate no call has reached and that lets none through yet.
+    pub(super) fn closed() -> Self {
+        Self {
+            arrived: Arc::new(Semaphore::new(0)),
+            released: Arc::new(Semaphore::new(0)),
+        }
+    }
+
+    /// Says the call is here, and holds it until it is let go.
+    pub(super) async fn pass(&self) {
+        self.arrived.add_permits(1);
+        self.released.acquire().await.forget();
+    }
+
     /// Waits until the held call has reached the stand-in.
     pub async fn arrived(&self) {
         self.arrived.acquire().await.forget();
@@ -160,10 +174,7 @@ impl FakeTracker {
 
     /// Holds the next call that opens an issue until the gate answered is released.
     pub fn hold_next_create(&self) -> Gate {
-        let gate = Gate {
-            arrived: Arc::new(Semaphore::new(0)),
-            released: Arc::new(Semaphore::new(0)),
-        };
+        let gate = Gate::closed();
         self.lock().gate = Some(gate.clone());
         gate
     }
@@ -251,8 +262,7 @@ impl Tracker for FakeTracker {
     ) -> Result<Read<IssueNumber>, TrackerError> {
         let gate = self.lock().gate.take();
         if let Some(gate) = gate {
-            gate.arrived.add_permits(1);
-            gate.released.acquire().await.forget();
+            gate.pass().await;
         }
         let call = TrackerCall::CreateIssue {
             token: token.expose().to_owned(),

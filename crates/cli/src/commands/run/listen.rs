@@ -5,6 +5,7 @@
 mod attendants;
 mod decide;
 mod desk;
+mod equipment;
 mod runs;
 
 use std::fs::{File, OpenOptions, TryLockError};
@@ -31,6 +32,7 @@ use attendants::{Aim, News};
 pub(super) use decide::Standing;
 use decide::{Step, is_fresh};
 use desk::{Desk, Place};
+use equipment::Equipment;
 
 use super::lock::release_named;
 use super::order::{Wanted, Word};
@@ -63,11 +65,13 @@ pub async fn listen(at_once: u32, ctx: &Context) -> Result<(), Failure> {
     let seat = Seat::of(&connection, checkout, ctx)?;
     let _turn = Turn::take(&connection.state, &seat.place.token)?;
     let token = seat.place.token.clone();
+    let equipment = Equipment::of(seat.place.checkout.clone());
     let mut listener = Listener {
         connection: &connection,
         machine: seat.machine,
         repository: seat.repository,
         desk: Desk::new(seat.place, at_once, ctx)?,
+        equipment,
         stop,
         asked: false,
         listens: false,
@@ -184,6 +188,7 @@ struct Listener<'a> {
     machine: RunMachine,
     repository: RepoId,
     desk: Desk,
+    equipment: Equipment,
     stop: watch::Receiver<bool>,
     /// Whether the server may know that this checkout listens.
     asked: bool,
@@ -219,12 +224,19 @@ impl Listener<'_> {
     /// # Errors
     /// The failure asking again would not mend, at once; the first of the others, at the end.
     async fn turn(&mut self) -> Result<(), Failure> {
+        let Some((lacks, news)) = within_grace(&self.stop, self.equipment.look()).await else {
+            return Ok(());
+        };
+        if news {
+            println!("{}", equipment::told(&lacks));
+        }
         let here = self.desk.look();
         let listening = ListenRequest {
             machine: self.machine.clone(),
             repository: self.repository.clone(),
             room: here.room(),
             resting: here.resting(),
+            lacks,
         };
         self.asked = true;
         let asked = self
@@ -306,7 +318,7 @@ impl Listener<'_> {
             listener: self.desk.token().clone(),
             run: match &wanted {
                 Wanted::Start { run, .. } => Some(run.clone()),
-                Wanted::Stop { .. } | Wanted::Resume { .. } => None,
+                Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => None,
             },
         };
         let asked_at = SystemTime::now();
@@ -409,6 +421,9 @@ impl Listener<'_> {
             (Wanted::Start { item, .. }, Word::Refused { why, .. }) => not_started(*item, why),
             (Wanted::Stop { run }, Word::Refused { why, .. }) => self.not_stopped(run, why),
             (Wanted::Resume { run }, Word::Refused { why, .. }) => self.not_resumed(run, why),
+            (Wanted::BringInBase { run }, Word::Refused { why, .. }) => {
+                self.not_brought_in(run, why)
+            }
             (Wanted::Start { item, run, .. }, Word::Begun) => {
                 format!("#{item}: run {run} started.")
             }
@@ -418,6 +433,12 @@ impl Listener<'_> {
             (Wanted::Resume { run }, Word::Begun) => {
                 format!("{}run {run} goes on.", of_item(self.desk.item(run)))
             }
+            (Wanted::BringInBase { run }, Word::Begun) => {
+                format!(
+                    "{}run {run} brings its base in.",
+                    of_item(self.desk.item(run))
+                )
+            }
         }
     }
 
@@ -426,12 +447,20 @@ impl Listener<'_> {
             RunOrderWork::Start { item, .. } => not_started(*item, why),
             RunOrderWork::Stop { run } => self.not_stopped(run, why),
             RunOrderWork::Resume { run } => self.not_resumed(run, why),
+            RunOrderWork::BringInBase { run } => self.not_brought_in(run, why),
         }
     }
 
     fn not_stopped(&self, run: &RunKey, why: &str) -> String {
         format!(
             "{}run {run} not stopped: {why}",
+            of_item(self.desk.item(run))
+        )
+    }
+
+    fn not_brought_in(&self, run: &RunKey, why: &str) -> String {
+        format!(
+            "{}run {run} does not bring its base in: {why}",
             of_item(self.desk.item(run))
         )
     }

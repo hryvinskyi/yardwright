@@ -6,7 +6,7 @@
  */
 
 import { NOT_KNOWN } from './kanban-control.js';
-import { Stops } from './kanban-form-parts.js';
+import { Field, Stops } from './kanban-form-parts.js';
 import { isReferenced, plain } from './kanban-references.js';
 import { UNCHOSEN, claimOf, outOfReach, settle, startOffer, startStops } from './kanban-start.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
@@ -54,6 +54,14 @@ function AreaChoice({ area, taken, me, fixed, ticked, onTick }) {
   );
 }
 
+/**
+ * What to run on a machine so that it can be chosen, after the words that say why it cannot.
+ * @param {{ remedy: import('./kanban-start.js').Remedy | null }} props
+ */
+const ToRun = ({ remedy }) => (remedy === null
+  ? null
+  : [` ${remedy.words} `, h('span', { class: 'mono run__command' }, remedy.command)]);
+
 /** The id of why agents cannot be chosen. */
 const OBSTACLE_ID = 'kb-agents-why';
 
@@ -97,9 +105,7 @@ function WhoWorks({ offer: { obstacle, known }, chosen, choose }) {
     }),
     obstacle === null
       ? null
-      : h('p', { class: 'hint', id: OBSTACLE_ID, 'aria-busy': known ? undefined : 'true' }, obstacle.words, obstacle.command === null
-        ? null
-        : [' To have one listen, run in its checkout: ', h('span', { class: 'mono run__command' }, obstacle.command)]),
+      : h('p', { class: 'hint', id: OBSTACLE_ID, 'aria-busy': known ? undefined : 'true' }, obstacle.words, h(ToRun, { remedy: obstacle.remedy })),
     mode({
       who: 'me',
       title: 'I do',
@@ -118,7 +124,7 @@ const Machines = ({ machines, chosen, choose }) => h(
   'fieldset',
   { class: 'choices' },
   h('legend', {}, 'On which machine'),
-  machines.map(({ machine, fits, note }) => h(
+  machines.map(({ machine, fits, note, remedy }) => h(
     'label',
     { class: 'choice', key: machine.listener },
     h('input', {
@@ -129,9 +135,26 @@ const Machines = ({ machines, chosen, choose }) => h(
       disabled: !fits || chosen.who !== 'agents',
       onChange: () => choose({ ...chosen, machine }),
     }),
-    h('span', {}, h('b', {}, `${machine.host} · ${machine.repository}`), note === null ? null : h('small', {}, note)),
+    h('span', {}, h('b', {}, `${machine.host} · ${machine.repository}`), note === null ? null : h('small', {}, note, h(ToRun, { remedy }))),
   )),
 );
+
+/** The branch the agents work from, where it is not the one their machine's settings name. */
+const BaseBranch = () => h(Field, {
+  id: 'kb-base',
+  label: 'Base branch',
+  hint: 'They work from it, and their pull request goes to it. Leave it empty for the one the run settings on that machine name.',
+  children: h('input', {
+    class: 'input mono',
+    id: 'kb-base',
+    name: 'base',
+    maxLength: 255,
+    autocomplete: 'off',
+    autocapitalize: 'off',
+    spellcheck: false,
+    'aria-describedby': 'kb-base-hint',
+  }),
+});
 
 /** The id of the heading over what the item says. */
 const BRIEF_ID = 'kb-brief';
@@ -188,6 +211,7 @@ export function useClaim({ board, card, control, looked, brief }) {
     offer.machines.length > 0 && (agents || offer.machines.every(({ fits }) => !fits))
       ? h(Machines, { machines: offer.machines, chosen, choose })
       : null,
+    agents ? h(BaseBranch, {}) : null,
     agents ? h(WhatItSays, { brief }) : null,
     h(
       'fieldset',

@@ -21,7 +21,7 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing};
 use crate::evidence::digest_of_item;
-use crate::item_facts::ComputedLinks;
+use crate::item_facts::{ComputedLinks, PrState};
 use crate::named::{NamedFile, Names};
 use crate::ports::Store;
 use crate::records::{GivenReaction, ItemRecord, StoredNote};
@@ -208,6 +208,9 @@ impl GetItemContext {
         let following = work.follows(project, id, actor.member).await?;
         let mut computed = work.computed_links(project, id).await?;
         for reported in &mut computed.pull_requests {
+            if reported.state == PrState::Open {
+                reported.merges_cleanly = work.pr_mergeable(project, &reported.pr).await?;
+            }
             let repo = TrackerRepo::parse(reported.pr.repo_path()).ok();
             let number = IssueNumber::new(reported.pr.number()).ok();
             let (Some(repo), Some(number)) = (repo, number) else {

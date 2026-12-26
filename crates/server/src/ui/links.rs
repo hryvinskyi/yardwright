@@ -160,6 +160,11 @@ impl LinkContext {
         self.schemes.repository_of(external)
     }
 
+    /// The repository of the project a pull request belongs to.
+    pub fn repo_of(&self, pull: &PrRef) -> Option<&RepoId> {
+        self.settings.repo_of_pr(pull).map(|repo| &repo.id)
+    }
+
     /// Where `#{number}` of a repository of the project leads, as it is linked in a text about that
     /// repository: the forge's page of that issue, else the search for `#{number}`.
     pub fn numbered(&self, repo: &RepoId, number: u64) -> Link {

@@ -4,11 +4,11 @@
 //! it is stored on the item; it is worked out each time it is read.
 
 use yw_domain::commit::CommitSha;
-use yw_domain::event::{EventKind, PrReported, ReviewStarted};
+use yw_domain::event::{EventKind, PrMerged, PrReported, ReviewStarted};
 use yw_domain::ids::MemberId;
 use yw_domain::item::Environment;
 use yw_domain::radar::Footprint;
-use yw_domain::review::PrRef;
+use yw_domain::review::{ClaimState, PrRef};
 
 /// What is computed about an item.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -28,6 +28,15 @@ impl ComputedLinks {
             .map(|reported| reported.pr)
             .collect()
     }
+
+    /// The pull request that the work of a claim waits in: of those its review recorded, the first
+    /// that is open.
+    pub fn open_pull(&self, claim: &ClaimState) -> Option<&PrRef> {
+        self.pull_requests
+            .iter()
+            .find(|reported| reported.state == PrState::Open && claim.records(&reported.pr))
+            .map(|reported| &reported.pr)
+    }
 }
 
 /// A pull request of an item with the state last reported of it.
@@ -41,6 +50,8 @@ pub struct ReportedPr {
     pub merge_commit: Option<CommitSha>,
     /// The environments that commit reached, by name.
     pub deployed_to: Vec<Environment>,
+    /// Whether it merges into its base without a conflict, when it is open and that was reported.
+    pub merges_cleanly: Option<bool>,
 }
 
 impl ReportedPr {
@@ -51,6 +62,7 @@ impl ReportedPr {
             state,
             merge_commit: None,
             deployed_to: Vec::new(),
+            merges_cleanly: None,
         }
     }
 }
@@ -86,7 +98,7 @@ pub fn pull_requests(events: &[EventKind]) -> Vec<ReportedPr> {
                     }
                 }
             }
-            EventKind::PrMerged(PrReported { pr, .. }) => set(&mut known, pr, PrState::Merged),
+            EventKind::PrMerged(PrMerged { pr, .. }) => set(&mut known, pr, PrState::Merged),
             EventKind::PrClosed(PrReported { pr, .. }) => set(&mut known, pr, PrState::Closed),
             EventKind::PrDropped(PrReported { pr, .. }) => {
                 known.retain(|reported| reported.pr != *pr);
@@ -118,7 +130,10 @@ pub(crate) fn label_association(event: &EventKind, pr: &PrRef) -> Option<LabelAs
         EventKind::ReviewStarted(review) if review.prs.contains(pr) => {
             Some(LabelAssociation::Member(review.member))
         }
-        EventKind::PrMerged(report) | EventKind::PrClosed(report) if report.pr == *pr => {
+        EventKind::PrMerged(merge) if merge.pr == *pr => {
+            Some(LabelAssociation::Member(merge.member))
+        }
+        EventKind::PrClosed(report) if report.pr == *pr => {
             Some(LabelAssociation::Member(report.member))
         }
         EventKind::PrDropped(report) if report.pr == *pr => Some(LabelAssociation::Dropped),

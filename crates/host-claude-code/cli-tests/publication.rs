@@ -2,7 +2,7 @@ use std::fs;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use super::{Lab, git, lab, report_merge, text, tree};
+use super::{Lab, git, lab, report_merge, text, tree, write};
 
 #[path = "publication_recovery.rs"]
 mod recovery;
@@ -297,4 +297,30 @@ fn a_merge_settles_claims_while_the_optional_label_waits_then_resume_adds_it() {
         (lab.creates(), lab.calls("implement"), lab.calls("review")),
         (1, 1, 1)
     );
+}
+
+#[test]
+fn a_pull_request_opens_as_a_draft_whose_text_the_agent_writes_by_the_repositorys_template() {
+    let lab = lab(true);
+    settings(
+        &lab,
+        "describe = true\n[run.pull_request]\ndraft = true\ntemplate = true\n[[run.checks]]",
+    );
+    let template = ".github/pull_request_template.md";
+    write(&lab.api, template, "## Why\n\n## How to check\n");
+    let remote = lab.remote();
+    for args in [
+        &["add", template][..],
+        &["commit", "-q", "-m", "template"],
+        &["push", "-q", remote.to_str().unwrap(), "main"],
+    ] {
+        git(&lab.api, args);
+    }
+    let item = lab.item(212, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let prompt = fs::read_to_string(lab.bin.join("implement-prompt-1")).unwrap();
+    assert!(prompt.contains("## How to check"), "{prompt}");
+    let opened = fs::read_to_string(lab.bin.join("opened")).unwrap();
+    assert_eq!(opened, "main true");
 }

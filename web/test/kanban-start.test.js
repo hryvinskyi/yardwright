@@ -65,10 +65,19 @@ test('a machine that does not fit says why, and one without room that the start 
   assert.equal(unfit?.note, 'The areas of this item are in api.');
 });
 
+test('a machine that could not open the pull request is passed over for one that can, and says what to run there', () => {
+  const both = offer(known([machine({ lacks: ['forge_sign_in'] }), studio]));
+  assert.equal(both.obstacle, null);
+  assert.deepEqual(settle(UNCHOSEN, both), { who: 'agents', machine: studio });
+  assert.equal(both.machines[0]?.remedy?.command, 'gh auth login');
+});
+
 /** @type {[string, ReturnType<typeof offer>, RegExp, string | null][]} */
 const OBSTACLES = [
   ['no machine listens', offer(known([]), card()), /None of your machines listens/, 'yw run listen'],
   ['none that listens fits, naming the repository', offer(known([web])), /None of your machines listens for api/, 'yw run listen'],
+  ['the machine that listens has no gh', offer(known([machine({ lacks: ['forge_tool'] })])), /alice-mac listens\. There gh is not installed/, 'gh auth login'],
+  ['its gh is not signed in', offer(known([web, machine({ lacks: ['forge_sign_in'] })])), /alice-mac listens\. There gh is not signed in/, 'gh auth login'],
   ['the read of the machines failed, whatever was read before', offer(known([mac], [], 'failed')), /not known now/, null],
   ['a machine was asked to start the item already', offer(known([mac], [order()])), /alice-mac is asked to start it already/, null],
   ['somebody holds an area the item names, which a run always takes', withBillingTaken('held'), /bob holds api:billing/, null],
@@ -79,7 +88,7 @@ const OBSTACLES = [
 for (const [when, { obstacle }, words, command] of OBSTACLES) {
   test(`agents cannot be chosen when ${when}`, () => {
     assert.match(obstacle?.words ?? '', words);
-    assert.equal(obstacle?.command ?? null, command);
+    assert.equal(obstacle?.remedy?.command ?? null, command);
   });
 }
 

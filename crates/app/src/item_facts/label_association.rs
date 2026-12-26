@@ -1,4 +1,4 @@
-use yw_domain::event::{EventKind, PrReported, ReviewStarted};
+use yw_domain::event::{EventKind, PrMerged, PrReported, ReviewStarted};
 use yw_domain::ids::{ItemId, MemberId};
 use yw_domain::review::PrRef;
 
@@ -30,7 +30,12 @@ fn a_pull_keeps_its_recording_member_until_that_pull_is_dropped() {
             Some(LabelAssociation::Member(member)),
         ),
         (
-            EventKind::PrMerged(report.clone()),
+            EventKind::PrMerged(PrMerged {
+                item,
+                member,
+                pr: pr.clone(),
+                delivered: Some(true),
+            }),
             Some(LabelAssociation::Member(member)),
         ),
         (

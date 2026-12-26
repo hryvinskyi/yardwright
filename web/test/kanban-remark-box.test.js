@@ -91,6 +91,26 @@ test('the form that is open on a line stays as it is when its line is pressed ag
   assert.deepEqual(box.of('r-1'), []);
 });
 
+test('what somebody else said on a line is added after what the person writes there, or kept there', () => {
+  const box = boxOver(tab());
+  const { text, ...third } = on(3);
+  box.write('r-1', on(3));
+  box.type('r-1', 'Always up.');
+  const open = box.open('r-1');
+  box.add('r-1', third, 'bob wrote: Up?');
+  assert.equal(box.typed('r-1'), 'Always up.\n\nbob wrote: Up?');
+  assert.notEqual(box.open('r-1'), open, 'its form is drawn anew with what was added');
+  assert.deepEqual(box.caret('r-1'), { start: 26, end: 26 });
+
+  box.keep('r-1');
+  const { text: other, ...ninth } = on(9);
+  box.add('r-1', ninth, 'carol wrote: Down?');
+  assert.equal(box.typed('r-1'), 'carol wrote: Down?');
+  box.add('r-1', third, 'dave wrote: Both?');
+  assert.equal(box.typed('r-1'), 'Always up.\n\nbob wrote: Up?\n\ndave wrote: Both?');
+  assert.deepEqual(box.of('r-1').map(({ line }) => line), [3, 9]);
+});
+
 test('a form drawn anew goes on where its person writes, and leaves them alone when they are at something else', () => {
   const box = boxOver(tab());
   const remark = on(3, 'Round it');

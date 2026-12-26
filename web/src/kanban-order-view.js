@@ -12,8 +12,8 @@ import { mayAsk } from './kanban-next-steps.js';
 import { StateLabel } from './kanban-parts.js';
 import { h } from './preact.js';
 
-/** The form that asks for the same again. @type {Readonly<Record<import('./kanban-control.js').OrderKind, 'claim' | 'stop' | 'resume'>>} */
-const FORMS = Object.freeze({ start: 'claim', stop: 'stop', resume: 'resume' });
+/** The form that asks for the same again. @type {Readonly<Record<import('./kanban-control.js').OrderKind, 'claim' | 'stop' | 'resume' | 'bring-in-base'>>} */
+const FORMS = Object.freeze({ start: 'claim', stop: 'stop', resume: 'resume', bring_in_base: 'bring-in-base' });
 
 /**
  * @param {{

@@ -15,7 +15,7 @@ use yw_domain::review::PrRef;
 use yw_domain::run::words::{RunWords, SaidToRun};
 use yw_run::{
     AgentProgram, AgentSession, Answer, Exit, Failure, Invocation, ItemBrief, Limits, Money, Order,
-    Report, Run, Said, Spent, State, Step, Work, read_report, read_review,
+    Report, Run, Said, Spent, State, Step, TakenUp, Work, read_report, read_review,
 };
 use yw_run_local::{
     Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Progress, Publisher, Rounds,
@@ -27,6 +27,9 @@ use crate::trees::{Bench, branch, git, key};
 
 #[path = "round_evidence.rs"]
 mod round_evidence;
+
+#[path = "round_merges.rs"]
+mod round_merges;
 
 /// An agent that runs a script, numbering its calls and keeping each prompt and the session it
 /// was told to go on with in `log`. It answers what the script printed: as a review when it was
@@ -211,6 +214,7 @@ struct Factory {
     desk: Desk,
     /// The commit its work begins at, when it has a pull request already.
     began_at: Option<CommitSha>,
+    shown: Option<CommitSha>,
 }
 
 impl Factory {
@@ -237,6 +241,7 @@ impl Factory {
             hooks: true,
             desk: Desk::default(),
             began_at: None,
+            shown: None,
         }
     }
 
@@ -296,6 +301,7 @@ impl Factory {
             stop: &stop,
             words: &self.desk,
             began_at: self.began_at.as_ref(),
+            shown: self.shown.as_ref(),
         };
         let item = ItemBrief {
             id: ItemId(42),
@@ -493,14 +499,21 @@ fn a_question_on_a_published_run_is_answered_in_a_tree_made_ready_again_and_chan
     }];
     let head = CommitSha::parse(&git(&factory.tree(), &["rev-parse", "HEAD"])).unwrap();
     factory.began_at = Some(head);
-    let place = Box::new(progress.run.workplace().unwrap().clone());
+    let place = progress.run.workplace().unwrap().clone();
     let why = SaidToRun {
         key: SendingKey::parse("w-1").unwrap(),
         text: RunWords::parse("Why is the button gone?").unwrap(),
     };
     progress.run = progress
         .run
-        .after(Step::TakenUp(place, Some(why.clone())), Spent::default())
+        .after(
+            Step::TakenUp(Box::new(TakenUp {
+                place,
+                said: Some(why.clone()),
+                brings: None,
+            })),
+            Spent::default(),
+        )
         .unwrap();
 
     let progress = factory.go_on(progress, |_| {});

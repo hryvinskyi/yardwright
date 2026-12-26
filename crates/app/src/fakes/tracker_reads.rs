@@ -1,15 +1,16 @@
 //! Stand-ins for the outside tracker's reads by the ingest and the forge. Each answers from what
 //! the test put in, filtered and ordered as the real adapter promises (by state, by time, newest
 //! first), records every call with the token's text, gives every answer the allowance the test
-//! set, and answers the next call with the failure the test queued. A listing's version tag
-//! changes whenever the test changes what it lists, so a read sent with the current tag is
-//! answered unchanged.
+//! set, and answers the next call with the failure the test queued. The version tag of a listing or
+//! a comparison changes whenever the test changes what it tells, so a read sent with the current tag
+//! is answered unchanged.
 
 use std::collections::VecDeque;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::sync::{Mutex, PoisonError};
 
 use async_trait::async_trait;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::member::ExternalLogin;
@@ -17,10 +18,12 @@ use yw_domain::radar::BranchName;
 use yw_domain::settings::Board;
 use yw_domain::tracker::{CommitStatus, TrackerRepo, WorkflowRun};
 
+use crate::fakes::Gate;
 use crate::ports::{
     Allowance, BoardRow, BranchMeasure, Conditional, ConditionalRead, Deployment, DeploymentStatus,
     Etag, ForgePull, IssueAt, IssueListing, IssueState, ListedState, MOST_PULL_FILES, MOST_RUNS,
-    PullRead, Read, TrackedComment, TrackedIssue, TrackerError, TrackerForge, TrackerIngest,
+    PullRead, Read, ReviewReader, ReviewTalks, TrackedComment, TrackedIssue, TrackerError,
+    TrackerForge, TrackerIngest,
 };
 use crate::tracker_token::TrackerToken;
 
@@ -182,6 +185,13 @@ fn conditional<T>(
         },
         allowance: read.allowance,
     })
+}
+
+/// The tag of a comparison, another one for another measure.
+fn tag_of(measure: &BranchMeasure) -> Option<Etag> {
+    let mut hasher = DefaultHasher::new();
+    format!("{measure:?}").hash(&mut hasher);
+    Etag::parse(&format!("m{:x}", hasher.finish())).ok()
 }
 
 fn since_ok(at: OffsetDateTime, since: Option<OffsetDateTime>) -> bool {
@@ -347,6 +357,7 @@ type Measured = (TrackerRepo, BranchName, BranchName, BranchMeasure);
 struct ForgeState {
     pulls: Vec<PullRead>,
     files: Vec<(IssueAt, Vec<String>)>,
+    talks: Vec<(IssueAt, ReviewTalks)>,
     measures: Vec<Measured>,
     deleted: Vec<(TrackerRepo, BranchName)>,
     commits: Vec<(TrackerRepo, CommitSha)>,
@@ -354,6 +365,8 @@ struct ForgeState {
     statuses: Vec<(TrackerRepo, CommitSha, CommitStatus)>,
     failures: VecDeque<TrackerError>,
     calls: Vec<ReadCall>,
+    left: Allowance,
+    gate: Option<Gate>,
 }
 
 impl ForgeState {
@@ -395,6 +408,25 @@ impl FakeForge {
         let mut state = self.lock();
         state.files.retain(|(held, _)| held != pull);
         state.files.push((pull.clone(), files));
+    }
+
+    /// What is left of the token's allowance, as the answers about reviewers say from now on.
+    pub fn leaves(&self, left: Allowance) {
+        self.lock().left = left;
+    }
+
+    /// Holds the next call that asks for a default branch until the gate answered is released.
+    pub fn hold_next_default_branch(&self) -> Gate {
+        let gate = Gate::closed();
+        self.lock().gate = Some(gate.clone());
+        gate
+    }
+
+    /// Keeps `talks` as the conversations at the lines of pull request `pull`.
+    pub fn put_talks(&self, pull: &IssueAt, talks: ReviewTalks) {
+        let mut state = self.lock();
+        state.talks.retain(|(held, _)| held != pull);
+        state.talks.push((pull.clone(), talks));
     }
 
     /// Keeps `measure` as what `branch` of `repo` changes against `base`.
@@ -465,6 +497,23 @@ fn answered<T>(value: T) -> Read<T> {
     Read {
         value,
         allowance: Allowance::default(),
+    }
+}
+
+#[async_trait]
+impl ReviewReader for FakeForge {
+    async fn review_talks(
+        &self,
+        token: &TrackerToken,
+        pull: &IssueAt,
+        _: Duration,
+    ) -> Result<Read<ReviewTalks>, TrackerError> {
+        let held = self.record(token, format!("talks {}#{}", pull.repo, pull.number), None)?;
+        let talks = held.talks.iter().find(|(at, _)| at == pull);
+        Ok(Read {
+            value: talks.map(|(_, talks)| talks.clone()).unwrap_or_default(),
+            allowance: held.left,
+        })
     }
 }
 
@@ -540,6 +589,10 @@ impl TrackerForge for FakeForge {
         repo: &TrackerRepo,
         etag: Option<&Etag>,
     ) -> ConditionalRead<BranchName> {
+        let gate = self.lock().gate.take();
+        if let Some(gate) = gate {
+            gate.pass().await;
+        }
         drop(self.record(token, format!("default branch {repo}"), etag)?);
         let main = BranchName::parse("main").map_err(|_| TrackerError::Transient {
             reason: "no default branch".to_owned(),
@@ -565,9 +618,13 @@ impl TrackerForge for FakeForge {
             .find(|(r, b, n, _)| (r, b, n) == (repo, base, branch))
             .filter(|_| !held.has_deleted(repo, branch))
             .map(|(.., measure)| measure.clone());
+        let tag = measure.as_ref().and_then(tag_of);
+        if tag.is_some() && tag.as_ref() == etag {
+            return Ok(answered(Conditional::Unchanged));
+        }
         Ok(answered(Conditional::Changed {
             value: measure,
-            etag: None,
+            etag: tag,
         }))
     }
 

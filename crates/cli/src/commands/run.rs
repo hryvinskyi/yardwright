@@ -61,12 +61,25 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
         Some(RunAction::Status) => work::status(ctx).await,
         Some(RunAction::Reconcile { run }) => reconcile::run(&run, ctx).await,
         Some(RunAction::Listen { at_once }) => listen::listen(at_once, ctx).await,
-        Some(RunAction::Resume { run, order: None }) => work::resume(&run, None, ctx).await,
+        Some(RunAction::Resume { run, order: None }) => {
+            work::resume(&run, work::Aim::GoOn, None, ctx).await
+        }
         Some(RunAction::Resume {
             order: Some(order), ..
         }) => {
             order::carry_out(&order, ctx, async |order| {
-                work::resume_as_ordered(order, ctx).await
+                work::go_on_as_ordered(order, work::Aim::GoOn, ctx).await
+            })
+            .await
+        }
+        Some(RunAction::BringInBase { run, order: None }) => {
+            work::resume(&run, work::Aim::BringInBase, None, ctx).await
+        }
+        Some(RunAction::BringInBase {
+            order: Some(order), ..
+        }) => {
+            order::carry_out(&order, ctx, async |order| {
+                work::go_on_as_ordered(order, work::Aim::BringInBase, ctx).await
             })
             .await
         }
@@ -109,12 +122,18 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
                     "Name the work item to run: yw run <item>.",
                 )
             })?;
-            let (areas, related, waits) = (args.areas, args.related, args.wait_for_answers);
+            let start = work::Start {
+                key,
+                areas: args.areas,
+                related: args.related,
+                base: args.base,
+                wait_for_answers: args.wait_for_answers,
+            };
             match args.order {
-                None => work::start(&key, areas, related, waits, None, ctx).await,
+                None => work::start(start, None, ctx).await,
                 Some(order) => {
                     order::carry_out(&order, ctx, async |order| {
-                        work::start(&key, areas, related, waits, Some(order), ctx).await
+                        work::start(start, Some(order), ctx).await
                     })
                     .await
                 }

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use time::Duration;
 
 use super::RunKey;
-use super::listener::{RestingRuns, RestingRunsError, RunListener, RunMachine};
+use super::listener::{MachineLack, RestingRuns, RestingRunsError, RunListener, RunMachine};
 use crate::repo::RepoId;
 use crate::report::MachineId;
 use crate::session::{CheckoutToken, HostName};
@@ -28,6 +28,7 @@ fn listener() -> RunListener {
         repository: RepoId::parse("web").unwrap(),
         room: 3,
         resting: RestingRuns::default(),
+        lacks: BTreeSet::new(),
         seen_at: at(0),
     }
 }
@@ -52,11 +53,12 @@ fn what_a_listener_says_is_news_when_it_differs_or_the_last_word_kept_is_old() {
     };
     assert!(!said(15, |_| {}));
     assert!(said(16, |_| {}));
-    let differs: [fn(&mut RunListener); 4] = [
+    let differs: [fn(&mut RunListener); 5] = [
         |now| now.machine.host = HostName::parse("alice-air").unwrap(),
         |now| now.repository = RepoId::parse("api").unwrap(),
         |now| now.room = 0,
         |now| now.resting = RestingRuns::new(made(0..1)).unwrap(),
+        |now| now.lacks = BTreeSet::from([MachineLack::ForgeSignIn]),
     ];
     for (index, change) in differs.into_iter().enumerate() {
         assert!(said(1, change), "{index}");

@@ -96,6 +96,7 @@ const DIALOGS = Object.freeze({
   claim: { title: (label) => `Claim ${label}`, send: 'Claim', useFields: useClaim },
   stop: { title: (label) => `Stop the run of ${label}`, send: 'Stop the run', ends: true, useFields: aboutRun('stop') },
   resume: { title: (label) => `Have the run of ${label} go on`, send: 'Have it go on', useFields: aboutRun('resume') },
+  'bring-in-base': { title: (label) => `Bring the base into the branch of ${label}`, send: 'Bring it in', useFields: aboutRun('bring_in_base') },
   hold: { title: (label) => `Hold ${label}`, send: 'Hold', useFields: always(HoldItem) },
   lift: { title: (label) => `Lift the hold of ${label}`, send: 'Lift the hold', useFields: always(LiftHold) },
   release: {

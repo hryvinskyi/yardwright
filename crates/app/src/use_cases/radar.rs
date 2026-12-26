@@ -141,6 +141,7 @@ impl RecordFootprint {
             repo,
             branch: input.branch,
             base: input.base,
+            distance: None,
             paths: input.paths,
             truncated: input.truncated,
         };
@@ -176,6 +177,11 @@ impl RecordFootprint {
         let (footprint, member) = match outcome {
             FootprintOutcome::NotStored(why) => return Ok(FootprintRecorded::NotStored(why)),
             FootprintOutcome::Unchanged => return Ok(FootprintRecorded::Stored { changed: false }),
+            FootprintOutcome::Moved(footprint) => {
+                work.save_footprint(project, &footprint, &report.paths)
+                    .await?;
+                return Ok(FootprintRecorded::Stored { changed: false });
+            }
             FootprintOutcome::Replaced { footprint, member } => (footprint, member),
         };
         work.save_footprint(project, &footprint, &report.paths)

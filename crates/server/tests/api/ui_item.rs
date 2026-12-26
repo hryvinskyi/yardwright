@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use yw_app::fakes::ScriptedVerifier;
@@ -511,13 +511,19 @@ async fn a_claim_in_review_shows_its_pull_request_its_branch_and_what_the_branch
         )
         .await;
     assert_eq!(stored.status, StatusCode::OK, "{}", stored.body);
+    desk.ok(
+        &desk.alice,
+        "/v1/prs/state",
+        json!({"pr": "acme/widgets#12", "mergeable": false}),
+    )
+    .await;
 
     let page = desk.page(item).await;
     assert_sees(
         &page,
         &[
             "Pull requests · 1",
-            "widgets#12 open",
+            "widgets#12 open conflicts with its base",
             "Branches · 1",
             "bob/80-rounding changes 2 files",
         ],
@@ -528,6 +534,68 @@ async fn a_claim_in_review_shows_its_pull_request_its_branch_and_what_the_branch
         "{}",
         page.text
     );
+}
+
+#[tokio::test]
+async fn the_branch_a_run_of_the_claim_works_on_is_told_from_the_others_of_the_item() {
+    let desk = Desk::new().await;
+    desk.world
+        .settings(
+            &desk.alice,
+            json!({"repos": [
+                {"id": "api", "remote": "https://github.com/acme/api"},
+                {"id": "web", "remote": "https://github.com/acme/web"}
+            ]}),
+        )
+        .await;
+    let item = desk.world.item(&desk.alice, None, "Refund rounding").await;
+    let session = desk.world.session(&desk.bob, "desk").await;
+    let names = |branches: Value| {
+        let body = json!({"session_id": session, "branches": branches});
+        (format!("/v1/items/{item}/claim"), body)
+    };
+    let of_run = async || {
+        for repo in ["api", "web"] {
+            let footprint = json!({
+                "repo": repo, "branch": format!("bob/80-{repo}"), "base": "main", "base_sha": "abcd1234",
+                "base_at": "2026-03-01T00:00:00Z", "paths": ["src/round.rs"],
+            });
+            let path = format!("/v1/items/{item}/footprint");
+            let told = desk.world.put(&desk.alice, &path, footprint).await;
+            assert_eq!(told.status, StatusCode::OK, "{}", told.body);
+        }
+        let path = format!("/ui/api/kanban/items/{item}");
+        let window = desk.browser.script(&desk.world, Method::GET, &path, None);
+        let window = window.await.body;
+        let rows = window["page"]["branches"].as_array().unwrap().clone();
+        rows.iter()
+            .map(|row| {
+                (
+                    row["branch"]["label"].as_str().unwrap().to_owned(),
+                    row["of_run"].as_bool().unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let rows = |marked: &[(&str, bool)]| {
+        marked
+            .iter()
+            .map(|(label, of_run)| ((*label).to_owned(), *of_run))
+            .collect::<Vec<_>>()
+    };
+
+    let (claim, one) = names(json!({"web": "bob/80-web"}));
+    desk.ok(&desk.bob, &claim, one).await;
+    assert_eq!(of_run().await, rows(&[("bob/80-web", true)]));
+    let (claim, both) = names(json!({"api": "bob/80-api", "web": "bob/80-web"}));
+    desk.ok(&desk.bob, &claim, both).await;
+    let neither = rows(&[("bob/80-api", false), ("bob/80-web", false)]);
+    assert_eq!(of_run().await, neither, "it may be on either");
+    let review = format!("/v1/items/{item}/review");
+    desk.ok(&desk.bob, &review, json!({"pr": "acme/web#7"}))
+        .await;
+    let by_pull = rows(&[("bob/80-api", false), ("bob/80-web", true)]);
+    assert_eq!(of_run().await, by_pull);
 }
 
 #[tokio::test]

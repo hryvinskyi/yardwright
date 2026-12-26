@@ -79,7 +79,7 @@ export function SessionView({ kanban, state, item, session, clock, now }) {
   const helper = session.helper === null ? null : feed?.helpers.find((one) => one.helper === session.helper) ?? null;
   const onCard = kanban.card(item.id)?.run ?? null;
   // What was read is the latest only while the run told nothing since.
-  const { changes: read, told } = state.changes;
+  const { value: read, told } = state.changes;
   const files = read !== null && told === feed?.changed ? read.tally.files : (onCard?.run === run.run ? onCard.changed?.files ?? null : null);
   return h(
     'div',
@@ -105,9 +105,11 @@ export function SessionView({ kanban, state, item, session, clock, now }) {
         run,
         feed: feed ?? NOT_READ,
         changes: state.changes,
+        reviewers: state.reviewers,
         writable: state.board?.writable === true,
         view,
         lay: (change) => setView((before) => ({ ...before, ...change })),
+        now,
       })
       : run.mine
       ? [

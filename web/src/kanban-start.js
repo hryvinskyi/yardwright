@@ -13,15 +13,15 @@ import { LISTEN, isOpen } from './kanban-control.js';
 
 /** @typedef {'agents' | 'me'} Who */
 
-/**
- * A machine that listens, and whether it can start the item. One that cannot always says why.
- * @typedef {{ machine: Machine, fits: true, note: string | null } | { machine: Machine, fits: false, note: string }} Fit
- */
+/** What changes that a machine cannot be chosen: a command, and where to run it. @typedef {{ words: string, command: string }} Remedy */
 
 /**
- * Why agents cannot be chosen, and what to run in a checkout to change that.
- * @typedef {{ words: string, command: string | null }} Obstacle
+ * A machine that listens, and whether it can start the item. One that cannot always says why, and what
+ * changes it when a command does.
+ * @typedef {{ machine: Machine, fits: true, note: string | null, remedy: null } | { machine: Machine, fits: false, note: string, remedy: Remedy | null }} Fit
  */
+
+/** Why agents cannot be chosen, and what changes it. @typedef {{ words: string, remedy: Remedy | null }} Obstacle */
 
 /**
  * What the form offers, and whether what it offers by has been read.
@@ -70,14 +70,28 @@ const placeOf = (named, added) => (named.length > 0
   : { repositories: repositoriesOf(added), areas: 'The areas you added' });
 
 /**
+ * What a machine that cannot open pull requests lacks, and what changes it.
+ * @type {Readonly<Record<import('./kanban-control.js').Lack, { says: string, remedy: Remedy }>>}
+ */
+const LACKING = Object.freeze({
+  forge_tool: { says: 'gh is not installed', remedy: { words: 'Install the GitHub CLI there, then run:', command: 'gh auth login' } },
+  forge_sign_in: { says: 'gh is not signed in', remedy: { words: 'Sign it in there:', command: 'gh auth login' } },
+});
+
+/**
  * @param {Place} place
  * @returns {(machine: Machine) => Fit}
  */
 const fitting = ({ repositories, areas }) => (machine) => {
   if (repositories.length > 0 && !repositories.includes(machine.repository)) {
-    return { machine, fits: false, note: `${areas} are in ${repositories.join(' and ')}.` };
+    return { machine, fits: false, note: `${areas} are in ${repositories.join(' and ')}.`, remedy: null };
   }
-  return { machine, fits: true, note: machine.room === 0 ? 'No room now: it starts once another run there ends.' : null };
+  const [lack] = machine.lacks;
+  if (lack !== undefined) {
+    const { says, remedy } = LACKING[lack];
+    return { machine, fits: false, note: `There ${says}, so a run could not open its pull request.`, remedy };
+  }
+  return { machine, fits: true, note: machine.room === 0 ? 'No room now: it starts once another run there ends.' : null, remedy: null };
 };
 
 /** @typedef {import('./kanban-cards.js').TakenArea} TakenArea */
@@ -123,22 +137,26 @@ function obstacleOf({ control: { status, orders }, card, board: { me, taken } },
   if (status !== 'shown') {
     return {
       words: status === 'reading' ? 'Looking which of your machines listen…' : 'Which of your machines listen is not known now.',
-      command: null,
+      remedy: null,
     };
   }
   const asked = orders.find((order) => order.kind === 'start' && order.item === card?.id && isOpen(order));
   if (asked !== undefined) {
-    return { words: `${asked.host} is asked to start it already.`, command: null };
+    return { words: `${asked.host} is asked to start it already.`, remedy: null };
   }
   const [kept] = taken.filter(({ area }) => named.includes(area)).flatMap((one) => KEEPS[one.way](one, me) ?? []);
   if (kept !== undefined) {
-    return { words: `Agents take every area the item names, and ${kept}.`, command: null };
+    return { words: `Agents take every area the item names, and ${kept}.`, remedy: null };
   }
   if (machines.some(({ fits }) => fits)) {
     return null;
   }
+  const lacking = machines.find(({ remedy }) => remedy !== null);
+  if (lacking !== undefined) {
+    return { words: `${lacking.machine.host} listens. ${lacking.note}`, remedy: lacking.remedy };
+  }
   const wanted = repositories.length === 0 ? '' : ` for ${repositories.join(' or ')}`;
-  return { words: `None of your machines listens${wanted}.`, command: LISTEN };
+  return { words: `None of your machines listens${wanted}.`, remedy: { words: 'To have one listen, run in its checkout:', command: LISTEN } };
 }
 
 /**

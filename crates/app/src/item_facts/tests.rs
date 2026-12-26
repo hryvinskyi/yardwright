@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use yw_domain::event::{EventKind, PrReported, ReviewStarted};
+use yw_domain::event::{EventKind, PrMerged, PrReported, ReviewStarted};
 use yw_domain::ids::{ItemId, MemberId};
 use yw_domain::review::PrRef;
 
@@ -29,6 +29,15 @@ fn reported(number: u32) -> PrReported {
     }
 }
 
+fn merged(number: u32) -> EventKind {
+    EventKind::PrMerged(PrMerged {
+        item: ITEM,
+        member: BOB,
+        pr: pr(number),
+        delivered: Some(true),
+    })
+}
+
 fn state_of(events: &[EventKind]) -> Vec<(u32, PrState)> {
     pull_requests(events)
         .into_iter()
@@ -47,7 +56,7 @@ fn each_pull_request_takes_the_state_last_reported_of_it_in_the_order_it_was_fir
         ("recorded", vec![recorded(&[7])], vec![(7, PrState::Open)]),
         (
             "merged",
-            vec![recorded(&[7]), EventKind::PrMerged(reported(7))],
+            vec![recorded(&[7]), merged(7)],
             vec![(7, PrState::Merged)],
         ),
         (
@@ -71,16 +80,12 @@ fn each_pull_request_takes_the_state_last_reported_of_it_in_the_order_it_was_fir
         ),
         (
             "a later recording keeps a merge",
-            vec![
-                recorded(&[7]),
-                EventKind::PrMerged(reported(7)),
-                recorded(&[7, 9]),
-            ],
+            vec![recorded(&[7]), merged(7), recorded(&[7, 9])],
             vec![(7, PrState::Merged), (9, PrState::Open)],
         ),
         (
             "merged with its recording gone from the log",
-            vec![EventKind::PrMerged(reported(7))],
+            vec![merged(7)],
             vec![(7, PrState::Merged)],
         ),
         (

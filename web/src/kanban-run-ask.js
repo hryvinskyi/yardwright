@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * What the form of a stop, or of going on, may ask of the machine of a run: what comes of it, why it
- * cannot be asked for now, and what to run on that machine instead. Pure: the form only draws it.
+ * What the form of a request about a run may ask of its machine: what comes of it, why it cannot be
+ * asked for now, and what to run on that machine instead. Pure: the form only draws it.
  */
 
 import { ownRun } from './kanban-cards.js';
@@ -17,7 +17,7 @@ import { canGoOn, canStop, isAtWork, isHeldUp, isWithPeople } from './kanban-run
 /** What is asked of the machine of a run. @typedef {Exclude<OrderKind, 'start'>} RunAsking */
 
 /**
- * What the form of a stop, or of going on, has to say.
+ * What the form of a request about a run has to say.
  * @typedef {object} RunAsk
  * @property {string | null} host the machine the run works on
  * @property {string} says what comes of it
@@ -57,6 +57,7 @@ const SAYS = Object.freeze({
       ? 'It goes on from where it stopped. Settle what held it up first.'
       : 'It goes on from where it stopped.';
   },
+  bring_in_base: () => 'The base is merged into the branch of its pull request. The agent settles the conflicts, and the checks and the review run again.',
 });
 
 /**
@@ -75,7 +76,13 @@ const STANDS_IN_THE_WAY = Object.freeze({
   resume: ({ claim }, run) => (isWithPeople(run.standing) || canGoOn(run, claim?.silent === true)
     ? null
     : 'It is at work already.'),
+  bring_in_base: (_, { standing }) => (isWithPeople(standing)
+    ? null
+    : 'It has its branch. The base is brought in only while its pull request waits for you.'),
 });
+
+/** The command of each request about a run. @type {Readonly<Record<RunAsking, string>>} */
+const COMMANDS = Object.freeze({ stop: 'stop', resume: 'resume', bring_in_base: 'bring-in-base' });
 
 /**
  * Why a machine that listens cannot be asked for this now, for what it was asked before.
@@ -105,8 +112,8 @@ const UNHEARD_OF = Object.freeze({
 });
 
 /**
- * What the form of a stop, or of going on, has to say about the run it was opened for, whatever became
- * of that run and its card meanwhile.
+ * What the form of a request has to say about the run it was opened for, whatever became of that run
+ * and its card meanwhile.
  * @param {RunAsking} kind
  * @param {Card | null} card
  * @param {string} key the run
@@ -124,7 +131,7 @@ export function runAsk(kind, card, key, known) {
   if (inTheWay !== null) {
     return { host, says: '', stops: inTheWay, ways: [] };
   }
-  const command = `yw run ${kind} ${key}`;
+  const command = `yw run ${COMMANDS[kind]} ${key}`;
   if (run.machine === null) {
     return {
       host,

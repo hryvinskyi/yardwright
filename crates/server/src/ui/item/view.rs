@@ -9,10 +9,12 @@ use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::named::NamedFile;
 use yw_app::records::ItemRecord;
 use yw_app::use_cases::{EvidenceExcerpt, ItemContext, NamedNote};
+use yw_domain::claim::Claim;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{FileId, ItemId, MemberId, NoteId};
 use yw_domain::item::{FileSize, ItemRepository, ItemStatus, Reaction, Stage};
 use yw_domain::radar::Footprint;
+use yw_domain::repo::RepoId;
 
 use crate::ui::files::file_href;
 use crate::ui::item::history::HistoryView;
@@ -135,6 +137,8 @@ pub(in crate::ui) struct PullRequestRow {
     pub merge_commit: Option<String>,
     /// The environments that commit reached.
     pub deployed_to: Vec<String>,
+    /// Whether it conflicts with its base, as was last reported.
+    pub conflicts: bool,
 }
 
 /// What a branch of the claim changes.
@@ -146,6 +150,14 @@ pub(in crate::ui) struct BranchRow {
     pub paths: usize,
     /// Whether the list of paths was cut short.
     pub truncated: bool,
+    /// The branch its pull request merges into, or would.
+    pub base: String,
+    /// Whether it is the branch a run of the claim works on, or would.
+    pub of_run: bool,
+    /// How many commits it has that the base does not; none when that was not measured.
+    pub ahead: Option<u64>,
+    /// How many commits the base has that it does not; none when that was not measured.
+    pub behind: Option<u64>,
 }
 
 /// A piece of evidence.
@@ -279,6 +291,7 @@ impl ItemPageView {
     ) -> Self {
         let state = &context.state;
         let title = LinkedText::of(state.title.as_str(), None, links);
+        let run_repo = claim.and_then(|held| run_repository(context, &held.claim, links));
         let summary = state.summary.as_str();
         Self {
             title_text: state.title.as_str().to_owned(),
@@ -380,7 +393,7 @@ impl ItemPageView {
                 .computed
                 .footprints
                 .iter()
-                .map(|footprint| BranchRow::of(footprint, links))
+                .map(|footprint| BranchRow::of(footprint, run_repo, links))
                 .collect(),
             evidence: context
                 .evidence
@@ -455,16 +468,36 @@ impl PullRequestRow {
                 .iter()
                 .map(ToString::to_string)
                 .collect(),
+            conflicts: reported.merges_cleanly == Some(false),
         }
     }
 }
 
+/// The repository a run of `claim` works in, or would: that of the pull request its work waits in, and before
+/// there is one, the only one the claim names a branch in. With branches in several, nothing here
+/// says which is the run's.
+fn run_repository<'a>(
+    context: &ItemContext,
+    claim: &'a Claim,
+    links: &'a LinkContext,
+) -> Option<&'a RepoId> {
+    if let Some(pull) = context.computed.open_pull(&claim.state) {
+        return links.repo_of(pull);
+    }
+    let mut named = claim.branches.keys();
+    named.next().filter(|_| named.next().is_none())
+}
+
 impl BranchRow {
-    fn of(footprint: &Footprint, links: &LinkContext) -> Self {
+    fn of(footprint: &Footprint, run_repo: Option<&RepoId>, links: &LinkContext) -> Self {
         Self {
             branch: BranchView::of(&footprint.repo, &footprint.branch, links),
             paths: footprint.path_count,
             truncated: footprint.truncated,
+            base: footprint.base.branch.to_string(),
+            of_run: run_repo == Some(&footprint.repo),
+            ahead: footprint.distance.map(|apart| apart.ahead),
+            behind: footprint.distance.map(|apart| apart.behind),
         }
     }
 }

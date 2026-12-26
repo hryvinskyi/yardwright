@@ -16,6 +16,9 @@ import { isSameLine, keptIn } from './kanban-remarks.js';
 /** Where the remarks of a run are kept. @param {string} run */
 const placeOf = (run) => `yw.remarks.${run}`;
 
+/** What is said on one line, after what was said on it already. @param {readonly string[]} texts */
+const together = (texts) => texts.filter((text) => text.trim() !== '').join('\n\n');
+
 /** The end of a text. @param {string} text @returns {Caret} */
 const endOf = ({ length }) => ({ start: length, end: length });
 
@@ -71,6 +74,12 @@ export function createRemarkBox({ storage, redraw }) {
     }
   };
 
+  /** @param {string} run @param {Remark} remark @param {string} typed */
+  const begin = (run, remark, typed) => {
+    forms.set(run, { remark, typed, caret: endOf(typed) });
+    redraw();
+  };
+
   return {
     of,
 
@@ -116,8 +125,28 @@ export function createRemarkBox({ storage, redraw }) {
         return;
       }
       settle(run);
-      forms.set(run, { remark, typed: remark.text, caret: endOf(remark.text) });
-      redraw();
+      begin(run, remark, remark.text);
+    },
+
+    /**
+     * Adds what somebody else said on a line to the person's own remark on it, in a form they can change
+     * it in: after what they are typing there, or what they kept.
+     * @param {string} run
+     * @param {Omit<Remark, 'text'>} at
+     * @param {string} said
+     */
+    add(run, at, said) {
+      const line = { ...at, text: '' };
+      const form = forms.get(run);
+      if (form !== undefined && isSameLine(form.remark, line)) {
+        // Another remark to whoever draws it: its form has a new text to show.
+        begin(run, { ...form.remark }, together([form.typed, said]));
+        return;
+      }
+      settle(run);
+      const kept = of(run).find((one) => isSameLine(one, line));
+      const remark = { ...line, text: together([kept?.text ?? '', said]) };
+      begin(run, remark, remark.text);
     },
 
     /** @param {string} run @param {string} typed */

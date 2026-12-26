@@ -9,8 +9,9 @@ use serde_json::Value;
 
 use yw_domain::area::QualifiedArea;
 use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
-use yw_domain::run::listener::{RestingRuns, RunMachine};
+use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
 use yw_domain::run::order::ItemDigest;
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
@@ -26,6 +27,8 @@ pub struct ListenRequest {
     pub room: u32,
     /// The runs that rest there.
     pub resting: RestingRuns,
+    /// What the machine lacks to open a run's pull request.
+    pub lacks: BTreeSet<MachineLack>,
 }
 
 /// What a listening checkout is told. An order this client cannot read is left out of it, so that
@@ -64,6 +67,9 @@ pub enum RunOrderWork {
         areas: BTreeSet<QualifiedArea>,
         /// What the item said to the member who asked: the run works by no other text.
         seen: ItemDigest,
+        /// The branch the run is to work from; `None` for the one the settings here name.
+        #[serde(default)]
+        base: Option<BranchName>,
         /// The run that was begun; `None` until the order is taken.
         #[serde(default, deserialize_with = "made_unless_absent")]
         run: Option<RunKey>,
@@ -76,6 +82,12 @@ pub enum RunOrderWork {
     },
     /// Have a run that rests go on.
     Resume {
+        /// The run.
+        #[serde(deserialize_with = "made")]
+        run: RunKey,
+    },
+    /// Bring what the base got into the branch of a run.
+    BringInBase {
         /// The run.
         #[serde(deserialize_with = "made")]
         run: RunKey,

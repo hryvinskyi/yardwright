@@ -96,6 +96,8 @@ test('a request that came to nothing can be made again only where it can work', 
   assert.equal(mayAsk(preparing(true), 'start'), false);
   assert.equal(mayAsk(heldUp, 'resume'), true);
   assert.equal(mayAsk(atWork, 'resume'), false);
+  assert.equal(mayAsk(published, 'bring_in_base'), true);
+  assert.equal(mayAsk(heldUp, 'bring_in_base'), false);
   assert.equal(mayAsk({ ...atWork, claim: claim({ holder: bob, mine: false }) }, 'stop'), false);
 });
 

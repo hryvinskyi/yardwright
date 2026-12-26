@@ -54,9 +54,25 @@ pub struct RunSettings {
     /// request and its commits, for everybody who can read the repository.
     #[serde(default)]
     pub describe: bool,
+    /// How the run's pull request is opened.
+    #[serde(default)]
+    pub pull_request: PullRequestSettings,
     /// How the run waits for the forge's checks on its open pull request; it does not when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ci: Option<CiSettings>,
+}
+
+/// How a run opens its pull request.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PullRequestSettings {
+    /// Whether it opens as a draft, which a person marks ready for review.
+    #[serde(default)]
+    pub draft: bool,
+    /// Whether the implementer's account of the work fills the template the repository has for pull
+    /// requests.
+    #[serde(default)]
+    pub template: bool,
 }
 
 /// How a run waits for the forge's checks, and what it does once they accept the commit.
@@ -228,6 +244,11 @@ pub enum SettingsError {
         "a run label verifier needs an absolute program path and a timeout from above zero through 60s"
     )]
     LabelVerifier,
+    /// A template is to be filled by an account that no pull request gets.
+    #[error(
+        "run.pull_request: template is filled by the account of the work, so it needs describe = true"
+    )]
+    Template,
     /// The wait for the forge's checks is set in a way it cannot follow.
     #[error("run.ci: {0}")]
     Ci(&'static str),
@@ -282,6 +303,8 @@ struct Table {
     labels: RunLabels,
     #[serde(default)]
     describe: bool,
+    #[serde(default)]
+    pull_request: PullRequestSettings,
     ci: Option<CiTable>,
 }
 
@@ -373,6 +396,12 @@ impl RunSettings {
     /// The name of the file, in yw's own directory of the repository's git directory.
     pub const FILE: &'static str = "run.toml";
 
+    /// Those of `issues` that a generated commit refers to: all, or none where the project does not
+    /// want them in its commits.
+    pub fn referred<'a>(&self, issues: &'a [u64]) -> &'a [u64] {
+        if self.refs { issues } else { &[] }
+    }
+
     /// Parses the file's text. Without limits of its own a run gets an hour, two fix rounds and ten
     /// dollars.
     ///
@@ -410,6 +439,9 @@ impl RunSettings {
         {
             verifier.deadline()?;
         }
+        if table.pull_request.template && !table.describe {
+            return Err(SettingsError::Template);
+        }
         Ok(Self {
             implementer: table.implementer,
             reviewer: table.reviewer,
@@ -431,6 +463,7 @@ impl RunSettings {
             refs: table.refs,
             labels: table.labels,
             describe: table.describe,
+            pull_request: table.pull_request,
             ci: table.ci.map(CiTable::parse).transpose()?,
         })
     }
@@ -533,6 +566,10 @@ mod tests {
         let refused = |text: &str| RunSettings::parse(text).unwrap_err();
         assert_eq!(refused(""), SettingsError::NoChecks);
         assert_eq!(refused("[run]\nrounds = 1\n"), SettingsError::NoChecks);
+        assert_eq!(
+            refused(&format!("{CHECK}[run.pull_request]\ntemplate = true\n")),
+            SettingsError::Template
+        );
         assert_eq!(
             refused(&format!("{CHECK}{CHECK}")),
             SettingsError::SameName("tests".to_owned())

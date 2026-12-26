@@ -296,7 +296,7 @@ impl Desk {
                 self.place.checkout.clone(),
                 "The checkout that machine listens in is not there any more.".to_owned(),
             ),
-            Wanted::Stop { run } | Wanted::Resume { run } => {
+            Wanted::Stop { run } | Wanted::Resume { run } | Wanted::BringInBase { run } => {
                 let record = self
                     .runs
                     .record(run)
@@ -387,7 +387,7 @@ impl Desk {
                 Wanted::Start { run, item, .. } => {
                     at_work.insert(run.clone(), Some(*item));
                 }
-                Wanted::Resume { run } => {
+                Wanted::Resume { run } | Wanted::BringInBase { run } => {
                     at_work.insert(run.clone(), self.item(run));
                 }
                 Wanted::Stop { .. } => {}
@@ -409,7 +409,9 @@ impl Desk {
 /// The run a process of the order works on; none when it only stops one.
 fn begins(wanted: &Wanted) -> Option<&RunKey> {
     match wanted {
-        Wanted::Start { run, .. } | Wanted::Resume { run } => Some(run),
+        Wanted::Start { run, .. } | Wanted::Resume { run } | Wanted::BringInBase { run } => {
+            Some(run)
+        }
         Wanted::Stop { .. } => None,
     }
 }
@@ -427,15 +429,21 @@ fn is_on_its_way(dir: &OrderDir) -> bool {
 fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
     Ok(match work {
         RunOrderWork::Start {
-            item, areas, seen, ..
+            item,
+            areas,
+            seen,
+            base,
+            run: _,
         } => Wanted::Start {
             item: *item,
             areas: areas.clone(),
             seen: seen.clone(),
+            base: base.clone(),
             run: new_key()?,
         },
         RunOrderWork::Stop { run } => Wanted::Stop { run: run.clone() },
         RunOrderWork::Resume { run } => Wanted::Resume { run: run.clone() },
+        RunOrderWork::BringInBase { run } => Wanted::BringInBase { run: run.clone() },
     })
 }
 
@@ -443,11 +451,15 @@ fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
 /// and none of them can be read as an option.
 fn arguments(wanted: &Wanted) -> Vec<String> {
     match wanted {
-        Wanted::Start { item, areas, .. } => std::iter::once(item.to_string())
+        Wanted::Start {
+            item, areas, base, ..
+        } => std::iter::once(item.to_string())
             .chain(areas.iter().map(|area| format!("--area={area}")))
+            .chain(base.iter().map(|base| format!("--base={base}")))
             .collect(),
         Wanted::Stop { run } => vec!["stop".to_owned(), run.to_string()],
         Wanted::Resume { run } => vec!["resume".to_owned(), run.to_string()],
+        Wanted::BringInBase { run } => vec!["bring-in-base".to_owned(), run.to_string()],
     }
 }
 

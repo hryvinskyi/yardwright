@@ -7,7 +7,7 @@ use super::*;
 
 use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::records::{GivenEvidence, PublishedFilter, QueueFilter, QueuePosition, SourceKey};
-use yw_domain::event::{PrReported, ReviewStarted};
+use yw_domain::event::{PrMerged, ReviewStarted};
 use yw_domain::ids::HoldId;
 use yw_domain::item::{
     Evidence, EvidenceDigest, Hold, HoldKind, HoldText, ItemState, Listed, NeedsPerson, Severity,
@@ -350,10 +350,11 @@ async fn an_items_computed_links_are_the_pull_requests_reported_for_it_and_its_f
             member: BOB,
             prs: BTreeSet::from([pr("acme/widgets#9")]),
         }),
-        EventKind::PrMerged(PrReported {
+        EventKind::PrMerged(PrMerged {
             item: FIRST,
             member: BOB,
             pr: pr("acme/widgets#7"),
+            delivered: Some(true),
         }),
     ] {
         tx.append_event(A, at(20), &kind).await.unwrap();

@@ -45,12 +45,12 @@ mod contract {
     use yw_domain::paths::{RelPath, RepoPath};
     use yw_domain::project::ProjectSlug;
     use yw_domain::radar::{
-        BranchName, BranchSource, Footprint, FootprintBase, FootprintDigest, MergeMark, Overlap,
-        OverlapKind, RecordedBranch, WorktreeRef,
+        BaseDistance, BranchName, BranchSource, Footprint, FootprintBase, FootprintDigest,
+        MergeMark, Overlap, OverlapKind, RecordedBranch, WorktreeRef,
     };
     use yw_domain::repo::{RemoteUrl, RepoId};
     use yw_domain::reservation::SharedPath;
-    use yw_domain::review::{ClaimState, PrRef, Review};
+    use yw_domain::review::{ClaimState, More, PrRef, Review};
     use yw_domain::session::{AgentLabel, CheckoutToken, HostName, SessionCheckout};
     use yw_domain::settings::SettingsDocument;
     use yw_domain::wide::{WideAsk, WideReason, WideScope};
@@ -894,15 +894,20 @@ mod contract {
             PrRef::parse("acme/api#12").unwrap(),
             PrRef::parse("acme/web#3").unwrap(),
         ];
-        let reviewing = Claim {
-            state: ClaimState::InReview(Review::new(prs.clone().into(), at(20), true).unwrap()),
+        let in_review = |more: More| Claim {
+            state: ClaimState::InReview(Review::new(prs.clone().into(), at(20), more).unwrap()),
             ..claim(THIRD, BOB, BOB_LAPTOP, &["api:billing"])
         };
+        let known = [false, true].map(|follows| [More::Reckoned(follows), More::Settled(follows)]);
+        for more in known.concat() {
+            let mut tx = store.begin().await.unwrap();
+            tx.save_claim(A, &in_review(more)).await.unwrap();
+            tx.commit().await.unwrap();
+            let mut tx = store.begin().await.unwrap();
+            assert_eq!(tx.claim(A, THIRD).await.unwrap(), Some(in_review(more)));
+        }
+        let reviewing = in_review(More::Settled(true));
         let mut tx = store.begin().await.unwrap();
-        tx.save_claim(A, &reviewing).await.unwrap();
-        tx.commit().await.unwrap();
-        let mut tx = store.begin().await.unwrap();
-        assert_eq!(tx.claim(A, THIRD).await.unwrap(), Some(reviewing.clone()));
         let fewer = Claim {
             state: ClaimState::InReview(
                 Review::new([prs[0].clone()].into(), at(20), false).unwrap(),
@@ -1287,6 +1292,7 @@ mod contract {
                 sha: CommitSha::parse(base).unwrap(),
                 at: at(since),
             },
+            distance: None,
             truncated: false,
             path_count: 0,
             digest: FootprintDigest {
@@ -1304,7 +1310,13 @@ mod contract {
         let mut tx = store.begin().await.unwrap();
         let many: Vec<String> = (0..3000).map(|n| format!("src/f{n}.rs")).collect();
         let many: BTreeSet<RelPath> = many.iter().map(|p| RelPath::parse(p).unwrap()).collect();
-        let api = footprint(FIRST, "api", "abcd", 20);
+        let api = Footprint {
+            distance: Some(BaseDistance {
+                ahead: 3,
+                behind: 7,
+            }),
+            ..footprint(FIRST, "api", "abcd", 20)
+        };
         tx.save_footprint(A, &api, &many).await.unwrap();
         let web = Footprint {
             truncated: true,

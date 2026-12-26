@@ -141,7 +141,7 @@ pub enum EventKind {
     /// A claim's holder recorded a pull request on it; the claim is in review of these.
     ReviewStarted(ReviewStarted),
     /// A pull request a claim in review recorded was merged.
-    PrMerged(PrReported),
+    PrMerged(PrMerged),
     /// A pull request a claim in review recorded was closed without being merged.
     PrClosed(PrReported),
     /// A claim's holder removed a pull request they had recorded.
@@ -333,7 +333,7 @@ impl EventKind {
             | Self::WideClaimed(WideClaimed { item, .. })
             | Self::WideGrantedByAck(WideGrantedByAck { item, .. })
             | Self::ReviewStarted(ReviewStarted { item, .. })
-            | Self::PrMerged(PrReported { item, .. })
+            | Self::PrMerged(PrMerged { item, .. })
             | Self::PrClosed(PrReported { item, .. })
             | Self::PrDropped(PrReported { item, .. })
             | Self::ReviewEnded(ReviewEnded { item, .. })
@@ -552,7 +552,8 @@ impl EventKind {
             Self::Pruned(_) => Vec::new(),
             Self::ThreadDeleted(e) => vec![e.by],
             Self::ReviewStarted(e) => vec![Some(e.member)],
-            Self::PrMerged(e) | Self::PrClosed(e) | Self::PrDropped(e) => vec![Some(e.member)],
+            Self::PrMerged(e) => vec![Some(e.member)],
+            Self::PrClosed(e) | Self::PrDropped(e) => vec![Some(e.member)],
             Self::ReviewEnded(e) => vec![Some(e.member), e.by],
             Self::CompletedByMerge(e) => vec![Some(e.member)],
             Self::CompletedByClose(e) => vec![Some(e.member)],
@@ -1314,7 +1315,22 @@ pub struct ReviewStarted {
     pub prs: BTreeSet<PrRef>,
 }
 
-/// A merge or a close of a pull request a claim recorded.
+/// The merge of a pull request a claim recorded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrMerged {
+    /// The item of the claim.
+    pub item: ItemId,
+    /// The member holding it.
+    pub member: MemberId,
+    /// The pull request.
+    pub pr: PrRef,
+    /// Whether the merge delivered the work: a merge into a branch of another pull request does not.
+    /// `None` in an event of before events said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivered: Option<bool>,
+}
+
+/// A pull request a claim recorded, closed without a merge or taken back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrReported {
     /// The item of the claim.
@@ -2074,10 +2090,11 @@ mod tests {
                 member: ALICE,
                 prs: BTreeSet::from([pr.clone(), PrRef::parse("acme/web#3").unwrap()]),
             }),
-            EventKind::PrMerged(PrReported {
+            EventKind::PrMerged(PrMerged {
                 item,
                 member: ALICE,
                 pr: pr.clone(),
+                delivered: Some(true),
             }),
             EventKind::PrClosed(PrReported {
                 item,
@@ -2106,8 +2123,9 @@ mod tests {
     }
 
     #[test]
-    fn review_events_round_trip_and_carry_the_item_its_holder_and_pull_requests_only() {
-        let allowed = ["item", "member", "prs", "pr"];
+    fn review_events_round_trip_and_carry_the_item_its_holder_pull_requests_and_the_delivery_only()
+    {
+        let allowed = ["item", "member", "prs", "pr", "delivered"];
         for kind in review_kinds() {
             let value = serde_json::to_value(&kind).unwrap();
             assert_eq!(value["kind"], kind.name());
@@ -2132,6 +2150,15 @@ mod tests {
             started["payload"]["prs"],
             serde_json::json!(["acme/api#12", "acme/web#3"])
         );
+    }
+
+    #[test]
+    fn a_merge_logged_before_events_told_of_the_delivery_is_read_as_not_saying() {
+        let mut before = serde_json::to_value(&review_kinds()[1]).unwrap();
+        let payload = before["payload"].as_object_mut().unwrap();
+        assert_eq!(payload.remove("delivered"), Some(serde_json::json!(true)));
+        let read: EventKind = serde_json::from_value(before.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&read).unwrap(), before);
     }
 
     #[test]

@@ -8,12 +8,15 @@
 import { besidesSpaces, hunksOf, pairsOf } from './kanban-diff.js';
 import { Amount, Icon } from './kanban-parts.js';
 import { RemarkView, shownOf } from './kanban-remark-view.js';
-import { isSameLine, placed, sideOf } from './kanban-remarks.js';
+import { isSameLine, lineKey, placed, sideOf } from './kanban-remarks.js';
+import { toldOf } from './kanban-reviewers.js';
+import { TalkView, talkKey } from './kanban-reviewers-view.js';
 import { h, useLayoutEffect, useMemo, useRef } from './preact.js';
 
 /** @typedef {import('./kanban-changes.js').ChangedFile} ChangedFile */
 /** @typedef {import('./kanban-diff.js').Line} Line */
 /** @typedef {import('./kanban-remarks.js').Remark} Remark */
+/** @typedef {import('./kanban-reviewers.js').Talk} Talk */
 
 /** How the lines are laid out. @typedef {{ split: boolean, wrap: boolean, spaces: boolean }} Reading */
 
@@ -34,6 +37,23 @@ const numberOf = (line) => (sideOf(line) === 'old' ? line.old : line.now) ?? 0;
 /** @param {Line} line */
 const placeOf = (line) => `${sideOf(line)} ${numberOf(line)}`;
 
+/**
+ * A conversation whose line is not in sight.
+ * @param {{ talk: Talk, writing: Writing, now: Date, inFile?: boolean }} props `inFile` when its file is
+ */
+export function TalkApart({ talk, writing, now, inFile = false }) {
+  const { path, side, line, quote } = talk;
+  const place = line === null ? 'the whole file' : `line ${line}`;
+  return h(TalkView, {
+    talk,
+    now,
+    where: inFile ? place : `${path}, ${place}`,
+    add: writing.may && line !== null
+      ? () => writing.box.add(writing.run, { path, side, line, quote, commit: writing.commit, asReviewed: true }, toldOf(talk))
+      : null,
+  });
+}
+
 /** Arrows go from line to line. @param {KeyboardEvent} event */
 function byArrows(event) {
   const { key, target, currentTarget } = event;
@@ -49,14 +69,11 @@ function byArrows(event) {
   }
 }
 
-/** @param {Remark} remark */
-const keyOf = ({ side, line, commit }) => `${side} ${line} ${commit}`;
-
 /**
- * The lines of a file, each with the remarks on it.
- * @param {{ file: ChangedFile, reading: Reading, writing: Writing }} props
+ * The lines of a file, each with what reviewers said on it and the remarks.
+ * @param {{ file: ChangedFile, reading: Reading, writing: Writing, talks: readonly Talk[], now: Date }} props
  */
-function Lines({ file: { path, patch }, reading: { split, wrap, spaces }, writing }) {
+function Lines({ file: { path, patch }, reading: { split, wrap, spaces }, writing, talks, now }) {
   const box = useRef(/** @type {HTMLDivElement | null} */ (null));
   const hunks = useMemo(
     () => (patch.kind === 'text' ? hunksOf(patch.text) : []).map(({ name, lines }) => ({ name, lines: spaces ? besidesSpaces(lines) : lines })),
@@ -65,6 +82,7 @@ function Lines({ file: { path, patch }, reading: { split, wrap, spaces }, writin
   const all = hunks.flatMap(({ lines }) => lines);
   const first = all[0];
   const { on, apart } = placed(shownOf(writing, (remark) => remark.path === path), all);
+  const said = placed(talks, all);
 
   /** @param {Line} line */
   const back = (line) => () => {
@@ -74,12 +92,20 @@ function Lines({ file: { path, patch }, reading: { split, wrap, spaces }, writin
     }
   };
   /** @param {Line} line */
-  const under = (line) => (on.get(line) ?? []).map((remark) => h(RemarkView, { key: keyOf(remark), remark, writing, back: back(line) }));
+  const at = (line) => ({ path, side: sideOf(line), line: numberOf(line), quote: line.text, commit: writing.commit });
+  /** Adds a conversation to the remark on its line. @param {Line} line @param {Talk} talk */
+  const addTo = (line, talk) => {
+    const { text, ...place } = on.get(line)?.[0] ?? { ...at(line), text: '' };
+    writing.box.add(writing.run, place, toldOf(talk));
+  };
+  /** @param {Line} line */
+  const under = (line) => [
+    ...(said.on.get(line) ?? []).map((talk) => h(TalkView, { key: talkKey(talk), talk, now, add: writing.may ? () => addTo(line, talk) : null })),
+    ...(on.get(line) ?? []).map((remark) => h(RemarkView, { key: lineKey(remark), remark, writing, back: back(line) })),
+  ];
   /** @param {Line} line */
   const remarkOn = (line) => {
-    const remark = on.get(line)?.[0] ?? {
-      path, side: sideOf(line), line: numberOf(line), quote: line.text, text: '', commit: writing.commit,
-    };
+    const remark = on.get(line)?.[0] ?? { ...at(line), text: '' };
     if (writing.open !== null && isSameLine(writing.open, remark)) {
       const field = box.current?.querySelector('form.remark textarea');
       if (field instanceof HTMLTextAreaElement) {
@@ -133,7 +159,8 @@ function Lines({ file: { path, patch }, reading: { split, wrap, spaces }, writin
   ]);
 
   return [
-    apart.map((remark) => h(RemarkView, { key: keyOf(remark), remark, writing, where: `Line ${remark.line}` })),
+    said.apart.map((talk) => h(TalkApart, { key: talkKey(talk), talk, writing, now, inFile: true })),
+    apart.map((remark) => h(RemarkView, { key: lineKey(remark), remark, writing, where: `Line ${remark.line}` })),
     patch.kind === 'text' ? null : h('p', { class: 'dfile__none' }, NO_LINES[patch.kind]),
     patch.kind === 'text' && all.length === 0 ? h('p', { class: 'dfile__none' }, 'None of its lines changed.') : null,
     all.length === 0 ? null : h(
@@ -162,14 +189,15 @@ const became = ({ kind, from }) => {
 };
 
 /**
- * @param {{ id: string, file: ChangedFile, folded: boolean, fold: () => void, reading: Reading, writing: Writing }} props
+ * @param {{ id: string, file: ChangedFile, folded: boolean, fold: () => void, reading: Reading, writing: Writing, talks: readonly Talk[], now: Date }} props
+ *   `talks` is what reviewers said on the file
  */
-export function FileChange({ id, file, folded, fold, reading, writing }) {
+export function FileChange({ id, file, folded, fold, reading, writing, talks, now }) {
   const { split, wrap, spaces } = reading;
   const { commit, may, remarks, open } = writing;
   const said = became(file);
   // Drawn again only for what the lines show: a file has thousands of them, and the page is drawn for each step.
-  const lines = useMemo(() => (folded ? null : h(Lines, { file, reading, writing })), [file, folded, split, wrap, spaces, commit, may, remarks, open]);
+  const lines = useMemo(() => (folded ? null : h(Lines, { file, reading, writing, talks, now })), [file, folded, split, wrap, spaces, commit, may, remarks, open, talks]);
   return h(
     'section',
     { class: 'dfile', id, 'aria-label': file.path },

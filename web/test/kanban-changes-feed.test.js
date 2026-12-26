@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { openChanges } from '../src/kanban-changes-feed.js';
+import { openLatest } from '../src/kanban-changes-feed.js';
 import { settle } from './kanban-harness.js';
 
 test('a fault of the page while it reads the changes is said, and they can be read again', async (t) => {
@@ -10,7 +10,7 @@ test('a fault of the page while it reads the changes is said, and they can be re
   /** @type {string[]} */
   const seen = [];
   let reads = 0;
-  const feed = openChanges({
+  const feed = openLatest({
     read: async () => {
       reads += 1;
       if (reads === 1) {

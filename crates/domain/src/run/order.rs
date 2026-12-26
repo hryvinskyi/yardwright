@@ -1,6 +1,6 @@
-//! What a member asks of their own machine from the browser: to start a run, to stop one, or to
-//! have one go on. An order that was carried out is deleted, so one that is kept waits for its
-//! machine, is being carried out there, or was refused.
+//! What a member asks of their own machine from the browser: to start a run, to stop one, to have
+//! one go on, or to bring its base into its branch. An order that was carried out is deleted, so one
+//! that is kept waits for its machine, is being carried out there, or was refused.
 
 use std::collections::BTreeSet;
 
@@ -13,6 +13,7 @@ use super::{KeptRun, RunKey, RunReason, RunState};
 use crate::area::QualifiedArea;
 use crate::claim::Claim;
 use crate::ids::{ItemId, MemberId, RunOrderId};
+use crate::radar::BranchName;
 use crate::session::{CheckoutToken, HostName};
 use crate::text::string_value;
 
@@ -56,6 +57,8 @@ pub enum Wanted {
         areas: BTreeSet<QualifiedArea>,
         /// What the item said to the member who asked.
         seen: ItemDigest,
+        /// The branch the run is to work from; `None` for the one its machine's settings name.
+        base: Option<BranchName>,
     },
     /// A run stops.
     Stop {
@@ -67,6 +70,22 @@ pub enum Wanted {
         /// The run.
         run: RunKey,
     },
+    /// A run whose pull request waits for its member brings into its branch what the base got
+    /// meanwhile.
+    BringInBase {
+        /// The run.
+        run: RunKey,
+    },
+}
+
+impl Wanted {
+    /// The run it is about; `None` for a start, whose run there is not yet.
+    pub const fn run(&self) -> Option<&RunKey> {
+        match self {
+            Self::Start { .. } => None,
+            Self::Stop { run } | Self::Resume { run } | Self::BringInBase { run } => Some(run),
+        }
+    }
 }
 
 /// What has become of an order.
@@ -191,9 +210,9 @@ impl RunOrder {
         now: OffsetDateTime,
     ) -> Result<(), OrderRefusal> {
         self.is_for(by)?;
-        let fits = match &self.wanted {
-            Wanted::Start { .. } => run.as_ref().is_some_and(RunKey::is_made),
-            Wanted::Stop { .. } | Wanted::Resume { .. } => run.is_none(),
+        let fits = match self.wanted.run() {
+            None => run.as_ref().is_some_and(RunKey::is_made),
+            Some(_) => run.is_none(),
         };
         if !fits {
             return Err(OrderRefusal::Key);
@@ -253,11 +272,7 @@ impl RunOrder {
         to: &RunListener,
         now: OffsetDateTime,
     ) -> bool {
-        let is_about_a_run = match self.wanted {
-            Wanted::Start { .. } => false,
-            Wanted::Stop { .. } | Wanted::Resume { .. } => true,
-        };
-        let passes = is_about_a_run
+        let passes = self.wanted.run().is_some()
             && self.standing(now) == OrderStanding::Waiting
             && self.listener != to.checkout
             && on.id == to.machine.id
@@ -284,7 +299,8 @@ impl RunOrder {
     }
 
     /// Whether this order goes when its member asks for `new`: one that asked the same goes once it
-    /// is no longer open, and a resume that waits goes for a stop of its run.
+    /// is no longer open, and one that waits to have a run go on goes for a stop of that run. A run
+    /// goes on as well when its base is brought in, so a resume that waits goes for that too.
     ///
     /// # Errors
     /// [`OrderRefusal::Open`] when it stands against `new`: it asks the same and is open, or it is
@@ -293,19 +309,28 @@ impl RunOrder {
         let same = match (&self.wanted, new) {
             (Wanted::Start { item: kept, .. }, Wanted::Start { item: new, .. }) => kept == new,
             (Wanted::Stop { run: kept }, Wanted::Stop { run: new })
-            | (Wanted::Resume { run: kept }, Wanted::Resume { run: new }) => kept == new,
-            (Wanted::Resume { run: kept }, Wanted::Stop { run: new }) => {
+            | (Wanted::Resume { run: kept }, Wanted::Resume { run: new })
+            | (Wanted::BringInBase { run: kept }, Wanted::BringInBase { run: new }) => kept == new,
+            (
+                Wanted::Resume { run: kept },
+                Wanted::Stop { run: new } | Wanted::BringInBase { run: new },
+            )
+            | (Wanted::BringInBase { run: kept }, Wanted::Stop { run: new }) => {
                 return Ok(kept == new && self.state == OrderState::Waiting);
             }
-            (Wanted::Stop { run: kept }, Wanted::Resume { run: new }) => {
+            (
+                Wanted::Stop { run: kept },
+                Wanted::Resume { run: new } | Wanted::BringInBase { run: new },
+            ) => {
                 return if kept == new && self.is_open(now) {
                     Err(OrderRefusal::Open)
                 } else {
                     Ok(false)
                 };
             }
-            (Wanted::Start { .. }, Wanted::Stop { .. } | Wanted::Resume { .. })
-            | (Wanted::Stop { .. } | Wanted::Resume { .. }, Wanted::Start { .. }) => false,
+            (Wanted::BringInBase { .. }, Wanted::Resume { .. })
+            | (Wanted::Start { .. }, _)
+            | (_, Wanted::Start { .. }) => false,
         };
         if same && self.is_open(now) {
             return Err(OrderRefusal::Open);

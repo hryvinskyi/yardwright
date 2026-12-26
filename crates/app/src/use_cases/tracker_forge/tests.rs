@@ -50,6 +50,7 @@ async fn two_pulls_to_mark() -> Env {
                 repo: repo.clone(),
                 number: IssueNumber::new(number).unwrap(),
                 end: None,
+                draft: false,
                 merged_at: None,
                 updated_at: env.now(),
                 author: Some(carol.clone()),

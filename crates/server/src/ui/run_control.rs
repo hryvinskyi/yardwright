@@ -2,6 +2,8 @@
 //! checkouts of the member that listen, and what the member asks of them. Each member reads and
 //! changes their own alone.
 
+use std::collections::BTreeSet;
+
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
@@ -12,10 +14,11 @@ use time::OffsetDateTime;
 
 use yw_app::use_cases::{RunControl, RunOrderAsk, ShownOrder};
 use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::report::MachineId;
 use yw_domain::run::RunKey;
-use yw_domain::run::listener::{RestingRuns, RunListener};
+use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener};
 use yw_domain::run::order::{ItemDigest, OrderState, Wanted};
 use yw_domain::session::{CheckoutToken, HostName};
 
@@ -49,6 +52,8 @@ struct ListenerView {
     room: u32,
     /// The runs that rest there.
     resting: RestingRuns,
+    /// What the machine lacks to open a run's pull request: `forge_tool` or `forge_sign_in`.
+    lacks: BTreeSet<MachineLack>,
 }
 
 /// An order.
@@ -89,6 +94,7 @@ impl ListenerView {
             repository: listener.repository,
             room: listener.room,
             resting: listener.resting,
+            lacks: listener.lacks,
         }
     }
 }
@@ -102,6 +108,7 @@ impl OrderView {
                 Wanted::Start { .. } => "start",
                 Wanted::Stop { .. } => "stop",
                 Wanted::Resume { .. } => "resume",
+                Wanted::BringInBase { .. } => "bring_in_base",
             },
             item: shown.item,
             run: shown.run,
@@ -145,6 +152,8 @@ pub enum OrderBody {
         listener: String,
         /// The digest of the item as the member read it.
         seen: String,
+        /// The branch to work from; the one the machine's settings name when it is left out.
+        base: Option<String>,
     },
     /// Stop a run.
     Stop {
@@ -153,6 +162,11 @@ pub enum OrderBody {
     },
     /// Have a run that rests go on.
     Resume {
+        /// Its key.
+        run: String,
+    },
+    /// Bring what the base got into the branch of a run.
+    BringInBase {
         /// Its key.
         run: String,
     },
@@ -166,16 +180,23 @@ impl OrderBody {
                 areas,
                 listener,
                 seen,
+                base,
             } => RunOrderAsk::Start {
                 item: item_in_body("item", Some(item))?,
                 areas,
                 listener: parse("listener", &listener, CheckoutToken::parse)?,
                 seen: parse("seen", &seen, ItemDigest::parse)?,
+                base: base
+                    .map(|base| parse("base", &base, BranchName::parse))
+                    .transpose()?,
             },
             Self::Stop { run } => RunOrderAsk::Stop {
                 run: parse("run", &run, made_run)?,
             },
             Self::Resume { run } => RunOrderAsk::Resume {
+                run: parse("run", &run, made_run)?,
+            },
+            Self::BringInBase { run } => RunOrderAsk::BringInBase {
                 run: parse("run", &run, made_run)?,
             },
         })
@@ -194,8 +215,8 @@ pub async fn control(
     Ok(reply(StatusCode::OK, &ControlView::of(control)))
 }
 
-/// `POST /ui/api/run-orders`: asks a machine of the member's to start a run, to stop one or to have
-/// one go on.
+/// `POST /ui/api/run-orders`: asks a machine of the member's to start a run, to stop one, to have one
+/// go on or to bring its base in.
 ///
 /// # Errors
 /// `invalid_request` for a field that breaks its rule; `not_found` for an unknown item, for a run

@@ -34,10 +34,13 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// its place, and with `typed-base` one that somebody finished in GitHub's editor, which signs it as
 /// its own. With a file `base-moves` the base gets one more commit once its merge is made, and
 /// `advisories` refuses every commit that is not of the base while `ci-advisories-of-work` is there.
+/// What a pull request was opened against, and whether as a draft, is left in `opened`. `gh` is not
+/// signed in while a file `signed-out` is there.
 /// A file `crash-base` ends the run's process once the forge has taken its request, once. The merge
 /// does not land while a file `base-waits` is there.
 const GH: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
+if [ "$1 $2" = 'auth token' ]; then [ ! -f "$here/signed-out" ]; exit; fi
 [ "$1 $2" = 'api --method' ] || exit 2
 method=$3
 shift 3
@@ -53,6 +56,9 @@ while [ "$#" -gt 0 ]; do
         title=*) title=${1#title=} ;;
         body=*) [ "$method" = PATCH ] && [ -f "$here/refuse-text" ] || printf '%s' "${1#body=}" > "$here/body" ;;
       esac ;;
+    --field)
+      shift
+      [ "$1" != draft=true ] || draft=true ;;
   esac
   shift
 done
@@ -77,7 +83,7 @@ case "$method $endpoint" in
   qualified=${endpoint#*head=}
   head=$(printf '%s' "${qualified%%&*}" | sed -e 's/^acme%3A//' -e 's/%2F/\//g')
   base=${endpoint#*base=}
-  base=${base%%&*}
+  base=$(printf '%s' "${base%%&*}" | sed 's/%2F/\//g')
   file="$here/prs/$(printf '%s' "$head" | tr / _)"
   printf 'HTTP/2 200 OK\r\n\r\n'
   if [ -f "$file" ]; then
@@ -96,6 +102,7 @@ case "$method $endpoint" in
   sha=$(/usr/bin/git --git-dir="$(dirname "$here")/remote.git" rev-parse "refs/heads/$head")
   printf '%s %s\n' "$n" "$sha" > "$file"
   printf '%s' "$title" > "$here/title"
+  printf '%s %s' "$base" "${draft:-ready}" > "$here/opened"
   echo create >> "$here/creates"
   if [ -f "$here/crash-create" ]; then rm "$here/crash-create"; kill -9 $PPID; exit 1; fi
   printf 'HTTP/2 201 Created\r\n\r\n'
@@ -114,7 +121,7 @@ case "$method $endpoint" in
     fi
   done
   load_state
-  base=$(cat "$here/retargeted" 2>/dev/null)
+  base=$(cat "$here/retargeted" 2>/dev/null || cut -d' ' -f1 "$here/opened" 2>/dev/null)
   if [ -f "$here/base-comes" ] && [ ! -f "$here/base-waits" ]; then
     at_remote update-ref "refs/heads/$head" "$(cat "$here/base-comes")"; rm "$here/base-comes"
   fi

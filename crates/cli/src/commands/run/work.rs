@@ -73,7 +73,7 @@ mod taken_up;
 mod telling;
 #[path = "watch.rs"]
 mod watch;
-pub(super) use ordered::{resume_as_ordered, stop_as_ordered};
+pub(super) use ordered::{go_on_as_ordered, stop_as_ordered};
 pub(super) use stop::stop;
 use stop::stop_on_signals;
 pub(super) use telling::describe;
@@ -113,7 +113,9 @@ struct Means {
 }
 
 impl Means {
-    fn here(ctx: &Context) -> Result<Self, Failure> {
+    /// What a run started here works with: from the branch `base` when one is given, else from the
+    /// one the settings name.
+    fn here(ctx: &Context, base: Option<&BranchName>) -> Result<Self, Failure> {
         let dirs = GitDirs::around(&ctx.cwd).ok_or_else(|| {
             Failure::config(
                 "no_checkout",
@@ -123,10 +125,15 @@ impl Means {
         let checkout = dirs
             .main_work_tree()
             .unwrap_or_else(|| dirs.work_tree().to_path_buf());
-        let settings = usable_settings(&dirs)?;
+        let mut settings = usable_settings(&dirs)?;
         require_pool(&dirs, settings.worktree)?;
         let programs = programs(&settings, ctx)?;
         let trees = Trees::new(&checkout, &runs_root(&checkout));
+        if let Some(base) = base {
+            settings.base = trees.beside(&settings.base, base).map_err(|error| {
+                Failure::config("unreadable_remotes", sentence(&error.to_string()))
+            })?;
+        }
         let forge = checkout_forge(&trees, &settings)?;
         let (repository, base) = forge.target().map_err(publication::forge_failure)?;
         let destination = Destination::new(repository, base);
@@ -144,35 +151,48 @@ impl Means {
 /// # Errors
 /// The [`Failure`] every run started here would end with.
 pub(super) fn ready(ctx: &Context) -> Result<PathBuf, Failure> {
-    Means::here(ctx).map(|means| means.checkout)
+    Means::here(ctx, None).map(|means| means.checkout)
 }
 
-/// Starts a run of the item `key`, its claim declaring the item's areas and `areas`. One that an
-/// `order` asks for takes the order's key and begins only on an item that says what it said to
-/// whoever asked, that nobody holds and that no run of this machine is at; when it cannot begin, it
-/// is over.
+/// A run to start.
+pub struct Start {
+    /// The item.
+    pub key: ItemKey,
+    /// The areas its claim declares beside the item's own.
+    pub areas: Vec<String>,
+    /// The other items its pull request delivers.
+    pub related: Vec<ItemKey>,
+    /// The branch it works from; `None` for the one the settings name.
+    pub base: Option<BranchName>,
+    /// Whether it goes on by itself once a question of its agent is answered.
+    pub wait_for_answers: bool,
+}
+
+/// Starts a run. One that an `order` asks for takes the order's key and begins only on an item that
+/// says what it said to whoever asked, that nobody holds and that no run of this machine is at; when
+/// it cannot begin, it is over.
 ///
 /// # Errors
 /// A [`Failure`] when the run cannot start; one that started ends in its journal instead.
-pub async fn start(
-    key: &ItemKey,
-    areas: Vec<String>,
-    related: Vec<ItemKey>,
-    wait_for_answers: bool,
-    order: Option<&Carrying>,
-    ctx: &Context,
-) -> Result<(), Failure> {
+pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Result<(), Failure> {
+    let Start {
+        key,
+        areas,
+        related,
+        base,
+        wait_for_answers,
+    } = start;
     let Means {
         checkout,
         settings,
         programs,
         destination,
-    } = Means::here(ctx)?;
+    } = Means::here(ctx, base.as_ref())?;
     let connection = ctx.connect().await?;
     if wait_for_answers {
         watch::supported(&connection).await?;
     }
-    let item = connection.resolve(key).await?;
+    let item = connection.resolve(&key).await?;
     let detail = connection
         .client
         .item(item)
@@ -253,7 +273,7 @@ pub async fn start(
         checkout,
         areas: declared.into_iter().collect(),
         run: Run::new(key.clone(), item, settings.limits),
-        policy: policy(&settings, &programs),
+        policy: policy(&settings, &programs, base.is_some()),
         related: linked,
         destination,
     };
@@ -417,11 +437,26 @@ impl InitialRun {
     }
 }
 
-/// Goes on with the run `key` where it stopped, as somebody typed or as an `order` asks.
+/// What a run goes on for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Aim {
+    /// The work it stopped at, or what its person said since.
+    GoOn,
+    /// What its base got since the work began, brought into its branch.
+    BringInBase,
+}
+
+/// Goes on with the run `key` where it stopped, for this `aim`, as somebody typed or as an `order`
+/// asks.
 ///
 /// # Errors
 /// A [`Failure`] when there is no such run, or it cannot go on.
-pub async fn resume(key: &RunKey, order: Option<&Carrying>, ctx: &Context) -> Result<(), Failure> {
+pub async fn resume(
+    key: &RunKey,
+    aim: Aim,
+    order: Option<&Carrying>,
+    ctx: &Context,
+) -> Result<(), Failure> {
     check_recorded_worktree(key, ctx)?;
     let connection = ctx.connect().await?;
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
@@ -429,6 +464,18 @@ pub async fn resume(key: &RunKey, order: Option<&Carrying>, ctx: &Context) -> Re
     let mut record = read(&journal, key)?;
     item_files::clear(&journal, &record);
     require_recorded_worktree(&record)?;
+    if aim == Aim::BringInBase
+        && (record.publication.is_none()
+            || !matches!(record.progress.run.state(), State::WaitingForPerson(_)))
+    {
+        return Err(Failure::refused(
+            "run_has_its_branch",
+            format!(
+                "Run {key} is {}. The base is brought into its branch only while its pull request waits for you.",
+                record.progress.run.state().name()
+            ),
+        ));
+    }
     if record.publication.is_some() {
         if publication::clear_handoff_pending(&mut record) {
             checkpoint(&journal, &record)?;
@@ -443,7 +490,8 @@ pub async fn resume(key: &RunKey, order: Option<&Carrying>, ctx: &Context) -> Re
         }
         let (stop, _signals) = stop_on_signals(&journal);
         let caller = Caller { stop, order };
-        let taken = taken_up::take_up(&connection, &journal, &mut record, &caller.stop, ctx).await;
+        let taken =
+            taken_up::take_up(&connection, &journal, &mut record, aim, &caller.stop, ctx).await;
         // What the run cannot work on keeps it from nothing else it still owes the pull request.
         let refused = match taken {
             Ok(Some((settings, programs))) => {
@@ -945,14 +993,13 @@ async fn drive_once(
             Arc::clone(stop),
         );
         let checkout = record.checkout.clone();
-        let pinned = policy(settings, &programs);
+        let pinned = policy(settings, &programs, is_base_chosen(&record));
         let policy_check = || verify_active_policy(&checkout, &pinned, ctx);
         let publisher = Publisher::new(&trees, &forge).with_policy_check(&policy_check);
         let records = journal.records();
-        let kept = record.kept.as_ref().filter(|kept| !kept.owed);
-        let began_at = kept
-            .map(|kept| kept.head.clone())
-            .or_else(|| publication::replaced(&record));
+        let kept = record.kept.as_ref().filter(|kept| kept.stays_off());
+        let shown = publication::replaced(&record);
+        let began_at = kept.map(|kept| kept.head.clone()).or_else(|| shown.clone());
         let rounds = Rounds {
             agents: &agents,
             checker: &checker,
@@ -965,6 +1012,7 @@ async fn drive_once(
             stop,
             words: &words,
             began_at: began_at.as_ref(),
+            shown: shown.as_ref(),
         };
         let files = if record.progress.run.goes_on() {
             item_files::bring(connection, journal, &mut record, stop).await?;
@@ -991,7 +1039,7 @@ async fn drive_once(
                 .work_for_publication(
                     &item,
                     progress,
-                    if settings.refs { &issues } else { &[] },
+                    settings.referred(&issues),
                     &mut |progress, stage| {
                         let changed_state = record.progress.run.state() != progress.run.state()
                             || record.progress.run.held_up() != progress.run.held_up();
@@ -2157,7 +2205,7 @@ fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunSettings, Fa
     require_pool(dirs, current.worktree)?;
     wait_as_now(record, &current);
     if let Some(policy) = &record.policy {
-        keep_allowances(&mut current, &policy.settings);
+        keep_what_it_started_with(&mut current, policy);
     }
     current.limits = record.progress.run.limits();
     if record
@@ -2170,17 +2218,23 @@ fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunSettings, Fa
     Ok(current)
 }
 
-/// Gives work already underway the allowances with which it started. They bound the work and judge nothing, so
-/// they can change for another run while this one works.
-fn keep_allowances(current: &mut RunSettings, started: &RunSettings) {
+/// Gives work already underway what it started with: its allowances, which bound the work and judge
+/// nothing, so they can change for another run while this one works; and the base its member chose
+/// for it alone.
+fn keep_what_it_started_with(current: &mut RunSettings, policy: &Policy) {
+    let started = &policy.settings;
+    if policy.base_chosen {
+        current.base.clone_from(&started.base);
+    }
     current.limits = started.limits;
     current.implementer_profile.timeout = started.implementer_profile.timeout;
     current.reviewer_profile.timeout = started.reviewer_profile.timeout;
 }
 
-fn policy(settings: &RunSettings, programs: &Programs<'_>) -> Policy {
+fn policy(settings: &RunSettings, programs: &Programs<'_>, base_chosen: bool) -> Policy {
     Policy {
         settings: settings.clone(),
+        base_chosen,
         implementer: programs.implementer.name().to_owned(),
         reviewer: programs.reviewer.name().to_owned(),
         isolations: programs
@@ -2189,6 +2243,12 @@ fn policy(settings: &RunSettings, programs: &Programs<'_>) -> Policy {
             .map(|(command, profile)| ((*command).to_owned(), profile.identity.clone()))
             .collect(),
     }
+}
+
+/// Whether the member who started the run chose its base for it alone.
+fn is_base_chosen(record: &Record) -> bool {
+    let policy = record.policy.as_ref();
+    policy.is_some_and(|policy| policy.base_chosen)
 }
 
 fn pin_policy(
@@ -2201,7 +2261,7 @@ fn pin_policy(
         return Ok(());
     };
     check_selected_isolations(programs)?;
-    let selected = policy(settings, programs);
+    let selected = policy(settings, programs, is_base_chosen(record));
     if let Some(saved) = &record.policy {
         if *saved != selected {
             return Err(changed_policy(record.progress.run.key()));
@@ -2238,14 +2298,14 @@ fn verify_active_policy(checkout: &Path, pinned: &Policy, ctx: &Context) -> Resu
     };
     let dirs = GitDirs::at(checkout).ok_or_else(changed)?;
     let mut current = settings(&dirs).map_err(|_| changed())?;
-    keep_allowances(&mut current, &pinned.settings);
+    keep_what_it_started_with(&mut current, pinned);
     // How a run waits for the forge's checks can change for another run while this one works.
     current.ci.clone_from(&pinned.settings.ci);
     if current != pinned.settings {
         return Err(changed());
     }
     let selected = programs(&current, ctx).map_err(|_| changed())?;
-    if policy(&current, &selected) != *pinned {
+    if policy(&current, &selected, pinned.base_chosen) != *pinned {
         return Err(changed());
     }
     Ok(())
@@ -2405,6 +2465,7 @@ mod initial_journal {
             run: Run::new(key, yw_domain::ids::ItemId(1), settings.limits),
             policy: Policy {
                 settings,
+                base_chosen: false,
                 implementer: "worker".into(),
                 reviewer: "reviewer".into(),
                 isolations: Default::default(),

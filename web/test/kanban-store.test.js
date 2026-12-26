@@ -125,7 +125,7 @@ test('what a run changed is read while it is looked at, and again once its steps
   assert.deepEqual(changes.map(({ run }) => run), ['r-1']);
   changes[0]?.answer(changesTo('4ead'));
   await settle();
-  assert.equal(kanban.state().changes.changes?.head, '4ead');
+  assert.equal(kanban.state().changes.value?.head, '4ead');
 
   kanban.readNewSteps();
   assert.equal(read.length, 2);
@@ -135,12 +135,46 @@ test('what a run changed is read while it is looked at, and again once its steps
   kanban.readNewSteps();
   steps[2]?.(changedTo(2));
   await settle();
-  assert.equal(kanban.state().changes.changes?.head, '4ead', 'what was read stays until the next is there');
+  assert.equal(kanban.state().changes.value?.head, '4ead', 'what was read stays until the next is there');
   assert.equal(kanban.state().changes.told, 1);
   changes[1]?.answer(changesTo('c0de'));
   await settle();
-  assert.equal(kanban.state().changes.changes?.head, 'c0de');
+  assert.equal(kanban.state().changes.value?.head, 'c0de');
   assert.equal(kanban.state().changes.told, 2);
+});
+
+test('what reviewers said is read with the changes, and once more when it is asked for', async () => {
+  const { kanban, items, steps, reviewers } = harness({ href: 'https://yw.example.com/ui/kanban/items/1/runs/r-1/changes' });
+  const said = (/** @type {boolean} */ more) => ({ kind: /** @type {const} */ ('ok'), value: { status: /** @type {const} */ ('said'), pull: 'acme/widgets#9', talks: [], more } });
+  kanban.refresh();
+  items[0]?.answer(withRuns(1, { 'r-1': 'mine' }));
+  await settle();
+  steps[0]?.(changedTo(1));
+  await settle();
+  assert.deepEqual(reviewers.map(({ run }) => run), ['r-1']);
+  reviewers[0]?.answer(said(false));
+  await settle();
+  kanban.readReviewers();
+  reviewers[1]?.answer(said(true));
+  await settle();
+  assert.equal(kanban.state().reviewers.value?.more, true);
+});
+
+test('what reviewers said is read again each time the changes are looked at', async () => {
+  const { kanban, items, steps, changes, reviewers } = harness({ href: 'https://yw.example.com/ui/kanban/items/1/runs/r-1/changes' });
+  kanban.refresh();
+  items[0]?.answer(withRuns(1, { 'r-1': 'mine' }));
+  await settle();
+  steps[0]?.(changedTo(1));
+  await settle();
+  kanban.open(1, { run: 'r-1', helper: null });
+  kanban.open(1, { run: 'r-1', helper: null, changes: true });
+  assert.equal(reviewers.length, 2, 'they write while the run tells nothing');
+  assert.equal(changes.length, 1, 'the run changed nothing meanwhile');
+  kanban.refresh();
+  items[1]?.answer(withRuns(1, { 'r-1': 'mine' }));
+  await settle();
+  assert.equal(reviewers.length, 2, 'it is one look');
 });
 
 test('a read of the changes that failed is made again when it is asked for', async () => {
@@ -156,7 +190,7 @@ test('a read of the changes that failed is made again when it is asked for', asy
   kanban.readChanges();
   changes[1]?.answer(changesTo('4ead'));
   await settle();
-  assert.deepEqual(kanban.state().changes, { status: 'shown', told: 1, changes: { base: 'b45e', head: '4ead', files: [], tally: { files: 0, added: 0, removed: 0 } } });
+  assert.deepEqual(kanban.state().changes, { status: 'shown', told: 1, value: { base: 'b45e', head: '4ead', files: [], tally: { files: 0, added: 0, removed: 0 } } });
 });
 
 test('remarks go to the agent as one request, again as it was when no answer came, until the server has them', async () => {

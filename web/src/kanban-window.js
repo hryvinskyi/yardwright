@@ -4,6 +4,7 @@
  * people say about it and its history on the right; or, in their place, what a run of it did.
  */
 
+import { Branches } from './kanban-branches.js';
 import { claimPage } from './kanban-card-work.js';
 import { columnName } from './kanban-columns.js';
 import { Comments } from './kanban-comments.js';
@@ -14,7 +15,7 @@ import { EditForm } from './kanban-item-forms.js';
 import { CardMenu } from './kanban-menu.js';
 import { nextSteps, recordsPulls } from './kanban-next-steps.js';
 import { useCloseBeside } from './kanban-beside.js';
-import { Anchor, AreaTag, Block, Hidden, Icon, Linked, Outside, Priority, Reference, When, Who, plural } from './kanban-parts.js';
+import { Anchor, AreaTag, Block, Hidden, Icon, Linked, Outside, Priority, Reference, When, Who } from './kanban-parts.js';
 import { Parent, Relations, Waits } from './kanban-relations-view.js';
 import { Runs } from './kanban-run-view.js';
 import { SessionView } from './kanban-session.js';
@@ -124,11 +125,12 @@ const Pulls = ({ kanban, item: { id, pullRequests }, records }) => (pullRequests
     action: records
       ? h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('record-pr', id) }, 'Record another…')
       : null,
-    children: h('ul', { class: 'rowlist' }, pullRequests.map(({ pr, state, deployedTo }) => h(
+    children: h('ul', { class: 'rowlist' }, pullRequests.map(({ pr, state, deployedTo, conflicts }) => h(
       'li',
       { key: pr.title },
       h(Reference, { named: pr, open: kanban.open }),
       h('span', { class: `tag${state === 'open' ? ' tag--review' : ''}` }, state),
+      conflicts ? h('span', { class: 'tag tag--bad' }, 'conflicts with its base') : null,
       deployedTo.length === 0 ? null : h('span', { class: 'r' }, `on ${deployedTo.join(', ')}`),
       records && state === 'open'
         ? h(
@@ -143,30 +145,17 @@ const Pulls = ({ kanban, item: { id, pullRequests }, records }) => (pullRequests
   }));
 
 /** @param {{ item: Item, open: (id: number) => void }} props */
-const Work = ({ item, open }) => [
-  item.branches.length === 0
-    ? null
-    : h(Block, {
-      title: 'Branches',
-      children: h('ul', { class: 'rowlist' }, item.branches.map(({ branch, paths, truncated }) => h(
-        'li',
-        { key: branch.label },
-        h('span', { class: 'br' }, h(Anchor, { link: branch.main, open, children: branch.label })),
-        h('span', { class: 'r' }, `${plural(paths, 'file')}${truncated ? ' or more' : ''}`),
-      ))),
-    }),
-  item.evidence.length === 0
-    ? null
-    : h(Block, {
-      title: 'Evidence',
-      children: item.evidence.map(({ by, head, cut }, at) => h(
-        'div',
-        { class: 'evidence', key: at },
-        h(Who, { person: by }),
-        h('pre', { class: 'mono' }, h(Linked, { text: head, open }), cut ? '…' : ''),
-      )),
-    }),
-];
+const Evidence = ({ item, open }) => (item.evidence.length === 0
+  ? null
+  : h(Block, {
+    title: 'Evidence',
+    children: item.evidence.map(({ by, head, cut }, at) => h(
+      'div',
+      { class: 'evidence', key: at },
+      h(Who, { person: by }),
+      h('pre', { class: 'mono' }, h(Linked, { text: head, open }), cut ? '…' : ''),
+    )),
+  }));
 
 /** @param {{ item: Item, now: Date }} props */
 const History = ({ item, now }) => (item.history.length === 0
@@ -266,7 +255,8 @@ function Body(props) {
       h(Files, { kanban, item, attaching, writable, now }),
       h(Relations, { kanban, item, writable, open }),
       h(Pulls, { kanban, item, records: writable && card !== null && recordsPulls(card) }),
-      h(Work, { item, open: kanban.open }),
+      h(Branches, { kanban, item, card, control: state.control, writable }),
+      h(Evidence, { item, open: kanban.open }),
     ),
     h(
       'div',

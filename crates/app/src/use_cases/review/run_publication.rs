@@ -6,15 +6,16 @@ use yw_domain::event::EventKind;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{Evidence, ItemStatus};
 use yw_domain::radar::BranchName;
-use yw_domain::review::{PrEnd, PrRef, PrSettled, decide_pr_end, merge_counts};
+use yw_domain::review::{PrEnd, PrRef, PrSettled, ReviewRequest, decide_pr_end, merge_counts};
 
-use super::{Departure, ReportPr, StartReview, StartReviewInput};
+use super::{Departure, ReportPr, StartReview};
 use crate::actor::Actor;
 use crate::error::AppError;
 use crate::use_cases::common::{existing_item, opened_claim};
 use crate::use_cases::give_evidence::take_run_checks;
 use crate::use_cases::grant_endings::end_orphaned_grants;
 use crate::use_cases::handover::Handovers;
+use crate::use_cases::what_follows::nobody_says;
 use crate::use_cases::wide_asks::Announcer;
 use crate::work::Work;
 
@@ -79,8 +80,9 @@ pub struct SettleRunReview {
 }
 
 impl StartReview {
-    /// Records a run's pull request on the claim it started with, retaining the review's current
-    /// continuation policy. An authoritative end recorded on it acknowledges the handoff.
+    /// Records a run's pull request on the claim it started with. What the holder said of whether more
+    /// follow stands, and the run says nothing of it. An authoritative end recorded on it acknowledges
+    /// the handoff.
     ///
     /// # Errors
     /// A refusal if the original claim or its association cannot be verified.
@@ -103,15 +105,16 @@ impl StartReview {
             return Err(AppError::RunReviewChanged);
         }
         let settings = work.project_settings(&self.hot_rules).await?;
+        let more = nobody_says(&mut work, claim).await?;
         self.record(
             &mut work,
-            actor,
-            StartReviewInput {
+            ReviewRequest {
                 item: input.review.item,
+                by: actor.member,
                 pr: input.review.pr,
-                more: claim.state.review().is_some_and(|review| review.more()),
-                head: Some(input.head),
+                more,
             },
+            Some(input.head),
             now,
             &settings,
         )

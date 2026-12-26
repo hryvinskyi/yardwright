@@ -9,7 +9,7 @@ use yw_client::api::{EndRunOrder, GivenRunOrder, ListenRequest, RunOrderWork, Ta
 use yw_domain::area::QualifiedArea;
 use yw_domain::ids::RunOrderId;
 use yw_domain::report::MachineId;
-use yw_domain::run::listener::{RestingRuns, RunMachine};
+use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
@@ -32,6 +32,7 @@ fn listening() -> ListenRequest {
         repository: "web".parse().unwrap(),
         room: 3,
         resting: RestingRuns::new(BTreeSet::from([key("r-ba9876543210")])).unwrap(),
+        lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
     }
 }
 
@@ -73,6 +74,7 @@ fn a_listener_is_given_an_order_takes_it_twice_and_ends_it_once() {
                 item,
                 areas: BTreeSet::from([QualifiedArea::parse("web:checkout").unwrap()]),
                 seen: seen.clone(),
+                base: None,
                 run: run.map(key),
             },
         };
@@ -142,7 +144,8 @@ fn an_order_this_client_cannot_read_is_left_out_and_the_others_are_given() {
                 {"id": 2, "kind": "start", "item": 42, "areas": ["web orders"],
                  "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
                 {"id": 3, "kind": "stop", "run": "r-question"},
-                {"id": 4, "kind": "resume", "run": "r-0123456789ab"}
+                {"id": 4, "kind": "resume", "run": "r-0123456789ab"},
+                {"id": 6, "kind": "bring_in_base", "run": "r-0123456789ab"}
             ],
             "taken": [{"id": 5, "kind": "start", "item": 42, "areas": [], "run": "r-1",
                  "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],
@@ -152,9 +155,13 @@ fn an_order_this_client_cannot_read_is_left_out_and_the_others_are_given() {
     .unwrap();
     let heard = run(client(&url, "yw_token").listen_for_runs(&checkout(), &listening())).unwrap();
     let run = key("r-0123456789ab");
-    let readable = GivenRunOrder {
-        id: RunOrderId(4),
-        work: RunOrderWork::Resume { run },
-    };
-    assert_eq!((heard.waiting, heard.taken), (vec![readable], Vec::new()));
+    let readable = [
+        (4, RunOrderWork::Resume { run: run.clone() }),
+        (6, RunOrderWork::BringInBase { run }),
+    ]
+    .map(|(id, work)| GivenRunOrder {
+        id: RunOrderId(id),
+        work,
+    });
+    assert_eq!((heard.waiting, heard.taken), (readable.to_vec(), vec![]));
 }

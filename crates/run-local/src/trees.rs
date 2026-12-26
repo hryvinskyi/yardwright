@@ -13,11 +13,12 @@ use thiserror::Error;
 use yw_domain::commit::{CommitSha, CommitShaError};
 use yw_domain::handle::Handle;
 use yw_domain::radar::{BranchName, BranchNameError};
-use yw_run::{PublicationTarget, RunKey, Workplace};
+use yw_run::{Bringing, PublicationTarget, RunKey, Workplace};
 
 use crate::supervise::{CaptureError, NEVER, capture};
 
 mod brought_back;
+mod brought_in;
 
 pub use brought_back::{Standing, branch_at};
 
@@ -247,8 +248,6 @@ impl Trees {
         git(
             tree,
             [
-                "-c",
-                "core.hooksPath=/dev/null",
                 "switch",
                 "--quiet",
                 "--no-track",
@@ -374,6 +373,17 @@ impl Trees {
         Ok((None, base))
     }
 
+    /// The branch `branch` where `base` is one: of the same remote, or of the checkout itself.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot list the remotes.
+    pub fn beside(&self, base: &str, branch: &BranchName) -> Result<String, TreeError> {
+        Ok(match self.split(base)?.0 {
+            Some(remote) => format!("{remote}/{branch}"),
+            None => branch.to_string(),
+        })
+    }
+
     /// The remote a branch published against `base` is pushed to: the one `base` is a branch of,
     /// else `origin`.
     ///
@@ -415,6 +425,27 @@ impl Trees {
         self.remote_ref(&self.checked_destination(base, target)?, &target.branch)
     }
 
+    /// Whether the commit `at` does nothing but join `own` and `brought`, in this order: it holds just
+    /// what Git makes of the two in a run's tree. One whose conflicts an agent settled holds its work.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot say.
+    pub fn joins(
+        &self,
+        at: &CommitSha,
+        own: &CommitSha,
+        brought: &CommitSha,
+    ) -> Result<bool, TreeError> {
+        let commit = ["rev-list", "--parents", "--max-count=1", at.as_str()];
+        if git(&self.checkout, commit)? != format!("{at} {own} {brought}") {
+            return Ok(false);
+        }
+        let merged = merge_tree(git_command(&self.checkout), own, brought)
+            .env("GIT_ATTR_SOURCE", own.as_str())
+            .output()?;
+        self.holds(at, &merged)
+    }
+
     /// Whether `merge`, at the publication's branch, holds just what Git itself makes of the
     /// published commit and `brought`. One whose conflict a person settled, or that anything was
     /// added to, does not.
@@ -432,14 +463,21 @@ impl Trees {
         let destination = self.checked_destination(base, target)?;
         let branch = format!("refs/heads/{}", target.branch);
         self.fetch(&self.checkout, &destination, &branch)?;
-        let tree = format!("{merge}^{{tree}}");
-        let holds = git(&self.checkout, ["rev-parse", "--verify", "--quiet", &tree])?;
         let merged = self.within_budget(
             merging_as_the_forge_does(&self.checkout, &target.head, brought),
             "merge-tree",
         )?;
+        self.holds(merge, &merged)
+    }
+
+    /// Whether `merge` holds just what Git `merged` when it made that merge again.
+    fn holds(&self, merge: &CommitSha, merged: &Output) -> Result<bool, TreeError> {
         match merged.status.code() {
-            Some(0) => Ok(String::from_utf8_lossy(&merged.stdout).trim() == holds.trim()),
+            Some(0) => {
+                let tree = format!("{merge}^{{tree}}");
+                let held = git(&self.checkout, ["rev-parse", "--verify", "--quiet", &tree])?;
+                Ok(String::from_utf8_lossy(&merged.stdout).trim() == held.trim())
+            }
             // The two conflict, so whatever settled that is a person's.
             Some(1) => Ok(false),
             _ => Err(TreeError::Refused {
@@ -594,7 +632,7 @@ impl Trees {
 
     /// Puts the work of `tree` on top of `base` as it is now. Answers the commit it went onto when
     /// that moved the work, and none when the work was on top of it already. On a conflict the tree
-    /// is left as it was before. The repository's hooks do not run, as for a commit.
+    /// is left as it was before.
     ///
     /// # Errors
     /// [`TreeError::Conflict`] naming the files, or [`TreeError`] when git cannot do it.
@@ -609,15 +647,21 @@ impl Trees {
             &place.tree,
             ["rev-parse", "--verify", &format!("{base}^{{commit}}")],
         )?)?;
-        self.rebase_onto(place, head, onto)
+        self.rebase_onto(place, head, onto, &[])
     }
 
+    /// Puts the work on top of `base` as the remote has it now, for a push to the `target`. A commit
+    /// made for that refers to `issues`.
+    ///
+    /// # Errors
+    /// [`TreeError::Conflict`] naming the files, or [`TreeError`] when git cannot do it.
     pub(crate) fn rebase_for_push(
         &self,
         place: &Workplace,
         head: &CommitSha,
         base: &str,
         target: Option<&PublicationTarget>,
+        issues: &[u64],
     ) -> Result<Option<CommitSha>, TreeError> {
         let branch = BranchName::parse(self.forge_branch(base)?)?;
         let destination = match target {
@@ -642,7 +686,7 @@ impl Trees {
             }
             self.fetch(&place.tree, &destination, onto.as_str())?;
         }
-        self.rebase_onto(place, head, onto)
+        self.rebase_onto(place, head, onto, issues)
     }
 
     fn rebase_onto(
@@ -650,6 +694,7 @@ impl Trees {
         place: &Workplace,
         head: &CommitSha,
         onto: CommitSha,
+        issues: &[u64],
     ) -> Result<Option<CommitSha>, TreeError> {
         self.require_at(place, head)?;
         let tree = &place.tree;
@@ -664,16 +709,27 @@ impl Trees {
         if git(tree, ["merge-base", head.as_str(), onto.as_str()])? == onto.as_str() {
             return Ok(Some(onto));
         }
-        let rebased = run(
+        // A rebase leaves a merge out, and what was settled in it with it.
+        if !git(
             tree,
             [
-                "-c",
-                "core.hooksPath=/dev/null",
-                "rebase",
-                "--quiet",
-                onto.as_str(),
+                "rev-list",
+                "--merges",
+                "--max-count=1",
+                &format!("{onto}..{head}"),
             ],
-        )?;
+        )?
+        .is_empty()
+        {
+            let conflicts = self.bring_in(place, &Bringing::of_base(onto.clone()), issues)?;
+            if conflicts.is_empty() {
+                return Ok(Some(onto));
+            }
+            self.undo_merge(place)?;
+            let files = conflicts.into_iter().map(|conflict| conflict.file);
+            return Err(TreeError::Conflict(files.collect()));
+        }
+        let rebased = run(tree, ["rebase", "--quiet", onto.as_str()])?;
         if !rebased.status.success() {
             let files = git(tree, ["diff", "--name-only", "--diff-filter=U"])?;
             git(tree, ["rebase", "--abort"])?;
@@ -795,27 +851,19 @@ impl Trees {
     pub fn commit(&self, tree: &Path, message: &str) -> Result<CommitSha, TreeError> {
         git(tree, ["add", "--all"])?;
         if !git(tree, ["status", "--porcelain"])?.is_empty() {
-            git(
-                tree,
-                [
-                    "-c",
-                    "core.hooksPath=/dev/null",
-                    "commit",
-                    "--quiet",
-                    "--message",
-                    message,
-                ],
-            )?;
+            git(tree, ["commit", "--quiet", "--message", message])?;
         }
         Ok(CommitSha::parse(&git(tree, ["rev-parse", "HEAD"])?)?)
     }
 
-    /// Commits remaining work only while the assigned branch is still checked out.
+    /// Commits remaining work only while the assigned branch is still checked out. A merge that yw
+    /// began is undone first: half of one is no work to go on from, and its conflicts would be
+    /// committed with it.
     ///
     /// # Errors
     /// The branch changed or git could not save the work.
     pub fn rescue(&self, place: &Workplace, message: &str) -> Result<CommitSha, TreeError> {
-        self.require_branch(place)?;
+        self.undo_merge(place)?;
         self.commit(&place.tree, message)
     }
 
@@ -985,10 +1033,16 @@ fn merging_as_the_forge_does(dir: &Path, own: &CommitSha, brought: &CommitSha) -
         .args(["-c", "merge.renames=true"])
         .args(["-c", "merge.renameLimit=7000"])
         .args(["-c", "merge.directoryRenames=conflict"])
-        .args(["-c", "merge.renormalize=false"])
-        .args(["merge-tree", "--write-tree", "--no-messages"])
-        .args([own.as_str(), brought.as_str()]);
-    command
+        .args(["-c", "merge.renormalize=false"]);
+    merge_tree(command, own, brought)
+}
+
+/// `git`, set up as the caller needs it, asked for the merge of the two commits as a tree.
+fn merge_tree(mut git: Command, own: &CommitSha, brought: &CommitSha) -> Command {
+    git.args(["merge-tree", "--write-tree", "--no-messages"])
+        .args([own.as_str(), brought.as_str()])
+        .stdin(Stdio::null());
+    git
 }
 
 /// Whether the Git of this machine merges two commits without a work tree and without the attributes
@@ -1009,11 +1063,14 @@ pub fn remakes_merges() -> io::Result<bool> {
 }
 
 /// Git in `dir`, which asks nobody anything. It starts no upkeep of its own behind a fetch, a commit
-/// or a rebase: that would clear away the record of a worktree that is still being added.
+/// or a rebase: that would clear away the record of a worktree that is still being added. No hook
+/// runs unless the command names where its hooks are: a repository may keep them among the files of
+/// the tree, where an agent writes, and git runs one for as little as a look at the tree.
 pub(crate) fn git_command(dir: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
+        .args(["-c", "core.hooksPath=/dev/null"])
         .arg("-C")
         .arg(dir)
         .env("GIT_TERMINAL_PROMPT", "0");

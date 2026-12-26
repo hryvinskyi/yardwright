@@ -122,15 +122,22 @@ const pullNamed = (typed) => typed.replace(/^https?:\/\/[^/]+\/(.+?)(?:\/-)?\/(?
 
 /**
  * The claim of an item, by who works on it. For the person's agents a machine of theirs is asked to
- * start a run, which claims the item itself, with the areas it names and those added; the request
- * names what the item said to the person.
+ * start a run, which claims the item itself, with the areas it names and those added, and works from
+ * the branch the person named, if any; the request names what the item said to the person.
  * @type {Readonly<Record<import('./kanban-start.js').Who, (subject: Subject, filled: Filled) => Change>>}
  */
 const CLAIMED_FOR = Object.freeze({
   agents: ({ id }, filled) => ({
     method: 'POST',
     path: '/run-orders',
-    body: { kind: 'start', item: id, areas: filled.all('area'), listener: filled.text('listener'), seen: filled.text('seen') },
+    body: {
+      kind: 'start',
+      item: id,
+      areas: filled.all('area'),
+      listener: filled.text('listener'),
+      seen: filled.text('seen'),
+      ...(filled.text('base') === '' ? {} : { base: filled.text('base') }),
+    },
   }),
   me: ({ id }, filled) => ({ method: 'POST', path: `/items/${id}/claim`, body: { areas: filled.all('area') } }),
 });
@@ -214,6 +221,7 @@ const CHANGES = Object.freeze({
   },
   stop: ofRun('stop'),
   resume: ofRun('resume'),
+  'bring-in-base': ofRun('bring_in_base'),
   withdraw: (_, filled) => ({ method: 'DELETE', path: `/run-orders/${filled.text('order')}` }),
   tell: (subject, filled) => ({ makes: true, ...saidToRun(subject, filled) }),
   // It names its key itself: a message without an answer goes again under the same one after a reload too.

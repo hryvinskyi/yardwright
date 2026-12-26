@@ -1,50 +1,52 @@
 // @ts-check
 /**
- * What a run changed, read while somebody looks at it: once at first, and again whenever the steps of
- * the run say that it was told once more. What was read stays in sight until the next is there.
+ * What is read of a run while somebody looks at its changes: once at first, and again whenever the
+ * steps of the run say that its changes were told once more. What was read stays in sight until the
+ * next is there.
  */
 
-/** @typedef {import('./kanban-changes.js').Changes} Changes */
-
 /**
- * @typedef {object} ChangesState
+ * @template T
+ * @typedef {object} Latest
  * @property {'reading' | 'shown' | 'failed'} status how the last read went
- * @property {Changes | null} changes as last read; `null` when nothing is kept of them
- * @property {number | null} told how many times the run had told its changes when those were read
+ * @property {T | null} value as last read; `null` until then, and when nothing is kept of it
+ * @property {number | null} told how many times the run had told its changes when that was read
  */
 
 /**
- * @typedef {object} ChangesDeps
- * @property {(run: string, signal: AbortSignal) => Promise<import('./kanban-gateway.js').ReadOutcome<Changes | null>>} read
- * @property {(state: ChangesState) => void} onChange
+ * @template T
+ * @typedef {object} LatestDeps
+ * @property {(run: string, signal: AbortSignal) => Promise<import('./kanban-gateway.js').ReadOutcome<T | null>>} read
+ * @property {(state: Latest<T>) => void} onChange
  * @property {() => void} onSignedOut
  */
 
-/** @type {Readonly<ChangesState>} */
-export const CHANGES_UNREAD = Object.freeze({ status: 'reading', changes: null, told: null });
+/** @type {Readonly<Latest<never>>} */
+export const NOTHING_READ = Object.freeze({ status: 'reading', value: null, told: null });
 
 /**
- * @typedef {object} ChangesFeed
+ * @typedef {object} LatestFeed
  * @property {string} run
- * @property {(told: number) => void} follow reads the changes as they were told for that time, unless they
- *   were asked for
- * @property {() => void} again reads them once more, after a read that failed
+ * @property {(told: number, anew?: boolean) => void} follow reads it as it is once the changes were told that
+ *   many times, unless it was asked for; `anew` reads it all the same
+ * @property {() => void} again reads it once more
  * @property {() => void} stop
  */
 
 /**
- * @param {ChangesDeps} deps
+ * @template T
+ * @param {LatestDeps<T>} deps
  * @param {string} run
- * @returns {ChangesFeed}
+ * @returns {LatestFeed}
  */
-export function openChanges({ read, onChange, onSignedOut }, run) {
-  /** @type {ChangesState} */
-  let state = CHANGES_UNREAD;
+export function openLatest({ read, onChange, onSignedOut }, run) {
+  /** @type {Latest<T>} */
+  let state = NOTHING_READ;
   /** @type {number | null} */
   let asked = null;
   let reading = new AbortController();
 
-  /** @param {Partial<ChangesState>} change */
+  /** @param {Partial<Latest<T>>} change */
   const set = (change) => {
     state = { ...state, ...change };
     onChange(state);
@@ -65,11 +67,11 @@ export function openChanges({ read, onChange, onSignedOut }, run) {
         onSignedOut();
         return;
       }
-      set(answer.kind === 'ok' ? { status: 'shown', changes: answer.value, told } : { status: 'failed' });
+      set(answer.kind === 'ok' ? { status: 'shown', value: answer.value, told } : { status: 'failed' });
     } catch (error) {
       // A read that was given up says nothing.
       if (!signal.aborted) {
-        console.error('yw: what a run changed could not be read', error);
+        console.error('yw: what is shown of a run could not be read', error);
         set({ status: 'failed' });
       }
     }
@@ -77,8 +79,8 @@ export function openChanges({ read, onChange, onSignedOut }, run) {
 
   return {
     run,
-    follow(told) {
-      if (told !== asked) {
+    follow(told, anew = false) {
+      if (anew || told !== asked) {
         asked = told;
         ask();
       }

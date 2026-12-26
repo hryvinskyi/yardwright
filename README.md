@@ -612,6 +612,10 @@ commands = ["cargo fmt"]           # commands the implementer may run beside the
 variables = ["DATABASE_URL"]       # environment variables those commands get beside the ones every run passes on
 describe = false                   # put the implementer's title and account of the work into the pull request (default false)
 
+[run.pull_request]
+draft = false                      # open the pull request as a draft (default false)
+template = false                   # have the implementer fill the repository's template for it; needs describe (default false)
+
 [[run.checks]]                     # one at least, run in this order by sh at the top of the tree
 name = "tests"
 command = "cargo test"
@@ -654,6 +658,8 @@ tokens and leaves the dollar cost unknown. See [running checks and recovering wo
 
 To have the run wait for the checks on its open pull request, fix what they refuse and comment on the commit they
 accept, add `[run.ci]`. See [Follow the checks on the pull request](docs/operations.md#follow-the-checks-on-the-pull-request).
+For a pull request that opens as a draft or follows the repository's template, see
+[Choose how the pull request opens](docs/operations.md#choose-how-the-pull-request-opens).
 
 ### Start a run
 
@@ -680,7 +686,8 @@ r-3f9c0a1b2d4e  #12  waits for you on acme/widgets#7  14 min, cost unknown, 0 fi
 
 `yw run` stays in the foreground until the run ends, up to its `time`. The wait for the checks on the pull request
 does not count towards `time`; it has a limit of its own. `--area <area>` adds an area to the ones the
-item names. Repeat it for several. Use `--related <item>` for each additional item you already hold that
+item names. Repeat it for several. `--base <branch>` has this one run start from another branch than `base` names, on the
+same remote, and open its pull request into it: `yw run 12 --base release/2`. Use `--related <item>` for each additional item you already hold that
 the same pull request delivers. Set `refs = true` under `[run]` to include `Refs #N` for every linked
 issue in each generated commit. This requires issue references in the target repository.
 
@@ -705,7 +712,9 @@ issue in each generated commit. This requires issue references in the target rep
 6. **Waiting for the checks on the pull request**, with `[run.ci]` only. A refusal goes back to the implementer as a
    fix round, and the fix goes into the same pull request.
 7. **Waiting for you.** The claim is in review on the pull request. The branch stays.
-   yw releases the pool hold or removes the standalone tree.
+   yw releases the pool hold or removes the standalone tree. When the base moves on and the pull request falls behind or
+   conflicts, `yw run bring-in-base <run>` merges the base into it: see
+   [Bring the base into the pull request](docs/operations.md#bring-the-base-into-the-pull-request).
 
 The run fails and keeps its branch when its time is up, its budget is spent before an agent's work, the work is still
 sent back when the fix rounds are spent, the reviewer changed the tree, or a step could not be done. It then opens no
@@ -794,11 +803,12 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
   pull request keeps what was last published. The commits made since stay on the run's branch on your machine. When the
   run was at something you told it, `yw run resume` has it go on with that. Otherwise, and when its fix rounds were used
   up, the run goes on from those commits the next time you tell it something, and publishes them with the next change its
-  agent makes.
+  agent makes. Those commits may conflict with what the pull request got on the forge meanwhile. The agent then settles
+  that first, with what you said in mind, and the result is checked, reviewed and published, also when you only asked
+  something.
 - **When it cannot work on.** `yw run resume` refuses in these cases, and says which one it is:
   - Somebody else pushed to the branch.
   - The branch on your machine holds commits the run did not make.
-  - The base was merged into the pull request on the forge after the run left commits of its own on your machine.
   - The time or the budget of the run is spent.
 
   What the run has not heard yet waits until you take it back. What it had begun on stays with the run, and cannot be
@@ -858,10 +868,17 @@ Listening on alice-mac for widgets, as alice. Start, stop and resume runs from t
 `yw run 12` starts: the same `run.toml`, checks, limits and rules, on the same machine, as you.
 
 - **Start.** On the Kanban screen open a card and choose *Claim it…*, then *My agents*. With several machines or
-  checkouts that listen, choose one. The form shows the description your agents will work by. The run takes the areas the
+  checkouts that listen, choose one. The form shows the description your agents will work by. *Base branch* takes another
+  branch than the machine's `run.toml` names; leave it empty for that one. The run takes the areas the
   item names and those you add. It starts only on an item that nobody holds, you included, and that still says what you
   read: when somebody changed the title, the description, the areas or the item's own files since, it does not start.
   Read the item again and ask again.
+- **A machine that cannot open pull requests** is not offered: without `gh`, or with `gh` signed out, a run would do its
+  work and end without one. The form names the command to run there, and offers the machine within seconds of it. The
+  listener prints the same.
+- **Bring the base in** with *Bring the base in…*, for a run whose pull request waits for you. *Branches* in the window of
+  the item says how many commits each branch is behind its base. The button stands at the branch of the run when its base
+  got something new, and under *Branches* while nobody measured that. It does what `yw run bring-in-base` does.
 - **Stop** with *Stop the run…*. It does what `yw run stop` does. It is not offered while the run opens its pull request.
 - **Resume** with *Have it go on…*, for a run its machine holds up and for one that nothing works on, as after a restart
   of the machine. It does what `yw run resume` does.
@@ -874,6 +891,11 @@ Listening on alice-mac for widgets, as alice. Start, stop and resume runs from t
   remarks as one message, each with its file, line and words; when something waits for the agent already, they are added
   to it. Remarks you did not send stay in that browser tab, through a reload too, and stay with their line when the run
   commits again.
+- **What reviewers say on GitHub** at the lines of the pull request stands at the same lines under *Changes*, for a
+  repository the project's `tracker` table names. It is read from GitHub each time you open *Changes*, and when you press
+  *Read again*. *Add to the remarks* adds a conversation to your remark on that line, where you can change it. When the
+  line is not in sight any more, the agent is told that the reviewer saw it in an earlier commit. The agent hears only what
+  you send. Your remarks are not posted on GitHub.
 - **Questions.** Answers you give on **Questions** are picked up without `--wait-for-answers`. A question a run could not
   put on its item, as when the server was away, is put there by the listener. The listener also tells the server how a run
   ended when the server could not be told at that moment.
@@ -926,6 +948,9 @@ not answer.
   `YW_RUN=<run>`, and a hook that runs leaves a sign for the run. When the
   implementer said it was done and none of yw's hooks ran, the run fails and says how to give the program yw's hooks:
   an agent without them is kept out of nobody's areas.
+- **The repository's own git hooks do not run** when yw commits, merges or checks out in a run's tree: they can be files of
+  the tree, which an agent may have written. Your checks judge the work instead. Only a push runs hooks, and only those in
+  the `hooks` folder of the repository's own git directory.
 
 **Known limits.** An allowed command runs as you, on your machine, with your files and network; a run has no container
 of its own. A check, a command in `run.toml` or one your Claude Code settings allow can do whatever you can, pushing
@@ -1187,12 +1212,13 @@ yw worktree prepare --all                       # prepare the worktrees (or one 
 yw worktree upkeep                              # send the signs of life, stop the environment of worktrees left free
 yw sync [--force] [--quiet] [--update] [--report] [--heartbeat-only]   # heartbeat and refresh what this machine remembers
 yw self-update [--version 1.2.3]                # install a newer release, checked against the release key
-yw run 12 [--area billing]                      # hand item 12 to agents, up to a pull request (see Runs)
+yw run 12 [--area billing] [--base release/2]   # hand item 12 to agents, up to a pull request (see Runs)
 yw run status                                   # the runs of this project on this machine; settles merged and closed pull requests
 yw run log <run>                                # what a run did; `yw run stop <run>` and `yw run resume <run>` too
 yw run answer <run> "No fee."                   # answer what a run's agent asked, and go on with the run
 yw run tell <run> "Keep the button."            # tell a run's agent something while it works; `-` reads it from standard input
 yw run tell <run> --take-back                   # take back what it has not heard yet; `--instead "…"` replaces it
+yw run bring-in-base <run>                      # merge the base into the branch of a run whose pull request waits for you
 yw run watch <run>                              # pick up browser answers on the run's machine
 yw run listen [--at-once 3]                     # start, stop and resume runs here as you ask on the Kanban screen
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout

@@ -15,6 +15,7 @@ use yw_domain::run::words::SaidToRun;
 
 use crate::limits::{Limit, Limits, Spent};
 use crate::outcome::{Checks, Decision, Review};
+use crate::prompts::Given;
 use crate::report::Questions;
 use crate::state::{Assignment, Failure, State, Unfinished};
 
@@ -27,6 +28,64 @@ pub struct Workplace {
     pub branch: BranchName,
     /// The commit the work starts from.
     pub base: CommitSha,
+}
+
+/// Work that comes into a run's branch from beside it, such as what its base got meanwhile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bringing {
+    /// The commit that comes in.
+    pub commit: CommitSha,
+    /// The commit of the base the work goes from once that is in.
+    pub base: CommitSha,
+    /// The files git could not bring together, which the agent has to settle.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<Conflict>,
+    /// What comes in once this is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub then: Option<Box<Bringing>>,
+}
+
+impl Bringing {
+    /// What the base got until `commit`.
+    pub fn of_base(commit: CommitSha) -> Self {
+        Self {
+            base: commit.clone(),
+            commit,
+            conflicts: Vec::new(),
+            then: None,
+        }
+    }
+
+    /// Whether it is the base that comes in, and not what the pull request holds beside the work.
+    pub fn is_of_base(&self) -> bool {
+        self.commit == self.base
+    }
+
+    /// Whether the base comes in, with it or once it is in.
+    pub fn leads_to_the_base(&self) -> bool {
+        self.is_of_base() || self.then.as_deref().is_some_and(Self::leads_to_the_base)
+    }
+
+    /// The first line of the commit that brings it into `branch`.
+    pub fn subject(&self, branch: &BranchName) -> String {
+        let brought = if self.is_of_base() {
+            "the base"
+        } else {
+            "what the pull request holds"
+        };
+        format!("Merge {brought} into {branch}")
+    }
+}
+
+/// A file git could not bring together with what comes into the branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conflict {
+    /// Its path in the repository.
+    pub file: String,
+    /// What the merge left there, where git put no marks into the file: one side removed or replaced
+    /// it. A file nobody has touched since is known by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_as: Option<String>,
 }
 
 /// What happened to a run.
@@ -50,8 +109,13 @@ pub enum Step {
     /// The person who runs it said this to the agent, unasked.
     Told(SaidToRun),
     /// The pull request was theirs already, and its branch is checked out here again for what they
-    /// said: this, and what the run had written down and not worked on.
-    TakenUp(Box<Workplace>, Option<SaidToRun>),
+    /// want of it.
+    TakenUp(Box<TakenUp>),
+    /// What was to come into the branch is in it.
+    BroughtIn,
+    /// What was to come into the branch conflicts with the work in these files, and the conflicts
+    /// are in them.
+    Conflicts(Vec<Conflict>),
     /// The checks ran.
     Checked(Checks),
     /// The reviewer answered, and left the work as it was.
@@ -78,6 +142,17 @@ pub enum Step {
     Stopped,
 }
 
+/// A published run's branch, checked out here again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakenUp {
+    /// Where the work goes on.
+    pub place: Workplace,
+    /// What the person who runs it said, beside what the run had written down and not worked on.
+    pub said: Option<SaidToRun>,
+    /// What comes into the branch before anything else.
+    pub brings: Option<Bringing>,
+}
+
 impl Step {
     /// What happened, as a refusal names it.
     pub(crate) const fn name(&self) -> &'static str {
@@ -90,7 +165,9 @@ impl Step {
             Self::Asked(_) => "asked",
             Self::Answered(_) => "answered",
             Self::Told(_) => "told",
-            Self::TakenUp(..) => "taken_up",
+            Self::TakenUp(_) => "taken_up",
+            Self::BroughtIn => "brought_in",
+            Self::Conflicts(_) => "conflicts",
             Self::Checked(_) => "checked",
             Self::Reviewed(_) => "reviewed",
             Self::Recheck => "recheck",
@@ -160,6 +237,9 @@ pub struct Run {
     /// Whether the agent works because of what they said, and not of what a check or a review found.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     by_word: bool,
+    /// What comes into its branch, until it is in or the work ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bringing: Option<Bringing>,
     /// An agent started and its answer has not been accounted for.
     #[serde(default)]
     agent_in_flight: bool,
@@ -202,6 +282,7 @@ impl Run {
             heard: Vec::new(),
             unshown: 0,
             by_word: false,
+            bringing: None,
             agent_in_flight: false,
             agent_head: None,
             cuts: 0,
@@ -238,6 +319,12 @@ impl Run {
     /// the first one was. What the person said is worked on again then when the work on it was cut
     /// short before the pull request showed it, and not when that work used up its fix rounds.
     ///
+    /// Work is also taken up to bring in what its base got meanwhile. Where git brings the two
+    /// together, the checks and the review run on what it made. Where it cannot, the agent settles the
+    /// conflicts: a person asked for it, so it uses no fix round until the agent leaves some of them.
+    /// It hears what the person said along with them, since that may say how, so what it made of them
+    /// is checked, reviewed and published as any change of its own, also when they only asked something.
+    ///
     /// A command held up by something other than the work leaves the run in its state, with
     /// [`Run::held_up`] saying why, so the same work is done again once a person has it go on.
     ///
@@ -251,7 +338,7 @@ impl Run {
                 next.workplace = Some(workplace);
                 State::Preparing
             }
-            (State::Preparing, Step::Prepared(workplace)) => {
+            (State::Preparing, Step::Prepared(workplace)) if self.bringing.is_none() => {
                 next.workplace = Some(workplace);
                 State::Implementing(if self.published.is_some() {
                     Assignment::Words
@@ -267,15 +354,62 @@ impl Run {
                     state.clone()
                 }
             }
-            (State::Implementing(_), Step::Implemented) => {
-                next.checks = None;
-                next.checked_head = None;
-                next.review = None;
+            (
+                state @ (State::Preparing | State::Implementing(Assignment::Conflicts)),
+                Step::BroughtIn,
+            ) => {
+                let Some(bringing) = next.bringing.take() else {
+                    return Err(StepRefused {
+                        state: state.name(),
+                        step: Step::BroughtIn.name(),
+                    });
+                };
+                next.work_changed_from(Some(bringing.base));
+                let is_settled = *state != State::Preparing;
+                if is_settled {
+                    next.by_word = false;
+                    next.record_what_was_heard();
+                }
+                if let Some(then) = bringing.then {
+                    next.bringing = Some(*then);
+                    State::Preparing
+                } else if is_settled {
+                    State::Checking
+                } else if next.told.is_empty() {
+                    next.by_word = false;
+                    State::Rechecking
+                } else {
+                    State::Implementing(Assignment::Words)
+                }
+            }
+            (
+                state @ (State::Preparing | State::Implementing(Assignment::Conflicts)),
+                Step::Conflicts(files),
+            ) => {
+                let Some(bringing) = &mut next.bringing else {
+                    return Err(StepRefused {
+                        state: state.name(),
+                        step: "conflicts",
+                    });
+                };
+                bringing.conflicts = files;
+                if *state == State::Preparing {
+                    State::Implementing(Assignment::Conflicts)
+                } else {
+                    next.back_to_the_agent(Assignment::Conflicts)
+                }
+            }
+            (State::Implementing(assignment), Step::Implemented)
+                if *assignment != Assignment::Conflicts =>
+            {
+                next.work_changed_from(None);
                 next.by_word = false;
                 next.record_what_was_heard();
                 State::Checking
             }
-            (state @ State::Implementing(_), Step::LeftAsItWas) => {
+            (state @ State::Implementing(assignment), Step::LeftAsItWas)
+                if *assignment != Assignment::Conflicts =>
+            {
                 let Some(pr) = self.published.clone().filter(|_| self.by_word) else {
                     return Err(StepRefused {
                         state: state.name(),
@@ -297,7 +431,11 @@ impl Run {
                     questions: questions.clone(),
                     answer,
                 });
-                State::Implementing(Assignment::Answers)
+                State::Implementing(if self.bringing.is_some() {
+                    Assignment::Conflicts
+                } else {
+                    Assignment::Answers
+                })
             }
             (state @ (State::Preparing | State::Implementing(_)), Step::Told(said)) => {
                 next.told.push(said);
@@ -314,12 +452,13 @@ impl Run {
                 next.work_on(Some(said));
                 State::Implementing(Assignment::Words)
             }
-            (State::WaitingForPerson(_), Step::TakenUp(workplace, said))
-                if said.is_some() || !self.told.is_empty() =>
+            (State::WaitingForPerson(_), Step::TakenUp(up))
+                if up.said.is_some() || up.brings.is_some() || !self.told.is_empty() =>
             {
-                next.workplace = Some(*workplace);
+                next.workplace = Some(up.place);
+                next.bringing = up.brings;
                 next.agent_head = None;
-                next.work_on(said);
+                next.work_on(up.said);
                 State::Preparing
             }
             (State::Checking | State::Rechecking, Step::Checked(checks)) => {
@@ -340,18 +479,11 @@ impl Run {
                 }
             }
             (State::Publishing, Step::Rebased(base)) => {
-                if let Some(workplace) = &mut next.workplace {
-                    workplace.base = base;
-                }
-                next.checks = None;
-                next.checked_head = None;
-                next.review = None;
+                next.work_changed_from(Some(base));
                 State::Rechecking
             }
             (State::Reviewing | State::Publishing, Step::Recheck) => {
-                next.checks = None;
-                next.checked_head = None;
-                next.review = None;
+                next.work_changed_from(None);
                 State::Rechecking
             }
             (State::Publishing, Step::Published(pr)) => {
@@ -409,6 +541,7 @@ impl Run {
             };
             if let Some(why) = unfinished {
                 next.state = State::WaitingForPerson(pr.clone());
+                next.bringing = None;
                 next.leave_what_was_said(&why);
                 if !next.tree_changed() {
                     next.unfinished = Some(why);
@@ -419,6 +552,17 @@ impl Run {
             next.held_up = None;
         }
         Ok(next)
+    }
+
+    /// Forgets what the checks and the review said, for the work is another now: on top of `base`,
+    /// when that is another one too.
+    fn work_changed_from(&mut self, base: Option<CommitSha>) {
+        if let (Some(place), Some(base)) = (&mut self.workplace, base) {
+            place.base = base;
+        }
+        self.checks = None;
+        self.checked_head = None;
+        self.review = None;
     }
 
     /// Makes what a person said the next work. Why the work before it was left to them counts no
@@ -637,6 +781,23 @@ impl Run {
     /// The questions the agent asked last and their answer, until it worked on them.
     pub const fn exchange(&self) -> Option<&Exchange> {
         self.exchange.as_ref()
+    }
+
+    /// What its agent is given for the work of its state.
+    pub fn given(&self) -> Given<'_> {
+        Given {
+            checks: self.checks(),
+            review: self.review(),
+            exchange: self.exchange(),
+            said: self.told(),
+            bringing: self.bringing(),
+            template: None,
+        }
+    }
+
+    /// What comes into its branch now, with the conflicts its agent has to settle.
+    pub const fn bringing(&self) -> Option<&Bringing> {
+        self.bringing.as_ref()
     }
 
     /// What the person who runs it said and the agent has to work on, in order.

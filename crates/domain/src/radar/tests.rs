@@ -101,6 +101,7 @@ fn footprint(
         repo: repo(in_repo),
         branch: branch(&format!("work-{item}")),
         base: main_at(minutes),
+        distance: None,
         truncated: false,
         path_count: paths.len(),
         digest: FootprintDigest::of(&repo(in_repo), &paths, &settings),
@@ -127,6 +128,7 @@ fn report(item: u64, name: &str, base: &str, paths: &[&str]) -> FootprintReport 
             sha: sha(base),
             ..main_at(0)
         },
+        distance: None,
         paths: rels(paths),
         truncated: false,
     }
@@ -233,6 +235,21 @@ fn a_footprint_replaces_the_one_before_and_a_repeat_changes_nothing() {
     assert_eq!(
         decide_footprint(Some(&live), current, &first, &settings, at(2)),
         FootprintOutcome::Unchanged
+    );
+    let distance = Some(BaseDistance {
+        ahead: 2,
+        behind: 5,
+    });
+    let farther = FootprintReport {
+        distance,
+        ..first.clone()
+    };
+    assert_eq!(
+        decide_footprint(Some(&live), current, &farther, &settings, at(2)),
+        FootprintOutcome::Moved(Footprint {
+            distance,
+            ..footprint.clone()
+        })
     );
     let changes = [
         report(1, "alice/1-x", "abcd", &["packages/billing/a.php", "b.rs"]),

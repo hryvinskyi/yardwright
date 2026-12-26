@@ -75,6 +75,35 @@ impl From<RestingRuns> for BTreeSet<RunKey> {
     }
 }
 
+/// What a machine lacks to open the pull request of a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MachineLack {
+    /// The program that talks to the forge is not installed.
+    ForgeTool,
+    /// That program is not signed in.
+    ForgeSignIn,
+}
+
+/// Why a text names nothing a machine can lack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a machine lacks forge_tool or forge_sign_in")]
+pub struct MachineLackError;
+
+impl MachineLack {
+    /// Parses its name.
+    ///
+    /// # Errors
+    /// [`MachineLackError`] for any other text.
+    pub fn parse(text: &str) -> Result<Self, MachineLackError> {
+        match text {
+            "forge_tool" => Ok(Self::ForgeTool),
+            "forge_sign_in" => Ok(Self::ForgeSignIn),
+            _ => Err(MachineLackError),
+        }
+    }
+}
+
 /// What a listening checkout last said of itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunListener {
@@ -90,6 +119,8 @@ pub struct RunListener {
     pub room: u32,
     /// The runs that rest there.
     pub resting: RestingRuns,
+    /// What the machine lacks to open a run's pull request.
+    pub lacks: BTreeSet<MachineLack>,
     /// When it was last heard.
     pub seen_at: OffsetDateTime,
 }
@@ -115,6 +146,7 @@ impl RunListener {
                 || self.repository != kept.repository
                 || self.room != kept.room
                 || self.resting != kept.resting
+                || self.lacks != kept.lacks
                 || self.seen_at - kept.seen_at > Self::TOLD_EVERY
         })
     }

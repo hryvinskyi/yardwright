@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { hunksOf } from '../src/kanban-diff.js';
-import { keptIn, lineOf, messageOf } from '../src/kanban-remarks.js';
+import { isSameLine, keptIn, lineOf, messageOf } from '../src/kanban-remarks.js';
 
 /** @typedef {import('../src/kanban-remarks.js').Remark} Remark */
 
@@ -41,6 +41,13 @@ test('the agent is told the commit, the file, the line and its words with every 
     'src/list.js, line 21\n> const all = [];\nWhy?',
     'src/z.js, line 9\n> b\nKeep it.',
   ].join('\n\n'));
+});
+
+test('a line that only a reviewer saw is told as that, and is not the line of the same number', () => {
+  const seen = remark({ asReviewed: true });
+  assert.match(messageOf([seen], []), /^src\/list\.js, line 2 as the reviewer saw it, which may be elsewhere now or gone$/m);
+  assert.equal(isSameLine(seen, remark()), false);
+  assert.deepEqual(keptIn(JSON.stringify({ remarks: [seen, { ...seen, asReviewed: 'yes' }] })).remarks, [seen]);
 });
 
 test('remarks written about two commits are told apart', () => {

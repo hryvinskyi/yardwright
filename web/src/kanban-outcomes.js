@@ -85,6 +85,7 @@ const SAID = Object.freeze({
     : asked(body.order, `starts ${label}`)),
   stop: ({ label }, body) => asked(body.order, `stops the run of ${label}`),
   resume: ({ label }, body) => asked(body.order, `goes on with ${label}`),
+  'bring-in-base': ({ label }, body) => asked(body.order, `brings the base into the branch of ${label}`),
   withdraw: () => 'The request is cleared.',
   tell: () => '',
   untell: () => 'Taken back. The agent did not hear it.',

@@ -32,6 +32,10 @@ function Form({ remark, writing: { box, run }, back }) {
     if (element === null) {
       return undefined;
     }
+    const typed = box.typed(run);
+    if (element.value !== typed) {
+      element.value = typed;
+    }
     if (caret !== null) {
       element.focus();
       element.setSelectionRange(caret.start, caret.end);
@@ -40,7 +44,7 @@ function Form({ remark, writing: { box, run }, back }) {
       const isIn = document.activeElement === element;
       box.hold(run, remark, isIn ? { start: element.selectionStart, end: element.selectionEnd } : null);
     };
-  }, []);
+  }, [remark]);
   const keep = () => {
     box.keep(run);
     back();

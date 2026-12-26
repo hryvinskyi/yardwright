@@ -5,14 +5,15 @@
  * lines to the agent as one message. A remark stays with its line when the run commits again. A teammate
  * sees on the card how much was changed, and none of the lines. The person lays the lines out as they
  * read best, finds a file by its name and folds them all; a message that is too long is not sent, and
- * nothing of it is lost.
+ * nothing of it is lost. What reviewers said stands at its line, and goes to the agent once the person
+ * takes it among their remarks.
  */
 
 import { expect, test } from './fixtures.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { sendSteps, startRun, takeWords, tellChanges } from './yw-api.js';
+import { sendSteps, startReview, startRun, takeWords, tellChanges } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
 const FIRST = `4ead${'0'.repeat(36)}`;
@@ -34,7 +35,7 @@ async function changedRun(yw) {
   await report({ state: 'implementing' });
   await sendSteps(yw.url, yw.adminToken, RUN, 1, [{ kind: 'entered', state: 'implementing', round: 1, program: 'Some Agent' }]);
   await tellChanges(yw.url, yw.adminToken, RUN, FIRST, [FEES, LOGO]);
-  return { window: `${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`, report };
+  return { window: `${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`, report, item: seeded.queued };
 }
 
 test('the member who runs it reads what it changed and sends remarks on its lines as one message', async ({ page, yw }) => {
@@ -172,6 +173,52 @@ test('remarks that are too long for one message say by how much, and stay until 
   await bar.getByRole('button', { name: 'Send to the agent' }).click();
   await expect(bar).toHaveCount(0);
   expect((await takeWords(yw.url, yw.adminToken, RUN)).text).toContain('Round this up.');
+});
+
+test('what a reviewer said stands at its line and is sent to the agent with what the person adds to it', async ({ page, yw }) => {
+  const { window } = await changedRun(yw);
+  const at = 'https://github.com/acme/widgets/pull/12#discussion_r1';
+  const talk = (/** @type {number | null} */ line, /** @type {string} */ quote, /** @type {string} */ text) => ({
+    path: FEES.path, side: 'now', line, quote, settled: false, comments: [{ author: 'carol', text, cut: false, at: '2026-03-01T00:00:00Z', url: line === null ? `${at}2` : at }],
+  });
+  await page.route(`**/ui/api/runs/${RUN}/reviewers`, (route) => route.fulfill({
+    json: { status: 'said', pr: 'acme/widgets#12', more: false, talks: [talk(11, 'let fee = rate * days;', 'Is a <b>part</b> of a day free?'), talk(null, '', 'Split this file.')] },
+  }));
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${window}/changes`);
+  await expect(page.getByText('Reviewers of acme/widgets#12: 2 conversations open.')).toBeVisible();
+  const fees = page.getByRole('region', { name: FEES.path });
+  await expect(fees.locator('.dl--added').first().locator('+ .talk')).toContainText('Is a <b>part</b> of a day free?');
+  await expect(fees.locator('.talk').filter({ hasText: 'Split this file.' }).getByRole('button', { name: 'Add to the remarks' })).toHaveCount(0);
+
+  await fees.getByRole('button', { name: 'Remark on added line 11: let fee = rate * days;' }).click();
+  await fees.getByRole('textbox', { name: 'Remark on line 11' }).fill('Read the contract.');
+  await fees.getByRole('button', { name: 'Add to the remarks' }).click();
+  await expect(fees.getByRole('textbox', { name: 'Remark on line 11' })).toBeFocused();
+  await fees.getByRole('textbox', { name: 'Remark on line 11' }).pressSequentially(' It is.');
+  await fees.getByRole('button', { name: 'Keep the remark' }).click();
+  await page.getByRole('group', { name: 'Remarks' }).getByRole('button', { name: 'Send to the agent' }).click();
+  await expect(page.getByRole('group', { name: 'Remarks' })).toHaveCount(0);
+  const { text } = await takeWords(yw.url, yw.adminToken, RUN);
+  expect(text).toContain('Read the contract.\n\ncarol wrote in the review: Is a <b>part</b> of a day free?');
+  expect(text).toContain(at);
+  expect(text).toContain('It is.');
+});
+
+test('when nothing of the reviewers can be read, the page says why and shows the changes all the same', async ({ page, yw }) => {
+  const { window, item } = await changedRun(yw);
+  await startReview(yw.url, yw.adminToken, item, 'acme/widgets#13');
+  const reviewers = `**/ui/api/runs/${RUN}/reviewers`;
+  await page.route(reviewers, (route) => route.fulfill({ json: { status: 'unanswered', pr: 'acme/widgets#13', more: false, talks: [] } }));
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${window}/changes`);
+  await expect(page.getByText('What reviewers say on acme/widgets#13 is not shown: the tracker did not answer.')).toBeVisible();
+  await expect(page.getByRole('region', { name: FEES.path })).toContainText('total.floor()');
+
+  await page.unroute(reviewers);
+  await page.getByRole('button', { name: 'Read again' }).click();
+  await expect(page.getByText('What reviewers say on acme/widgets#13 is not shown: yw does not read that pull request.')).toBeVisible();
+  await expect(page.getByRole('region', { name: FEES.path })).toContainText('total.floor()');
 });
 
 test('a teammate sees how much a run changed and none of its lines', async ({ page, yw }) => {

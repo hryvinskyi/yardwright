@@ -1,7 +1,9 @@
 //! Work a person asks for on a pull request that waits for them: the run whose it is brings its branch
-//! back into a tree, has its agent do what they said on the same pull request, and gives it back to them.
+//! back into a tree, brings in what its base got meanwhile where they ask for that, has its agent do
+//! what they said on the same pull request, and gives it back to them.
 
 use yw_domain::run::step::StepText;
+use yw_run::{Bringing, TakenUp};
 use yw_run_local::{CheckedPrStatus, Standing};
 
 use super::super::journal::KeptWork;
@@ -13,9 +15,10 @@ use super::*;
 const TIME: Duration = Duration::from_secs(600);
 
 /// Gives the run what its person said since its pull request became theirs, and what it had written
-/// down before its work was cut short: `record` is at work in a tree again, by the settings and the
-/// programs this returns. None when there is nothing of either, when the pull request was merged or
-/// closed, and when the run is stopped meanwhile.
+/// down before its work was cut short, and brings in what its base got meanwhile where the `aim` is
+/// that: `record` is at work in a tree again, by the settings and the programs this returns. None when
+/// there is nothing to do, when the pull request was merged or closed, and when the run is stopped
+/// meanwhile.
 ///
 /// # Errors
 /// A [`Failure`] when the server does not say whether anything was said, or the run cannot work on:
@@ -25,6 +28,7 @@ pub(super) async fn take_up(
     connection: &Connection,
     journal: &Journal,
     record: &mut Record,
+    aim: Aim,
     stop: &Arc<AtomicBool>,
     ctx: &Context,
 ) -> Result<Option<(RunSettings, Programs<'static>)>, Failure> {
@@ -34,8 +38,10 @@ pub(super) async fn take_up(
         return Ok(None);
     };
     let key = record.progress.run.key().clone();
-    let is_told = !record.progress.run.told().is_empty();
-    if !is_told && look(connection, &record.progress.run).await?.is_none() {
+    if aim == Aim::GoOn
+        && record.progress.run.told().is_empty()
+        && look(connection, &record.progress.run).await?.is_none()
+    {
         return Ok(None);
     }
     let deadline = Instant::now() + TIME;
@@ -52,7 +58,11 @@ pub(super) async fn take_up(
         return Err(Failure::refused(
             "run_limit_spent",
             format!(
-                "Run {key} cannot work on what you said: {}. Start a new run for it.",
+                "Run {key} cannot {}: {}. Start a new run for it.",
+                match aim {
+                    Aim::GoOn => "work on what you said",
+                    Aim::BringInBase => "bring its base in",
+                },
                 spent(limit)
             ),
         ));
@@ -86,15 +96,7 @@ pub(super) async fn take_up(
         .kept
         .clone()
         .filter(|kept| stands_at(&record.checkout, &target.branch).as_ref() == Some(&kept.head));
-    if left.as_ref().is_some_and(|kept| kept.on != observed.head) {
-        return Err(Failure::refused(
-            "run_base_merged_beside_work",
-            format!(
-                "The base was merged into the pull request of run {key} after the run left commits of its own on {} here, so its agent does not go on from them. Go on there by hand, or start a new run.",
-                target.branch
-            ),
-        ));
-    }
+    let is_beside = left.as_ref().is_some_and(|kept| kept.on != observed.head);
     if record.cleanup_pending {
         release_tree(connection, &trees, journal, record, ctx).await?;
     }
@@ -111,12 +113,18 @@ pub(super) async fn take_up(
     // They may have taken it back, said something else or stopped the run while the tree was made.
     let taken = match brought {
         Ok(_) if stop.load(Ordering::Relaxed) => Ok(None),
-        Ok(place) => take(connection, &record.progress.run)
-            .await
-            .map(|said| (is_told || said.is_some()).then_some((place, said))),
+        Ok(place) => match coming(&trees, &standing, is_beside, aim) {
+            Ok(brings) => {
+                if aim == Aim::BringInBase && !has_base(brings.as_ref()) {
+                    println!("The branch of run {key} holds its base as it is now.");
+                }
+                work_for(connection, &record.progress.run, place, brings).await
+            }
+            Err(error) => Err(not_brought_back(error)),
+        },
         Err(failure) => Err(failure),
     };
-    let (place, said) = match taken {
+    let up = match taken {
         Ok(Some(taken)) => taken,
         not_taken => {
             if let Err(kept) = release_tree(connection, &trees, journal, record, ctx).await {
@@ -125,22 +133,79 @@ pub(super) async fn take_up(
             return not_taken.map(|_| None);
         }
     };
-    let sending = said.as_ref().map(|said| said.key.clone());
-    let begins_at = stands_at(&record.checkout, &place.branch);
+    let sending = up.said.as_ref().map(|said| said.key.clone());
+    let begins_at = stands_at(&record.checkout, &up.place.branch);
+    // A base that comes in for its person to have on the pull request takes all the branch holds along.
     record.kept = record
         .kept
         .take()
-        .filter(|kept| Some(&kept.head) == begins_at.as_ref());
+        .filter(|kept| Some(&kept.head) == begins_at.as_ref())
+        .map(|kept| KeptWork {
+            goes_along: has_base(up.brings.as_ref()),
+            ..kept
+        });
     record.shown = Some(observed.head).filter(|head| *head != target.head);
     record.standing = record.publication.take();
     record.told = false;
-    record.progress.run = settle(&record.progress.run, Step::TakenUp(Box::new(place), said));
+    record.progress.run = settle(&record.progress.run, Step::TakenUp(Box::new(up)));
     checkpoint(journal, record)?;
     if let Some(sending) = sending {
         let_go(connection, &key, &sending).await;
     }
     journal.note("taken_up");
     Ok(Some((settings, programs)))
+}
+
+/// Whether what comes into the branch is, at the last, what the base got and the pull request does not
+/// show.
+fn has_base(brings: Option<&Bringing>) -> bool {
+    brings.is_some_and(Bringing::leads_to_the_base)
+}
+
+/// What the pull request shows, when the commits the run left here are `is_beside` that, and then the
+/// base as it is now, when that is the `aim` and the pull request does not hold it. Commits of the run
+/// that hold it already show it to nobody.
+fn coming(
+    trees: &Trees,
+    standing: &Standing<'_>,
+    is_beside: bool,
+    aim: Aim,
+) -> Result<Option<Bringing>, yw_run_local::TreeError> {
+    let holds = trees.base_in(standing.head, standing.base)?;
+    let base = match aim {
+        Aim::GoOn => None,
+        Aim::BringInBase => {
+            Some(trees.base_now(standing.base)?).filter(|base_now| *base_now != holds)
+        }
+    }
+    .map(Bringing::of_base);
+    Ok(if is_beside {
+        Some(Bringing {
+            commit: standing.head.clone(),
+            base: holds,
+            conflicts: Vec::new(),
+            then: base.map(Box::new),
+        })
+    } else {
+        base
+    })
+}
+
+/// The work there is for the agent at `place`, with what its person says now and what it `brings` into
+/// the branch before; none when there is nothing to do.
+async fn work_for(
+    connection: &Connection,
+    run: &Run,
+    place: yw_run::Workplace,
+    brings: Option<Bringing>,
+) -> Result<Option<TakenUp>, Failure> {
+    let said = take(connection, run).await?;
+    let is_work = said.is_some() || !run.told().is_empty() || has_base(brings.as_ref());
+    Ok(is_work.then_some(TakenUp {
+        place,
+        said,
+        brings,
+    }))
 }
 
 /// Gives the pull request back to its person as it was last published when work on it ended there.
@@ -159,8 +224,10 @@ pub(super) async fn leave_standing(
     let cut_short = record.progress.run.unfinished().is_some();
     if cut_short {
         rescue_work(connection, trees, journal, record, ctx).await?;
-        record.kept = kept(record);
-    } else {
+    }
+    // Work that was not owed may have been brought together with what the pull request got.
+    record.kept = kept(record, trees);
+    if !cut_short {
         if let Some(reply) = StepText::said(&record.progress.reply) {
             println!("Its agent answered: {}", reply.start());
         }
@@ -178,15 +245,28 @@ pub(super) async fn leave_standing(
 
 /// What the run's branch holds on this machine and its pull request does not show, when only the run
 /// has worked on it.
-fn kept(record: &Record) -> Option<KeptWork> {
+fn kept(record: &Record, trees: &Trees) -> Option<KeptWork> {
     let run = &record.progress.run;
     let place = run.workplace().filter(|_| !run.tree_changed())?;
     let head = stands_at(&record.checkout, &place.branch)?;
     let on = publication::replaced(record)?;
-    // Work that is not owed stays so while nothing is added to it, whatever was said of it.
-    let before = record.kept.as_ref().filter(|kept| kept.head == head);
+    // Work that is not owed stays so while nothing is added to it, whatever was said of it. That it was
+    // brought together with what the pull request shows adds nothing.
+    let is_still = |kept: &KeptWork| {
+        kept.head == head
+            || trees.joins(&head, &kept.head, &on).unwrap_or_else(|error| {
+                tracing::debug!(%error, "what the run's branch joins could not be read");
+                false
+            })
+    };
+    let before = record.kept.as_ref().filter(|kept| is_still(kept));
     let owed = !run.told().is_empty() && before.is_none_or(|kept| kept.owed);
-    (head != on).then_some(KeptWork { head, on, owed })
+    (head != on).then_some(KeptWork {
+        head,
+        on,
+        owed,
+        goes_along: false,
+    })
 }
 
 /// Where the run's branch stands on this machine, when git says.

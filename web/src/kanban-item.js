@@ -118,6 +118,18 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  */
 
 /**
+ * What a branch of the item's claim changes.
+ * @typedef {object} Branch
+ * @property {import('./kanban-references.js').Named} branch
+ * @property {number} paths how many files it changes
+ * @property {boolean} truncated whether it changes more than that
+ * @property {string} base the branch its work goes into
+ * @property {boolean} ofRun whether it is the branch a run of the claim works on, or would
+ * @property {{ ahead: number, behind: number } | null} apart how many commits it has that its base does
+ *   not, and the other way round; `null` when nobody measured it
+ */
+
+/**
  * @typedef {object} Item
  * @property {number} id
  * @property {string} digest what it says to do, for whoever asks for a run of it to name what they read
@@ -140,8 +152,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {readonly Blocker[]} waitsFor finished ones too
  * @property {readonly Related[]} holdsBack what waits for it
  * @property {readonly ItemLink[]} links
- * @property {readonly { pr: import('./kanban-references.js').Named, state: string, deployedTo: readonly string[] }[]} pullRequests
- * @property {readonly { branch: import('./kanban-references.js').Named, paths: number, truncated: boolean }[]} branches
+ * @property {readonly { pr: import('./kanban-references.js').Named, state: string, deployedTo: readonly string[], conflicts: boolean }[]} pullRequests
+ * @property {readonly Branch[]} branches
  * @property {readonly {
  *   by: import('./kanban-references.js').Person,
  *   at: Date,
@@ -349,6 +361,7 @@ export function parseItem(body) {
         pr: pullRequest(row.pr, `${path}.pr`),
         state: text(row.state, `${path}.state`),
         deployedTo: list(text)(row.deployed_to, `${path}.deployed_to`),
+        conflicts: flag(row.conflicts, `${path}.conflicts`),
       };
     })(page.pull_requests, '$.page.pull_requests'),
     branches: list((value, path) => {
@@ -357,6 +370,11 @@ export function parseItem(body) {
         branch: branch(row.branch, `${path}.branch`),
         paths: count(row.paths, `${path}.paths`),
         truncated: flag(row.truncated, `${path}.truncated`),
+        base: text(row.base, `${path}.base`),
+        ofRun: flag(row.of_run, `${path}.of_run`),
+        apart: row.ahead === null || row.behind === null
+          ? null
+          : { ahead: count(row.ahead, `${path}.ahead`), behind: count(row.behind, `${path}.behind`) },
       };
     })(page.branches, '$.page.branches'),
     evidence: list((value, path) => {

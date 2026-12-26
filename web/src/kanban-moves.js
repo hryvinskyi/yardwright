@@ -17,7 +17,7 @@ import { isWithPeople } from './kanban-runs.js';
 /**
  * A request a person can make about a card, by name.
  * @typedef {'claim' | 'hold' | 'lift' | 'release' | 'reorder' | 'to-qa' | 'from-qa' | 'to-work' | 'drop'
- *   | 'stop' | 'resume' | 'record-pr' | 'write'} Request
+ *   | 'stop' | 'resume' | 'bring-in-base' | 'record-pr' | 'write'} Request
  */
 
 /**

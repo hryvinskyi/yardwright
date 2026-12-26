@@ -11,8 +11,10 @@ import { shortCommit } from './kanban-changes.js';
 /** The side of a line: as the file was before the change, or as it is now. @typedef {'old' | 'now'} Side */
 
 /**
- * A remark on a line, with the commit and the text of the line it was written about.
- * @typedef {{ path: string, side: Side, line: number, quote: string, text: string, commit: string }} Remark
+ * A remark on a line, with the commit and the text of the line it was written about. One made from a
+ * conversation whose line is not in sight is on the line `asReviewed`: its number is the one a reviewer
+ * saw, maybe in an earlier commit.
+ * @typedef {{ path: string, side: Side, line: number, quote: string, text: string, commit: string, asReviewed?: boolean }} Remark
  */
 
 /**
@@ -22,6 +24,8 @@ import { shortCommit } from './kanban-changes.js';
  */
 
 /** What is kept of the remarks on a run. @typedef {{ remarks: readonly Remark[], going: Going | null }} Kept */
+
+/** What is at a line: the line as it stood, which is `null` for what is about the whole file. @typedef {Pick<Remark, 'path' | 'side' | 'quote'> & { line: number | null }} AtLine */
 
 /** The most of a line that is quoted, in characters. */
 const MOST_QUOTED = 200;
@@ -38,22 +42,29 @@ export const sideOf = (line) => (line.kind === 'removed' ? 'old' : 'now');
 /** @param {Line} line @param {Side} side */
 const numberOn = (line, side) => (side === 'old' ? line.old : line.now);
 
+/** Tells the line of a remark from every other. @param {Omit<Remark, 'text'>} remark */
+export const lineKey = ({ path, side, line, commit, asReviewed = false }) => `${path} ${side} ${line} ${commit} ${asReviewed}`;
+
 /** Whether two remarks are about one line. @param {Remark} one @param {Remark} other */
-export const isSameLine = (one, other) => one.path === other.path && one.side === other.side && one.line === other.line && one.commit === other.commit;
+export const isSameLine = (one, other) => lineKey(one) === lineKey(other);
 
 /**
- * The line a remark is about, in the file as it is now: the one with its text that is nearest to where
+ * The line something is about, in the file as it is now: the one with its text that is nearest to where
  * it stood. One far from there is it only when no other line has that text, and the text is no mere
  * bracket. None when there is no such line any more.
- * @param {Remark} remark
+ * @param {AtLine} remark
  * @param {readonly Line[]} lines the lines of its file
  * @returns {Line | null}
  */
 export function lineOf(remark, lines) {
+  const { line: stood } = remark;
+  if (stood === null) {
+    return null;
+  }
   const alike = lines.flatMap((line) => {
     const at = numberOn(line, remark.side);
     return at !== null && sideOf(line) === remark.side && line.text === remark.quote
-      ? [{ line, away: Math.abs(at - remark.line) }]
+      ? [{ line, away: Math.abs(at - stood) }]
       : [];
   });
   const nearest = alike.reduce((best, one) => (one.away < best.away ? one : best), alike[0] ?? { line: null, away: 0 });
@@ -62,15 +73,16 @@ export function lineOf(remark, lines) {
 }
 
 /**
- * The remarks on a file by the line each is about, and those whose line is not among the ones shown.
- * @param {readonly Remark[]} remarks the remarks on the file
+ * What is said on a file by the line each is about, and that whose line is not among the ones shown.
+ * @template {AtLine} T
+ * @param {readonly T[]} remarks what is said on the file
  * @param {readonly Line[]} lines
- * @returns {{ on: ReadonlyMap<Line, readonly Remark[]>, apart: readonly Remark[] }}
+ * @returns {{ on: ReadonlyMap<Line, readonly T[]>, apart: readonly T[] }}
  */
 export function placed(remarks, lines) {
-  /** @type {Map<Line, Remark[]>} */
+  /** @type {Map<Line, T[]>} */
   const on = new Map();
-  /** @type {Remark[]} */
+  /** @type {T[]} */
   const apart = [];
   for (const remark of remarks) {
     const line = lineOf(remark, lines);
@@ -82,6 +94,12 @@ export function placed(remarks, lines) {
   }
   return { on, apart };
 }
+
+/** The line of a remark, in words. @param {Remark} remark */
+const lineWords = ({ side, line, asReviewed = false }) => {
+  const number = `${side === 'old' ? 'removed line' : 'line'} ${line}`;
+  return asReviewed ? `${number} as the reviewer saw it, which may be elsewhere now or gone` : number;
+};
 
 /** What stands in place of a character that is not printed, which no message can hold. */
 const UNPRINTED = '\u{FFFD}';
@@ -111,7 +129,7 @@ export function messageOf(remarks, paths) {
       .filter((remark) => remark.commit === commit)
       .sort((one, other) => place(one) - place(other) || one.path.localeCompare(other.path) || one.line - other.line)
       .map((remark) => [
-        `${remark.path.replace(/\p{Cc}/gu, UNPRINTED)}, ${remark.side === 'old' ? 'removed line' : 'line'} ${remark.line}`,
+        `${remark.path.replace(/\p{Cc}/gu, UNPRINTED)}, ${lineWords(remark)}`,
         ...(quoted(remark.quote) === '' ? [] : [`> ${quoted(remark.quote)}`]),
         remark.text.trim(),
       ].join('\n')),
@@ -123,8 +141,9 @@ function isRemark(value) {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
-  const { path, side, line, quote, text, commit } = /** @type {Readonly<Record<string, unknown>>} */ (value);
-  return [path, quote, text, commit].every((word) => typeof word === 'string') && (side === 'old' || side === 'now') && Number.isInteger(line);
+  const { path, side, line, quote, text, commit, asReviewed = false } = /** @type {Readonly<Record<string, unknown>>} */ (value);
+  return [path, quote, text, commit].every((word) => typeof word === 'string') && (side === 'old' || side === 'now')
+    && Number.isInteger(line) && typeof asReviewed === 'boolean';
 }
 
 /** @param {unknown} value @returns {Going | null} */

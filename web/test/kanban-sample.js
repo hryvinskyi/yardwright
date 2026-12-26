@@ -63,7 +63,7 @@ export const run = (over = {}, tag = {}) => ({
 
 /** A machine that listens, with room. @param {Partial<import('../src/kanban-control.js').Machine>} [over] @returns {import('../src/kanban-control.js').Machine} */
 export const machine = (over = {}) => ({
-  listener: 'a11ce000a11ce000a11ce000a11ce000', id: MAC.id, host: MAC.host, repository: 'api', room: 2, resting: [], ...over,
+  listener: 'a11ce000a11ce000a11ce000a11ce000', id: MAC.id, host: MAC.host, repository: 'api', room: 2, resting: [], lacks: [], ...over,
 });
 
 /** What the viewer asked the machine above to do with item 7. @param {Partial<import('../src/kanban-control.js').Order>} [over] @returns {import('../src/kanban-control.js').Order} */

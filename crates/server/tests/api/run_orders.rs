@@ -105,7 +105,7 @@ impl Desk {
 fn listening() -> Value {
     json!({
         "machine": {"id": MACHINE, "host": "alice-mac"},
-        "repository": "web", "room": 2, "resting": [RESTING],
+        "repository": "web", "room": 2, "resting": [RESTING], "lacks": ["forge_sign_in"],
     })
 }
 
@@ -127,7 +127,8 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
     let nothing = json!({"waiting": [], "taken": [], "answered": []});
     assert_eq!(desk.listens().await, nothing);
 
-    let ask = desk.start(item).await;
+    let mut ask = desk.start(item).await;
+    ask["base"] = json!("release/2");
     let seen = ask["seen"].clone();
     let placed = desk.asks(ask).await;
     assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.body);
@@ -143,7 +144,7 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
     assert_eq!(placed.body, json!({ "order": waits }));
     let listener = json!({
         "listener": CHECKOUT, "machine": MACHINE, "host": "alice-mac", "repository": "web",
-        "room": 2, "resting": [RESTING],
+        "room": 2, "resting": [RESTING], "lacks": ["forge_sign_in"],
     });
     assert_eq!(
         desk.control(&desk.browser).await,
@@ -152,6 +153,7 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
 
     let mut given = json!({
         "id": id, "kind": "start", "item": item, "areas": ["web:orders"], "seen": seen,
+        "base": "release/2",
     });
     let path = format!("/v1/items/{item}");
     let says = desk.world.get(&desk.alice, &path).await.body["digest"].clone();
@@ -198,7 +200,7 @@ async fn a_run_is_stopped_and_has_to_go_on_by_its_key_and_an_order_carried_out_i
     let item = desk.world.item(&desk.alice, None, "Round the bill").await;
     desk.works_on(item).await;
     desk.listens().await;
-    for kind in ["stop", "resume"] {
+    for kind in ["stop", "resume", "bring_in_base"] {
         let placed = desk.asks(json!({"kind": kind, "run": RUN})).await;
         assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.body);
         let order = &placed.body["order"];
@@ -349,6 +351,7 @@ async fn a_field_that_breaks_a_rule_is_refused_naming_it_and_an_order_carries_no
         (&listener, with("repository", json!("a b")), "repository"),
         (&listener, with("room", Value::Null), "room"),
         (&listener, with("resting", json!(["r-question"])), "resting"),
+        (&listener, with("lacks", json!(["patience"])), "lacks"),
     ] {
         let refused = world.put(&desk.alice, path, body).await;
         assert_field(&refused, field);
@@ -370,6 +373,9 @@ async fn a_field_that_breaks_a_rule_is_refused_naming_it_and_an_order_carries_no
     nowhere["listener"] = json!("alice-mac");
     assert_field(&desk.asks(nowhere).await, "listener");
     assert_field(&desk.asks(start(1, "a title")).await, "seen");
+    let mut from_nowhere = start(1, &"a".repeat(64));
+    from_nowhere["base"] = json!("release..2");
+    assert_field(&desk.asks(from_nowhere).await, "base");
     let stop = json!({"kind": "stop", "run": "r-1"});
     assert_field(&desk.asks(stop).await, "run");
     let more = json!({"kind": "stop", "run": RUN, "command": "ls"});

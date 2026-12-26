@@ -590,18 +590,31 @@ reads ends it, and another outage sends another message.
 ### The forge
 
 The same project's pull requests are read by the forge, which passes over each project with a `tracker` table every 2
-minutes under the same reader's token, allowance and hold rules. For each repository of the table it takes five steps:
+minutes under the same reader's token, allowance and hold rules. For each repository of the table it takes six steps:
 
 - **`pulls <repo>`** lists the pull requests by their last change, newest first, and stops at the first one changed
   more than 10 minutes before the newest change the last listing read; that time is kept, by repository, and `yw
   tracker status` shows it. The first listing of a repository reads only its open pull requests, so years of closed
-  ones are not read.
+  ones are not read. A release that keeps more of a pull request begins with such a listing again.
 - **`reviews <repo>`** reads by itself each pull request a claim in review waits for, and each open one a member
   wrote, asked again with the tag GitHub gave it so an unchanged one costs nothing. This read says whether it merges
   cleanly; the answer is recorded when it changed from the one recorded last, and an answer GitHub has not worked out
   yet changes nothing. It is forgotten once the pull request ends, so one that is reopened and still conflicts is told
   again. A pull request recorded on a claim after its merge or close was recorded is read without the tag,
   so that this pass settles the claim.
+- **`proposals <repo>`** records an open pull request on the claims whose work it proposes, so that nobody has to run `yw
+  claim review`: the claims its author holds, by their GitHub login, on the very branch it is opened from. A draft is
+  recorded once it is ready for review. It is done once while the pull request stays open, so a holder who takes it back
+  is left alone. A pull request from a fork, from the repository's default branch or from one of its protected branches is
+  not recorded: it may hold the work of many. While GitHub does not say which branch is the default one, nothing is
+  recorded, and the next pass asks again. The next pass also records what this one could not, as when the claim changed
+  meanwhile.
+
+  A claim that has branches in several repositories expects a pull request for each. The merge of its last recorded pull
+  request completes the claim, once every repository has had one. A repository the claim gets a branch in later counts
+  too. When a pull request was closed, or merged into a branch that delivers nothing, while others of the claim were open,
+  the merges of those do not complete the claim until its holder records the next one. On a claim in review already, a
+  further pull request is recorded beside the others. Where the holder recorded one, more follow as they said (`--more`).
 - **`statuses <repo>`** writes, on the head commit of each open pull request a member opened (a member with a GitHub
   login), the commit status `GET /v1/pr-status` would answer for the repository and the pull request's base — only
   where the repository's `pr_status.enabled` is on. A status is written once per change of its state or description,
@@ -1008,6 +1021,9 @@ to the machine.
 - **What it keeps.** `run-orders/` in the state directory, readable by the member alone, holds a directory for each
   request under way. It is cleared once the server knows how the request went. When a process ends without a reason, the
   refusal names the file with what it printed, and that file stays for 7 days. No line of it goes to the server.
+- **What the machine lacks.** It asks `gh auth token` once a minute whether `gh` is signed in to github.com, and every 5
+  seconds while it is not. It throws the token away and tells the server only that `gh` is missing or signed out. The
+  board then starts no run there. `gh auth login` on the machine puts it right.
 - **After a restart of the machine** start `yw run listen` again. It goes on with no run by itself: a run that nothing
   works on says so on its card, and *Have it go on…* resumes it.
 - **An update of yw** (`yw self-update`) takes effect for the next process it begins. The listener itself stays on the
@@ -1016,13 +1032,14 @@ to the machine.
 #### Who can start a run on your machine
 
 While `yw run listen` runs, whoever is signed in to the web pages as you can start, stop and resume runs in that
-checkout. Your yw token is enough to sign in there, and it lies in the credential store of every machine you ran
+checkout, and have them bring their base in. Your yw token is enough to sign in there, and it lies in the credential store of every machine you ran
 `yw login` on. No other member can do it, an admin included, unless they have a token of yours. An admin can make a new
 token for you with `yw admin token rotate`, and whoever operates the server can change its database.
 
-A request to start, stop or resume names only the item, a digest of what the item said to whoever asked, areas to add,
+A request names only the item, a digest of what the item said to whoever asked, areas to add, the branch to start from,
 the checkout and the key of a run. The digest can only stop a start: an item that says something else by then is not
-started. Such a request carries no command, no path and no setting. The item's title and text reach the agent as they do
+started. The branch is one of the remote your `run.toml` names. Such a request carries no command and no path, and the
+branch is the only setting it can change. The item's title and text reach the agent as they do
 with `yw run`.
 
 Your token can also tell a run of yours something: up to 8,000 characters of instructions, which the agent follows where
@@ -1180,6 +1197,50 @@ paths of the worktree and the checkout out of the text, changes phrases that wou
 the text names.
 After a fix round the run rewrites the text only if nobody has edited it. If GitHub refuses that, the run's line says so
 and `yw run resume <run>` tries again.
+
+### Choose how the pull request opens
+
+```toml
+[run.pull_request]
+draft = true                       # open it as a draft (default false)
+template = true                    # have the implementer fill the repository's template (default false)
+```
+
+- **`draft`** opens the pull request as a draft. You mark it ready on GitHub; yw never does. While it is a draft, a run
+  with `[run.ci]` posts no `comment`.
+- **`template`** gives the implementer the repository's template for pull requests, and its account of the work follows
+  that template's headings. It needs `describe = true`, since that account is what `describe` puts into the pull request.
+  The template is read from the commit the work starts from: `pull_request_template.md` in `.github`, else at the top,
+  else in `docs`, in capitals or not. A repository without one, or with one longer than 16 KiB, gets the account as
+  without `template`.
+
+### Bring the base into the pull request
+
+A pull request that waits for you can fall behind its base, or conflict with it. In a checkout of the project on the
+run's machine:
+
+```sh
+yw run bring-in-base <run>
+```
+
+The run fetches the base and merges it into its branch. Git settles what it can. The files that conflict go to the
+implementer, which settles them in the same session. Your checks and the review then run again on the result, and the merge
+goes into the same pull request. When the branch holds the newest base already, nothing changes.
+
+The run goes on only when every conflict is settled. A file with conflict marks is settled when no mark is left in it. Git
+puts no marks into a file that one side removed or replaced, such as a picture. The agent has to change such a file, or to
+name it in its answer and say what becomes of it. When it does neither, the work goes back to it for a fix round.
+
+- The branch gets a merge commit. It is not rebased, so comments on its lines stay where they are.
+- `rounds`, `time`, `budget_usd` and `tokens` cover this work too. When it does not come to an approved result, the pull
+  request stays as it was last published.
+- It also puts right a pull request whose base was merged on GitHub while commits of the run were still on this machine:
+  the two are merged first.
+- It is another thing than `bring_in_base` under `[run.ci]`, which has GitHub merge the base, only when checks named in
+  `person` refuse the commit, and never settles a conflict.
+
+An older yw cannot read the record of a run while it settles such a conflict, and refuses to go on with a run that was
+started with `--base`. Update yw on the machine instead of going back.
 
 ### Recover a run
 
@@ -1382,8 +1443,10 @@ describe_holder = false
   reports the merge or the close of a pull request it recorded, or when its holder removes one recorded by mistake
   (`--drop-pr`); and the claim itself still ends as any claim does — its holder releases or completes it, an admin
   forces its release, or the member is removed. Only a merge into a protected branch (any branch, in a repository that
-  protects none) completes it. One merge completes every claim that records the pull request, waits for no other and was
-  not recorded with `--more`.
+  protects none) completes it. One merge completes every claim that records the pull request, unless the claim waits for
+  another: one it records too, one its holder said follows (`--more`), one that brings in the work of a pull request that
+  left it undelivered, or one yw expects from another repository the claim has a branch in (for both, see
+  [The forge](#the-forge)).
 - **An integration closes the loop.** yw speaks no forge API. A worker holding an `importer` token
   (`yw admin member add worker --name "Integration" --role importer`) watches the forge and calls
   `GET /v1/review-claims`, `POST /v1/prs/merged`, `POST /v1/prs/closed` and `GET /v1/pr-status` (and reports a pull

@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use yw_domain::commit::CommitSha;
 use yw_run::{
-    AgentProgram, AgentSession, Answer, Assignment, Decision, Failure, ItemBrief, Limit, Order,
-    Run, Said, Spent, State, Step, Work, Workplace, after_a_cut, commit_message,
+    AgentProgram, AgentSession, Answer, Assignment, Conflict, Decision, Failure, Given, ItemBrief,
+    Limit, Order, Run, Said, Spent, State, Step, Work, Workplace, after_a_cut, commit_message,
     implementer_prompt, publication_text, reviewer_prompt, work_subject, work_title,
 };
 
@@ -21,6 +21,7 @@ use crate::launch::{Agents, Launched, Outcome, Place};
 use crate::metrics::{Stage, StageEvent, StageMetric, StageResult};
 use crate::publish::{Publication, PublishError, Publisher, PushEvidence};
 use crate::settings::{CheckCommand, RunSettings};
+use crate::template::pull_request_template;
 use crate::trees::{TreeError, Trees};
 use crate::words::{Words, next_words};
 
@@ -74,6 +75,8 @@ pub struct Rounds<'a> {
     /// The commit that work on the run's open pull request began at: what that shows, or what the run
     /// had left on top of it.
     pub began_at: Option<&'a CommitSha>,
+    /// The commit that the run's open pull request held when the work began.
+    pub shown: Option<&'a CommitSha>,
 }
 
 impl Rounds<'_> {
@@ -234,7 +237,7 @@ impl Rounds<'_> {
         };
         let mut checked_head = None;
         let (step, spent) = match progress.run.state().clone() {
-            State::Preparing => self.prepare(&place, &progress.run),
+            State::Preparing => self.prepare(&place, &progress.run, issues.unwrap_or_default()),
             State::Implementing(assignment) => {
                 self.implement(item, assignment, &place, &mut progress, issues, metric)
             }
@@ -255,7 +258,32 @@ impl Rounds<'_> {
         (progress, result)
     }
 
-    fn prepare(&self, place: &Workplace, run: &Run) -> (Step, Spent) {
+    /// Makes the tree ready for its work. What comes into the branch comes first, so that the tree is
+    /// ready for what it holds then; a tree with conflicts in it is made ready before they are.
+    fn prepare(&self, place: &Workplace, run: &Run, issues: &[u64]) -> (Step, Spent) {
+        let Some(bringing) = run.bringing() else {
+            let (failure, spent) = self.make_ready(place, run);
+            return (
+                failure.unwrap_or_else(|| Step::Prepared(place.clone())),
+                spent,
+            );
+        };
+        let bring_in = || {
+            self.trees.undo_merge(place)?;
+            self.trees.bring_in(place, bringing, issues)
+        };
+        let conflicts = match bring_in() {
+            Ok(conflicts) => !conflicts.is_empty(),
+            Err(error) => return (tree_failure(error), Spent::default()),
+        };
+        if conflicts && let Err(error) = self.trees.undo_merge(place) {
+            return (tree_failure(error), Spent::default());
+        }
+        let (failure, spent) = self.make_ready(place, run);
+        (failure.unwrap_or_else(|| brought(bring_in())), spent)
+    }
+
+    fn make_ready(&self, place: &Workplace, run: &Run) -> (Option<Step>, Spent) {
         // Work taken up again starts from what the pull request holds, and any other from the base.
         let start = if run.published().is_some() {
             self.trees.clean_head(place)
@@ -265,19 +293,15 @@ impl Rounds<'_> {
         };
         let start = match start {
             Ok(start) => start,
-            Err(error) => return (tree_failure(error), Spent::default()),
+            Err(error) => return (Some(tree_failure(error)), Spent::default()),
         };
-        let (failure, spent) = self.required(
+        self.required(
             &self.settings.prepare,
             place,
             run,
             &start,
             None,
             "preparation",
-        );
-        (
-            failure.unwrap_or_else(|| Step::Prepared(place.clone())),
-            spent,
         )
     }
 
@@ -302,14 +326,22 @@ impl Rounds<'_> {
             .map(|check| check.command.clone())
             .chain(self.settings.commands.iter().cloned())
             .collect();
+        let template = if assignment == Assignment::Item && self.settings.pull_request.template {
+            match pull_request_template(self.trees.checkout(), &place.base) {
+                Ok(template) => template,
+                Err(error) => return (tree_failure(error), Spent::default()),
+            }
+        } else {
+            None
+        };
         let prompt = implementer_prompt(
             item,
             assignment,
             &commands,
-            run.checks(),
-            run.review(),
-            run.exchange(),
-            run.told(),
+            Given {
+                template: template.as_deref(),
+                ..run.given()
+            },
         );
         let prompt = if run.was_cut_off() {
             after_a_cut(&prompt)
@@ -368,7 +400,7 @@ impl Rounds<'_> {
             }
             Said::Done(report) => {
                 // What the agent says of its turn is told whatever becomes of the commit.
-                progress.reply = report.reply;
+                progress.reply.clone_from(&report.reply);
                 let message = match assignment {
                     Assignment::Item | Assignment::Answers | Assignment::Words => work_subject(
                         item.id,
@@ -380,6 +412,25 @@ impl Rounds<'_> {
                         "Address check results".to_owned()
                     }
                     Assignment::Findings => "Address review findings".to_owned(),
+                    Assignment::Conflicts => {
+                        let step = run.bringing().map_or_else(
+                            || broken("nothing comes into the branch of this run".to_owned()),
+                            |bringing| {
+                                brought(self.trees.settle(
+                                    place,
+                                    bringing,
+                                    issues.unwrap_or_default(),
+                                    |file| report.names(file),
+                                ))
+                            },
+                        );
+                        if step == Step::BroughtIn {
+                            progress.title = report.title;
+                            progress.summary = report.summary;
+                            progress.assumptions = report.assumptions;
+                        }
+                        return (step, spent);
+                    }
                 };
                 match self.trees.commit(
                     &place.tree,
@@ -392,7 +443,7 @@ impl Rounds<'_> {
                     {
                         broken("the agent found nothing to change for the checks that refuse the pull request".to_owned())
                     }
-                    Ok(head) if run.may_leave_as_it_is() && self.began_at == Some(&head) => {
+                    Ok(head) if run.may_leave_as_it_is() && self.adds_nothing(&head) => {
                         Step::LeftAsItWas
                     }
                     Ok(_) => {
@@ -415,6 +466,23 @@ impl Rounds<'_> {
             Said::Broken(_) => Step::Failed(Failure::AgentFailed),
         };
         (step, spent)
+    }
+
+    /// Whether `head` holds just what the work began at, or that with what the pull request held
+    /// beside it.
+    fn adds_nothing(&self, head: &CommitSha) -> bool {
+        let Some(began_at) = self.began_at else {
+            return false;
+        };
+        began_at == head
+            || self.shown.is_some_and(|shown| {
+                self.trees
+                    .joins(head, began_at, shown)
+                    .unwrap_or_else(|error| {
+                        tracing::debug!(%error, "what a commit joins could not be read");
+                        false
+                    })
+            })
     }
 
     /// The project's checks on the work.
@@ -575,7 +643,7 @@ impl Rounds<'_> {
         let (title, body) = publication_text(run.key(), head, &[item.id], &[], checks.all().len());
         let evidence = PushEvidence {
             head,
-            expected_remote: None,
+            expected_remote: self.began_at,
         };
         let step = match self
             .publisher
@@ -794,6 +862,15 @@ fn check_failure(outcome: CheckedOutcome) -> Step {
         CheckedOutcome::NotRun(why) => broken(why),
         CheckedOutcome::HeldUp(why) => Step::HeldUp(why),
         CheckedOutcome::Ran(_) => broken("required commands did not prove the work".to_owned()),
+    }
+}
+
+/// What came of a merge that leaves these conflicts.
+fn brought(left: Result<Vec<Conflict>, TreeError>) -> Step {
+    match left {
+        Ok(conflicts) if conflicts.is_empty() => Step::BroughtIn,
+        Ok(conflicts) => Step::Conflicts(conflicts),
+        Err(error) => tree_failure(error),
     }
 }
 

@@ -56,10 +56,10 @@ INSERT INTO session_checkouts VALUES
     ({p}, ~21, ~11, '0123456789abcdef0123456789abcdef', 1030);
 INSERT INTO claims (project_id, item_id, member_id, session_id, host, areas, claimed_at,
     renewed_at, last_seen, wide_areas, wide_reason, review_prs, review_since, review_more,
-    branches, kind, gained_areas, area_clocks, run) VALUES
+    branches, kind, gained_areas, area_clocks, run, review_reckoned) VALUES
     ({p}, ~51, ~11, ~21, 'desktop', '["search"]', 1040, 1041, 1042, '["billing"]',
         'One query', '["acme/widgets#43"]', 1043, 1, '{"acme/widgets":"sort"}', 'debt',
-        '["paging"]', '{"search":1044}', 'r-000000000001');
+        '["paging"]', '{"search":1044}', 'r-000000000001', 1);
 INSERT INTO claim_pending VALUES ({p}, 'billing', ~51, ~52, 1045, 1046, ~31);
 INSERT INTO threads VALUES
     ({p}, ~31, 'The sort', ~51, ~11, 0, 1050, 'key-31'),
@@ -97,7 +97,7 @@ INSERT INTO item_followers VALUES
 INSERT INTO news_read VALUES ({p}, ~11, ~1);
 INSERT INTO news_opened VALUES ({p}, ~11, ~2);
 INSERT INTO footprints VALUES
-    ({p}, ~51, 'acme/widgets', 'sort', 'main', 'abc1', 1080, 1, 2, '{"files":2}');
+    ({p}, ~51, 'acme/widgets', 'sort', 'main', 'abc1', 1080, 1, 2, '{"files":2}', 3, 1);
 INSERT INTO footprint_paths VALUES
     ({p}, ~51, 'acme/widgets', 'src/sort.rs'),
     ({p}, ~51, 'acme/widgets', 'src/page.rs');
@@ -123,10 +123,10 @@ INSERT INTO runs VALUES
         1, 'fedcba9876543210fedcba9876543210', 'desktop');
 INSERT INTO run_listeners VALUES
     ({p}, ~11, '0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210', 'desktop',
-        'default', 3, '["r-0123456789ab"]', 1107);
+        'default', 3, '["r-0123456789ab"]', 1107, '["forge_tool"]');
 INSERT INTO run_orders VALUES
     (~1, {p}, ~11, '0123456789abcdef0123456789abcdef', 'desktop', 'stop', NULL, 'r-0123456789ab',
-        '[]', NULL, 1108, NULL, NULL, NULL, NULL);
+        '[]', NULL, 1108, NULL, NULL, NULL, NULL, NULL);
 INSERT INTO run_steps VALUES
     ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}');
 INSERT INTO run_words VALUES
@@ -165,7 +165,7 @@ INSERT INTO tracker_forge_statuses VALUES
     ({p}, 'acme/widgets', 'abc2', 'yw/claims', 'success', 'No overlap', 1132);
 INSERT INTO tracker_forge_pulls VALUES
     ({p}, 'acme/widgets', 43, 'merged', 1133, 1134, 'alice-gh', 'sort', 'acme/widgets', 'abc1',
-        'main', 'etag-5', 'merged', 1);
+        'main', 'etag-5', 'merged', 1, 0, 1);
 INSERT INTO item_text (project_id, item_id, title, summary, notes) VALUES
     ({p}, ~51, 'Sort the results', 'By date.', 'Seen on two pages');
 INSERT INTO item_vectors VALUES ({p}, ~51, 'a-model', '1', X'00000000');

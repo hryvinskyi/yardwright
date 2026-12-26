@@ -16,6 +16,7 @@ mod identity;
 mod issues;
 mod labels;
 mod reads;
+mod talks;
 mod transport;
 mod wire;
 

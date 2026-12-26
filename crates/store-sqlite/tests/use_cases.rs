@@ -762,6 +762,7 @@ mod use_cases {
             repository: RepoId::parse("default").unwrap(),
             room: 3,
             resting: RestingRuns::default(),
+            lacks: std::collections::BTreeSet::new(),
         };
         app.run_listeners.listen(admin, said).await.unwrap();
         let ask = RunOrderAsk::Start {
@@ -769,6 +770,7 @@ mod use_cases {
             areas: Vec::new(),
             listener: checkout('a'),
             seen: said_by(app, admin, item).await,
+            base: None,
         };
         let order = app.run_orders.place(admin, ask).await.unwrap().order.id;
         let mut tasks = Vec::new();

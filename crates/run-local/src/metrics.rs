@@ -161,6 +161,7 @@ impl StageResult {
                 Self::ChangesRequested
             }
             Step::Rebased(_) | Step::Recheck => Self::RecheckRequired,
+            Step::Conflicts(_) => Self::ChangesRequested,
             Step::Failed(failure) => Self::failure(failure),
             Step::CutOff => Self::AgentFailed,
             Step::HeldUp(_) => Self::HeldUp,

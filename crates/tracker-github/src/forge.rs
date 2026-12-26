@@ -16,7 +16,7 @@ use yw_app::ports::{
 use yw_app::tracker_token::TrackerToken;
 use yw_domain::commit::CommitSha;
 use yw_domain::paths::RelPath;
-use yw_domain::radar::{BranchName, FootprintReport};
+use yw_domain::radar::{BaseDistance, BranchName, FootprintReport};
 use yw_domain::slot::EndWord;
 use yw_domain::tracker::{CommitStatus, TrackerRepo, WorkflowRun};
 
@@ -73,6 +73,10 @@ fn measure_of(compared: WireBranchCompare) -> Result<BranchMeasure, TrackerError
     Ok(BranchMeasure {
         base_sha: CommitSha::parse(&base.sha).map_err(|_| unexpected("a merge base"))?,
         base_at: time(&base_at)?,
+        distance: BaseDistance {
+            ahead: compared.ahead_by,
+            behind: compared.behind_by,
+        },
         paths,
         truncated: listed >= MOST_COMPARED_FILES,
     })

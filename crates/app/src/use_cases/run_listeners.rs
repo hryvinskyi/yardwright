@@ -7,7 +7,7 @@ use std::sync::Arc;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::RunOrderId;
 use yw_domain::repo::RepoId;
-use yw_domain::run::listener::{RestingRuns, RunListener, RunMachine};
+use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{OrderState, RunOrder, Wanted};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
@@ -34,6 +34,8 @@ pub struct ListenInput {
     pub room: u32,
     /// The runs that rest there.
     pub resting: RestingRuns,
+    /// What the machine lacks to open a run's pull request.
+    pub lacks: BTreeSet<MachineLack>,
 }
 
 /// What a listening checkout is told.
@@ -89,6 +91,7 @@ impl RunListeners {
             repository: input.repository,
             room: input.room,
             resting: input.resting,
+            lacks: input.lacks,
             seen_at: now,
         };
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
@@ -183,7 +186,7 @@ impl RunListeners {
                     .await?
                     .refusal(seen, now)
             }
-            Wanted::Stop { .. } | Wanted::Resume { .. } => None,
+            Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => None,
         };
         if let Some(refused) = &refused {
             let at = now;
@@ -241,9 +244,8 @@ async fn passed_on(
     let project = work.project_id();
     let mut passed = Vec::new();
     for order in orders.iter().filter(|order| order.listener != to.checkout) {
-        let run = match &order.wanted {
-            Wanted::Stop { run } | Wanted::Resume { run } => run,
-            Wanted::Start { .. } => continue,
+        let Some(run) = order.wanted.run() else {
+            continue;
         };
         let kept = work.reported_run(project, run).await?;
         let Some(on) = kept.and_then(|kept| kept.report.machine) else {

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use time::OffsetDateTime;
 
 use yw_domain::claim::Claim;
-use yw_domain::event::{self, EventKind, PrReported};
+use yw_domain::event::{self, EventKind, PrMerged, PrReported};
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::ItemId;
 use yw_domain::item::ItemStatus;
@@ -16,7 +16,7 @@ use yw_domain::pr_status::{PrState, StatusContext, pr_status};
 use yw_domain::radar::{BranchName, BranchSource, learned_head};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::review::{
-    DropRequest, PrEnd, PrRef, PrSettled, ReviewRequest, decide_drop_pr, decide_pr_end,
+    DropRequest, PrEnd, PrRef, PrSettled, ReviewRequest, Says, decide_drop_pr, decide_pr_end,
     decide_review, merge_counts,
 };
 use yw_domain::settings::ProjectSettings;
@@ -35,6 +35,7 @@ use crate::use_cases::radar::{MergedInto, Radar};
 use crate::use_cases::report_pr_state::ConflictNotice;
 use crate::use_cases::slots::Scene;
 use crate::use_cases::tracker_forge::outside_forge_refused;
+use crate::use_cases::what_follows::reckoned_now;
 use crate::use_cases::wide_asks::Announcer;
 use crate::work::Work;
 
@@ -123,33 +124,41 @@ impl StartReview {
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let settings = work.project_settings(&self.hot_rules).await?;
-        let reviewed = self.record(&mut work, actor, input, now, &settings).await?;
+        let request = ReviewRequest {
+            item: input.item,
+            by: actor.member,
+            pr: input.pr,
+            more: Says::Holder(input.more),
+        };
+        let reviewed = self
+            .record(&mut work, request, input.head, now, &settings)
+            .await?;
         work.commit(&*self.notifier).await?;
         Ok(reviewed)
     }
 
-    async fn record(
+    /// Records the pull request in the unit `work`, as the holder that `request` names would, from
+    /// the branch `head` when that is known.
+    ///
+    /// # Errors
+    /// As [`Self::execute`].
+    pub(crate) async fn record(
         &self,
         work: &mut Work,
-        actor: &Actor,
-        input: StartReviewInput,
+        request: ReviewRequest,
+        head: Option<BranchName>,
         now: OffsetDateTime,
         settings: &ProjectSettings,
     ) -> Result<ReviewedClaim, AppError> {
-        let item = existing_item(work, input.item).await?;
-        let current = work.claim(actor.project, item.id).await?;
-        let claims = work.claims(actor.project).await?;
-        let request = ReviewRequest {
-            item: item.id,
-            by: actor.member,
-            pr: input.pr,
-            more: input.more,
-        };
+        let project = work.project_id();
+        let item = existing_item(work, request.item).await?;
+        let current = work.claim(project, item.id).await?;
+        let claims = work.claims(project).await?;
         let started = match decide_review(current.as_ref(), &claims, &request, now, settings) {
             Ok(started) => started,
             Err(reason) => return Err(refuse(work, reason).await),
         };
-        work.save_claim(actor.project, &started.claim).await?;
+        work.save_claim(project, &started.claim).await?;
         if started.added {
             let prs = started
                 .claim
@@ -161,14 +170,14 @@ impl StartReview {
                 now,
                 EventKind::ReviewStarted(event::ReviewStarted {
                     item: item.id,
-                    member: actor.member,
+                    member: request.by,
                     prs,
                 }),
             )
             .await?;
         }
         let repo = settings.repo_of_pr(&request.pr);
-        let known = input.head.or_else(|| {
+        let known = head.or_else(|| {
             learned_head(current.iter().chain(&claims), &repo?.id, &request.pr).cloned()
         });
         let seen = pull_seen(work, &request.pr).await?;
@@ -193,9 +202,7 @@ impl StartReview {
             }
             _ => started.claim.clone(),
         };
-        if started.added
-            && !ended
-            && work.pr_mergeable(actor.project, &request.pr).await? == Some(false)
+        if started.added && !ended && work.pr_mergeable(project, &request.pr).await? == Some(false)
         {
             ConflictNotice {
                 ids: &*self.ids,
@@ -476,14 +483,15 @@ impl Departure<'_> {
         let now = self.handovers.now;
         let claim = settled.claim();
         let (item, member) = (claim.item, claim.member);
-        let reported = PrReported {
-            item,
-            member,
-            pr: self.pr.clone(),
-        };
+        let pr = self.pr.clone();
         let left = match self.end {
-            PrEnd::Merged | PrEnd::MergedElsewhere => EventKind::PrMerged(reported),
-            PrEnd::Closed => EventKind::PrClosed(reported),
+            PrEnd::Merged | PrEnd::MergedElsewhere => EventKind::PrMerged(PrMerged {
+                item,
+                member,
+                pr,
+                delivered: Some(self.end.delivers()),
+            }),
+            PrEnd::Closed => EventKind::PrClosed(PrReported { item, member, pr }),
         };
         work.record(now, left).await?;
         let became = match settled {
@@ -600,9 +608,10 @@ pub struct DropPrInput {
     pub pr: PrRef,
 }
 
-/// Removes a pull request the caller recorded on their claim by mistake. With none left the claim
-/// is worked on again, seen now, and a debt holder among the claims it holds areas for is asked
-/// to hand over what another claim waits for.
+/// Removes a pull request the caller recorded on their claim by mistake. With others left, whether
+/// more follow is worked out again where nobody said. With none left the claim is worked on again,
+/// seen now, and a debt holder among the claims it holds areas for is asked to hand over what
+/// another claim waits for.
 pub struct DropPr {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -649,7 +658,8 @@ impl DropPr {
             Ok(settled) => settled,
             Err(reason) => return Err(refuse(&mut work, reason).await),
         };
-        let claim = settled.claim().clone();
+        let settings = work.project_settings(&self.hot_rules).await?;
+        let claim = reckoned_now(&mut work, settled.claim().clone(), &settings).await?;
         work.save_claim(actor.project, &claim).await?;
         work.record(
             now,
@@ -670,7 +680,6 @@ impl DropPr {
                 }),
             )
             .await?;
-            let settings = work.project_settings(&self.hot_rules).await?;
             Announcer {
                 ids: &*self.ids,
                 schemes: &self.ref_schemes,

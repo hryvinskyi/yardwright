@@ -135,6 +135,13 @@ pub(super) fn is_done(wanted: &Wanted, run: Option<&RunHere>) -> bool {
             Standing::Works | Standing::HeldUp | Standing::Unreadable => run.driven,
             Standing::Asks | Standing::Unasked | Standing::Waits | Standing::Over => true,
         },
+        // It waited for its person before as well, so that shows nothing of the base.
+        Wanted::BringInBase { .. } => match run.standing {
+            Standing::Works | Standing::HeldUp | Standing::Unreadable | Standing::Waits => {
+                run.driven
+            }
+            Standing::Asks | Standing::Unasked | Standing::Over => true,
+        },
     }
 }
 
@@ -331,7 +338,7 @@ impl Here {
         let driven = self.runs.iter().filter(|(_, here)| here.driven);
         let ordered = self.orders.values().filter(|here| {
             let begins = match here.wanted {
-                Wanted::Start { .. } | Wanted::Resume { .. } => true,
+                Wanted::Start { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => true,
                 Wanted::Stop { .. } => false,
             };
             begins && matches!(here.stage, Stage::Asking | Stage::Carried)
@@ -363,7 +370,9 @@ enum Place<'a> {
 fn about(order: &GivenRunOrder) -> Option<RunKey> {
     match &order.work {
         RunOrderWork::Start { run, .. } => run.clone(),
-        RunOrderWork::Stop { run } | RunOrderWork::Resume { run } => Some(run.clone()),
+        RunOrderWork::Stop { run }
+        | RunOrderWork::Resume { run }
+        | RunOrderWork::BringInBase { run } => Some(run.clone()),
     }
 }
 

@@ -454,6 +454,7 @@ fn seen(number: u64, end: Option<PullEnd>, repo: &str) -> SeenPull {
             repo: TrackerRepo::parse(repo).unwrap(),
             number: IssueNumber::new(number).unwrap(),
             end,
+            draft: false,
             merged_at: (end == Some(PullEnd::Merged)).then(|| at(40)),
             updated_at: at(40),
             author: Some(ExternalLogin::parse("bob-gh").unwrap()),
@@ -465,6 +466,7 @@ fn seen(number: u64, end: Option<PullEnd>, repo: &str) -> SeenPull {
         etag: Some(Etag::parse("W/\"abc\"").unwrap()),
         reported: end,
         mergeable_told: Some(false),
+        recorded: true,
     }
 }
 

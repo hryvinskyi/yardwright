@@ -25,7 +25,8 @@ const isOfRun = (order, { run }) => run !== null && order.run === run.run && isA
 /**
  * Whether a card tells of a request, by what was asked for. A start tells nothing once its run is on
  * the card; one that came to nothing tells nothing either once somebody claimed the item or a later run
- * of the viewer's is on it, unless it may have begun. Going on, once it came to nothing, is no news of a run that goes on all the same.
+ * of the viewer's is on it, unless it may have begun. Going on, once it came to nothing, is no news of
+ * a run that goes on all the same.
  * @type {Readonly<Record<OrderKind, (order: Order, card: Card) => boolean>>}
  */
 const TELLS = Object.freeze({
@@ -35,6 +36,7 @@ const TELLS = Object.freeze({
   stop: isOfRun,
   resume: (order, card) => isOfRun(order, card)
     && (isOpen(order) || card.run?.tended !== 'carried' || isHeldUp(card.run.standing)),
+  bring_in_base: isOfRun,
 });
 
 /**
@@ -72,10 +74,16 @@ const GOING = Object.freeze({
   start: (host) => `Starts on ${host}`,
   stop: () => 'Stops…',
   resume: () => 'Goes on…',
+  bring_in_base: () => 'Brings the base in…',
 });
 
 /** @type {Readonly<Record<OrderKind, string>>} */
-const DID_NOT = Object.freeze({ start: 'Did not start', stop: 'Did not stop', resume: 'Did not go on' });
+const DID_NOT = Object.freeze({
+  start: 'Did not start',
+  stop: 'Did not stop',
+  resume: 'Did not go on',
+  bring_in_base: 'Did not bring the base in',
+});
 
 /**
  * What is said of a request in each situation, how it is drawn, what else the person needs to know,

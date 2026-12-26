@@ -65,7 +65,7 @@ pub fn changes(
     };
     let (command, deadline) = read(&["--raw", "--numstat", "-z"]);
     let named = capture(command, None, deadline, &NEVER).map_err(unread)?;
-    well(named.status, &named.stderr)?;
+    well(DIFF[0], named.status, &named.stderr)?;
 
     let mut shown = Shown::default();
     let take = |bytes: &[u8]| {
@@ -74,10 +74,23 @@ pub fn changes(
     };
     let (command, deadline) = read(&["--patch", "--unified=3"]);
     let (status, said) = capture_into(command, None, deadline, &NEVER, take).map_err(unread)?;
-    well(status, &said)?;
+    well(DIFF[0], status, &said)?;
 
     let files = files(&named.stdout, shown.files()).ok_or(UNREADABLE)?;
     Ok(RunChanges::of(base.clone(), head.clone(), files))
+}
+
+/// What a plumbing command of git prints about the repository of `checkout`.
+pub(crate) fn printed(
+    checkout: &Path,
+    command: &str,
+    arguments: &[&str],
+) -> Result<Vec<u8>, TreeError> {
+    let mut git = git_command(checkout);
+    git.arg(command).args(arguments);
+    let answer = capture(git, None, Instant::now() + PATIENCE, &NEVER).map_err(unread)?;
+    well(command, answer.status, &answer.stderr)?;
+    Ok(answer.stdout)
 }
 
 const UNREADABLE: TreeError = TreeError::Unreadable("what the run changed");
@@ -89,12 +102,12 @@ fn unread(failure: CaptureFailure) -> TreeError {
     }
 }
 
-fn well(status: ExitStatus, said: &[u8]) -> Result<(), TreeError> {
+fn well(command: &str, status: ExitStatus, said: &[u8]) -> Result<(), TreeError> {
     if status.success() {
         return Ok(());
     }
     Err(TreeError::Refused {
-        command: DIFF[0].to_owned(),
+        command: command.to_owned(),
         said: String::from_utf8_lossy(said).trim().to_owned(),
     })
 }

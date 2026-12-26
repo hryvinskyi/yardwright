@@ -11,7 +11,6 @@ use yw_client::worktree_pool::{PoolWorktree, pool_id, write_marker};
 use yw_domain::worktree::WorktreeName;
 
 use super::*;
-use lab::write;
 
 fn json(output: &Output) -> Value {
     assert!(output.status.success(), "{}", text(&output.stderr));

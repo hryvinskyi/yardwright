@@ -552,6 +552,7 @@ impl Fakes {
             board_catalog: Some(self.boards.clone()),
             tracker_ingest: Some(self.ingest.clone()),
             tracker_forge: Some(self.forge.clone()),
+            review_reader: Some(self.forge.clone()),
             pacer: self.pacer.clone(),
             files_limit: AttachedFile::MOST_IN_PROJECT,
         }

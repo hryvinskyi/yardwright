@@ -130,6 +130,20 @@ fn a_tree_starts_from_the_base_as_its_remote_has_it_now() {
     );
 }
 
+/// A base is on the remote the settings name, or in the checkout alone, whatever a branch is called.
+#[test]
+fn another_base_is_a_branch_of_where_the_first_one_is() {
+    let bench = Bench::new();
+    let release = BranchName::parse("release/2").unwrap();
+    for (base, other) in [
+        ("origin/main", "origin/release/2"),
+        ("main", "release/2"),
+        ("feature/base", "release/2"),
+    ] {
+        assert_eq!(bench.trees.beside(base, &release).unwrap(), other, "{base}");
+    }
+}
+
 #[test]
 fn a_tree_made_again_is_the_same_and_another_attempt_gets_a_branch_of_its_own() {
     let bench = Bench::new();
@@ -139,6 +153,53 @@ fn a_tree_made_again_is_the_same_and_another_attempt_gets_a_branch_of_its_own() 
     let other = bench.trees.make(&key("r-2"), &branch(), "main").unwrap();
     assert_eq!(other.branch.as_str(), "alice/42-refund-2");
     assert_ne!(other.tree, first.tree);
+}
+
+/// A repository may name a directory of the tree for its hooks, and an agent writes there.
+#[test]
+fn no_hook_among_the_files_of_the_tree_runs_when_its_work_is_committed_or_taken_back() {
+    let bench = Bench::new();
+    let place = bench
+        .trees
+        .make(&key("r-1"), &branch(), "origin/main")
+        .unwrap();
+    git(&bench.checkout, &["config", "core.hooksPath", "hooks"]);
+    let ran = bench.dir.path().join("ran");
+    let hook = place.tree.join("hooks/post-index-change");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", ran.display())).unwrap();
+    Command::new("chmod").arg("+x").arg(&hook).status().unwrap();
+
+    let head = bench.trees.commit(&place.tree, "Skip zero").unwrap();
+    fs::write(place.tree.join("refund.rs"), "fn refund() { zero() }\n").unwrap();
+    bench.trees.restore(&place.tree, &head).unwrap();
+    assert!(!ran.exists());
+    fs::write(place.tree.join("refund.rs"), "fn refund() { zero() }\n").unwrap();
+    git(&place.tree, &["add", "refund.rs"]);
+    assert!(ran.exists(), "git itself runs it");
+}
+
+#[test]
+fn work_left_in_the_middle_of_a_merge_the_agent_began_is_kept() {
+    let bench = Bench::new();
+    let place = bench
+        .trees
+        .make(&key("r-1"), &branch(), "origin/main")
+        .unwrap();
+    git(&bench.checkout, &["switch", "-q", "-c", "beside"]);
+    fs::write(bench.checkout.join("beside.rs"), "fn beside() {}\n").unwrap();
+    git(&bench.checkout, &["add", "beside.rs"]);
+    git(
+        &bench.checkout,
+        &["commit", "-q", "--no-verify", "-m", "Beside"],
+    );
+    let merge = ["merge", "-q", "--no-ff", "--no-commit", "beside"];
+    git(&place.tree, &merge);
+    fs::write(place.tree.join("round.rs"), "fn round() {}\n").unwrap();
+
+    bench.trees.rescue(&place, "Left").unwrap();
+    let held = git(&place.tree, &["ls-tree", "--name-only", "HEAD"]);
+    assert!(held.contains("round.rs"), "{held}");
 }
 
 #[test]

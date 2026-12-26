@@ -12,7 +12,7 @@ use yw_test_server::{START, two_repositories};
 #[path = "../../cli/tests/runs/lab.rs"]
 mod lab;
 
-use lab::{Lab, Program, git, text};
+use lab::{Lab, Program, git, text, write};
 
 #[path = "checks.rs"]
 mod checks;

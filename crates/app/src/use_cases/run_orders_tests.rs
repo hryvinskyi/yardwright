@@ -44,6 +44,7 @@ fn says(digit: char, host: &str) -> ListenInput {
         repository: RepoId::parse("web").unwrap(),
         room: 3,
         resting: RestingRuns::default(),
+        lacks: std::collections::BTreeSet::new(),
     }
 }
 
@@ -89,6 +90,7 @@ impl Scene {
             areas: vec!["billing".to_owned()],
             listener: checkout(digit),
             seen: digest_of_item(&state.unwrap(), &files).unwrap(),
+            base: None,
         }
     }
 
@@ -142,6 +144,7 @@ impl Scene {
                 Wanted::Start { .. } => "start",
                 Wanted::Stop { .. } => "stop",
                 Wanted::Resume { .. } => "resume",
+                Wanted::BringInBase { .. } => "bring_in_base",
             };
             let why = match shown.order.state {
                 OrderState::Refused { why, .. } => Some(why.to_string()),
@@ -231,7 +234,9 @@ async fn what_was_asked_waits_once_for_the_listener_chosen_for_it() {
     let given = scene.hears(alice, 'a', "alice-mac").await;
     let items = given.waiting.iter().map(|order| match &order.wanted {
         Wanted::Start { item, areas, .. } => (*item, areas.iter().map(ToString::to_string)),
-        Wanted::Stop { .. } | Wanted::Resume { .. } => panic!("a start: {order:?}"),
+        Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => {
+            panic!("a start: {order:?}")
+        }
     });
     let items: Vec<(ItemId, Vec<String>)> =
         items.map(|(item, areas)| (item, areas.collect())).collect();

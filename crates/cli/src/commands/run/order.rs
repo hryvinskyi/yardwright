@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use yw_client::state::{read_json, write_json_durably};
 use yw_domain::area::QualifiedArea;
 use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::radar::BranchName;
 use yw_domain::run::RunReason;
 use yw_domain::run::order::ItemDigest;
 use yw_domain::session::CheckoutToken;
@@ -55,6 +56,9 @@ pub(super) enum Wanted {
         areas: BTreeSet<QualifiedArea>,
         /// What the item said to the member who asked.
         seen: ItemDigest,
+        /// The branch it works from; `None` for the one the settings name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<BranchName>,
         /// The key it begins under.
         run: RunKey,
     },
@@ -68,13 +72,21 @@ pub(super) enum Wanted {
         /// The run.
         run: RunKey,
     },
+    /// Bring what the base got into the branch of a run.
+    BringInBase {
+        /// The run.
+        run: RunKey,
+    },
 }
 
 impl Wanted {
     /// The run.
     pub(super) fn run(&self) -> &RunKey {
         match self {
-            Self::Start { run, .. } | Self::Stop { run } | Self::Resume { run } => run,
+            Self::Start { run, .. }
+            | Self::Stop { run }
+            | Self::Resume { run }
+            | Self::BringInBase { run } => run,
         }
     }
 }
@@ -395,7 +407,7 @@ impl Carrying {
     pub(super) fn begins(&self) -> bool {
         match self.wanted {
             Wanted::Start { .. } => true,
-            Wanted::Stop { .. } | Wanted::Resume { .. } => false,
+            Wanted::Stop { .. } | Wanted::Resume { .. } | Wanted::BringInBase { .. } => false,
         }
     }
 
@@ -410,7 +422,10 @@ impl Carrying {
                 "run_item_changed",
                 "The item changed after you read it for this run, so the run was not started; look at the item and ask again.",
             )),
-            Wanted::Start { .. } | Wanted::Stop { .. } | Wanted::Resume { .. } => Ok(()),
+            Wanted::Start { .. }
+            | Wanted::Stop { .. }
+            | Wanted::Resume { .. }
+            | Wanted::BringInBase { .. } => Ok(()),
         }
     }
 

@@ -115,6 +115,8 @@ pub enum Assignment {
     Answers,
     /// Do what the person who runs the work says.
     Words,
+    /// Settle the conflicts between the work and what comes into its branch.
+    Conflicts,
 }
 
 /// Why the work of a run whose pull request is open ended before the forge's checks accepted it.

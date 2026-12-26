@@ -7,8 +7,8 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::ports::{
     BoardCatalog, ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox, Pacer,
-    Store, TokenGenerator, TokenHasher, Tracker, TrackerCredentials, TrackerForge, TrackerIngest,
-    TrackerTokens,
+    ReviewReader, Store, TokenGenerator, TokenHasher, Tracker, TrackerCredentials, TrackerForge,
+    TrackerIngest, TrackerTokens,
 };
 use crate::public_url::PublicUrl;
 use crate::use_cases::StoredCredentials;
@@ -58,6 +58,9 @@ pub struct Dependencies {
     /// Reads the outside tracker's pull requests, for the forge that brings them into yw; `None`
     /// when the server cannot read one, so nothing is read.
     pub tracker_forge: Option<Arc<dyn TrackerForge>>,
+    /// Reads what the reviewers of a pull request say; `None` when the server cannot read the
+    /// outside tracker.
+    pub review_reader: Option<Arc<dyn ReviewReader>>,
     /// Waits between two writes under one token, for the worker that writes to the tracker.
     pub pacer: Arc<dyn Pacer>,
     /// The most bytes the files of one project hold together; `0` when the server takes no files.

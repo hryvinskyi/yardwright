@@ -1,7 +1,8 @@
 // @ts-check
 /**
- * The forms about a run of the viewer's: stopping it, and having it go on. Each names the machine the
- * run works on; while that machine cannot be asked, it says why and what to run there instead.
+ * The forms about a run of the viewer's: stopping it, having it go on, and bringing its base in. Each
+ * names the machine the run works on; while that machine cannot be asked, it says why and what to run
+ * there instead.
  */
 
 import { Stops } from './kanban-form-parts.js';

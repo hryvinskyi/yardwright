@@ -854,6 +854,10 @@ pub struct RunArgs {
     /// Another item you already hold that this pull request will deliver. Repeat for several.
     #[arg(long = "related", value_parser = ItemKey::parse)]
     pub related: Vec<ItemKey>,
+    /// The branch to work from and to propose the work to, in place of the one the run settings
+    /// name. It is a branch of the same remote.
+    #[arg(long, value_parser = BranchName::parse)]
+    pub base: Option<BranchName>,
     /// Stay running and continue when you answer the agent in the web interface.
     #[arg(long)]
     pub wait_for_answers: bool,
@@ -885,6 +889,16 @@ pub enum RunAction {
     },
     /// Go on with a run that stopped before it was done, where it stopped.
     Resume {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// The order this carries out, as `yw run listen` wrote it down.
+        #[arg(long, hide = true)]
+        order: Option<PathBuf>,
+    },
+    /// Merge what the base got meanwhile into the branch of a run whose pull request waits for you.
+    /// Its agent settles the conflicts, and the checks and the review run again.
+    BringInBase {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,

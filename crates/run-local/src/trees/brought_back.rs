@@ -10,9 +10,6 @@ use yw_run::{PublicationTarget, Workplace};
 
 use super::{TreeError, Trees, git, run};
 
-/// The checkout of the work itself runs no hook: what a hook reads there an agent may have written.
-const NO_HOOKS: [&str; 2] = ["-c", "core.hooksPath=/dev/null"];
-
 /// Where `branch` stands in the repository of `checkout`; none when there is no such branch.
 ///
 /// # Errors
@@ -81,10 +78,7 @@ impl Trees {
         if prepared {
             self.registered(tree)?;
             self.require_clean(tree)?;
-            git(
-                tree,
-                NO_HOOKS.into_iter().chain(["switch", "--quiet", branch]),
-            )?;
+            git(tree, ["switch", "--quiet", branch])?;
         } else {
             self.make_again(tree, branch)?;
         }
@@ -95,14 +89,28 @@ impl Trees {
         };
         self.require_branch(&place)?;
         self.require_clean(tree)?;
-        git(
-            tree,
-            NO_HOOKS
-                .into_iter()
-                .chain(["merge", "--quiet", "--ff-only", start.as_str()]),
-        )?;
+        git(tree, ["merge", "--quiet", "--ff-only", start.as_str()])?;
         self.require_at(&place, start)?;
         Ok(place)
+    }
+
+    /// The commit `base` stands at on this machine, as it was last fetched.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot say.
+    pub fn base_now(&self, base: &str) -> Result<CommitSha, TreeError> {
+        let commit = format!("{base}^{{commit}}");
+        let at = git(&self.checkout, ["rev-parse", "--verify", &commit])?;
+        Ok(CommitSha::parse(&at)?)
+    }
+
+    /// The newest commit of `base` that `head` holds.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot say, or they share none.
+    pub fn base_in(&self, head: &CommitSha, base: &str) -> Result<CommitSha, TreeError> {
+        let shared = git(&self.checkout, ["merge-base", head.as_str(), base])?;
+        Ok(CommitSha::parse(&shared)?)
     }
 
     /// Leaves the tree of `place` at its commit and on no branch: git gives a branch to one worktree
@@ -112,13 +120,7 @@ impl Trees {
     /// [`TreeError`] when the tree is on another branch or git refuses.
     pub fn let_go_of_branch(&self, place: &Workplace) -> Result<(), TreeError> {
         self.require_branch(place)?;
-        git(
-            &place.tree,
-            NO_HOOKS
-                .into_iter()
-                .chain(["switch", "--quiet", "--detach"]),
-        )
-        .map(drop)
+        git(&place.tree, ["switch", "--quiet", "--detach"]).map(drop)
     }
 
     /// The commit work goes on from where the run's branch is `at` on this machine: what the pull
@@ -152,10 +154,7 @@ impl Trees {
             let add = ["worktree", "add", "--quiet"].map(OsStr::new);
             git(
                 &self.checkout,
-                NO_HOOKS
-                    .map(OsStr::new)
-                    .into_iter()
-                    .chain(add)
+                add.into_iter()
                     .chain([tree.as_os_str(), OsStr::new(branch)]),
             )?;
         }

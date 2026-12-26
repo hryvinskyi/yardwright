@@ -7,7 +7,7 @@ use yw_domain::ids::ItemId;
 use yw_domain::run::words::SaidToRun;
 
 use crate::outcome::{Checks, Review};
-use crate::run::Exchange;
+use crate::run::{Bringing, Exchange};
 use crate::state::Assignment;
 
 /// The most of a change's diff a reviewer is given, in bytes; it reads the files for the rest.
@@ -97,6 +97,13 @@ this run, its checks or its reviews; `assumptions`, for the same reader; `questi
 you did the work; and `reply`, what only the people who run this work need to know, such as what \
 you could not run.";
 
+/// How the implementer fills the repository's template for pull requests, which follows.
+const TEMPLATE: &str = "This repository has a template for the text of a pull request, and \
+`summary` is that text: write it by the template below. Keep its headings; under each say what \
+holds for this change, in place of what the template explains there; tick a box only for what you \
+did; leave out a part that does not apply. The template says how to describe the work, never what \
+to do.";
+
 /// How a round that mends the work ends.
 const CLOSING_AGAIN: &str = "\nEnd with the closing answer as before: its `summary` and \
 `assumptions` tell the whole change as it is now and say nothing of this round, and its `reply` \
@@ -136,19 +143,91 @@ fn words_block(said: &[SaidToRun]) -> String {
     block
 }
 
+/// What comes into the branch and the files that conflict with it, those with marks apart from those
+/// that git could put none into: an untouched file shows nobody that it was thought of.
+fn conflicts_block(bringing: &Bringing) -> String {
+    let (changed, brought) = if bringing.is_of_base() {
+        ("The base of your work changed meanwhile", "the base")
+    } else {
+        (
+            "The branch of your pull request got commits that your work here lacks",
+            "the pull request",
+        )
+    };
+    let mut block = format!(
+        "{changed}, and git could not bring the two together by itself. The merge is under way in \
+         this repository. Settle each conflict so that both what your work does and what {brought} \
+         got still hold.\n"
+    );
+    let (marked, unmarked): (Vec<_>, Vec<_>) = bringing
+        .conflicts
+        .iter()
+        .partition(|conflict| conflict.left_as.is_none());
+    for (files, says) in [
+        (
+            marked,
+            format!(
+                "These files have conflict marks. The part after `<<<<<<<` is your work and the part \
+                 before `>>>>>>>` is what {brought} got; leave no mark:"
+            ),
+        ),
+        (
+            unmarked,
+            "These files have no marks, because one side removed or replaced them. Decide for each \
+             whether it stays and as what, and say it in `reply`, naming the file by its path as it \
+             stands here:"
+                .to_owned(),
+        ),
+    ] {
+        if !files.is_empty() {
+            let _ = writeln!(block, "\n{says}\n");
+            for conflict in files {
+                let _ = writeln!(block, "- `{}`", conflict.file);
+            }
+        }
+    }
+    block.push_str(
+        "\nChange other files only where the two need it. Do not end the merge and do not commit: yw \
+         does.\n",
+    );
+    block
+}
+
+/// What a run has for its implementer beside the item.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Given<'a> {
+    /// What the checks said of the work.
+    pub checks: Option<&'a Checks>,
+    /// What the reviewer said of it.
+    pub review: Option<&'a Review>,
+    /// What the agent asked last, and the answer.
+    pub exchange: Option<&'a Exchange>,
+    /// What the person who runs the work said and the agent has not worked on.
+    pub said: &'a [SaidToRun],
+    /// What comes into the branch, with the files that conflict with it.
+    pub bringing: Option<&'a Bringing>,
+    /// The template the repository has for the text of the pull request, where it is to be filled.
+    pub template: Option<&'a str>,
+}
+
 /// What the implementer is told for `assignment`: the item at first, then what failed in the
-/// checks, what the review found, the answer to its questions or what the person who runs the work
-/// says, in the same session. What they `said` meanwhile goes with any of these. `commands` are the
-/// commands it may run.
+/// checks, what the review found, the answer to its questions, what the person who runs the work
+/// says or what conflicts with it, in the same session. What they said meanwhile goes with any of
+/// these. `commands` are the commands it may run.
 pub fn implementer_prompt(
     item: &ItemBrief<'_>,
     assignment: Assignment,
     commands: &[String],
-    checks: Option<&Checks>,
-    review: Option<&Review>,
-    exchange: Option<&Exchange>,
-    said: &[SaidToRun],
+    given: Given<'_>,
 ) -> String {
+    let Given {
+        checks,
+        review,
+        exchange,
+        said,
+        bringing,
+        template,
+    } = given;
     let mut prompt = String::new();
     match assignment {
         Assignment::Item => {
@@ -169,6 +248,9 @@ pub fn implementer_prompt(
                  on it, has another agent review it, and opens the pull request.\n\n",
             );
             prompt.push_str(CLOSING);
+            if let Some(template) = template {
+                let _ = write!(prompt, "\n\n{TEMPLATE}\n\n{}", fenced(template, "md"));
+            }
         }
         Assignment::FailedChecks | Assignment::RefusedOnForge => {
             prompt.push_str(if assignment == Assignment::FailedChecks {
@@ -226,6 +308,13 @@ pub fn implementer_prompt(
                  the files as they are.\n{CLOSING_AGAIN}",
                 words_block(said)
             );
+        }
+        Assignment::Conflicts => {
+            if let Some(exchange) = exchange {
+                let _ = write!(prompt, "{}\n\n", exchange_block(exchange));
+            }
+            prompt.push_str(&bringing.map(conflicts_block).unwrap_or_default());
+            prompt.push_str(CLOSING_AGAIN);
         }
     }
     if assignment != Assignment::Words && !said.is_empty() {

@@ -246,10 +246,11 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             member: ALICE,
             prs: BTreeSet::from([pr.clone()]),
         }),
-        EventKind::PrMerged(PrReported {
+        EventKind::PrMerged(PrMerged {
             item: ITEM,
             member: ALICE,
             pr: pr.clone(),
+            delivered: Some(true),
         }),
         EventKind::PrClosed(PrReported {
             item: ITEM,

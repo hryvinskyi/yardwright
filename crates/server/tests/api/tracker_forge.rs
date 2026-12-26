@@ -13,16 +13,17 @@
 //! every item claimed on it, asking again with the tag of the last answer; and it ends a hold that
 //! waits for a workflow run once that run completed.
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use time::Duration;
 
 use yw_app::ports::{Clock, Store};
 use yw_domain::member::Role;
 use yw_domain::repo::RepoId;
-use yw_fake_endpoints::FakeGitHub;
+use yw_fake_endpoints::{FakeGitHub, HttpAnswer};
 
 use crate::support::{Person, World, assert_error, checkout_of};
+use crate::ui_support::sign_in;
 
 #[path = "tracker_label_filing.rs"]
 mod labels;
@@ -794,6 +795,15 @@ async fn a_claimed_branch_gives_the_item_its_footprint_and_an_unchanged_comparis
         ))
     );
     assert_eq!(hub.count("footprint_changed").await, 1);
+    let browser = sign_in(&hub.world, &hub.alice).await;
+    let page = browser
+        .get(&hub.world, &format!("/ui/items/{}", hub.item))
+        .await;
+    assert!(
+        page.text.contains("1 ahead of main, 0 behind"),
+        "{}",
+        page.text
+    );
 
     hub.later(2);
     let before = hub.github.requests().len();
@@ -1064,6 +1074,8 @@ async fn a_branch_with_its_own_open_pull_request_is_measured_against_that_pull_r
     hub.github.set_pull_base(REPO, number, "release");
     let branch = format!("bob-gh/{number}");
     hub.on_branch(&branch).await;
+    hub.record_on(hub.item, json!({"pr": format!("{REPO}#{number}")}))
+        .await;
     hub.github
         .branch(REPO, &branch, C1, BASE_AT, &[("src/refunds.rs", None)]);
     let before = hub.github.requests().len();
@@ -1123,4 +1135,52 @@ async fn a_hold_until_a_run_ends_once_the_latest_run_of_its_workflow_for_its_com
         })
         .count();
     assert_eq!(resolved, 1, "the commit a hold names is resolved once");
+}
+
+#[tokio::test]
+async fn the_browser_of_a_runs_member_is_given_what_reviewers_said_at_its_lines() {
+    let hub = Hub::new().await;
+    let number = hub.in_review().await;
+    let claimed_at = hub.shown().await["claim"]["claimed_at"].clone();
+    let report = json!({
+        "seq": 1, "items": [{"item": hub.item, "claimed_at": claimed_at}],
+        "state": "waiting_for_person", "round": 1,
+    });
+    let told = hub
+        .world
+        .put(&hub.bob, "/v1/runs/r-0123456789ab", report)
+        .await;
+    assert_eq!(told.status, StatusCode::OK, "{}", told.body);
+    let url = format!("https://github.com/{REPO}/pull/{number}#discussion_r1");
+    let threads = json!({ "data": { "repository": { "pullRequest": { "reviewThreads": {
+        "pageInfo": { "hasPreviousPage": false },
+        "nodes": [{
+            "isResolved": false, "path": "src/bill.rs", "line": 4, "originalLine": 4,
+            "diffSide": "RIGHT",
+            "comments": { "pageInfo": { "hasNextPage": false }, "nodes": [{
+                "body": "Up or down?", "url": url, "createdAt": "2026-03-02T09:00:00Z",
+                "diffHunk": "@@ -3,0 +4 @@\n+    round(total)", "author": { "login": "alice-gh" },
+            }] },
+        }],
+    } } } } });
+    hub.github
+        .then_graphql(HttpAnswer::new(200, &threads.to_string()));
+    let page = sign_in(&hub.world, &hub.bob).await;
+    let path = "/ui/api/runs/r-0123456789ab/reviewers";
+    let read = page.script(&hub.world, Method::GET, path, None).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    assert_eq!(
+        read.body,
+        json!({
+            "status": "said", "pr": format!("{REPO}#{number}"), "more": false,
+            "talks": [{
+                "path": "src/bill.rs", "side": "now", "line": 4, "quote": "    round(total)",
+                "settled": false,
+                "comments": [{
+                    "author": "alice-gh", "text": "Up or down?", "cut": false,
+                    "at": "2026-03-02T09:00:00Z", "url": url,
+                }],
+            }],
+        })
+    );
 }

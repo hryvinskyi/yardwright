@@ -37,7 +37,8 @@ use crate::fields::{item_in_body, item_in_path, parse_required};
 use crate::http::AppState;
 use crate::routes::files::{self, let_go_by};
 use crate::routes::{
-    claims, dependencies, item_work, items, news, notes, review, run_changes, run_words, threads,
+    claims, dependencies, item_work, items, news, notes, review, run_changes, run_reviewers,
+    run_words, threads,
 };
 use crate::ui::kanban;
 use crate::ui::run_control;
@@ -55,6 +56,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/api/kanban/items/{id}", get(kanban::item))
         .route("/ui/api/runs/{run}/steps", get(run_feed::steps))
         .route("/ui/api/runs/{run}/changes", get(run_changes::read))
+        .route("/ui/api/runs/{run}/reviewers", get(run_reviewers::read))
         .route(
             "/ui/api/runs/{run}/words",
             put(run_words::say).delete(run_words::take_back),

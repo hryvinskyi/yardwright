@@ -7,7 +7,9 @@
  * the command and the person claims the item themselves. The form leaves the focus where the person
  * put it, and an area they add decides which machine fits while it is ticked. The form of a stop names
  * the machine that does not listen and lets it go once that machine listens. A run nothing works on
- * says so, and goes on from its window.
+ * says so, and goes on from its window. A machine that could not open a pull request is not given an
+ * item until it can, and the branch the person names goes with the request. The base is brought into
+ * the branch of a run whose pull request waits.
  */
 
 import { expect, test } from './fixtures.js';
@@ -15,7 +17,8 @@ import { holdBack } from './hold-back.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { signIn } from './sign-in.js';
 import {
-  CHECKOUTS, applySettings, attachFile, describeItem, endOrder, importItems, listenForRuns, runOn, startRun, takeOrder, widgetsSettings,
+  CHECKOUTS, applySettings, attachFile, claimItem, describeItem, endOrder, heartbeatOn, importItems, listenForRuns, openSession, reportFootprint, runOn,
+  startReview, startRun, takeOrder, widgetsSettings,
 } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -247,4 +250,50 @@ test('a run nothing works on says so, and goes on from its window', async ({ pag
   await expect(window).toContainText('Goes on…');
   const waiting = await listenForRuns(url, token, CHECKOUTS.alice, MAC, { resting: [RUN] });
   expect(waiting.map(({ kind, run }) => ({ kind, run }))).toEqual([{ kind: 'resume', run: RUN }]);
+});
+
+test('a machine that is not signed in to the forge is given an item once it is, with the branch the person names', async ({ page, yw }) => {
+  const item = await readyItem(yw);
+  const { url, adminToken: token } = yw;
+  await listenForRuns(url, token, CHECKOUTS.alice, MAC, { lacks: ['forge_sign_in'] });
+  await openBoard(page, yw, item);
+  await dialog(page, 'Item widgets#42').getByRole('button', { name: 'Claim it…' }).click();
+  const form = dialog(page, 'Claim widgets#42');
+  await expect(form.getByRole('radio', { name: 'My agents' })).toBeDisabled();
+  await expect(form.getByRole('group', { name: 'Who works on it' })).toHaveAccessibleDescription(/gh is not signed in.*gh auth login/);
+
+  await listenForRuns(url, token, CHECKOUTS.alice, MAC);
+  await form.getByRole('radio', { name: 'My agents' }).check();
+  await form.getByRole('textbox', { name: 'Base branch' }).fill('release..2');
+  await form.getByRole('button', { name: 'Claim', exact: true }).click();
+  await expect(form.getByRole('alert')).toBeVisible();
+  await form.getByRole('textbox', { name: 'Base branch' }).fill('release/2');
+  await form.getByRole('button', { name: 'Claim', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  const waiting = await listenForRuns(url, token, CHECKOUTS.alice, MAC);
+  expect(waiting.map(({ kind, base }) => ({ kind, base }))).toEqual([{ kind: 'start', base: 'release/2' }]);
+});
+
+test('the base is brought into the branch of a run whose pull request waits, from the branches of its item', async ({ page, yw }) => {
+  const item = await readyItem(yw);
+  const { url, adminToken: token } = yw;
+  const session = await openSession(url, token, MAC.host);
+  const claimedAt = await claimItem(url, token, item, session);
+  await heartbeatOn(url, token, session, CHECKOUTS.alice, 'api', 'alice/42-work');
+  await startReview(url, token, item, 'acme/widgets#12');
+  await runOn(url, token, item, RUN, claimedAt)({ state: 'waiting_for_person', machine: MAC });
+  await listenForRuns(url, token, CHECKOUTS.alice, MAC);
+  await openBoard(page, yw, item);
+  const window = dialog(page, 'Item widgets#42');
+  const branches = window.locator('section').filter({ has: page.getByRole('heading', { name: 'Branches', exact: true }) });
+  await expect(branches).toContainText('was not measured yet');
+  await expect(branches.getByRole('button', { name: 'Bring the base in…' })).toBeVisible();
+  await reportFootprint(url, token, item, {
+    repo: 'api', branch: 'alice/42-work', base: 'main', base_sha: 'abcd1234', base_at: '2026-03-01T00:00:00Z', paths: ['src/billing/export.rs'],
+  });
+  await branches.getByRole('listitem').filter({ hasText: 'alice/42-work' }).getByRole('button', { name: 'Bring the base in…' }).click();
+  await dialog(page, 'Bring the base into the branch of widgets#42').getByRole('button', { name: 'Bring it in' }).click();
+  await expect(window).toContainText('Brings the base in…');
+  const waiting = await listenForRuns(url, token, CHECKOUTS.alice, MAC);
+  expect(waiting.map(({ kind, run }) => ({ kind, run }))).toEqual([{ kind: 'bring_in_base', run: RUN }]);
 });

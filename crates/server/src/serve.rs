@@ -165,7 +165,10 @@ pub fn use_cases_with(
         tracker_ingest: github
             .clone()
             .map(|github| -> Arc<dyn yw_app::ports::TrackerIngest> { github }),
-        tracker_forge: github.map(|github| -> Arc<dyn yw_app::ports::TrackerForge> { github }),
+        tracker_forge: github
+            .clone()
+            .map(|github| -> Arc<dyn yw_app::ports::TrackerForge> { github }),
+        review_reader: github.map(|github| -> Arc<dyn yw_app::ports::ReviewReader> { github }),
         pacer: Arc::new(TimerPacer),
         files_limit,
     };

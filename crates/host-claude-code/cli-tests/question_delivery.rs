@@ -246,6 +246,20 @@ fn question_note(lab: &Lab, item: &str, turn: u32) -> String {
     }
 }
 
+/// Answers `run` here. Its question is on the server a moment before the process that asked it lets
+/// the run go, and the answer is given again until then.
+fn answered_by_hand(lab: &Lab, run: &str, answer: &str) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let answered = lab.yw(&["run", "answer", run, answer]);
+        if Instant::now() >= deadline || !text(&answered.stderr).contains("is at work in process") {
+            succeeded(answered);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+}
+
 fn record_remote_answer(lab: &Lab, item: &str, run: &str, turn: u32, text: &str) {
     use yw_client::api::RunNoteKind;
     use yw_client::server_url::ServerUrl;
@@ -314,7 +328,7 @@ fn a_watcher_stays_with_a_run_that_was_answered_by_hand_and_asks_again() {
     let child = remote_watcher(&lab, &["run", "--wait-for-answers", &item]);
     let key = run_of(&question_note(&lab, &item, 1));
     write(&lab.bin, "ask-implement", "");
-    succeeded(lab.yw(&["run", "answer", &key, "Use a zero rate."]));
+    answered_by_hand(&lab, &key, "Use a zero rate.");
     question_note(&lab, &item, 2);
     record_remote_answer(&lab, &item, &key, 2, "Include the case in the tests.");
     let output = finish_remote_watcher(child);

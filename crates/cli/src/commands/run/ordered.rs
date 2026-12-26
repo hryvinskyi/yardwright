@@ -18,16 +18,17 @@ pub(in crate::commands::run) async fn stop_as_ordered(
     Ok(())
 }
 
-/// Has the run an order names go on, as [`resume`] does. When its work did not begin again, the order
-/// is told why.
+/// Has the run an order names go on for this `aim`, as [`resume`] does. When its work did not begin
+/// again, the order is told why.
 ///
 /// # Errors
 /// Those of [`resume`].
-pub(in crate::commands::run) async fn resume_as_ordered(
+pub(in crate::commands::run) async fn go_on_as_ordered(
     order: &Carrying,
+    aim: Aim,
     ctx: &Context,
 ) -> Result<(), Failure> {
-    resume(order.run(), Some(order), ctx).await?;
+    resume(order.run(), aim, Some(order), ctx).await?;
     if !order.is_said() {
         match recorded(order, ctx)? {
             Some(record) => match not_gone_on(&record, order.why()) {

@@ -16,6 +16,7 @@ const LISTENER = {
   repository: 'web',
   room: 2,
   resting: ['r-ba9876543210'],
+  lacks: ['forge_sign_in'],
 };
 const PLACED = {
   id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, placed_at: '2026-03-02T09:00:00Z',
@@ -24,7 +25,7 @@ const PLACED = {
 test('what the server says of the machines and of what they were asked is read, and another shape is refused where it differs', () => {
   assert.deepEqual(parseControl({ listeners: [LISTENER], orders: [PLACED] }), {
     machines: [{
-      listener: LISTENER.listener, id: LISTENER.machine, host: 'alice-mac', repository: 'web', room: 2, resting: ['r-ba9876543210'],
+      listener: LISTENER.listener, id: LISTENER.machine, host: 'alice-mac', repository: 'web', room: 2, resting: ['r-ba9876543210'], lacks: ['forge_sign_in'],
     }],
     orders: [{
       id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null,
@@ -33,6 +34,7 @@ test('what the server says of the machines and of what they were asked is read, 
   /** @type {[unknown, string][]} */
   const broken = [
     [{ listeners: [{ ...LISTENER, room: -1 }], orders: [] }, '$.listeners[0].room'],
+    [{ listeners: [{ ...LISTENER, lacks: ['patience'] }], orders: [] }, '$.listeners[0].lacks[0]'],
     [{ listeners: [], orders: [{ ...PLACED, kind: 'erase' }] }, '$.orders[0].kind'],
     [{ listeners: [], orders: [{ ...PLACED, standing: 'lost' }] }, '$.orders[0].standing'],
   ];
@@ -53,6 +55,8 @@ const WORDS = [
   ['a start a machine without room keeps waiting', FULL, { kind: 'start' }, 'Waits: alice-mac has no room'],
   ['a stop, which takes no room', FULL, { kind: 'stop' }, 'Stops…'],
   ['going on, which takes room', FULL, { kind: 'resume' }, 'Waits: alice-mac has no room'],
+  ['bringing the base in', HEARD, { kind: 'bring_in_base' }, 'Brings the base in…'],
+  ['bringing the base in, which the machine refused', HEARD, { kind: 'bring_in_base', standing: 'refused' }, 'Did not bring the base in'],
   ['a request to a checkout that does not listen, though another on its machine does', DEAF, { kind: 'stop' }, 'Waits: alice-mac does not listen'],
   ['a request the machine took, which no longer waits for it to listen', DEAF, { kind: 'start', standing: 'taken' }, 'Starts on alice-mac'],
   ['a start the machine refused', HEARD, { kind: 'start', standing: 'refused' }, 'Did not start'],
@@ -158,13 +162,14 @@ test('while it is not known which machines listen, nothing is asked of one', () 
   assert.notEqual(runAsk('stop', atWork, RUN, known([], [], 'reading')).stops, null);
 });
 
-/** @type {[string, 'stop' | 'resume', import('../src/kanban-cards.js').Card | null, readonly Order[], RegExp][]} */
+/** @type {[string, 'stop' | 'resume' | 'bring_in_base', import('../src/kanban-cards.js').Card | null, readonly Order[], RegExp][]} */
 const IDLE = [
   ['a run that is over is not stopped', 'stop', over, [], /over already/],
   ['a form about a run that left the card stays about that run', 'stop', card({ ...atWork, run: run({}, { run: 'r-ba9876543210' }) }), [], /over already/],
   ['a run that opens its pull request is not stopped', 'stop', card({ ...atWork, run: run({ state: 'publishing' }) }), [], /cannot be stopped/],
   ['a run that left its pull request to people has nothing to stop', 'stop', card({ ...atWork, run: run({ state: 'waiting_for_person' }) }), [], /waits for you/],
   ['a run at work goes on without being told', 'resume', carried, [], /at work already/],
+  ['a run at work gets its base without being asked to', 'bring_in_base', carried, [], /only while its pull request waits for you/],
   ['a stop is asked for once', 'stop', atWork, [order({ kind: 'stop', run: RUN })], /asked already/],
   ['a run that was asked to stop does not go on before that is taken back', 'resume', heldUp, [order({ kind: 'stop', run: RUN })], /asked alice-mac to stop it/],
 ];
@@ -179,6 +184,12 @@ test('a run that left its pull request to people goes on with what it was told s
   const ask = runAsk('resume', card({ ...atWork, run: run({ state: 'waiting_for_person' }) }), RUN, HEARD);
   assert.equal(ask.stops, null);
   assert.match(ask.says, /what you told it, in the same pull request/);
+});
+
+test('the base is brought into a run whose pull request waits, by its machine or by the command there', () => {
+  const published = card({ ...atWork, run: run({ state: 'waiting_for_person' }) });
+  assert.equal(runAsk('bring_in_base', published, RUN, HEARD).stops, null);
+  assert.deepEqual(commands(runAsk('bring_in_base', published, RUN, known([]))), ['yw run listen', `yw run bring-in-base ${RUN}`]);
 });
 
 test('a request that ended keeps nobody from asking again, and a stop may take the place of going on', () => {

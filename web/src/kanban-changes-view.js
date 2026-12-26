@@ -5,16 +5,19 @@
  */
 
 import { byDirectory, filesLike, foldsWith, shortCommit } from './kanban-changes.js';
-import { FileChange } from './kanban-changes-file.js';
+import { FileChange, TalkApart } from './kanban-changes-file.js';
 import { Amount, plural } from './kanban-parts.js';
 import { RemarkBar } from './kanban-remark-bar.js';
 import { RemarkView, shownOf } from './kanban-remark-view.js';
+import { lineKey } from './kanban-remarks.js';
+import { ReviewersLine, talkKey, unsettled } from './kanban-reviewers-view.js';
 import { h, useLayoutEffect, useMemo, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-changes.js').Changes} Changes */
 /** @typedef {import('./kanban-item.js').Run} Run */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 /** @typedef {import('./kanban-remarks.js').Remark} Remark */
+/** @typedef {import('./kanban-reviewers.js').Talk} Talk */
 
 /**
  * How a person reads the changes of a run, kept while its window is open: how the lines lie, and which
@@ -25,11 +28,28 @@ import { h, useLayoutEffect, useMemo, useRef, useState } from './preact.js';
 /** @type {View} */
 export const PLAINLY = Object.freeze({ split: false, wrap: true, spaces: false, folds: new Map() });
 
+/** @type {readonly Talk[]} */
+const NONE = Object.freeze([]);
+
+/**
+ * What reviewers said, by the file it is on.
+ * @param {readonly Talk[]} talks
+ * @returns {ReadonlyMap<string, readonly Talk[]>}
+ */
+function byFile(talks) {
+  /** @type {Map<string, Talk[]>} */
+  const files = new Map();
+  for (const talk of talks) {
+    files.set(talk.path, [...(files.get(talk.path) ?? []), talk]);
+  }
+  return files;
+}
+
 /**
  * The files, by their directories.
- * @param {{ files: Changes['files'], find: string, look: (find: string) => void, go: (path: string) => void, remarks: readonly Remark[] }} props
+ * @param {{ files: Changes['files'], find: string, look: (find: string) => void, go: (path: string) => void, remarks: readonly Remark[], talks: ReadonlyMap<string, readonly Talk[]> }} props
  */
-const Tree = ({ files, find, look, go, remarks }) => h(
+const Tree = ({ files, find, look, go, remarks, talks }) => h(
   'nav',
   { class: 'tree', 'aria-label': 'Changed files' },
   h('input', {
@@ -51,10 +71,12 @@ const Tree = ({ files, find, look, go, remarks }) => h(
     directory === '' ? null : h('p', { class: 'tree__dir' }, directory),
     h('ul', {}, inside.map(({ name, file }) => {
       const written = remarks.filter(({ path }) => path === file.path).length;
+      const said = unsettled(talks.get(file.path) ?? NONE).length;
       return h('li', { key: name }, h(
         'button',
         { type: 'button', onClick: () => go(file.path) },
         h('span', { class: 'tree__name' }, name),
+        said === 0 ? null : h('span', { class: 'k k--said', title: `${plural(said, 'open conversation')} of reviewers` }, said),
         written === 0 ? null : h('span', { class: 'k', title: plural(written, 'remark') }, written),
         h(Amount, file),
       ));
@@ -81,13 +103,15 @@ const Wait = () => h('p', { class: 'dim changes__wait', role: 'status' }, 'Readi
  *   item: import('./kanban-item.js').Item,
  *   run: Run,
  *   feed: import('./kanban-feed.js').FeedState,
- *   changes: import('./kanban-changes-feed.js').ChangesState,
+ *   changes: import('./kanban-changes-feed.js').Latest<Changes>,
+ *   reviewers: import('./kanban-changes-feed.js').Latest<import('./kanban-reviewers.js').Reviewers>,
  *   writable: boolean,
  *   view: View,
  *   lay: (change: Partial<View>) => void,
+ *   now: Date,
  * }} props
  */
-export function ChangesView({ changes: { status, changes }, ...props }) {
+export function ChangesView({ changes: { status, value: changes }, ...props }) {
   const { kanban, run, feed } = props;
   if (changes !== null && feed.changed !== null) {
     return h(Read, { ...props, changes, status });
@@ -111,8 +135,8 @@ export function ChangesView({ changes: { status, changes }, ...props }) {
     : { title: 'Nothing is kept of what this run changed', text: 'It committed nothing, its machine did not send it, or it was removed with the steps of old runs.' });
 }
 
-/** @param {Omit<Parameters<typeof ChangesView>[0], 'changes'> & { changes: Changes, status: import('./kanban-changes-feed.js').ChangesState['status'] }} props */
-function Read({ kanban, item, run, feed, changes, status, writable, view, lay }) {
+/** @param {Omit<Parameters<typeof ChangesView>[0], 'changes'> & { changes: Changes, status: import('./kanban-changes-feed.js').Latest<Changes>['status'] }} props */
+function Read({ kanban, item, run, feed, changes, reviewers, status, writable, view, lay, now }) {
   const [find, look] = useState('');
   const files = useRef(/** @type {HTMLDivElement | null} */ (null));
   const folds = useMemo(() => foldsWith(view.folds, changes.files), [view.folds, changes]);
@@ -122,6 +146,8 @@ function Read({ kanban, item, run, feed, changes, status, writable, view, lay })
     }
   }, [folds]);
   const paths = useMemo(() => changes.files.map(({ path }) => path), [changes]);
+  const talks = useMemo(() => byFile(reviewers.value?.talks ?? []), [reviewers.value]);
+  const talksElsewhere = [...talks].flatMap(([path, some]) => (paths.includes(path) ? [] : some));
   /** @type {import('./kanban-remark-view.js').Writing} */
   const writing = {
     commit: changes.head,
@@ -175,18 +201,25 @@ function Read({ kanban, item, run, feed, changes, status, writable, view, lay })
         h('button', { type: 'button', class: 'mini', onClick: () => fold(paths, !allFolded) }, allFolded ? 'Open all' : 'Fold all'),
       ),
     ),
-    h(Tree, { files: seen, find, look, go, remarks: writing.remarks }),
+    h(Tree, { files: seen, find, look, go, remarks: writing.remarks, talks }),
     h(
       'div',
       { ref: files, class: 'changes__files' },
+      h(ReviewersLine, { reviewers, again: kanban.readReviewers }),
+      talksElsewhere.length === 0 ? null : h(
+        'section',
+        { class: 'dfile', 'aria-label': 'Reviewers on other files' },
+        h('p', { class: 'dfile__none' }, 'Reviewers said this on files that the run does not change any more.'),
+        talksElsewhere.map((talk) => h(TalkApart, { key: talkKey(talk), talk, writing, now })),
+      ),
       elsewhere.length === 0 ? null : h(
         'section',
         { class: 'dfile', 'aria-label': 'Remarks on other files' },
         h('p', { class: 'dfile__none' }, 'These remarks are on files that the run does not change any more.'),
-        elsewhere.map((remark) => h(RemarkView, { key: `${remark.path} ${remark.side} ${remark.line} ${remark.commit}`, remark, writing, where: `${remark.path}, line ${remark.line}` })),
+        elsewhere.map((remark) => h(RemarkView, { key: lineKey(remark), remark, writing, where: `${remark.path}, line ${remark.line}` })),
       ),
       seen.map((file) => h(FileChange, {
-        key: file.path, id: idOf(file.path), file, folded: isFolded(file.path), fold: () => fold([file.path], !isFolded(file.path)), reading: view, writing,
+        key: file.path, id: idOf(file.path), file, folded: isFolded(file.path), fold: () => fold([file.path], !isFolded(file.path)), reading: view, writing, talks: talks.get(file.path) ?? NONE, now,
       })),
       changes.tally.files === 0 ? h('p', { class: 'dim' }, 'What the run committed leaves every file as it was.') : null,
       unnamed > 0 ? h('p', { class: 'dim' }, `${plural(unnamed, 'more file')} changed. Read the rest in the repository.`) : null,

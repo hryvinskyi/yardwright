@@ -226,17 +226,21 @@ fn control(browser: &Browser) -> Value {
     browser.read("/ui/api/run-control").unwrap()
 }
 
-/// Asks for a run of the item with "My agents", in the one checkout that listens. The order's id.
-fn ask_to_start(browser: &Browser, item: u64, areas: &[&str]) -> u64 {
+/// A run of the item with "My agents", in the one checkout that listens, as the board asks for it.
+fn start_of(browser: &Browser, item: u64, areas: &[&str]) -> Value {
     let control = control(browser);
     let listeners = control["listeners"].as_array().unwrap();
     assert_eq!(listeners.len(), 1, "{control}");
     let read = browser.read(&format!("/ui/api/kanban/items/{item}"));
-    let order = json!({
+    json!({
         "kind": "start", "item": item, "areas": areas, "listener": listeners[0]["listener"],
         "seen": read.unwrap()["digest"],
-    });
-    ask(browser, &order)
+    })
+}
+
+/// Asks for such a run. The order's id.
+fn ask_to_start(browser: &Browser, item: u64, areas: &[&str]) -> u64 {
+    ask(browser, &start_of(browser, item, areas))
 }
 
 fn ask(browser: &Browser, order: &Value) -> u64 {
@@ -276,6 +280,73 @@ fn at_work(lab: &Lab, item: &str) -> String {
     thread::spawn(move || run.wait());
     until("the agent works", || lab.bin.join("agent").exists());
     Lab::key_in(&line)
+}
+
+/// Commits `notes.md` with this text on the branch `release/2`, here and at the remote.
+fn released(lab: &Lab, notes: &str) {
+    write(&lab.api, "notes.md", notes);
+    let remote = lab.remote();
+    for args in [
+        &["checkout", "-q", "-B", "release/2"][..],
+        &["add", "notes.md"],
+        &["commit", "-q", "-m", "notes"],
+        &["push", "-q", remote.to_str().unwrap(), "release/2"],
+    ] {
+        git(&lab.api, args);
+    }
+}
+
+#[test]
+fn a_run_asked_for_from_another_branch_works_from_it_proposes_to_it_and_stays_with_it() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let (reference, item) = new_item(&lab, 211);
+    released(&lab, "One\n");
+    git(&lab.api, &["checkout", "-q", "main"]);
+    let mut listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    let mut order = start_of(&browser, item, &[]);
+    order["base"] = json!("release/2");
+    ask(&browser, &order);
+    let key = listener.started(item);
+    until("the pull request is open", || {
+        stands(&lab, item, &key) == Some(yw_domain::run::RunState::WaitingForPerson)
+    });
+    let opened = fs::read_to_string(lab.bin.join("opened")).unwrap();
+    assert_eq!(opened, "release/2 ready");
+    let notes = || {
+        let file = format!("{}:notes.md", lab.branch(&reference));
+        git(&lab.remote(), &["show", &file])
+    };
+    assert_eq!(notes(), "One\n");
+
+    git(&lab.api, &["checkout", "-q", "release/2"]);
+    released(&lab, "Two\n");
+    git(&lab.api, &["checkout", "-q", "main"]);
+    let brought = lab.yw(&["run", "bring-in-base", &key]);
+    assert!(brought.status.success(), "{}", text(&brought.stderr));
+    assert_eq!(notes(), "Two\n");
+}
+
+#[test]
+fn a_machine_whose_gh_is_not_signed_in_says_so_until_it_is() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let signed_out = lab.bin.join("signed-out");
+    fs::write(&signed_out, "").unwrap();
+    let mut listener = Listener::start(&lab, &[]);
+    listener.says("gh is not signed in here");
+    let browser = browser(&lab);
+    let lacks = || control(&browser)["listeners"][0]["lacks"].clone();
+    assert_eq!(lacks(), json!(["forge_sign_in"]));
+    fs::remove_file(signed_out).unwrap();
+    let signed_in = Instant::now();
+    until("the board knows", || lacks() == json!([]));
+    assert!(
+        signed_in.elapsed() < Duration::from_secs(40),
+        "the person waits for it with the form open"
+    );
+    listener.says("gh is ready");
 }
 
 #[test]

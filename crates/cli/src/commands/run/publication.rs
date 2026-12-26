@@ -220,9 +220,12 @@ pub(super) async fn intent(
     };
     let replaces = replaced(record);
     let prepared = clock.account(
-        rounds
-            .publisher
-            .prepare_checked(place, &rounds.settings.base, &target),
+        rounds.publisher.prepare_checked(
+            place,
+            &rounds.settings.base,
+            &target,
+            rounds.settings.referred(issues),
+        ),
         record,
     );
     match prepared {
@@ -648,7 +651,13 @@ fn dispatch(
             return Ok(());
         }
         match clock.account(
-            publisher.push_checked(place, &settings.base, target, replaced(record).as_ref()),
+            publisher.push_checked(
+                place,
+                &settings.base,
+                target,
+                replaced(record).as_ref(),
+                settings.referred(&target.issues),
+            ),
             record,
         ) {
             Ok(Some(base)) => {
@@ -730,7 +739,10 @@ fn dispatch(
         attempt.phase = PublicationPhase::Create;
     }
     checkpoint(journal, record)?;
-    match clock.account(forge.open_checked(target), record) {
+    match clock.account(
+        forge.open_checked(target, settings.pull_request.draft),
+        record,
+    ) {
         Ok(pull) => found(journal, record, pull, true),
         Err(
             error @ (yw_run::ForgeError::CreateRefused { .. }

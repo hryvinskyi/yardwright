@@ -24,6 +24,31 @@ pub struct Report {
     pub reply: String,
 }
 
+impl Report {
+    /// Whether it names the file at `path`, by the whole of its path in the repository.
+    pub fn names(&self, path: &str) -> bool {
+        self.assumptions
+            .iter()
+            .chain([&self.summary, &self.reply])
+            .any(|text| {
+                text.match_indices(path).any(|(at, _)| {
+                    let before = text.get(..at).and_then(|text| text.chars().next_back());
+                    let mut after = text.get(at + path.len()..).unwrap_or_default().chars();
+                    // A full stop after a path ends the sentence, unless more of a name follows it.
+                    let goes_on = match after.next() {
+                        Some('.') => after.next().is_some_and(is_of_a_path),
+                        next => next.is_some_and(is_of_a_path),
+                    };
+                    !goes_on && !before.is_some_and(|before| before == '.' || is_of_a_path(before))
+                })
+            })
+    }
+}
+
+fn is_of_a_path(character: char) -> bool {
+    character.is_alphanumeric() || matches!(character, '/' | '_' | '-')
+}
+
 /// What an implementer asks the person who runs it: one to five questions of one to 300 characters.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(into = "Vec<String>")]
