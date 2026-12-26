@@ -765,7 +765,8 @@ all of this in one transaction, so it happens whole or not at all:
 - each hold of theirs on a slot ends, their places in slot queues and the offers to them go, and a freed slot is offered
   to the next member waiting (`slot_force_released`, cause `member_removed`);
 - each hold of their worktree pools ends (`worktree_released`, cause `member_removed`);
-- what their managed runs did, step by step, and what they changed is deleted: nobody else may read it;
+- what their managed runs did, step by step, what was said to those runs, what they changed, and each story of a change
+  that only the member could read is deleted: nobody else may read it;
 - what they asked of their machines in the browser is deleted, and their machines no longer count as listening;
 - they are marked removed (`member_removed`) and leave `GET /v1/members`;
 - yw tells the project, in one message from yw addressed to everyone, what was released (the first 20 of each
@@ -810,6 +811,7 @@ checkpointed.
 | A file sent ahead of a note that never came | 24 to 48 hours |
 | Which items a member follows, and what news they read | until the member is removed |
 | Where a managed run last stood, how it ended and why | for good |
+| The story of a managed run's change: why it was made and what it brings | for good when every member may read it (`describe = true`); otherwise until its member is removed |
 | What a managed run did, step by step, and what it changed | 30 days after the run ended; 90 days after its last report when it never said that it ended; until its member is removed, when that comes first. In a project that moved to another server too |
 | What a member asked of their machine in the browser | until it is carried out or its member puts it away; when it came to nothing, 7 days after it was refused or could no longer be taken or answered for. In a project that moved to another server too |
 | A day's report of a member's machine | as long as the events of that day (90 days) |
@@ -1224,13 +1226,29 @@ A run keeps its pool worktree while it waits. Count that when you size the pool.
 
 `describe = true` under `[run]` names the pull request and the first commit by the line the implementer gives for the
 whole change. The item's title stands there when the implementer gives none, or one that would close an issue or name a
-path of this machine. The body starts with the implementer's summary, the choices it made and the names of the checks
-that passed. What the implementer says of its turn, such as why it left a finding or what it could not run, goes to
-the reviewer and stays in the run's journal (`reply` in `run.json`). It is off by default, because an item can hold what the repository's readers should not see. yw cuts the
-paths of the worktree and the checkout out of the text, changes phrases that would close an issue, and notifies nobody
-the text names.
+path of this machine. It is off by default, because an item can hold what the repository's readers should not see.
+
+The body tells the story of the change first, so that a person understands it without the diff:
+
+- **Why**: why the change is made, in a sentence or two.
+- **What changed**: up to five things that a person who uses the project gets.
+- **Checked**: the names of the checks that passed, six at most, and how many more there are.
+
+Everything else is folded at the end: the run and the commit it checked, the work items, the related issues, the
+choices the implementer made and its full summary. When the implementer told neither a why nor a change, the body
+starts with its summary, its choices and the names of the checks, and nothing is folded.
+
+What the implementer says of its turn, such as why it left a finding or what it could not run, goes to the reviewer and
+stays in the run's journal (`reply` in `run.json`). yw cuts the paths of the worktree, the checkout and your home
+directory out of the text, changes phrases that would close an issue, and notifies nobody the text names.
+
 After a fix round the run rewrites the text only if nobody has edited it. If GitHub refuses that, the run's line says so
 and `yw run resume <run>` tries again.
+
+The story also stands in the item's window on the board and at the top of `yw run log <run>`, from the moment the pull
+request is open. After a fix round both tell the new story once it is published, also where the text of the pull request
+stayed as a person wrote it. With `describe = true` every member of the project reads the story in the window. Without
+it the pull request says nothing of it, and only the member who runs the work reads it there.
 
 ### Choose how the pull request opens
 
@@ -1243,7 +1261,8 @@ template = true                    # have the implementer fill the repository's 
 - **`draft`** opens the pull request as a draft. You mark it ready on GitHub; yw never does. While it is a draft, a run
   with `[run.ci]` posts no `comment`.
 - **`template`** gives the implementer the repository's template for pull requests, and its account of the work follows
-  that template's headings. It needs `describe = true`, since that account is what `describe` puts into the pull request.
+  that template's headings instead of *Why* and *What changed*. It needs `describe = true`, since that account is what
+  `describe` puts into the pull request. The item's window tells the story all the same.
   The template is read from the commit the work starts from: `pull_request_template.md` in `.github`, else at the top,
   else in `docs`, in capitals or not. A repository without one, or with one longer than 16 KiB, gets the account as
   without `template`.
@@ -1826,8 +1845,9 @@ The numbers of events and of tracker actions change.
 
 **What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed
 runs did step by step, what they changed, what they took and why they stopped, which only the member who ran them may
-read, what members asked of their machines in the browser, and the search index, which the other server makes again within
-seconds of the import.
+read, the stories of their changes, what members asked of their machines in the browser, and the search index, which the
+other server makes again within seconds of the import. A run still at work tells the other server its story with its next
+report. The story of a run that is over does not come back.
 
 ### Before you start
 

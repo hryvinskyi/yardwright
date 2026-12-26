@@ -10,7 +10,8 @@ use yw_client::worktree_pool::{marker_file, read_settings};
 use yw_run::{Run, Workplace};
 use yw_run_local::{Stage, StageEvent, StageResult, Trees, WorktreeMode};
 
-use super::super::journal::{Journal, Record};
+use super::super::journal::Journal;
+use super::super::journal::record::Record;
 use super::super::lease::Lease;
 use super::{begin_stage, checkpoint, runs_root};
 use crate::context::{Connection, Context};

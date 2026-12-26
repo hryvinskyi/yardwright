@@ -89,6 +89,24 @@ fn conflicts_with_the_base_are_settled_by_the_agent_and_no_mark_of_them_is_publi
     );
 }
 
+#[test]
+fn the_answer_of_an_agent_that_settled_a_conflict_tells_the_change_from_then_on() {
+    let script = format!(
+        "1) echo 'fn refund() {{ skip_zero() }}' > refund.rs; echo 'Skipped refunds of zero.' ;;\n\
+         *) echo 'fn refund() {{ skip_zero(); log() }}' > refund.rs; {TELLS_WHY} ;;"
+    );
+    let mut factory = Factory::new(&script, APPROVE, 0);
+    let progress = factory.work();
+    let base = base_gets(&factory, "refund.rs", "fn refund() { log() }\n");
+
+    let asked = asked_for(&mut factory, &base, progress);
+    let progress = factory.go_on(asked, |_| {});
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(progress.summary, "Skipped them.");
+    assert_eq!(progress.why, "They cost a fee.");
+    assert_eq!(progress.changes, ["Refunds of zero are free."]);
+}
+
 /// Has an agent change the last line of `notes.md`, which begins with the line `first` and has these
 /// git `attributes`, and settle its conflict with the base by leaving the marks at first. Answers how
 /// often the agent worked and what is published then.

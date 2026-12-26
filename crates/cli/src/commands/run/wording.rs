@@ -3,7 +3,7 @@
 
 use yw_run::{Failure, Limit, State, Unfinished};
 
-use super::journal::Record;
+use super::journal::record::Record;
 
 /// Why the run stopped or waits, for the person who runs it; none when its state says all there is.
 pub(super) fn why(record: &Record) -> Option<String> {

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { Meta } from '../src/kanban-card-parts.js';
 import { RunWhy } from '../src/kanban-run-view.js';
-import { MAC, bob, card, claim, held, known, machine, run, standing } from './kanban-sample.js';
+import { MAC, bob, card, claim, held, itemRun, known, machine, run, standing } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-cards.js').Card} Card */
 /** @typedef {import('../src/kanban-runs.js').RunState} RunState */
@@ -67,18 +67,7 @@ test('only a run that has work left is said to have stopped with its machine', (
   /** @param {RunState} state */
   const why = (state) => textsOf(RunWhy({
     control: resting,
-    run: {
-      run: run().run,
-      machine: MAC,
-      spending: null,
-      holder: bob,
-      mine: true,
-      standing: standing({ state }),
-      reason: null,
-      started: NOW,
-      ended: null,
-      steps: 'kept',
-    },
+    run: itemRun({ standing: standing({ state }) }),
   }));
   assert.match(why('implementing').join(''), /^Its work stopped on alice-mac/);
   assert.deepEqual(why('waiting_for_person'), []);

@@ -20,12 +20,14 @@ use yw_run_local::{
 
 use super::super::agents::run_variable;
 use super::super::diagnostics::run_file;
-use super::super::journal::{Journal, Opened, OpenedHold, OpenedStage, Record, Removal};
+use super::super::journal::record::Record;
+use super::super::journal::{Journal, Opened, OpenedHold, OpenedStage, Removal};
 use super::super::order::{Refusal, places};
 use super::found::Found;
+use super::reviewed::{settle_a_review, waits_for_a_review};
+use super::runs_root;
 use super::stop::signals;
 use super::tree::{linked_tree, pooled};
-use super::{runs_root, settle_a_review, waits_for_a_review};
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 

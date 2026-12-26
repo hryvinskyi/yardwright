@@ -152,6 +152,7 @@ async fn seed_run(store: &Arc<dyn Store>) {
             .unwrap(),
             machine: None,
             spending: None,
+            story: None,
         },
         started_at: at(1),
         reported_at: at(1),

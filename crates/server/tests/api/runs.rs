@@ -24,13 +24,18 @@ fn report(seq: u64, state: &str, item: u64) -> Value {
 }
 
 #[tokio::test]
-async fn a_report_is_taken_once_and_the_log_tells_everybody_the_state_without_the_reason() {
+async fn a_report_is_taken_once_and_the_log_tells_everybody_the_state_and_no_text_of_it() {
     let world = World::new().await;
     let alice = world.project("acme", "alice").await;
     let bob = world.member(&alice, "bob", Role::Member).await;
     let item = world.item(&alice, None, "Round the bill").await;
+    let mut told = report(7, "checking", item);
+    told["story"] = json!({
+        "title": "Round the bill", "why": "Cents get lost.", "changes": [], "checks": [],
+        "pull": "acme/widgets#7", "shared": true,
+    });
     for taken in [true, false] {
-        let answer = world.put(&bob, RUN, report(7, "checking", item)).await;
+        let answer = world.put(&bob, RUN, told.clone()).await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
         assert_eq!(answer.body, json!({"seq": 7, "taken": taken}));
     }
@@ -48,7 +53,9 @@ async fn a_report_is_taken_once_and_the_log_tells_everybody_the_state_without_th
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0]["run"], "r-0123456789ab");
     assert_eq!(told[0]["state"], "checking");
-    assert_eq!(told[0].get("reason"), None);
+    for text in ["The disk is full", "Cents get lost."] {
+        assert!(!log.body.to_string().contains(text), "{}", log.body);
+    }
 }
 
 #[tokio::test]
@@ -86,6 +93,17 @@ async fn a_report_that_breaks_a_rule_is_refused_naming_the_field() {
             RUN,
             with("spending", json!({"time_ms": {"taken": 1}})),
             "spending.cost_micros",
+        ),
+        (
+            RUN,
+            with(
+                "story",
+                json!({
+                    "title": "", "why": "a".repeat(401), "changes": [], "checks": [],
+                    "pull": "acme/widgets#7",
+                }),
+            ),
+            "story",
         ),
     ] {
         let answer = world.put(&alice, path, body).await;

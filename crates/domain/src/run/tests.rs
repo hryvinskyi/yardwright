@@ -1,7 +1,9 @@
 use super::listener::RunMachine;
 use super::spending::Amount;
+use super::story::{PublishedStory, Story};
 use super::*;
 use crate::report::MachineId;
+use crate::review::PrRef;
 use crate::session::HostName;
 use crate::testing::{ALICE, BOB, at};
 
@@ -33,6 +35,16 @@ fn report(seq: u64) -> RunReport {
         items: items(Some(0)),
         machine: None,
         spending: None,
+        story: None,
+    }
+}
+
+/// The story of a change made because of `why`.
+fn story(why: &str, shared: bool) -> PublishedStory {
+    PublishedStory {
+        story: Story::new("Skip refunds", why, &[], &[]).unwrap(),
+        pull: PrRef::parse("acme/widgets#7").unwrap(),
+        shared,
     }
 }
 
@@ -191,6 +203,46 @@ fn a_later_report_moves_the_run_when_others_see_it_differ() {
 }
 
 #[test]
+fn a_story_moves_the_run_when_the_one_others_read_differs() {
+    let told = |seq, story| RunReport {
+        story,
+        ..report(seq)
+    };
+    let shared = |why| Some(story(why, true));
+    let kept_back = |why| Some(story(why, false));
+    for (before, after, moved) in [
+        (None, shared("They cost."), true),
+        (shared("They cost."), shared("They cost a fee."), true),
+        (shared("They cost."), kept_back("They cost."), true),
+        (kept_back("They cost."), shared("They cost."), true),
+        (shared("They cost."), shared("They cost."), false),
+        (
+            kept_back("They cost."),
+            kept_back("They cost a fee."),
+            false,
+        ),
+    ] {
+        let decided = decide_report(Some(&told(1, before.clone())), &told(2, after.clone()));
+        assert_eq!(
+            decided,
+            Reported::Taken { moved },
+            "{before:?} to {after:?}"
+        );
+    }
+}
+
+#[test]
+fn a_story_is_told_to_another_member_only_when_it_is_shared() {
+    for shared in [false, true] {
+        let mut run = kept("r-1", ALICE, 0, 0, None);
+        run.report.story = Some(story("They cost a fee.", shared));
+        let theirs = run.clone().as_read_by(BOB).report.story;
+        assert_eq!(theirs, run.report.story.clone().filter(|_| shared));
+        assert_eq!(run.clone().as_read_by(ALICE).report, run.report);
+    }
+}
+
+#[test]
 fn the_machine_a_run_works_on_and_what_it_took_are_told_to_its_own_member_alone() {
     let mut run = kept("r-1", ALICE, 0, 0, None);
     run.report.machine = Some(alice_mac());
@@ -208,11 +260,11 @@ fn an_amount_no_browser_holds_exactly_is_the_largest_it_does() {
 }
 
 #[test]
-fn a_report_that_names_no_machine_and_no_spending_is_read_and_written_without_them() {
+fn a_report_that_names_no_machine_no_spending_and_no_story_is_read_and_written_without_them() {
     let written = serde_json::to_value(report(1)).unwrap();
     assert_eq!(
-        (written.get("machine"), written.get("spending")),
-        (None, None)
+        ["machine", "spending", "story"].map(|field| written.get(field)),
+        [None; 3]
     );
     assert_eq!(
         serde_json::from_value::<RunReport>(written).unwrap(),

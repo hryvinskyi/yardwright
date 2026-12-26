@@ -268,6 +268,11 @@ impl RunRows for MemoryTx {
         steps.retain(|key, _| stays(key));
         words.retain(|key, _| stays(key));
         changes.retain(|key, _| stays(key));
+        for (key, run) in runs.iter_mut() {
+            if key.0 == project && run.member == member {
+                run.report.story.take_if(|story| !story.shared);
+            }
+        }
         Ok(())
     }
 }

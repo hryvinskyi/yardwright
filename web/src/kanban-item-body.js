@@ -16,6 +16,7 @@ import { nextSteps, recordsPulls } from './kanban-next-steps.js';
 import { Anchor, Block, Icon, Linked } from './kanban-parts.js';
 import { Relations, Waits } from './kanban-relations-view.js';
 import { Runs } from './kanban-run-view.js';
+import { ItemStory } from './kanban-story-view.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
@@ -92,6 +93,7 @@ export function ItemBody(props) {
         ? h('div', { class: 'callout' }, h('p', {}, h('b', {}, 'The tracker closed it, and a claim still holds it. '), h('a', { class: 'mini', href: claimPage(card).href }, 'See the claim')))
         : null,
       h(Facts, { kanban, item, card, writable, now }),
+      h(ItemStory, { item, open: kanban.open }),
       h(Runs, { kanban, item, card, control: state.control, writable, now }),
       h(Waits, { kanban, item, card, writable, now }),
       editing && board !== null

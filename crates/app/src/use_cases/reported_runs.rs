@@ -170,6 +170,7 @@ mod tests {
             .unwrap(),
             machine: None,
             spending: None,
+            story: None,
         }
     }
 

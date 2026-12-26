@@ -1,5 +1,6 @@
 //! The rules of a run, over runs walked to each state by the steps that lead there.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use time::Duration;
@@ -639,16 +640,28 @@ fn an_agent_that_breaks_off_is_started_again_three_times_in_a_row_and_takes_no_f
 #[test]
 fn an_implementers_closing_answer_is_read_or_refused_and_never_guessed() {
     let done = read_report(
-        r#"{"title":" Skip refunds of zero ","summary":" Skipped refunds of zero. ","assumptions":["A refund of exactly zero only."," "],"questions":[],"reply":" The finding holds. "}"#,
+        r#"{"title":" Skip refunds of zero ","why":" They cost a fee. ","changes":[" Refunds of zero are free. "," "],"summary":" Skipped refunds of zero. ","assumptions":["A refund of exactly zero only."," "],"questions":[],"reply":" The finding holds. "}"#,
     )
     .unwrap();
     assert_eq!(
         done,
         Said::Done(Report {
             title: "Skip refunds of zero".to_owned(),
+            why: "They cost a fee.".to_owned(),
+            changes: vec!["Refunds of zero are free.".to_owned()],
             summary: "Skipped refunds of zero.".to_owned(),
             assumptions: vec!["A refund of exactly zero only.".to_owned()],
             reply: "The finding holds.".to_owned(),
+        })
+    );
+    // A session that began before some of the fields were asked for answers without them.
+    let earlier =
+        read_report(r#"{"summary":"Skipped them.","assumptions":[],"questions":[]}"#).unwrap();
+    assert_eq!(
+        earlier,
+        Said::Done(Report {
+            summary: "Skipped them.".to_owned(),
+            ..Report::default()
         })
     );
     let asking = read_report(
@@ -1004,6 +1017,52 @@ fn an_items_words_are_data_its_text_cannot_end() {
     assert!(prompt.contains("- `cargo test`"));
     assert!(prompt.contains("Do not commit and do not push"));
     assert!(prompt.contains("`questions`, empty when you did the work"));
+}
+
+#[test]
+fn an_implementer_must_say_why_and_what_changed_and_is_refused_for_no_length_of_it() {
+    let schema: serde_json::Value = serde_json::from_str(IMPLEMENT_SCHEMA).unwrap();
+    let properties = schema["properties"].as_object().unwrap();
+    let text = serde_json::json!({"type": "string"});
+    assert_eq!(properties["why"], text);
+    assert_eq!(
+        properties["changes"],
+        serde_json::json!({"type": "array", "items": text})
+    );
+    let required: BTreeSet<&str> = schema["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    assert_eq!(required, properties.keys().map(String::as_str).collect());
+}
+
+#[test]
+fn an_implementer_hears_what_the_why_and_the_changes_are_whatever_it_is_given_to_do() {
+    for (assignment, goes_on) in [
+        (Assignment::Item, false),
+        (Assignment::Answers, false),
+        (Assignment::FailedChecks, true),
+        (Assignment::RefusedOnForge, true),
+        (Assignment::Findings, true),
+        (Assignment::Words, true),
+        (Assignment::Conflicts, true),
+    ] {
+        let prompt = implementer_prompt(&item(), assignment, &[], Given::default());
+        for told in [
+            "`why`, ",
+            "at most two sentences and 400 characters",
+            "`changes`, up to 5 entries of at most 200 characters",
+        ] {
+            assert_eq!(prompt.matches(told).count(), 1, "{assignment:?}: {prompt}");
+        }
+        assert_eq!(
+            prompt.contains("say nothing of this round"),
+            goes_on,
+            "{assignment:?}: {prompt}"
+        );
+    }
 }
 
 #[test]

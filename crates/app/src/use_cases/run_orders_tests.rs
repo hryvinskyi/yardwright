@@ -188,6 +188,7 @@ impl Scene {
             .unwrap(),
             machine: host.map(machine),
             spending: None,
+            story: None,
         };
         let runs = ReportedRuns::new(&self.env.deps);
         runs.report(&who.actor, key(run), report).await.unwrap();

@@ -610,7 +610,7 @@ budget_usd = 10.0                  # what the agents may spend, where the progra
 base = "origin/main"               # what the branch starts from and the pull request goes into (default origin/main)
 commands = ["cargo fmt"]           # commands the implementer may run beside the checks' own
 variables = ["DATABASE_URL"]       # environment variables those commands get beside the ones every run passes on
-describe = false                   # put the implementer's title and account of the work into the pull request (default false)
+describe = false                   # tell in the pull request why the change is made and what it brings (default false)
 
 [run.pull_request]
 draft = false                      # open the pull request as a draft (default false)
@@ -807,7 +807,7 @@ In a checkout of the run's project:
 
 ```sh
 yw run status                                   # one line per run of this project on this machine; settles merged and closed pull requests
-yw run log r-3f9c0a1b2d4e                       # what the run did, step by step, and what its programs printed
+yw run log r-3f9c0a1b2d4e                       # why and what it changed, what it did, and what its programs printed
 yw run log r-3f9c0a1b2d4e --output 4            # all that one of them printed, by its number in that list
 yw run tree r-3f9c0a1b2d4e                      # where its work can be looked at; --close removes what was opened
 yw run stop r-3f9c0a1b2d4e                      # end its agent or check
@@ -877,10 +877,12 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
 
 A run's journal is under the state directory (see [Configuring a client](#configuring-a-client)), in `runs/`.
 While a run is at work, `yw` tells the server its state, whether the machine holds it up, its round, how many checks
-passed and why it stopped. The team sees all but the reason on the Kanban screen, and you alone see the reason. The run
-never waits for the server to hear this: the server hears the latest state once it answers again. A run in a pool
-worktree still stops after 30 minutes without the server (see [Recover a run](docs/operations.md#recover-a-run)). A run
-that ends waits up to 10 seconds for the server, and the next `yw run status` in the project sends what it has not heard.
+passed and why it stopped. The team sees all but the reason on the Kanban screen, and you alone see the reason. Once
+the pull request is open, the server also hears why the change is made, what it brings and which checks passed. The
+team reads that with `describe = true`, and otherwise you alone do. The run never waits for the server to hear this: the
+server hears the latest state once it answers again. A run in a pool worktree still stops after 30 minutes without the
+server (see [Recover a run](docs/operations.md#recover-a-run)). A run that ends waits up to 10 seconds for the server,
+and the next `yw run status` in the project sends what it has not heard.
 
 `yw` also sends the server what the run did, step by step: what its agents and their helpers said, the commands they ran
 and what those printed, the beginning of each file they read, what their searches and other tools answered, the lines
@@ -987,16 +989,14 @@ Whoever has your yw token can sign in as you and ask them too: see
 
 ### Read the results in a script
 
-Use `yw --json run preflight` for local findings, `yw --json run status` for summaries and
-`yw --json run log <run>` for events and stage results. Unknown costs and missing model reports
-appear as `null`. Status can update claims. Use the log to inspect one run without settling it.
-`yw run` exits 0
-once the run has ended, whatever the end: its last line says how. It exits 2 when the run cannot start (no checkout, no
-`run.toml`, an invalid one, no agent program it may start), 1 when the run is at work in another process or `yw run
-answer` names a run that asks nothing, and 3 when the server cannot be reached. `yw run listen` exits 0 when a signal
-ended it, 1 when the checkout listens already, 2 when no run could start in the checkout or your token was revoked, and
-3 when the server is too old for it or cannot be reached as it starts. Once it listens, it waits out a server that does
-not answer.
+Use `yw --json run preflight` for local findings, `yw --json run status` for summaries and `yw --json run log <run>` for
+the story of the change (`story`), events and stage results. Unknown costs and missing model reports appear as `null`.
+Status can update claims. Use the log to inspect one run without settling it. `yw run` exits 0 once the run has ended,
+whatever the end: its last line says how. It exits 2 when the run cannot start (no checkout, no `run.toml`, an invalid
+one, no agent program it may start), 1 when the run is at work in another process or `yw run answer` names a run that
+asks nothing, and 3 when the server cannot be reached. `yw run listen` exits 0 when a signal ended it, 1 when the
+checkout listens already, 2 when no run could start in the checkout or your token was revoked, and 3 when the server is
+too old for it or cannot be reached as it starts. Once it listens, it waits out a server that does not answer.
 
 ### What an agent of a run may do
 
@@ -1395,8 +1395,11 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   project publishes; the form says so before you send it. Dropping an item closes its issue as not planned. A
   [run](#runs-a-work-item-taken-to-a-pull-request) moves its card by itself: the card says where the run stands, which
   round it is on and how many of its checks passed. A card opens the item in a window over the board. There you also
-  change what the item is part of, its subtasks, what it waits for and its links, and you see its runs. Only you see
-  there why a run of yours stopped, and what its agent did: every step as it happens, with a filter, a search and a line
+  change what the item is part of, its subtasks, what it waits for and its links, and you see its runs. Once a run opened
+  its pull request, the story of the change stands above them: why it is made, what it brings, what was checked and
+  where the pull request stands. The team reads it when the run may
+  [describe its work](docs/operations.md#describe-the-work-in-the-pull-request). Only you see there why a run of yours
+  stopped, and what its agent did: every step as it happens, with a filter, a search and a line
   that says what the agent does now. The arrows beside *You said* go between your own words to the agent. A helper the
   agent started has its own steps and its own address. *Changes* shows the files the run changed, in one column or side
   by side, and the name of a file in a step opens it there. *Output* shows all that the run's agents and checks printed,

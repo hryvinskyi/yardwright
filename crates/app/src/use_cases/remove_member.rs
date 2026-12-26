@@ -49,12 +49,12 @@ pub struct RemovedMember {
 /// operator of the service, in one transaction: they are marked removed first, so whatever the
 /// rest of the removal tells other members already treats them as gone; every token of theirs is
 /// revoked and every browser session ended; the token they stored for the outside tracker is
-/// deleted, so nothing is done there in their name; the steps of their runs, which nobody else may
-/// read, are deleted, with what they asked of their machines and the listeners on those; what they
-/// follow and what they read of its news is forgotten; their
-/// outside channels go and every notification still to be sent to them is withdrawn, so nothing
-/// more reaches them there; each of their claims is released, its item open again
-/// (`force_released`); their holds on slots end and their places in queues and the offers to them
+/// deleted, so nothing is done there in their name; the steps of their runs, what was said to those,
+/// what they changed and each story of a change that only the member could read are deleted, with what
+/// they asked of their machines and the listeners on those; what they follow and what they read of its news is
+/// forgotten; their outside channels go and every notification still to be sent to them is
+/// withdrawn, so nothing more reaches them there; each of their claims is released, its item open
+/// again (`force_released`); their holds on slots end and their places in queues and the offers to them
 /// go, the freed slots offered on (`slot_force_released`); every hold of their worktree pools ends
 /// (`worktree_released`); the removal is recorded (`member_removed`); and yw tells the project,
 /// in one message, what was released. The areas other claims waited for their claims to hand over

@@ -167,6 +167,9 @@ impl Sandbox {
             assumptions: Vec::new(),
             reply: String::new(),
             title: String::new(),
+            why: String::new(),
+            changes: Vec::new(),
+            by_template: None,
         };
         let record = json!({
             "title": "Skip refunds of zero",

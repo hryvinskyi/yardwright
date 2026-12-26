@@ -5,9 +5,12 @@ use std::path::Path;
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
+use yw_domain::run::RunState;
 use yw_domain::run::step::{RunStepBody, StepText};
 
 use super::diagnostics::prepared_slot;
+use super::publication::{STORY, says_instead, tells_a_story};
+use super::run_reports::kept;
 use super::{Lab, git, lab, report_merge, text, tree};
 
 #[path = "told_again.rs"]
@@ -416,7 +419,12 @@ fn a_pool_worktree_is_held_until_the_check_has_accepted_the_fix() {
         "fn refund() { skip_zero(); receipt() }\n",
     )
     .unwrap();
-    let item = lab.item(58, "Skip refunds of zero");
+    says_instead(
+        &lab,
+        "\"summary\":\"Skipped",
+        "\"title\":\"Skip refunds of zero\",\"summary\":\"Skipped",
+    );
+    let item = lab.item(58, "Refunds of zero are charged");
     let ran = lab.yw(&["run", &item]);
     assert!(ran.status.success(), "{}", text(&ran.stderr));
     let head = published(&lab, &item);
@@ -446,6 +454,99 @@ fn a_pool_worktree_is_held_until_the_check_has_accepted_the_fix() {
         &["log", "--reverse", "--format=%s", &format!("main..{head}")],
     );
     assert!(first.starts_with("Skip refunds of zero\n"), "{first}");
+}
+
+#[test]
+fn a_text_written_by_an_earlier_version_is_the_runs_to_change() {
+    let lab = watched("describe = true", "");
+    let item = lab.item(214, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let body = || fs::read_to_string(lab.bin.join("body")).unwrap();
+    assert!(body().starts_with("Skipped refunds of zero."), "{}", body());
+
+    let key = Lab::key(&ran);
+    let journal = lab.journal(&key);
+    let written = fs::read(&journal).unwrap();
+    let mut record: serde_json::Value = serde_json::from_slice(&written).unwrap();
+    let progress = record["progress"].as_object_mut().unwrap();
+    for unknown_then in ["why", "changes", "by_template"] {
+        assert!(progress.remove(unknown_then).is_some(), "{unknown_then}");
+    }
+    let target = record["publication"]["target"].as_object().unwrap();
+    assert!(!target.contains_key("story"), "{target:?}");
+    assert!(target["account"].get("layout").is_none(), "{target:?}");
+    fs::write(&journal, record.to_string()).unwrap();
+
+    tells_a_story(&lab);
+    tell_of_the_button(&lab, &key);
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    let body = body();
+    assert!(body.starts_with(STORY), "{body}");
+    let head = published(&lab, &item);
+    assert!(body.contains(&format!("Checked commit `{head}`")), "{body}");
+}
+
+#[test]
+fn the_server_keeps_the_story_of_the_work_that_the_pull_request_holds() {
+    let lab = watched("describe = true", "");
+    let agent = lab.bin.join("claude");
+    let tells_none = fs::read(&agent).unwrap();
+    tells_a_story(&lab);
+    let item = lab.item(215, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    let told = || {
+        let story = kept(&lab, &item, &key).story?;
+        Some((story.story.why()?.to_owned(), story.shared))
+    };
+    let first = Some(("They cost a fee.".to_owned(), true));
+    assert_eq!(told(), first);
+
+    says_instead(&lab, "They cost a fee.", "Nobody expects a fee.");
+    let body = lab.bin.join("body");
+    fs::write(&body, "Bob's own words.\n").unwrap();
+    tell_of_the_button(&lab, &key);
+    let hangs = lab.bin.join("hang-review");
+    fs::write(&hangs, "").unwrap();
+    let again = lab
+        .process(&["run", "resume", &key])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let started = Instant::now();
+    while !lab.bin.join("agent").exists()
+        || kept(&lab, &item, &key).standing.state != RunState::Reviewing
+    {
+        assert!(started.elapsed() < Duration::from_secs(60), "no review");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(told(), first, "the new work is not published yet");
+    let stopped = lab.yw(&["run", "stop", &key]);
+    assert!(stopped.status.success(), "{}", text(&stopped.stderr));
+    let out = text(&again.wait_with_output().unwrap().stdout);
+    assert!(out.contains("its work was stopped"), "{out}");
+    assert_eq!(told(), first, "the new work was not published");
+
+    fs::remove_file(hangs).unwrap();
+    fs::rename(lab.bin.join("writes-2"), lab.bin.join("writes-3")).unwrap();
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert_eq!(told(), Some(("Nobody expects a fee.".to_owned(), true)));
+    let body = fs::read_to_string(body).unwrap();
+    assert_eq!(body, "Bob's own words.\n", "a person's text stays");
+
+    fs::write(agent, tells_none).unwrap();
+    let more = "fn refund() { skip_zero(); keep_button(); label() }\n";
+    fs::write(lab.bin.join("writes-4"), more).unwrap();
+    let before = published(&lab, &item);
+    let said = lab.yw(&["run", "tell", &key, "And the label."]);
+    assert!(said.status.success(), "{}", text(&said.stderr));
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert_ne!(published(&lab, &item), before);
+    assert_eq!(told(), None, "the old story is of other work");
 }
 
 /// The lab with `[run.ci]` whose check refuses the first work and accepts the second, and `command`

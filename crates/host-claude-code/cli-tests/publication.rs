@@ -13,10 +13,38 @@ fn settings(lab: &Lab, options: &str) {
     fs::write(&path, original.replacen("[[run.checks]]", options, 1)).unwrap();
 }
 
+/// Has the implementer say from now on why it makes the change and what it brings.
+pub(super) fn tells_a_story(lab: &Lab) {
+    let path = lab.bin.join("claude");
+    let script = fs::read_to_string(&path).unwrap();
+    let summary = "\"summary\":\"Skipped refunds of zero.\"";
+    assert!(script.contains(summary));
+    let story = "\"why\":\"They cost a fee.\",\"changes\":[\"Refunds of zero are free.\",\"The fee is shown.\"]";
+    fs::write(
+        path,
+        script.replacen(summary, &format!("{story},{summary}"), 1),
+    )
+    .unwrap();
+}
+
+/// Has the implementer say `new` from now on where it says `old`.
+pub(super) fn says_instead(lab: &Lab, old: &str, new: &str) {
+    let path = lab.bin.join("claude");
+    let script = fs::read_to_string(&path).unwrap();
+    assert!(script.contains(old));
+    fs::write(path, script.replacen(old, new, 1)).unwrap();
+}
+
+/// How a pull request begins that tells the story of [`tells_a_story`], up to its folded end.
+pub(super) const STORY: &str = "## Why\n\nThey cost a fee.\n\n\
+    ## What changed\n\n- Refunds of zero are free.\n- The fee is shown.\n\n\
+    ## Checked\n\n- tests\n\n<details>\n<summary>";
+
 #[test]
 fn related_claims_receive_the_same_pull_with_refs_and_checked_evidence() {
     let lab = lab(true);
     settings(&lab, "refs = true\n[[run.checks]]");
+    tells_a_story(&lab);
     let primary = lab.item(31, "Fixes #98 secret-fixture-title");
     let related = lab.item(32, "Follow-up");
     let claimed = lab.yw(&["claim", &related]);
@@ -53,6 +81,7 @@ fn related_claims_receive_the_same_pull_with_refs_and_checked_evidence() {
     assert!(body.contains(head.trim()), "{body}");
     assert!(body.contains("- #31") && body.contains("- #32"), "{body}");
     assert!(!body.contains("A refund of exactly zero only."), "{body}");
+    assert!(!body.contains("They cost a fee."), "{body}");
     for item in [&primary, &related] {
         assert_eq!(
             lab.item_json(item)["claim"]["review"]["prs"][0],
@@ -64,6 +93,11 @@ fn related_claims_receive_the_same_pull_with_refs_and_checked_evidence() {
     let key = Lab::key(&ran);
     let path = lab.journal(&key);
     let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let story = &record["publication"]["target"]["story"];
+    assert_eq!(
+        story["why"], "They cost a fee.",
+        "its owner reads it all the same"
+    );
     let acknowledged = record["acknowledged"].as_array_mut().unwrap();
     acknowledged.retain(|item| *item != related_state["item"]["id"]);
     fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
@@ -371,6 +405,7 @@ fn a_pull_request_opens_as_a_draft_whose_text_the_agent_writes_by_the_repository
     ] {
         git(&lab.api, args);
     }
+    tells_a_story(&lab);
     let item = lab.item(212, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
     assert!(ran.status.success(), "{}", text(&ran.stderr));
@@ -378,4 +413,37 @@ fn a_pull_request_opens_as_a_draft_whose_text_the_agent_writes_by_the_repository
     assert!(prompt.contains("## How to check"), "{prompt}");
     let opened = fs::read_to_string(lab.bin.join("opened")).unwrap();
     assert_eq!(opened, "main true");
+    let body = fs::read_to_string(lab.bin.join("body")).unwrap();
+    assert!(
+        body.starts_with("Skipped refunds of zero.\n\n## Choices the item left open"),
+        "{body}"
+    );
+    assert!(!body.contains("They cost a fee."), "{body}");
+}
+
+#[test]
+fn a_pull_request_of_a_repository_without_a_template_begins_with_the_story_of_the_change() {
+    let lab = lab(true);
+    settings(
+        &lab,
+        "describe = true\n[run.pull_request]\ntemplate = true\n[[run.checks]]",
+    );
+    tells_a_story(&lab);
+    says_instead(
+        &lab,
+        "\"summary\":\"Skipped refunds of zero.",
+        r#""title":"修复'"$HOME"'/refund.rs","summary":"Skipped '"$HOME"'/zero."#,
+    );
+    let item = lab.item(213, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let title = fs::read_to_string(lab.bin.join("title")).unwrap();
+    assert_eq!(title, "Skip refunds of zero");
+    let body = fs::read_to_string(lab.bin.join("body")).unwrap();
+    assert!(body.starts_with(STORY), "{body}");
+    assert!(
+        body.ends_with("\n\nSkipped zero.\n\n</details>\n"),
+        "{body}"
+    );
+    assert_eq!(body.matches("<details>").count(), 1, "{body}");
 }

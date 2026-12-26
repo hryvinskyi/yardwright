@@ -1,6 +1,7 @@
 //! Stopping runs: asking the process at a run's work to end it, ending a run that has none, and
 //! hearing the signals that ask it of this process.
 
+use super::super::journal::driving::Driving;
 use super::*;
 
 /// Stops a run: the process at its work is asked to end it, or, with none at it, it is ended here.

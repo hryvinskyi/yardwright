@@ -8,7 +8,8 @@ use std::process::{Command, Stdio};
 use yw_client::private_file::Principal;
 use yw_run::RunKey;
 
-use super::super::journal::{Journal, Record};
+use super::super::journal::Journal;
+use super::super::journal::record::Record;
 use super::decide::Standing;
 
 /// The project's runs on this machine.

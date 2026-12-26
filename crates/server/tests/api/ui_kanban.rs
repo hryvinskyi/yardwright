@@ -434,6 +434,62 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_where_it_works_and_wh
 }
 
 #[tokio::test]
+async fn a_teammates_story_is_read_in_the_window_only_when_it_is_shared() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let item = world.item(&desk.alice, None, "Round the bill").await;
+    let bobs = sign_in(world, &desk.bob).await;
+    let window = format!("{BOARD}/items/{item}");
+    let pull = json!({
+        "label": "widgets#7",
+        "title": "acme/widgets#7",
+        "main": {"href": "https://github.com/acme/widgets/pull/7", "outside": true},
+        "out": null,
+    });
+    let kept_back = json!({
+        "title": "Round the bill", "why": "Cents get lost.", "changes": ["The sum is exact."],
+        "checks": ["tests"], "pull": "acme/widgets#7", "shared": false,
+    });
+    let without_a_why = json!({
+        "title": "", "changes": ["The sum is exact."], "checks": ["1", "2", "3", "4", "5", "6"],
+        "more_checks": 2, "pull": "acme/widgets#7", "shared": true,
+    });
+    let shown = |story: &Value, filled: Value| {
+        let mut shown = story.clone();
+        shown["pull"] = pull.clone();
+        shown
+            .as_object_mut()
+            .unwrap()
+            .extend(filled.as_object().unwrap().clone());
+        shown
+    };
+    let bob_reads = shown(&kept_back, json!({"more_checks": 0}));
+    let all_read = shown(&without_a_why, json!({"why": null}));
+    for (seq, story, alice_reads, bob_reads) in [
+        (1, Value::Null, &Value::Null, &Value::Null),
+        (2, kept_back, &Value::Null, &bob_reads),
+        (3, without_a_why, &all_read, &all_read),
+    ] {
+        let report = json!({
+            "seq": seq,
+            "items": [{"item": item, "claimed_at": null}],
+            "state": "waiting_for_person",
+            "round": 1,
+            "story": story,
+        });
+        let taken = world
+            .put(&desk.bob, "/v1/runs/r-0123456789ab", report)
+            .await;
+        assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+        for (browser, reads) in [(&desk.browser, alice_reads), (&bobs, bob_reads)] {
+            let read = browser.script(world, Method::GET, &window, None).await;
+            let run = &read.body["runs"][0];
+            assert_eq!(run.get("story"), Some(reads), "report {seq}: {run}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_run_being_made_ready_is_on_the_card_of_its_item_before_there_is_a_claim() {
     let desk = Desk::new().await;
     let world = &desk.world;

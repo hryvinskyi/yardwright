@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use yw_run::RunKey;
 
-use super::super::journal::Record;
+use super::super::journal::record::Record;
 use super::super::order::output_in;
 use super::super::work::describe;
 use super::decide::Standing;

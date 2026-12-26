@@ -1320,6 +1320,14 @@ lowercase hexadecimal digits:
     "cost_micros": { "taken": 1420000, "partial": true, "limit": 10000000 },
     "tokens": { "taken": 1240000 },
     "fixes": { "taken": 1, "limit": 3 }
+  },
+  "story": {
+    "title": "Round the bill once",
+    "why": "Cents got lost when each line was rounded.",
+    "changes": ["The sum of a bill is exact."],
+    "checks": ["tests", "lint"],
+    "pull": "acme/widgets#7",
+    "shared": true
   }
 }
 ```
@@ -1335,13 +1343,14 @@ lowercase hexadecimal digits:
 | `reason` | Why the run stopped or waits, one line of 1 to 500 characters. Only the member who runs it can read it back. |
 | `machine` | The machine the run works on: `id`, 32 lowercase hexadecimal digits that stay the same for the machine, and `host`, its name. Leave it out or `null` when it is not known. A stop or a resume asked for in the browser goes to a listener on that machine. Only the member who runs it can read it back. |
 | `spending` | What the run took so far: `time_ms`, the time of its work in milliseconds; `cost_micros`, the cost of its agents in millionths of a US dollar; `tokens`, those the agents read and wrote; `fixes`, how many times the work went back to the agent. All four are required in it. Each has `taken`, a whole number, `partial`, `true` when part of it is not known (`false` by default), and `limit`, left out when there is none. A number above 9007199254740991 is kept as that one. `yw` adds what an agent takes when that agent is done. Leave `spending` out or `null` when it is not known. Only the member who runs it can read it back. |
+| `story` | What the change is about, once it is on a pull request. `title`, at most 200 characters, may be empty. `why`, the reason for the change, has at most 400. `changes` are at most 5 things a person who uses the project gets, of at most 200 characters each. `checks` name at most 6 of the checks that passed, of at most 100 characters each, and `more_checks` counts the others (0 by default). `title`, `changes`, `checks` and `pull`, the pull request as `<owner>/<name>#<number>`, are required in it, and so is a `why` or at least one of the `changes`. Each text is one line of plain text and holds no character that a reader is not shown. With `shared` every member of the project can read the story; without it (`false` by default) only the member who runs it can. Leave `story` out or `null` when there is none: each report replaces the story of the one before. |
 
 The first report makes the run the caller's. The answer is `{ "seq": 7, "taken": true }`: the number of the report the
 server keeps, and whether that is the one just sent. A report whose `seq` is not higher than the kept one changes
 nothing and answers `taken: false`, so a report can be repeated and can arrive out of order. A report that changes what
-the project sees of the run appends `run_moved`. Refusals: `invalid_request` for a key of another form or a field that
-breaks its rule, `not_found` for an unknown item, for a run another member reported, and for one nobody reported while
-another member holds a claim made under its key.
+the project sees of the run, a shared story included, appends `run_moved`, which carries no text of the report.
+Refusals: `invalid_request` for a key of another form or a field that breaks its rule, `not_found` for an unknown item,
+for a run another member reported, and for one nobody reported while another member holds a claim made under its key.
 
 **What a run did.** The same machine sends the steps of a run it reported with `POST /v1/runs/{run}/steps`, up to 100 at
 a time:
@@ -2624,9 +2633,10 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 A grant an acknowledgement made ends like any grant, with `grant_revoked` naming its id.
 `acked` is about a conversation, like `thread_started` and `message_posted`: a caller who may not read the conversation
 does not see it, and so is `escalated` of a conversation. A deleted conversation's events are shown to nobody; its
-`thread_deleted` names its id alone. `run_moved` is appended when a run is reported elsewhere than before, and when it changed
-another number of files or lines; read the board for the numbers. `run_moved` and `note_reacted` are in no item's history, and
-`run_moved` never says why a run stopped. Removing a member appends a `force_released` for each claim of theirs and a
+`thread_deleted` names its id alone. `run_moved` is appended when a run is reported elsewhere than before, when the story
+of its change that every member may read is another one, and when it changed another number of files or lines; read the
+board for the numbers and the item for the story. `run_moved` and `note_reacted` are in no item's history, and
+`run_moved` holds neither why a run stopped nor its story. Removing a member appends a `force_released` for each claim of theirs and a
 `slot_force_released` (cause `member_removed`) for each hold, place and offer, a `worktree_released` (cause
 `member_removed`) for each worktree hold, then `member_removed`.
 `hook_reported` and `feedback_given` are seen only by the member they name and by
@@ -2863,8 +2873,10 @@ already holds one of them keeps it.
 `DELETE /v1/admin/members/{handle}` removes a member, in one transaction: every token of theirs is revoked and every
 browser session ended; each claim of theirs is released, its item open again; each slot hold of theirs ends, their
 places in slot queues and the offers to them go, and a freed slot is offered on; every hold of their worktree pools
-ends; the steps of their managed runs and what they asked of their machines in the browser are deleted; yw tells the project what was released, in one message to everyone. Their messages and every record that names them stay, and so does their handle.
-Answers
+ends; what their managed runs did, step by step, what was said to those runs, what they changed, each story of a change
+that only the member could read, and what the member asked of their machines in the browser are deleted; yw tells the
+project what was released, in one message to everyone. Their messages and every record that names them stay, and so does
+their handle. Answers
 
 ```json
 { "member": member, "removed_at": "…", "released": [item ref, …],
@@ -3147,7 +3159,7 @@ in the `x-form-token` header; without it, or with another session's, it is answe
 | Route | Answers |
 |---|---|
 | `GET /ui/api/kanban` | The board: the open items and those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), each with its column, its claim, the run that works or last worked under that claim (`run`: its key, `state`, `held_up`, `round`, `checks`, `machine`, when it `started`, and how much it `changed`: `files`, `added` and `removed`, `null` when its machine did not say; or `null`), what holds it back, its `place` in the queue (a number, whoever holds it: the smaller is sooner), when it was `created`, the item it is part of (`parent`) and how many of its subtasks are done (`subtasks`: `done` and `of`, or `null`), and what a form needs (`forms`: areas, repositories, modules, environments, work types and severities). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. The `machine` of a run is its `id` and `host`; it is `null` for a run of another member and for one whose machine did not say which it is. On an item nobody claimed, `run` is a run that is being made ready, with its `runner`: the `holder` and whether it is the viewer (`mine`). |
-| `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them, whether the viewer follows it (`following`), all the files of it and of each note, each with its address (`href`) and whether the viewer may remove it (`may_remove`), the `digest` of its title, description, areas and own files, which a request to start a run names, and all its `runs`, the one started last first: each as on a card, `machine` included, with its `holder`, `started_at` and `ended_at`, and, when the viewer runs it (`mine`), `reason`, `spending` (as `PUT /v1/runs/{run}` takes it, `null` when its machine did not say) and `steps`: `none` when its machine sent none, `kept`, or `removed` once they were deleted, or when the project moved here without them. |
+| `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them, whether the viewer follows it (`following`), all the files of it and of each note, each with its address (`href`) and whether the viewer may remove it (`may_remove`), the `digest` of its title, description, areas and own files, which a request to start a run names, and all its `runs`, the one started last first: each as on a card, `machine` included, with its `holder`, `started_at` and `ended_at`, the `story` of its change (as `PUT /v1/runs/{run}` takes it, with `more_checks` and `shared` always there, `why` `null` when none was told, and `pull` with its links; `null` when there is none or the viewer may not read it), and, when the viewer runs it (`mine`), `reason`, `spending` (as `PUT /v1/runs/{run}` takes it, `null` when its machine did not say) and `steps`: `none` when its machine sent none, `kept`, or `removed` once they were deleted, or when the project moved here without them. |
 | `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title` and how it ended (`end`, `null` until then), `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone, `words` what the viewer said to the agent and the run has not written down (`key`, `text`, `said_at`, and `taken` while it can no longer be changed), or `null`, and `changed` how many times the run told what it changed, or `null` when nothing is kept of it: another number means that `GET /ui/api/runs/{run}/changes` has something new. Another member's run is `not_found`. |
 | `GET /ui/api/runs/{run}/changes` | What a run of the viewer changed, as its machine sent it (`changes`), or `null` when nothing is kept of it. Another member's run is `not_found`. |
 | `GET /ui/api/runs/{run}/reviewers` | What reviewers said at the lines of the open pull request of a run of the viewer, read from GitHub at each call with the token of the project's `reader`. `status` is `said`; `no_pull` when the run has none open; `not_read` when the project's `tracker` table does not name the repository, or the reader has no token yw can use; or `unanswered`: GitHub did not answer in 8 seconds, it told the token to wait, or fewer than 1,000 requests are left to the `reader`, which are for the server's own passes. `pr` names the pull request, or is `null`. `talks`: the conversations, the oldest first, each with `path`, `side` (`old` or `now`), `line` (where it stood when the conversation began, once the line is gone; `null` for one about the whole file), the `quote` of the line as it was then, whether it is `settled`, and its `comments`: `author` (`null` for an account that is gone), `text`, whether it was `cut`, `at` and `url`. `more` says whether GitHub has others. Another member's run is `not_found`. |

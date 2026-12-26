@@ -3,8 +3,10 @@
 
 use yw_client::api::RunQuestion;
 
-use super::super::journal::RemoteAnswer;
+use super::super::journal::record::RemoteAnswer;
 use super::super::patience::{POLL, RETRY, passing};
+use super::claims::verify_waiting_claims;
+use super::questions::answer_record;
 use super::*;
 
 /// How many answers a run is watched for.
@@ -239,7 +241,7 @@ async fn continue_answer(
     }
 
     require_recorded_worktree(&record)?;
-    publication::verify_waiting_claims(connection, &record).await?;
+    verify_waiting_claims(connection, &record).await?;
     if stop.load(Ordering::Relaxed) {
         return Ok(false);
     }
@@ -282,7 +284,7 @@ fn matching_answer(run: &Run, question: RunQuestion) -> Option<RemoteAnswer> {
 #[cfg(test)]
 mod tests {
     use yw_domain::ids::ItemId;
-    use yw_run::{Limits, Workplace};
+    use yw_run::{Limits, Questions, Workplace};
 
     use super::*;
 

@@ -57,9 +57,7 @@ impl AgentProgram for Script {
             said: if exit.success {
                 Said::Done(Report {
                     summary: exit.stdout.clone(),
-                    assumptions: Vec::new(),
-                    reply: String::new(),
-                    title: String::new(),
+                    ..Report::default()
                 })
             } else {
                 Said::Broken(exit.stderr.clone())

@@ -12,8 +12,9 @@ use yw_domain::commit::CommitSha;
 use yw_run::output::OutputStage;
 use yw_run::{
     AgentProgram, AgentSession, Answer, Assignment, Conflict, Decision, Failure, Given, ItemBrief,
-    Limit, Order, Run, Said, Spent, State, Step, Work, Workplace, after_a_cut, commit_message,
-    implementer_prompt, publication_text, reviewer_prompt, work_subject, work_title,
+    Limit, Order, Report, Run, Said, Spent, State, Step, Work, Workplace, after_a_cut,
+    commit_message, implementer_prompt, publication_text, reviewer_prompt, work_subject,
+    work_title,
 };
 
 use crate::checks::{CheckedOutcome, Checker};
@@ -40,6 +41,12 @@ pub struct Progress {
     /// The line it last named the whole change by.
     #[serde(default)]
     pub title: String,
+    /// Why it last said the change is made; empty when that answer gave no reason.
+    #[serde(default)]
+    pub why: String,
+    /// What it last said a person who uses the project gets; empty when that answer named nothing.
+    #[serde(default)]
+    pub changes: Vec<String>,
     /// What the implementer last said the change does.
     pub summary: String,
     /// The choices it said it made where the item left one open.
@@ -48,6 +55,22 @@ pub struct Progress {
     /// What it last said to those who run the work, which no reader of the repository is shown.
     #[serde(default)]
     pub reply: String,
+    /// Whether the implementer was given the repository's template for pull requests, which it fills
+    /// with its summary; `None` in a journal from before that was written down, and until the first
+    /// round.
+    #[serde(default)]
+    pub by_template: Option<bool>,
+}
+
+impl Progress {
+    /// Takes over how `report` tells the whole change, in place of all an earlier one told of it.
+    fn tell(&mut self, report: Report) {
+        self.title = report.title;
+        self.why = report.why;
+        self.changes = report.changes;
+        self.summary = report.summary;
+        self.assumptions = report.assumptions;
+    }
 }
 
 /// What does a run's work.
@@ -78,9 +101,17 @@ pub struct Rounds<'a> {
     pub began_at: Option<&'a CommitSha>,
     /// The commit that the run's open pull request held when the work began.
     pub shown: Option<&'a CommitSha>,
+    /// The home directory of the person who runs it.
+    pub home: &'a Path,
 }
 
 impl Rounds<'_> {
+    /// The directories of this machine that no text for others names, while the run works at `place`.
+    pub fn private_directories(&self, place: &Workplace) -> [String; 3] {
+        [&place.tree, self.trees.checkout(), self.home]
+            .map(|directory| directory.to_string_lossy().into_owned())
+    }
+
     /// Does the run's work until it waits for a person, is held up or ends. Checkpoints record each stage's
     /// outcome and the intent to launch an agent under a token cap.
     ///
@@ -247,7 +278,13 @@ impl Rounds<'_> {
             }
             State::Reviewing => self.review(item, &place, &progress, metric),
             State::Publishing => self.publish(item, &place, &progress),
-            _ => return (progress, StageResult::Failed),
+            State::WaitingForAnswer(_)
+            | State::WaitingForCi(_)
+            | State::WaitingForPerson(_)
+            | State::Merged(_)
+            | State::Rejected(_)
+            | State::Failed(_)
+            | State::Stopped => return (progress, StageResult::Failed),
         };
         let result = StageResult::step(&step);
         progress.run.mark_agent_returned();
@@ -335,6 +372,10 @@ impl Rounds<'_> {
         } else {
             None
         };
+        // Only the first round reads the template, and the rounds after it go on with that text.
+        if assignment == Assignment::Item {
+            progress.by_template = Some(template.is_some());
+        }
         let prompt = implementer_prompt(
             item,
             assignment,
@@ -402,12 +443,14 @@ impl Rounds<'_> {
             Said::Done(report) => {
                 // What the agent says of its turn is told whatever becomes of the commit.
                 progress.reply.clone_from(&report.reply);
+                let private = self.private_directories(place);
+                let private = private.each_ref().map(String::as_str);
                 let message = match assignment {
                     Assignment::Item | Assignment::Answers | Assignment::Words => work_subject(
                         item.id,
                         self.settings
                             .describe
-                            .then(|| work_title(&report.title, item.title)),
+                            .then(|| work_title(&report.title, item.title, &private)),
                     ),
                     Assignment::FailedChecks | Assignment::RefusedOnForge => {
                         "Address check results".to_owned()
@@ -426,9 +469,7 @@ impl Rounds<'_> {
                             },
                         );
                         if step == Step::BroughtIn {
-                            progress.title = report.title;
-                            progress.summary = report.summary;
-                            progress.assumptions = report.assumptions;
+                            progress.tell(report);
                         }
                         return (step, spent);
                     }
@@ -448,9 +489,7 @@ impl Rounds<'_> {
                         Step::LeftAsItWas
                     }
                     Ok(_) => {
-                        progress.title = report.title;
-                        progress.summary = report.summary;
-                        progress.assumptions = report.assumptions;
+                        progress.tell(report);
                         Step::Implemented
                     }
                     Err(error) => broken(error.diagnostic().to_owned()),

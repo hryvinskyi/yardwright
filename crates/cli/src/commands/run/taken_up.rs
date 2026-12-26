@@ -2,13 +2,16 @@
 //! back into a tree, brings in what its base got meanwhile where they ask for that, has its agent do
 //! what they said on the same pull request, and gives it back to them.
 
+use yw_domain::commit::CommitSha;
 use yw_domain::run::step::StepText;
 use yw_run::{Bringing, TakenUp};
 use yw_run_local::{CheckedPrStatus, Standing};
 
-use super::super::journal::KeptWork;
+use super::super::journal::record::KeptWork;
 use super::super::wording::spent;
 use super::super::words::{let_go, look, take};
+use super::claims::verify_claims;
+use super::tree::missing_lease;
 use super::*;
 
 /// The time that finding the pull request and bringing its branch back may take.
@@ -70,7 +73,7 @@ pub(super) async fn take_up(
     let settings = saved_settings(record, &checkout_of(record)?)?;
     let programs = programs(&settings, ctx)?;
     pin_policy(journal, record, &settings, Some(&programs))?;
-    publication::verify_claims(connection, record).await?;
+    verify_claims(connection, record).await?;
 
     let trees = Trees::new(&record.checkout, &runs_root(&record.checkout))
         .with_budget(deadline, Arc::clone(stop));

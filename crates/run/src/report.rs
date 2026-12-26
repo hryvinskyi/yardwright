@@ -10,14 +10,20 @@ use yw_domain::run::questions::{Question, Questions, QuestionsError};
 use crate::agent::Said;
 
 /// The JSON schema an implementer's closing answer is asked to meet. Every property is required and
-/// none may be added, which is what a provider that enforces schemas takes.
-pub const IMPLEMENT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["title","summary","assumptions","questions","reply"],"properties":{"title":{"type":"string"},"summary":{"type":"string"},"assumptions":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,"required":["question","choices"],"properties":{"question":{"type":"string","maxLength":300},"choices":{"type":"array","maxItems":4,"items":{"type":"string","maxLength":100}}}}},"reply":{"type":"string"}}}"#;
+/// none may be added, which is what a provider that enforces schemas takes. `why` and `changes` have
+/// no limit here: a long one is shortened where it is shown, and costs no answer.
+pub const IMPLEMENT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["title","why","changes","summary","assumptions","questions","reply"],"properties":{"title":{"type":"string"},"why":{"type":"string"},"changes":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"},"assumptions":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,"required":["question","choices"],"properties":{"question":{"type":"string","maxLength":300},"choices":{"type":"array","maxItems":4,"items":{"type":"string","maxLength":100}}}}},"reply":{"type":"string"}}}"#;
 
 /// The work an implementer did.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Report {
     /// The whole change in one line, as a commit names it. Empty when the program gave none.
     pub title: String,
+    /// Why the change is made, in a sentence or two. Empty when the program gave none.
+    pub why: String,
+    /// What a person who uses the project gets from it, one thing each. Empty when the program named
+    /// none.
+    pub changes: Vec<String>,
     /// What the change does and why, for a reader of the repository.
     pub summary: String,
     /// Each choice it made where the item left one open.
@@ -66,6 +72,10 @@ pub enum ReportUnreadable {
 struct Written {
     #[serde(default)]
     title: String,
+    #[serde(default)]
+    why: String,
+    #[serde(default)]
+    changes: Vec<String>,
     summary: String,
     assumptions: Vec<String>,
     questions: Vec<Question>,
@@ -74,7 +84,7 @@ struct Written {
 }
 
 /// Reads an implementer's closing answer: [`Said::Asked`] when it asks anything, else
-/// [`Said::Done`] with the assumptions that say something.
+/// [`Said::Done`] with the changes and the assumptions that say something.
 ///
 /// # Errors
 /// [`ReportUnreadable`] for a text that is no such answer; it is never taken for work done.
@@ -85,14 +95,19 @@ pub fn read_report(text: &str) -> Result<Said, ReportUnreadable> {
     }
     Ok(Said::Done(Report {
         title: written.title.trim().to_owned(),
+        why: written.why.trim().to_owned(),
+        changes: saying_something(&written.changes),
         summary: written.summary.trim().to_owned(),
         reply: written.reply.trim().to_owned(),
-        assumptions: written
-            .assumptions
-            .iter()
-            .map(|assumption| assumption.trim())
-            .filter(|assumption| !assumption.is_empty())
-            .map(str::to_owned)
-            .collect(),
+        assumptions: saying_something(&written.assumptions),
     }))
+}
+
+/// The entries of `list` that are not blank, without the space around them.
+fn saying_something(list: &[String]) -> Vec<String> {
+    list.iter()
+        .map(|entry| entry.trim())
+        .filter(|entry| !entry.is_empty())
+        .map(str::to_owned)
+        .collect()
 }

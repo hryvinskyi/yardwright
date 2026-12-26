@@ -7,6 +7,7 @@
 import { area, branch, hold, linkedText, localPath, moment, person, pullRequest, subtaskCount, ticket } from './kanban-references.js';
 import { runMachine, standing } from './kanban-runs.js';
 import { spending } from './kanban-spending.js';
+import { story } from './kanban-story.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
 /**
@@ -87,6 +88,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {import('./kanban-spending.js').Spending | null} spending what it took so far, when the
  *   viewer runs it and the machine said that
  * @property {string | null} reason why it stopped or waits, when the viewer runs it
+ * @property {import('./kanban-story.js').Story | null} story what the change it published is about, when
+ *   the viewer is told that
  * @property {Date} started
  * @property {Date | null} ended
  * @property {'none' | 'kept' | 'removed' | null} steps what is left of what it did, step by step, when
@@ -273,6 +276,7 @@ const run = (value, path) => {
     machine: nullable(runMachine)(raw.machine, `${path}.machine`),
     spending: nullable(spending)(raw.spending, `${path}.spending`),
     reason: nullable(text)(raw.reason, `${path}.reason`),
+    story: nullable(story)(raw.story, `${path}.story`),
     started: moment(raw.started_at, `${path}.started_at`),
     ended: nullable(moment)(raw.ended_at, `${path}.ended_at`),
     steps: nullable(oneOf(LEFT))(raw.steps, `${path}.steps`),

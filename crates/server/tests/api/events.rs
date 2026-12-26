@@ -219,11 +219,11 @@ async fn an_idle_stream_sends_keep_alive_comments() {
 #[tokio::test]
 async fn a_stream_outlives_the_request_timeout() {
     let http = HttpOptions {
-        timeout: Duration::from_millis(100),
+        timeout: Duration::from_millis(500),
         ..HttpOptions::default()
     };
     let stream = StreamOptions {
-        heartbeat: Duration::from_millis(60),
+        heartbeat: Duration::from_millis(150),
         ..StreamOptions::default()
     };
     let world = World::with(http, stream).await;

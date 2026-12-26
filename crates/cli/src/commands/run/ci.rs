@@ -18,8 +18,10 @@ use yw_run_local::{
     next_words,
 };
 
-use super::super::journal::{CiOutcome, CiRecord, Journal, Record};
-use super::{begin_stage, checkpoint, reconcile_review, settle};
+use super::super::journal::Journal;
+use super::super::journal::record::{CiOutcome, CiRecord, Record};
+use super::reviewed::reconcile_review;
+use super::{begin_stage, checkpoint, settle};
 use crate::context::Connection;
 use crate::failure::Failure;
 

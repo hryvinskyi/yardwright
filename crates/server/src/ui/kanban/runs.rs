@@ -7,9 +7,10 @@ use yw_app::use_cases::NamedRun;
 use yw_domain::handle::Handle;
 use yw_domain::run::listener::RunMachine;
 use yw_domain::run::spending::RunSpending;
+use yw_domain::run::story::PublishedStory;
 use yw_domain::run::{KeptSteps, RunKey, RunReason, RunStanding};
 
-use crate::ui::links::PersonView;
+use crate::ui::links::{LinkContext, PersonView, PullRequestView};
 use crate::ui::moments::{Moment, moment};
 
 /// What is kept of what a run did, step by step.
@@ -34,6 +35,40 @@ impl StepsView {
     }
 }
 
+/// What the change a run published is about, as plain text.
+#[derive(Debug, Serialize)]
+struct StoryView {
+    /// The change in one line; empty when nobody named it.
+    title: String,
+    /// Why it is made.
+    why: Option<String>,
+    /// What a person who uses the project gets, one thing each.
+    changes: Vec<String>,
+    /// The names of the checks that passed, the first ones when there are many.
+    checks: Vec<String>,
+    /// How many checks passed beyond those named.
+    more_checks: u32,
+    /// Whether members other than the one who runs the work read it too.
+    shared: bool,
+    /// The pull request that holds the change.
+    pull: PullRequestView,
+}
+
+impl StoryView {
+    fn of(published: &PublishedStory, links: &LinkContext) -> Self {
+        let story = &published.story;
+        Self {
+            title: story.title().to_owned(),
+            why: story.why().map(str::to_owned),
+            changes: story.changes().to_vec(),
+            checks: story.checks().to_vec(),
+            more_checks: story.more_checks(),
+            shared: published.shared,
+            pull: PullRequestView::of(&published.pull, None, None, links),
+        }
+    }
+}
+
 /// A run in the window of an item.
 #[derive(Debug, Serialize)]
 pub(super) struct RunView {
@@ -52,6 +87,8 @@ pub(super) struct RunView {
     machine: Option<RunMachine>,
     /// What it took so far; only its own member is told.
     spending: Option<RunSpending>,
+    /// The story of the change it published; only its own member is told one that is not shared.
+    story: Option<StoryView>,
     /// When it was first reported.
     started_at: Moment,
     /// When it was over; `None` while it goes on.
@@ -60,8 +97,13 @@ pub(super) struct RunView {
     steps: Option<StepsView>,
 }
 
-/// The `runs`, as `viewer` sees them at `now`.
-pub(super) fn shown(runs: &[NamedRun], viewer: &Handle, now: OffsetDateTime) -> Vec<RunView> {
+/// The `runs`, as `viewer` sees them at `now`, with the links of `links`.
+pub(super) fn shown(
+    runs: &[NamedRun],
+    viewer: &Handle,
+    links: &LinkContext,
+    now: OffsetDateTime,
+) -> Vec<RunView> {
     runs.iter()
         .map(|named| RunView {
             run: named.run.run.clone(),
@@ -71,6 +113,7 @@ pub(super) fn shown(runs: &[NamedRun], viewer: &Handle, now: OffsetDateTime) -> 
             reason: named.run.report.reason.clone(),
             machine: named.run.report.machine.clone(),
             spending: named.run.report.spending,
+            story: (named.run.report.story.as_ref()).map(|story| StoryView::of(story, links)),
             started_at: moment(named.run.started_at, now),
             ended_at: named.run.ended_at.map(|at| moment(at, now)),
             steps: (named.holder == *viewer).then(|| StepsView::of(&named.run.steps)),

@@ -23,6 +23,7 @@ pub mod output;
 pub mod questions;
 pub mod spending;
 pub mod step;
+pub mod story;
 pub mod tree;
 pub mod words;
 
@@ -31,6 +32,7 @@ pub use helpers::{HelperNews, HelperWord, RunHelper};
 pub use kept_steps::KeptSteps;
 use listener::RunMachine;
 use spending::RunSpending;
+use story::PublishedStory;
 
 #[cfg(test)]
 mod agents_tests;
@@ -40,6 +42,8 @@ mod listener_tests;
 mod order_tests;
 #[cfg(test)]
 mod questions_tests;
+#[cfg(test)]
+mod story_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -379,6 +383,17 @@ pub struct RunReport {
     /// What it took so far, for the person who runs it alone; `None` from a yw that does not tell it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spending: Option<RunSpending>,
+    /// What the change it published is about, for the person who runs it and, when it is shared, for
+    /// every other member; `None` while nothing is published and from a yw that does not tell it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story: Option<PublishedStory>,
+}
+
+impl RunReport {
+    /// The story every member of the project may read.
+    fn shared_story(&self) -> Option<&PublishedStory> {
+        self.story.as_ref().filter(|story| story.shared)
+    }
 }
 
 /// What becomes of a report.
@@ -399,7 +414,9 @@ pub fn decide_report(stored: Option<&RunReport>, new: &RunReport) -> Reported {
     match stored {
         Some(stored) if new.seq <= stored.seq => Reported::Known,
         Some(stored) => Reported::Taken {
-            moved: stored.standing != new.standing || stored.items != new.items,
+            moved: stored.standing != new.standing
+                || stored.items != new.items
+                || stored.shared_story() != new.shared_story(),
         },
         None => Reported::Taken { moved: true },
     }
@@ -464,14 +481,15 @@ impl KeptRun {
         }
     }
 
-    /// The run as `viewer` may read it: why it stopped, which machine it works on, what it took and
-    /// how far its steps go are for the member who runs it alone.
+    /// The run as `viewer` may read it: why it stopped, which machine it works on, what it took, how
+    /// far its steps go and a story that is not shared are for the member who runs it alone.
     #[must_use]
     pub fn as_read_by(mut self, viewer: MemberId) -> Self {
         if viewer != self.member {
             self.report.reason = None;
             self.report.machine = None;
             self.report.spending = None;
+            self.report.story = self.report.shared_story().cloned();
             self.steps = KeptSteps::default();
         }
         self

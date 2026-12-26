@@ -45,6 +45,14 @@ pub(crate) const fn hides_or_breaks(c: char) -> bool {
     )
 }
 
+/// `text` without the characters that [`hides_or_breaks`] names. Those that are blank space stay, for
+/// they part two words.
+pub(crate) fn without_hidden(text: &str) -> String {
+    text.chars()
+        .filter(|&c| c.is_whitespace() || !hides_or_breaks(c))
+        .collect()
+}
+
 /// The words of `text` on one line, cut to `max_chars`; `None` when it says nothing.
 pub(crate) fn one_line(text: &str, max_chars: usize) -> Option<String> {
     let words: Vec<&str> = text

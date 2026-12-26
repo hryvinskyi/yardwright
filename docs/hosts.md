@@ -472,7 +472,8 @@ in the target checkout. The live checks happen when starting the run and before 
 If the profile changes, restore the original settings and review the hooks again. A new profile or
 changed executable can require a new run. Do not approve hooks from the worktree to fix a refusal.
 
-The implementer uses a writable workspace and a structured report with questions, assumptions, a summary and a reply to those who run it.
+The implementer uses a writable workspace and a structured report: a title, why the change is made, what it brings,
+a summary, its questions and assumptions, and a reply to those who run it.
 A fix or an answer continues its session. Every review starts separately
 with a read-only sandbox and a JSON verdict schema. A prior invocation's hook marker cannot satisfy
 the next invocation. An isolation failure leaves unverified edits for inspection. Sandbox policies
@@ -511,7 +512,8 @@ the command that made it.
   new command on. A caller that adds costs up takes the difference.
 - **A schema holds for an agent that works too.** Given `--json-schema`, Claude Code edits files and runs commands as
   without one, and ends with `structured_output` in the schema's form, a refused tool included (`report.json`,
-  `asked.json`, `refused.json`). yw asks its implementer for a summary, the choices it made, its questions and its reply this way.
+  `asked.json`, `refused.json`). yw asks its implementer this way for a title, why the change is made, what it brings, a
+  summary, the choices it made, its questions and its reply.
 - **A refused tool is not a failure.** Either host tells its agent and goes on, and exits `0`. Claude Code lists what it
   refused in `permission_denials`; Codex shows a command of status `failed`.
 - **A variable of the starting process reaches the hooks and the shell** of both hosts, in a resumed session too.

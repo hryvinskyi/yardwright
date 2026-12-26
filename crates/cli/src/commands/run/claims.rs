@@ -1,0 +1,276 @@
+//! The claims of a run on the items it works on: taken, written down, confirmed and given back.
+
+use yw_client::api::{
+    Claim, ClaimOutcome, ClaimRequest, Claimed, Issue, ItemDetail, OwnedClaim, RunReviewIdentity,
+};
+use yw_domain::ids::{ItemId, SessionId};
+use yw_domain::radar::BranchName;
+use yw_domain::review::PrRef;
+
+use super::super::journal::Journal;
+use super::super::journal::record::{LinkedClaim, Record};
+use super::checkpoint;
+use super::tree::{confirm_slot, pooled};
+use crate::commands::work::branch::{self, NamedBranch};
+use crate::context::{Connection, Context};
+use crate::failure::Failure;
+
+/// Whether nobody holds the item. To the server a second claim of one member is a renewal, so a run
+/// that nobody watches start asks before it claims.
+///
+/// # Errors
+/// The refusal that names the holder, or the failure to ask.
+pub(super) async fn unclaimed(connection: &Connection, item: ItemId) -> Result<(), Failure> {
+    let detail = connection
+        .client
+        .item(item)
+        .await
+        .map_err(|error| connection.failed(error))?;
+    match detail.claim {
+        None => Ok(()),
+        Some(claim) if claim.holder == connection.me.member.handle => Err(held_already()),
+        Some(claim) => Err(Failure::refused(
+            "run_item_held",
+            format!(
+                "{} holds this item, so no run was started on it.",
+                claim.holder
+            ),
+        )),
+    }
+}
+
+pub(super) fn held_already() -> Failure {
+    Failure::refused(
+        "run_item_held",
+        "You hold this item yourself, so no run was started on it; release it first.",
+    )
+}
+
+/// Saves the session before a request can open a claim whose response might be lost.
+pub(super) async fn begin_claim(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+) -> Result<SessionId, Failure> {
+    let session = match record.claim_session {
+        Some(session) => session,
+        None => {
+            connection
+                .register("cli", record.progress.run.key().as_str(), false)
+                .await?
+                .session_id
+        }
+    };
+    record.claim_session = Some(session);
+    record.claim_in_flight = true;
+    checkpoint(journal, record)?;
+    Ok(session)
+}
+
+/// Claims the item of a run that was held up again: nothing renewed the claim while the run waited
+/// for the person, and no pull request is opened under a stale one.
+pub(super) async fn claim_held_up(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+    ctx: &Context,
+) -> Result<(), Failure> {
+    if record.progress.run.held_up().is_none() {
+        return Ok(());
+    }
+    confirm_slot(connection, ctx, record).await?;
+    verify_waiting_claims(connection, record).await?;
+    let session = begin_claim(connection, journal, record).await?;
+    let claimed = claim(connection, record, session).await?;
+    remember_claim(connection, record, claimed).await?;
+    checkpoint(journal, record)
+}
+
+/// Claims the run's item, or claims it again, with its areas and the branch of its tree.
+pub(super) async fn claim(
+    connection: &Connection,
+    record: &Record,
+    session: SessionId,
+) -> Result<Claimed, Failure> {
+    let Some(place) = record.progress.run.workplace() else {
+        return Err(Failure::config(
+            "no_workplace",
+            "the run has no tree to claim the item for",
+        ));
+    };
+    claim_on(connection, record, &place.branch, session).await
+}
+
+/// Claims the run's item with its areas and `branch`.
+pub(super) async fn claim_on(
+    connection: &Connection,
+    record: &Record,
+    branch: &BranchName,
+    session: SessionId,
+) -> Result<Claimed, Failure> {
+    let named = NamedBranch::parse(branch.as_str())
+        .map_err(|error| Failure::config("invalid_branch", error.to_string()))?;
+    let branches = branch::branches(&[named], connection, &connection.me)?;
+    let request = ClaimRequest {
+        session_id: session,
+        areas: record.areas.clone(),
+        wide: None,
+        kind: None,
+        branches,
+    };
+    if pooled(record) {
+        connection
+            .client
+            .claim_for_run(record.item(), &request, record.progress.run.key().as_str())
+            .await
+    } else {
+        connection.client.claim(record.item(), &request).await
+    }
+    .map_err(|error| connection.failed(error))
+}
+
+pub(super) async fn remember_claim(
+    connection: &Connection,
+    record: &mut Record,
+    claimed: Claimed,
+) -> Result<(), Failure> {
+    let item = record.item();
+    let old_issue = record.primary.as_ref().and_then(|link| link.issue.clone());
+    let ownership = OwnedClaim {
+        session_id: claimed.claim.session_id,
+        claimed_at: claimed.claim.claimed_at,
+    };
+    record.primary_ownership = (claimed.outcome == ClaimOutcome::New
+        || record.primary_ownership == Some(ownership))
+    .then_some(ownership);
+    record.claim_in_flight = false;
+    record.primary = Some(LinkedClaim {
+        item,
+        issue: old_issue,
+        claimed_at: claimed.claim.claimed_at,
+    });
+    let issue = match claimed.issue {
+        Some(Issue::Opened { reference, .. }) => Some(reference),
+        _ => match claimed.item {
+            Some(item) => item.external_ref,
+            None => {
+                connection
+                    .client
+                    .item(item)
+                    .await
+                    .map_err(|error| connection.failed(error))?
+                    .item
+                    .external_ref
+            }
+        },
+    };
+    if let Some(primary) = &mut record.primary {
+        primary.issue = issue;
+    }
+    Ok(())
+}
+
+pub(super) fn linked(detail: ItemDetail, claim: Claim) -> LinkedClaim {
+    LinkedClaim {
+        item: detail.item.id,
+        issue: detail.item.external_ref,
+        claimed_at: claim.claimed_at,
+    }
+}
+
+pub(super) fn managed_owner(record: &Record, item: ItemId) -> Option<&str> {
+    (item == record.item() && pooled(record)).then(|| record.progress.run.key().as_str())
+}
+
+fn belongs_to(
+    claim: &Claim,
+    link: &LinkedClaim,
+    connection: &Connection,
+    run: Option<&str>,
+) -> bool {
+    claim.item == link.item
+        && claim.holder == connection.me.member.handle
+        && claim.claimed_at == link.claimed_at
+        && claim.run.as_deref() == run
+}
+
+pub(super) async fn verify_claims(connection: &Connection, record: &Record) -> Result<(), Failure> {
+    verify_recorded_claims(connection, record, false).await
+}
+
+pub(super) async fn verify_waiting_claims(
+    connection: &Connection,
+    record: &Record,
+) -> Result<(), Failure> {
+    // No claim is renewed while an agent waits for a person. The answer renews the run's own one;
+    // a related one that went stale has to be claimed again before the pull request can be made.
+    verify_recorded_claims(connection, record, true).await
+}
+
+async fn verify_recorded_claims(
+    connection: &Connection,
+    record: &Record,
+    allow_stale: bool,
+) -> Result<(), Failure> {
+    if record.primary.is_none() {
+        return Err(Failure::refused(
+            "run_claim_changed",
+            "The primary claim is unavailable.",
+        ));
+    }
+    let status = connection
+        .client
+        .status()
+        .await
+        .map_err(|error| connection.failed(error))?;
+    for link in record.primary.iter().chain(&record.related) {
+        let run = managed_owner(record, link.item);
+        if !status
+            .live
+            .iter()
+            .chain(status.stale.iter().filter(|held| {
+                allow_stale && record.primary.as_ref() == Some(link) && held.item.id == link.item
+            }))
+            .any(|held| belongs_to(&held.claim, link, connection, run))
+        {
+            return Err(Failure::refused(
+                "run_claim_changed",
+                format!(
+                    "The recorded claim on work item #{} is unavailable.",
+                    link.item
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn review_identity(link: &LinkedClaim, pull: &PrRef) -> RunReviewIdentity {
+    RunReviewIdentity {
+        pr: pull.clone(),
+        claimed_at: link.claimed_at,
+    }
+}
+
+pub(super) async fn release_primary(
+    connection: &Connection,
+    record: &Record,
+) -> Result<(), Failure> {
+    let item = record.item();
+    if let Some(owner) = &record.primary_ownership {
+        match connection.client.release_owned(item, owner).await {
+            Ok(_) => return Ok(()),
+            Err(error) if error.code() == "no_claim" => {}
+            Err(error) => return Err(connection.failed(error)),
+        }
+    }
+    // The server checks acquisition history before releasing a claim using its session alone.
+    if let Some(session) = record.claim_session
+        && (record.claim_in_flight || record.primary_ownership.is_none())
+        && let Err(error) = connection.client.release_acquired(item, session).await
+        && error.code() != "no_claim"
+    {
+        return Err(connection.failed(error));
+    }
+    Ok(())
+}

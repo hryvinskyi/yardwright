@@ -7,14 +7,16 @@ use std::time::Duration;
 
 use time::OffsetDateTime;
 
+use yw_agent_host::text::Text;
+use yw_domain::run::story::PublishedStory;
 use yw_run::RunKey;
 use yw_run::output::{OutputEnd, OutputNumber, OutputStage, OutputStream, RunOutput};
 use yw_run_local::Outputs;
 
-use super::super::journal::{Journal, Record};
+use super::super::journal::Journal;
+use super::super::journal::record::Record;
 use super::found::Found;
-use super::summary;
-use super::telling::{line, write_stages};
+use super::telling::{line, summary, write_stages};
 use crate::context::Context;
 use crate::failure::Failure;
 
@@ -32,22 +34,28 @@ pub(in crate::commands::run) fn delete_old(journal: &Journal, record: &Record) {
     }
 }
 
-/// Prints the log of the run `key`, and which outputs it has.
+/// Prints the story of what the run `key` published, its log, and which outputs it has.
 ///
 /// # Errors
 /// A [`Failure`] when there is no such run.
 pub fn log(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     let run = Found::of(key, ctx)?;
+    let story = run.record.published_story();
     let events = run.journal.log().unwrap_or_default();
     let outputs = told(&run, None)?;
     ctx.printer.show(
         &serde_json::json!({
             "run": summary(&run.record),
+            "story": story,
             "events": events.lines().collect::<Vec<_>>(),
             "outputs": outputs,
         }),
         || {
-            let mut text = events;
+            let mut text = String::new();
+            if let Some(story) = &story {
+                write_story(&mut text, story);
+            }
+            text.push_str(&events);
             write_stages(&mut text, &run.record);
             let _ = writeln!(text, "{}", line(&run.record));
             write_outputs(&mut text, key, &outputs);
@@ -129,6 +137,35 @@ fn unreadable(message: String) -> Failure {
     Failure::config("run_output_unreadable", message)
 }
 
+/// The story, each part of it that says something, and an empty line. Its words are the agent's: no
+/// character of them hides or steers the terminal, but one for private use or one that Unicode has not
+/// assigned can stand there, and is left out.
+fn write_story(text: &mut String, published: &PublishedStory) {
+    let safe = |words: &str| Some(Text::new(words).one_line()).filter(|words| !words.is_empty());
+    let all_safe =
+        |list: &[String]| -> Vec<String> { list.iter().filter_map(|words| safe(words)).collect() };
+    let story = &published.story;
+    if let Some(title) = safe(story.title()) {
+        let _ = writeln!(text, "{title}");
+    }
+    if let Some(why) = story.why().and_then(safe) {
+        let _ = writeln!(text, "Why: {why}");
+    }
+    let changes = all_safe(story.changes());
+    if !changes.is_empty() {
+        let _ = writeln!(text, "What changed:\n- {}", changes.join("\n- "));
+    }
+    let checks = all_safe(story.checks());
+    if !checks.is_empty() {
+        let more = match story.more_checks() {
+            0 => String::new(),
+            more => format!(" and {more} more"),
+        };
+        let _ = writeln!(text, "Checked: {}{more}", checks.join(", "));
+    }
+    let _ = writeln!(text, "Pull request: {}\n", published.pull);
+}
+
 /// The outputs, a line for each, under the command that prints one.
 fn write_outputs(text: &mut String, key: &RunKey, outputs: &[RunOutput]) {
     if outputs.is_empty() {
@@ -173,4 +210,48 @@ fn output_line(output: &RunOutput) -> String {
         output.program,
         output.size
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use yw_domain::run::story::Story;
+
+    use super::*;
+
+    #[test]
+    fn a_story_is_printed_without_the_parts_it_lacks_and_the_characters_a_terminal_may_not_know() {
+        let texts = |texts: &[&str]| -> Vec<String> {
+            texts.iter().map(|text| (*text).to_owned()).collect()
+        };
+        let eight = texts(&["fmt", "lint", "unit", "api", "e2e", "docs", "audit", "size"]);
+        for (story, printed) in [
+            (
+                Story::new("Round the bill", "It was a cent off.", &[], &eight),
+                "Round the bill\nWhy: It was a cent off.\n\
+                 Checked: fmt, lint, unit, api, e2e, docs and 2 more\n",
+            ),
+            (
+                Story::new("", "", &texts(&["Bills add up."]), &[]),
+                "What changed:\n- Bills add up.\n",
+            ),
+            (
+                Story::new(
+                    "\u{e000}",
+                    "a\u{e000}b",
+                    &texts(&["\u{e000}", "c\u{e000}d"]),
+                    &texts(&["e\u{e000}f"]),
+                ),
+                "Why: ab\nWhat changed:\n- cd\nChecked: ef\n",
+            ),
+        ] {
+            let mut text = String::new();
+            let published = PublishedStory {
+                story: story.unwrap(),
+                pull: "acme/widgets#7".parse().unwrap(),
+                shared: false,
+            };
+            write_story(&mut text, &published);
+            assert_eq!(text, format!("{printed}Pull request: acme/widgets#7\n\n"));
+        }
+    }
 }

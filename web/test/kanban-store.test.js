@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { filledWith } from '../src/kanban-filled.js';
 import { NOTHING, harness, settle, showing, shown } from './kanban-harness.js';
-import { RUN, alice, bob, board, card, claim, held, item, standing, ticket } from './kanban-sample.js';
+import { RUN, alice, bob, board, card, claim, held, item, itemRun, standing, ticket } from './kanban-sample.js';
 
 /** @template T @typedef {import('../src/kanban-gateway.js').ReadOutcome<T>} ReadOutcome */
 
@@ -61,17 +61,13 @@ const withRuns = (id, runs) => ({
   kind: 'ok',
   value: item({
     id,
-    runs: Object.entries(runs).map(([run, whose]) => ({
+    runs: Object.entries(runs).map(([run, whose]) => itemRun({
       run,
       holder: whose === 'mine' ? alice : bob,
       mine: whose === 'mine',
       standing: standing(),
-      reason: null,
-      started: new Date('2026-03-01T10:00:00Z'),
-      ended: null,
       steps: whose === 'mine' ? 'kept' : null,
       machine: null,
-      spending: null,
     })),
   }),
 });

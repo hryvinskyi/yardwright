@@ -182,6 +182,7 @@ fn run(holder: &str, state: RunState, started: i64, heard: i64) -> NamedRun {
                 items: RunItems::new(vec![of_item]).unwrap(),
                 machine: None,
                 spending: None,
+                story: None,
             },
             started_at: NOW - Duration::minutes(started),
             reported_at: NOW - Duration::minutes(heard),

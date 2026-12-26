@@ -33,8 +33,8 @@ pub use prompts::{
     FilesAtHand, Given, ItemBrief, after_a_cut, implementer_prompt, reviewer_prompt,
 };
 pub use publication::{
-    Account, PublicationAttempt, PublicationPhase, PublicationTarget, commit_message,
-    has_disallowed_commit_text, publication_text, work_subject, work_title,
+    Account, Layout, PublicationAttempt, PublicationPhase, PublicationTarget, commit_message,
+    has_disallowed_commit_text, public_story, publication_text, work_subject, work_title,
 };
 pub use report::{IMPLEMENT_SCHEMA, Report, ReportUnreadable, read_report};
 pub use run::{Bringing, Conflict, Exchange, Run, Step, StepRefused, TakenUp, Workplace};

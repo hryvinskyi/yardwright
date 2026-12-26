@@ -4,7 +4,7 @@
  * repository and areas; start a conversation and post a message as a member, each
  * optionally raised in importance or asking to be acknowledged; acknowledge a message; import
  * items as an integration does; open a session and claim an item from it, or give areas of a
- * claim up; record a pull request on a claim; send a session's heartbeat from a checkout on a
+ * claim up; search the items; record a pull request on a claim; send a session's heartbeat from a checkout on a
  * branch; report what a claim's branch changes as an integration does; take a slot; hold an item
  * back and complete one; add a file to one; escalate a work item to the project's arbiters; ask a member something on behalf of
  * their run; run on an item as a member's machine does, reporting where the run stands and what its
@@ -443,6 +443,25 @@ export async function describeItem(baseUrl, token, itemId, summary) {
 }
 
 /**
+ * The titles of the items the search finds for `phrase`. An item is found a moment after it was written.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {string} phrase
+ * @returns {Promise<string[]>}
+ */
+export async function foundFor(baseUrl, token, phrase) {
+  const answer = await fetch(`${baseUrl}/v1/search?q=${encodeURIComponent(phrase)}`, {
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  const body = await answer.json();
+  if (!answer.ok || !isRecord(body) || !Array.isArray(body.items)) {
+    throw new Error(`the search answered ${answer.status} without items`);
+  }
+  return body.items.map((item) => (isRecord(item) ? String(item.title) : ''));
+}
+
+/**
  * Makes an item part of another one, or of none.
  * @param {string} baseUrl
  * @param {string} token
@@ -555,8 +574,13 @@ export async function endOrder(baseUrl, token, order, checkout, refused = null) 
 }
 
 /**
+ * What the change a run published is about, as its machine tells it.
+ * @typedef {{ title: string, why?: string, changes: string[], checks: string[], more_checks?: number, pull: string, shared: boolean }} RunStory
+ */
+
+/**
  * Where a run stands, as its machine reports it; what is left out reads as a first round at work.
- * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, reason?: string, machine?: Machine, spending?: Record<string, { taken: number, partial?: boolean, limit?: number }> }} RunStanding
+ * @typedef {{ state: string, held_up?: boolean, round?: number, checks?: { passed: number, total: number }, reason?: string, machine?: Machine, spending?: Record<string, { taken: number, partial?: boolean, limit?: number }>, story?: RunStory }} RunStanding
  */
 
 /**

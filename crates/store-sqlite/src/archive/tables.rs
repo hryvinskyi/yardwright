@@ -106,10 +106,15 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("run_steps", LeftBehind),
     ("run_words", LeftBehind),
     // The machine a run is on goes along: by it the other server finds the one to stop the run. What
-    // the run took is for the member who runs it, as its reason is.
+    // the run took is for the member who runs it, as its reason is. So may its story be, and it stays
+    // behind whether it is shared or not.
     (
         "runs",
-        Carried(&[("reason", Emptied), ("spending", Emptied)]),
+        Carried(&[
+            ("reason", Emptied),
+            ("spending", Emptied),
+            ("story", Emptied),
+        ]),
     ),
     ("search_cursors", LeftBehind),
     ("session_checkouts", AS_IT_IS),

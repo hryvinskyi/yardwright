@@ -11,6 +11,9 @@ export const billing = { label: 'billing', full: 'api:billing', href: '/ui/areas
 /** @param {number} id */
 export const ticket = (id) => ({ label: `#${id}`, title: `#${id}`, main: inside(`/ui/kanban/items/${id}`), out: null });
 
+/** A pull request by its short name and its full one. @param {string} label @param {string} title @returns {import('../src/kanban-references.js').Named} */
+export const named = (label, title) => ({ label, title, main: { href: 'https://github.com/acme/widgets/pull/7', outside: true }, out: null });
+
 /** @param {Partial<import('../src/kanban-cards.js').Card>} [over] @returns {import('../src/kanban-cards.js').Card} */
 export const card = (over = {}) => ({
   id: 7,
@@ -154,6 +157,22 @@ export const item = (over = {}) => ({
   following: false,
   history: [],
   historyGoesOn: false,
+  ...over,
+});
+
+/** A run of alice's in the window of its item. @param {Partial<import('../src/kanban-item.js').Run>} [over] @returns {import('../src/kanban-item.js').Run} */
+export const itemRun = (over = {}) => ({
+  run: RUN,
+  holder: alice,
+  mine: true,
+  standing: standing({ state: 'waiting_for_person' }),
+  machine: MAC,
+  spending: null,
+  reason: null,
+  story: null,
+  started: new Date('2026-03-01T09:30:00Z'),
+  ended: null,
+  steps: 'none',
   ...over,
 });
 

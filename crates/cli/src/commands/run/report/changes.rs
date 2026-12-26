@@ -15,7 +15,8 @@ use yw_run::Workplace;
 use yw_run_local::TreeError;
 
 use super::{AGAIN, Deaf, Told, half_over};
-use crate::commands::run::journal::{Journal, Record};
+use crate::commands::run::journal::Journal;
+use crate::commands::run::journal::record::Record;
 
 /// The fewest bytes of lines tried on a slow connection. One that does not carry them carries the
 /// names of the files.
@@ -312,7 +313,7 @@ pub(super) mod tests {
     use yw_run::{RunKey, StepSink, ToldStep};
 
     use super::*;
-    use crate::commands::run::journal::Driving;
+    use crate::commands::run::journal::driving::Driving;
     use crate::commands::run::sample::record_at;
 
     /// A repository with one commit, in which a run works on a branch that is still to be made.

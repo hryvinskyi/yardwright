@@ -363,10 +363,16 @@ pub async fn item(
         .reported_runs
         .on_items(&actor, &BTreeSet::from([id]))
         .await?;
+    let links = LinkContext::new(
+        me.settings.clone(),
+        state.ref_schemes.clone(),
+        state.forges.clone(),
+        [],
+    );
     let answer = Item {
         id,
         digest: shown.digest,
-        runs: runs::shown(&runs, &me.member.handle, now),
+        runs: runs::shown(&runs, &me.member.handle, &links, now),
         following: shown.following,
         fields: Fields::of(&shown.state),
         page: shown.view,

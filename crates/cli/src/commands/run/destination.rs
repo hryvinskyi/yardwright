@@ -1,0 +1,53 @@
+//! Where the pull requests of a run go, and whether that is still where they went when it started.
+
+use std::path::Path;
+
+use yw_run::RunKey;
+use yw_run_local::{GhForge, RunSettings, Trees};
+
+use super::super::journal::record::{Destination, Record};
+use super::{GH, publication};
+use crate::failure::{Failure, sentence};
+
+/// Where the pull requests of runs with `settings` go.
+pub(super) fn destination(trees: &Trees, settings: &RunSettings) -> Result<Destination, Failure> {
+    let forge = checkout_forge(trees, settings)?;
+    let (repository, base) = forge.target().map_err(publication::forge_failure)?;
+    Ok(Destination::new(repository, base))
+}
+
+fn checkout_forge(trees: &Trees, settings: &RunSettings) -> Result<GhForge, Failure> {
+    GhForge::for_base(Path::new(GH), trees, &settings.base)
+        .map_err(|error| Failure::config("forge_target", sentence(&error.to_string())))
+}
+
+pub(super) fn checked_work_forge(
+    trees: &Trees,
+    settings: &RunSettings,
+    record: &Record,
+) -> Result<GhForge, Failure> {
+    let key = record.progress.run.key();
+    let saved = record.destination.as_ref().ok_or_else(|| {
+        Failure::refused(
+            "run_destination_missing",
+            format!(
+                "Run {key} has no recorded publication destination. Save any changes in a still-preparing worktree before stopping this run. Then start a new run."
+            ),
+        )
+    })?;
+    let forge = checkout_forge(trees, settings)?;
+    let (repository, base) = forge.target().map_err(publication::forge_failure)?;
+    if !saved.matches(repository, base) {
+        return Err(changed_destination(key));
+    }
+    Ok(forge)
+}
+
+pub(super) fn changed_destination(key: &RunKey) -> Failure {
+    Failure::refused(
+        "run_destination_changed",
+        format!(
+            "Run {key}'s publication destination changed. Restore its original repository and base to resume."
+        ),
+    )
+}

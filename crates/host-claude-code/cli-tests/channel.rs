@@ -170,13 +170,18 @@ impl Drop for Channel {
 /// The variables that opt the session into pushes.
 const OPTED_IN: &[(&str, &str)] = &[("YW_PUSH_TO_IDLE", "1")];
 
-/// Waits until the server has seen `count` requests for the event stream.
+/// Waits until the event stream was opened `count` times.
 fn streams_opened(setup: &Setup, count: usize) {
+    asked_for(setup, "/v1/events/stream", count);
+}
+
+/// Waits until the server was asked for `path` `count` times.
+fn asked_for(setup: &Setup, path: &str, count: usize) {
     let deadline = Instant::now() + WAIT;
-    while setup.server.requests_to("/v1/events/stream") < count {
+    while setup.server.requests_to(path) < count {
         assert!(
             Instant::now() < deadline,
-            "the event stream was not opened {count} times"
+            "{path} was not asked for {count} times"
         );
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -561,13 +566,20 @@ fn the_stream_is_followed_across_a_restart_of_the_server_and_misses_nothing() {
     let api = setup.api();
     let mut channel = channel_for(&setup, &api, OPTED_IN);
     streams_opened(&setup, 1);
+    asked_for(&setup, "/v1/inbox", 1);
     setup.turn_ends(&api);
-    setup.ok(
-        "alice",
-        &api,
-        &["new", "gh:acme/api#7", "--title", "Rework the schema"],
-    );
-    std::thread::sleep(Duration::from_secs(1));
+    let looks = setup.server.requests_to("/v1/inbox");
+    setup
+        .server
+        .message(
+            &setup.alice,
+            "bob",
+            "Before it stopped",
+            "First.",
+            Importance::Normal,
+        )
+        .unwrap();
+    asked_for(&setup, "/v1/inbox", looks + 1);
 
     setup.server.stop();
     std::thread::sleep(Duration::from_millis(300));

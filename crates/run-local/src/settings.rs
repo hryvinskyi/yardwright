@@ -60,7 +60,8 @@ pub struct RunSettings {
     #[serde(default)]
     pub labels: RunLabels,
     /// Whether the item's title and the implementer's own account of the work go into the pull
-    /// request and its commits, for everybody who can read the repository.
+    /// request and its commits, for everybody who can read the repository, and whether every member
+    /// of the project reads the story of the change.
     #[serde(default)]
     pub describe: bool,
     /// How the run's pull request is opened.

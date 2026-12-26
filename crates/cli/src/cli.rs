@@ -929,7 +929,7 @@ pub enum RunAction {
         #[arg(long, hide = true)]
         order: Option<PathBuf>,
     },
-    /// Show what a run did, step by step, and list what its programs printed.
+    /// Show why and what a run changed, what it did, step by step, and what its programs printed.
     Log {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]

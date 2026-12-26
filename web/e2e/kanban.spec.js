@@ -25,7 +25,7 @@ import { part } from './item-window.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { applySettings, askFromRun, claimFrom, completeItem, holdItem, importItems, startRun, widgetsSettings } from './yw-api.js';
+import { applySettings, askFromRun, claimFrom, completeItem, foundFor, holdItem, importItems, startRun, widgetsSettings } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 
@@ -85,19 +85,6 @@ async function openList(page, yw, path) {
   await signIn(page, yw.url, yw.adminToken);
   await page.goto(`${yw.url}${path}`);
   await expect(page.locator('[data-rows] [data-card]').first()).toBeVisible();
-}
-
-/**
- * The titles of the items the project's search finds for `phrase`.
- * @param {import('./server-process.js').RunningServer} yw
- * @param {string} phrase
- * @returns {Promise<string>} the answer's text
- */
-async function found(yw, phrase) {
-  const answer = await fetch(`${yw.url}/v1/search?q=${encodeURIComponent(phrase)}`, {
-    headers: { authorization: `Bearer ${yw.adminToken}` },
-  });
-  return answer.text();
 }
 
 test('an item written down on the board stands in Ready, with the focus on its card', async ({ page, yw }) => {
@@ -306,7 +293,7 @@ test('a refusal of the server is shown in the form, which keeps what was filled 
 test('an item like an open one is created once it is said how the two relate', async ({ page, yw }) => {
   await seedWidgets(yw);
   await expect
-    .poll(() => found(yw, 'invoices customer'), { message: 'the item is not in the search index yet' })
+    .poll(() => foundFor(yw.url, yw.adminToken, 'invoices customer'), { message: 'the item is not in the search index yet' })
     .toContain(TITLES.queued);
   await openBoard(page, yw.url, yw.adminToken);
 

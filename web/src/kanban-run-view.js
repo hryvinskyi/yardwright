@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * The managed runs of an item, in its window: where each stands, whose it is, why it stopped, the way
- * to what its agent did, and what the viewer's machine was asked for last.
+ * to what its agent did, what an earlier one changed, and what the viewer's machine was asked for last.
  */
 
 import { tending } from './kanban-control.js';
@@ -10,8 +10,11 @@ import { pathOf } from './kanban-filter.js';
 import { OrderView } from './kanban-order-view.js';
 import { Anchor, Block, RunLine, When, plural } from './kanban-parts.js';
 import { hasAgentAtWork, isAtWork, isHeldUp, isLeftLying } from './kanban-runs.js';
+import { newestStory } from './kanban-story.js';
+import { FoldedStory } from './kanban-story-view.js';
 import { h } from './preact.js';
 
+/** @typedef {import('./kanban-item.js').Item} Item */
 /** @typedef {import('./kanban-item.js').Run} Run */
 
 /** @typedef {import('./kanban-control.js').Known} Known */
@@ -60,11 +63,14 @@ function ToSteps({ kanban, item, run, control }) {
     });
 }
 
-/** @param {{ kanban: import('./kanban-store.js').Kanban, item: number, run: Run, control: Known, now: Date }} props */
-const RunRow = ({ kanban, item, run, control, now }) => h(
+/**
+ * A run of the item. Its story is folded in the row, unless the window tells it above the runs.
+ * @param {{ kanban: import('./kanban-store.js').Kanban, item: Item, run: Run, control: Known, now: Date }} props
+ */
+const RunRow = ({ kanban, item: { id, runs, pullRequests }, run, control, now }) => h(
   'li',
   { class: 'run' },
-  h('span', { class: 'run__line' }, h(RunLine, { run: run.standing, tended: tending(control, run) }), h(ToSteps, { kanban, item, run, control })),
+  h('span', { class: 'run__line' }, h(RunLine, { run: run.standing, tended: tending(control, run) }), h(ToSteps, { kanban, item: id, run, control })),
   h(RunWhy, { run, control }),
   h(
     'span',
@@ -74,6 +80,9 @@ const RunRow = ({ kanban, item, run, control, now }) => h(
     h(When, { at: run.started, now }),
     run.ended === null ? null : [' · ended ', h(When, { at: run.ended, now })],
   ),
+  run.story === null || run.story === newestStory(runs)
+    ? null
+    : h(FoldedStory, { story: run.story, pullRequests, open: kanban.open }),
 );
 
 /**
@@ -81,17 +90,17 @@ const RunRow = ({ kanban, item, run, control, now }) => h(
  * viewer's was asked for last.
  * @param {{
  *   kanban: import('./kanban-store.js').Kanban,
- *   item: import('./kanban-item.js').Item,
+ *   item: Item,
  *   card: import('./kanban-cards.js').Card | null,
  *   control: Known,
  *   writable: boolean,
  *   now: Date,
  * }} props
  */
-export function Runs({ kanban, item: { id, runs }, card, control, writable, now }) {
-  const [latest, ...earlier] = runs;
+export function Runs({ kanban, item, card, control, writable, now }) {
+  const [latest, ...earlier] = item.runs;
   /** @param {Run} run */
-  const row = (run) => h(RunRow, { key: run.run, kanban, item: id, run, control, now });
+  const row = (run) => h(RunRow, { key: run.run, kanban, item, run, control, now });
   const order = card === null ? null : orderOn(card, control);
   return latest === undefined && order === null
     ? null

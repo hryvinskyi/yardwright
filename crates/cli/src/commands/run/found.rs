@@ -5,7 +5,8 @@ use yw_run::RunKey;
 use yw_run::output::OutputStage;
 use yw_run_local::Outputs;
 
-use super::super::journal::{Journal, Record};
+use super::super::journal::Journal;
+use super::super::journal::record::Record;
 use super::no_run;
 use crate::context::Context;
 use crate::failure::Failure;

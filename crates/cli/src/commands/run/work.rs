@@ -1,74 +1,76 @@
-//! Starting, resuming and following runs.
+//! Starting a run, taking it up again and driving its work.
 
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use rand::RngExt as _;
-use serde::Serialize;
-use tokio::sync::OnceCell;
 
-use yw_client::api::{
-    ClaimOutcome, ClaimRequest, Claimed, HoldRecorded, Issue, ItemFile, OwnedClaim, ReasonRequest,
-    RunNoteKind,
-};
-use yw_client::credentials::CredentialKey;
+use yw_client::api::{ClaimOutcome, ItemFile};
 use yw_client::git_dirs::GitDirs;
 use yw_client::private_file::Principal;
-use yw_client::state::StateDir;
-use yw_domain::commit::CommitSha;
-use yw_domain::ids::{ItemId, SessionId};
-use yw_domain::item::{ItemKey, NoteText};
+use yw_domain::item::ItemKey;
 use yw_domain::radar::BranchName;
-use yw_domain::review::PrRef;
 use yw_domain::run::agents::ProfileName;
-use yw_run::{
-    Failure as RunFailure, ItemBrief, Limit, PublicationAttempt, Questions, Run, RunKey, Spent,
-    State, Step, commit_message,
-};
+use yw_run::{Failure as RunFailure, ItemBrief, Limit, Run, RunKey, Spent, State, Step};
 use yw_run_local::{
-    Agents, CheckedPrStatus, Checker, Environment, GhForge, ObservedPull, Programs, Progress,
-    Publisher, Rounds, RunFile, RunSettings, Stage, StageEvent, StageMetric, StageResult, Trees,
-    WorktreeMode, branch_for,
+    Agents, Checker, Environment, GhForge, Programs, Progress, Publisher, Rounds, RunSettings,
+    Stage, StageEvent, StageMetric, StageResult, Trees, WorktreeMode, branch_for,
 };
 
 use super::agents::{Proofs, programs, run_variable};
-use super::diagnostics::{chosen, require_pool, run_file, usable_file};
+use super::diagnostics::{chosen, require_pool, usable_file};
 use super::item_files;
-use super::journal::{
-    Destination, Driving, Journal, LinkedClaim, PendingCode, PendingNotice, Policy,
-    PublicationPending, Record,
+use super::journal::Journal;
+use super::journal::record::{
+    Destination, LinkedClaim, PendingCode, PendingNotice, Policy, PublicationPending, Record,
 };
 use super::lease::{Lease, UNHEARD_LIMIT};
 use super::order::{Carrying, Refusal, may_begin, places};
-use super::report::{LAST_WORD, ReportedWork, SETTLING, is_due};
+use super::report::ReportedWork;
 use super::wording::why;
 use super::words::SaidOnServer;
 use crate::commands::check::push::{PushedTo, check_push};
-use crate::commands::work::branch::{self, NamedBranch};
 use crate::context::{Connection, Context};
-use crate::failure::{Failure, Kind, sentence};
+use crate::failure::{Failure, sentence};
 
 /// The program a run reaches GitHub through, as the person signed in to it.
 const GH: &str = "gh";
 
+#[path = "account.rs"]
+mod account;
 #[path = "ci.rs"]
 mod ci;
+#[path = "claims.rs"]
+mod claims;
+#[path = "destination.rs"]
+mod destination;
 #[path = "found.rs"]
 mod found;
+#[path = "handoff.rs"]
+mod handoff;
 #[path = "legacy_review.rs"]
 mod legacy_review;
 #[path = "opened.rs"]
 pub(super) mod opened;
 #[path = "ordered.rs"]
 mod ordered;
+#[path = "policy.rs"]
+mod policy;
 #[path = "printed.rs"]
 pub(super) mod printed;
 #[path = "publication.rs"]
 mod publication;
+#[path = "questions.rs"]
+mod questions;
+#[path = "rescue.rs"]
+mod rescue;
+#[path = "reviewed.rs"]
+mod reviewed;
+#[path = "status.rs"]
+mod status;
 #[path = "stop.rs"]
 mod stop;
 #[path = "taken_up.rs"]
@@ -79,14 +81,26 @@ mod telling;
 mod tree;
 #[path = "watch.rs"]
 mod watch;
+use claims::{
+    begin_claim, claim_held_up, claim_on, held_already, release_primary, remember_claim, unclaimed,
+};
+use destination::{changed_destination, checked_work_forge, destination};
 pub(super) use ordered::{go_on_as_ordered, stop_as_ordered};
+use policy::{
+    check_recorded_worktree, check_selected_isolations, is_base_chosen, pin_policy, policy,
+    require_recorded_worktree, saved_settings, verify_active_policy, wait_as_now,
+};
+pub(super) use questions::answer;
+use questions::{ask, how_to_answer, lift_question};
+use rescue::rescue_work;
+use reviewed::reconcile_review;
+pub(super) use status::status;
 pub(super) use stop::stop;
 use stop::stop_on_signals;
 pub(super) use telling::describe;
-use telling::{line, summary, write_stages};
+use telling::line;
 use tree::{
-    confirm_slot, keep_worktree, missing_lease, owned_tree, pooled, release_tree, standalone_tree,
-    take_slot,
+    confirm_slot, keep_worktree, owned_tree, pooled, release_tree, standalone_tree, take_slot,
 };
 pub(super) use watch::{Patience, watch};
 
@@ -127,13 +141,6 @@ fn checkout_here(ctx: &Context) -> Result<(GitDirs, PathBuf), Failure> {
         .main_work_tree()
         .unwrap_or_else(|| dirs.work_tree().to_path_buf());
     Ok((dirs, checkout))
-}
-
-/// Where the pull requests of runs with `settings` go.
-fn destination(trees: &Trees, settings: &RunSettings) -> Result<Destination, Failure> {
-    let forge = checkout_forge(trees, settings)?;
-    let (repository, base) = forge.target().map_err(publication::forge_failure)?;
-    Ok(Destination::new(repository, base))
 }
 
 /// What a run of a checkout works with, checked before anything is asked of the server.
@@ -448,6 +455,9 @@ impl InitialRun {
                 summary: String::new(),
                 assumptions: Vec::new(),
                 reply: String::new(),
+                why: String::new(),
+                changes: Vec::new(),
+                by_template: None,
             },
             preparing_tree: None,
             lease: None,
@@ -521,7 +531,7 @@ pub async fn resume(
         ));
     }
     if record.publication.is_some() {
-        if publication::clear_handoff_pending(&mut record) {
+        if handoff::clear_handoff_pending(&mut record) {
             checkpoint(&journal, &record)?;
         }
         if !matches!(
@@ -559,13 +569,13 @@ pub async fn resume(
         };
         if !record.cleanup_pending
             && !tree_remains
-            && !publication::label_pending(&record)
+            && !handoff::label_pending(&record)
             && record.text_of.is_empty()
             && !ci::due(&record)
             && (matches!(
                 record.progress.run.state(),
                 State::Merged(_) | State::Rejected(_)
-            ) || publication::handoffs_complete(&record))
+            ) || handoff::handoffs_complete(&record))
         {
             if let Some(refused) = refused {
                 return Err(refused);
@@ -630,296 +640,6 @@ pub async fn resume(
         &caller,
     )
     .await
-}
-
-/// Lists the runs on this machine, settles each whose pull request was merged or closed, and tells
-/// the server where the runs stand of which it has not heard.
-///
-/// # Errors
-/// A [`Failure`] when local settings or settlement cannot be read or recorded.
-pub async fn status(ctx: &Context) -> Result<(), Failure> {
-    let locations = ctx.locations()?;
-    let scope = match ctx.checkout()? {
-        Some(checkout) => Some(CredentialKey {
-            server: checkout.config().server.clone(),
-            project: checkout.config().project.clone(),
-        }),
-        None => ctx.credentials()?.sole_key().map_err(|_| {
-            Failure::config(
-                "unreadable_credentials",
-                "The project sign-in could not be read.",
-            )
-        })?,
-    };
-    let journals = scope.map_or_else(Vec::new, |key| {
-        let state = StateDir::new(locations.state_dir(), &key);
-        Journal::all(state.runs(), &principal(ctx))
-    });
-    let mut records = Vec::new();
-    // Asked for by the first run that needs it, and once: a server away for one is away for all.
-    let connection = OnceCell::new();
-    let mut patience = LAST_WORD;
-    for journal in journals {
-        let Ok(mut current) = journal.read() else {
-            continue;
-        };
-        if journal.driver().is_none() {
-            current.interrupt_stage();
-            item_files::clear(&journal, &current);
-            printed::delete_old(&journal, &current);
-        }
-        let waits = waits_for_a_review(&current);
-        let turn = waits
-            .then(|| journal.look())
-            .transpose()
-            .unwrap_or_else(|error| {
-                tracing::debug!(error = %error, "a run's pull request could not be looked at in turn");
-                None
-            })
-            .flatten();
-        // The process whose turn it is needs the hold on the run next, and says all that is due.
-        if waits && turn.is_none() {
-            records.push(current);
-            continue;
-        }
-        let seen = if waits {
-            let server = connection.get_or_init(|| async { ctx.connect().await.ok() });
-            server.await.as_ref().and_then(|_| Seen::of(&current))
-        } else {
-            None
-        };
-        if seen.is_none() && (patience.is_zero() || !is_due(&journal, &current)) {
-            records.push(current);
-            continue;
-        }
-        // What was seen is not lost to a process that only tells the server of the run.
-        let held_for = if seen.is_some() {
-            SETTLING
-        } else {
-            Duration::ZERO
-        };
-        let driving = match journal.settle_within(held_for).await {
-            Ok(Some(driving)) => driving,
-            Ok(None) => {
-                records.push(current);
-                continue;
-            }
-            Err(error) => {
-                tracing::debug!(error = %error, "a run's journal could not be locked");
-                records.push(current);
-                continue;
-            }
-        };
-        let mut record = match journal.read() {
-            Ok(record) => record,
-            Err(error) => {
-                tracing::debug!(error = %error, "a run's journal could not be read");
-                continue;
-            }
-        };
-        record.interrupt_stage();
-        let server = connection.get_or_init(|| async { ctx.connect().await.ok() });
-        if let Some(connection) = server.await {
-            if let Some(seen) = seen {
-                seen.settle(connection, &journal, &mut record).await?;
-            }
-            if !patience.is_zero() && is_due(&journal, &record) {
-                patience = ReportedWork::new(connection, &journal, driving).finish(patience);
-            }
-        }
-        records.push(record);
-    }
-    let summaries: Vec<_> = records.iter().map(summary).collect();
-    ctx.printer.show(&summaries, || {
-        if records.is_empty() {
-            return "No runs on this machine.".to_owned();
-        }
-        records
-            .iter()
-            .map(|record| {
-                let mut shown = line(record);
-                shown.push('\n');
-                write_stages(&mut shown, record);
-                shown
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    });
-    Ok(())
-}
-
-/// Whether all that is left of a run is that its pull request is merged or closed.
-fn waits_for_a_review(record: &Record) -> bool {
-    matches!(record.progress.run.state(), State::WaitingForPerson(_))
-        && ((record.publication.is_none() && record.standing.is_none())
-            || publication::handoffs_complete(record))
-}
-
-/// Settles the run in `journal` when its pull request was merged or closed, and tells the server. A
-/// run that a process has in hand, or whose pull request one looks at, is left to it.
-async fn settle_a_review(journal: &Journal, ctx: &Context) -> Result<(), Failure> {
-    let connection = ctx.connect().await?;
-    let key = journal.key();
-    let unheld = |error: std::io::Error| {
-        Failure::config(
-            "run_lock",
-            format!("The lock of run {key} cannot be used: {error}."),
-        )
-    };
-    let Some(_turn) = journal.look().map_err(unheld)? else {
-        return Ok(());
-    };
-    let seen = Seen::of(&read(journal, key)?);
-    let Some(driving) = journal.settle_within(SETTLING).await.map_err(unheld)? else {
-        return Ok(());
-    };
-    let mut record = read(journal, key)?;
-    if let Some(seen) = seen {
-        seen.settle(&connection, journal, &mut record).await?;
-    }
-    if is_due(journal, &record) {
-        ReportedWork::new(&connection, journal, driving).finish(LAST_WORD);
-    }
-    Ok(())
-}
-
-/// The pull request of a run that waits for its review, as GitHub shows it.
-struct Seen {
-    pull: PrRef,
-    /// The publication the run was written down with when it was looked at.
-    publication: Option<PublicationAttempt>,
-    /// The publication it is of, and how it stands; or why that could not be seen.
-    shown: Result<(PublicationAttempt, ObservedPull), PendingNotice>,
-}
-
-impl Seen {
-    /// Looks at the pull request of a run that only waits for its review; none for any other run.
-    /// That can take as long as GitHub does, and it changes nothing, so nobody has to hold the run
-    /// meanwhile.
-    fn of(record: &Record) -> Option<Self> {
-        let State::WaitingForPerson(pull) = record.progress.run.state() else {
-            return None;
-        };
-        waits_for_a_review(record)
-            .then(|| Self::at(record, pull))
-            .flatten()
-    }
-
-    /// Looks at `pull`; none while its publication is not finished.
-    fn at(record: &Record, pull: &PrRef) -> Option<Self> {
-        let shown = match &record.publication {
-            Some(attempt) if publication::handoffs_complete(record) => {
-                GhForge::new(Path::new(GH), &record.checkout)
-                    .checked_pull(&attempt.target, pull)
-                    .map(|observed| (attempt.clone(), observed))
-                    .map_err(|error| PendingNotice::forge(&error, PendingCode::StatusRead))
-            }
-            Some(_) => return None,
-            None => legacy_review::observe(record, pull),
-        };
-        Some(Self {
-            pull: pull.clone(),
-            publication: record.publication.clone(),
-            shown,
-        })
-    }
-
-    /// Settles by it the run that this process holds, unless the run went on since it was looked at.
-    async fn settle(
-        self,
-        connection: &Connection,
-        journal: &Journal,
-        record: &mut Record,
-    ) -> Result<(), Failure> {
-        let is_same = matches!(record.progress.run.state(), State::WaitingForPerson(pull) if *pull == self.pull)
-            && record.publication == self.publication;
-        if is_same && waits_for_a_review(record) {
-            settle_by(connection, journal, record, &self.pull, self.shown).await?;
-        }
-        Ok(())
-    }
-}
-
-/// Looks at `pull`, the pull request of the run this process holds, and settles the run by it.
-async fn reconcile_review(
-    connection: &Connection,
-    journal: &Journal,
-    record: &mut Record,
-    pull: &PrRef,
-) -> Result<(), Failure> {
-    match Seen::at(record, pull) {
-        Some(seen) => settle_by(connection, journal, record, pull, seen.shown).await,
-        None => Ok(()),
-    }
-}
-
-async fn settle_by(
-    connection: &Connection,
-    journal: &Journal,
-    record: &mut Record,
-    pull: &PrRef,
-    shown: Result<(PublicationAttempt, ObservedPull), PendingNotice>,
-) -> Result<(), Failure> {
-    match shown {
-        Ok((attempt, observed)) => {
-            if record.publication.is_none() {
-                record.publication = Some(attempt);
-                record.acknowledged.insert(record.item());
-                checkpoint(journal, record)?;
-            }
-            clear_status_read_failure(journal, record)?;
-            if observed.status != CheckedPrStatus::Open {
-                publication::settle_claims(connection, journal, record, pull, &observed).await?;
-            }
-        }
-        Err(notice) if record.status_read_failure != Some(notice) => {
-            record.status_read_failure = Some(notice);
-            journal.note(if notice.code == PendingCode::LegacyEvidenceMissing {
-                "legacy_publication_evidence_missing"
-            } else {
-                "pull_request_status_unavailable"
-            });
-            checkpoint(journal, record)?;
-        }
-        Err(_) => {}
-    }
-    Ok(())
-}
-
-fn checkout_forge(trees: &Trees, settings: &RunSettings) -> Result<GhForge, Failure> {
-    GhForge::for_base(Path::new(GH), trees, &settings.base)
-        .map_err(|error| Failure::config("forge_target", sentence(&error.to_string())))
-}
-
-fn checked_work_forge(
-    trees: &Trees,
-    settings: &RunSettings,
-    record: &Record,
-) -> Result<GhForge, Failure> {
-    let key = record.progress.run.key();
-    let saved = record.destination.as_ref().ok_or_else(|| {
-        Failure::refused(
-            "run_destination_missing",
-            format!(
-                "Run {key} has no recorded publication destination. Save any changes in a still-preparing worktree before stopping this run. Then start a new run."
-            ),
-        )
-    })?;
-    let forge = checkout_forge(trees, settings)?;
-    let (repository, base) = forge.target().map_err(publication::forge_failure)?;
-    if !saved.matches(repository, base) {
-        return Err(changed_destination(key));
-    }
-    Ok(forge)
-}
-
-fn changed_destination(key: &RunKey) -> Failure {
-    Failure::refused(
-        "run_destination_changed",
-        format!(
-            "Run {key}'s publication destination changed. Restore its original repository and base to resume."
-        ),
-    )
 }
 
 /// Does the locked run's work from its state on and tells the server how it ended. Work that the
@@ -1086,11 +806,11 @@ async fn drive_once(
                 .clone()
                 .filter(|claim| claim.holder == connection.me.member.handle)
             {
-                record.primary = Some(publication::linked(detail, claim));
+                record.primary = Some(claims::linked(detail, claim));
                 checkpoint(journal, &record)?;
             }
         }
-        let issues = match publication::issues_for_run(&record, settings, &forge) {
+        let issues = match account::issues_for_run(&record, settings, &forge) {
             Ok(issues) => issues,
             Err(error) if record.progress.run.state().is_working() => {
                 tracing::debug!(
@@ -1130,6 +850,7 @@ async fn drive_once(
         let kept = record.kept.as_ref().filter(|kept| kept.stays_off());
         let shown = publication::replaced(&record);
         let began_at = kept.map(|kept| kept.head.clone()).or_else(|| shown.clone());
+        let home = std::env::home_dir().unwrap_or_default();
         let rounds = Rounds {
             agents: &agents,
             checker: &checker,
@@ -1143,6 +864,7 @@ async fn drive_once(
             words: &words,
             began_at: began_at.as_ref(),
             shown: shown.as_ref(),
+            home: &home,
         };
         let files = if record.progress.run.goes_on() {
             item_files::bring(connection, journal, &mut record, stop).await?;
@@ -1250,7 +972,7 @@ async fn drive_once(
             GhForge::new(Path::new(GH), &record.checkout).with_budget(deadline, Arc::clone(stop));
         if stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
             if record.pending.is_none()
-                && (!publication::handoffs_complete(&record) || publication::label_pending(&record))
+                && (!handoff::handoffs_complete(&record) || handoff::label_pending(&record))
             {
                 record.pending = Some(PublicationPending::Notice(PendingNotice::new(
                     PendingCode::HandoffInterrupted,
@@ -1258,9 +980,9 @@ async fn drive_once(
                 checkpoint(journal, &record)?;
             }
         } else {
-            publication::handoff(connection, journal, &mut record, &forge).await?;
+            handoff::handoff(connection, journal, &mut record, &forge).await?;
         }
-        if publication::handoffs_complete(&record) {
+        if handoff::handoffs_complete(&record) {
             if !left
                 && ci::due(&record)
                 && let Some(waiting) = &settings.ci
@@ -1322,134 +1044,6 @@ fn ended_on_standing(record: &Record) -> bool {
     record.standing.is_some()
         && record.publication.is_none()
         && matches!(record.progress.run.state(), State::WaitingForPerson(_))
-}
-
-/// Answers what run `key`'s agent asked, in `answer` (`-` reads it from standard input), and goes
-/// on with the run.
-///
-/// # Errors
-/// A [`Failure`] when the run asks nothing, the answer is empty or too long, or the server cannot
-/// be reached.
-pub async fn answer(key: &RunKey, answer: String, ctx: &Context) -> Result<(), Failure> {
-    check_recorded_worktree(key, ctx)?;
-    let answer = if answer == "-" {
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut std::io::stdin().lock(), &mut text).map_err(|_| {
-            Failure::config(
-                "no_answer",
-                "The answer could not be read from standard input.",
-            )
-        })?;
-        text
-    } else {
-        answer
-    };
-    let connection = ctx.connect().await?;
-    let journal = Journal::of(connection.state.runs(), key, principal(ctx));
-    let _driving = lock_run(&connection, &journal, key).await?;
-    let record = read(&journal, key)?;
-    let (stop, _signals) = stop_on_signals(&journal);
-    let caller = Caller { stop, order: None };
-    answer_record(&connection, &journal, record, answer, ctx, &caller).await
-}
-
-async fn answer_record(
-    connection: &Connection,
-    journal: &Journal,
-    mut record: Record,
-    answer: String,
-    ctx: &Context,
-    caller: &Caller<'_>,
-) -> Result<(), Failure> {
-    let key = record.progress.run.key().clone();
-    let answer = answer.trim().to_owned();
-    let invalid_answer = || {
-        Failure::config(
-            "invalid_answer",
-            format!(
-                "An answer is 1 to {} characters.",
-                NoteText::LONGEST - "Answer to run :\n".len() - key.as_str().len()
-            ),
-        )
-    };
-    if answer.is_empty() {
-        return Err(invalid_answer());
-    }
-    let note = NoteText::parse(&format!("Answer to run {key}:\n{answer}"))
-        .map_err(|_| invalid_answer())?;
-    require_recorded_worktree(&record)?;
-    if !matches!(record.progress.run.state(), State::WaitingForAnswer(_)) {
-        return Err(Failure::refused(
-            "nothing_asked",
-            format!(
-                "Run {key} asks nothing: it is {}.",
-                record.progress.run.state().name().replace('_', " ")
-            ),
-        ));
-    }
-    if caller.stop.load(Ordering::Relaxed) {
-        return Ok(());
-    }
-    let dirs = checkout_of(&record)?;
-    let settings = saved_settings(&mut record, &dirs)?;
-    let reached = record.progress.run.limit_before_agent();
-    let programs = reached
-        .is_none()
-        .then(|| programs(&settings, ctx))
-        .transpose()?;
-    pin_policy(journal, &mut record, &settings, programs.as_ref())?;
-    if let Some(limit) = reached {
-        record.remote_answer = None;
-        record.progress.run = settle(&record.progress.run, limit_reached(limit));
-        record.told = false;
-        checkpoint(journal, &record)?;
-        return drive(connection, journal, record, &settings, None, ctx, caller).await;
-    }
-    let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
-    checked_work_forge(&trees, &settings, &record)?;
-    confirm_slot(connection, ctx, &record).await?;
-    let item = record.item();
-    connection
-        .client
-        .note_run_turn(
-            item,
-            key.as_str(),
-            record.progress.run.asked(),
-            RunNoteKind::Answer,
-            note.as_str(),
-        )
-        .await
-        .map_err(|error| connection.failed(error))?;
-    lift_question(connection, journal, &mut record, "was answered").await?;
-    let session = begin_claim(connection, journal, &mut record).await?;
-    let step = match claim(connection, &record, session).await {
-        Ok(claimed) => {
-            remember_claim(connection, &mut record, claimed).await?;
-            Step::Answered(answer)
-        }
-        // The server gave no decision. The run goes on waiting, so the same answer can be given
-        // again once the server is back, and a watcher gives the one it saved.
-        Err(failure) if failure.kind == Kind::Unreachable => return Err(failure),
-        Err(failure) => {
-            tracing::debug!(code = failure.code, "the item could not be claimed again");
-            broken("the item could not be claimed again".to_owned())
-        }
-    };
-    record.remote_answer = None;
-    record.progress.run = settle(&record.progress.run, step);
-    record.told = false;
-    checkpoint(journal, &record)?;
-    drive(
-        connection, journal, record, &settings, programs, ctx, caller,
-    )
-    .await
-}
-
-/// The command that answers run `key`.
-fn how_to_answer(key: &RunKey) -> String {
-    format!(
-        "Answer with yw run answer {key} \"<your answer>\", or stop the run with yw run stop {key}."
-    )
 }
 
 /// The run's tree, a branch the member may push, and its claim; the step that says how that went.
@@ -1565,233 +1159,6 @@ async fn prepare(
     Ok(step)
 }
 
-/// Whether nobody holds the item. To the server a second claim of one member is a renewal, so a run
-/// that nobody watches start asks before it claims.
-///
-/// # Errors
-/// The refusal that names the holder, or the failure to ask.
-async fn unclaimed(connection: &Connection, item: ItemId) -> Result<(), Failure> {
-    let detail = connection
-        .client
-        .item(item)
-        .await
-        .map_err(|error| connection.failed(error))?;
-    match detail.claim {
-        None => Ok(()),
-        Some(claim) if claim.holder == connection.me.member.handle => Err(held_already()),
-        Some(claim) => Err(Failure::refused(
-            "run_item_held",
-            format!(
-                "{} holds this item, so no run was started on it.",
-                claim.holder
-            ),
-        )),
-    }
-}
-
-fn held_already() -> Failure {
-    Failure::refused(
-        "run_item_held",
-        "You hold this item yourself, so no run was started on it; release it first.",
-    )
-}
-
-/// Saves the session before a request can open a claim whose response might be lost.
-async fn begin_claim(
-    connection: &Connection,
-    journal: &Journal,
-    record: &mut Record,
-) -> Result<SessionId, Failure> {
-    let session = match record.claim_session {
-        Some(session) => session,
-        None => {
-            connection
-                .register("cli", record.progress.run.key().as_str(), false)
-                .await?
-                .session_id
-        }
-    };
-    record.claim_session = Some(session);
-    record.claim_in_flight = true;
-    checkpoint(journal, record)?;
-    Ok(session)
-}
-
-/// Claims the item of a run that was held up again: nothing renewed the claim while the run waited
-/// for the person, and no pull request is opened under a stale one.
-async fn claim_held_up(
-    connection: &Connection,
-    journal: &Journal,
-    record: &mut Record,
-    ctx: &Context,
-) -> Result<(), Failure> {
-    if record.progress.run.held_up().is_none() {
-        return Ok(());
-    }
-    confirm_slot(connection, ctx, record).await?;
-    publication::verify_waiting_claims(connection, record).await?;
-    let session = begin_claim(connection, journal, record).await?;
-    let claimed = claim(connection, record, session).await?;
-    remember_claim(connection, record, claimed).await?;
-    checkpoint(journal, record)
-}
-
-/// Claims the run's item, or claims it again, with its areas and the branch of its tree.
-async fn claim(
-    connection: &Connection,
-    record: &Record,
-    session: SessionId,
-) -> Result<Claimed, Failure> {
-    let Some(place) = record.progress.run.workplace() else {
-        return Err(Failure::config(
-            "no_workplace",
-            "the run has no tree to claim the item for",
-        ));
-    };
-    claim_on(connection, record, &place.branch, session).await
-}
-
-/// Claims the run's item with its areas and `branch`.
-async fn claim_on(
-    connection: &Connection,
-    record: &Record,
-    branch: &BranchName,
-    session: SessionId,
-) -> Result<Claimed, Failure> {
-    let named = NamedBranch::parse(branch.as_str())
-        .map_err(|error| Failure::config("invalid_branch", error.to_string()))?;
-    let branches = branch::branches(&[named], connection, &connection.me)?;
-    let request = ClaimRequest {
-        session_id: session,
-        areas: record.areas.clone(),
-        wide: None,
-        kind: None,
-        branches,
-    };
-    if pooled(record) {
-        connection
-            .client
-            .claim_for_run(record.item(), &request, record.progress.run.key().as_str())
-            .await
-    } else {
-        connection.client.claim(record.item(), &request).await
-    }
-    .map_err(|error| connection.failed(error))
-}
-
-async fn remember_claim(
-    connection: &Connection,
-    record: &mut Record,
-    claimed: Claimed,
-) -> Result<(), Failure> {
-    let item = record.item();
-    let old_issue = record.primary.as_ref().and_then(|link| link.issue.clone());
-    let ownership = OwnedClaim {
-        session_id: claimed.claim.session_id,
-        claimed_at: claimed.claim.claimed_at,
-    };
-    record.primary_ownership = (claimed.outcome == ClaimOutcome::New
-        || record.primary_ownership == Some(ownership))
-    .then_some(ownership);
-    record.claim_in_flight = false;
-    record.primary = Some(LinkedClaim {
-        item,
-        issue: old_issue,
-        claimed_at: claimed.claim.claimed_at,
-    });
-    let issue = match claimed.issue {
-        Some(Issue::Opened { reference, .. }) => Some(reference),
-        _ => match claimed.item {
-            Some(item) => item.external_ref,
-            None => {
-                connection
-                    .client
-                    .item(item)
-                    .await
-                    .map_err(|error| connection.failed(error))?
-                    .item
-                    .external_ref
-            }
-        },
-    };
-    if let Some(primary) = &mut record.primary {
-        primary.issue = issue;
-    }
-    Ok(())
-}
-
-/// Puts the agent's questions on the item, as a note, and holds the item for a person meanwhile,
-/// so that it leaves everybody's ready list. The claim and the tree stay.
-async fn ask(
-    connection: &Connection,
-    journal: &Journal,
-    record: &mut Record,
-    questions: &Questions,
-) -> Result<(), Failure> {
-    if record.hold.is_some() {
-        return Ok(());
-    }
-    let run = &record.progress.run;
-    let (key, item, turn) = (run.key(), run.item(), run.asked());
-    let note = questions.note(key, turn);
-    connection
-        .client
-        .note_run_turn(item, key.as_str(), turn, RunNoteKind::Question, &note)
-        .await
-        .map_err(|error| connection.failed(error))?;
-    let result = connection
-        .client
-        .hold_run_question(item, key.as_str(), turn)
-        .await
-        .map_err(|error| connection.failed(error))?;
-    let HoldRecorded::Hold { hold, .. } = result else {
-        return Err(question_unconfirmed());
-    };
-    record.hold = Some(hold.id);
-    checkpoint(journal, record)
-}
-
-async fn lift_question(
-    connection: &Connection,
-    journal: &Journal,
-    record: &mut Record,
-    action: &str,
-) -> Result<(), Failure> {
-    let run = &record.progress.run;
-    let item = run.item();
-    let reason = ReasonRequest {
-        reason: format!("Run {} {action}", run.key()),
-    };
-    if record.hold.is_none() && run.asked() > 0 {
-        record.hold = connection
-            .client
-            .find_run_question_hold(item, run.key().as_str(), run.asked())
-            .await
-            .map_err(|error| connection.failed(error))?;
-        if record.hold.is_some() {
-            checkpoint(journal, record)?;
-        }
-    }
-    if let Some(hold) = record.hold {
-        if let Err(error) = connection.client.lift(item, hold, &reason).await
-            && error.code() != "hold_not_found"
-        {
-            journal.note("question_hold_lift_pending");
-            return Err(connection.failed(error));
-        }
-        record.hold = None;
-        checkpoint(journal, record)?;
-    }
-    Ok(())
-}
-
-fn question_unconfirmed() -> Failure {
-    Failure::refused(
-        "question_handoff_unconfirmed",
-        "The run cannot confirm its question note or hold. Inspect the item before retrying.",
-    )
-}
-
 /// Tells the server how the run's work ended, and lets its tree go, keeping its branch.
 async fn tell(
     connection: &Connection,
@@ -1824,64 +1191,16 @@ async fn tell(
         State::Failed(_) | State::Stopped => {
             tell_end(connection, trees, journal, record, ctx).await
         }
-        _ => Ok(()),
+        State::Preparing
+        | State::Implementing(_)
+        | State::Checking
+        | State::Reviewing
+        | State::Publishing
+        | State::Rechecking
+        | State::WaitingForCi(_)
+        | State::Merged(_)
+        | State::Rejected(_) => Ok(()),
     }
-}
-
-/// Commits what an ended run left uncommitted in its tree, unless the tree itself is kept.
-async fn rescue_work(
-    connection: &Connection,
-    trees: &Trees,
-    journal: &Journal,
-    record: &mut Record,
-    ctx: &Context,
-) -> Result<(), Failure> {
-    if (record.preparing_tree.is_some() || record.lease.is_some())
-        && !keep_worktree(&record.progress.run)
-        && !record.cleanup_pending
-    {
-        record.cleanup_pending = true;
-        checkpoint(journal, record)?;
-    }
-    let run = &record.progress.run;
-    if let Some(place) = run
-        .workplace()
-        .filter(|place| !record.told && !keep_worktree(run) && place.tree.exists())
-        .cloned()
-        && can_rescue_ending_tree(connection, ctx, record).await?
-    {
-        record.cleanup_pending = true;
-        checkpoint(journal, record)?;
-        owned_tree(record, &place.tree, ctx)?;
-        let issues = if let Some(policy) = &record.policy
-            && policy.settings.refs
-            && !trees.is_at(&place.tree, &place.base).unwrap_or_default()
-        {
-            rescue_issues(record)
-        } else {
-            Vec::new()
-        };
-        let message = commit_message("Work left when the run ended", &issues);
-        let (stage, started) = begin_stage(journal, record, Stage::Rescuing)?;
-        let saved = trees.rescue(&place, &message).is_ok();
-        let result = if saved {
-            StageResult::Passed
-        } else {
-            StageResult::Pending
-        };
-        record.stage(StageEvent::Finished(
-            stage.finished(started.elapsed(), result),
-        ));
-        checkpoint(journal, record)?;
-        if !saved {
-            journal.note("rescue_pending");
-            return Err(Failure::refused(
-                "run_rescue_pending",
-                "The work left could not be committed. The tree is still available.",
-            ));
-        }
-    }
-    Ok(())
 }
 
 async fn tell_end(
@@ -1916,62 +1235,6 @@ async fn tell_end(
         checkpoint(journal, record)?;
     }
     release_tree(connection, trees, journal, record, ctx).await
-}
-
-fn rescue_issues(record: &Record) -> Vec<u64> {
-    if let Some(destination) = &record.destination {
-        return publication::issue_numbers(record, false, &destination.repository)
-            .unwrap_or_default();
-    }
-
-    // Work that reached implementation with references enabled was checked against its
-    // recorded primary issue. Without that proof, rescue the files without issue trailers.
-    if record
-        .stages
-        .iter()
-        .any(|metric| metric.stage == Stage::Implementing)
-        && let Some(reference) = record.primary.as_ref().and_then(|link| link.issue.as_ref())
-        && reference.scheme() == "gh"
-        && let Ok(issue) = PrRef::parse(reference.value())
-    {
-        return publication::issue_numbers(record, false, issue.repo_path()).unwrap_or_default();
-    }
-    Vec::new()
-}
-
-async fn can_rescue_ending_tree(
-    connection: &Connection,
-    ctx: &Context,
-    record: &Record,
-) -> Result<bool, Failure> {
-    if !pooled(record) {
-        return Ok(true);
-    }
-    let lease = record.lease.as_ref().ok_or_else(missing_lease)?;
-    if record.claim_session != Some(lease.session) {
-        return Err(missing_lease());
-    }
-    lease.confirm_if_present(connection, ctx).await
-}
-
-async fn release_primary(connection: &Connection, record: &Record) -> Result<(), Failure> {
-    let item = record.item();
-    if let Some(owner) = &record.primary_ownership {
-        match connection.client.release_owned(item, owner).await {
-            Ok(_) => return Ok(()),
-            Err(error) if error.code() == "no_claim" => {}
-            Err(error) => return Err(connection.failed(error)),
-        }
-    }
-    // The server checks acquisition history before releasing a claim using its session alone.
-    if let Some(session) = record.claim_session
-        && (record.claim_in_flight || record.primary_ownership.is_none())
-        && let Err(error) = connection.client.release_acquired(item, session).await
-        && error.code() != "no_claim"
-    {
-        return Err(connection.failed(error));
-    }
-    Ok(())
 }
 
 /// The run after `step`; a step its state cannot take ends it.
@@ -2031,17 +1294,6 @@ fn begin_stage(
     Ok((metric, Instant::now()))
 }
 
-/// Detects required pool mode before any server or journal changes.
-fn check_recorded_worktree(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
-    let locations = ctx.locations()?;
-    for journal in Journal::all_under(locations.state_dir(), key, principal(ctx)) {
-        if let Ok(record) = journal.read() {
-            require_recorded_worktree(&record)?;
-        }
-    }
-    Ok(())
-}
-
 fn checkout_of(record: &Record) -> Result<GitDirs, Failure> {
     GitDirs::at(&record.checkout).ok_or_else(|| {
         Failure::config(
@@ -2055,159 +1307,6 @@ fn checkout_of(record: &Record) -> Result<GitDirs, Failure> {
     })
 }
 
-fn require_recorded_worktree(record: &Record) -> Result<(), Failure> {
-    if let Some(dirs) = GitDirs::at(&record.checkout)
-        && let Ok(RunFile { settings, .. }) = run_file(&dirs)
-    {
-        require_pool(&dirs, settings.worktree)?;
-        if (settings.worktree == WorktreeMode::Pool) != pooled(record) {
-            return Err(changed_policy(record.progress.run.key()));
-        }
-    }
-    Ok(())
-}
-
-/// Has the run wait for the forge's checks as `current` says: that is no part of what its work is
-/// checked by. A run whose project no longer waits for them is left to the person.
-fn wait_as_now(record: &mut Record, current: &RunSettings) {
-    if let Some(policy) = &mut record.policy {
-        policy.settings.ci.clone_from(&current.ci);
-    }
-    if current.ci.is_none() && matches!(record.progress.run.state(), State::WaitingForCi(_)) {
-        record.progress.run = settle(&record.progress.run, Step::Unanswered);
-    }
-}
-
-/// How the run works by the run file as it is now, with the agents of the profile it was started
-/// with.
-fn as_started(file: &RunFile, record: &Record) -> Result<RunSettings, Failure> {
-    let started = record.policy.as_ref();
-    let Some(profile) = started.and_then(|policy| policy.settings.profile.as_ref()) else {
-        return Ok(file.settings.clone());
-    };
-    file.with(profile).ok_or_else(|| {
-        let key = record.progress.run.key();
-        Failure::refused(
-            "run_profile_gone",
-            format!(
-                "Run {key} works with the agents of the profile {profile}, which the run settings name no more. Put the profile back to continue, or stop the run and start a new one."
-            ),
-        )
-    })
-}
-
-fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunSettings, Failure> {
-    let mut current = as_started(&usable_file(dirs)?, record)?;
-    require_pool(dirs, current.worktree)?;
-    wait_as_now(record, &current);
-    if let Some(policy) = &record.policy {
-        keep_what_it_started_with(&mut current, policy);
-    }
-    current.limits = record.progress.run.limits();
-    if record
-        .policy
-        .as_ref()
-        .is_some_and(|policy| policy.settings != current)
-    {
-        return Err(changed_policy(record.progress.run.key()));
-    }
-    Ok(current)
-}
-
-/// Gives work already underway what it started with: its allowances, which bound the work and judge
-/// nothing, so they can change for another run while this one works; and the base its member chose
-/// for it alone.
-fn keep_what_it_started_with(current: &mut RunSettings, policy: &Policy) {
-    let started = &policy.settings;
-    if policy.base_chosen {
-        current.base.clone_from(&started.base);
-    }
-    current.limits = started.limits;
-    current.implementer_profile.timeout = started.implementer_profile.timeout;
-    current.reviewer_profile.timeout = started.reviewer_profile.timeout;
-}
-
-fn policy(settings: &RunSettings, programs: &Programs<'_>, base_chosen: bool) -> Policy {
-    Policy {
-        settings: settings.clone(),
-        base_chosen,
-        implementer: programs.implementer.name().to_owned(),
-        reviewer: programs.reviewer.name().to_owned(),
-        isolations: programs
-            .isolations
-            .iter()
-            .map(|(command, profile)| ((*command).to_owned(), profile.identity.clone()))
-            .collect(),
-    }
-}
-
-/// Whether the member who started the run chose its base for it alone.
-fn is_base_chosen(record: &Record) -> bool {
-    let policy = record.policy.as_ref();
-    policy.is_some_and(|policy| policy.base_chosen)
-}
-
-fn pin_policy(
-    journal: &Journal,
-    record: &mut Record,
-    settings: &RunSettings,
-    programs: Option<&Programs<'_>>,
-) -> Result<(), Failure> {
-    let Some(programs) = programs else {
-        return Ok(());
-    };
-    check_selected_isolations(programs)?;
-    let selected = policy(settings, programs, is_base_chosen(record));
-    if let Some(saved) = &record.policy {
-        if *saved != selected {
-            return Err(changed_policy(record.progress.run.key()));
-        }
-    } else {
-        record.policy = Some(selected);
-        journal
-            .write(record)
-            .map_err(|error| unwritable(record.progress.run.key(), &error))?;
-    }
-    Ok(())
-}
-
-fn check_selected_isolations(programs: &Programs<'_>) -> Result<(), Failure> {
-    for profile in programs.isolations.values() {
-        (profile.unchanged)()
-            .map_err(|error| Failure::config("agent_isolation", sentence(&error.to_string())))?;
-    }
-    Ok(())
-}
-
-fn changed_policy(key: &RunKey) -> Failure {
-    Failure::refused(
-        "run_policy_changed",
-        format!(
-            "Run {key}'s policy changed. Restore its original run settings and hosts to continue, or stop it and start a new run."
-        ),
-    )
-}
-
-fn verify_active_policy(checkout: &Path, pinned: &Policy, ctx: &Context) -> Result<(), String> {
-    let changed = || {
-        "the run policy changed or could not be verified; start a new run with the intended settings".to_owned()
-    };
-    let dirs = GitDirs::at(checkout).ok_or_else(changed)?;
-    let file = run_file(&dirs).map_err(|_| changed())?;
-    let mut current = chosen(file, pinned.settings.profile.as_ref()).map_err(|_| changed())?;
-    keep_what_it_started_with(&mut current, pinned);
-    // How a run waits for the forge's checks can change for another run while this one works.
-    current.ci.clone_from(&pinned.settings.ci);
-    if current != pinned.settings {
-        return Err(changed());
-    }
-    let selected = programs(&current, ctx).map_err(|_| changed())?;
-    if policy(&current, &selected, pinned.base_chosen) != *pinned {
-        return Err(changed());
-    }
-    Ok(())
-}
-
 /// Where the trees of a checkout's runs lie: beside it, as `<checkout>-runs`.
 fn runs_root(checkout: &Path) -> PathBuf {
     let mut name = checkout
@@ -2216,20 +1315,6 @@ fn runs_root(checkout: &Path) -> PathBuf {
         .unwrap_or_default();
     name.push("-runs");
     checkout.with_file_name(name)
-}
-
-fn clear_status_read_failure(journal: &Journal, record: &mut Record) -> Result<(), Failure> {
-    let clear_legacy = record
-        .pending
-        .as_ref()
-        .is_some_and(|pending| pending.notice().code == PendingCode::StatusRead);
-    if record.status_read_failure.take().is_some() || clear_legacy {
-        if clear_legacy {
-            record.pending = None;
-        }
-        checkpoint(journal, record)?;
-    }
-    Ok(())
 }
 
 fn read(journal: &Journal, key: &RunKey) -> Result<Record, Failure> {
@@ -2284,6 +1369,7 @@ mod told_tests;
 #[cfg(test)]
 mod initial_journal {
     use super::*;
+    use yw_run_local::RunFile;
 
     /// A run as it starts, with nothing done yet.
     pub(super) fn initial() -> InitialRun {

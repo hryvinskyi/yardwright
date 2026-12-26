@@ -14,7 +14,9 @@ use yw_domain::run::listener::RunMachine;
 use yw_domain::run::spending::{Amount, Measure, RunSpending};
 use yw_domain::run::{ChecksTally, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding};
 
-use super::journal::{Driving, Journal, LastReport, Record, ReportFate};
+use super::journal::driving::Driving;
+use super::journal::record::Record;
+use super::journal::{Journal, LastReport, ReportFate};
 use super::wording::why;
 use crate::context::Connection;
 use changes::ToldChanges;
@@ -183,6 +185,7 @@ fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) -> Option<Run
         items: RunItems::new(items).ok()?,
         machine: machine.cloned(),
         spending: Some(spending(record)),
+        story: record.published_story(),
     })
 }
 
@@ -598,6 +601,7 @@ mod tests {
 
     use super::changes::tests::{Repository, client_of};
     use super::*;
+    use crate::commands::run::journal::record::tests::{attempt, found};
     use crate::commands::run::sample::record;
 
     fn checked(results: &[bool]) -> Step {
@@ -912,6 +916,18 @@ mod tests {
             let named = named.map(|news| (news.report.seq, news.report.machine));
             assert_eq!(named, goes_on.then(|| (2, Some(machine.clone()))));
         }
+    }
+
+    #[test]
+    fn a_story_the_server_was_not_told_is_news_by_itself() {
+        let mut record = record(vec![], true);
+        record.publication = Some(attempt("Bills were a cent off.", found()));
+        let mut told = news(None, &record, None).unwrap();
+        assert!(news(Some(&told), &record, None).is_none());
+        let story = told.report.story.take();
+        assert!(story.is_some());
+        let again = news(Some(&told), &record, None);
+        assert_eq!(again.map(|news| news.report.story), Some(story));
     }
 
     #[test]

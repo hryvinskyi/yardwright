@@ -120,9 +120,7 @@ impl AgentProgram for Scripted {
             Work::Implement { .. } => read_report(exit.stdout.trim()).unwrap_or_else(|_| {
                 Said::Done(Report {
                     summary: exit.stdout.clone(),
-                    assumptions: Vec::new(),
-                    reply: String::new(),
-                    title: String::new(),
+                    ..Report::default()
                 })
             }),
         };
@@ -259,15 +257,7 @@ impl Factory {
         let run = Run::new(key("r-1"), ItemId(42), self.settings.limits)
             .after(Step::Prepared(place), Spent::default())
             .unwrap();
-        let progress = Progress {
-            run,
-            session: None,
-            summary: String::new(),
-            assumptions: Vec::new(),
-            reply: String::new(),
-            title: String::new(),
-        };
-        self.go_on(progress, checkpoint)
+        self.go_on(not_begun(run), checkpoint)
     }
 
     /// The run's work from where `progress` stands to where it stops.
@@ -302,6 +292,7 @@ impl Factory {
             words: &self.desk,
             began_at: self.began_at.as_ref(),
             shown: self.shown.as_ref(),
+            home: Path::new("/home/alice"),
         };
         let item = ItemBrief {
             id: ItemId(42),
@@ -327,6 +318,21 @@ impl Factory {
 
     fn tree(&self) -> PathBuf {
         self.bench.dir.path().join("runs/r-1")
+    }
+}
+
+/// `run` before any agent worked on it.
+fn not_begun(run: Run) -> Progress {
+    Progress {
+        run,
+        session: None,
+        title: String::new(),
+        why: String::new(),
+        changes: Vec::new(),
+        summary: String::new(),
+        assumptions: Vec::new(),
+        reply: String::new(),
+        by_template: None,
     }
 }
 
@@ -599,6 +605,100 @@ fn work_the_reviewer_sends_back_is_fixed_then_reviewed_again() {
             .prompt(2)
             .contains("- `refund.rs:1`: name the rule")
     );
+}
+
+/// An agent's answer that says why the change is made and what it brings.
+const TELLS_WHY: &str = r#"echo '{"title":"Skip refunds of zero","why":"They cost a fee.","changes":["Refunds of zero are free."],"summary":"Skipped them.","assumptions":[],"questions":[],"reply":""}'"#;
+
+#[test]
+fn a_commit_bears_the_title_of_the_item_when_the_implementers_names_a_directory_of_the_machine() {
+    let said = TELLS_WHY.replace("Skip refunds of zero", "修复/home/alice/refund.rs");
+    let mut factory = Factory::new(
+        &format!("*) echo 'fn refund() {{ skip_zero() }}' > refund.rs; {said} ;;"),
+        APPROVE,
+        0,
+    );
+    factory.settings.describe = true;
+    assert_eq!(*factory.work().run.state(), published());
+    assert_eq!(
+        git(
+            &factory.bench.remote,
+            &["log", "-1", "--format=%s", "alice/42-refund"]
+        ),
+        "Skip refunds of zero"
+    );
+}
+
+#[test]
+fn an_answer_that_tells_no_why_and_no_changes_clears_what_an_earlier_one_told() {
+    let factory = Factory::new(
+        &format!(
+            "1) echo 'fn refund() {{ skip_zero() }}' > refund.rs; {TELLS_WHY} ;;\n*) echo 'Named the rule.' ;;"
+        ),
+        &format!("1) {REVISE}\n{APPROVE}"),
+        1,
+    );
+    let mut told = Vec::new();
+    let progress = factory.work_with(|progress| {
+        if *progress.run.state() == State::Reviewing {
+            told.push((progress.why.clone(), progress.changes.clone()));
+        }
+    });
+    assert_eq!(*progress.run.state(), published());
+    let first = (
+        "They cost a fee.".to_owned(),
+        vec!["Refunds of zero are free.".to_owned()],
+    );
+    assert_eq!(told.first(), Some(&first));
+    assert_eq!(progress.summary, "Named the rule.\n");
+    assert_eq!((progress.why, progress.changes), Default::default());
+}
+
+#[test]
+fn a_run_remembers_whether_its_implementer_was_given_a_template_through_later_rounds() {
+    for (asked_for, exists, given) in [
+        (true, true, true),
+        (true, false, false),
+        (false, true, false),
+    ] {
+        let mut factory = Factory::new(RIGHT, &format!("1) {REVISE}\n{APPROVE}"), 1);
+        factory.settings.pull_request.template = asked_for;
+        if exists {
+            let remote = &factory.bench.remote;
+            fs::write(remote.join("pull_request_template.md"), "## Story\n").unwrap();
+            git(remote, &["add", "."]);
+            git(remote, &["commit", "-q", "-m", "A template"]);
+        }
+        let progress = factory.work();
+        assert_eq!(factory.implementer.calls(), 2);
+        assert_eq!(factory.implementer.prompt(1).contains("## Story"), given);
+        assert_eq!(
+            progress.by_template,
+            Some(given),
+            "{asked_for} and {exists}"
+        );
+    }
+}
+
+#[test]
+fn a_journal_from_before_the_why_was_told_is_read_as_one_that_does_not_know() {
+    let limits = RunFile::parse("[[run.checks]]\nname = \"tests\"\ncommand = \"true\"\n")
+        .unwrap()
+        .settings
+        .limits;
+    let run = Run::new(key("r-1"), ItemId(42), limits);
+    let told = Progress {
+        why: "They cost a fee.".to_owned(),
+        changes: vec!["Refunds of zero are free.".to_owned()],
+        by_template: Some(true),
+        ..not_begun(run.clone())
+    };
+    let mut written = serde_json::to_value(told).unwrap();
+    for field in ["why", "changes", "by_template"] {
+        assert!(written.as_object_mut().unwrap().remove(field).is_some());
+    }
+    let read: Progress = serde_json::from_value(written).unwrap();
+    assert_eq!(read, not_begun(run));
 }
 
 #[test]

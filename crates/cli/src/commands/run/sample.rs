@@ -6,7 +6,7 @@ use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_run::{Limits, Run, RunKey, Spent, Step, Workplace};
 
-use super::journal::Record;
+use super::journal::record::Record;
 
 /// The record of a run of item 1, with item 2 beside it, after `steps`.
 pub(super) fn record(steps: Vec<Step>, safe: bool) -> Record {

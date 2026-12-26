@@ -659,7 +659,16 @@ button.react:hover { border-color: var(--text-3); }
 .evidence pre { margin: 0; padding: 10px; border-radius: 7px; background: var(--sunk); white-space: pre-wrap; overflow-wrap: anywhere; }
 .more-facts { font-size: 13px; }
 .more-facts summary { width: fit-content; font-weight: 500; color: var(--text-2); cursor: pointer; }
-.more-facts[open] summary { margin-bottom: 10px; }
+.more-facts[open] > summary { margin-bottom: 10px; }
+.change { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; font-size: 13px; overflow-wrap: anywhere; }
+.change__title { max-width: 68ch; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.change dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.change dl > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.change dt { color: var(--text-3); }
+.change dd { max-width: 68ch; min-width: 0; color: var(--text-2); }
+.change .change__lead { font-size: 14px; color: var(--text); }
+.change ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding-left: 16px; list-style: disc; }
+.change li { display: list-item; padding: 0; border: 0; }
 .story { display: grid; gap: 10px; }
 .story li { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
 
@@ -921,6 +930,7 @@ button.ln:focus-visible { outline-offset: -2px; }
   .sheet__top .x { padding: 6px 12px; }
   .sheet__main, .sheet__side { padding: 18px 16px 32px; }
   .sheet .rowlist li { flex-wrap: wrap; }
+  .change dl > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .sheet .rowlist .r { white-space: normal; overflow-wrap: anywhere; }
   .session__head { padding: 10px 16px 0; }
   .session__title { font-size: 17px; }

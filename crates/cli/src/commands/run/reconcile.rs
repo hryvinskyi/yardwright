@@ -13,7 +13,8 @@ use yw_run::{PublicationPhase, RunKey};
 use yw_run_local::{LabelFacts, LabelVerifier};
 
 use self::receipts::{Receipt, Receipts};
-use super::journal::{Journal, Record};
+use super::journal::Journal;
+use super::journal::record::Record;
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 

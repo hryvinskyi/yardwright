@@ -15,7 +15,7 @@ use yw_domain::run::step::{HelperEnd, RunStep, RunStepBody, StepId, StepLine, St
 use yw_domain::run::{KeptSteps, RunState};
 use yw_run::{Run, State, StepSink, ToldStep};
 
-use super::journal::Record;
+use super::journal::record::Record;
 
 const STEPS: &str = "steps.jsonl";
 const HEARD: &str = "steps.heard";

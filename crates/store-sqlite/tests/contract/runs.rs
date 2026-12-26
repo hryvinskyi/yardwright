@@ -13,6 +13,7 @@ use yw_domain::run::changes::{
 use yw_domain::run::listener::RunMachine;
 use yw_domain::run::spending::{Measure, RunSpending};
 use yw_domain::run::step::{HelperEnd, RunStep, RunStepBody, StepId, StepLine, StepText};
+use yw_domain::run::story::{PublishedStory, Story};
 use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordsStand};
 use yw_domain::run::{
     ChecksTally, HelperWord, KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport,
@@ -25,7 +26,7 @@ contract!(
     a_run_naming_a_missing_member_or_item_fails_the_commit,
     steps_are_read_a_page_at_a_time_from_either_end_and_a_helpers_apart,
     steps_past_their_date_go_a_few_runs_at_a_time_and_their_runs_stay,
-    the_steps_of_a_members_runs_go_and_no_other,
+    what_only_a_member_may_read_of_their_runs_goes_and_no_other_members,
     what_is_said_to_a_run_is_kept_whole_and_replaced_whole,
     what_a_run_changed_is_kept_whole_and_the_run_is_read_with_how_much_it_was,
 );
@@ -64,6 +65,17 @@ fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
                     limit: Some(3_600_000.into()),
                 },
                 ..RunSpending::default()
+            }),
+            story: Some(PublishedStory {
+                story: Story::new(
+                    "Round the bill",
+                    "Cents get lost.",
+                    &["The sum is exact.".to_owned()],
+                    &["tests".to_owned()],
+                )
+                .unwrap(),
+                pull: PrRef::parse("acme/widgets#7").unwrap(),
+                shared: true,
             }),
         },
         started_at: at(started),
@@ -116,6 +128,7 @@ async fn a_run_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
             .unwrap(),
             machine: None,
             spending: None,
+            story: None,
         },
         ended_at: None,
         ..first
@@ -414,13 +427,31 @@ async fn steps_past_their_date_go_a_few_runs_at_a_time_and_their_runs_stay(store
     );
 }
 
-async fn the_steps_of_a_members_runs_go_and_no_other(store: Arc<dyn Store>) {
+/// The runs of the project whose story is kept.
+async fn with_a_story(store: &Arc<dyn Store>, runs: &[KeptRun]) -> Vec<String> {
+    let mut tx = store.read().await.unwrap();
+    let mut found = Vec::new();
+    for run in runs {
+        let kept = tx.reported_run(A, &run.run).await.unwrap().unwrap();
+        if kept.report.story.is_some() {
+            found.push(run.run.to_string());
+        }
+    }
+    found
+}
+
+async fn what_only_a_member_may_read_of_their_runs_goes_and_no_other_members(
+    store: Arc<dyn Store>,
+) {
     seed(&store).await;
-    let bobs = KeptRun {
-        member: BOB,
-        ..over("r-bobs", &[FIRST], 10)
+    let own = |name: &str, member| {
+        let mut run = over(name, &[FIRST], 10);
+        run.member = member;
+        run.report.story.as_mut().unwrap().shared = false;
+        run
     };
-    let runs = [over("r-alices", &[FIRST], 10), bobs];
+    let told_to_all = over("r-alices-told-to-all", &[FIRST], 10);
+    let runs = [own("r-alices", ALICE), told_to_all, own("r-bobs", BOB)];
     for run in &runs {
         save_steps(&store, run, &[said(1, None)]).await;
     }
@@ -432,4 +463,8 @@ async fn the_steps_of_a_members_runs_go_and_no_other(store: Arc<dyn Store>) {
     assert_eq!(with_steps(&store, &runs).await, ["r-bobs"]);
     assert_eq!(spoken_to(&store, &runs).await, ["r-bobs"]);
     assert_eq!(with_changes(&store, &runs).await, ["r-bobs"]);
+    assert_eq!(
+        with_a_story(&store, &runs).await,
+        ["r-alices-told-to-all", "r-bobs"]
+    );
 }

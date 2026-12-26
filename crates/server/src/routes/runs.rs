@@ -8,9 +8,11 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use yw_domain::run::spending::{Amount, Measure, RunSpending};
 use yw_domain::run::step::RunStep;
+use yw_domain::run::story::{PublishedStory, Story};
 use yw_domain::run::{
     ChecksTally, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState,
 };
@@ -19,7 +21,7 @@ use crate::auth::Authed;
 use crate::error::ApiError;
 use crate::fields::{
     MAX_RECORD_ID, MachineBody, can_be_kept, item_in_body, parse, parse_required, required,
-    run_in_path, time_in_body,
+    run_in_path, shaped, time_in_body,
 };
 use crate::http::AppState;
 use crate::views::reply;
@@ -51,6 +53,7 @@ pub struct ReportBody {
     reason: Option<String>,
     machine: Option<MachineBody>,
     spending: Option<SpendingBody>,
+    story: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -125,6 +128,23 @@ fn measure(field: &str, body: Option<MeasureBody>) -> Result<Measure, ApiError> 
     })
 }
 
+/// The story under `story` of the body.
+fn story(told: Value) -> Result<PublishedStory, ApiError> {
+    let rule = format!(
+        "it has a 'title' of at most {} characters, a 'why' of at most {} or 'changes', at most {} \
+         of at most {} each, the 'checks' that passed, at most {} of at most {} each, how many \
+         'more_checks' did, the 'pull' request, written '<owner>/<name>#<number>', and whether it \
+         is 'shared'; each text is one line and holds no character that a reader is not shown",
+        Story::MAX_TITLE_CHARS,
+        Story::MAX_WHY_CHARS,
+        Story::MAX_CHANGES,
+        Story::MAX_CHANGE_CHARS,
+        Story::MAX_CHECKS,
+        Story::MAX_CHECK_CHARS,
+    );
+    shaped("story", told, &rule)
+}
+
 impl ReportBody {
     fn report(self) -> Result<RunReport, ApiError> {
         let seq = required("seq", self.seq)?;
@@ -156,6 +176,7 @@ impl ReportBody {
                 .map(MachineBody::machine)
                 .transpose()?,
             spending: self.spending.map(SpendingBody::spending).transpose()?,
+            story: self.story.map(story).transpose()?,
         })
     }
 }

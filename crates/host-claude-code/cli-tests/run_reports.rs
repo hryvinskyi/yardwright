@@ -8,8 +8,10 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use yw_domain::report::MachineId;
 use yw_domain::run::step::{RunStep, RunStepBody};
+use yw_domain::run::story::{PublishedStory, Story};
 use yw_domain::run::{ChecksTally, RunReport, RunState};
 
+use super::publication::{says_instead, tells_a_story};
 use super::*;
 
 /// The requests that reported the run `key`, oldest first.
@@ -24,7 +26,7 @@ fn sent(lab: &Lab, key: &str) -> Vec<RunReport> {
 }
 
 /// What the server keeps of the run `key` of `item`.
-fn kept(lab: &Lab, item: &str, key: &str) -> RunReport {
+pub(super) fn kept(lab: &Lab, item: &str, key: &str) -> RunReport {
     let id = lab.item_json(item)["item"]["id"].as_u64().unwrap();
     lab.server.reported_run(&lab.alice, id, key).unwrap()
 }
@@ -101,6 +103,12 @@ fn asking(lab: &Lab, number: u32) -> (String, String) {
 fn the_server_hears_where_a_run_stands_until_its_pull_request_is_merged() {
     let lab = lab(true);
     says(&lab, "I skip a refund of zero.");
+    tells_a_story(&lab);
+    says_instead(
+        &lab,
+        "The fee is shown.",
+        r#"'"$PWD"'/refund.rs shows @bob the fee. Fixes #42"#,
+    );
     let item = lab.item(90, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
     assert!(ran.status.success(), "{}", text(&ran.stderr));
@@ -125,6 +133,26 @@ fn the_server_hears_where_a_run_stands_until_its_pull_request_is_merged() {
     );
     let numbers: Vec<_> = reports.iter().map(|report| report.seq).collect();
     assert!(numbers.is_sorted_by(|a, b| a < b), "{numbers:?}");
+    let changes = [
+        "Refunds of zero are free.".to_owned(),
+        "refund.rs shows @bob the fee. Fixes issue 42".to_owned(),
+    ];
+    let checks = ["tests".to_owned()];
+    let story = Story::new(
+        "Skip refunds of zero",
+        "They cost a fee.",
+        &changes,
+        &checks,
+    );
+    let story = story.map(|story| PublishedStory {
+        story,
+        pull: "acme/api#7".parse().unwrap(),
+        shared: false,
+    });
+    for report in &reports {
+        let is_published = report.standing.state == RunState::WaitingForPerson;
+        assert_eq!(report.story, story.clone().filter(|_| is_published));
+    }
     let mut done = vec![
         "preparing 1",
         "implementing 1 by Claude Code",
@@ -144,7 +172,9 @@ fn the_server_hears_where_a_run_stands_until_its_pull_request_is_merged() {
     report_merge(&lab);
     let settled = lab.yw(&["run", "status"]);
     assert!(settled.status.success(), "{}", text(&settled.stderr));
-    assert_eq!(kept(&lab, &item, &key).standing.state, RunState::Merged);
+    let merged = kept(&lab, &item, &key);
+    assert_eq!(merged.standing.state, RunState::Merged);
+    assert_eq!(merged.story, story);
     done.push("merged 1");
     assert_eq!(steps(&lab, &key), done);
     let before = requests_of(&lab, &key);

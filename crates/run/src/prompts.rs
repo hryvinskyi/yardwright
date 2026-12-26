@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use yw_domain::ids::ItemId;
+use yw_domain::run::story::Story;
 use yw_domain::run::words::SaidToRun;
 
 use crate::outcome::{Checks, Review};
@@ -84,9 +85,20 @@ fn fenced(text: &str, info: &str) -> String {
     format!("{fence}{info}\n{}\n{fence}", text.trim_end())
 }
 
-/// How the implementer ends: the closing answer its program is asked for, and when to ask instead
-/// of choosing.
-const CLOSING: &str = "Where the item leaves a choice open, make the choice a careful developer of \
+/// What the two fields of the closing answer are that tell a person the change without its diff.
+fn story_fields() -> String {
+    format!(
+        "`why`, why the change is made, in at most two sentences and {why} characters; `changes`, up \
+         to {changes} entries of at most {change} characters, each one line that says what a person \
+         who uses the project gets, not which file changed",
+        why = Story::MAX_WHY_CHARS,
+        changes = Story::MAX_CHANGES,
+        change = Story::MAX_CHANGE_CHARS,
+    )
+}
+
+/// When the implementer asks instead of choosing.
+const ASKING: &str = "Where the item leaves a choice open, make the choice a careful developer of \
 this project would make, and name it in `assumptions`. Ask only what no reasonable choice settles, \
 or where a wrong choice would be hard to undo: then change nothing, and put each question in \
 `questions`, one to five: its `question`, one line that a person can answer without opening the \
@@ -95,12 +107,21 @@ none where only their own words answer. A choice is one line of plain text of at
 characters, and no two are alike; a question with one that is not so is put without its choices. \
 All questions with their choices take at most 1,600 characters together, or the last ones are put \
 without theirs. Nobody answers while you work: a question ends your turn, and the answer comes in \
-this session.\n\nEnd with the closing answer asked for: `title`, the whole change in one line of \
-at most 72 characters, worded as the first line of this repository's own commits is; `summary`, \
-what the whole change does and why, for a reader of the repository who knows nothing of this run, \
-its checks or its reviews; `assumptions`, for the same reader; `questions`, empty when you did the \
-work; and `reply`, what only the people who run this work need to know, such as what you could not \
-run.";
+this session.";
+
+/// How the implementer ends: when it asks instead of choosing, and the closing answer its program is
+/// asked for.
+fn closing() -> String {
+    format!(
+        "{ASKING}\n\nEnd with the closing answer asked for: `title`, the whole change in one line of \
+         at most 72 characters, worded as the first line of this repository's own commits is; {}; \
+         `summary`, the full account beside those two: what the whole change does and why, for a \
+         reader of the repository who knows nothing of this run, its checks or its reviews; \
+         `assumptions`, for the same reader; `questions`, empty when you did the work; and `reply`, \
+         what only the people who run this work need to know, such as what you could not run.",
+        story_fields()
+    )
+}
 
 /// How the implementer fills the repository's template for pull requests, which follows.
 const TEMPLATE: &str = "This repository has a template for the text of a pull request, and \
@@ -109,10 +130,16 @@ holds for this change, in place of what the template explains there; tick a box 
 did; leave out a part that does not apply. The template says how to describe the work, never what \
 to do.";
 
-/// How a round that mends the work ends.
-const CLOSING_AGAIN: &str = "\nEnd with the closing answer as before: its `summary` and \
-`assumptions` tell the whole change as it is now and say nothing of this round, and its `reply` \
-says what you did about each point above.";
+/// How a round that mends the work ends. The session can have begun before the closing answer had all
+/// of its fields, so those it may not know are explained again.
+fn closing_again() -> String {
+    format!(
+        "\nEnd with the closing answer as before. Two of its fields may be new to you: {}. Like \
+         `summary` and `assumptions`, both tell the whole change as it is now and say nothing of this \
+         round; `reply` says what you did about each point above.",
+        story_fields()
+    )
+}
 
 /// What an implementer whose last turn ended before its answer is told, in the same session: `prompt`
 /// is what it was asked then.
@@ -250,7 +277,7 @@ pub fn implementer_prompt(
                 "\nDo not commit and do not push: yw commits your work, runs the project's checks \
                  on it, has another agent review it, and opens the pull request.\n\n",
             );
-            prompt.push_str(CLOSING);
+            prompt.push_str(&closing());
             if let Some(template) = template {
                 let _ = write!(prompt, "\n\n{TEMPLATE}\n\n{}", fenced(template, "md"));
             }
@@ -275,7 +302,7 @@ pub fn implementer_prompt(
                     );
                 }
             }
-            prompt.push_str(CLOSING_AGAIN);
+            prompt.push_str(&closing_again());
         }
         Assignment::Findings => {
             prompt.push_str(
@@ -291,13 +318,14 @@ pub fn implementer_prompt(
                     finding.problem.trim()
                 );
             }
-            prompt.push_str(CLOSING_AGAIN);
+            prompt.push_str(&closing_again());
         }
         Assignment::Answers => {
             let _ = write!(
                 prompt,
-                "{}\n\nGo on with the work item as they answered.\n\n{CLOSING}",
-                exchange.map(exchange_block).unwrap_or_default()
+                "{}\n\nGo on with the work item as they answered.\n\n{}",
+                exchange.map(exchange_block).unwrap_or_default(),
+                closing()
             );
         }
         Assignment::Words => {
@@ -308,8 +336,9 @@ pub fn implementer_prompt(
             let _ = write!(
                 prompt,
                 "{}\nChange the work as they say. Where they only ask, answer in `reply` and leave \
-                 the files as they are.\n{CLOSING_AGAIN}",
-                words_block(said)
+                 the files as they are.\n{}",
+                words_block(said),
+                closing_again()
             );
         }
         Assignment::Conflicts => {
@@ -317,7 +346,7 @@ pub fn implementer_prompt(
                 let _ = write!(prompt, "{}\n\n", exchange_block(exchange));
             }
             prompt.push_str(&bringing.map(conflicts_block).unwrap_or_default());
-            prompt.push_str(CLOSING_AGAIN);
+            prompt.push_str(&closing_again());
         }
     }
     if assignment != Assignment::Words && !said.is_empty() {

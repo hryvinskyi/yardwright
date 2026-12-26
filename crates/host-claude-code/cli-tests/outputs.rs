@@ -3,6 +3,7 @@
 use yw_domain::run::output::OutputNumber;
 use yw_domain::run::step::RunStepBody;
 
+use super::super::publication::tells_a_story;
 use super::*;
 
 /// What the machine that listens tells of the outputs of the run `key`, with this part of one.
@@ -62,6 +63,7 @@ fn a_program_nobody_saw_end_is_over_while_the_run_goes_on() {
     until("the agent works again", || agent.exists());
     let log = lab.yw(&["run", "log", &key, "--json"]).stdout;
     let log: Value = serde_json::from_slice(&log).unwrap();
+    assert_eq!(log.get("story"), Some(&Value::Null), "nothing is published");
     let outputs = log["outputs"].as_array().unwrap().iter();
     let printed = outputs.filter(|output| output["stream"] != "err");
     let ends: Vec<_> = printed.map(|output| output["end"].clone()).collect();
@@ -69,8 +71,9 @@ fn a_program_nobody_saw_end_is_over_while_the_run_goes_on() {
 }
 
 #[test]
-fn the_log_of_a_run_lists_what_its_programs_printed_and_prints_one_of_them() {
+fn the_log_of_a_run_tells_its_story_and_what_its_programs_printed_and_prints_one_of_them() {
     let lab = lab(true);
+    tells_a_story(&lab);
     let path = lab.api.join(".git/yw/run.toml");
     let settings = fs::read_to_string(&path).unwrap();
     let counts = "[[run.checks]]\nname = \"counts\"\ncommand = \"echo 6 passed\"\n";
@@ -82,6 +85,10 @@ fn the_log_of_a_run_lists_what_its_programs_printed_and_prints_one_of_them() {
 
     let log: Value =
         serde_json::from_slice(&lab.yw(&["run", "log", &key, "--json"]).stdout).unwrap();
+    let report = lab.journal(&key).with_file_name("report.json");
+    let report: Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+    assert_eq!(log["story"]["why"], "They cost a fee.");
+    assert_eq!(log["story"], report["report"]["story"]);
     let listed = log["outputs"].as_array().unwrap();
     let count = listed.iter().find(|output| output["program"] == "counts");
     let count = count.unwrap();
@@ -93,6 +100,19 @@ fn the_log_of_a_run_lists_what_its_programs_printed_and_prints_one_of_them() {
     let print = |number: &str| lab.yw(&["run", "log", &key, "--output", number]);
     assert_eq!(text(&print(&number).stdout), "6 passed\n");
     let shown = text(&lab.yw(&["run", "log", &key]).stdout);
+    let story = "Count the tests\nWhy: They cost a fee.\nWhat changed:\n\
+        - Refunds of zero are free.\n- The fee is shown.\n\
+        Checked: tests, counts\nPull request: acme/api#7\n\n";
+    assert!(shown.starts_with(story), "{shown}");
+    let status = lab.yw(&["run", "status", "--json"]).stdout;
+    let status: Value = serde_json::from_slice(&status).unwrap();
+    assert_eq!(status[0], log["run"]);
+    assert_eq!(status[0].get("story"), None);
+    let status = text(&lab.yw(&["run", "status"]).stdout);
+    assert!(
+        status.starts_with(&key) && !status.contains("They cost a fee."),
+        "{status}"
+    );
     let line = shown.lines().find(|line| line.contains(": counts,"));
     let line = line.unwrap().trim_start();
     assert!(line.starts_with(&format!("{number} ")), "{line}");

@@ -335,6 +335,7 @@ fn run(member: MemberId, state: RunState, claimed: Option<i64>) -> KeptRun {
             .unwrap(),
             machine: Some(machine()),
             spending: None,
+            story: None,
         },
         started_at: PLACED,
         reported_at: PLACED,

@@ -10,7 +10,8 @@ use yw_domain::run::order::ItemDigest;
 use yw_run::FilesAtHand;
 use yw_run_local::ItemFiles;
 
-use super::journal::{Journal, Record};
+use super::journal::Journal;
+use super::journal::record::Record;
 use crate::context::Connection;
 use crate::failure::{Failure, Kind};
 
