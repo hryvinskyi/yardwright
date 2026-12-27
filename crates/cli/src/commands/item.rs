@@ -5,39 +5,21 @@ use std::fmt::Write as _;
 
 use yw_client::api::{
     EditRequest, HistoryEvent, HoldRecorded, HoldRequest, HoldUntil, Issue, ItemContext,
-    ItemDetail, ItemNote, LinkRequest, MoveRequest, PageRequest, PublishOutcome, Published,
-    ReasonRequest, RelatedItem, StageRequest, UnlinkRequest,
+    ItemDetail, ItemNote, LinkRequest, MoveRequest, PublishOutcome, Published, ReasonRequest,
+    RelatedItem, StageRequest, UnlinkRequest,
 };
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId};
 
 use super::files::file_text;
+use super::paging::{next_page_line, page_request};
 use crate::cli::{
-    EditArgs, HistoryArgs, HoldArgs, KeyArgs, LiftArgs, LinkArgs, MoveArgs, OrNone, PageArgs,
-    ReasonArgs, StageArgs, UnlinkArgs,
+    EditArgs, HistoryArgs, HoldArgs, KeyArgs, LiftArgs, LinkArgs, MoveArgs, OrNone, ReasonArgs,
+    StageArgs, UnlinkArgs,
 };
 use crate::context::Context;
 use crate::failure::Failure;
 use crate::output::{claim_text, item_line, status_word};
-
-/// The page a command's `--limit` and `--cursor` ask for.
-pub fn page_request(page: PageArgs) -> PageRequest {
-    PageRequest {
-        limit: page.limit,
-        cursor: page.cursor,
-    }
-}
-
-/// The line that tells a person how to read the page after this one, when there is one.
-pub fn next_page_line(command: &str, next: Option<&str>, shrunk: bool) -> Option<String> {
-    let next = next?;
-    let fewer = if shrunk {
-        " (this page holds fewer than asked, to stay small)"
-    } else {
-        ""
-    };
-    Some(format!("More{fewer}: yw {command} --cursor {next}"))
-}
 
 /// Shows an item as an agent reads it.
 ///

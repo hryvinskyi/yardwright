@@ -7,20 +7,22 @@ use super::super::diagnostics::usable_file;
 use super::super::item_files;
 use super::super::journal::Journal;
 use super::super::order::Carrying;
+use super::caller::Caller;
 use super::claims::claim_held_up;
 use super::drive::drive;
+use super::layout::checkout_of;
 use super::policy::{
-    check_recorded_worktree, pin_policy, require_recorded_worktree, saved_settings, wait_as_now,
+    check_recorded_worktree, is_reviewed, pin_policy, require_recorded_worktree, saved_settings,
+    wait_as_now,
 };
 use super::questions::what_is_asked;
 use super::reviewed::reconcile_review;
+use super::saved::{checkpoint, lock_run, principal, read};
 use super::stop::stop_on_signals;
+use super::taken_up::ended_on_standing;
 use super::telling::{at_rest, line};
 use super::tree::pooled;
-use super::{
-    Caller, checkout_of, checkpoint, ci, ended_on_standing, handoff, is_reviewed, lock_run,
-    principal, read, taken_up,
-};
+use super::{ci, handoff, taken_up};
 use crate::context::Context;
 use crate::failure::Failure;
 

@@ -13,7 +13,8 @@ use yw_run_local::{Stage, StageEvent, StageResult, Trees, WorktreeMode};
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::lease::Lease;
-use super::{begin_stage, checkpoint, runs_root};
+use super::layout::runs_root;
+use super::saved::{begin_stage, checkpoint};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 

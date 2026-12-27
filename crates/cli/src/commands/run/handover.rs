@@ -7,7 +7,7 @@ use yw_domain::run::answered_hold_key;
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::answer_note::put_answer;
-use super::checkpoint;
+use super::saved::checkpoint;
 use crate::context::Connection;
 use crate::failure::Failure;
 

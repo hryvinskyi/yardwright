@@ -11,6 +11,7 @@ mod note;
 mod parent;
 mod rank;
 mod reaction;
+mod sending_key;
 mod stage;
 mod values;
 
@@ -34,7 +35,6 @@ pub use aggregate::{
 pub use error::ItemError;
 pub use file::{
     AttachedFile, FileKind, FileName, FilePlace, FileRefused, FileRoom, FileSize, NoteFiles,
-    SendingKey,
 };
 pub use hold::{
     DeploymentContents, Fact, Hold, HoldKind, ItemMilestone, LiftReason, Lifts, NeedsPerson,
@@ -45,6 +45,7 @@ pub use note::{Note, NoteOrigin, NoteRefused, NoteText, StaysBecause};
 pub use parent::{ParentRefused, Subtask, SubtaskCount, after_merge, may_be_part};
 pub use rank::Rank;
 pub use reaction::Reaction;
+pub use sending_key::SendingKey;
 pub use stage::{Stage, moves_stage, stage_after};
 pub use values::{
     ChangeReason, DropReason, Environment, EnvironmentName, Environments, Evidence, EvidenceDigest,

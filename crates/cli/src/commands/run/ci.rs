@@ -21,7 +21,8 @@ use yw_run_local::{
 use super::super::journal::Journal;
 use super::super::journal::record::{CiOutcome, CiRecord, Record};
 use super::reviewed::reconcile_review;
-use super::{begin_stage, checkpoint, settle};
+use super::saved::{begin_stage, checkpoint};
+use super::stepping::settle;
 use crate::context::Connection;
 use crate::failure::Failure;
 

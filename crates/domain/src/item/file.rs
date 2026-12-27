@@ -2,7 +2,7 @@
 //! where it stands, how many there may be, and who removes one.
 
 use std::collections::BTreeSet;
-use std::fmt::{self, Write as _};
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -12,8 +12,7 @@ use super::error::ItemError;
 use super::note::Note;
 use crate::event::{EventKind, HandledFile};
 use crate::ids::{FileId, ItemId, MemberId, NoteId};
-use crate::run::RunKey;
-use crate::text::{has_control, hides_or_breaks, is_slug, string_value};
+use crate::text::{has_control, hides_or_breaks, string_value};
 
 /// The name of a file: 1 to 200 bytes after trimming, a single name rather than a path, with no
 /// control character and none that breaks a line or that a reader is not shown. Not every file system
@@ -42,44 +41,6 @@ impl FileName {
 }
 
 string_value!(FileName, ItemError);
-
-/// The name a client gives to one sending of something new, by which the same sending repeated after
-/// a lost answer finds what it made: 1 to 64 lowercase letters, digits or dashes.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct SendingKey(String);
-
-impl SendingKey {
-    /// Parses a key.
-    ///
-    /// # Errors
-    /// [`ItemError::SendingKey`] when the text breaks the rules above.
-    pub fn parse(text: &str) -> Result<Self, ItemError> {
-        if is_slug(text, 64, &['-']) {
-            Ok(Self(text.to_owned()))
-        } else {
-            Err(ItemError::SendingKey)
-        }
-    }
-
-    /// The key of what is made for the answer of `run`. A run's key is of the same characters, and
-    /// short enough to follow the word.
-    pub(crate) fn of_the_answer_of(run: &RunKey) -> Self {
-        Self(format!("answered-{run}"))
-    }
-
-    /// The key these 32 bytes spell, such as a digest of what is sent: the same thing sent again
-    /// goes under the same key.
-    pub fn from_bytes(bytes: [u8; 32]) -> Self {
-        let mut key = String::with_capacity(64);
-        for byte in bytes {
-            let _ = write!(key, "{byte:02x}");
-        }
-        Self(key)
-    }
-}
-
-string_value!(SendingKey, ItemError);
 
 /// What a file holds, told from its content and never from its name or from what a client says it
 /// is: a page shows a picture or a text by it, and hands everything else over to be saved.

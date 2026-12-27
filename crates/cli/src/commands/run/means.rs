@@ -17,8 +17,8 @@ use super::super::diagnostics::{chosen, pipelines, require_pool, usable_file};
 use super::super::journal::record::Destination;
 use super::super::pipelines::{Descriptions, Offer, Rows};
 use super::super::reconcile::named_issue;
-use super::destination::destination;
-use super::{GH, runs_root};
+use super::destination::{GH, destination};
+use super::layout::runs_root;
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 

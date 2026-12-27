@@ -9,7 +9,7 @@ use yw_domain::review::PrRef;
 
 use super::super::journal::Journal;
 use super::super::journal::record::{LinkedClaim, Record};
-use super::checkpoint;
+use super::saved::checkpoint;
 use super::tree::{confirm_slot, pooled};
 use crate::commands::work::branch::{self, NamedBranch};
 use crate::context::{Connection, Context};

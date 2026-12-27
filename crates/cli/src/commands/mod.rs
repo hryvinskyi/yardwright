@@ -14,6 +14,7 @@ pub mod messages;
 pub mod news;
 pub mod notes;
 pub mod notify;
+mod paging;
 pub mod run;
 pub mod secret;
 mod secret_input;

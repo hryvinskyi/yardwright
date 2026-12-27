@@ -6,8 +6,11 @@ use yw_run::RunKey;
 use yw_run_local::{GhForge, RunSettings, Trees};
 
 use super::super::journal::record::{Destination, Record};
-use super::{GH, publication};
+use super::publication;
 use crate::failure::{Failure, sentence};
+
+/// The program a run reaches GitHub through, as the person signed in to it.
+pub(super) const GH: &str = "gh";
 
 /// Where the pull requests of runs with `settings` go.
 pub(super) fn destination(trees: &Trees, settings: &RunSettings) -> Result<Destination, Failure> {

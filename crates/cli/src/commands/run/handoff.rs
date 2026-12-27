@@ -9,9 +9,9 @@ use yw_run_local::GhForge;
 
 use super::super::journal::Journal;
 use super::super::journal::record::{LinkedClaim, PendingCode, Record};
-use super::checkpoint;
 use super::claims::{managed_owner, review_identity};
 use super::publication::{pending, pending_forge};
+use super::saved::checkpoint;
 use crate::context::Connection;
 use crate::failure::Failure;
 

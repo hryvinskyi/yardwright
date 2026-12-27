@@ -12,8 +12,11 @@ use super::super::journal::Journal;
 use super::super::journal::record::{PendingCode, PendingNotice, PublicationPending, Record};
 use super::super::report::{LAST_WORD, ReportedWork, SETTLING, is_due};
 use super::claims::review_identity;
+use super::destination::GH;
 use super::handoff::{self, label_pending};
-use super::{GH, checkpoint, legacy_review, read, settle};
+use super::legacy_review;
+use super::saved::{checkpoint, read};
+use super::stepping::settle;
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 

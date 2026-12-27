@@ -12,12 +12,11 @@ use crate::RunKey;
 mod account;
 mod closing;
 mod markdown;
+mod public;
 
-pub use account::{
-    Account, Layout, answer_of, public_answer, public_questions, public_story, work_subject,
-    work_title,
-};
+pub use account::{Account, Layout, answer_of, public_story, work_subject, work_title};
 pub use closing::has_disallowed_commit_text;
+pub use public::{public_answer, public_questions};
 
 /// The immutable target and evidence of a publication attempt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -22,7 +22,7 @@ use crate::cli::{
     AskGrantArgs, ClaimAction, ClaimArgs, DoneArgs, GrantArgs, ItemsArgs, KeyArgs, NarrowArgs,
     NewArgs, ReviewArgs, RevokeGrantArgs, SearchArgs, TakeoverArgs,
 };
-use crate::commands::item::{next_page_line, page_request};
+use crate::commands::paging::{next_page_line, page_request};
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 use crate::output::{

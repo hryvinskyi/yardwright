@@ -6,9 +6,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
-use crate::claim::ClaimInstance;
+use crate::claim::{Claim, ClaimInstance};
 use crate::ids::{ItemId, MemberId};
 use crate::item::SendingKey;
 use crate::text::{has_control, is_slug, one_line, string_value};
@@ -513,6 +513,34 @@ impl KeptRun {
             self.steps = KeptSteps::default();
         }
         self
+    }
+
+    /// How long after its last report a run counts as at work though nobody holds its item. One
+    /// whose process died says nothing more.
+    pub const HEARD: Duration = Duration::minutes(30);
+
+    /// Whether another run must not begin on its item at `now`, given the `claim` on the item: it
+    /// goes on, and a person's decision on its pull request is not all it waits for. A run holds its
+    /// item from the end of its preparation until it is over, so while the item is held a silent one
+    /// counts too.
+    pub fn is_at_work(&self, claim: Option<&Claim>, now: OffsetDateTime) -> bool {
+        let is_heard = now - self.reported_at <= Self::HEARD;
+        match self.report.standing.state {
+            RunState::Preparing => is_heard,
+            RunState::Implementing
+            | RunState::Checking
+            | RunState::Rechecking
+            | RunState::Reviewing
+            | RunState::Publishing
+            | RunState::WaitingForCi
+            | RunState::WaitingForAnswer => claim.is_some() || is_heard,
+            RunState::WaitingForPerson
+            | RunState::Merged
+            | RunState::Rejected
+            | RunState::Answered
+            | RunState::Failed
+            | RunState::Stopped => false,
+        }
     }
 }
 

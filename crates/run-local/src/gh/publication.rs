@@ -70,25 +70,6 @@ impl GhForge {
         })
     }
 
-    /// Confirms that the number belongs to an issue in the selected repository.
-    ///
-    /// # Errors
-    /// A forge error if the number cannot be verified or names a pull request.
-    pub fn confirm_issue(&self, issue_number: u64) -> Result<(), ForgeError> {
-        #[derive(Deserialize)]
-        struct Issue {
-            number: u64,
-            pull_request: Option<serde_json::Value>,
-        }
-        let (repo, _) = self.target()?;
-        let endpoint = format!("repos/{repo}/issues/{issue_number}");
-        let (issue, _): (Issue, _) = self.get(self.budget(), &endpoint)?;
-        if issue.number != issue_number || issue.pull_request.is_some() {
-            return Err(self.refused("a commit reference does not identify a verified issue"));
-        }
-        Ok(())
-    }
-
     fn require_target(&self, target: &PublicationTarget) -> Result<(), ForgeError> {
         let (repo, base) = self.target()?;
         if repo == target.repository && base == target.base.as_str() {

@@ -10,7 +10,7 @@ use yw_run::{RunKey, StepAnswer};
 
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
-use super::checkpoint;
+use super::saved::checkpoint;
 use crate::context::Connection;
 use crate::failure::{Failure, sentence};
 

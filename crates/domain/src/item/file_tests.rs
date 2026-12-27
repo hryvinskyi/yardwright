@@ -49,20 +49,6 @@ fn a_file_name_is_one_visible_name_and_never_a_path() {
 }
 
 #[test]
-fn the_key_of_a_sending_is_1_to_64_lowercase_letters_digits_or_dashes() {
-    assert!(SendingKey::parse(&"a1-".repeat(21)).is_ok());
-    let spelled = SendingKey::from_bytes([0xa1; 32]);
-    assert_eq!(SendingKey::parse(&"a1".repeat(32)), Ok(spelled));
-    for key in ["", "A1", "a b", &"a".repeat(65)] {
-        assert_eq!(
-            SendingKey::parse(key),
-            Err(ItemError::SendingKey),
-            "{key:?}"
-        );
-    }
-}
-
-#[test]
 fn a_file_is_what_its_content_says_it_is() {
     let cases: [(&str, &[u8], FileKind); 13] = [
         ("png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR", FileKind::Png),

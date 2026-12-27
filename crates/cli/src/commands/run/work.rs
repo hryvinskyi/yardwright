@@ -1,33 +1,21 @@
-//! The work of a run, from its start to the pull request a person decides on: what its parts share, and
-//! how its end is told.
+//! The work of a run, from its start to the pull request a person decides on, and how its end is told.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::time::Instant;
-
-use yw_client::git_dirs::GitDirs;
-use yw_client::private_file::Principal;
-use yw_run::{Failure as RunFailure, Limit, Run, RunKey, Spent, State, Step};
-use yw_run_local::{Stage, StageEvent, StageMetric, Trees};
+use yw_run::{State, Step};
+use yw_run_local::Trees;
 
 use super::item_files;
 use super::journal::Journal;
-use super::journal::envelope::Unread;
 use super::journal::record::Record;
 use super::lease::Lease;
-use super::order::{Carrying, Refusal, places};
-use super::report::ReportedWork;
 use crate::context::{Connection, Context};
-use crate::failure::{Failure, sentence};
-
-/// The program a run reaches GitHub through, as the person signed in to it.
-const GH: &str = "gh";
+use crate::failure::Failure;
 
 #[path = "account.rs"]
 mod account;
 #[path = "answer_note.rs"]
 mod answer_note;
+#[path = "caller.rs"]
+mod caller;
 #[path = "ci.rs"]
 mod ci;
 #[path = "claims.rs"]
@@ -42,6 +30,8 @@ mod found;
 mod handoff;
 #[path = "handover.rs"]
 mod handover;
+#[path = "layout.rs"]
+mod layout;
 #[path = "legacy_review.rs"]
 mod legacy_review;
 #[path = "means.rs"]
@@ -60,16 +50,22 @@ pub(super) mod printed;
 mod publication;
 #[path = "questions.rs"]
 mod questions;
+#[path = "refusals.rs"]
+mod refusals;
 #[path = "rescue.rs"]
 mod rescue;
 #[path = "resume.rs"]
 mod resume;
 #[path = "reviewed.rs"]
 mod reviewed;
+#[path = "saved.rs"]
+mod saved;
 #[path = "start.rs"]
 mod start;
 #[path = "status.rs"]
 mod status;
+#[path = "stepping.rs"]
+mod stepping;
 #[path = "stop.rs"]
 mod stop;
 #[path = "taken_up.rs"]
@@ -83,6 +79,7 @@ mod watch;
 
 use claims::release_primary;
 use handover::hand_over;
+use layout::runs_root;
 pub(super) use means::{Ready, checkout_here, ready};
 pub(super) use ordered::{go_on_as_ordered, stop_as_ordered};
 pub(super) use questions::answer;
@@ -90,36 +87,14 @@ use questions::{ask, lift_question};
 use rescue::rescue_work;
 pub(super) use resume::{Aim, resume};
 use reviewed::reconcile_review;
+use saved::checkpoint;
 pub(super) use start::{Start, new_key, start};
 pub(super) use status::status;
+use stepping::settle;
 pub(super) use stop::stop;
 pub(super) use telling::describe;
 use tree::{pooled, release_tree};
 pub(super) use watch::{Patience, watch};
-
-/// Who had a run worked on, as far as its work heeds them.
-struct Caller<'a> {
-    /// Set when somebody asks for the work to stop.
-    stop: Arc<AtomicBool>,
-    /// The order the work carries out, when it does.
-    order: Option<&'a Carrying>,
-}
-
-impl Caller<'_> {
-    /// Says that the run is at its work, to whoever ordered that.
-    fn begun(&self) {
-        if let Some(order) = self.order {
-            order.begun();
-        }
-    }
-
-    /// Says that what was asked for is not done, whatever else the process goes on with.
-    fn refused(&self, failure: &Failure, ctx: &Context) {
-        if let Some(order) = self.order {
-            order.refused(Refusal::of(failure, &places(ctx)));
-        }
-    }
-}
 
 /// Ends an open run that no process is at by `step`, and lets go of what it holds.
 async fn end_here(
@@ -221,144 +196,6 @@ async fn tell_end(
         checkpoint(journal, record)?;
     }
     release_tree(connection, trees, journal, record, ctx).await
-}
-
-/// Whether another agent judges the work of the run, as the pipeline it began with says.
-fn is_reviewed(record: &Record) -> bool {
-    record.progress.run.pipeline().has_review()
-}
-
-/// Whether work on the run's open pull request ended before it was published.
-fn ended_on_standing(record: &Record) -> bool {
-    record.standing.is_some()
-        && record.publication.is_none()
-        && matches!(record.progress.run.state(), State::WaitingForPerson(_))
-}
-
-/// The run after `step`; a step its state cannot take ends it.
-fn settle(run: &Run, step: Step) -> Run {
-    stepped(run, step, Spent::default())
-}
-
-fn stepped(run: &Run, step: Step, spent: Spent) -> Run {
-    match run.after(step, spent) {
-        Ok(next) => next,
-        Err(refused) => run
-            .after(
-                Step::Failed(RunFailure::Broken(refused.to_string())),
-                Spent::default(),
-            )
-            .unwrap_or_else(|_| run.clone()),
-    }
-}
-
-fn broken(why: String) -> Step {
-    Step::Failed(RunFailure::Broken(why))
-}
-
-fn limit_reached(limit: Limit) -> Step {
-    Step::Failed(RunFailure::Limit(limit))
-}
-
-async fn lock_run(
-    connection: &Connection,
-    journal: &Journal,
-    key: &RunKey,
-) -> Result<ReportedWork, Failure> {
-    ReportedWork::take_in_turn(connection, journal)
-        .await
-        .map_err(|error| unwritable(key, &error))?
-        .ok_or_else(|| driven(key, journal.driver()))
-}
-
-fn checkpoint(journal: &Journal, record: &Record) -> Result<(), Failure> {
-    journal
-        .write(record)
-        .map_err(|error| unwritable(record.progress.run.key(), &error))?;
-    journal.note(&describe(record));
-    Ok(())
-}
-
-fn begin_stage(
-    journal: &Journal,
-    record: &mut Record,
-    stage: Stage,
-) -> Result<(StageMetric, Instant), Failure> {
-    let metric = StageMetric::started(stage, record.progress.run.fixes(), None);
-    record.stage(StageEvent::Started(metric.clone()));
-    journal
-        .write(record)
-        .map_err(|error| unwritable(record.progress.run.key(), &error))?;
-    Ok((metric, Instant::now()))
-}
-
-fn checkout_of(record: &Record) -> Result<GitDirs, Failure> {
-    GitDirs::at(&record.checkout).ok_or_else(|| {
-        Failure::config(
-            "no_checkout",
-            format!(
-                "The checkout of run {}, {}, is gone.",
-                record.progress.run.key(),
-                record.checkout.display()
-            ),
-        )
-    })
-}
-
-/// Where the trees of a checkout's runs lie: beside it, as `<checkout>-runs`.
-fn runs_root(checkout: &Path) -> PathBuf {
-    let mut name = checkout
-        .file_name()
-        .map(std::ffi::OsStr::to_os_string)
-        .unwrap_or_default();
-    name.push("-runs");
-    checkout.with_file_name(name)
-}
-
-fn read(journal: &Journal, key: &RunKey) -> Result<Record, Failure> {
-    journal.read().map_err(|unread| match unread {
-        Unread::Newer(newer) => newer.refusal(),
-        Unread::Broken(error) if error.kind() == std::io::ErrorKind::NotFound => no_run(key),
-        Unread::Broken(error) => Failure::config(
-            "unreadable_run",
-            sentence(&format!("run {} cannot be read: {error}", key.as_str())),
-        ),
-    })
-}
-
-fn driven(key: &RunKey, process: Option<u32>) -> Failure {
-    let by = process.map_or_else(
-        || "another process".to_owned(),
-        |id| format!("process {id}"),
-    );
-    Failure::refused(
-        "run_at_work",
-        format!("Run {key} is at work in {by}; yw run stop {key} stops it."),
-    )
-}
-
-fn no_run(key: &RunKey) -> Failure {
-    Failure::config(
-        "no_such_run",
-        format!(
-            "There is no run {} on this machine; yw run status lists them.",
-            key.as_str()
-        ),
-    )
-}
-
-fn unwritable(key: &RunKey, error: &std::io::Error) -> Failure {
-    Failure::config(
-        "unwritable_run",
-        sentence(&format!(
-            "run {} cannot be written down: {error}",
-            key.as_str()
-        )),
-    )
-}
-
-fn principal(ctx: &Context) -> Principal {
-    Principal::from_env(&|name| ctx.var(name))
 }
 
 #[cfg(test)]

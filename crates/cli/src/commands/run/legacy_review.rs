@@ -8,7 +8,8 @@ use yw_run::{Decision, PublicationAttempt, PublicationPhase, PublicationTarget};
 use yw_run_local::{GhForge, ObservedPull, Trees};
 
 use super::super::journal::record::{PendingCode, PendingNotice, Record};
-use super::{GH, runs_root};
+use super::destination::GH;
+use super::layout::runs_root;
 
 pub(super) fn observe(
     record: &Record,

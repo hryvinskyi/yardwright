@@ -19,15 +19,17 @@ use super::super::journal::record::{KeptWork, Record};
 use super::super::wording::spent;
 use super::super::words::{let_go, look, take};
 use super::claims::verify_claims;
-use super::policy::{pin_policy, saved_settings};
+use super::destination::GH;
+use super::layout::{checkout_of, runs_root};
+use super::policy::{is_reviewed, pin_policy, saved_settings};
 use super::questions::lift_question;
 use super::rescue::rescue_work;
 use super::resume::Aim;
 use super::reviewed::reconcile_review;
+use super::saved::checkpoint;
+use super::stepping::settle;
 use super::tree::{missing_lease, pooled, release_tree, standalone_tree, take_slot};
-use super::{
-    GH, checkout_of, checkpoint, ci, ended_on_standing, is_reviewed, publication, runs_root, settle,
-};
+use super::{ci, publication};
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, sentence};
 
@@ -328,4 +330,11 @@ pub(super) fn not_brought_back(error: yw_run_local::TreeError) -> Failure {
     };
     Failure::refused("run_branch_not_brought_back", said(&error.to_string()))
         .telling(said(error.diagnostic()))
+}
+
+/// Whether work on the run's open pull request ended before it was published.
+pub(super) fn ended_on_standing(record: &Record) -> bool {
+    record.standing.is_some()
+        && record.publication.is_none()
+        && matches!(record.progress.run.state(), State::WaitingForPerson(_))
 }

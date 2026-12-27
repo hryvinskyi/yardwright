@@ -11,8 +11,10 @@ use super::super::diagnostics::{chosen, require_pool, run_file, usable_file};
 use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
 use super::super::journal::record::{Policy, Record};
+use super::refusals::unwritable;
+use super::saved::principal;
+use super::stepping::settle;
 use super::tree::pooled;
-use super::{principal, settle, unwritable};
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 
@@ -34,6 +36,11 @@ pub(super) fn policy(settings: &RunSettings, programs: &Programs<'_>, base_chose
 pub(super) fn is_base_chosen(record: &Record) -> bool {
     let policy = record.policy.as_ref();
     policy.is_some_and(|policy| policy.base_chosen)
+}
+
+/// Whether another agent judges the work of the run, as the pipeline it began with says.
+pub(super) fn is_reviewed(record: &Record) -> bool {
+    record.progress.run.pipeline().has_review()
 }
 
 pub(super) fn pin_policy(

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::PathBuf;
 use std::process::Child;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use yw_client::api::GivenRunOrder;
 use yw_client::private_file::Principal;
@@ -13,11 +13,9 @@ use yw_domain::ids::{ItemId, RunOrderId};
 use yw_domain::session::CheckoutToken;
 use yw_run::RunKey;
 
-use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
 use super::super::order::{Kept, OrderDir, Wanted, Word, clear_old};
-use super::super::report::{ReportedWork, is_due};
-use super::super::work::printed::delete_old;
+use super::super::report::is_due;
 use super::attendants::{Aim, Attendants, News};
 use super::decide::{Here, OrderHere, RunHere, Stage, Standing, is_done};
 use super::openers::Openers;
@@ -28,18 +26,16 @@ use crate::release;
 
 mod asks;
 mod begin;
+mod reports;
+mod tidying;
 
 use begin::{arguments, begins, wanted};
+use reports::Reports;
+use tidying::Tidying;
 
 /// How long after it was begun the process of another listener's order may not be seen at its run.
 /// From then on the run shows whether somebody is at it.
 const ON_ITS_WAY: Duration = Duration::from_secs(60);
-
-/// How long after the server was told of a run it is told again, when it has not heard all of it.
-const TELLS_AGAIN: Duration = Duration::from_secs(60);
-
-/// How long after the old outputs were looked for they are looked for again.
-const TIDIES_AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Where a listener works.
 #[derive(Debug)]
@@ -69,10 +65,8 @@ pub(super) struct Desk {
     /// The runs that were over with nobody at them and nothing left to tell of them, which are not
     /// read again.
     over: BTreeSet<RunKey>,
-    /// When the server was last told of a run by this listener.
-    told: BTreeMap<RunKey, Instant>,
-    /// When the old outputs were looked for last.
-    tidied: Option<Instant>,
+    reports: Reports,
+    tidying: Tidying,
 }
 
 impl Desk {
@@ -99,8 +93,8 @@ impl Desk {
             asking: BTreeSet::new(),
             children: BTreeMap::new(),
             over: BTreeSet::new(),
-            told: BTreeMap::new(),
-            tidied: None,
+            reports: Reports::default(),
+            tidying: Tidying::default(),
         }
     }
 
@@ -153,8 +147,7 @@ impl Desk {
             let standing = standing(record.as_ref());
             if !driven && !begun.contains(&key) {
                 if record.as_ref().is_some_and(|run| is_due(&journal, run)) {
-                    let told = self.told.get(&key);
-                    if told.is_none_or(|told| told.elapsed() >= TELLS_AGAIN) {
+                    if self.reports.is_time_for(&key) {
                         unheard.insert(key.clone());
                     }
                 } else if standing == Standing::Over {
@@ -209,22 +202,10 @@ impl Desk {
     }
 
     /// Tells the server where a run that nobody is at stands and what it did, for `patience` at most.
-    /// A process that takes the run on meanwhile waits for the end of this.
     pub async fn report(&mut self, run: &RunKey, connection: &Connection, patience: Duration) {
-        self.told.insert(run.clone(), Instant::now());
-        let journal: Journal = self.runs.journal(run);
-        let telling = match journal.settle() {
-            Ok(Some(held)) => ReportedWork::new(connection, &journal, held),
-            Ok(None) => return,
-            Err(error) => {
-                tracing::debug!(%error, %run, "a run could not be held to tell of it");
-                return;
-            }
-        };
-        let telling = tokio::task::spawn_blocking(move || telling.finish(patience));
-        if let Err(error) = telling.await {
-            tracing::debug!(%error, %run, "the telling of a run ended early");
-        }
+        self.reports
+            .send(run, &self.runs, connection, patience)
+            .await;
     }
 
     /// What became of the runs that asked since this was last asked.
@@ -420,15 +401,7 @@ impl Desk {
 
     /// Deletes once a day what the programs printed of runs that were over long ago.
     pub fn tidy(&mut self) {
-        if self.tidied.is_some_and(|at| at.elapsed() < TIDIES_AGAIN) {
-            return;
-        }
-        self.tidied = Some(Instant::now());
-        for journal in self.runs.all() {
-            if let Some(record) = written(&journal) {
-                delete_old(&journal, &record);
-            }
-        }
+        self.tidying.look(&self.runs);
     }
 
     /// The item of a run that is written down here.

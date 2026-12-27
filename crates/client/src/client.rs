@@ -10,19 +10,18 @@
 //! for it. The event stream is the one long-lived request; it has no total limit, notices a silent
 //! connection by its read limit, and reconnects where it left off.
 
+mod event_stream;
 mod files;
 mod news;
 mod notes;
+mod repeat;
 mod run_asks;
 mod run_changes;
 mod run_orders;
 mod run_words;
 
-use std::collections::VecDeque;
-use std::error::Error as _;
 use std::time::Duration;
 
-use futures_util::stream::{self, BoxStream, Stream, StreamExt};
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderValue};
 use reqwest::{Method, RequestBuilder};
 use serde::Deserialize;
@@ -40,14 +39,13 @@ use yw_domain::settings::SettingsDocument;
 
 use crate::api::{
     Acked, AddDependency, ClaimRequest, Claimed, CreatedItem, Delivered, DependencyChange,
-    DropPrRequest, EditCheck, EditCheckRequest, Ended, Enrolled, Event, EventPage, Followed,
-    GrantAskRequest, GrantAsked, GrantRequest, Granted, Heartbeat, Inbox, InboxRequest, Item,
-    ItemDetail, ItemFilter, Items, ListedItem, MarkedRead, Me, Member, MessageStatus,
-    NarrowRequest, Narrowed, NewItem, NewMember, OnBranch, PostMessage, Posted, ReadTogether,
-    ReadTogetherBody, ReadyList, RegisterSession, ReviewRequest, Reviewed, Revoked, SearchFound,
-    SearchRequest, Session, SettingsApplied, StartThread, StartThreadBody, Started, Status,
-    TakeOverRequest, TakenOver, ThreadDetail, Threads, TokenRevoked, UnlinkRequest, Unlinked,
-    Versions,
+    DropPrRequest, EditCheck, EditCheckRequest, Ended, Enrolled, EventPage, GrantAskRequest,
+    GrantAsked, GrantRequest, Granted, Heartbeat, Inbox, InboxRequest, Item, ItemDetail,
+    ItemFilter, Items, ListedItem, MarkedRead, Me, Member, MessageStatus, NarrowRequest, Narrowed,
+    NewItem, NewMember, OnBranch, PostMessage, Posted, ReadTogether, ReadTogetherBody, ReadyList,
+    RegisterSession, ReviewRequest, Reviewed, Revoked, SearchFound, SearchRequest, Session,
+    SettingsApplied, StartThread, StartThreadBody, Started, Status, TakeOverRequest, TakenOver,
+    ThreadDetail, Threads, TokenRevoked, UnlinkRequest, Unlinked, Versions,
 };
 use crate::api::{
     BeatWorktreesRequest, ForceReleaseWorktreeRequest, ReleaseWorktreeRequest, SessionEnded,
@@ -75,7 +73,6 @@ use crate::api::{
 };
 use crate::error::{ClientError, Response, decode};
 use crate::server_url::ServerUrl;
-use crate::sse::{Frame, FrameReader};
 use crate::token::Token;
 use time::OffsetDateTime;
 use yw_domain::ids::RunId;
@@ -83,11 +80,11 @@ use yw_domain::run::step::RunStep;
 use yw_domain::run::{RunKey, RunReport};
 use yw_domain::slot::SlotName;
 
+pub use event_stream::Followed;
+use repeat::{Repeat, lost, sends_again};
+
 /// The `User-Agent` of every request.
 pub const USER_AGENT: &str = concat!("yw/", env!("CARGO_PKG_VERSION"));
-
-/// The header a reconnecting stream sends with the id of the last event it received.
-const LAST_EVENT_ID: &str = "last-event-id";
 
 /// The time limits of the client's requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1204,28 +1201,6 @@ impl Client {
             .await
     }
 
-    /// `GET /v1/events/stream`: the log as it grows, after `after` (from the newest event on when
-    /// `None`). A dropped or silent connection is reopened after a growing pause, with the id of
-    /// the last event received, so nothing is missed or repeated. Each time it is opened with no
-    /// event to go on from, it yields [`Followed::FromHere`] first: whoever reads the state after
-    /// that misses nothing. The stream ends after yielding a refusal: a revoked token, a forbidden
-    /// caller.
-    pub fn events_stream(
-        &self,
-        after: Option<EventId>,
-    ) -> impl Stream<Item = Result<Followed, ClientError>> + Send + 'static {
-        let follow = Follow {
-            client: self.clone(),
-            last: after,
-            body: None,
-            reader: FrameReader::default(),
-            frames: VecDeque::new(),
-            pause: self.options.stream_backoff,
-            ended: false,
-        };
-        stream::unfold(follow, Follow::next)
-    }
-
     /// `POST /v1/admin/members`: adds a member and answers their first token.
     ///
     /// # Errors
@@ -1814,60 +1789,6 @@ fn percent_encode_segment(text: &str) -> String {
     out
 }
 
-/// How a request's connection was lost.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Lost {
-    /// It could not be opened in time: nothing was sent.
-    Unopened,
-    /// It was reset before the answer was read whole: the server may have acted on the request.
-    Reset,
-}
-
-/// What sending a request again would do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Repeat {
-    /// A read, answered the same however often the server sees it.
-    Read,
-    /// A change whose repeat changes nothing more, though its answer may say "nothing changed"
-    /// where the first sending changed something.
-    Repeatable,
-    /// A change that names itself by a key: a repeat is answered with what the first one made.
-    Keyed,
-    /// A change sent once only.
-    Once,
-}
-
-/// Whether a request is sent again after its connection was lost. A read and a change that names
-/// itself by a key always are. A repeatable change is sent again only when nothing was sent, so that its answer never reports
-/// as unchanged what the lost sending changed. Any other change never is.
-fn sends_again(lost: Lost, repeat: Repeat) -> bool {
-    match (lost, repeat) {
-        (_, Repeat::Read | Repeat::Keyed) | (Lost::Unopened, Repeat::Repeatable) => true,
-        (Lost::Reset, Repeat::Repeatable) | (_, Repeat::Once) => false,
-    }
-}
-
-/// How the connection of a failed request was lost, when it was: not opened within the connect
-/// limit, or reset before the answer was read whole.
-fn lost(error: &reqwest::Error) -> Option<Lost> {
-    if error.is_connect() && error.is_timeout() {
-        return Some(Lost::Unopened);
-    }
-    let mut cause = error.source();
-    while let Some(inner) = cause {
-        if let Some(io) = inner.downcast_ref::<std::io::Error>()
-            && matches!(
-                io.kind(),
-                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
-            )
-        {
-            return Some(Lost::Reset);
-        }
-        cause = inner.source();
-    }
-    None
-}
-
 /// Makes rustls use the `ring` provider for every TLS connection of this process, unless one is
 /// already chosen.
 pub(crate) fn install_crypto_provider() {
@@ -1875,140 +1796,6 @@ pub(crate) fn install_crypto_provider() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
 }
-
-/// The state of an event stream between two events.
-struct Follow {
-    client: Client,
-    last: Option<EventId>,
-    body: Option<BoxStream<'static, Result<Vec<u8>, reqwest::Error>>>,
-    reader: FrameReader,
-    frames: VecDeque<Frame>,
-    pause: Duration,
-    ended: bool,
-}
-
-/// What opening the stream came to.
-enum Opened {
-    Body(BoxStream<'static, Result<Vec<u8>, reqwest::Error>>),
-    Retry,
-    Refused(ClientError),
-}
-
-impl Follow {
-    async fn next(mut self) -> Option<(Result<Followed, ClientError>, Self)> {
-        if self.ended {
-            return None;
-        }
-        loop {
-            if let Some(frame) = self.frames.pop_front() {
-                match serde_json::from_str::<Event>(&frame.data) {
-                    Ok(event) => {
-                        self.last = Some(event.id);
-                        return Some((Ok(Followed::Event(Box::new(event))), self));
-                    }
-                    Err(error) => {
-                        tracing::debug!(error = %error, "an event of the stream is not in a shape this client reads");
-                        continue;
-                    }
-                }
-            }
-            let Some(body) = self.body.as_mut() else {
-                match Self::open(&self.client, self.last).await {
-                    Opened::Body(body) => {
-                        self.body = Some(body);
-                        self.pause = self.client.options.stream_backoff;
-                        if self.last.is_none() {
-                            return Some((Ok(Followed::FromHere), self));
-                        }
-                    }
-                    Opened::Retry => self.wait().await,
-                    Opened::Refused(error) => {
-                        self.ended = true;
-                        return Some((Err(error), self));
-                    }
-                }
-                continue;
-            };
-            match body.next().await {
-                Some(Ok(bytes)) => {
-                    let frames = self.reader.push(&bytes);
-                    self.frames.extend(frames);
-                }
-                Some(Err(error)) => {
-                    tracing::debug!(error = %error, "the event stream broke; reopening it");
-                    self.drop_connection();
-                    self.wait().await;
-                }
-                None => {
-                    self.drop_connection();
-                    self.wait().await;
-                }
-            }
-        }
-    }
-
-    fn drop_connection(&mut self) {
-        self.body = None;
-        self.reader = FrameReader::default();
-    }
-
-    async fn wait(&mut self) {
-        tokio::time::sleep(self.pause).await;
-        self.pause = (self.pause * 2).min(self.client.options.stream_backoff_max);
-    }
-
-    async fn open(client: &Client, last: Option<EventId>) -> Opened {
-        let mut request = client
-            .stream_http
-            .get(client.server.route("/v1/events/stream"))
-            .bearer_auth(client.token.expose())
-            .header(ACCEPT, HeaderValue::from_static("text/event-stream"));
-        if let Some(last) = last {
-            request = request.header(LAST_EVENT_ID, last.get().to_string());
-        }
-        let response = match request.send().await {
-            Ok(response) => response,
-            Err(error) => {
-                tracing::debug!(error = %error, "the event stream could not be opened");
-                return Opened::Retry;
-            }
-        };
-        let content_type = content_type(&response);
-        let streaming = content_type
-            .as_deref()
-            .is_some_and(|value| value.starts_with("text/event-stream"));
-        if response.status().is_success() && streaming {
-            let body = response
-                .bytes_stream()
-                .map(|chunk| chunk.map(|bytes| bytes.to_vec()))
-                .boxed();
-            return Opened::Body(body);
-        }
-        let status = response.status().as_u16();
-        let body = response.bytes().await.unwrap_or_default();
-        let error = match decode::<AnyAnswer>(Response {
-            server: client.server.as_str(),
-            status,
-            content_type: content_type.as_deref(),
-            body: &body,
-        }) {
-            Ok(_) => ClientError::Unexpected {
-                server: client.server.to_string(),
-                status,
-            },
-            Err(error) => error,
-        };
-        if error.is_unavailable() && !matches!(error, ClientError::Outdated { .. }) {
-            Opened::Retry
-        } else {
-            Opened::Refused(error)
-        }
-    }
-}
-
-/// Any JSON object: what a stream request answered instead of events.
-#[derive(Deserialize)]
-struct AnyAnswer {}
 
 #[cfg(test)]
 mod tests {
@@ -2034,19 +1821,6 @@ mod tests {
         assert_eq!(person.stream_silence, machine.stream_silence);
         assert_eq!(person.stream_backoff, machine.stream_backoff);
         assert_eq!(person.stream_backoff_max, machine.stream_backoff_max);
-    }
-
-    #[test]
-    fn a_read_is_sent_again_after_any_lost_connection_and_a_change_only_when_nothing_was_sent() {
-        assert!(sends_again(Lost::Unopened, Repeat::Read));
-        assert!(sends_again(Lost::Reset, Repeat::Read));
-        assert!(sends_again(Lost::Unopened, Repeat::Repeatable));
-        assert!(
-            !sends_again(Lost::Reset, Repeat::Repeatable),
-            "a reset may follow the change: its repeat would answer that nothing changed"
-        );
-        assert!(!sends_again(Lost::Unopened, Repeat::Once));
-        assert!(!sends_again(Lost::Reset, Repeat::Once));
     }
 
     #[test]
