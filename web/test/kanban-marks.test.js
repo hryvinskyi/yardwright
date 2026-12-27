@@ -121,6 +121,20 @@ test('a range stays as it is when a card beside it loses its mark, and goes back
   assert.equal(kanban.state().focus.card, 1);
 });
 
+test('a card of a range keeps its mark when somebody takes it to another column and the range goes on, or back', async () => {
+  const cards = [card({ id: 1 }), card({ id: 2 }), card({ id: 3 }), card({ id: 4 })];
+  const { kanban, boards } = await showing(cards);
+  kanban.markTo(drawn(1, 2, 3, 4), '3', '1');
+  kanban.refresh();
+  boards.shift()?.(shown(cards.map((one) => (one.id === 2 ? card({ id: 2, column: 'working', claim: claim({ holder: bob, mine: false }) }) : one))));
+  await settle();
+  const left = drawn(1, 3, 4);
+  kanban.markTo(left, '4', '3');
+  assert.deepEqual(marked(kanban.state().marks), [1, 2, 3, 4]);
+  kanban.markTo(left, '3', '4');
+  assert.deepEqual(marked(kanban.state().marks), [1, 2, 3]);
+});
+
 test('a range goes on past a card that cannot be marked, and gets shorter over it on the way back', async () => {
   const { kanban } = await showing([card({ id: 1 }), card({ id: 2, column: 'history', done }), card({ id: 3 })]);
   const places = drawn(1, 2, 3);

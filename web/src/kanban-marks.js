@@ -60,9 +60,13 @@ export function stretched({ ids, from: began, to: reached, along: before }, plac
   const origin = at(began?.key ?? null);
   const goesOn = here === reached && origin >= 0 && at(here) >= 0;
   const start = goesOn ? origin : at(here) >= 0 ? at(here) : at(to);
-  const along = places.slice(Math.min(start, at(to)), Math.max(start, at(to)) + 1).map(({ id }) => id);
+  const between = (/** @type {number} */ one, /** @type {number} */ other) =>
+    places.slice(Math.min(one, other), Math.max(one, other) + 1).map(({ id }) => id);
+  const along = between(start, at(to));
+  // A card of the range that is drawn elsewhere by now keeps its mark.
+  const passed = new Set(goesOn ? between(start, at(here)).filter((id) => before.has(id)) : []);
   return {
-    ids: new Set([...[...ids].filter((id) => !goesOn || !before.has(id)), ...along]),
+    ids: new Set([...[...ids].filter((id) => !passed.has(id)), ...along]),
     from: places[start] ?? null,
     to,
     along: new Set(along),
@@ -96,7 +100,8 @@ function markable(ids, { board, filter, layout, hidden }) {
 
 /**
  * The marks of those items alone. A range that lost one of its cards is over, as going on it would bring
- * that mark back: the next one begins at the same card, while that is marked.
+ * that mark back. Shift and a click then reach from the card it began at, while that is marked, and Shift
+ * and a key from the one in focus.
  * @param {Marks} marks
  * @param {ReadonlySet<number>} ids some of those marked
  * @returns {Marks}
