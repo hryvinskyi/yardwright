@@ -6,6 +6,7 @@ use std::path::Path;
 
 use super::super::checks::append;
 use super::*;
+use crate::support::canonical;
 
 /// What the machine that listens answers when this is asked of the run `key`.
 fn trees(browser: &Browser, key: &str, want: &str) -> Value {
@@ -525,7 +526,7 @@ fn a_run_at_work_has_its_own_tree_and_needs_no_other() {
     let key = at_work(&lab, &item);
     let _listener = Listener::start(&lab, &[]);
     let own = opened(&lab, &key);
-    assert_eq!(own, tree(&lab, &key));
+    assert_eq!(own, canonical(&tree(&lab, &key)));
     let told = trees(&browser(&lab), &key, "open_tree");
     assert_eq!(told["own"], own.to_str().unwrap());
     until("the ask came to nothing", || {
