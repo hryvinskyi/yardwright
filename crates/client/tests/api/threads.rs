@@ -306,6 +306,53 @@ fn a_stream_with_no_event_to_go_on_from_says_that_it_begins_here_each_time_it_op
 }
 
 #[test]
+fn a_stream_whose_server_restarts_goes_on_after_the_last_event_it_gave() {
+    let world = World::new();
+    let bob = world.client(&world.bob);
+    let post = |body: &str| {
+        let to_bob = world
+            .server
+            .message(&world.alice, "bob", "Main", body, Importance::Normal);
+        to_bob.unwrap();
+    };
+    run(async {
+        let mut stream = Box::pin(bob.events_stream(None));
+        assert_eq!(next(&mut stream).await, Followed::FromHere);
+        std::thread::scope(|threads| {
+            threads.spawn(|| post("Before it stopped"));
+        });
+        let mut given = Vec::new();
+        for (body, then) in [("Before it stopped", true), ("While it was down", false)] {
+            loop {
+                let Followed::Event(event) = next(&mut stream).await else {
+                    panic!("a stream that gave an event goes on from there");
+                };
+                given.push(event.id);
+                if event
+                    .message
+                    .is_some_and(|message| message.body.as_str() == body)
+                {
+                    break;
+                }
+            }
+            if then {
+                std::thread::scope(|restart| {
+                    restart.spawn(|| {
+                        world.server.stop();
+                        post("While it was down");
+                        world.server.start_again().unwrap();
+                    });
+                });
+            }
+        }
+        assert!(
+            given.is_sorted_by(|before, after| before < after),
+            "{given:?}"
+        );
+    });
+}
+
+#[test]
 fn a_stream_refused_its_token_ends_with_the_refusal() {
     let world = World::new();
     let stranger = crate::support::client(&world.server.url(), "yw_not_a_member_token_at_all_x");

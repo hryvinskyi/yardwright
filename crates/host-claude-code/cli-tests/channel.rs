@@ -586,28 +586,15 @@ fn an_unknown_host_is_refused_before_anything_is_served() {
 }
 
 #[test]
-fn the_stream_is_followed_across_a_restart_of_the_server_and_misses_nothing() {
+fn a_message_written_while_the_server_was_down_is_pushed_once_it_serves_again() {
     let setup = Setup::new();
     let api = setup.api();
     let mut channel = channel_for(&setup, &api, OPTED_IN);
     streams_opened(&setup, 1);
     asked_for(&setup, "/v1/inbox", 1);
     setup.turn_ends(&api);
-    let looks = setup.server.requests_to("/v1/inbox");
-    setup
-        .server
-        .message(
-            &setup.alice,
-            "bob",
-            "Before it stopped",
-            "First.",
-            Importance::Normal,
-        )
-        .unwrap();
-    asked_for(&setup, "/v1/inbox", looks + 1);
 
     setup.server.stop();
-    std::thread::sleep(Duration::from_millis(300));
     setup
         .server
         .message(
@@ -619,18 +606,6 @@ fn the_stream_is_followed_across_a_restart_of_the_server_and_misses_nothing() {
         )
         .unwrap();
     setup.server.start_again().unwrap();
-    streams_opened(&setup, 2);
-    let reopened = setup
-        .server
-        .request_log()
-        .into_iter()
-        .filter(|request| request.starts_with("GET /v1/events/stream"))
-        .nth(1)
-        .unwrap();
-    assert!(
-        reopened.to_ascii_lowercase().contains("last-event-id: "),
-        "reopened where it left off: {reopened}"
-    );
     let pushed = channel.first_push();
     assert!(
         pushed["params"]["content"]
