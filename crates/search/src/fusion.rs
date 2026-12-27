@@ -58,5 +58,5 @@ fn cosine(left: &Vector, right: &Vector) -> Option<f64> {
         right_norm += b * b;
     }
     let norms = left_norm.sqrt() * right_norm.sqrt();
-    (norms > 0.0).then(|| dot / norms)
+    (norms > 0.0).then_some(dot / norms)
 }

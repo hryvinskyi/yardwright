@@ -77,10 +77,12 @@ impl Due {
     }
 }
 
-/// An opening filed as held, with the token its call runs under and which stored token that is.
+/// An opening filed as held, with the token its call runs under, the login that token signs in as
+/// when it is known, and which stored token that is.
 #[derive(Debug)]
 pub(crate) struct Held {
     due: Due,
+    login: Option<ExternalLogin>,
     token: TrackerToken,
     stamp: TokenStamp,
     action: ActionId,
@@ -295,13 +297,14 @@ impl Publisher {
             key: None,
             author: Some(due.member),
             payload: ActionPayload::CreateIssue(due.issue.clone()),
-            login,
+            login: login.clone(),
             held: true,
             at: now,
         };
         match outbox::enqueue(&mut **work, project, &action).await? {
             Enqueued::Inserted(action) => Ok(Hold::Held(Held {
                 due,
+                login,
                 token: token.token,
                 stamp: token.stamp,
                 action,
@@ -365,6 +368,7 @@ impl Publisher {
             repo: held.due.issue.repo.clone(),
             title: held.due.issue.title.clone(),
             body: held.due.issue.body.marked(held.due.item),
+            assignee: held.login.clone(),
         };
         let opened = tracker
             .create_issue(&held.token, &issue, CALL_DEADLINE)

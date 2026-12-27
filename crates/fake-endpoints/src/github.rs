@@ -55,6 +55,8 @@ pub struct GitHubIssue {
     pub body: String,
     /// The login that opened it.
     pub author: String,
+    /// The logins it was assigned to as it was opened.
+    pub assignees: Vec<String>,
     /// `open` or `closed`.
     pub state: String,
     /// Why it was closed, as GitHub names it, once it was.
@@ -516,6 +518,7 @@ fn open(
         title: title.to_owned(),
         body: body.to_owned(),
         author: author.to_owned(),
+        assignees: Vec::new(),
         state: "open".to_owned(),
         state_reason: None,
         created_at: state.now.clone(),
@@ -586,6 +589,9 @@ fn answer(state: &mut State, request: &HttpRequest) -> HttpAnswer {
             let text = text_of(&body, "body");
             let repo = format!("{owner}/{name}");
             let number = open(state, &repo, &user.login, &title, &text, false);
+            if let Some(opened) = find(&mut state.issues, &repo, number) {
+                opened.assignees = logins_of(&body, "assignees");
+            }
             let issue = state
                 .issues
                 .iter()
@@ -912,6 +918,7 @@ fn issue_json(state: &State, issue: &GitHubIssue) -> Value {
         "title": issue.title,
         "body": issue.body,
         "user": { "login": issue.author },
+        "assignees": issue.assignees.iter().map(|login| json!({ "login": login })).collect::<Vec<_>>(),
         "state": issue.state,
         "state_reason": issue.state_reason,
         "created_at": issue.created_at,
@@ -962,6 +969,17 @@ fn text_of(body: &Value, name: &str) -> String {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned()
+}
+
+/// The logins field `name` of `body` lists; none when it is absent.
+fn logins_of(body: &Value, name: &str) -> Vec<String> {
+    body.get(name)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The pairs of a query string, each value percent-decoded.
