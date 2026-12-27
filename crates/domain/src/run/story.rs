@@ -1,9 +1,12 @@
 //! The story of a change: what it is called, why it is made, what a person who uses the project gets
 //! from it, and which checks passed. A person understands the change by it without the diff.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::view::{Picture, ShownView, Views};
 use crate::review::PrRef;
 use crate::text::{has_control, hides_or_breaks, one_line, without_hidden};
 
@@ -18,6 +21,7 @@ pub struct Story {
     changes: Vec<String>,
     checks: Vec<String>,
     more_checks: u32,
+    views: Views,
 }
 
 /// Why something told as a story is none.
@@ -42,6 +46,14 @@ pub enum StoryError {
     /// It says neither why the change is made nor what it brings.
     #[error("a story has a `why` or at least one of `changes`")]
     Silent,
+    /// Two of its views have one name.
+    #[error("`views` of a story have different names")]
+    SameView,
+    /// A view has both a picture from after the work and a reason why there is none, or neither.
+    #[error(
+        "a view of a story has either `after` or `missing`, which says why there is no picture"
+    )]
+    After,
 }
 
 impl Story {
@@ -62,6 +74,12 @@ impl Story {
 
     /// The most checks a story names.
     pub const MAX_CHECKS: usize = 6;
+
+    /// The most views a story shows.
+    pub const MAX_VIEWS: usize = Views::MOST;
+
+    /// The most characters of why a story shows none.
+    pub const MAX_NO_VIEWS_CHARS: usize = Views::MAX_NONE_CHARS;
 
     /// The story of the change called `title`, made because of `why`, which brings `changes` and
     /// passed `checks`; `None` when neither `why` nor a change says anything. Characters that a reader
@@ -90,7 +108,18 @@ impl Story {
             changes,
             checks,
             more_checks: u32::try_from(more_checks).unwrap_or(u32::MAX),
+            views: Views::default(),
         })
+    }
+
+    /// The story with the pictures of `views`, the first of each name as far as a story shows them.
+    /// `no_views` says why there is nothing to see, and is kept only without a view.
+    #[must_use]
+    pub fn with_views(self, views: Vec<ShownView>, no_views: &str) -> Self {
+        Self {
+            views: Views::new(views, no_views),
+            ..self
+        }
     }
 
     /// The change in one line; empty when nobody named it.
@@ -116,6 +145,26 @@ impl Story {
     /// How many checks passed beyond those named.
     pub const fn more_checks(&self) -> u32 {
         self.more_checks
+    }
+
+    /// The views that show the change, in the order of its author.
+    pub fn views(&self) -> &[ShownView] {
+        self.views.shown()
+    }
+
+    /// Why there is nothing to see.
+    pub fn no_views(&self) -> Option<&str> {
+        self.views.none()
+    }
+
+    /// The pictures of its views, each once however many views show it.
+    pub fn pictures(&self) -> Vec<&Picture> {
+        let mut known = BTreeSet::new();
+        self.views()
+            .iter()
+            .flat_map(ShownView::pictures)
+            .filter(|picture| known.insert(picture.sha256()))
+            .collect()
     }
 }
 
@@ -165,7 +214,7 @@ pub fn plain_line(text: &str) -> String {
 
 /// `text` on one line of at most `most` characters, with a mark at its end where something is
 /// missing; `None` when it says nothing.
-fn shortened(text: &str, most: usize) -> Option<String> {
+pub(super) fn shortened(text: &str, most: usize) -> Option<String> {
     let line = plain_line(text);
     if line.chars().count() > most {
         return Some(format!("{}…", cut_at_word(&line, most.saturating_sub(1))));
@@ -184,6 +233,10 @@ struct StoryFields {
     checks: Vec<String>,
     #[serde(default, skip_serializing_if = "is_none_left")]
     more_checks: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    views: Vec<ShownView>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    no_views: String,
 }
 
 const fn is_none_left(more: &u32) -> bool {
@@ -217,24 +270,32 @@ impl TryFrom<StoryFields> for Story {
             changes,
             checks,
             more_checks: fields.more_checks,
+            views: Views::told(fields.views, &fields.no_views)?,
         })
     }
 }
 
 impl From<Story> for StoryFields {
     fn from(story: Story) -> Self {
+        let (views, no_views) = story.views.into_parts();
         Self {
             title: story.title,
             why: story.why,
             changes: story.changes,
             checks: story.checks,
             more_checks: story.more_checks,
+            views,
+            no_views,
         }
     }
 }
 
 /// `text` of `field` without the blank space around it; `None` when it says nothing.
-fn within(field: &'static str, text: &str, most: usize) -> Result<Option<String>, StoryError> {
+pub(super) fn within(
+    field: &'static str,
+    text: &str,
+    most: usize,
+) -> Result<Option<String>, StoryError> {
     let text = text.trim();
     let is_shown = !has_control(text) && !text.chars().any(hides_or_breaks);
     if !is_shown || text.chars().count() > most {

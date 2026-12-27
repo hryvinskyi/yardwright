@@ -766,7 +766,7 @@ all of this in one transaction, so it happens whole or not at all:
   to the next member waiting (`slot_force_released`, cause `member_removed`);
 - each hold of their worktree pools ends (`worktree_released`, cause `member_removed`);
 - what their managed runs did, step by step, what was said to those runs, what they changed, and each story of a change
-  that only the member could read is deleted: nobody else may read it;
+  that only the member could read, with its pictures, is deleted: nobody else may read it;
 - what they asked of their machines in the browser is deleted, and their machines no longer count as listening;
 - they are marked removed (`member_removed`) and leave `GET /v1/members`;
 - yw tells the project, in one message from yw addressed to everyone, what was released (the first 20 of each
@@ -812,6 +812,7 @@ checkpointed.
 | Which items a member follows, and what news they read | until the member is removed |
 | Where a managed run last stood, how it ended and why | for good |
 | The story of a managed run's change: why it was made and what it brings | for good when every member may read it (`describe = true`); otherwise until its member is removed |
+| A picture that such a story shows | until the run tells a story without it; otherwise as long as what the run did, in the next row. The window then says that it is no longer kept |
 | What a managed run did, step by step, and what it changed | 30 days after the run ended; 90 days after its last report when it never said that it ended; until its member is removed, when that comes first. In a project that moved to another server too |
 | What a member asked of their machine in the browser | until it is carried out or its member puts it away; when it came to nothing, 7 days after it was refused or could no longer be taken or answered for. In a project that moved to another server too |
 | A day's report of a member's machine | as long as the events of that day (90 days) |
@@ -849,7 +850,8 @@ another server therefore take them along, and nothing else has to be copied.
 
 - **Room.** The files of one project hold 1 GB together unless `YW_FILES_LIMIT` says otherwise. The limit is the same for
   every project of the server. A project that holds more than a lower limit keeps its files and takes no new ones until
-  enough are removed. `0` takes no new files anywhere; those there stay readable.
+  enough are removed. `0` takes no new files anywhere; those there stay readable. The pictures that runs show are held
+  in the same room and count toward the limit (see [Show what a change looks like](#show-what-a-change-looks-like)).
 - **Disk.** Every snapshot holds every file. Plan for `YW_SNAPSHOT_KEEP` times the whole database: with the 28 snapshots
   kept by default, 1 GB of files takes up to 28 GB in the snapshot directory. Keep fewer snapshots or lower the limit when
   that is too much.
@@ -1149,7 +1151,8 @@ No process renews the claim or the hold on the worktree meanwhile. Two limits fo
   the run cannot go on. The commits it made stay on its branch.
 
 This holds for `[[run.prepare]]`, `[[run.checks]]` and `[[run.before_push]]`. Any other status except 0 means that the
-work does not hold.
+work does not hold. A command of `[[run.views]]` is run again this way only for a picture that is `needed`
+(see [When there is no picture](#when-there-is-no-picture)).
 
 ### Follow the checks on the pull request
 
@@ -1414,7 +1417,7 @@ for you. No pipeline has it by itself.
   `run.toml`. yw compares the tree afterwards. When the agent changed it all the same, yw undoes the change and the run
   fails with a sentence that names the step.
 - **What it can read** outside the tree depends on the program that runs it: with one the files attached to the item
-  alone, with another whatever your account can read. See [the rights of an answer](hosts.md#the-rights-of-an-answer).
+  alone, with another whatever your account can read. See [the rights to read](hosts.md#the-rights-to-read).
   The answer is on the item, for the whole project, before you approve anything.
 - **Where you read the answer.** It is a note on the item that begins with `Answer of run r-3f9c0a1b2d4e, step plan:`.
   A note holds 2,000 characters. A longer answer is whole in the file `answer-r-3f9c0a1b2d4e.md` of that note. When the
@@ -1565,6 +1568,108 @@ request is open. After a fix round both tell the new story once it is published,
 stayed as a person wrote it. With `describe = true` every member of the project reads the story in the window. Without
 it the pull request says nothing of it, and only the member who runs the work reads it there.
 
+### Show what a change looks like
+
+Some work is judged by looking at it: a page, a printed document, a chart. `[[run.views]]` in `.git/yw/run.toml` names
+commands that take a picture of such a thing. The run takes each picture before the work and after it, and the item's
+window on the board shows the two side by side under *How it looks*.
+
+```toml
+[[run.views]]
+name = "cart"                                    # 1 to 40 lowercase letters, digits and '-', a letter or digit first
+command = "/opt/widgets/bin/picture /cart.html"
+needed = true                                    # hold the run when there is no picture after the work (default false)
+timeout = "2m"                                   # how long the command may take (default 5m)
+```
+
+A run takes at most 12 views, each under a name of its own. The settings hold for the whole run, as those of a check do:
+change them for the next run, not for one at work.
+
+The machine needs a program that takes the picture. yw brings none.
+
+#### Write the command
+
+`sh` runs the command at the top of the run's tree, with the variables that a check gets and two more. `YW_VIEW_FILE` is
+the path to leave the picture at. `YW_VIEW` is `before` or `after`. The command has to:
+
+- **leave one PNG file** at that path and exit with status 0. The sides are 1 to 20,000 pixels and the file holds up to
+  5 MiB. A link is refused;
+- **fail when it is not the right page.** yw looks whether the file is a PNG, not what it shows. A picture of a sign-in
+  page or of an error passes;
+- **stop what it started**, such as a server or a browser. yw ends those only when it ends the command itself, because
+  the time is up or somebody stopped the run;
+- **leave the tree as it was.** Put other files outside it or where git ignores them. A command that changes the tree
+  ends the run, as a check that does so ends it;
+- **show nothing secret.** The picture goes to the yw server, and with `describe = true` every member of the project
+  sees it. Use test data.
+
+This one starts the application of the tree, asks for the page, and takes it with Playwright. `./bin/serve` stands for
+the command that starts your application:
+
+```sh
+#!/bin/sh
+set -eu
+port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+./bin/serve --port "$port" &
+server=$!
+trap 'kill "$server"' EXIT
+page="http://127.0.0.1:$port$1"
+# The first request waits for the server. The second one fails when the server refuses the page.
+curl --silent --output /dev/null --retry 20 --retry-delay 1 --retry-connrefused "$page"
+curl --silent --show-error --fail --output /dev/null "$page"
+npx playwright screenshot --full-page "$page" "$YW_VIEW_FILE"
+```
+
+To try a command, run it at the top of a checkout and look at the file:
+
+```sh
+YW_VIEW=before YW_VIEW_FILE=/tmp/cart.png /opt/widgets/bin/picture /cart.html
+```
+
+#### What a run does with it
+
+- **Before the work**, once the tree is ready, the run takes every view at the commit the work starts from. A run that
+  goes on with an open pull request keeps the pictures it has.
+- **After the work**, once the required checks passed and before the reviewer starts, it takes every view at the commit
+  that passed. Work sent back for a fix, or brought up to a new base, is taken anew. After failed checks there are no
+  pictures, and a run whose [pipeline](#give-runs-an-order-of-their-own) has no step that works takes none at all.
+- **The implementer names** in its closing answer up to 6 views that show its change, each with a caption, or says why
+  none does. Only these are shown. The others stay on the machine.
+- **The reviewer opens** the named pictures and judges them with the change. An agent that has to fix something can open
+  them too. How much else either can read depends on its program: see [The rights to read](hosts.md#the-rights-to-read).
+
+The pull request holds no picture and does not say that there are any.
+
+#### When there is no picture
+
+The run goes on, and the window says why: the command failed, left no file, left something else than a PNG, left too
+large a picture, or its time was up. A command is not started when its `timeout` is more than a quarter of the time the
+run has left. That does not hold for a picture *after* the work that is `needed`: its command starts while the run has
+any time left.
+
+With `needed = true` the run stops instead when the picture *after* the work is missing. `yw run status` shows it as
+`held up`, with the view and the file that keeps what the command printed. Settle the cause, then use
+`yw run resume <run>`: the run repeats the required checks and takes the pictures it does not have yet of that commit.
+When the command exits with 75, the run first tries it again as in
+[Tell a failure of the machine from a failure of the work](#tell-a-failure-of-the-machine-from-a-failure-of-the-work).
+
+A missing picture *before* the work never stops a run: what the work adds is not there yet.
+
+#### Where the pictures are kept
+
+- **On the machine**, in `views/` of the run's directory. `yw run log <run>` prints the path of each picture that the
+  story shows. `yw run status` and `yw run listen` delete the pictures of a run that is over 30 days after its last
+  program ended.
+- **On the server**, the pictures that the story shows, in the room of the project's [files](#files). Whoever reads the
+  story sees them. They are deleted with the steps of the run (see
+  [How long records are kept](#how-long-records-are-kept)).
+
+The machine sends the pictures once the server has the story. When the window says that one has not come from the
+machine yet, run `yw run status` there, or have `yw run listen` running. The command sends pictures for a minute at
+most, so run it again when some are still missing. The listener tries again after a minute, and as long as none gets
+through, after longer and longer pauses of up to an hour. When the window says that the server had no room for one,
+remove files or raise `YW_FILES_LIMIT`: the next story of the run brings the picture again.
+
 ### Choose how the pull request opens
 
 ```toml
@@ -1638,6 +1743,10 @@ ownership evidence can remain. Check who holds it before starting a new run.
    `changes_unsupported` and `changes_refused` say the same of the files it changed: under *Changes* the Kanban screen
    shows what was told before that, or nothing. `changes_unreadable` means that git could not read them, with its
    reason. It is tried again while the run works. After that `yw run status` or the listener tries it, twice at most.
+   `pictures_unsupported` says of the [pictures](#show-what-a-change-looks-like) what `report_unsupported` says of a
+   report. `picture_refused` means that the server refused one of them, with its code, and `picture_gone` that its file is
+   not in the run's directory any more. Neither of these two is sent again for the same story. A picture refused with
+   `files_full` is asked for again with the next story of the run.
    The run works on, and the Kanban screen shows less of it. Older journals may contain only `stopped`, which does not
    identify the cause. An agent that ends before its answer is started again, in its session if it has one, three times
    in a row at most. Then the run fails with *the agent did not return a usable response*.
@@ -2161,9 +2270,9 @@ The numbers of events and of tracker actions change.
 
 **What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed
 runs did step by step, what they changed, what they took and why they stopped, which only the member who ran them may
-read, the stories of their changes, what members asked of their machines in the browser, and the search index, which the
-other server makes again within seconds of the import. A run still at work tells the other server its story with its next
-report. The story of a run that is over does not come back.
+read, the stories of their changes with the pictures, what members asked of their machines in the browser, and the
+search index, which the other server makes again within seconds of the import. A run still at work tells the other
+server its story with its next report. The story of a run that is over does not come back.
 
 ### Before you start
 

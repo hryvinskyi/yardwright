@@ -57,8 +57,9 @@ pub struct PruneReport {
 /// confirmation code expired. The writes to the tracker made before the hour each token's writes
 /// are counted over go, and so do the commit statuses the forge wrote on commits no open pull
 /// request it keeps has as its head; both count in the `pruned` event.
-/// The steps of managed runs past their date ([`yw_domain::retention::StepsPast`]) go too, a few
-/// runs at a time and without counting in that event: only the run's own member could read them.
+/// The steps of managed runs past their date ([`yw_domain::retention::StepsPast`]) go too, with what
+/// the pictures of their stories hold, a few runs at a time and without counting in that event: only
+/// the run's own member could read the steps, and the story still says that there were pictures.
 /// So do the orders members placed for their machines and the listeners on those, past their own
 /// date ([`yw_domain::retention::RunOrdersPast`]). None of these moves with a project, so those of
 /// one that moved to another server go as well.

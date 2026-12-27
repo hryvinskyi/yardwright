@@ -14,6 +14,7 @@ use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
 use yw_domain::run::spending::{Amount, Measure, RunSpending};
 use yw_domain::run::step::RunStep;
 use yw_domain::run::story::{PublishedStory, Story};
+use yw_domain::run::view::{Picture, PictureDigest, PngSize, ShownView, ViewName};
 use yw_domain::run::{
     ChecksTally, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState,
 };
@@ -136,13 +137,25 @@ fn story(told: Value) -> Result<PublishedStory, ApiError> {
         "it has a 'title' of at most {} characters, a 'why' of at most {} or 'changes', at most {} \
          of at most {} each, the 'checks' that passed, at most {} of at most {} each, how many \
          'more_checks' did, the 'pull' request, written '<owner>/<name>#<number>', and whether it \
-         is 'shared'; each text is one line and holds no character that a reader is not shown",
+         is 'shared'; it shows at most {} 'views', each with a 'name' of its own, 1 to {} lowercase \
+         letters, digits and '-', a 'caption' of at most {}, a picture 'before' and one 'after' or \
+         why that is 'missing', at most {}, or it says under 'no_views' in at most {} why there are \
+         none; a picture is a PNG with its 'sha256', 'width' and 'height', at most {} each, 'size' \
+         in bytes, at most {}, and 'commit'; each text is one line and holds no character that a \
+         reader is not shown",
         Story::MAX_TITLE_CHARS,
         Story::MAX_WHY_CHARS,
         Story::MAX_CHANGES,
         Story::MAX_CHANGE_CHARS,
         Story::MAX_CHECKS,
         Story::MAX_CHECK_CHARS,
+        Story::MAX_VIEWS,
+        ViewName::MAX_CHARS,
+        ShownView::MAX_CAPTION_CHARS,
+        ShownView::MAX_MISSING_CHARS,
+        Story::MAX_NO_VIEWS_CHARS,
+        PngSize::MAX_SIDE,
+        Picture::MAX_BYTES,
     );
     shaped("story", told, &rule)
 }
@@ -202,6 +215,9 @@ struct TakenAnswer {
     seq: u64,
     /// Whether that is the one just sent.
     taken: bool,
+    /// The pictures of its story that are to be sent now; absent when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    wanted: Vec<PictureDigest>,
 }
 
 /// Takes what a member's machine says of a run of theirs.
@@ -229,6 +245,7 @@ pub async fn report(
         &TakenAnswer {
             seq: answer.seq,
             taken: answer.taken,
+            wanted: answer.wanted,
         },
     ))
 }

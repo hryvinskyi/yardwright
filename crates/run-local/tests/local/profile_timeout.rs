@@ -28,7 +28,7 @@ fn a_role_timeout_shortens_the_child_deadline_and_ends_its_descendants() {
             work: Work::Review,
             budget: None,
             profile: &profile,
-            readable: None,
+            readable: &[],
         };
         let launched = agents.launch(&script, &order, place, Duration::from_secs(total));
         assert!(launched.took < Duration::from_secs(4), "{launched:?}");

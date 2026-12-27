@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::PathBuf;
 use std::process::Child;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use yw_client::api::GivenRunOrder;
 use yw_client::private_file::Principal;
@@ -15,7 +15,6 @@ use yw_run::RunKey;
 
 use super::super::journal::envelope::Unread;
 use super::super::order::{Kept, OrderDir, Wanted, Word, clear_old};
-use super::super::report::is_due;
 use super::attendants::{Aim, Attendants, News};
 use super::decide::{Here, OrderHere, RunHere, Stage, Standing, is_done};
 use super::openers::Openers;
@@ -30,7 +29,7 @@ mod reports;
 mod tidying;
 
 use begin::{arguments, begins, wanted};
-use reports::Reports;
+use reports::{Due, Reports};
 use tidying::Tidying;
 
 /// How long after it was begun the process of another listener's order may not be seen at its run.
@@ -134,7 +133,7 @@ impl Desk {
             .collect();
         let mut runs = BTreeMap::new();
         let mut tried = BTreeSet::new();
-        let mut unheard = BTreeSet::new();
+        let mut due = Vec::new();
         for journal in self.runs.all() {
             let key = journal.key().clone();
             if self.over.contains(&key) {
@@ -146,10 +145,8 @@ impl Desk {
             let record = written(&journal);
             let standing = standing(record.as_ref());
             if !driven && !begun.contains(&key) {
-                if record.as_ref().is_some_and(|run| is_due(&journal, run)) {
-                    if self.reports.is_time_for(&key) {
-                        unheard.insert(key.clone());
-                    }
+                if let Some(tells) = record.as_ref().and_then(|run| Due::of(&journal, run)) {
+                    due.push(tells);
                 } else if standing == Standing::Over {
                     self.over.insert(key);
                     continue;
@@ -169,7 +166,7 @@ impl Desk {
             asking,
             answering,
             tried,
-            unheard,
+            unheard: self.reports.in_turn(due, Instant::now()),
         }
     }
 

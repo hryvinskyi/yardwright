@@ -1,4 +1,4 @@
-//! The digests a text is known by: evidence, and what an item says to do.
+//! The digests something is known by: evidence, what an item says to do, and a picture.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -50,10 +50,10 @@ pub(crate) fn digest_of_item<'a>(
     })
 }
 
-/// The SHA-256 of a text, in lowercase hexadecimal digits.
-fn sha256(text: &str) -> String {
+/// The SHA-256 of a text or of bytes, in lowercase hexadecimal digits.
+pub(crate) fn sha256(content: impl AsRef<[u8]>) -> String {
     let mut hex = String::with_capacity(64);
-    for byte in Sha256::digest(text.as_bytes()) {
+    for byte in Sha256::digest(content) {
         let _ = write!(hex, "{byte:02x}");
     }
     hex

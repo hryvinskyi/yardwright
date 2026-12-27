@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::error::ItemError;
 use crate::settings::{ItemLists, ListKind, is_list_name};
-use crate::text::{is_slug, string_value};
+use crate::text::{is_sha256, is_slug, string_value};
 
 /// How severe the problem an item describes is: `S1` is the most severe, `S4` the least. Written
 /// in either case, printed in upper case; ordered so that the most severe comes first.
@@ -284,11 +284,7 @@ impl EvidenceDigest {
     /// # Errors
     /// [`ItemError::EvidenceDigest`] when the text is not 64 lowercase hexadecimal digits.
     pub fn parse(text: &str) -> Result<Self, ItemError> {
-        let ok = text.len() == 64
-            && text
-                .chars()
-                .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c));
-        if ok {
+        if is_sha256(text) {
             Ok(Self(text.to_owned()))
         } else {
             Err(ItemError::EvidenceDigest)

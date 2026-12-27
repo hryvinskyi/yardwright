@@ -56,6 +56,7 @@ use yw_domain::radar::{BranchName, FootprintBase};
 use yw_domain::review::PrRef;
 use yw_domain::run::changes::RunChanges;
 use yw_domain::run::step::RunStep;
+use yw_domain::run::view::PictureDigest;
 use yw_domain::run::{RunKey, RunReport};
 use yw_domain::session::CheckoutToken;
 use yw_domain::settings::SettingsDocument;
@@ -876,6 +877,17 @@ impl TestServer {
         self.runtime
             .block_on(self.app.run_changes.read(&who.actor, key))
             .map_err(failed("the changes are read"))
+    }
+
+    /// What the server keeps of the picture `sha256` of `who`'s run `key`.
+    ///
+    /// # Errors
+    /// When the key is malformed, or the server has no such picture for them.
+    pub fn run_picture(&self, who: &Person, key: &str, sha256: &PictureDigest) -> Setup<Vec<u8>> {
+        let key = RunKey::parse(key).map_err(failed("the run is named"))?;
+        self.runtime
+            .block_on(self.app.run_pictures.read(&who.actor, &key, sha256))
+            .map_err(failed("the picture is read"))
     }
 
     /// Asks, as `who` does in the browser, for a run of `item` over `areas` in their checkout

@@ -180,8 +180,8 @@ pub struct Order<'a> {
     pub budget: Option<Money>,
     /// Options for the role carrying out the order.
     pub profile: &'a AgentProfile,
-    /// A folder outside its tree that it may read, and never change.
-    pub readable: Option<&'a Path>,
+    /// The folders outside its tree that it may read, and never change.
+    pub readable: &'a [&'a Path],
 }
 
 /// The kind of an agent's work, which says what it may do.

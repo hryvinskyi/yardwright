@@ -14,7 +14,9 @@ mod closing;
 mod markdown;
 mod public;
 
-pub use account::{Account, Layout, answer_of, public_story, work_subject, work_title};
+pub use account::{
+    Account, Layout, Looks, SaidView, answer_of, public_story, work_subject, work_title,
+};
 pub use closing::has_disallowed_commit_text;
 pub use public::{public_answer, public_questions};
 

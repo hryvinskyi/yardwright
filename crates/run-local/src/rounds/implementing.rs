@@ -10,6 +10,7 @@ use yw_run::{
 };
 
 use super::ends::{agent_commit, agent_outcome, broken, brought, limit, time_left, tree_failure};
+use super::named::readable;
 use super::{HOOKS_SEEN, Progress, Rounds};
 use crate::metrics::StageMetric;
 use crate::template::pull_request_template;
@@ -42,12 +43,28 @@ impl Rounds<'_> {
         if assignment == Assignment::Item {
             progress.by_template = Some(template.is_some());
         }
+        let views = self.view_names();
+        // Work that begins, or goes on with a new step, has nothing of its own to look at yet.
+        let pictures = match assignment {
+            Assignment::Item | Assignment::NextStep => None,
+            Assignment::FailedChecks
+            | Assignment::RefusedOnForge
+            | Assignment::Findings
+            | Assignment::Answers
+            | Assignment::Words
+            | Assignment::Changes
+            | Assignment::Conflicts => run
+                .agent_head()
+                .and_then(|head| self.pictures_at_hand(progress, head)),
+        };
         let prompt = implementer_prompt(
             item,
             assignment,
             &commands,
             Given {
                 template: template.as_deref(),
+                views: &views,
+                pictures: pictures.as_ref(),
                 ..run.given()
             },
         );
@@ -64,7 +81,7 @@ impl Rounds<'_> {
             },
             budget: run.limits().budget_left(run.spent()),
             profile: &self.settings.implementer_profile,
-            readable: item.files.map(|files| files.folder.as_path()),
+            readable: &readable(item, pictures.as_ref()),
         };
         if let Err(error) = fs::remove_file(self.records.join(HOOKS_SEEN))
             && error.kind() != io::ErrorKind::NotFound
@@ -141,7 +158,7 @@ impl Rounds<'_> {
                             },
                         );
                         if step == Step::BroughtIn {
-                            progress.tell(report);
+                            progress.tell(report, &self.settings.views);
                         }
                         return (step, spent);
                     }
@@ -161,7 +178,7 @@ impl Rounds<'_> {
                         Step::LeftAsItWas
                     }
                     Ok(_) => {
-                        progress.tell(report);
+                        progress.tell(report, &self.settings.views);
                         Step::Implemented
                     }
                     Err(error) => broken(error.diagnostic().to_owned()),

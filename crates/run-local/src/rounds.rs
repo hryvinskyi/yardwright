@@ -17,13 +17,16 @@ use crate::launch::{Agents, Place};
 use crate::metrics::{Stage, StageEvent, StageMetric, StageResult};
 use crate::outputs::StageRecords;
 use crate::publish::Publisher;
-use crate::settings::{CheckCommand, RunSettings};
+use crate::settings::{CheckCommand, RunSettings, ViewCommand};
 use crate::trees::Trees;
+use crate::views::{Pictures, ViewFiles};
 use crate::words::{Words, next_words};
 
 mod checking;
 mod ends;
 mod implementing;
+mod named;
+mod picturing;
 mod preparing;
 mod publishing;
 mod reading;
@@ -32,6 +35,8 @@ mod required;
 mod reviewing;
 
 use ends::{agent_commit, apply, limit, tree_failure};
+pub use named::CaptionedView;
+use named::known_views;
 pub use records::opening_records;
 use records::{records_of, step_place};
 use required::RequiredChecks;
@@ -74,6 +79,16 @@ pub struct Progress {
     /// round.
     #[serde(default)]
     pub by_template: Option<bool>,
+    /// The pictures taken of the views before the work and after it.
+    #[serde(default, skip_serializing_if = "Pictures::is_empty")]
+    pub pictures: Pictures,
+    /// The views it last said show the change, of those that the settings have: each once, in its
+    /// order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<CaptionedView>,
+    /// Why it last said there is nothing to see of the change; empty beside a view.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub no_views: String,
 }
 
 impl Progress {
@@ -83,13 +98,21 @@ impl Progress {
         self.replies = self.replies.saturating_add(1);
     }
 
-    /// Takes over how `report` tells the whole change, in place of all an earlier one told of it.
-    fn tell(&mut self, report: Report) {
+    /// Takes over how `report` tells the whole change, in place of all an earlier one told of it. Of
+    /// the views it names those count that are among `known`, and why there is nothing to see only
+    /// when none is left and there was one to name.
+    fn tell(&mut self, report: Report, known: &[ViewCommand]) {
         self.title = report.title;
         self.why = report.why;
         self.changes = report.changes;
         self.summary = report.summary;
         self.assumptions = report.assumptions;
+        self.views = known_views(report.views, known);
+        self.no_views = if self.views.is_empty() && !known.is_empty() {
+            report.no_views
+        } else {
+            String::new()
+        };
     }
 }
 
@@ -132,10 +155,12 @@ impl Rounds<'_> {
     /// configured and, where it is there, as the system resolves it: an agent may cite either.
     pub fn private_directories(&self, place: &Workplace) -> Vec<String> {
         let files = ItemFiles::beside(self.records);
+        let views = ViewFiles::beside(self.records);
         [
             &place.tree,
             self.trees.checkout(),
             files.configured(),
+            views.configured(),
             self.records,
             self.home,
         ]
@@ -256,7 +281,10 @@ impl Rounds<'_> {
                     checkpoint(&progress, None)?;
                 }
                 let started = std::time::Instant::now();
-                let (next, result, heard) = self.step(item, progress, issues, &mut metric);
+                let (next, result, heard) =
+                    self.step(item, progress, issues, &mut metric, &mut |progress| {
+                        checkpoint(progress, None)
+                    })?;
                 let metric = metric.finished(started.elapsed(), result);
                 progress = next;
                 checkpoint(&progress, Some(StageEvent::Finished(metric)))?;
@@ -294,16 +322,18 @@ impl Rounds<'_> {
     }
 
     /// Does the work of the run's state once. Answers the run after it, how the work ended, and the key
-    /// of what its person said that the run holds since, to be let go of once the run is saved.
+    /// of what its person said that the run holds since, to be let go of once the run is saved. `save`
+    /// writes down what was learned meanwhile and holds whatever becomes of the rest of the work.
     fn step(
         &self,
         item: &ItemBrief<'_>,
         mut progress: Progress,
         issues: Option<&[u64]>,
         metric: &mut StageMetric,
-    ) -> (Progress, StageResult, Option<SendingKey>) {
+        save: &mut dyn FnMut(&Progress) -> io::Result<()>,
+    ) -> io::Result<(Progress, StageResult, Option<SendingKey>)> {
         let Some(place) = progress.run.workplace().cloned() else {
-            return (progress, StageResult::Failed, None);
+            return Ok((progress, StageResult::Failed, None));
         };
         let mut checked_head = None;
         let (step, spent) = match progress.run.state().clone() {
@@ -326,8 +356,10 @@ impl Rounds<'_> {
             | State::Rejected(_)
             | State::Answered
             | State::Failed(_)
-            | State::Stopped => return (progress, StageResult::Failed, None),
+            | State::Stopped => return Ok((progress, StageResult::Failed, None)),
         };
+        let (step, spent) =
+            self.with_pictures(step, spent, checked_head.as_ref(), &mut progress, save)?;
         let result = StageResult::step(&step);
         let heard = match &step {
             Step::Explained { said, .. } => said.as_ref().map(|said| said.key.clone()),
@@ -340,7 +372,7 @@ impl Rounds<'_> {
         }
         let result = StageResult::ended(&progress.run).unwrap_or(result);
         let heard = heard.filter(|key| progress.run.knows(key));
-        (progress, result, heard)
+        Ok((progress, result, heard))
     }
 
     fn required(

@@ -1,0 +1,192 @@
+//! Running a command of the person's own on the work of a run: in the environment an agent gets, since
+//! it may run the code the agent wrote, held to its time, and with the tree looked at after it.
+
+use std::ffi::OsStr;
+use std::io;
+use std::path::PathBuf;
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use yw_domain::commit::CommitSha;
+use yw_run::output::{OutputEnd, OutputNumber, OutputStream};
+
+use crate::environment::Environment;
+use crate::launch::Place;
+use crate::supervise::{Ended, follow};
+use crate::trees::TreeError;
+
+/// The exit status by which a command says that something other than the work made it fail:
+/// `EX_TEMPFAIL` of sysexits.h, a failure that may be gone when the command runs again.
+pub(crate) const NOT_THE_WORK: i32 = 75;
+
+/// The variable that names the commit whose evidence a command looks for outside the tree.
+const CHECKED: &str = "YW_CHECKED_SHA";
+
+/// How often a wait looks whether a person stopped the run.
+const POLL: Duration = Duration::from_millis(50);
+
+/// A command, and what it is started with.
+pub(crate) struct ShellCommand<'c> {
+    /// What the list of the run's outputs calls it.
+    pub(crate) program: &'c str,
+    /// What the name of the file begins with that holds what it printed.
+    pub(crate) kind: &'c str,
+    /// What `sh` runs.
+    pub(crate) command: &'c str,
+    /// The variables it gets beside those of every command of a run.
+    pub(crate) variables: &'c [(&'c str, &'c OsStr)],
+    /// The commit it looks for evidence of, in the directory of its records and outside the tree; none
+    /// for one that works in the tree.
+    pub(crate) evidence_head: Option<&'c CommitSha>,
+    /// How long it may take by itself; none for one that only the time of the run bounds.
+    pub(crate) time: Option<Duration>,
+}
+
+/// A command that ended by itself and left the tree as it was.
+pub(crate) struct Ran {
+    /// How it ended.
+    pub(crate) status: ExitStatus,
+    /// The number of its output.
+    pub(crate) number: OutputNumber,
+    /// The file with what it printed.
+    pub(crate) printed: PathBuf,
+}
+
+/// Why nothing is known of what a command had to say.
+pub(crate) enum Unfinished {
+    /// The time it has by itself was up; it was ended with everything it started. The file with what it
+    /// printed.
+    OwnTimeUp(PathBuf),
+    /// The time of the run was up before it ended, and it was ended the same way, or before it began.
+    OutOfTime,
+    /// A person stopped the run.
+    Stopped,
+    /// It could not be started or followed.
+    NotRun(io::Error),
+    /// It changed the tree.
+    WorkChanged(TreeError),
+}
+
+/// Runs commands.
+pub(crate) struct Commands<'a> {
+    environment: Environment<'a>,
+    grace: Duration,
+    stop: Arc<AtomicBool>,
+}
+
+impl<'a> Commands<'a> {
+    /// Runs commands with `environment`, giving one whose time is up, or that `stop` stops, `grace`
+    /// to end by itself.
+    pub(crate) const fn new(
+        environment: Environment<'a>,
+        grace: Duration,
+        stop: Arc<AtomicBool>,
+    ) -> Self {
+        Self {
+            environment,
+            grace,
+            stop,
+        }
+    }
+
+    /// Runs `command` at `place` for as long as is `left` of the time of the run. `end` says for the
+    /// list of the outputs what the way it ended means, and `verify_tree` whether the tree is still
+    /// what it was.
+    pub(crate) fn run(
+        &self,
+        command: &ShellCommand<'_>,
+        place: Place<'_>,
+        left: Duration,
+        end: impl Fn(ExitStatus) -> OutputEnd,
+        verify_tree: impl Fn() -> Result<(), TreeError>,
+    ) -> Result<Ran, Unfinished> {
+        if self.stop.load(Ordering::Relaxed) {
+            return Err(Unfinished::Stopped);
+        }
+        if left.is_zero() {
+            return Err(Unfinished::OutOfTime);
+        }
+        let ended = self.follow(command, place, left, end);
+        verify_tree().map_err(Unfinished::WorkChanged)?;
+        ended.map_err(Unfinished::NotRun)?
+    }
+
+    fn follow(
+        &self,
+        ordered: &ShellCommand<'_>,
+        place: Place<'_>,
+        left: Duration,
+        end: impl Fn(ExitStatus) -> OutputEnd,
+    ) -> io::Result<Result<Ran, Unfinished>> {
+        let cwd = if ordered.evidence_head.is_some() {
+            let records = place.records.dir().canonicalize()?;
+            if records.starts_with(place.tree.canonicalize()?) {
+                return Err(io::Error::other(
+                    "evidence commands need a directory outside the tree",
+                ));
+            }
+            records
+        } else {
+            place.tree.to_path_buf()
+        };
+        let recording = place
+            .records
+            .begin(ordered.program, OutputStream::All, ordered.kind)?;
+        let mut command = Command::new("sh");
+        command
+            .arg("-c")
+            .arg(ordered.command)
+            .current_dir(cwd)
+            .env_clear()
+            .envs(self.environment.of_command(place.run, &[]))
+            .env_remove(CHECKED)
+            .envs(ordered.variables.iter().copied())
+            .stdin(Stdio::null())
+            .stdout(recording.file()?)
+            .stderr(recording.file()?);
+        if let Some(head) = ordered.evidence_head {
+            command.env(CHECKED, head.as_str());
+        }
+        // Where both end at once, the run is over, whatever the command would still have had.
+        let own = ordered.time.filter(|own| *own < left);
+        let mut child = command.spawn()?;
+        let ended = follow(&mut child, own.unwrap_or(left), self.grace, &self.stop)?;
+        let (number, printed) = (recording.number(), recording.path().to_owned());
+        Ok(match ended {
+            Ended::Exited(status) => {
+                recording.end(end(status));
+                Ok(Ran {
+                    status,
+                    number,
+                    printed,
+                })
+            }
+            Ended::OutOfTime => {
+                recording.end(OutputEnd::OutOfTime);
+                Err(if own.is_some() {
+                    Unfinished::OwnTimeUp(printed)
+                } else {
+                    Unfinished::OutOfTime
+                })
+            }
+            Ended::Stopped => {
+                recording.end(OutputEnd::Stopped);
+                Err(Unfinished::Stopped)
+            }
+        })
+    }
+
+    /// Waits for `time`, or until a person stops the run.
+    pub(crate) fn pause(&self, time: Duration) {
+        let started = Instant::now();
+        while !self.stop.load(Ordering::Relaxed) {
+            let left = time.saturating_sub(started.elapsed());
+            if left.is_zero() {
+                break;
+            }
+            std::thread::sleep(left.min(POLL));
+        }
+    }
+}

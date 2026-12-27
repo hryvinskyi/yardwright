@@ -11,10 +11,15 @@ use super::super::journal::record::Record;
 use super::super::journal::{Journal, LastReport, ReportFate};
 use super::super::wording::why;
 
+/// Whether the server has yet to hear of the run or to get a picture of its story.
+pub(in crate::commands::run) fn is_due(journal: &Journal, record: &Record) -> bool {
+    is_unheard(journal, record) || journal.wants_pictures()
+}
+
 /// Whether the server has yet to hear where the run stands, what it did or what it changed. A run
 /// that was over before anything was reported of it is no news. One that goes on and whose machine
 /// was not named is due, as this may be the time it can be.
-pub(in crate::commands::run) fn is_due(journal: &Journal, record: &Record) -> bool {
+pub(in crate::commands::run) fn is_unheard(journal: &Journal, record: &Record) -> bool {
     let goes_on = || !record.known_state().is_over();
     match journal.last_report() {
         Some(last) => {
@@ -29,9 +34,9 @@ pub(in crate::commands::run) fn is_due(journal: &Journal, record: &Record) -> bo
     }
 }
 
-/// The next report of the run, when it says anything `last` did not. What the run took goes with it
-/// and is no news alone. The machine alone is no news of a run that is over: nobody asks anything
-/// more of it there.
+/// The next report of the run, when it says anything `last` did not. The server waits for the same
+/// pictures until it answers this one. What the run took goes with it and is no news alone. The
+/// machine alone is no news of a run that is over: nobody asks anything more of it there.
 pub(super) fn news(
     last: Option<&LastReport>,
     record: &Record,
@@ -54,6 +59,7 @@ pub(super) fn news(
     Some(LastReport {
         report,
         fate: ReportFate::Unheard,
+        wanted: last.map(|last| last.wanted.clone()).unwrap_or_default(),
     })
 }
 
@@ -142,6 +148,7 @@ mod tests {
     use crate::commands::run::journal::record::tests::{attempt, found};
     use crate::commands::run::sample::{checked, record};
 
+    use super::super::pictures::tests::{journal_in, showing, taken};
     use super::*;
 
     #[test]
@@ -186,6 +193,18 @@ mod tests {
             let named = news(Some(&unnamed), &record, Some(&machine));
             let named = named.map(|news| (news.report.seq, news.report.machine));
             assert_eq!(named, goes_on.then(|| (2, Some(machine.clone()))));
+        }
+    }
+
+    #[test]
+    fn a_run_that_is_over_is_due_until_the_server_waits_for_none_of_its_pictures() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = journal_in(dir.path());
+        let broken = Step::Failed(Failure::Broken("the disk is full".to_owned()));
+        let record = showing(record(vec![broken], true), "before", "after");
+        for (wanted, due) in [(&["after"][..], true), (&[], false)] {
+            journal.write_report(&taken(&record, wanted)).unwrap();
+            assert_eq!(is_due(&journal, &record), due);
         }
     }
 

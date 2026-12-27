@@ -63,7 +63,8 @@ pub struct Dependencies {
     pub review_reader: Option<Arc<dyn ReviewReader>>,
     /// Waits between two writes under one token, for the worker that writes to the tracker.
     pub pacer: Arc<dyn Pacer>,
-    /// The most bytes the files of one project hold together; `0` when the server takes no files.
+    /// The most bytes the files of one project and the pictures of its runs hold together; `0` when the
+    /// server takes neither.
     pub files_limit: u64,
 }
 

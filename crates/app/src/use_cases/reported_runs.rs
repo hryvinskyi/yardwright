@@ -6,23 +6,27 @@ use std::sync::Arc;
 use yw_domain::event::{EventKind, RunMoved};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, MemberId};
+use yw_domain::run::view::PictureDigest;
 use yw_domain::run::{KeptRun, Reported, RunKey, RunReport, decide_report};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing};
 use crate::named::Names;
-use crate::ports::{Clock, EventNotifier, Store};
+use crate::ports::{Clock, EventNotifier, PictureStands, Store};
 use crate::use_cases::common::existing_item;
+use crate::use_cases::run_pictures::{follow_story, stands_named_by};
 use crate::work::Work;
 
 /// What became of a report.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunTaken {
     /// The number of the report kept now.
     pub seq: u64,
     /// Whether that is the one just sent.
     pub taken: bool,
+    /// The pictures its story names that the server waits for, in the order of the story.
+    pub wanted: Vec<PictureDigest>,
 }
 
 /// A run, with the handle of the member who runs it.
@@ -32,6 +36,9 @@ pub struct NamedRun {
     pub run: KeptRun,
     /// Who runs it.
     pub holder: Handle,
+    /// What became of the pictures the story the reader reads names; one that is not here did not come
+    /// yet.
+    pub pictures: PictureStands,
 }
 
 /// Keeps what members' machines report of their runs, and reads it back.
@@ -53,7 +60,7 @@ impl ReportedRuns {
 
     /// Takes a report of the caller's run. The first one makes the run theirs, unless another
     /// member holds a claim made under its key; one that is not later than the report kept changes
-    /// nothing.
+    /// nothing. The pictures that the story named before and names no more go.
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for another member's run,
@@ -80,9 +87,14 @@ impl ReportedRuns {
         let moved = match decide_report(stored, &report) {
             Reported::Taken { moved } => moved,
             Reported::Known => {
+                let wanted = match &before {
+                    Some(kept) => follow_story(&mut work, Some(kept), kept).await?,
+                    None => Vec::new(),
+                };
                 return Ok(RunTaken {
                     seq: stored.map_or(report.seq, |kept| kept.seq),
                     taken: false,
+                    wanted,
                 });
             }
         };
@@ -91,6 +103,7 @@ impl ReportedRuns {
         }
         let kept = KeptRun::reported(before.as_ref(), run, actor.member, report, now);
         work.save_reported_run(actor.project, &kept).await?;
+        let wanted = follow_story(&mut work, before.as_ref(), &kept).await?;
         if moved {
             work.record(now, EventKind::RunMoved(RunMoved::of(&kept)))
                 .await?;
@@ -99,6 +112,7 @@ impl ReportedRuns {
         Ok(RunTaken {
             seq: kept.report.seq,
             taken: true,
+            wanted,
         })
     }
 
@@ -116,11 +130,15 @@ impl ReportedRuns {
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
         let runs = work.runs_on_items(actor.project, items).await?;
         let names = Names::load(&mut work).await?;
+        let runs = runs.into_iter().map(|run| run.as_read_by(actor.member));
+        let runs: Vec<KeptRun> = runs.collect();
+        let mut pictures = stands_named_by(&mut work, &runs).await?;
         runs.into_iter()
             .map(|run| {
                 Ok(NamedRun {
                     holder: names.handle(run.member)?,
-                    run: run.as_read_by(actor.member),
+                    pictures: pictures.remove(&run.run).unwrap_or_default(),
+                    run,
                 })
             })
             .collect()

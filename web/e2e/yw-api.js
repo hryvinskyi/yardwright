@@ -8,7 +8,7 @@
  * branch; report what a claim's branch changes as an integration does; take a slot; hold an item
  * back and complete one; add a file to one; escalate a work item to the project's arbiters; ask a member something on behalf of
  * their run; run on an item as a member's machine does, reporting where the run stands and what its
- * agents did, step by step; and listen for what the board asks of that machine, take it and answer it. Answers are parsed into the few values a case needs; a body of another shape is an error.
+ * agents did, step by step, and sending the pictures its story names; and listen for what the board asks of that machine, take it and answer it. Answers are parsed into the few values a case needs; a body of another shape is an error.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -575,8 +575,23 @@ export async function endOrder(baseUrl, token, order, checkout, refused = null) 
 }
 
 /**
+ * A picture as the story of a run names it.
+ * @typedef {{ sha256: string, width: number, height: number, size: number, commit: string }} NamedPicture
+ */
+
+/**
  * What the change a run published is about, as its machine tells it.
- * @typedef {{ title: string, why?: string, changes: string[], checks: string[], more_checks?: number, pull: string, shared: boolean }} RunStory
+ * @typedef {object} RunStory
+ * @property {string} title
+ * @property {string} [why]
+ * @property {string[]} changes
+ * @property {string[]} checks
+ * @property {number} [more_checks]
+ * @property {string} pull
+ * @property {boolean} shared
+ * @property {{ name: string, caption: string, before?: NamedPicture, after?: NamedPicture, missing?: string }[]} [views]
+ *   each with how it looks after the change, or with why nobody has a picture of that
+ * @property {string} [no_views]
  */
 
 /**
@@ -606,6 +621,26 @@ export function runOn(baseUrl, token, itemId, run, claimedAt = null) {
       200,
     );
   };
+}
+
+/**
+ * Sends a picture that the story of a run names, as its machine does once the report was taken.
+ * @param {string} baseUrl
+ * @param {string} token the token of the member who runs it
+ * @param {string} run
+ * @param {{ named: NamedPicture, content: Buffer }} picture
+ * @returns {Promise<void>}
+ */
+export async function sendPicture(baseUrl, token, run, { named, content }) {
+  const response = await fetch(`${baseUrl}/v1/runs/${run}/pictures/${named.sha256}`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'image/png' },
+    body: new Uint8Array(content),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (response.status !== 204) {
+    throw new Error(`the server did not take the picture: ${response.status} ${await response.text()}`);
+  }
 }
 
 /**

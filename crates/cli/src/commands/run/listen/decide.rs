@@ -34,8 +34,8 @@ pub(super) struct Here {
     pub answering: BTreeSet<RunKey>,
     /// The runs such a process ended for a moment ago, and which wait to be tried again.
     pub tried: BTreeSet<RunKey>,
-    /// The runs nobody is at of which the server has not heard all there is to tell.
-    pub unheard: BTreeSet<RunKey>,
+    /// The runs nobody is at that the server is told of now, in the order in which they have their turn.
+    pub unheard: Vec<RunKey>,
 }
 
 /// An order as it is written down here.

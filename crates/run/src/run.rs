@@ -842,6 +842,8 @@ impl Run {
             said: self.told(),
             bringing: self.bringing(),
             template: None,
+            views: &[],
+            pictures: None,
         }
     }
 

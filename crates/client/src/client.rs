@@ -18,6 +18,7 @@ mod repeat;
 mod run_asks;
 mod run_changes;
 mod run_orders;
+mod run_pictures;
 mod run_words;
 
 use std::time::Duration;

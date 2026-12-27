@@ -6,12 +6,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use yw_run::{RunKey, State, Step};
-use yw_run_local::Agents;
 
 use super::super::journal::Journal;
 use super::super::journal::driving::Driving;
 use super::super::journal::envelope::NewerRun;
-use super::super::report::ReportedWork;
+use super::super::report::{ReportedWork, stopping};
 use super::end_here;
 use super::refusals::driven;
 use super::saved::{lock_run, principal, read};
@@ -78,10 +77,6 @@ pub(in crate::commands::run) async fn stop(key: &RunKey, ctx: &Context) -> Resul
     Ok(())
 }
 
-/// How long `yw run stop` waits, beyond the grace an agent has, for the process at a run's work to
-/// end it.
-const STOP_WAIT: Duration = Duration::from_secs(30);
-
 /// What came of asking the process at a run's work to stop it.
 enum Asked {
     /// It still holds the run.
@@ -106,24 +101,37 @@ async fn ask_to_stop(key: &RunKey, journal: &Journal, process: u32) -> Result<As
         )
     })?;
     journal.note(&format!("process {process} was asked to stop it"));
-    let deadline = Instant::now() + Agents::GRACE + STOP_WAIT;
     let is_newer = journal.newer().is_some();
-    while Instant::now() < deadline {
-        if is_newer {
-            if journal.driver().is_none()
-                && let Some(newer) = journal.newer()
-            {
-                return Ok(Asked::LeftNewer(newer));
-            }
-        } else if let Ok(Some(ended)) = journal.drive() {
-            return Ok(Asked::Left(ended));
+    let left = || {
+        if !is_newer {
+            return journal.drive().ok().flatten().map(Asked::Left);
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        let is_left = journal.driver().is_none();
+        is_left.then(|| journal.newer())?.map(Asked::LeftNewer)
+    };
+    if let Some(left) = waited_for(left, || stopping(journal)).await {
+        return Ok(left);
     }
     println!(
         "Run {key} was asked to stop; process {process} has not ended it yet. yw run status shows when it has."
     );
     Ok(Asked::AtWork)
+}
+
+/// What `look` finds, or nothing once `patience` is over. That may be less at a later look: a wait once
+/// allowed is not cut short, as what shortens it is often what is waited for.
+async fn waited_for<T>(look: impl Fn() -> Option<T>, patience: impl Fn() -> Duration) -> Option<T> {
+    let from = Instant::now();
+    let mut longest = Duration::ZERO;
+    loop {
+        longest = longest.max(patience());
+        let is_over = from.elapsed() >= longest;
+        let found = look();
+        if found.is_some() || is_over {
+            return found;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 /// The signals that ask this process to end, heard until this is dropped. Their handlers only set
@@ -199,4 +207,34 @@ pub(super) fn signals() -> (Arc<AtomicBool>, Signals) {
         }
     }
     (stop, signals)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_run_let_go_is_seen_though_less_time_is_allowed_by_then() {
+        let looks = Cell::new(0);
+        let let_go = || {
+            looks.set(looks.get() + 1);
+            (looks.get() == 3).then_some("let go")
+        };
+        // The last picture gets through after the first look, and nothing more is waited for.
+        let patience = || match looks.get() {
+            0 => Duration::from_secs(60),
+            _ => Duration::ZERO,
+        };
+        assert_eq!(waited_for(let_go, patience).await, Some("let go"));
+    }
+
+    #[tokio::test]
+    async fn what_happened_by_the_end_of_the_wait_is_seen() {
+        let found = waited_for(|| Some("let go"), || Duration::ZERO).await;
+        assert_eq!(found, Some("let go"));
+        let never = waited_for(|| None::<()>, || Duration::ZERO).await;
+        assert_eq!(never, None);
+    }
 }

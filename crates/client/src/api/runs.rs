@@ -6,14 +6,18 @@ use time::OffsetDateTime;
 use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
+use yw_domain::run::view::PictureDigest;
 
 /// What the server did with a report of where a run stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RunReportTaken {
     /// The number of the report it keeps now.
     pub seq: u64,
     /// Whether that is the one just sent.
     pub taken: bool,
+    /// The pictures of its story the server waits for; none from a server that keeps no pictures.
+    #[serde(default)]
+    pub wanted: Vec<PictureDigest>,
 }
 
 /// How far the server took a run's steps.

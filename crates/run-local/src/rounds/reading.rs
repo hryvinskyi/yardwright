@@ -10,6 +10,7 @@ use yw_run::{
 };
 
 use super::ends::{agent_outcome, broken, time_left, tree_failure};
+use super::named::readable;
 use super::{Progress, Rounds};
 use crate::metrics::StageMetric;
 use crate::words::next_words;
@@ -43,7 +44,7 @@ impl Rounds<'_> {
             },
             budget: run.limits().budget_left(run.spent()),
             profile: &self.settings.implementer_profile,
-            readable: item.files.map(|files| files.folder.as_path()),
+            readable: &readable(item, None),
         };
         let launched = match self.records_of(run) {
             Ok(records) => self.agents.launch(

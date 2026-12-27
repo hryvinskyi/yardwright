@@ -165,7 +165,9 @@ impl FileRows for SqliteTx {
 
     async fn files_size(&mut self, project: ProjectId) -> StoreResult<u64> {
         let statement = sqlx::query(
-            "SELECT COALESCE(SUM(size), 0) AS size FROM item_files WHERE project_id = ?1",
+            "SELECT (SELECT COALESCE(SUM(size), 0) FROM item_files WHERE project_id = ?1) \
+             + (SELECT COALESCE(SUM(size), 0) FROM run_pictures \
+                WHERE project_id = ?1 AND missing IS NULL) AS size",
         )
         .bind(int(project.get())?);
         let row = self.optional(statement).await?;

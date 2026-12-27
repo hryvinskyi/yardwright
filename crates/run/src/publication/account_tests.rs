@@ -1,12 +1,13 @@
 //! What the account and the story of the work say to everybody who can read the repository.
 
 use crate::{
-    Account, Layout, PublicationTarget, Report, RunKey, answer_of, has_disallowed_commit_text,
-    public_story, work_subject, work_title,
+    Account, Layout, Looks, NamedView, PublicationTarget, Report, RunKey, SaidView, answer_of,
+    has_disallowed_commit_text, public_story, work_subject, work_title,
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
+use yw_domain::run::view::{After, Picture, PictureDigest, PngSize, ViewName};
 
 #[test]
 fn an_account_of_the_work_closes_no_issue_notifies_nobody_and_names_no_directory_of_the_machine() {
@@ -124,7 +125,9 @@ fn publication_of(told: &Told<'_>) -> PublicationTarget {
         |texts: &[&str]| -> Vec<String> { texts.iter().map(|&text| text.to_owned()).collect() };
     let title = "Skip refunds of zero";
     let checks = owned(told.checks);
-    let story = public_story(title, told.why, &owned(told.changes), &checks, &PRIVATE);
+    let changes = owned(told.changes);
+    let looks = Looks::default();
+    let story = public_story(title, told.why, &changes, &checks, looks, &PRIVATE);
     let layout = Layout::of(story.as_ref(), false);
     PublicationTarget {
         run: RunKey::parse("r-123").unwrap(),
@@ -207,7 +210,7 @@ fn a_part_of_the_story_that_nobody_told_leaves_no_heading() {
 
 #[test]
 fn work_without_a_story_or_by_the_repositorys_template_is_told_by_its_summary() {
-    let story = public_story("", "They cost a fee.", &[], &[], &[]);
+    let story = public_story("", "They cost a fee.", &[], &[], Looks::default(), &[]);
     for (story, by_template, layout) in [
         (story.as_ref(), false, Layout::StoryFirst),
         (story.as_ref(), true, Layout::SummaryFirst),
@@ -275,10 +278,105 @@ fn a_long_why_is_cut_only_after_it_was_made_fit_for_everybody() {
     }
 }
 
+fn view(name: &str) -> ViewName {
+    ViewName::parse(name).unwrap()
+}
+
+fn picture(digit: char) -> Picture {
+    let size = PngSize {
+        width: 1440,
+        height: 900,
+    };
+    let commit = CommitSha::parse("0123456789abcdef0123456789abcdef01234567").unwrap();
+    let sha256 = PictureDigest::parse(&digit.to_string().repeat(64)).unwrap();
+    Picture::new(sha256, size, 640, commit).unwrap()
+}
+
+#[test]
+fn a_view_tells_what_to_look_at_in_words_everybody_may_read_or_is_called_by_its_name() {
+    let name = view("cart");
+    let long = format!("{}/home/alice/my trees/w1/cart.rs", "a ".repeat(55));
+    let shown = format!("{}cart.rs", "a ".repeat(55));
+    for (said, caption) in [
+        (
+            "The fee in\n/home/alice/my\ntrees/w1/cart.rs, \u{200b}as @bob asked",
+            "The fee in cart.rs, as @bob asked",
+        ),
+        ("Fixes #41", "Fixes issue 41"),
+        (long.as_str(), shown.as_str()),
+        ("\u{200b} \n", "cart"),
+    ] {
+        let looks = Looks {
+            views: vec![SaidView {
+                name: &name,
+                caption: said,
+                before: Some(picture('a')),
+                after: After::Picture(picture('b')),
+            }],
+            no_views: "",
+        };
+        let story = public_story("", "They cost a fee.", &[], &[], looks, &PRIVATE).unwrap();
+        let [view] = story.views() else {
+            panic!("{:?}", story.views());
+        };
+        assert_eq!(view.caption(), caption);
+        assert_eq!(view.before(), Some(&picture('a')));
+        assert_eq!(*view.after(), After::Picture(picture('b')));
+    }
+}
+
+#[test]
+fn why_there_is_nothing_to_see_is_told_in_words_everybody_may_read() {
+    let looks = Looks {
+        views: Vec::new(),
+        no_views: "Only /home/alice/api\nchanged.",
+    };
+    let story = public_story("", "They cost a fee.", &[], &[], looks, &PRIVATE).unwrap();
+    assert_eq!(story.no_views(), Some("Only api changed."));
+}
+
+#[test]
+fn a_pull_request_says_nothing_of_the_views_of_its_story() {
+    let told = Told {
+        why: "They cost a fee.",
+        ..TOLD
+    };
+    let without = publication_of(&told);
+    let name = view("cart");
+    let missing = After::Missing("The command left no file.".to_owned());
+    let views = vec![SaidView {
+        name: &name,
+        caption: "The cart shows the fee",
+        before: Some(picture('a')),
+        after: missing,
+    }];
+    let checks = ["tests".to_owned()];
+    for looks in [
+        Looks {
+            views,
+            no_views: "",
+        },
+        Looks {
+            views: Vec::new(),
+            no_views: "Only the fee changed.",
+        },
+    ] {
+        let title = "Skip refunds of zero";
+        let story = public_story(title, told.why, &[], &checks, looks, &PRIVATE);
+        let with = PublicationTarget {
+            story,
+            ..publication_of(&told)
+        };
+        assert_ne!(with.story, without.story);
+        assert_eq!(with.text(), without.text());
+    }
+}
+
 /// `why` as the story tells it on a machine whose directories are `private`.
 fn why_told(why: &str, private: &[&str]) -> String {
     let changes = ["Refunds of zero are free.".to_owned()];
-    let story = public_story("Skip refunds", why, &changes, &[], private).unwrap();
+    let looks = Looks::default();
+    let story = public_story("Skip refunds", why, &changes, &[], looks, private).unwrap();
     story.why().unwrap_or_default().to_owned()
 }
 
@@ -482,6 +580,11 @@ fn an_answer_is_its_summary_with_the_choices_below_and_nothing_without_a_summary
         summary: summary.to_owned(),
         assumptions: assumptions.iter().map(|&one| one.to_owned()).collect(),
         reply: "A reply.".to_owned(),
+        views: vec![NamedView {
+            name: "cart".to_owned(),
+            caption: "A caption.".to_owned(),
+        }],
+        no_views: "No page.".to_owned(),
     };
     let choices = [
         "Only refunds of\nexactly zero.",

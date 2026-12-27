@@ -10,6 +10,7 @@ mod notes;
 mod notify;
 mod outbox;
 mod run_orders;
+mod run_pictures;
 mod run_rows;
 mod search;
 mod store;
@@ -34,6 +35,7 @@ pub use notify::{
 };
 pub use outbox::{PULLS_CURSOR, PassRecord, TrackerActionRows, TrackerStateRows};
 pub use run_orders::RunOrderRows;
+pub use run_pictures::{PictureStand, PictureStands, RunPictureRows};
 pub use run_rows::{RunRows, StepPage, StepsOf};
 pub use search::{
     EmbedError, Embedder, IndexedText, ItemIndexRows, ItemScope, ItemSimilarity, Meaning, ModelId,

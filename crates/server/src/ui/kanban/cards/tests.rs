@@ -4,6 +4,7 @@ use time::Duration;
 use time::macros::datetime;
 
 use yw_app::named::{ItemName, NamedClaim, NamedItem};
+use yw_app::ports::PictureStands;
 use yw_app::use_cases::{ExcludedEntry, ReadyEntry, ReadyView};
 use yw_domain::area::QualifiedArea;
 use yw_domain::claim::ClaimAreas;
@@ -192,6 +193,7 @@ fn run(holder: &str, state: RunState, started: i64, heard: i64) -> NamedRun {
             changed: None,
         },
         holder: handle(holder),
+        pictures: PictureStands::new(),
     }
 }
 

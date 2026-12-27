@@ -34,15 +34,15 @@ pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
 pub use pipeline::{Does, Expect, Judges, Pipeline, PipelineError, PipelineStep, StepCommand};
 pub use prompts::{
-    AskedFor, FilesAtHand, Given, ItemBrief, after_a_cut, after_a_cut_in_words, implementer_prompt,
-    reviewer_prompt,
+    AskedFor, FilesAtHand, Given, ItemBrief, PicturesAtHand, ViewAtHand, after_a_cut,
+    after_a_cut_in_words, implementer_prompt, reviewer_prompt,
 };
 pub use publication::{
-    Account, Layout, PublicationAttempt, PublicationPhase, PublicationTarget, answer_of,
-    commit_message, has_disallowed_commit_text, public_answer, public_questions, public_story,
-    publication_text, work_subject, work_title,
+    Account, Layout, Looks, PublicationAttempt, PublicationPhase, PublicationTarget, SaidView,
+    answer_of, commit_message, has_disallowed_commit_text, public_answer, public_questions,
+    public_story, publication_text, work_subject, work_title,
 };
-pub use report::{IMPLEMENT_SCHEMA, Report, ReportUnreadable, read_report};
+pub use report::{IMPLEMENT_SCHEMA, NamedView, Report, ReportUnreadable, read_report};
 pub use run::{
     Bringing, Conflict, Exchange, Run, Step, StepAnswer, StepRefused, TakenUp, Verdict, Workplace,
 };

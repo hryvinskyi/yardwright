@@ -98,6 +98,7 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     // What a member asked of their machines is for the server those machines listen to.
     ("run_listeners", LeftBehind),
     ("run_orders", LeftBehind),
+    ("run_pictures", LeftBehind),
     ("run_question_deliveries", LeftBehind),
     ("run_question_opt_ins", LeftBehind),
     ("run_question_send_times", LeftBehind),

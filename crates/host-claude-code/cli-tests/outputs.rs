@@ -132,12 +132,22 @@ fn the_log_of_a_run_tells_its_story_and_what_its_programs_printed_and_prints_one
     assert!(text(&none.stderr).contains("has no output 99"), "{none:?}");
 }
 
+/// A view whose command leaves a picture two pixels wide and one high.
+const PICTURED: &str = r#"
+[[run.views]]
+name = "refund"
+command = '''printf '\211PNG\r\n\032\n\0\0\0\015IHDR\0\0\0\002\0\0\0\001' > "$YW_VIEW_FILE"'''
+"#;
+
 #[test]
 fn what_was_printed_long_ago_is_deleted_only_once_the_run_is_over_and_the_log_says_so() {
     let lab = lab(true);
+    append(&lab, PICTURED);
     let ran = lab.yw(&["run", &lab.item(223, "Skip refunds of zero")]);
     assert!(ran.status.success(), "{}", text(&ran.stderr));
     let key = Lab::key(&ran);
+    let pictures = lab.journal(&key).with_file_name("views");
+    let both = ["refund-before.png", "refund-after.png"].map(|name| pictures.join(name));
     let list = lab.journal(&key).with_file_name("records").join("outputs");
     let written = fs::read_to_string(&list).unwrap();
     let mut long_ago = String::new();
@@ -153,6 +163,7 @@ fn what_was_printed_long_ago_is_deleted_only_once_the_run_is_over_and_the_log_sa
 
     assert!(lab.yw(&["run", "status"]).status.success());
     assert!(print().status.success(), "the run waits for a person");
+    assert!(both.iter().all(|picture| picture.exists()));
 
     fs::write(lab.bin.join("state"), "MERGED").unwrap();
     let pull = "acme/api#7";
@@ -163,6 +174,7 @@ fn what_was_printed_long_ago_is_deleted_only_once_the_run_is_over_and_the_log_sa
     }
     let gone = print();
     assert!(!gone.status.success());
+    assert!(!pictures.exists());
     let why = text(&gone.stderr);
     assert!(why.contains("not on this machine any more"), "{why}");
     let log = text(&lab.yw(&["run", "log", &key]).stdout);

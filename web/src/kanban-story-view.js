@@ -7,18 +7,30 @@
 
 import { Anchor, Block, StateLabel } from './kanban-parts.js';
 import { newestStory, pullState, tells } from './kanban-story.js';
+import { Views } from './kanban-views.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./kanban-item.js').Item} Item */
 /** @typedef {import('./kanban-parts.js').Open} Open */
 /** @typedef {{ story: import('./kanban-story.js').Story, pullRequests: Item['pullRequests'], open: Open }} StoryProps */
 
-/** @param {{ part: import('./kanban-story.js').Part }} props */
-const Part = ({ part: { name, kind, texts } }) => h(
+/** @typedef {import('./kanban-story.js').Holds} Holds */
+/** @typedef {import('./kanban-parts.js').Children} Children */
+
+/** How each kind of a part is shown. @type {{ [K in keyof Holds]: (holds: Holds[K]) => Children }} */
+const SHOWN = {
+  lead: (texts) => [...texts],
+  line: (texts) => [...texts],
+  list: (texts) => h('ul', {}, texts.map((one, at) => h('li', { key: at }, one))),
+  views: (views) => h(Views, { views }),
+};
+
+/** @template {keyof Holds} K @param {{ part: import('./kanban-story.js').Part<K> }} props */
+const Part = ({ part: { name, kind, holds } }) => h(
   'div',
   {},
   h('dt', {}, name),
-  h('dd', { class: `change__${kind}` }, kind === 'list' ? h('ul', {}, texts.map((one, at) => h('li', { key: at }, one))) : texts),
+  h('dd', { class: `change__${kind}` }, SHOWN[kind](holds)),
 );
 
 /** @param {StoryProps} props */

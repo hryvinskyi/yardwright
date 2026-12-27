@@ -4,7 +4,7 @@
 
 #[cfg(test)]
 mod contract {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::sync::Arc;
 
     use tempfile::TempDir;
@@ -215,6 +215,7 @@ mod contract {
     mod news;
     mod notes;
     mod run_orders;
+    mod run_pictures;
     mod runs;
     mod tracker;
     mod tracker_tokens;

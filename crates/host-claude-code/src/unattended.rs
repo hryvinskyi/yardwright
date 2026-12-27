@@ -119,7 +119,11 @@ impl AgentProgram for ClaudeCode {
         if let Some(budget) = order.budget {
             add(&["--max-budget-usd", &dollars(budget)]);
         }
-        let readable = order.readable.map(may_read);
+        let readable: Vec<String> = order
+            .readable
+            .iter()
+            .map(|folder| may_read(folder))
+            .collect();
         let schema = match order.work {
             Work::Implement { .. } | Work::Answer { .. } => IMPLEMENT_SCHEMA,
             Work::Review => REVIEW_SCHEMA,
@@ -130,12 +134,12 @@ impl AgentProgram for ClaudeCode {
         match order.work {
             Work::Implement { commands, .. } => {
                 add(&["--permission-mode", "acceptEdits", "--json-schema", schema]);
-                if !commands.is_empty() || readable.is_some() {
+                if !commands.is_empty() || !readable.is_empty() {
                     add(&["--allowedTools"]);
                     for command in commands {
                         add(&[&format!("Bash({command})"), &format!("Bash({command} *)")]);
                     }
-                    if let Some(rule) = &readable {
+                    for rule in &readable {
                         add(&[rule]);
                     }
                 }
@@ -151,8 +155,11 @@ impl AgentProgram for ClaudeCode {
                     "--json-schema",
                     schema,
                 ]);
-                if let Some(rule) = &readable {
-                    add(&["--allowedTools", rule]);
+                if !readable.is_empty() {
+                    add(&["--allowedTools"]);
+                    for rule in &readable {
+                        add(&[rule]);
+                    }
                 }
             }
         }
@@ -301,7 +308,7 @@ mod tests {
             work,
             budget: None,
             profile: &AgentProfile::DEFAULT,
-            readable: None,
+            readable: &[],
         }
     }
 
@@ -504,7 +511,7 @@ mod tests {
     }
 
     #[test]
-    fn both_roles_may_read_the_folder_they_are_given_and_no_other() {
+    fn both_roles_may_read_the_folders_they_are_given_and_no_other() {
         let commands = ["cargo test".to_owned()];
         let session = AgentSession {
             id: "s-1".to_owned(),
@@ -514,7 +521,7 @@ mod tests {
             session: Some(&session),
             commands,
         };
-        let allowed = |work, readable: Option<&Path>| {
+        let allowed = |work, readable: &[&Path]| {
             let order = Order {
                 readable,
                 ..order(work)
@@ -524,16 +531,17 @@ mod tests {
             let rules = values(&invocation, "--allowedTools");
             rules.into_iter().map(str::to_owned).collect::<Vec<_>>()
         };
-        let folder = Some(Path::new("/state dir/r-1/item-files"));
-        let rule = "Read(//state dir/r-1/item-files/**)";
-        assert_eq!(allowed(Work::Review, folder), [rule]);
-        assert_eq!(allowed(on(&[]), folder), [rule]);
+        let folders = ["/state dir/r-1/item-files", "/state dir/r-1/views"].map(Path::new);
+        let files = "Read(//state dir/r-1/item-files/**)";
+        let views = "Read(//state dir/r-1/views/**)";
+        assert_eq!(allowed(Work::Review, &folders), [files, views]);
+        assert_eq!(allowed(on(&[]), &folders), [files, views]);
         assert_eq!(
-            allowed(on(&commands), folder),
-            ["Bash(cargo test)", "Bash(cargo test *)", rule]
+            allowed(on(&commands), &folders),
+            ["Bash(cargo test)", "Bash(cargo test *)", files, views]
         );
-        assert!(allowed(Work::Review, None).is_empty());
-        assert!(allowed(on(&[]), None).is_empty());
+        assert!(allowed(Work::Review, &[]).is_empty());
+        assert!(allowed(on(&[]), &[]).is_empty());
     }
 
     #[test]
@@ -553,7 +561,7 @@ mod tests {
         for (session, resumes) in [(None, &[][..]), (Some(&session), &["s-1"][..])] {
             let invocation = ClaudeCode.invocation(
                 &Order {
-                    readable: Some(Path::new("/state/r-1/item-files")),
+                    readable: &[Path::new("/state/r-1/item-files")],
                     ..order(Work::Answer { session })
                 },
                 &[],

@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 use yw_domain::ids::ItemId;
 use yw_domain::run::story::{Story, cut_at_word, plain_line};
+use yw_domain::run::view::{After, Picture, ShownView, ViewName};
 
 use super::markdown;
 use super::public::{public_answer, public_line, public_text, public_title, without_directories};
@@ -158,17 +159,47 @@ fn list(text: &mut String, heading: &str, lines: &[String]) {
     text.push('\n');
 }
 
+/// How the change looks, as the work tells it.
+#[derive(Debug, Clone, Default)]
+pub struct Looks<'a> {
+    /// The views that show the change, in the order of the implementer.
+    pub views: Vec<SaidView<'a>>,
+    /// Why there is nothing to see, which counts only without a view.
+    pub no_views: &'a str,
+}
+
+/// A view as the implementer named it, with the pictures there are of it.
+#[derive(Debug, Clone)]
+pub struct SaidView<'a> {
+    /// What it is called.
+    pub name: &'a ViewName,
+    /// What to look at, in the implementer's own words.
+    pub caption: &'a str,
+    /// How it looked before the work, when a picture shows that.
+    pub before: Option<Picture>,
+    /// How it looks after the work, or why no picture shows that.
+    pub after: After,
+}
+
+impl SaidView<'_> {
+    fn public(self, private: &[&str]) -> ShownView {
+        let caption = public_line(self.caption, private);
+        ShownView::new(self.name.clone(), &caption, self.before, self.after)
+    }
+}
+
 /// The story of the work named `title`, as plain text that everybody may read; `None` when the
-/// implementer told neither a `why` nor a change. Characters that a reader would not see are left out
-/// first, so that they keep nothing from being found. The directories in `private` are cut out and
-/// phrases that would close an issue are defused before anything is shortened, so that no cut leaves
-/// a part of either. A name stands in it as it was written: whoever prints the story keeps it from
-/// calling anybody.
+/// implementer told neither a `why` nor a change, whatever `looks` shows. Characters that a reader
+/// would not see are left out first, so that they keep nothing from being found. The directories in
+/// `private` are cut out and phrases that would close an issue are defused before anything is
+/// shortened, so that no cut leaves a part of either. A name stands in it as it was written:
+/// whoever prints the story keeps it from calling anybody.
 pub fn public_story(
     title: &str,
     why: &str,
     changes: &[String],
     checks: &[String],
+    looks: Looks<'_>,
     private: &[&str],
 ) -> Option<Story> {
     let public = |texts: &[String]| -> Vec<String> {
@@ -177,12 +208,14 @@ pub fn public_story(
             .map(|text| public_line(text, private))
             .collect()
     };
-    Story::new(
+    let story = Story::new(
         &public_line(title, private),
         &public_line(why, private),
         &public(changes),
         &public(checks),
-    )
+    )?;
+    let views = looks.views.into_iter().map(|view| view.public(private));
+    Some(story.with_views(views.collect(), &public_line(looks.no_views, private)))
 }
 
 /// What a step that only answers says to the person who reads it: the summary of its `report`, then the

@@ -10,7 +10,7 @@ use yw_run_local::{CheckedPrStatus, GhForge, ObservedPull};
 
 use super::super::journal::Journal;
 use super::super::journal::record::{PendingCode, PendingNotice, PublicationPending, Record};
-use super::super::report::{LAST_WORD, ReportedWork, SETTLING, is_due};
+use super::super::report::{LastWord, ReportedWork, is_due, settle_in_turn};
 use super::claims::review_identity;
 use super::destination::GH;
 use super::handoff::{self, label_pending};
@@ -42,7 +42,7 @@ pub(super) async fn settle_a_review(journal: &Journal, ctx: &Context) -> Result<
         return Ok(());
     };
     let seen = Seen::of(&read(journal, key)?);
-    let Some(driving) = journal.settle_within(SETTLING).await.map_err(unheld)? else {
+    let Some(driving) = settle_in_turn(journal).await.map_err(unheld)? else {
         return Ok(());
     };
     let mut record = read(journal, key)?;
@@ -50,7 +50,7 @@ pub(super) async fn settle_a_review(journal: &Journal, ctx: &Context) -> Result<
         seen.settle(&connection, journal, &mut record).await?;
     }
     if is_due(journal, &record) {
-        ReportedWork::new(&connection, journal, driving).finish(LAST_WORD);
+        ReportedWork::new(&connection, journal, driving).finish(LastWord::USUAL);
     }
     Ok(())
 }

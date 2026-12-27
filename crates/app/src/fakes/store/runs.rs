@@ -13,6 +13,7 @@ use yw_domain::run::words::KeptWords;
 use yw_domain::run::{HelperWord, KeptRun, RunKey};
 
 use super::MemoryTx;
+use super::run_pictures::PicturesState;
 use crate::ports::{RunRows, StepPage, StepsOf, StoreResult};
 
 /// Every project's runs.
@@ -23,6 +24,7 @@ pub(super) struct RunsState {
     words: BTreeMap<(ProjectId, RunKey), KeptWords>,
     /// What each run changed, with how many times that was told.
     changes: BTreeMap<(ProjectId, RunKey), (u64, RunChanges)>,
+    pub(super) pictures: PicturesState,
 }
 
 impl RunsState {
@@ -44,9 +46,11 @@ impl RunsState {
         self.runs.contains_key(&(project, run.clone()))
     }
 
-    /// Every run something was said to, and every one that told what it changed.
+    /// Every run something was said to, every one that told what it changed, and every one with a
+    /// picture.
     pub(super) fn with_more(&self) -> impl Iterator<Item = (ProjectId, &RunKey)> + '_ {
         let keys = self.words.keys().chain(self.changes.keys());
+        let keys = keys.chain(self.pictures.runs());
         keys.map(|(project, run)| (*project, run))
     }
 
@@ -221,6 +225,7 @@ impl RunRows for MemoryTx {
             steps,
             words,
             changes,
+            pictures,
         } = &mut self.work.runs;
         let old: Vec<_> = runs
             .iter()
@@ -237,13 +242,17 @@ impl RunRows for MemoryTx {
                 (key.clone(), words.get(key).is_some_and(are_old))
             })
             .filter(|(key, are_words_old)| {
-                steps.contains_key(key) || changes.contains_key(key) || *are_words_old
+                steps.contains_key(key)
+                    || changes.contains_key(key)
+                    || pictures.has_bytes(key)
+                    || *are_words_old
             })
             .take(usize::try_from(most).unwrap_or(usize::MAX))
             .collect();
         for (key, are_words_old) in &old {
             steps.remove(key);
             changes.remove(key);
+            pictures.let_bytes_go(key);
             if *are_words_old {
                 words.remove(key);
             }
@@ -261,6 +270,7 @@ impl RunRows for MemoryTx {
             steps,
             words,
             changes,
+            pictures,
         } = &mut self.work.runs;
         let stays = |key: &(ProjectId, RunKey)| {
             key.0 != project || runs.get(key).is_none_or(|run| run.member != member)
@@ -268,6 +278,10 @@ impl RunRows for MemoryTx {
         steps.retain(|key, _| stays(key));
         words.retain(|key, _| stays(key));
         changes.retain(|key, _| stays(key));
+        pictures.retain(|key| {
+            let story = runs.get(key).and_then(|run| run.report.story.as_ref());
+            stays(key) || story.is_some_and(|story| story.shared)
+        });
         for (key, run) in runs.iter_mut() {
             if key.0 == project && run.member == member {
                 run.report.story.take_if(|story| !story.shared);

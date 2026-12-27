@@ -5,6 +5,7 @@
 
 mod choice;
 mod profiles;
+mod views;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ use time::Duration;
 use yw_domain::commit::CommitSha;
 use yw_domain::item::EvidenceDigest;
 use yw_domain::run::agents::{ProfileName, Profiles};
+use yw_domain::run::view::{ViewName, ViewNameError};
 use yw_domain::settings::parse_duration;
 use yw_domain::tracker::IssueLabel;
 use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError, StepCommand};
@@ -23,6 +25,8 @@ use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError, StepCommand
 pub use choice::{LabelledPipeline, PipelineChoice, Pipelines};
 use profiles::RolesTable;
 pub use profiles::RunFile;
+pub use views::ViewCommand;
+use views::ViewTable;
 
 /// How runs work in one repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +59,9 @@ pub struct RunSettings {
     pub checks: Vec<CheckCommand>,
     /// Trusted external evidence checks, run outside the assigned tree before a push.
     pub before_push: Vec<CheckCommand>,
+    /// What shows how something looks before the work and after it, in the order it is taken.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<ViewCommand>,
     /// Add a non-closing GitHub issue reference for every linked item to generated commits.
     #[serde(default)]
     pub refs: bool,
@@ -294,6 +301,26 @@ pub enum SettingsError {
     /// There are more profiles than a person can be shown to choose from.
     #[error("run.profiles holds {} profiles at most", Profiles::MAX)]
     ManyProfiles,
+    /// There are more views than a run takes pictures of.
+    #[error("run.views: there are {} views at most", ViewCommand::MOST)]
+    ManyViews,
+    /// A view has a name that none may have.
+    #[error("run.views: '{name}' is no name: {why}")]
+    ViewName {
+        /// What it is called.
+        name: String,
+        /// The rule for a name.
+        why: ViewNameError,
+    },
+    /// Two views have one name.
+    #[error("run.views: two views are named '{0}'")]
+    SameView(ViewName),
+    /// A view has nothing that shows it.
+    #[error("run.views: the view '{0}' has no command")]
+    EmptyView(ViewName),
+    /// The time of a view is none.
+    #[error("run.views: the timeout of the view '{0}' is a duration above zero like '5m'")]
+    ViewTimeout(ViewName),
     /// One label leads to two pipelines.
     #[error("run.pipelines: another row has the label '{0}'; case does not tell labels apart")]
     SameLabel(String),
@@ -337,6 +364,8 @@ struct Table {
     checks: Vec<CheckCommand>,
     #[serde(default)]
     before_push: Vec<CheckCommand>,
+    #[serde(default)]
+    views: Vec<ViewTable>,
     #[serde(default)]
     refs: bool,
     #[serde(default)]
@@ -497,6 +526,7 @@ impl RunSettings {
             prepare: table.prepare,
             checks: table.checks,
             before_push: table.before_push,
+            views: views::parse(table.views)?,
             refs: table.refs,
             labels: table.labels,
             describe: table.describe,
@@ -530,6 +560,8 @@ mod tests {
     mod profile_tests;
     #[path = "stage_tests.rs"]
     mod stage_tests;
+    #[path = "view_tests.rs"]
+    mod view_tests;
 
     /// How a run works by this file when it names no profile.
     fn parsed(text: &str) -> Result<RunSettings, SettingsError> {

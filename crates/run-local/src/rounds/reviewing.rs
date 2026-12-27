@@ -5,6 +5,7 @@ use yw_run::{
 };
 
 use super::ends::{agent_outcome, broken, limit, time_left, tree_failure};
+use super::named::readable;
 use super::{Progress, Rounds};
 use crate::metrics::StageMetric;
 
@@ -41,13 +42,21 @@ impl Rounds<'_> {
             Ok(prepared) => prepared,
             Err(why) => return (broken(why), Spent::default()),
         };
-        let prompt = reviewer_prompt(item, &diff, checks, run.asked_for(), &progress.reply);
+        let pictures = self.pictures_at_hand(progress, at);
+        let prompt = reviewer_prompt(
+            item,
+            &diff,
+            checks,
+            run.asked_for(),
+            &progress.reply,
+            pictures.as_ref(),
+        );
         let order = Order {
             prompt: &prompt,
             work: Work::Review,
             budget: run.limits().budget_left(run.spent()),
             profile: &self.settings.reviewer_profile,
-            readable: item.files.map(|files| files.folder.as_path()),
+            readable: &readable(item, pictures.as_ref()),
         };
         let launched = self.agents.launch(
             self.reviewer,

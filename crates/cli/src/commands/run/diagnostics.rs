@@ -220,6 +220,7 @@ struct Checks {
     preparation: usize,
     required: usize,
     before_push: usize,
+    views: usize,
     stages: BTreeMap<&'static str, Vec<String>>,
 }
 
@@ -432,19 +433,19 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
                 preparation: settings.prepare.len(),
                 required: settings.checks.len(),
                 before_push: settings.before_push.len(),
-                stages: [
-                    ("preparation", settings.prepare),
-                    ("required", settings.checks),
-                    ("before_push", settings.before_push),
-                ]
-                .into_iter()
-                .map(|(stage, commands)| {
+                views: settings.views.len(),
+                stages: BTreeMap::from([
                     (
-                        stage,
-                        commands.into_iter().map(|command| command.name).collect(),
-                    )
-                })
-                .collect(),
+                        "preparation",
+                        names(settings.prepare, |command| command.name),
+                    ),
+                    ("required", names(settings.checks, |command| command.name)),
+                    (
+                        "before_push",
+                        names(settings.before_push, |command| command.name),
+                    ),
+                    ("views", names(settings.views, |view| view.name.to_string())),
+                ]),
             },
             Some(settings.worktree),
             Some(Limits {
@@ -466,6 +467,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
                 preparation: 0,
                 required: 0,
                 before_push: 0,
+                views: 0,
                 stages: BTreeMap::new(),
             },
             None,
@@ -514,6 +516,10 @@ const fn word(status: Status) -> &'static str {
         Status::Blocked => "blocked",
         Status::LiveOnly => "live only",
     }
+}
+
+fn names<C>(commands: Vec<C>, name: impl Fn(C) -> String) -> Vec<String> {
+    commands.into_iter().map(name).collect()
 }
 
 fn write_roles(out: &mut String, indent: &str, roles: &Roles) {
@@ -574,11 +580,12 @@ impl Report {
         }
         let _ = writeln!(
             out,
-            "  Checks {} ({} required, {} preparation, {} before push)",
+            "  Checks {} ({} required, {} preparation, {} before push, {} views)",
             word(self.checks.finding.status),
             self.checks.required,
             self.checks.preparation,
-            self.checks.before_push
+            self.checks.before_push,
+            self.checks.views
         );
         for (stage, names) in &self.checks.stages {
             if !names.is_empty() {

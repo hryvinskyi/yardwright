@@ -547,13 +547,15 @@ the command that made it.
   the host's descendants it took before.
 - **Codex reads standard input** to its end before it starts when it is not a terminal: give it none (`/dev/null`).
 
-### The rights of an answer
+### The rights to read
 
-In a step that [only answers](operations.md#have-the-agent-answer-first), as in a review, either host has no way to
+In a review, and in a step that [only answers](operations.md#have-the-agent-answer-first), either host has no way to
 write. How far it can read differs:
 
-- **Claude Code** reads the tree and, when the item has files, the folder of their copies. It refuses any other file
-  (2.1.358, `--permission-mode dontAsk`), unless your own Claude Code settings allow reading it.
+- **Claude Code** reads the tree and, when the item has files, the folder of their copies. A review also reads the
+  folder of the run's [pictures](operations.md#show-what-a-change-looks-like), when the work named a view that has one.
+  It refuses any other file (2.1.358, `--permission-mode dontAsk`), unless your own Claude Code settings allow reading
+  it.
 - **Codex** reads whatever your account can read: its sandbox stops writing only. For items that people outside your
   team write, run it under a separate machine account, or have another program answer.
 

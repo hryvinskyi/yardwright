@@ -13,7 +13,7 @@ use time::format_description::well_known::Rfc3339;
 
 use yw_app::error::Duplicate;
 use yw_app::named::Refusal;
-use yw_app::{AppError, RunOrderRefused, TrackerRefused, TrackerTokenRefused};
+use yw_app::{AppError, RunOrderRefused, RunPictureRefused, TrackerRefused, TrackerTokenRefused};
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
 use yw_domain::delivery::DeliveryRefused;
 use yw_domain::dependency::DependencyRefused;
@@ -23,7 +23,7 @@ use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::import::BatchRefused;
 use yw_domain::item::{
-    AttachedFile, CreateRefused, FileRefused, ItemError, NoteRefused, ParentRefused,
+    AttachedFile, CreateRefused, FileRefused, FileSize, ItemError, NoteRefused, ParentRefused,
 };
 use yw_domain::message::{AckRefused, RecipientsError};
 use yw_domain::review::{DropRefused, ReviewRefused};
@@ -137,6 +137,13 @@ impl ApiError {
             "too_many_streams",
             &format!("you already have {max} event streams open; close one before opening another"),
         )
+    }
+
+    /// What a request carries is longer than the `most` bytes it may be.
+    pub fn file_too_large(most: u64) -> Self {
+        let sentence = format!("a file holds at most {}", FileSize(most));
+        Self::new(StatusCode::PAYLOAD_TOO_LARGE, "file_too_large", &sentence)
+            .with_detail("limit", most)
     }
 
     /// As many files are on their way in as the service, or the member, may have.
@@ -351,6 +358,15 @@ const fn file_status(refused: &FileRefused) -> StatusCode {
     }
 }
 
+const fn picture_status(refused: RunPictureRefused) -> StatusCode {
+    match refused {
+        RunPictureRefused::NotNamed => StatusCode::CONFLICT,
+        RunPictureRefused::Mismatch | RunPictureRefused::NotAPicture => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
+    }
+}
+
 /// The HTTP status of each refusal and failure.
 fn status_of(error: &AppError) -> StatusCode {
     match error {
@@ -472,6 +488,7 @@ fn status_of(error: &AppError) -> StatusCode {
         AppError::CursorExpired { .. } => StatusCode::GONE,
         AppError::Item(refused) => item_status(refused),
         AppError::File(refused) => file_status(refused),
+        AppError::RunPicture(refused) => picture_status(*refused),
         AppError::NotARecipient(_)
         | AppError::Claim(Refusal {
             reason: ClaimRefused::UnknownArea { .. } | ClaimRefused::WideAndHeld { .. },
@@ -1001,6 +1018,21 @@ mod tests {
                 AppError::File(FileRefused::NotYours),
                 StatusCode::FORBIDDEN,
                 "forbidden",
+            ),
+            (
+                AppError::RunPicture(RunPictureRefused::NotNamed),
+                StatusCode::CONFLICT,
+                "picture_not_named",
+            ),
+            (
+                AppError::RunPicture(RunPictureRefused::Mismatch),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "picture_mismatch",
+            ),
+            (
+                AppError::RunPicture(RunPictureRefused::NotAPicture),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "not_a_picture",
             ),
             (held, StatusCode::CONFLICT, "held"),
             (

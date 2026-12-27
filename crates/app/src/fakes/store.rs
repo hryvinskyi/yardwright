@@ -51,6 +51,7 @@ mod news;
 mod notes;
 mod outbox;
 mod run_orders;
+mod run_pictures;
 mod runs;
 mod subtasks;
 mod tracker_tokens;
@@ -597,7 +598,7 @@ impl State {
             ("a run", self.runs.members().all(|(p, m)| member(p, m))),
             ("a run's item", self.runs.items().all(|(p, i)| item(p, i))),
             (
-                "the run of what was said to one or was changed by it",
+                "the run of what was said to one, was changed by it or shows it",
                 self.runs.with_more().all(|(p, run)| self.runs.has(p, run)),
             ),
             (

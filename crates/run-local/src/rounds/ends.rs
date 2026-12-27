@@ -87,8 +87,13 @@ pub(super) fn limit(limit: Limit) -> Step {
 
 /// The time the run has left, as a process is given it.
 pub(super) fn time_left(run: &Run) -> std::time::Duration {
+    time_left_after(run, Spent::default())
+}
+
+/// The time the run has left once it accounted for `spent` too.
+pub(super) fn time_left_after(run: &Run, spent: Spent) -> std::time::Duration {
     run.limits()
-        .time_left(run.spent())
+        .time_left(run.spent().plus(spent))
         .try_into()
         .unwrap_or_default()
 }

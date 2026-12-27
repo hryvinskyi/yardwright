@@ -30,6 +30,7 @@ mod projects;
 mod radar;
 mod reports;
 mod run_orders;
+mod run_pictures;
 mod runs;
 mod sessions;
 mod settings;

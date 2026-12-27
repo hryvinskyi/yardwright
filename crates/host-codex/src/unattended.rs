@@ -294,7 +294,7 @@ mod tests {
             work,
             budget: None,
             profile: &AgentProfile::DEFAULT,
-            readable: None,
+            readable: &[],
         }
     }
 

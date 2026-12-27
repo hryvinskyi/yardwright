@@ -6,9 +6,9 @@
  */
 
 import { ChosenFiles, PickFiles } from './kanban-attach-view.js';
-import { useCloseBeside } from './kanban-beside.js';
 import { Block, Icon, When } from './kanban-parts.js';
-import { h, useEffect, useLayoutEffect, useRef, useState } from './preact.js';
+import { LargePicture, Viewer } from './kanban-viewer.js';
+import { h, useEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-item.js').ItemFile} ItemFile */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
@@ -58,18 +58,10 @@ function TextFile({ kanban, file: { href, name } }) {
     : h('pre', { class: 'mono', tabIndex: 0, 'aria-label': name }, read.text);
 }
 
-/** @param {{ file: ItemFile }} props */
-function Picture({ file: { href, name } }) {
-  const [broken, setBroken] = useState(false);
-  return broken
-    ? h('p', { class: 'dim', role: 'alert' }, 'The picture could not be shown. Download it to look at it.')
-    : h('img', { src: href, alt: name, draggable: false, onError: () => setBroken(true) });
-}
-
 /** @param {{ kanban: Kanban, file: ItemFile }} props */
 function Content({ kanban, file }) {
   if (file.picture) {
-    return h(Picture, { file });
+    return h(LargePicture, { href: file.href, name: file.name });
   }
   if (file.kind !== 'text') {
     return h('p', { class: 'dim' }, 'This kind of file is not shown here. Download it to look inside.');
@@ -80,9 +72,7 @@ function Content({ kanban, file }) {
 }
 
 /**
- * A file shown large, over the window; the arrows go to the files beside it. `Escape`, the close
- * button and a press beside it close it, and the focus goes to the file shown last. One that is
- * removed meanwhile stays shown, with word of it, until the person goes on.
+ * A file shown large, with who added it, and the way to remove it for whoever may.
  * @param {{
  *   kanban: Kanban,
  *   item: number,
@@ -94,88 +84,27 @@ function Content({ kanban, file }) {
  * }} props
  */
 function FileViewer({ kanban, item, files, first, writable, now, close }) {
-  const box = useRef(/** @type {HTMLDialogElement | null} */ (null));
-  const closing = useRef(/** @type {HTMLButtonElement | null} */ (null));
-  const [shown, show] = useState(first);
-  const last = useRef(shown);
-  last.current = shown;
-  const place = files.findIndex(({ id }) => id === shown.id);
-  const gone = place === -1;
-  const beside = useCloseBeside(close);
-
-  useLayoutEffect(() => {
-    box.current?.showModal();
-    closing.current?.focus();
-    return () => {
-      box.current?.close();
-      document.getElementById(cardId(last.current.id))?.focus();
-    };
-  }, []);
-
-  /** @param {1 | -1} by */
-  const step = (by) => {
-    const from = gone && by === 1 ? -1 : gone ? 0 : place;
-    const next = files[(from + by + files.length) % files.length];
-    if (next !== undefined) {
-      show(next);
-    }
-  };
-  const several = files.length > 1 || (gone && files.length > 0);
-  return h(
-    'dialog',
-    {
-      ref: box,
-      class: 'viewer',
-      'aria-labelledby': 'kb-viewer-name',
-      onCancel: (/** @type {Event} */ event) => {
-        event.preventDefault();
-        close();
-      },
-      onKeyDown: (/** @type {KeyboardEvent} */ event) => {
-        const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : null;
-        if (by !== null && several) {
-          event.preventDefault();
-          step(by);
-        }
-      },
-      ...beside,
-    },
-    h(
-      'div',
-      { class: 'viewer__top' },
-      h(
-        'div',
-        { class: 'viewer__what', role: 'status' },
-        h('b', { id: 'kb-viewer-name' }, shown.name),
-        ' ',
-        h('span', { class: 'faint' }, `${shown.sizeWords} · ${shown.by.handle}, `, h(When, { at: shown.at, now }), gone || files.length === 1 ? null : ` · ${place + 1} of ${files.length}`),
-        gone ? h('p', { class: 'form-error' }, 'This file was removed.') : null,
-      ),
-      h(
-        'div',
-        { class: 'acts' },
-        several
-          ? [
-            h('button', { type: 'button', class: 'btn btn--icon', 'aria-label': 'Previous file', onClick: () => step(-1) }, h(Icon, { name: 'back' })),
-            h('button', { type: 'button', class: 'btn btn--icon', 'aria-label': 'Next file', onClick: () => step(1) }, h(Icon, { name: 'forward' })),
-          ]
-          : null,
-        gone ? null : h('a', { class: 'btn', href: shown.href, download: shown.name }, 'Download'),
-        writable && shown.mayRemove && !gone
-          ? h('button', {
-            type: 'button',
-            class: 'btn',
-            onClick: () => {
-              close();
-              kanban.ask('remove-file', item, String(shown.id));
-            },
-          }, 'Remove…')
-          : null,
-        h('button', { ref: closing, type: 'button', class: 'x', 'aria-label': 'Close', onClick: close }, '×'),
-      ),
-    ),
-    h('div', { class: 'viewer__in' }, h(Content, { key: shown.id, kanban, file: shown })),
-  );
+  /** @param {ItemFile} file @returns {import('./kanban-viewer.js').Shown} */
+  const large = (file) => ({
+    key: String(file.id),
+    opener: cardId(file.id),
+    name: file.name,
+    about: [`${file.sizeWords} · ${file.by.handle}, `, h(When, { at: file.at, now })],
+    href: file.href,
+    saveAs: file.name,
+    actions: writable && file.mayRemove
+      ? h('button', {
+        type: 'button',
+        class: 'btn',
+        onClick: () => {
+          close();
+          kanban.ask('remove-file', item, String(file.id));
+        },
+      }, 'Remove…')
+      : null,
+    content: h(Content, { key: file.id, kanban, file }),
+  });
+  return h(Viewer, { all: files.map(large), first: large(first), kind: 'file', goneWords: 'This file was removed.', close });
 }
 
 /**

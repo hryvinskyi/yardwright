@@ -4,19 +4,19 @@ use std::fs;
 use std::io;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::ExitStatus;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
-use yw_run::output::{OutputEnd, OutputStream};
+use yw_run::output::OutputEnd;
 use yw_run::{Check, Checks, Expect};
 
+use crate::commands::{Commands, NOT_THE_WORK, ShellCommand, Unfinished};
 use crate::environment::Environment;
 use crate::launch::Place;
 use crate::settings::CheckCommand;
-use crate::supervise::{Ended, follow};
 use crate::trees::TreeError;
 
 /// How much of the end of a check's output is kept: enough for an agent to see what failed.
@@ -26,10 +26,6 @@ const KEPT_BYTES: usize = 8 * 1024;
 /// What the names of the files begin with that hold what a check printed.
 const OUTPUT: &str = "check";
 
-/// The exit status by which a command says that something other than the work made it fail:
-/// `EX_TEMPFAIL` of sysexits.h, a failure that may be gone when the command runs again.
-const NOT_THE_WORK: i32 = 75;
-
 /// The exit statuses by which a shell says that a command could not be started, was not found, or was
 /// ended by a signal, which it adds to 128.
 const NOT_RUN: i32 = 126;
@@ -38,9 +34,6 @@ const BY_A_SIGNAL: RangeInclusive<i32> = 129..=192;
 
 /// How long such a command is left alone before each further run of it.
 const WAITS: [Duration; 2] = [Duration::from_secs(60), Duration::from_secs(5 * 60)];
-
-/// How often a wait looks whether a person stopped the run.
-const POLL: Duration = Duration::from_millis(50);
 
 /// What became of the checks.
 #[derive(Debug)]
@@ -69,6 +62,18 @@ pub enum CheckedOutcome {
     WorkChanged(String),
 }
 
+impl CheckedOutcome {
+    /// How the work ends of which `what`, a command by its name, said nothing.
+    pub(crate) fn of(unfinished: Unfinished, what: &str) -> Self {
+        match unfinished {
+            Unfinished::OwnTimeUp(_) | Unfinished::OutOfTime => Self::OutOfTime,
+            Unfinished::Stopped => Self::Stopped,
+            Unfinished::NotRun(error) => Self::NotRun(format!("{what} could not be run: {error}")),
+            Unfinished::WorkChanged(error) => Self::WorkChanged(error.diagnostic().to_owned()),
+        }
+    }
+}
+
 /// Commands that judge the work together.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Judges<'c> {
@@ -82,9 +87,7 @@ pub(crate) struct Judges<'c> {
 
 /// Runs checks, in the environment an agent gets, since they run the code it wrote.
 pub struct Checker<'a> {
-    environment: Environment<'a>,
-    grace: Duration,
-    stop: Arc<AtomicBool>,
+    commands: Commands<'a>,
     waits: Vec<Duration>,
 }
 
@@ -93,9 +96,7 @@ impl<'a> Checker<'a> {
     /// to end by itself.
     pub fn new(environment: Environment<'a>, grace: Duration, stop: Arc<AtomicBool>) -> Self {
         Self {
-            environment,
-            grace,
-            stop,
+            commands: Commands::new(environment, grace, stop),
             waits: WAITS.to_vec(),
         }
     }
@@ -106,6 +107,16 @@ impl<'a> Checker<'a> {
     pub fn trying_again_after(mut self, waits: Vec<Duration>) -> Self {
         self.waits = waits;
         self
+    }
+
+    /// What runs its commands.
+    pub(crate) const fn commands(&self) -> &Commands<'a> {
+        &self.commands
+    }
+
+    /// How long a command that says the work is not at fault is left alone before each further run.
+    pub(crate) fn waits(&self) -> &[Duration] {
+        &self.waits
     }
 
     /// Runs every one of `commands` at `place`, the ones after a failed one too, so that an agent
@@ -155,32 +166,16 @@ impl<'a> Checker<'a> {
     ) -> Result<Check, CheckedOutcome> {
         let mut waits = self.waits.iter();
         loop {
-            if self.stop.load(Ordering::Relaxed) {
-                return Err(CheckedOutcome::Stopped);
-            }
-            if left().is_zero() {
-                return Err(CheckedOutcome::OutOfTime);
-            }
-            let said = self.one(command, judges, place, left());
-            verify_tree()
-                .map_err(|error| CheckedOutcome::WorkChanged(error.diagnostic().to_owned()))?;
-            let printed = match said {
-                Ok(Ok(Said::Judged(check))) => return Ok(check),
-                Ok(Ok(Said::NotTheWork(printed))) => printed,
-                Ok(Ok(Said::Nothing(status, printed))) => {
+            let printed = match self.one(command, judges, place, left(), &verify_tree)? {
+                Said::Judged(check) => return Ok(check),
+                Said::NotTheWork(printed) => printed,
+                Said::Nothing(status, printed) => {
                     return Err(CheckedOutcome::HeldUp(format!(
                         "The command '{}' had to fail on the work, but it was not found, could not \
                          be started or was ended by a signal ({status}), which says nothing of the \
                          work. What it printed is in {}",
                         command.name,
                         printed.display()
-                    )));
-                }
-                Ok(Err(ended)) => return Err(ended),
-                Err(error) => {
-                    return Err(CheckedOutcome::NotRun(format!(
-                        "The check '{}' could not be run: {error}",
-                        command.name
                     )));
                 }
             };
@@ -192,19 +187,7 @@ impl<'a> Checker<'a> {
                     printed.display()
                 )));
             };
-            self.pause((*wait).min(left()));
-        }
-    }
-
-    /// Waits for `time`, or until a person stops the run.
-    fn pause(&self, time: Duration) {
-        let started = Instant::now();
-        while !self.stop.load(Ordering::Relaxed) {
-            let left = time.saturating_sub(started.elapsed());
-            if left.is_zero() {
-                break;
-            }
-            std::thread::sleep(left.min(POLL));
+            self.commands.pause((*wait).min(left()));
         }
     }
 
@@ -214,64 +197,38 @@ impl<'a> Checker<'a> {
         check: &CheckCommand,
         judges: Judges<'_>,
         place: Place<'_>,
-        time: Duration,
-    ) -> io::Result<Result<Said, CheckedOutcome>> {
-        let cwd = if judges.evidence_head.is_some() {
-            let records = place.records.dir().canonicalize()?;
-            if records.starts_with(place.tree.canonicalize()?) {
-                return Err(io::Error::other(
-                    "evidence commands need a directory outside the tree",
-                ));
-            }
-            records
-        } else {
-            place.tree.to_path_buf()
+        left: Duration,
+        verify_tree: impl Fn() -> Result<(), TreeError>,
+    ) -> Result<Said, CheckedOutcome> {
+        let unfinished = |why| CheckedOutcome::of(why, &format!("The check '{}'", check.name));
+        let command = ShellCommand {
+            program: &check.name,
+            kind: OUTPUT,
+            command: &check.command,
+            variables: &[],
+            evidence_head: judges.evidence_head,
+            time: None,
         };
-        let recording = place
-            .records
-            .begin(&check.name, OutputStream::All, OUTPUT)?;
-        let mut command = Command::new("sh");
-        command
-            .arg("-c")
-            .arg(&check.command)
-            .current_dir(cwd)
-            .env_clear()
-            .envs(self.environment.of_command(place.run, &[]))
-            .env_remove("YW_CHECKED_SHA")
-            .stdin(Stdio::null())
-            .stdout(recording.file()?)
-            .stderr(recording.file()?);
-        if let Some(head) = judges.evidence_head {
-            command.env("YW_CHECKED_SHA", head.as_str());
-        }
-        let mut child = command.spawn()?;
-        let ended = follow(&mut child, time, self.grace, &self.stop)?;
-        let (number, printed) = (recording.number(), recording.path().to_owned());
-        let (status, verdict) = match ended {
-            Ended::Exited(status) => (status, verdict(status, judges.expect)),
-            Ended::OutOfTime => {
-                recording.end(OutputEnd::OutOfTime);
-                return Ok(Err(CheckedOutcome::OutOfTime));
-            }
-            Ended::Stopped => {
-                recording.end(OutputEnd::Stopped);
-                return Ok(Err(CheckedOutcome::Stopped));
-            }
-        };
-        recording.end(judged_end(verdict, judges.expect));
-        let passed = match verdict {
+        let end = |status| judged_end(verdict(status, judges.expect), judges.expect);
+        let ran = self
+            .commands
+            .run(&command, place, left, end, verify_tree)
+            .map_err(unfinished)?;
+        let passed = match verdict(ran.status, judges.expect) {
             Verdict::Passed => true,
             Verdict::Failed => false,
-            Verdict::NotTheWork => return Ok(Ok(Said::NotTheWork(printed))),
-            Verdict::Nothing => return Ok(Ok(Said::Nothing(status, printed))),
+            Verdict::NotTheWork => return Ok(Said::NotTheWork(ran.printed)),
+            Verdict::Nothing => return Ok(Said::Nothing(ran.status, ran.printed)),
         };
-        Ok(Ok(Said::Judged(Check {
+        let output =
+            end_of_file(&ran.printed).map_err(|error| unfinished(Unfinished::NotRun(error)))?;
+        Ok(Said::Judged(Check {
             name: check.name.clone(),
             expect: judges.expect,
             passed,
-            output: end_of_file(&printed)?,
-            whole: Some(number),
-        })))
+            output,
+            whole: Some(ran.number),
+        }))
     }
 }
 

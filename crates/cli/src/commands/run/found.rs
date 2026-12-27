@@ -30,12 +30,13 @@ impl Found {
         let locations = ctx.locations()?;
         let principal = Principal::from_env(&|name| ctx.var(name));
         for journal in Journal::all_under(locations.state_dir(), key, principal) {
+            // Asked first, so that the record holds all that a process did before it ended.
+            let is_driven = journal.driver().is_some();
             let mut record = match journal.read() {
                 Ok(record) => record,
                 Err(Unread::Newer(newer)) => return Err(newer.refusal()),
                 Err(Unread::Broken(_)) => continue,
             };
-            let is_driven = journal.driver().is_some();
             if !is_driven {
                 record.interrupt_stage();
             }

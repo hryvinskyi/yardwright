@@ -5,6 +5,7 @@
 
 mod changes;
 mod checks;
+mod commands;
 mod environment;
 mod gh;
 mod item_files;
@@ -16,6 +17,7 @@ mod outputs;
 mod pipelines;
 #[cfg(test)]
 mod pipelines_tests;
+mod private_files;
 mod processes;
 mod programs;
 mod publish;
@@ -26,6 +28,7 @@ mod tail;
 mod template;
 mod trees;
 mod verification;
+mod views;
 mod words;
 
 pub use changes::changes;
@@ -39,11 +42,14 @@ pub use outputs::{Outputs, StageRecords};
 pub use pipelines::{PipelineFileError, read_pipeline};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, on_path};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
-pub use rounds::{HOOKS_SEEN, Progress, Rounds, before_publication, opening_records};
+pub use rounds::{
+    CaptionedView, HOOKS_SEEN, Progress, Rounds, before_publication, opening_records,
+};
 pub use settings::{
     CheckCommand, CiComment, CiSettings, LabelVerifier, LabelledPipeline, PipelineChoice,
-    Pipelines, PullRequestSettings, RunFile, RunSettings, SettingsError, WorktreeMode,
+    Pipelines, PullRequestSettings, RunFile, RunSettings, SettingsError, ViewCommand, WorktreeMode,
 };
 pub use trees::{Closed, Standing, TreeError, Trees, branch_at, branch_for, remakes_merges};
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
+pub use views::{Pictures, Side, ViewFiles};
 pub use words::{Words, next_words, unheard};

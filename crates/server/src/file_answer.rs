@@ -1,18 +1,22 @@
-//! How a file somebody attached is served: always as data. A browser shows a picture and saves
-//! everything else, and nothing in a file runs in a page of this service, whatever it is called and
-//! whatever address it is opened at.
+//! How a file somebody attached, or a picture of a run, is served: always as data. A browser shows a
+//! picture and saves everything else, and nothing in a file runs in a page of this service, whatever it
+//! is called and whatever address it is opened at.
 
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
-use axum::http::{HeaderMap, HeaderValue, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout_at};
 
+use yw_app::{Actor, AppError};
 use yw_domain::ids::ProjectId;
-use yw_domain::item::{AttachedFile, FileName};
+use yw_domain::item::{AttachedFile, FileKind};
+use yw_domain::run::view::PictureDigest;
 
-use crate::file_traffic::Place;
+use crate::error::ApiError;
+use crate::file_traffic::{FileTraffic, Place};
 use crate::percent::query_value;
 
 /// The content security policy of a file: it loads nothing, runs nothing and is framed nowhere.
@@ -21,17 +25,66 @@ pub const FILE_SECURITY_POLICY: &str = "default-src 'none'; sandbox; frame-ances
 /// How many bytes of a file are handed to the connection at a time.
 const CHUNK: usize = 64 * 1024;
 
-/// The tag of a file's content, which never changes. Two projects of one address may have a file of
-/// the same number each, so the tag names the project too.
-fn tag(project: ProjectId, file: &AttachedFile) -> String {
-    format!("\"{project}-{}\"", file.id)
+/// What an answer says of the content it carries.
+pub struct Served {
+    /// What a browser saves it as; `None` leaves that to the page that links to it, whose name for it a
+    /// name given here would replace.
+    name: Option<String>,
+    kind: FileKind,
+    /// The tag of the content, which never changes under it.
+    tag: String,
+}
+
+impl Served {
+    /// A file of an item. Two projects of one address may have a file of the same number each, so its
+    /// tag names the project too.
+    pub fn file(project: ProjectId, file: &AttachedFile) -> Self {
+        Self {
+            name: Some(file.name.as_str().to_owned()),
+            kind: file.kind,
+            tag: format!("\"{project}-{}\"", file.id),
+        }
+    }
+
+    /// A picture that the story of a run in the project names.
+    pub fn picture(project: ProjectId, sha256: &PictureDigest) -> Self {
+        Self {
+            name: None,
+            kind: FileKind::Png,
+            tag: format!("\"{project}-{sha256}\""),
+        }
+    }
+}
+
+/// The answer that carries what `served` tells of to `actor`, who may read it: `304` without the
+/// content when they have it, or the `content`, which is read once their turn came.
+///
+/// # Errors
+/// `too_many_downloads` when no turn came; and the refusals of `content`.
+pub async fn serve(
+    files: &FileTraffic,
+    actor: &Actor,
+    served: &Served,
+    asked: &HeaderMap,
+    content: impl Future<Output = Result<Vec<u8>, AppError>>,
+) -> Result<Response, ApiError> {
+    let mut headers = file_headers(served);
+    if has_it(asked, served) {
+        return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
+    }
+    let turn = files.downloads.take(actor).await;
+    let place = turn.ok_or_else(ApiError::too_many_downloads)?;
+    let content = content.await?;
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(content.len()));
+    let body = file_body(content, place, files.timeout);
+    Ok((StatusCode::OK, headers, body).into_response())
 }
 
 /// The headers a file is served with, wherever it is served.
-pub fn file_headers(project: ProjectId, file: &AttachedFile) -> HeaderMap {
+fn file_headers(served: &Served) -> HeaderMap {
     let mut headers = HeaderMap::new();
     for (name, value) in [
-        (header::CONTENT_TYPE, file.kind.media_type()),
+        (header::CONTENT_TYPE, served.kind.media_type()),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::CONTENT_SECURITY_POLICY, FILE_SECURITY_POLICY),
         (header::REFERRER_POLICY, "no-referrer"),
@@ -43,24 +96,26 @@ pub fn file_headers(project: ProjectId, file: &AttachedFile) -> HeaderMap {
     ] {
         headers.insert(name, HeaderValue::from_static(value));
     }
-    let shown = if file.kind.is_picture() {
+    let shown = if served.kind.is_picture() {
         "inline"
     } else {
         "attachment"
     };
-    let disposition = disposition(shown, &file.name)
-        .unwrap_or_else(|| HeaderValue::from_static("attachment; filename=\"file\""));
+    let disposition = match &served.name {
+        Some(name) => disposition(shown, name)
+            .unwrap_or_else(|| HeaderValue::from_static("attachment; filename=\"file\"")),
+        None => HeaderValue::from_static(shown),
+    };
     headers.insert(header::CONTENT_DISPOSITION, disposition);
-    if let Ok(tag) = HeaderValue::from_str(&tag(project, file)) {
+    if let Ok(tag) = HeaderValue::from_str(&served.tag) {
         headers.insert(header::ETAG, tag);
     }
     headers
 }
 
 /// The name in plain letters, for a client that reads nothing else, and in full.
-fn disposition(shown: &str, name: &FileName) -> Option<HeaderValue> {
+fn disposition(shown: &str, name: &str) -> Option<HeaderValue> {
     let plain: String = name
-        .as_str()
         .chars()
         .map(|c| match c {
             '"' | '\\' => '_',
@@ -68,7 +123,7 @@ fn disposition(shown: &str, name: &FileName) -> Option<HeaderValue> {
             _ => '_',
         })
         .collect();
-    let full = query_value(name.as_str());
+    let full = query_value(name);
     HeaderValue::from_str(&format!(
         "{shown}; filename=\"{plain}\"; filename*=UTF-8''{full}"
     ))
@@ -76,21 +131,20 @@ fn disposition(shown: &str, name: &FileName) -> Option<HeaderValue> {
 }
 
 /// Whether the asker has the content already, by the tags it names.
-pub fn has_it(asked: &HeaderMap, project: ProjectId, file: &AttachedFile) -> bool {
-    let tag = tag(project, file);
+fn has_it(asked: &HeaderMap, served: &Served) -> bool {
     let mut named = asked
         .get_all(header::IF_NONE_MATCH)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(','))
         .map(str::trim);
-    named.any(|named| named == "*" || named.strip_prefix("W/").unwrap_or(named) == tag)
+    named.any(|named| named == "*" || named.strip_prefix("W/").unwrap_or(named) == served.tag)
 }
 
 /// The content as the body of an answer, handed over as fast as it is taken. The file keeps its
 /// `place` until then; one not taken whole within `limit` is broken off, so that a reader who
 /// stopped reading holds neither.
-pub fn file_body(content: Vec<u8>, place: Place, limit: Duration) -> Body {
+fn file_body(content: Vec<u8>, place: Place, limit: Duration) -> Body {
     let (sender, receiver) = mpsc::channel::<Bytes>(1);
     let until = Instant::now() + limit;
     tokio::spawn(async move {
@@ -114,10 +168,9 @@ mod tests {
     use http_body_util::BodyExt;
     use time::OffsetDateTime;
 
-    use yw_app::Actor;
     use yw_app::token::TokenHash;
     use yw_domain::ids::{FileId, ItemId, MemberId};
-    use yw_domain::item::{FileKind, FilePlace};
+    use yw_domain::item::{FileName, FilePlace};
     use yw_domain::member::Role;
 
     use crate::file_traffic::{FileTraffic, FileTrafficOptions, Lanes};
@@ -155,7 +208,7 @@ mod tests {
                 "attachment",
             ),
         ] {
-            let headers = file_headers(ProjectId(1), &file(name, content));
+            let headers = file_headers(&Served::file(ProjectId(1), &file(name, content)));
             assert_eq!(headers[header::CONTENT_TYPE], media_type, "{name}");
             let disposition = headers[header::CONTENT_DISPOSITION].to_str().unwrap();
             assert!(disposition.starts_with(shown), "{name}: {disposition}");
@@ -164,7 +217,8 @@ mod tests {
 
     #[test]
     fn a_name_is_written_in_plain_letters_and_in_full() {
-        let headers = file_headers(ProjectId(1), &file("Звіт \"1\"; 50%.txt", b"1"));
+        let file = file("Звіт \"1\"; 50%.txt", b"1");
+        let headers = file_headers(&Served::file(ProjectId(1), &file));
         assert_eq!(
             headers[header::CONTENT_DISPOSITION],
             "attachment; filename=\"____ _1_; 50%.txt\"; \
@@ -209,17 +263,17 @@ mod tests {
 
     #[test]
     fn only_the_tag_of_this_file_of_this_project_says_the_asker_has_it() {
-        let file = file("a.txt", b"a");
+        let served = Served::file(ProjectId(1), &file("a.txt", b"a"));
         let asks = |tags: &str| {
             let mut asked = HeaderMap::new();
             asked.insert(header::IF_NONE_MATCH, HeaderValue::from_str(tags).unwrap());
-            has_it(&asked, ProjectId(1), &file)
+            has_it(&asked, &served)
         };
         assert!(asks("\"1-21\""));
         assert!(asks("\"1-20\", W/\"1-21\""));
         assert!(asks("*"));
         assert!(!asks("\"2-21\""));
         assert!(!asks("1-21"));
-        assert!(!has_it(&HeaderMap::new(), ProjectId(1), &file));
+        assert!(!has_it(&HeaderMap::new(), &served));
     }
 }

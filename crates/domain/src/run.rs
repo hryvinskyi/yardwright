@@ -27,6 +27,7 @@ pub mod spending;
 pub mod step;
 pub mod story;
 pub mod tree;
+pub mod view;
 pub mod words;
 
 use changes::ChangedSoFar;
@@ -51,6 +52,8 @@ mod questions_tests;
 mod story_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod view_tests;
 #[cfg(test)]
 mod words_tests;
 

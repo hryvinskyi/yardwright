@@ -26,6 +26,7 @@ use yw_domain::run::RunKey;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::order::{OrderRefusal, RunOrder};
 use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::view::PictureDigest;
 use yw_domain::run::words::WordsRefused;
 use yw_domain::session::HostName;
 use yw_domain::settings::{AreaLookupError, SettingsError};
@@ -60,6 +61,9 @@ pub enum Missing {
     /// No run of that key belonging to the caller.
     #[error("there is no run {0} of yours")]
     Run(RunKey),
+    /// No such picture of a run, or one the caller is not told of.
+    #[error("there is no picture {0} of that run")]
+    RunPicture(PictureDigest),
     /// Nothing of that id the caller asked of a machine of theirs.
     #[error("there is no run order {0} of yours")]
     RunOrder(RunOrderId),
@@ -328,6 +332,31 @@ impl RunWordsRefused {
             WordsRefused::Asks => Self::Asks { run },
             WordsRefused::Others => Self::Others { run },
             WordsRefused::Taken => Self::Taken { run },
+        }
+    }
+}
+
+/// Why a picture of a run is not taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum RunPictureRefused {
+    /// The story of the run does not name it, or no longer.
+    #[error("the story of the run names no such picture now")]
+    NotNamed,
+    /// The bytes are not those of the picture the story names.
+    #[error("the picture sent is not the one the story names: its bytes, width or height differ")]
+    Mismatch,
+    /// The bytes are no picture.
+    #[error("what was sent is not a PNG picture")]
+    NotAPicture,
+}
+
+impl RunPictureRefused {
+    /// The cause in a stable `snake_case` form.
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::NotNamed => "picture_not_named",
+            Self::Mismatch => "picture_mismatch",
+            Self::NotAPicture => "not_a_picture",
         }
     }
 }
@@ -622,6 +651,9 @@ pub enum AppError {
     /// Nothing was said to a run of the caller's, or what was said stays as it is.
     #[error(transparent)]
     RunWords(#[from] RunWordsRefused),
+    /// A picture of a run of the caller's is not taken.
+    #[error(transparent)]
+    RunPicture(#[from] RunPictureRefused),
     /// The run session has no live worktree hold for the item.
     #[error("the run needs a live managed worktree hold for this item")]
     RunWorktreeRequired,
@@ -845,6 +877,7 @@ impl AppError {
             Self::RunWorktreeRequired => "run_worktree_required",
             Self::RunOrder(refused) => refused.code(),
             Self::RunWords(refused) => refused.code(),
+            Self::RunPicture(refused) => refused.code(),
             Self::Claim(refused) => match refused.reason {
                 ClaimRefused::RunConflict => "run_claim_conflict",
                 ClaimRefused::HeldBy { .. } => "held",

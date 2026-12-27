@@ -36,7 +36,8 @@ use crate::auth::{Authed, Caller};
 use crate::error::ApiError;
 use crate::fields::{item_in_body, item_in_path, parse_required};
 use crate::http::AppState;
-use crate::routes::files::{self, let_go_by};
+use crate::incoming::let_go_by;
+use crate::routes::files;
 use crate::routes::{
     claims, dependencies, item_work, items, news, notes, review, run_asks, run_changes,
     run_reviewers, run_words, threads,

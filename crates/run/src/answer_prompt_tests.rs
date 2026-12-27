@@ -148,7 +148,8 @@ fn a_reviewer_reads_what_a_person_approved_whole_and_as_nothing_but_criteria() {
         whole: None,
     }])
     .unwrap();
-    let review = |run: &Run| reviewer_prompt(&item(), "+ skip()\n", &checks, run.asked_for(), "");
+    let review =
+        |run: &Run| reviewer_prompt(&item(), "+ skip()\n", &checks, run.asked_for(), "", None);
     let plan = format!("{}\n```\nskip()\n```\nThen stop.", "Skip it. ".repeat(400));
     let refused = walk(at_its_approval(), [says(CHANGE)]);
     assert!(!review(&refused).contains(PLAN), "nobody approved it");

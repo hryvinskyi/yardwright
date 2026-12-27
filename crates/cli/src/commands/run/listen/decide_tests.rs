@@ -277,7 +277,7 @@ fn a_question_is_put_on_its_item_by_a_full_machine_too_and_by_one_process() {
 fn the_server_is_told_of_a_run_that_nobody_is_at_or_about_to_go_on_with() {
     let tells = |here: Here, given: &RunOrdersGiven| {
         let mut here = here;
-        here.unheard.insert(key(RUN));
+        here.unheard.push(key(RUN));
         here.next(given).contains(&Step::Report(key(RUN)))
     };
     let nothing = || told(&[], &[], &[]);
@@ -302,9 +302,9 @@ fn the_server_is_told_of_a_run_that_nobody_is_at_or_about_to_go_on_with() {
     let stopping = told(&[given(1, &stop(RUN))], &[], &[]);
     assert!(!tells(over(), &stopping));
     let mut two = over().run(OTHER, Standing::Over, false);
-    two.unheard.insert(key(OTHER));
-    two.unheard.insert(key(RUN));
-    assert_eq!(two.next(&nothing()).len(), 1, "one at a time");
+    two.unheard = vec![key(OTHER), key(RUN)];
+    let told = two.next(&nothing());
+    assert_eq!(told, [Step::Report(key(OTHER))], "one at a time, in turn");
 }
 
 #[test]

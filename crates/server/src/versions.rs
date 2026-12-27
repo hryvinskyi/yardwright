@@ -32,7 +32,7 @@ use yw_domain::settings::{ListsDocument, ProjectSettings, SettingsDocument};
 use yw_domain::slot::BranchPattern;
 
 use crate::error::ApiError;
-use crate::routes::files::let_go_by;
+use crate::incoming::let_go_by;
 
 /// Where the latest release can be installed from by hand.
 pub const INSTALL_URL: &str = "https://github.com/hryvinskyi/yardwright#install";

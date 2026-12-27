@@ -7,6 +7,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -15,6 +16,7 @@ use tokio::sync::watch;
 
 use yw_client::private_file::{self, Principal};
 use yw_domain::run::RunReport;
+use yw_domain::run::view::PictureDigest;
 use yw_run::RunKey;
 use yw_run_local::HOOKS_SEEN;
 
@@ -41,6 +43,10 @@ pub struct LastReport {
     pub report: RunReport,
     /// What became of it.
     pub fate: ReportFate,
+    /// The pictures of the run's story that the server waits for, as its last answer to a report named
+    /// them, but for those it took since, refused for good, or will not get: their files are gone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wanted: Vec<PictureDigest>,
 }
 
 /// What became of a report.
@@ -182,12 +188,40 @@ impl Journal {
         serde_json::from_str(&text).ok()
     }
 
+    /// Whether the server still waits for pictures of the run's story.
+    pub fn wants_pictures(&self) -> bool {
+        !self.wanted_pictures().is_empty()
+    }
+
+    /// The pictures of the run's story that the server still waits for.
+    pub fn wanted_pictures(&self) -> Vec<PictureDigest> {
+        self.last_report().map_or_else(Vec::new, |last| last.wanted)
+    }
+
     /// Writes down a report made for the server.
     ///
     /// # Errors
     /// An [`io::Error`] when it cannot be written.
     pub fn write_report(&self, report: &LastReport) -> io::Result<()> {
         self.write_private(REPORT, report)
+    }
+
+    /// When a process last had the run to tell the server of it, whatever came of that; none before the
+    /// first report.
+    pub fn last_told(&self) -> Option<SystemTime> {
+        let report = fs::metadata(self.dir.join(REPORT)).ok()?;
+        report.modified().ok()
+    }
+
+    /// Has [`Journal::last_told`] name this moment.
+    pub fn note_telling(&self) {
+        let report = OpenOptions::new().write(true).open(self.dir.join(REPORT));
+        match report.and_then(|report| report.set_modified(SystemTime::now())) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                tracing::debug!(%error, run = %self.key, "the turn of a run could not be noted");
+            }
+            _ => {}
+        }
     }
 
     /// How many processes in a row ended before git could tell them what the run changed, while the

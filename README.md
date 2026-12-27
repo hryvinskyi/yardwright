@@ -623,6 +623,10 @@ command = "cargo test"
 [[run.checks]]
 name = "lint"
 command = "cargo clippy --all-targets -- -D warnings"
+
+[[run.views]]                      # optional: a command that takes a picture of what people see
+name = "cart"
+command = "/opt/widgets/bin/picture /cart.html"
 ```
 
 `time` takes whole numbers followed by `d`, `h`, `m` or `s`, with no spaces (`1h30m`). To use Codex for both roles,
@@ -659,7 +663,9 @@ tokens and leaves the dollar cost unknown. See [running checks and recovering wo
 To have the run wait for the checks on its open pull request, fix what they refuse and comment on the commit they
 accept, add `[run.ci]`. See [Follow the checks on the pull request](docs/operations.md#follow-the-checks-on-the-pull-request).
 For a pull request that opens as a draft or follows the repository's template, see
-[Choose how the pull request opens](docs/operations.md#choose-how-the-pull-request-opens).
+[Choose how the pull request opens](docs/operations.md#choose-how-the-pull-request-opens). To see on the board what a
+change looks like, before the work and after it, name views:
+[Show what a change looks like](docs/operations.md#show-what-a-change-looks-like).
 
 ### Name agents to choose from
 
@@ -746,9 +752,11 @@ A run without a pipeline of its own goes through these steps:
    the run ends. A file that cannot be fetched keeps the run from starting. What no reasonable choice settles, it asks you instead (see
    [When the agent asks](#when-the-agent-asks)).
 3. **Checking.** Each check runs in the tree, in order. A failed check sends the work back for a fix round, with its
-   output.
-4. **Reviewing.** A fresh agent reads the item, the diff and the checks' results, with tools that only read, and
-   answers `approve` or `revise` with findings. `revise` sends the work back for a fix round.
+   output. With `[[run.views]]`, yw takes the pictures of the checked work then. It took those from before the work when
+   the tree was ready.
+4. **Reviewing.** A fresh agent reads the item, the diff, the checks' results and the pictures the implementer named,
+   with tools that only read, and answers `approve` or `revise` with findings. `revise` sends the work back for a fix
+   round.
 5. **Publishing.** After a rebase, yw repeats checks and review. It pushes the approved commit and uses
    GitHub REST through `gh api` to open a pull request. The public text names the run, items, issues,
    checked commit, passing check count and verdict. Command output stays out of it, and so does agent text unless
@@ -870,12 +878,12 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
   What the run has not heard yet waits until you take it back. What it had begun on stays with the run, and cannot be
   taken back. The run still does what it owes the pull request, such as the comment after its checks.
 - **What its programs printed.** `yw run log <run>` ends with a numbered list: each agent, each check and each command
-  of `[[run.prepare]]`, `[[run.checks]]` and `[[run.before_push]]` that was started, with its stage, its round, how it
-  ended and its size. `yw run log <run> --output <number>` prints one of them as the program printed it. Each start has
-  an output of its own, so a check that failed in the first round can still be read after the third. The outputs stay on
-  the machine that runs the work. `yw run status` and `yw run listen` delete those of a run that is over 30 days after
-  its last program ended. The steps stay, and so does the list, which then says `deleted`. A run started by an earlier
-  version of yw has no list.
+  of `[[run.prepare]]`, `[[run.checks]]`, `[[run.views]]` and `[[run.before_push]]` that was started, with its stage,
+  its round, how it ended and its size. `yw run log <run> --output <number>` prints one of them as the program printed it.
+  Each start has an output of its own, so a check that failed in the first round can still be read after the third. The
+  outputs stay on the machine that runs the work. `yw run status` and `yw run listen` delete those of a run that is over
+  30 days after its last program ended. The steps stay, and so does the list, which then says `deleted`. A run started
+  by an earlier version of yw has no list.
 - **Looking at the work.** `yw run tree <run>` prints the path of the worktree the run works in. When the run has none
   now, as while its pull request waits for you, it opens one for you at `<checkout>-runs/<run>-open`, at the last commit
   of the run's branch and on no branch itself, and runs the commands of `[[run.prepare]]` there. The run goes on with
@@ -904,11 +912,12 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
 A run's journal is under the state directory (see [Configuring a client](#configuring-a-client)), in `runs/`.
 While a run is at work, `yw` tells the server its state, whether the machine holds it up, its round, how many checks
 passed and why it stopped. The team sees all but the reason on the Kanban screen, and you alone see the reason. Once
-the pull request is open, the server also hears why the change is made, what it brings and which checks passed. The
-team reads that with `describe = true`, and otherwise you alone do. The run never waits for the server to hear this: the
-server hears the latest state once it answers again. A run in a pool worktree still stops after 30 minutes without the
-server (see [Recover a run](docs/operations.md#recover-a-run)). A run that ends waits up to 10 seconds for the server,
-and the next `yw run status` in the project sends what it has not heard.
+the pull request is open, the server also hears why the change is made, what it brings and which checks passed, and gets
+the pictures of the views the change shows. The team sees that with `describe = true`, and otherwise you alone do. The
+run never waits for the server to hear this: the server hears the latest state once it answers again. A run in a pool
+worktree still stops after 30 minutes without the server (see [Recover a run](docs/operations.md#recover-a-run)). A run
+that ends waits up to 10 seconds for the server, and up to 60 while pictures are on their way. The next `yw run status`
+in the project sends what it has not heard.
 
 `yw` also sends the server what the run did, step by step: what its agents and their helpers said, the commands they ran
 and what those printed, the beginning of each file they read, what their searches and other tools answered, the lines

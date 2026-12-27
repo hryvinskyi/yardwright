@@ -5,7 +5,7 @@ use yw_run::{Assignment, Bringing, Unfinished};
 use super::*;
 
 /// Puts `text` in `file` on the base, and answers the commit it stands at then.
-fn base_gets(factory: &Factory, file: &str, text: &str) -> CommitSha {
+pub(super) fn base_gets(factory: &Factory, file: &str, text: &str) -> CommitSha {
     let remote = &factory.bench.remote;
     fs::write(remote.join(file), text).unwrap();
     git(remote, &["add", "."]);
@@ -15,7 +15,7 @@ fn base_gets(factory: &Factory, file: &str, text: &str) -> CommitSha {
 }
 
 /// `progress` once its person asked for `base` in its branch, which stands where it was published.
-fn asked_for(factory: &mut Factory, base: &CommitSha, progress: Progress) -> Progress {
+pub(super) fn asked_for(factory: &mut Factory, base: &CommitSha, progress: Progress) -> Progress {
     factory.began_at = Some(CommitSha::parse(&on_the_forge(factory, "")).unwrap());
     taken_up(progress, Bringing::of_base(base.clone()))
 }

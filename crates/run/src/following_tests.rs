@@ -9,6 +9,9 @@ use super::*;
 #[path = "answering_tests.rs"]
 mod answering_tests;
 
+#[path = "last_work_tests.rs"]
+mod last_work_tests;
+
 #[path = "step_prompt_tests.rs"]
 mod step_prompt_tests;
 

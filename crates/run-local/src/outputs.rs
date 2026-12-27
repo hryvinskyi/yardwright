@@ -259,6 +259,15 @@ impl Outputs {
         Ok(())
     }
 
+    /// When the last of the programs began or ended, whether or not what they printed is still there;
+    /// `None` when the list names none.
+    ///
+    /// # Errors
+    /// The list cannot be read.
+    pub(crate) fn last_moment(&self) -> io::Result<Option<OffsetDateTime>> {
+        Ok(last_moment(&self.listed()?))
+    }
+
     /// Deletes what the programs printed once none of them began or ended for as long as `kept`. The
     /// list goes on naming them, with how much each printed.
     ///
@@ -266,11 +275,7 @@ impl Outputs {
     /// The list cannot be read or added to.
     pub fn delete_after(&self, kept: Duration, now: OffsetDateTime) -> io::Result<()> {
         let listed = self.listed()?;
-        let moments = listed.iter().map(|one| {
-            let ended = one.ended.as_ref();
-            ended.map_or(one.began.at, |ended| ended.at)
-        });
-        if moments.max().is_none_or(|last| now - last < kept) {
+        if last_moment(&listed).is_none_or(|last| now - last < kept) {
             return Ok(());
         }
         let there: Vec<_> = listed
@@ -449,6 +454,15 @@ struct Listed {
     began: Began,
     ended: Option<EndedOutput>,
     deleted: Option<DeletedOutput>,
+}
+
+/// When the last of these programs began or ended.
+fn last_moment(listed: &[Listed]) -> Option<OffsetDateTime> {
+    let moments = listed.iter().map(|one| {
+        let ended = one.ended.as_ref();
+        ended.map_or(one.began.at, |ended| ended.at)
+    });
+    moments.max()
 }
 
 /// Every program on a list, read from its beginning. A line that a process left unfinished says

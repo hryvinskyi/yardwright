@@ -34,4 +34,7 @@ pub mod fakes;
 pub use actor::Actor;
 pub use authority::{AdminAuthority, Operator};
 pub use dependencies::Dependencies;
-pub use error::{AppError, RunOrderRefused, RunWordsRefused, TrackerRefused, TrackerTokenRefused};
+pub use error::{
+    AppError, RunOrderRefused, RunPictureRefused, RunWordsRefused, TrackerRefused,
+    TrackerTokenRefused,
+};

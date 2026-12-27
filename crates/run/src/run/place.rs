@@ -208,6 +208,13 @@ impl Run {
         }
     }
 
+    /// Whether the checks it stands on now are the required ones that judge its last work, and not
+    /// checks between two steps of work or after those.
+    pub fn judges_last_work(&self) -> bool {
+        matches!(self.state, State::Checking | State::Rechecking)
+            && self.place() == self.pipeline().judged_from()
+    }
+
     /// Whether the required checks passed in the step right behind it.
     fn has_just_passed_the_required_checks(&self) -> bool {
         let behind = self.place().checked_sub(1);

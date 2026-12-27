@@ -92,6 +92,7 @@ mod run_changes;
 mod run_claim;
 mod run_listeners;
 mod run_orders;
+mod run_pictures;
 mod run_questions;
 mod run_reviewers;
 mod run_start;
@@ -130,6 +131,8 @@ mod files_tests;
 mod moved_mid_pass_tests;
 #[cfg(test)]
 mod run_orders_tests;
+#[cfg(test)]
+mod run_pictures_tests;
 #[cfg(test)]
 mod sending_tests;
 #[cfg(test)]
@@ -246,6 +249,7 @@ pub use run_asking::RunAsking;
 pub use run_changes::RunChangesKept;
 pub use run_listeners::{ListenInput, ListenerOrders, RunListeners};
 pub use run_orders::{RunControl, RunOrderAsk, RunOrders, ShownOrder};
+pub use run_pictures::{PictureAnnounced, RunPictures};
 pub use run_questions::{QuestionChannel, RunAnswer, RunQuestion, RunQuestions};
 pub use run_reviewers::{ReviewersSaid, RunReviewers};
 pub use run_steps::{RunFeed, RunSteps, StepsTaken};
@@ -340,6 +344,8 @@ pub struct UseCases {
     pub run_steps: RunSteps,
     /// See [`RunChangesKept`].
     pub run_changes: RunChangesKept,
+    /// See [`RunPictures`].
+    pub run_pictures: RunPictures,
     /// See [`RunReviewers`].
     pub run_reviewers: RunReviewers,
     /// See [`RunWordsKept`].
@@ -586,6 +592,7 @@ impl UseCases {
             subtasks: Subtasks::new(deps),
             run_steps: RunSteps::new(deps),
             run_changes: RunChangesKept::new(deps),
+            run_pictures: RunPictures::new(deps),
             run_reviewers: RunReviewers::new(deps),
             run_words: RunWordsKept::new(deps),
             run_listeners: RunListeners::new(deps, asks.clone()),

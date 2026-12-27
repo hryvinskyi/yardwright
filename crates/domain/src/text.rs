@@ -12,6 +12,12 @@ pub(crate) fn is_slug(value: &str, max_len: usize, extra: &[char]) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || extra.contains(&c))
 }
 
+/// Whether `text` is a SHA-256 as yw writes it: 64 lowercase hexadecimal digits.
+pub(crate) fn is_sha256(text: &str) -> bool {
+    let hex = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    text.len() == 64 && text.bytes().all(hex)
+}
+
 /// Whether `value` contains a control character (NUL, newline, tab, escape and the like).
 pub(crate) fn has_control(value: &str) -> bool {
     value.chars().any(char::is_control)

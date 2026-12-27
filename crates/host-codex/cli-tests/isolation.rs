@@ -13,7 +13,7 @@ use yw_domain::ids::ItemId;
 use yw_domain::project::ProjectSlug;
 use yw_domain::radar::BranchName;
 use yw_run::{Questions, Run, RunKey, Spent, Step, Workplace};
-use yw_run_local::{Progress, RunFile};
+use yw_run_local::{Pictures, Progress, RunFile};
 use yw_test_server::{Person, TestServer, two_repositories};
 
 use crate::support::succeeded;
@@ -171,6 +171,9 @@ impl Sandbox {
             why: String::new(),
             changes: Vec::new(),
             by_template: None,
+            pictures: Pictures::default(),
+            views: Vec::new(),
+            no_views: String::new(),
         };
         let record = json!({
             "title": "Skip refunds of zero",

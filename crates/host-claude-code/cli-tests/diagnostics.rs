@@ -43,7 +43,7 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
     let state = lab.root.path().join("fresh-state");
     settings(
         &lab,
-        "reviewer = 'codex'\n[run.implementer_profile]\nmodel = 'example-model'\n[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'",
+        "reviewer = 'codex'\n[run.implementer_profile]\nmodel = 'example-model'\n[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'\n[[run.views]]\nname = 'cart'\ncommand = 'false'",
     );
     write(&lab.bin, "codex", "#!/bin/sh\ntouch launched-codex\n");
     fs::set_permissions(lab.bin.join("codex"), fs::Permissions::from_mode(0o700)).unwrap();
@@ -63,6 +63,11 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
     assert_eq!(doctor["checkout"]["signed_in"], true);
     assert_eq!(preflight["settings"]["status"], "verified");
     assert_eq!(preflight["checks"]["required"], 1);
+    assert_eq!(preflight["checks"]["views"], 1);
+    assert_eq!(
+        preflight["checks"]["stages"]["views"],
+        serde_json::json!(["cart"])
+    );
     assert_eq!(preflight["checks"]["status"], "live_only");
     assert_eq!(preflight["dependencies"]["git"]["status"], "verified");
     assert_eq!(

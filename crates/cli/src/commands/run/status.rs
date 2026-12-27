@@ -1,7 +1,5 @@
 //! The listing of the runs on this machine, each settled and told to the server on the way.
 
-use std::time::Duration;
-
 use serde::Serialize;
 use tokio::sync::OnceCell;
 
@@ -12,14 +10,14 @@ use super::super::item_files;
 use super::super::journal::Journal;
 use super::super::journal::envelope::{NewerRun, Unread};
 use super::super::journal::record::Record;
-use super::super::report::{LAST_WORD, ReportedWork, SETTLING, is_due};
+use super::super::report::{LastWord, ReportedWork, is_unheard, settle_in_turn};
 use super::printed;
 use super::reviewed::{Seen, waits_for_a_review};
 use super::saved::principal;
 use super::telling::{
     NewerSummary, Summary, newer_line, newer_summary, standing_line, summary, write_stages,
 };
-use crate::context::Context;
+use crate::context::{Connection, Context};
 use crate::failure::Failure;
 
 /// A run that the listing names.
@@ -109,8 +107,13 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
     });
     // Asked for by the first run that needs it, and once: a server away for one is away for all.
     let connection = OnceCell::new();
-    let mut patience = LAST_WORD;
-    for journal in &journals {
+    let mut patience = LastWord::WITHOUT_PICTURES;
+    // The run that was told of longest ago has its turn first: one that takes all the time there is
+    // keeps the others back once.
+    let mut in_turn: Vec<&Journal> = journals.iter().collect();
+    in_turn.sort_by_cached_key(|journal| journal.last_told());
+    let mut settled = Vec::new();
+    for journal in in_turn {
         let Ok(mut current) = journal.read() else {
             continue;
         };
@@ -138,16 +141,17 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         } else {
             None
         };
-        if seen.is_none() && (patience.is_zero() || !is_due(journal, &current)) {
+        settled.push(journal);
+        if seen.is_none() && (patience.is_over() || !is_unheard(journal, &current)) {
             continue;
         }
         // What was seen is not lost to a process that only tells the server of the run.
-        let held_for = if seen.is_some() {
-            SETTLING
+        let driving = if seen.is_some() {
+            settle_in_turn(journal).await
         } else {
-            Duration::ZERO
+            journal.settle()
         };
-        let driving = match journal.settle_within(held_for).await {
+        let driving = match driving {
             Ok(Some(driving)) => driving,
             Ok(None) => continue,
             Err(error) => {
@@ -168,9 +172,16 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
             if let Some(seen) = seen {
                 seen.settle(connection, journal, &mut record).await?;
             }
-            if !patience.is_zero() && is_due(journal, &record) {
+            if !patience.is_over() && is_unheard(journal, &record) {
                 patience = ReportedWork::new(connection, journal, driving).finish(patience);
             }
+        }
+    }
+    settled.retain(|journal| journal.wants_pictures());
+    if !settled.is_empty() {
+        let server = connection.get_or_init(|| async { ctx.connect().await.ok() });
+        if let Some(connection) = server.await {
+            send_pictures(connection, settled);
         }
     }
     let listed: Vec<Listed> = journals.iter().filter_map(Listed::now).collect();
@@ -183,4 +194,12 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         texts.join("\n")
     });
     Ok(())
+}
+
+/// Sends the pictures that the server waits for of the runs in `journals`, one run after the other.
+fn send_pictures(connection: &Connection, journals: Vec<&Journal>) {
+    LastWord::PICTURES.one_by_one(journals, |journal, patience| {
+        let telling = ReportedWork::to_tell(connection, journal);
+        telling.map_or(patience, |telling| telling.finish(patience))
+    });
 }

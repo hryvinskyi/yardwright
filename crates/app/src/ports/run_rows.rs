@@ -101,9 +101,10 @@ pub trait RunRows: Send {
         run: &RunKey,
         changes: &RunChanges,
     ) -> StoreResult<()>;
-    /// Deletes the steps of up to `most` runs past their date, with what they changed and what was
-    /// said to them; how many runs lost anything. What was said to a run that never ended stays until
-    /// it is as old as the silence `past` names.
+    /// Deletes the steps of up to `most` runs past their date, with what they changed, what was said
+    /// to them and what their pictures hold; how many runs lost anything. Of such a picture it stays
+    /// known that it was kept. What was said to a run that never ended stays until it is as old as the
+    /// silence `past` names.
     async fn delete_old_run_steps(
         &mut self,
         project: ProjectId,
@@ -111,7 +112,7 @@ pub trait RunRows: Send {
         most: u32,
     ) -> StoreResult<u64>;
     /// Deletes what `member` alone may read of their runs: the steps, what the runs changed, what was
-    /// said to them, and each story that is not shared.
+    /// said to them, and each story that is not shared, with its pictures.
     async fn delete_run_steps_of(
         &mut self,
         project: ProjectId,

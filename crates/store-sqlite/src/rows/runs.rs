@@ -490,6 +490,9 @@ impl RunRows for SqliteTx {
                           WHERE s.project_id = runs.project_id AND s.run = runs.run) \
                   OR EXISTS (SELECT 1 FROM run_changes c \
                              WHERE c.project_id = runs.project_id AND c.run = runs.run) \
+                  OR EXISTS (SELECT 1 FROM run_pictures p \
+                             WHERE p.project_id = runs.project_id AND p.run = runs.run \
+                             AND p.missing IS NULL) \
                   OR EXISTS (SELECT 1 FROM run_words w \
                              WHERE w.project_id = runs.project_id AND w.run = runs.run \
                              AND (runs.ended_at IS NOT NULL OR w.said_at < ?3))) \
@@ -505,6 +508,8 @@ impl RunRows for SqliteTx {
             for gone in [
                 "DELETE FROM run_steps WHERE project_id = ?1 AND run = ?2",
                 "DELETE FROM run_changes WHERE project_id = ?1 AND run = ?2",
+                "UPDATE run_pictures SET content = NULL, missing = 'old' \
+                 WHERE project_id = ?1 AND run = ?2 AND missing IS NULL",
             ] {
                 let gone = sqlx::query(gone)
                     .bind(int(project.get())?)
@@ -536,6 +541,9 @@ impl RunRows for SqliteTx {
              (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
             "DELETE FROM run_changes WHERE project_id = ?1 AND run IN \
              (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
+            "DELETE FROM run_pictures WHERE project_id = ?1 AND run IN \
+             (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2 \
+              AND json_extract(story, '$.shared') IS NOT 1)",
             "UPDATE runs SET story = NULL WHERE project_id = ?1 AND member_id = ?2 \
              AND json_extract(story, '$.shared') IS NOT 1",
         ] {

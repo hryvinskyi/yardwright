@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use yw_domain::review::PrRef;
 use yw_domain::run::story::Story;
-use yw_run::{Account, Checks, Layout, Workplace, public_story, work_title};
-use yw_run_local::{GhForge, Rounds, RunSettings};
+use yw_run::{Account, Checks, Layout, Looks, SaidView, Workplace, public_story, work_title};
+use yw_run_local::{CaptionedView, GhForge, Progress, Rounds, RunSettings};
 
 use super::super::journal::record::Record;
 use super::publication::forge_failure;
@@ -30,7 +30,8 @@ pub(super) fn told_of_the_work(
         .iter()
         .map(|check| check.name.clone())
         .collect();
-    let story = public_story(title, &told.why, &told.changes, &passed, &private);
+    let looks = looks_of(told);
+    let story = public_story(title, &told.why, &told.changes, &passed, looks, &private);
     let account = settings.describe.then(|| {
         // A journal from before this was written down leaves it to the setting.
         let by_template = told.by_template.unwrap_or(settings.pull_request.template);
@@ -44,6 +45,24 @@ pub(super) fn told_of_the_work(
         )
     });
     (account, story)
+}
+
+/// How the change looks at the commit that passed the required checks, which is the one that is
+/// published: a picture of any other commit shows other work.
+fn looks_of<'a>(told: &'a Progress) -> Looks<'a> {
+    let Some(head) = told.run.checked_head() else {
+        return Looks::default();
+    };
+    let shown = |view: &'a CaptionedView| SaidView {
+        name: &view.name,
+        caption: &view.caption,
+        before: told.pictures.before(&view.name).cloned(),
+        after: told.pictures.after(&view.name, head),
+    };
+    Looks {
+        views: told.views.iter().map(shown).collect(),
+        no_views: &told.no_views,
+    }
 }
 
 pub(super) fn issue_numbers(

@@ -64,6 +64,7 @@ use super::news::NewsRows;
 use super::notes::NoteRows;
 use super::outbox::{TrackerActionRows, TrackerStateRows};
 use super::run_orders::RunOrderRows;
+use super::run_pictures::RunPictureRows;
 use super::run_rows::RunRows;
 use super::search::ItemIndexRows;
 use super::subtasks::SubtaskRows;
@@ -146,6 +147,7 @@ pub trait Tx:
     + SlotRows
     + WorktreeRows
     + RunRows
+    + RunPictureRows
     + RunOrderRows
     + DeliveryRows
     + RaisedRows

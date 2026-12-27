@@ -14,12 +14,13 @@ use yw_domain::item::SendingKey;
 use yw_domain::review::PrRef;
 use yw_domain::run::words::{RunWords, SaidToRun};
 use yw_run::{
-    AgentProgram, AgentSession, Answer, Exit, Failure, Invocation, ItemBrief, Limits, Money, Order,
-    Pipeline, Report, Run, Said, Spent, State, Step, TakenUp, Work, read_report, read_review,
+    AgentProgram, AgentSession, Answer, Exit, Failure, FilesAtHand, Invocation, ItemBrief, Limits,
+    Money, Order, Pipeline, Report, Run, Said, Spent, State, Step, TakenUp, Work, read_report,
+    read_review,
 };
 use yw_run_local::{
-    Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Progress, Publisher, Rounds, RunFile,
-    RunSettings, Words,
+    Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Pictures, Progress, Publisher, Rounds,
+    RunFile, RunSettings, Words,
 };
 
 use crate::publish::{GH, fixture_forge};
@@ -37,9 +38,12 @@ mod round_merges;
 #[path = "round_steps.rs"]
 mod round_steps;
 
+#[path = "views.rs"]
+mod views;
+
 /// An agent that runs a script, numbering its calls and keeping each prompt, the session it was told
-/// to go on with and the kind of its work in `log`. It answers what the script printed: as a review when it was
-/// asked for one. Each call costs a thousandth of a dollar.
+/// to go on with, the kind of its work and the folders it may read in `log`. It answers what the
+/// script printed: as a review when it was asked for one. Each call costs a thousandth of a dollar.
 struct Scripted {
     log: PathBuf,
     script: String,
@@ -58,7 +62,7 @@ impl Scripted {
             .join(HOOKS_SEEN);
         let script = format!(
             "log='{}'\nif [ -f \"$log/hooks\" ]; then touch '{}'; fi\nn=$(( $(cat \"$log/count\" 2>/dev/null || echo 0) + 1 ))\necho $n > \"$log/count\"\n\
-             cat > \"$log/prompt-$n\"\necho \"$1\" > \"$log/session-$n\"\necho \"$2\" > \"$log/work-$n\"\ncase $n in\n{cases}\nesac\n",
+             cat > \"$log/prompt-$n\"\necho \"$1\" > \"$log/session-$n\"\necho \"$2\" > \"$log/work-$n\"\necho \"$3\" > \"$log/readable-$n\"\ncase $n in\n{cases}\nesac\n",
             log.display(),
             proof.display()
         );
@@ -82,6 +86,11 @@ impl Scripted {
     /// What it was allowed to do.
     fn work(&self, call: u32) -> String {
         self.told(&format!("work-{call}"))
+    }
+
+    /// The folders outside its tree that it was let read, one in a line.
+    fn readable(&self, call: u32) -> String {
+        self.told(&format!("readable-{call}"))
     }
 
     fn told(&self, name: &str) -> String {
@@ -112,6 +121,8 @@ impl AgentProgram for Scripted {
             Work::Answer { .. } => "answer",
             Work::Review => "review",
         };
+        let readable = order.readable.iter();
+        let readable = readable.map(|folder| folder.to_string_lossy());
         Invocation {
             program: "sh".to_owned(),
             arguments: vec![
@@ -120,6 +131,7 @@ impl AgentProgram for Scripted {
                 "agent".into(),
                 session.unwrap_or_default().into(),
                 work.into(),
+                readable.collect::<Vec<_>>().join("\n").into(),
             ],
             input: order.prompt.to_owned(),
         }
@@ -235,6 +247,8 @@ struct Factory {
     /// The commit its work begins at, when it has a pull request already.
     began_at: Option<CommitSha>,
     shown: Option<CommitSha>,
+    /// The files of its item.
+    files: Option<FilesAtHand>,
 }
 
 impl Factory {
@@ -262,6 +276,7 @@ impl Factory {
             desk: Desk::default(),
             began_at: None,
             shown: None,
+            files: None,
         }
     }
 
@@ -326,7 +341,7 @@ impl Factory {
             id: ItemId(42),
             title: "Skip refunds of zero",
             text: "Refunds of zero are charged.",
-            files: None,
+            files: self.files.as_ref(),
         };
         rounds
             .work(&item, progress, &mut |progress| {
@@ -379,6 +394,9 @@ fn not_begun(run: Run) -> Progress {
         reply: String::new(),
         replies: 0,
         by_template: None,
+        pictures: Pictures::default(),
+        views: Vec::new(),
+        no_views: String::new(),
     }
 }
 

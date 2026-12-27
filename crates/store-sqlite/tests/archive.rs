@@ -36,7 +36,7 @@ mod archive {
     const COMES: ProjectId = ProjectId(30);
 
     /// The tables a project's move leaves out. Every other table of the schema moves.
-    const LEFT_BEHIND: [&str; 20] = [
+    const LEFT_BEHIND: [&str; 21] = [
         "_sqlx_migrations",
         "item_text",
         "item_text_words",
@@ -49,6 +49,7 @@ mod archive {
         "run_changes",
         "run_listeners",
         "run_orders",
+        "run_pictures",
         "run_question_deliveries",
         "run_question_opt_ins",
         "run_question_send_times",
@@ -681,6 +682,7 @@ mod archive {
              DROP TABLE run_question_deliveries; \
              DROP TABLE run_question_opt_ins; \
              DROP TABLE run_question_send_times; \
+             DROP TABLE run_pictures; \
              DROP TABLE run_changes; \
              DROP TABLE run_words; \
              DROP TABLE run_steps; \

@@ -2,35 +2,32 @@
 //! so that no commit takes them. Whoever holds the folder may read them and is kept from changing
 //! them by mistake.
 
-use std::fs::{self, DirBuilder, OpenOptions, Permissions};
-use std::io::{self, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
+use std::io;
 use std::path::{Path, PathBuf};
+
+use crate::private_files::PrivateFiles;
 
 /// Where the copies are in the folder of a run's records.
 const FOLDER: &str = "item-files";
 
-/// What a copy is called while it is written.
-const UNFINISHED: &str = "unfinished";
-
 /// The folder of a run's copies.
 #[derive(Debug, Clone)]
 pub struct ItemFiles {
-    folder: PathBuf,
+    files: PrivateFiles,
 }
 
 impl ItemFiles {
     /// The copies kept beside `records`, the folder of a run's records.
     pub fn beside(records: &Path) -> Self {
         Self {
-            folder: records.with_file_name(FOLDER),
+            files: PrivateFiles::at(records.with_file_name(FOLDER)),
         }
     }
 
     /// The folder by the path it is configured at, whether it is there or not and links on the way or
     /// not.
     pub(crate) fn configured(&self) -> &Path {
-        &self.folder
+        self.files.configured()
     }
 
     /// The folder by the path a program started elsewhere finds it at, no link on the way.
@@ -38,13 +35,12 @@ impl ItemFiles {
     /// # Errors
     /// An [`io::Error`] when it is not there.
     pub fn folder(&self) -> io::Result<PathBuf> {
-        fs::canonicalize(&self.folder)
+        self.files.folder()
     }
 
     /// Whether the copy `name` is there, `size` bytes long.
     pub fn has(&self, name: &str, size: u64) -> bool {
-        fs::symlink_metadata(self.folder.join(name))
-            .is_ok_and(|copy| copy.is_file() && copy.len() == size)
+        self.files.size(name) == Some(size)
     }
 
     /// Writes the copy `name`, which appears whole or not at all and can only be read then.
@@ -52,25 +48,7 @@ impl ItemFiles {
     /// # Errors
     /// An [`io::Error`] when the folder or the copy cannot be written.
     pub fn put(&self, name: &str, content: &[u8]) -> io::Result<()> {
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&self.folder)?;
-        fs::set_permissions(&self.folder, Permissions::from_mode(0o700))?;
-        let unfinished = self.folder.join(UNFINISHED);
-        if let Err(error) = fs::remove_file(&unfinished)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            return Err(error);
-        }
-        let mut copy = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o400)
-            .open(&unfinished)?;
-        copy.write_all(content)?;
-        fs::rename(&unfinished, self.folder.join(name))?;
-        fs::set_permissions(&self.folder, Permissions::from_mode(0o500))
+        self.files.put(name, content)
     }
 
     /// Removes the copy `name`; one that is not there is no failure.
@@ -78,16 +56,7 @@ impl ItemFiles {
     /// # Errors
     /// An [`io::Error`] when it cannot be removed; it can be tried again.
     pub fn take_out(&self, name: &str) -> io::Result<()> {
-        let taken =
-            fs::set_permissions(&self.folder, Permissions::from_mode(0o700)).and_then(|()| {
-                let taken = fs::remove_file(self.folder.join(name));
-                fs::set_permissions(&self.folder, Permissions::from_mode(0o500))?;
-                taken
-            });
-        match taken {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        }
+        self.files.take_out(name)
     }
 
     /// Removes every copy; none left is no failure.
@@ -95,18 +64,17 @@ impl ItemFiles {
     /// # Errors
     /// An [`io::Error`] when they cannot be removed; it can be tried again.
     pub fn remove(&self) -> io::Result<()> {
-        let removed = fs::set_permissions(&self.folder, Permissions::from_mode(0o700))
-            .and_then(|()| fs::remove_dir_all(&self.folder));
-        match removed {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        }
+        self.files.remove()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt as _;
+
     use super::*;
+    use crate::private_files::UNFINISHED;
 
     #[test]
     fn copies_can_only_be_read_and_go_together() {

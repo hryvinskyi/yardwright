@@ -390,6 +390,10 @@ pub fn router(
     let files = Router::new()
         .route("/v1/items/{id}/files", post(routes::files::attach))
         .route("/v1/items/{id}/files/{file}", get(routes::files::open))
+        .route(
+            "/v1/runs/{run}/pictures/{sha256}",
+            put(routes::run_pictures::send),
+        )
         .merge(ui::files::routes(state.clone()));
     within(options.timeout, api)
         .merge(within(options.files.timeout, files))

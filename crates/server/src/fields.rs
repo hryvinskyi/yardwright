@@ -19,6 +19,7 @@ use yw_domain::ids::{
 use yw_domain::report::MachineId;
 use yw_domain::run::RunKey;
 use yw_domain::run::listener::RunMachine;
+use yw_domain::run::view::PictureDigest;
 use yw_domain::session::{CheckoutToken, HostName};
 
 use crate::error::ApiError;
@@ -178,6 +179,17 @@ pub fn can_be_kept(at: OffsetDateTime) -> bool {
 /// [`ApiError::invalid_field`] for any other text.
 pub fn run_in_path(text: &str) -> Result<RunKey, ApiError> {
     parse("run", text, made_run)
+}
+
+/// The picture of a run a path segment names. Text that is no digest names none.
+///
+/// # Errors
+/// The not-found refusal for text that is not a SHA-256 in lowercase hexadecimal digits.
+pub fn picture_in_path(text: &str) -> Result<PictureDigest, ApiError> {
+    PictureDigest::parse(text).map_err(|_| {
+        let missing = format!("there is no picture '{text}' of that run");
+        ApiError::new(axum::http::StatusCode::NOT_FOUND, "not_found", &missing)
+    })
 }
 
 /// The run a text names, in the form of the keys yw makes.

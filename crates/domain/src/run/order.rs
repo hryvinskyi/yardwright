@@ -17,7 +17,7 @@ use crate::claim::Claim;
 use crate::ids::{ItemId, MemberId, RunOrderId};
 use crate::radar::BranchName;
 use crate::session::{CheckoutToken, HostName};
-use crate::text::string_value;
+use crate::text::{is_sha256, string_value};
 
 /// What an item says to do: the SHA-256 of its title, its summary, the areas it will probably touch
 /// and which files it has of its own, in 64 lowercase hexadecimal digits. An agent acts on them, so
@@ -37,8 +37,7 @@ impl ItemDigest {
     /// # Errors
     /// [`ItemDigestError`] when the text breaks the rule above.
     pub fn parse(text: &str) -> Result<Self, ItemDigestError> {
-        let hex = |byte: u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte);
-        if text.len() == 64 && text.bytes().all(hex) {
+        if is_sha256(text) {
             Ok(Self(text.to_owned()))
         } else {
             Err(ItemDigestError)

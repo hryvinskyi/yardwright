@@ -79,19 +79,25 @@ fn missing_external_evidence_blocks_push_for_the_checked_commit() {
 
 #[test]
 fn a_different_policy_is_refused_before_resumed_work() {
-    let lab = lab(true);
-    fs::write(lab.bin.join("crash-check"), "").unwrap();
-    let item = lab.item(57, "Skip refunds of zero");
-    let crashed = lab.yw(&["run", &item]);
-    let key = Lab::key(&crashed);
-    assert!(!crashed.status.success());
-    assert_eq!(lab.calls("implement"), 1);
-    append(&lab, "[[run.checks]]\nname = 'changed'\ncommand = 'true'\n");
-    let resumed = lab.yw(&["run", "resume", &key]);
-    assert!(!resumed.status.success(), "{}", text(&resumed.stdout));
-    assert!(text(&resumed.stderr).contains("policy changed"));
-    assert_eq!(lab.calls("review"), 0);
-    assert_eq!(lab.creates(), 0);
+    for changed in [
+        "[[run.checks]]\nname = 'changed'\ncommand = 'true'\n",
+        "[[run.views]]\nname = 'changed'\ncommand = 'true'\n",
+    ] {
+        let lab = lab(true);
+        fs::write(lab.bin.join("crash-check"), "").unwrap();
+        let item = lab.item(57, "Skip refunds of zero");
+        let crashed = lab.yw(&["run", &item]);
+        let key = Lab::key(&crashed);
+        assert!(!crashed.status.success());
+        assert_eq!(lab.calls("implement"), 1);
+        append(&lab, changed);
+        let resumed = lab.yw(&["run", "resume", &key]);
+        let why = text(&resumed.stderr);
+        assert!(!resumed.status.success(), "{}", text(&resumed.stdout));
+        assert!(why.contains("policy changed"), "{changed}: {why}");
+        assert_eq!(lab.calls("review"), 0);
+        assert_eq!(lab.creates(), 0);
+    }
 }
 
 #[test]

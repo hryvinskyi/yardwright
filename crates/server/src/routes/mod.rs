@@ -27,6 +27,7 @@ pub mod run_asks;
 pub mod run_changes;
 pub mod run_listeners;
 pub mod run_orders;
+pub mod run_pictures;
 pub mod run_questions;
 pub mod run_reviewers;
 pub mod run_words;

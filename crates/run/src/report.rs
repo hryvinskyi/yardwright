@@ -10,9 +10,30 @@ use yw_domain::run::questions::{Question, Questions, QuestionsError};
 use crate::agent::Said;
 
 /// The JSON schema an implementer's closing answer is asked to meet. Every property is required and
-/// none may be added, which is what a provider that enforces schemas takes. `why` and `changes` have
-/// no limit here: a long one is shortened where it is shown, and costs no answer.
-pub const IMPLEMENT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["title","why","changes","summary","assumptions","questions","reply"],"properties":{"title":{"type":"string"},"why":{"type":"string"},"changes":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"},"assumptions":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,"required":["question","choices"],"properties":{"question":{"type":"string","maxLength":300},"choices":{"type":"array","maxItems":4,"items":{"type":"string","maxLength":100}}}}},"reply":{"type":"string"}}}"#;
+/// none may be added, which is what a provider that enforces schemas takes. `why`, `changes`, `views`
+/// and `no_views` have no limit here: what is too long is shortened where it is shown, and costs no
+/// answer. The schema is the same for every run, so it says itself when there are no views to name.
+pub const IMPLEMENT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["title","why","changes","summary","assumptions","questions","reply","views","no_views"],"properties":{"title":{"type":"string"},"why":{"type":"string"},"changes":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"},"assumptions":{"type":"array","items":{"type":"string"}},"questions":{"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,"required":["question","choices"],"properties":{"question":{"type":"string","maxLength":300},"choices":{"type":"array","maxItems":4,"items":{"type":"string","maxLength":100}}}}},"reply":{"type":"string"},"views":{"type":"array","description":"The views that show the change. Leave it empty when the work names no list of pictures.","items":{"type":"object","additionalProperties":false,"required":["name","caption"],"properties":{"name":{"type":"string"},"caption":{"type":"string"}}}},"no_views":{"type":"string","description":"Why no view shows the change. Leave it empty when the work names no list of pictures."}}}"#;
+
+/// A view that an implementer names as what shows its work, in its own words.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+pub struct NamedView {
+    /// The name it gave; nobody checked yet that there is such a view.
+    pub name: String,
+    /// What to look at. Empty when the program gave no words.
+    #[serde(default)]
+    pub caption: String,
+}
+
+impl NamedView {
+    /// The view without the space around its words.
+    fn trimmed(self) -> Self {
+        Self {
+            name: self.name.trim().to_owned(),
+            caption: self.caption.trim().to_owned(),
+        }
+    }
+}
 
 /// The work an implementer did.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -30,6 +51,10 @@ pub struct Report {
     pub assumptions: Vec<String>,
     /// What only those who run the work need to know. Empty when the program gave none.
     pub reply: String,
+    /// The views that show the change, in its order. Empty when the program named none.
+    pub views: Vec<NamedView>,
+    /// Why there is nothing to see of the change. Empty when the program gave no reason.
+    pub no_views: String,
 }
 
 impl Report {
@@ -81,6 +106,10 @@ struct Written {
     questions: Vec<Question>,
     #[serde(default)]
     reply: String,
+    #[serde(default)]
+    views: Vec<NamedView>,
+    #[serde(default)]
+    no_views: String,
 }
 
 /// Reads an implementer's closing answer: [`Said::Asked`] when it asks anything, else
@@ -100,6 +129,8 @@ pub fn read_report(text: &str) -> Result<Said, ReportUnreadable> {
         summary: written.summary.trim().to_owned(),
         reply: written.reply.trim().to_owned(),
         assumptions: saying_something(&written.assumptions),
+        views: written.views.into_iter().map(NamedView::trimmed).collect(),
+        no_views: written.no_views.trim().to_owned(),
     }))
 }
 

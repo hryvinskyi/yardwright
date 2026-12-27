@@ -17,6 +17,7 @@ use self::receipts::{Receipt, Receipts};
 use super::journal::Journal;
 use super::journal::envelope::Unread;
 use super::journal::record::Record;
+use super::report::settle_in_turn;
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 
@@ -27,8 +28,8 @@ pub(super) async fn run(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     if let Some(newer) = journal.newer() {
         return Err(newer.refusal());
     }
-    let _locked = journal
-        .settle()
+    let _locked = settle_in_turn(&journal)
+        .await
         .map_err(receipts::failure)?
         .ok_or_else(|| {
             Failure::refused(

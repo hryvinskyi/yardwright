@@ -127,7 +127,8 @@ impl FileRows for MemoryTx {
 
     async fn files_size(&mut self, project: ProjectId) -> StoreResult<u64> {
         let files = self.files_where(project, |_| true);
-        Ok(files.iter().map(|file| file.size).sum())
+        let attached: u64 = files.iter().map(|file| file.size).sum();
+        Ok(attached + self.work.runs.pictures.size(project))
     }
 
     async fn put_on_note(

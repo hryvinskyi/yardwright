@@ -40,6 +40,8 @@ mod review_claim_recovery;
 mod run_files;
 #[path = "run_reports.rs"]
 mod run_reports;
+#[path = "run_views.rs"]
+mod run_views;
 #[path = "work_recovery.rs"]
 mod work_recovery;
 

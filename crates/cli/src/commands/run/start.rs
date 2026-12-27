@@ -11,7 +11,7 @@ use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::{Run, RunKey};
-use yw_run_local::Progress;
+use yw_run_local::{Pictures, Progress};
 
 use super::super::item_files;
 use super::super::journal::Journal;
@@ -281,6 +281,9 @@ impl InitialRun {
                 why: String::new(),
                 changes: Vec::new(),
                 by_template: None,
+                pictures: Pictures::default(),
+                views: Vec::new(),
+                no_views: String::new(),
             },
             preparing_tree: None,
             lease: None,
