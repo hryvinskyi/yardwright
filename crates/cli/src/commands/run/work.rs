@@ -126,20 +126,17 @@ async fn tell(
 ) -> Result<(), Failure> {
     match record.progress.run.state().clone() {
         State::WaitingForAnswer(questions) => {
-            match ask(connection, journal, record, &questions).await {
-                Ok(()) => record.told = true,
-                Err(failure) => {
-                    tracing::debug!(
-                        code = failure.code,
-                        "the questions could not be put on the item"
-                    );
-                    journal.note("question_handoff_pending");
-                }
+            if let Err(failure) = ask(connection, journal, record, &questions).await {
+                tracing::debug!(
+                    code = failure.code,
+                    "the questions could not be put on the item"
+                );
+                journal.note("question_handoff_pending");
             }
             Ok(())
         }
         State::WaitingForPerson(pull_request) => {
-            taken_up::leave_standing(connection, trees, journal, record, ctx).await?;
+            taken_up::leave_standing(connection, trees, journal, record, false, ctx).await?;
             if record.publication.is_some() {
                 return release_tree(connection, trees, journal, record, ctx).await;
             }

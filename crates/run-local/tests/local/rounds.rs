@@ -377,6 +377,7 @@ fn not_begun(run: Run) -> Progress {
         summary: String::new(),
         assumptions: Vec::new(),
         reply: String::new(),
+        replies: 0,
         by_template: None,
     }
 }

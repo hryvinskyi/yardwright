@@ -166,6 +166,7 @@ impl Sandbox {
             summary: String::new(),
             assumptions: Vec::new(),
             reply: String::new(),
+            replies: 0,
             title: String::new(),
             why: String::new(),
             changes: Vec::new(),

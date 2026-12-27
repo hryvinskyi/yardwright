@@ -65,6 +65,7 @@ fn an_answer_is_read_from_an_agent_that_only_reads_and_tells_nothing_of_a_change
     assert_eq!(tree_of(&factory), (base, String::new()));
     let told_of_it = Progress {
         reply: "No network.".to_owned(),
+        replies: 1,
         session: progress.session.clone(),
         ..not_begun(progress.run.clone())
     };

@@ -74,7 +74,7 @@ impl Rounds<'_> {
             Ok(report) => report,
             Err(step) => return (step, spent),
         };
-        progress.reply.clone_from(&report.reply);
+        progress.hear(&report);
         let text = answer_of(&report, &private);
         (self.leave_with(text, progress, spent), spent)
     }

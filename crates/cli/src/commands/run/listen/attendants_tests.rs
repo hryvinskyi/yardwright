@@ -45,13 +45,22 @@ fn a_run_that_the_answer_ended_is_told_to_be_over_and_not_to_go_on() {
 #[test]
 fn a_failure_of_a_run_that_answered_and_keeps_its_item_is_told_apart_since_nothing_tries_it_again()
 {
+    let dir = tempfile::tempdir().unwrap();
+    let mut attendants = Attendants::new(dir.path().to_owned());
+    let run = RunKey::parse("r-0123456789ab").unwrap();
     let why = || "The server does not answer.".to_owned();
-    let told = |now: Option<&Record>| not_done(Aim::Answer, now, why());
-    let failed = News::Failed(Aim::Answer, why());
-    assert_eq!(told(Some(&asking(1, true))), failed);
-    assert_eq!(told(None), failed);
-    let kept = News::KeepsItem(why());
-    assert_eq!(told(Some(&sample::answered(false))), kept);
+    let failed = || Some(News::Failed(Aim::Answer, why()));
+    let kept = || Some(News::KeepsItem(why()));
+    // The server is away for the answer and then for the item, which is told in the same words.
+    for (now, told) in [
+        (None, failed()),
+        (Some(asking(1, true)), None),
+        (Some(sample::answered(false)), kept()),
+        (Some(sample::answered(false)), None),
+    ] {
+        let news = attendants.failed(&run, Aim::Answer, 1, why(), now.as_ref());
+        assert_eq!(news, told);
+    }
 }
 
 #[test]

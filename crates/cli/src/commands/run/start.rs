@@ -277,6 +277,7 @@ impl InitialRun {
                 summary: String::new(),
                 assumptions: Vec::new(),
                 reply: String::new(),
+                replies: 0,
                 why: String::new(),
                 changes: Vec::new(),
                 by_template: None,

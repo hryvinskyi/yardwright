@@ -122,6 +122,34 @@ pub(super) fn summary(record: &Record) -> Summary<'_> {
 
 /// One line for the run: its key, its item, where it stands, what it took.
 pub(super) fn line(record: &Record) -> String {
+    line_with(record, advice(record))
+}
+
+/// The same of a run that may be `driven`: the process at it does by itself what is left to do.
+pub(super) fn standing_line(record: &Record, is_driven: bool) -> String {
+    if is_driven {
+        line_with(record, "")
+    } else {
+        line(record)
+    }
+}
+
+/// What there is to do about a run that no process is at and that has something left to do.
+fn advice(record: &Record) -> &'static str {
+    match record.progress.run.state() {
+        State::WaitingForAnswer(_) if !record.told => ", resume to put it there",
+        State::Answered if record.hands_over() => ", resume to finish",
+        State::WaitingForPerson(_) => {
+            let text_is_due = !record.text_of.is_empty();
+            ci::advice(record)
+                .or_else(|| text_is_due.then_some(", resume to renew its text"))
+                .unwrap_or_default()
+        }
+        _ => "",
+    }
+}
+
+fn line_with(record: &Record, advice: &str) -> String {
     let run = &record.progress.run;
     let minutes = run.spent().worked().whole_minutes();
     let cost = run.spent().cost().map_or_else(
@@ -170,7 +198,7 @@ pub(super) fn line(record: &Record) -> String {
     };
     let reason = serde_json::to_string(&summary.reason).unwrap_or_default();
     format!(
-        "{}  #{}  {}{pending}  {minutes} min, {cost}, {} fix rounds, {tokens} tokens, reason {reason}, cleanup {}",
+        "{}  #{}  {}{advice}{pending}  {minutes} min, {cost}, {} fix rounds, {tokens} tokens, reason {reason}, cleanup {}",
         run.key().as_str(),
         run.item(),
         describe(record),
@@ -197,7 +225,7 @@ pub(super) fn stands_elsewhere(was: &Run, now: &Run) -> bool {
 }
 
 /// Where a run stands, as a person reads it: with the step it is at, when its pipeline is one of its
-/// own.
+/// own. What to do about it is not in here, for a log and a process at work say this too.
 pub(in crate::commands::run) fn describe(record: &Record) -> String {
     let step = record
         .progress
@@ -222,7 +250,7 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
             if record.text_of.is_empty() {
                 ""
             } else {
-                "; its text still tells of an earlier commit, resume to retry"
+                "; its text still tells of an earlier commit"
             },
             record
                 .progress
@@ -233,9 +261,9 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
                     unfinished(why, record)
                 )),
         ),
-        State::WaitingForAnswer(_) if !record.told => format!(
-            "has something to ask you that is not known to be on its item, resume to put it there{step}"
-        ),
+        State::WaitingForAnswer(_) if !record.told => {
+            format!("has something to ask you that is not known to be on its item{step}")
+        }
         State::WaitingForAnswer(questions) => match questions.all().len() {
             1 => format!("waits for your answer to its question{step}"),
             many => format!("waits for your answer to its {many} questions{step}"),
@@ -244,7 +272,7 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
         State::Rejected(pull_request) => format!("{pull_request} was closed without a merge"),
         State::Failed(failure) => failed(failure, record.safe_diagnostics),
         State::Answered if record.hands_over() => {
-            "answered; its item is not handed over to you yet, resume to finish".to_owned()
+            "answered; its item is not handed over to you yet".to_owned()
         }
         State::Answered => "answered in a note on its item, without a pull request".to_owned(),
         other => {
@@ -262,7 +290,7 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
 pub(super) fn at_rest(record: &Record) -> String {
     let run = &record.progress.run;
     match run.state() {
-        State::Answered => format!("Run {} {}", run.key(), describe(record)),
+        State::Answered => format!("Run {} {}{}", run.key(), describe(record), advice(record)),
         state => format!("Run {} is {}", run.key(), state.name()),
     }
 }

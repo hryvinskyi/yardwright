@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
-use yw_domain::run::step::StepText;
 use yw_run::{Bringing, Run, State, Step, TakenUp};
 use yw_run_local::{CheckedPrStatus, GhForge, Programs, RunSettings, Standing, Trees};
 
@@ -22,7 +21,7 @@ use super::claims::verify_claims;
 use super::destination::GH;
 use super::layout::{checkout_of, runs_root};
 use super::policy::{is_reviewed, pin_policy, saved_settings};
-use super::questions::lift_question;
+use super::questions::{lift_question, said_beside};
 use super::rescue::rescue_work;
 use super::resume::Aim;
 use super::reviewed::reconcile_review;
@@ -232,12 +231,15 @@ async fn work_for(
 
 /// Gives the pull request back to its person as it was last published when work on it ended there.
 /// Whether that work was cut short: what there is of it is kept on the run's local branch. An agent
-/// that was only asked something adds nothing to what was kept there before.
+/// that was only asked something adds nothing to what was kept there before. What the agent said is
+/// printed, of work that was cut short only when it `was_heard` in this stretch: its last words may be
+/// of an earlier one.
 pub(super) async fn leave_standing(
     connection: &Connection,
     trees: &Trees,
     journal: &Journal,
     record: &mut Record,
+    was_heard: bool,
     ctx: &Context,
 ) -> Result<bool, Failure> {
     if !ended_on_standing(record) {
@@ -249,13 +251,11 @@ pub(super) async fn leave_standing(
     }
     // Work that was not owed may have been brought together with what the pull request got.
     record.kept = kept(record, trees);
-    if !cut_short {
-        if let Some(reply) = StepText::said(&record.progress.reply) {
-            println!("Its agent answered: {}", reply.start());
-        }
-        if record.kept.is_some() {
-            println!("The work it left before is on its branch and not in the pull request yet.");
-        }
+    if let Some(said) = said_beside(record).filter(|_| was_heard || !cut_short) {
+        print!("{said}");
+    }
+    if !cut_short && record.kept.is_some() {
+        println!("The work it left before is on its branch and not in the pull request yet.");
     }
     lift_question(connection, journal, record, "ended").await?;
     record.publication = record.standing.take();

@@ -16,7 +16,7 @@ use yw_run_local::Outputs;
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::found::Found;
-use super::telling::{line, summary, write_stages};
+use super::telling::{summary, write_stages};
 use crate::context::Context;
 use crate::failure::Failure;
 
@@ -57,7 +57,7 @@ pub fn log(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
             }
             text.push_str(&events);
             write_stages(&mut text, &run.record);
-            let _ = writeln!(text, "{}", line(&run.record));
+            let _ = writeln!(text, "{}", run.line());
             write_outputs(&mut text, key, &outputs);
             text
         },

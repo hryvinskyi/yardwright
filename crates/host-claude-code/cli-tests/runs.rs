@@ -338,6 +338,10 @@ fn an_agent_that_asks_waits_on_the_item_for_the_answer_and_goes_on_with_it() {
     );
     let key = Lab::key(&asked);
     assert!(out.contains(&format!("yw run answer {key}")), "{out}");
+    let log = text(&lab.yw(&["run", "log", &key]).stdout);
+    let unsent = "has something to ask you that is not known to be on its item\n";
+    assert_eq!(log.matches(unsent).count(), 1, "{log}");
+    assert!(!log.contains("resume"), "{log}");
     let waiting = lab.item_json(&item);
     assert_ne!(waiting["claim"], Value::Null, "the run keeps its claim");
     let holds = &waiting["context"]["holds"];

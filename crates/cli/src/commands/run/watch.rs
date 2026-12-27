@@ -221,7 +221,6 @@ async fn post_question(
     };
     if !record.told {
         ask(connection, journal, &mut record, &questions).await?;
-        record.told = true;
         checkpoint(journal, &record)?;
         print!("{}", what_is_asked(&record).unwrap_or_default());
     }

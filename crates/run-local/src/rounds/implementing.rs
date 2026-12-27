@@ -111,7 +111,8 @@ impl Rounds<'_> {
         let step = match self.report_of(answer.said, progress.session.is_some(), &private) {
             Ok(report) => {
                 // What the agent says of its turn is told whatever becomes of the commit.
-                progress.reply.clone_from(&report.reply);
+                progress.hear(&report);
+                let run = &progress.run;
                 let message = match assignment {
                     Assignment::Item
                     | Assignment::NextStep

@@ -1550,10 +1550,12 @@ Everything else is folded at the end: the run and the commit it checked, the wor
 choices the implementer made and its full summary. When the implementer told neither a why nor a change, the body
 starts with its summary, its choices and the names of the checks, and nothing is folded.
 
-What the implementer says of its turn, such as why it left a finding or what it could not run, goes to the reviewer and
-stays in the run's journal (`reply` in `run.json`). yw cuts the paths of the worktree, the checkout, the item's files,
-the run's records and your home directory out of the text, changes phrases that would close an issue, and notifies
-nobody the text names.
+What the implementer says of its turn, such as why it left a finding or what it could not run, goes to the reviewer. You
+alone find it among the steps of the run, however the run went on or ended after it. The last of it stays in the run's
+journal (`reply` in `run.json`).
+
+yw cuts the paths of the worktree, the checkout, the item's files, the run's records and your home directory out of the
+title and the body, changes phrases that would close an issue, and notifies nobody they name.
 
 After a fix round the run rewrites the text only if nobody has edited it. If GitHub refuses that, the run's line says so
 and `yw run resume <run>` tries again.

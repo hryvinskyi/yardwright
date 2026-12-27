@@ -17,14 +17,18 @@ use super::printed;
 use super::reviewed::{Seen, waits_for_a_review};
 use super::saved::principal;
 use super::telling::{
-    NewerSummary, Summary, line, newer_line, newer_summary, summary, write_stages,
+    NewerSummary, Summary, newer_line, newer_summary, standing_line, summary, write_stages,
 };
 use crate::context::Context;
 use crate::failure::Failure;
 
 /// A run that the listing names.
 enum Listed {
-    Run(Box<Record>),
+    Run {
+        record: Box<Record>,
+        /// Whether another process is at it.
+        is_driven: bool,
+    },
     /// One of a newer yw, which is left as it is and of which the server is told nothing.
     Newer(NewerRun),
 }
@@ -38,21 +42,39 @@ enum ListedSummary<'a> {
 }
 
 impl Listed {
-    fn run(record: Record) -> Self {
-        Self::Run(Box::new(record))
+    /// The run of `journal` as it stands now; `None` when it cannot be read. Who is at it is asked
+    /// first, so that the record holds all that a process did before it ended.
+    fn now(journal: &Journal) -> Option<Self> {
+        let is_driven = journal.driver().is_some();
+        match journal.read() {
+            Ok(mut record) => {
+                if !is_driven {
+                    record.interrupt_stage();
+                }
+                Some(Self::Run {
+                    record: Box::new(record),
+                    is_driven,
+                })
+            }
+            Err(Unread::Newer(newer)) => Some(Self::Newer(newer)),
+            Err(Unread::Broken(error)) => {
+                tracing::debug!(%error, run = %journal.key(), "a run's journal could not be read");
+                None
+            }
+        }
     }
 
     fn summary(&self) -> ListedSummary<'_> {
         match self {
-            Self::Run(record) => ListedSummary::Run(summary(record)),
+            Self::Run { record, .. } => ListedSummary::Run(summary(record)),
             Self::Newer(newer) => ListedSummary::Newer(newer_summary(newer)),
         }
     }
 
     fn text(&self) -> String {
         match self {
-            Self::Run(record) => {
-                let mut shown = line(record);
+            Self::Run { record, is_driven } => {
+                let mut shown = standing_line(record, *is_driven);
                 shown.push('\n');
                 write_stages(&mut shown, record);
                 shown
@@ -85,26 +107,17 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         let state = StateDir::new(locations.state_dir(), &key);
         Journal::all(state.runs(), &principal(ctx))
     });
-    let mut listed = Vec::new();
     // Asked for by the first run that needs it, and once: a server away for one is away for all.
     let connection = OnceCell::new();
     let mut patience = LAST_WORD;
-    for journal in journals {
-        let mut current = match journal.read() {
-            Ok(record) => record,
-            Err(Unread::Newer(newer)) => {
-                listed.push(Listed::Newer(newer));
-                continue;
-            }
-            Err(Unread::Broken(error)) => {
-                tracing::debug!(%error, run = %journal.key(), "a run's journal could not be read");
-                continue;
-            }
+    for journal in &journals {
+        let Ok(mut current) = journal.read() else {
+            continue;
         };
         if journal.driver().is_none() {
             current.interrupt_stage();
-            item_files::clear(&journal, &current);
-            printed::delete_old(&journal, &current);
+            item_files::clear(journal, &current);
+            printed::delete_old(journal, &current);
         }
         let waits = waits_for_a_review(&current);
         let turn = waits
@@ -117,7 +130,6 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
             .flatten();
         // The process whose turn it is needs the hold on the run next, and says all that is due.
         if waits && turn.is_none() {
-            listed.push(Listed::run(current));
             continue;
         }
         let seen = if waits {
@@ -126,8 +138,7 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         } else {
             None
         };
-        if seen.is_none() && (patience.is_zero() || !is_due(&journal, &current)) {
-            listed.push(Listed::run(current));
+        if seen.is_none() && (patience.is_zero() || !is_due(journal, &current)) {
             continue;
         }
         // What was seen is not lost to a process that only tells the server of the run.
@@ -138,13 +149,9 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         };
         let driving = match journal.settle_within(held_for).await {
             Ok(Some(driving)) => driving,
-            Ok(None) => {
-                listed.push(Listed::run(current));
-                continue;
-            }
+            Ok(None) => continue,
             Err(error) => {
                 tracing::debug!(error = %error, "a run's journal could not be locked");
-                listed.push(Listed::run(current));
                 continue;
             }
         };
@@ -159,14 +166,14 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         let server = connection.get_or_init(|| async { ctx.connect().await.ok() });
         if let Some(connection) = server.await {
             if let Some(seen) = seen {
-                seen.settle(connection, &journal, &mut record).await?;
+                seen.settle(connection, journal, &mut record).await?;
             }
-            if !patience.is_zero() && is_due(&journal, &record) {
-                patience = ReportedWork::new(connection, &journal, driving).finish(patience);
+            if !patience.is_zero() && is_due(journal, &record) {
+                patience = ReportedWork::new(connection, journal, driving).finish(patience);
             }
         }
-        listed.push(Listed::run(record));
     }
+    let listed: Vec<Listed> = journals.iter().filter_map(Listed::now).collect();
     let summaries: Vec<_> = listed.iter().map(Listed::summary).collect();
     ctx.printer.show(&summaries, || {
         if listed.is_empty() {

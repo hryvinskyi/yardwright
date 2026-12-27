@@ -35,12 +35,13 @@ fn wait_for(lab: &Lab, file: &str) {
 
 /// Has run `key` go on with what it was told and stops it while an agent is at `piece` of the work:
 /// `implement`, once something is written, or `review`.
-fn cut_short(lab: &Lab, key: &str, piece: &str) {
-    cut_short_at(lab, &["run", "resume", key], piece);
+fn cut_short(lab: &Lab, key: &str, piece: &str) -> String {
+    cut_short_at(lab, &["run", "resume", key], piece)
 }
 
-/// Stops the run that `command` has go on, while an agent is at `piece` of the work.
-fn cut_short_at(lab: &Lab, command: &[&str; 3], piece: &str) {
+/// Stops the run that `command` has go on, while an agent is at `piece` of the work. What that command
+/// printed.
+fn cut_short_at(lab: &Lab, command: &[&str; 3], piece: &str) -> String {
     let hangs = lab.bin.join(format!("hang-{piece}"));
     fs::write(&hangs, "").unwrap();
     let again = lab
@@ -55,6 +56,7 @@ fn cut_short_at(lab: &Lab, command: &[&str; 3], piece: &str) {
     let out = text(&again.wait_with_output().unwrap().stdout);
     assert!(out.contains("its work was stopped"), "{out}");
     fs::remove_file(hangs).unwrap();
+    out
 }
 
 /// The branch checked out in `tree`; empty when there is none.
@@ -217,7 +219,8 @@ fn a_run_that_gave_up_goes_on_from_the_work_it_left_once_it_is_told_how() {
     );
     assert!(out.contains("not in the pull request yet"), "{out}");
     tell(&lab, &key, "What is missing?");
-    cut_short(&lab, &key, "implement");
+    let out = cut_short(&lab, &key, "implement");
+    assert!(!out.contains("used up."), "said again: {out}");
     let again = lab.yw(&["run", "bring-in-base", &key]);
     let out = text(&again.stdout);
     assert!(out.contains("holds its base as it is now"), "{out}");

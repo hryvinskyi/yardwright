@@ -4,9 +4,12 @@ use serde_json::json;
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
-use yw_run::{Check, Checks, Expect, Limits, Pipeline, Run, RunKey, Spent, Step, Workplace};
+use yw_domain::review::PrRef;
+use yw_run::{
+    Check, Checks, Decision, Expect, Limits, Pipeline, Review, Run, RunKey, Spent, Step, Workplace,
+};
 
-use super::journal::record::Record;
+use super::journal::record::{CiOutcome, CiRecord, Record};
 
 /// The record of a run of item 1, with item 2 beside it, after `steps`.
 pub(super) fn record(steps: Vec<Step>, safe: bool) -> Record {
@@ -61,6 +64,36 @@ pub(super) fn answered(told: bool) -> Record {
     let new = new_run().following(pipeline);
     let mut record = record_of(new, place(), "widgets", vec![said], true);
     record.told = told;
+    record
+}
+
+/// The record of a run whose pull request waits for its person. A wait for the forge's checks ended as
+/// `outcome` says, and the text there is one of an earlier commit when it is `text_due`.
+pub(super) fn published(outcome: CiOutcome, text_due: bool) -> Record {
+    let pull = PrRef::parse("acme/widgets#7").unwrap();
+    let steps = vec![
+        Step::Implemented,
+        checked(&[true]),
+        Step::Reviewed(Review::new(Decision::Approve, Vec::new()).unwrap()),
+        Step::Published(pull.clone()),
+    ];
+    let head = "b".repeat(40);
+    let target = json!({
+        "run": "r-0123456789ab", "repository": "acme/widgets", "base": "main",
+        "branch": "alice/1-work", "head": head, "items": [1], "issues": [], "checks": 1,
+    });
+    let mut record = record(steps, true);
+    record.ci = Some(CiRecord {
+        outcome: Some(outcome),
+        ..CiRecord::of(CommitSha::parse(&head).unwrap())
+    });
+    record.publication = serde_json::from_value(json!({
+        "target": target, "phase": {"found": {"pull": pull, "created": true}},
+    }))
+    .unwrap();
+    if text_due {
+        record.text_of = vec![serde_json::from_value(target).unwrap()];
+    }
     record
 }
 

@@ -65,6 +65,10 @@ pub struct Progress {
     /// What it last said to those who run the work, which no reader of the repository is shown.
     #[serde(default)]
     pub reply: String,
+    /// How many of its closing answers were taken, each with a reply of its own. A reply can repeat the
+    /// words of the one before.
+    #[serde(default)]
+    pub replies: u32,
     /// Whether the implementer was given the repository's template for pull requests, which it fills
     /// with its summary; `None` in a journal from before that was written down, and until the first
     /// round.
@@ -73,6 +77,12 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// Takes what `report` says to those who run the work, whatever becomes of the rest of it.
+    fn hear(&mut self, report: &Report) {
+        self.reply.clone_from(&report.reply);
+        self.replies = self.replies.saturating_add(1);
+    }
+
     /// Takes over how `report` tells the whole change, in place of all an earlier one told of it.
     fn tell(&mut self, report: Report) {
         self.title = report.title;

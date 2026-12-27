@@ -20,6 +20,7 @@ use super::layout::{checkout_of, runs_root};
 use super::policy::{
     check_recorded_worktree, is_reviewed, pin_policy, require_recorded_worktree, saved_settings,
 };
+use super::refusals::unwritable;
 use super::saved::{checkpoint, lock_run, principal, read};
 use super::stepping::{broken, limit_reached, settle};
 use super::stop::stop_on_signals;
@@ -223,6 +224,7 @@ fn how_to_answer(run: &Run) -> String {
 /// Puts the agent's questions on the item, as a note, and holds the item for a person meanwhile,
 /// so that it leaves everybody's ready list. The claim and the tree stay. An answer that is to be
 /// approved stands on the item before its approval is asked: nobody approves what they cannot read.
+/// The run is written down as told once all of it is there.
 pub(super) async fn ask(
     connection: &Connection,
     journal: &Journal,
@@ -230,6 +232,7 @@ pub(super) async fn ask(
     questions: &Questions,
 ) -> Result<(), Failure> {
     if record.hold.is_some() {
+        record.told = true;
         return Ok(());
     }
     if record.progress.run.waits_for_approval() {
@@ -252,7 +255,11 @@ pub(super) async fn ask(
         return Err(question_unconfirmed());
     };
     record.hold = Some(hold.id);
-    checkpoint(journal, record)
+    record.told = true;
+    let key = record.progress.run.key();
+    journal
+        .write(record)
+        .map_err(|error| unwritable(key, &error))
 }
 
 pub(super) async fn lift_question(

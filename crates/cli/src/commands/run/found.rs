@@ -9,6 +9,7 @@ use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
 use super::super::journal::record::Record;
 use super::refusals::no_run;
+use super::telling::standing_line;
 use crate::context::Context;
 use crate::failure::Failure;
 
@@ -50,6 +51,11 @@ impl Found {
     /// What its programs printed.
     pub fn outputs(&self) -> Outputs {
         Outputs::of(&self.journal.records())
+    }
+
+    /// The line that says where it stands.
+    pub fn line(&self) -> String {
+        standing_line(&self.record, self.is_driven)
     }
 
     /// Whether a process is still at what was started at `stage`.

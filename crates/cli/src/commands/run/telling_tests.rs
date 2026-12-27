@@ -4,7 +4,8 @@ use serde_json::{Value, json};
 use yw_run::{Check, Checks, Expect, Questions, Step};
 
 use super::*;
-use crate::commands::run::sample::{answered, followed, record};
+use crate::commands::run::journal::record::CiOutcome;
+use crate::commands::run::sample::{answered, followed, published, record};
 
 #[test]
 fn a_run_with_a_pipeline_of_its_own_is_told_with_the_step_it_stands_on() {
@@ -35,7 +36,7 @@ fn a_run_with_a_pipeline_of_its_own_is_told_with_the_step_it_stands_on() {
         ),
         (
             asked(false),
-            "has something to ask you that is not known to be on its item, resume to put it there (reproduce, step 1 of 7 of bug)",
+            "has something to ask you that is not known to be on its item (reproduce, step 1 of 7 of bug)",
             reproduce,
         ),
     ] {
@@ -46,11 +47,54 @@ fn a_run_with_a_pipeline_of_its_own_is_told_with_the_step_it_stands_on() {
 }
 
 #[test]
+fn only_a_run_no_process_is_at_says_to_resume_it_for_what_it_has_left_to_do() {
+    let mut unasked = followed(vec![Step::Asked(
+        Questions::new(vec!["Which rate?".to_owned()]).unwrap(),
+    )]);
+    let mut asked = unasked.clone();
+    (unasked.told, asked.told) = (false, true);
+    for (record, advice) in [
+        (unasked, Some(" of bug), resume to put it there  ")),
+        (answered(false), Some("to you yet, resume to finish  ")),
+        (asked, None),
+        (answered(true), None),
+        (
+            published(CiOutcome::TimedOut, false),
+            Some("no answer in time, resume to wait for its checks again  "),
+        ),
+        (
+            published(CiOutcome::Interrupted, false),
+            Some("needs a person, resume once the check has run  "),
+        ),
+        (
+            published(CiOutcome::Accepted, true),
+            Some("an earlier commit, resume to renew its text  "),
+        ),
+        (
+            published(CiOutcome::TimedOut, true),
+            Some("an earlier commit, resume to wait for its checks again  "),
+        ),
+        (published(CiOutcome::Accepted, false), None),
+        (published(CiOutcome::Refused, false), None),
+    ] {
+        let left_alone = standing_line(&record, false);
+        assert_eq!(left_alone.contains("resume"), advice.is_some());
+        assert!(
+            left_alone.contains(advice.unwrap_or_default()),
+            "{left_alone}"
+        );
+        for untold in [standing_line(&record, true), describe(&record)] {
+            assert!(!untold.contains("resume"), "{untold}");
+        }
+    }
+}
+
+#[test]
 fn a_run_that_answered_says_where_its_answer_is_or_that_its_item_is_yet_to_be_handed_over() {
     for (told, stands, reason) in [
         (
             false,
-            "answered; its item is not handed over to you yet, resume to finish",
+            "answered; its item is not handed over to you yet",
             "handover_pending",
         ),
         (

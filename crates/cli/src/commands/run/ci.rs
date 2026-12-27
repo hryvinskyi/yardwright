@@ -527,32 +527,50 @@ pub(super) fn state(record: &Record) -> Option<Followed<'_>> {
     })
 }
 
-/// What the run's line adds about the forge's checks.
-pub(super) fn describe(record: &Record) -> &'static str {
-    let Some(ci) = record.ci.as_ref().filter(|ci| {
+/// The checks of the forge on a pull request that waits for its person.
+fn waited_for(record: &Record) -> Option<&CiRecord> {
+    record.ci.as_ref().filter(|ci| {
         published(record).is_some_and(|(target, _)| target.head == ci.head)
             && matches!(record.progress.run.state(), State::WaitingForPerson(_))
-    }) else {
+    })
+}
+
+/// Whether the settings have something said on the pull request that `ci` does not know to be there.
+fn owes_comment(record: &Record, ci: &CiRecord) -> bool {
+    !ci.commented && settings_of(record).is_some_and(|settings| settings.comment.is_some())
+}
+
+/// What there is to do, once nobody is at the run, about how the wait for the forge's checks ended. It
+/// names what it is about: other words may stand between the checks and it.
+pub(super) fn advice(record: &Record) -> Option<&'static str> {
+    let ci = waited_for(record)?;
+    match ci.outcome? {
+        CiOutcome::Accepted if owes_comment(record, ci) => Some(", resume to post the comment"),
+        CiOutcome::Interrupted => Some(", resume once the check has run"),
+        CiOutcome::TimedOut => Some(", resume to wait for its checks again"),
+        CiOutcome::Accepted | CiOutcome::Refused | CiOutcome::OtherCommit => None,
+    }
+}
+
+/// What the run's line adds about the forge's checks.
+pub(super) fn describe(record: &Record) -> &'static str {
+    let Some(ci) = waited_for(record) else {
         return "";
     };
     match ci.outcome {
         Some(CiOutcome::Accepted) if ci.commented => {
             ": its checks accepted the commit and the comment was posted"
         }
-        Some(CiOutcome::Accepted)
-            if settings_of(record).is_some_and(|settings| settings.comment.is_some()) =>
-        {
-            ": its checks accepted the commit, but the comment is not posted; resume to retry"
+        Some(CiOutcome::Accepted) if owes_comment(record, ci) => {
+            ": its checks accepted the commit, but the comment is not posted"
         }
         Some(CiOutcome::Accepted) => ": its checks accepted the commit",
         Some(CiOutcome::Refused) if ci.with_base.is_some() => {
             ": its checks refuse the commit with the base brought in"
         }
         Some(CiOutcome::Refused) => ": its checks refuse the commit",
-        Some(CiOutcome::Interrupted) => {
-            ": a check on it was cancelled or needs a person; resume once it has run"
-        }
-        Some(CiOutcome::TimedOut) => ": its checks gave no answer in time; resume to wait again",
+        Some(CiOutcome::Interrupted) => ": a check on it was cancelled or needs a person",
+        Some(CiOutcome::TimedOut) => ": its checks gave no answer in time",
         Some(CiOutcome::OtherCommit) => {
             ": somebody pushed another commit, which the run left alone"
         }

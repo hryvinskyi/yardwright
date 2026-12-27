@@ -91,6 +91,7 @@ async fn drive_once(
     ctx: &Context,
 ) -> Result<Driven, Failure> {
     record.interrupt_stage();
+    let replies = record.progress.replies;
     record.progress.run.go_on();
     ready::end_at_a_limit(journal, &mut record)?;
     let (began, deadline) = ready::time_for(&record)?;
@@ -127,7 +128,9 @@ async fn drive_once(
         agents.go_on(&mut record).await?;
     }
     pull_request::publish(&stretch, &mut record).await?;
-    let left = taken_up::leave_standing(connection, trees, journal, &mut record, ctx).await?;
+    let was_heard = record.progress.replies != replies;
+    let left =
+        taken_up::leave_standing(connection, trees, journal, &mut record, was_heard, ctx).await?;
     if record.publication.is_some() {
         pull_request::hand_over(&stretch, &mut record).await?;
         if handoff::handoffs_complete(&record) {

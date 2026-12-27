@@ -29,7 +29,7 @@ pub(super) enum Aim {
 }
 
 /// What became of a run that asked something.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum News {
     /// Its question is on its item.
     Asked,
@@ -65,11 +65,10 @@ struct Attendant {
 /// The last process that did not do what it was for.
 #[derive(Debug)]
 struct Tried {
-    aim: Aim,
     turn: u32,
     at: Instant,
-    /// Why, when that was told.
-    why: Option<String>,
+    /// What was told of it, when anything was.
+    told: Option<News>,
 }
 
 impl Attendants {
@@ -156,10 +155,9 @@ impl Attendants {
             // Without an answer, or with another process at the run, there is nothing to tell.
             if ended.is_ok_and(|status: ExitStatus| status.success()) {
                 let tried = Tried {
-                    aim,
                     turn,
                     at: Instant::now(),
-                    why: None,
+                    told: None,
                 };
                 self.tried.insert(run, tried);
             } else {
@@ -181,17 +179,16 @@ impl Attendants {
         why: String,
         now: Option<&Record>,
     ) -> Option<News> {
+        let news = not_done(aim, now, why);
         let tried = Tried {
-            aim,
             turn,
             at: Instant::now(),
-            why: Some(why.clone()),
+            told: Some(news.clone()),
         };
         let before = self.tried.insert(run.clone(), tried);
-        let is_known = before.is_some_and(|before| {
-            before.aim == aim && before.turn == turn && before.why.as_ref() == Some(&why)
-        });
-        (!is_known).then(|| not_done(aim, now, why))
+        let is_known =
+            before.is_some_and(|before| before.turn == turn && before.told.as_ref() == Some(&news));
+        (!is_known).then_some(news)
     }
 }
 

@@ -64,12 +64,17 @@ fn key_of_the_run(lab: &Lab) -> String {
 /// Waits until the run looks at a check that still runs.
 #[track_caller]
 fn wait_until_asked(lab: &Lab) {
+    wait_until_there(&lab.bin.join("ci-asked"));
+    fs::remove_file(lab.bin.join("ci-asked")).unwrap();
+}
+
+#[track_caller]
+fn wait_until_there(file: &Path) {
     let started = Instant::now();
-    while !lab.bin.join("ci-asked").exists() {
+    while !file.exists() {
         assert!(started.elapsed() < Duration::from_secs(60), "never asked");
         std::thread::sleep(Duration::from_millis(50));
     }
-    fs::remove_file(lab.bin.join("ci-asked")).unwrap();
 }
 
 #[test]
@@ -180,11 +185,13 @@ fn a_refusal_the_agent_cannot_answer_is_not_sent_round_again() {
     );
     assert_eq!((lab.calls("implement"), lab.calls("review")), (2, 1));
     assert_eq!(said(&lab), [""; 0]);
-    let journal = fs::read_to_string(lab.journal(&Lab::key(&ran))).unwrap();
-    assert!(
-        journal.contains("Receipts are made elsewhere."),
-        "why nothing changed is lost"
-    );
+    let why = "Its agent answered: Receipts are made elsewhere.";
+    assert!(out.contains(why), "{out}");
+    let steps = lab.server.run_steps(&lab.alice, &Lab::key(&ran)).unwrap();
+    let reply = RunStepBody::Said {
+        text: StepText::of("Receipts are made elsewhere."),
+    };
+    assert_eq!(steps.iter().filter(|step| step.body == reply).count(), 1);
 }
 
 #[test]
@@ -280,12 +287,20 @@ fn a_refused_comment_is_retried_alone() {
     let item = lab.item(55, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
     let out = text(&ran.stdout);
-    assert!(out.contains("the comment is not posted"), "{out}");
+    assert!(
+        out.contains("the comment is not posted, resume to post the comment"),
+        "{out}"
+    );
     fs::remove_file(lab.bin.join("refuse-comment")).unwrap();
     let resumed = lab.yw(&["run", "resume", &Lab::key(&ran)]);
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));
     assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
     assert_eq!((lab.calls("implement"), lab.calls("review")), (1, 1));
+    let log = lab.yw(&["run", "log", &Lab::key(&ran), "--json"]).stdout;
+    let log: serde_json::Value = serde_json::from_slice(&log).unwrap();
+    let events = log["events"].to_string();
+    assert!(events.contains("the comment is not posted\""), "{events}");
+    assert!(!events.contains("resume to"), "{events}");
 }
 
 #[test]
@@ -606,6 +621,51 @@ fn a_refusal_read_after_the_worktree_was_given_back_is_left_to_the_person() {
         let settled = text(&lab.yw(&["run", "status"]).stdout);
         assert!(settled.contains("merged as acme/api#7"), "{run}: {settled}");
     }
+}
+
+/// Runs are listed in the order of their keys, and the listing takes as long as the forge does.
+#[test]
+fn a_run_is_listed_as_it_stands_once_the_forge_has_answered_about_every_run() {
+    let lab = watched("", "timeout = \"1s\"");
+    fs::write(lab.bin.join("ci-slow"), "").unwrap();
+    let mut keys =
+        [(62, "Skip refunds of zero"), (63, "Name the receipt")].map(|(issue, title)| {
+            let item = lab.item(issue, title);
+            Lab::key(&lab.yw(&["run", &item]))
+        });
+    keys.sort();
+    let taken = |key: &str| {
+        let driver = lab.journal(key).with_file_name("driver");
+        fs::write(&driver, std::process::id().to_string()).unwrap();
+        let hold = fs::File::open(driver).unwrap();
+        hold.try_lock().unwrap();
+        hold
+    };
+    let let_go_meanwhile = taken(&keys[0]);
+    let pause = lab.bin.join("pause-pr-read");
+    fs::write(&pause, "").unwrap();
+    let listing = lab
+        .process(&["run", "status"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_until_there(&lab.bin.join("reading-pr"));
+    let mut ended: serde_json::Value =
+        serde_json::from_slice(&fs::read(lab.journal(&keys[0])).unwrap()).unwrap();
+    ended["ci"]["outcome"] = "refused".into();
+    fs::write(lab.journal(&keys[0]), ended.to_string()).unwrap();
+    drop(let_go_meanwhile);
+    let taken_meanwhile = taken(&keys[1]);
+    fs::remove_file(pause).unwrap();
+    let listed = text(&listing.wait_with_output().unwrap().stdout);
+    drop(taken_meanwhile);
+    let line = |key: &str| listed.lines().find(|line| line.starts_with(key)).unwrap();
+    let (ended, driven) = (line(&keys[0]), line(&keys[1]));
+    assert!(ended.contains("its checks refuse the commit"), "{ended}");
+    assert!(
+        driven.contains("gave no answer in time  "),
+        "advice: {driven}"
+    );
 }
 
 #[test]

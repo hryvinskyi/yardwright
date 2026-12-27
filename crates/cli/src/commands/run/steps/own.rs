@@ -2,7 +2,7 @@
 
 use yw_domain::run::RunState;
 use yw_domain::run::step::{RunStepBody, StepLine, StepText};
-use yw_run::{Expect, Failure, Run, State, ToldStep};
+use yw_run::{Expect, Run, State, ToldStep};
 
 use super::super::journal::record::Record;
 
@@ -33,7 +33,7 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
                 text: StepText::of(said.text.as_str()),
             }),
     );
-    if before.is_some_and(|before| has_done_its_turn(before, now)) {
+    if before.is_some_and(|before| before.progress.replies != now.progress.replies) {
         let reply = StepText::said(&now.progress.reply);
         steps.extend(reply.map(|text| RunStepBody::Said { text }));
     }
@@ -61,22 +61,6 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
     steps.into_iter().map(told).collect()
 }
 
-/// Whether the agent at work in `was` said what it did, and asked nothing: its work is checked in
-/// `is`, it left the pull request as it was, or its answer stands and the run left the step. A turn
-/// that asked, was cut off or was given back leaves the run on the step it was on. A run that a limit
-/// ended keeps no step: that its agent was heard first shows by words it had not said before.
-fn has_done_its_turn(before: &Record, now: &Record) -> bool {
-    let (was, is) = (&before.progress.run, &now.progress.run);
-    matches!(was.state(), State::Implementing(_))
-        && match is.state() {
-            State::Checking | State::Answered => true,
-            State::WaitingForPerson(_) => is.unfinished().is_none(),
-            State::Implementing(_) | State::WaitingForAnswer(_) => is.step_now() != was.step_now(),
-            State::Failed(Failure::Limit(_)) => before.progress.reply != now.progress.reply,
-            _ => false,
-        }
-}
-
 /// The program at work in `state`.
 fn program(state: RunState, record: &Record) -> Option<StepLine> {
     let policy = record.policy.as_ref()?;
@@ -97,7 +81,7 @@ mod tests {
     use yw_domain::run::questions::Questions;
     use yw_domain::run::step::{HelperEnd, RunStepBody, StepId, StepLine, StepText};
     use yw_domain::run::words::{RunWords, SaidToRun};
-    use yw_run::{Run, RunKey, Spent, Step, StepSink, ToldStep};
+    use yw_run::{Failure, Run, RunKey, Spent, Step, StepSink, ToldStep};
 
     use super::{Record, own_steps};
     use crate::commands::run::journal::Journal;
@@ -191,73 +175,44 @@ mod tests {
         steps.iter().filter(|step| step.body == said).count()
     }
 
-    /// How often it is told when a run that is [`answering`] takes each of `steps`.
-    fn replies(asks: bool, steps: Vec<Step>) -> Vec<usize> {
-        let mut before = answering(asks);
-        before.progress.reply = REPLY.to_owned();
-        let mut told = Vec::new();
-        for step in steps {
-            let mut now = before.clone();
-            now.progress.run = now.progress.run.after(step, Spent::default()).unwrap();
-            told.push(told_replies(&before, &now));
-            before = now;
-        }
-        told
-    }
-
     #[test]
-    fn what_an_agent_says_beside_an_answer_is_told_once_for_each_time_the_step_was_done() {
-        let explained = || Step::Explained {
+    fn what_an_agent_says_beside_its_work_is_told_once_wherever_the_run_goes_from_there() {
+        let mut before = answering(true);
+        // A reply repeats the words of the one before: that it was said again still shows.
+        before.progress.reply = REPLY.to_owned();
+        let answer = |said| Step::Explained {
             text: "Each line is rounded by itself.".to_owned(),
-            said: None,
+            said,
         };
-        let given_back = Step::Explained {
-            text: "Each line is rounded by itself.".to_owned(),
-            said: Some(SaidToRun {
-                key: SendingKey::parse("w-1").unwrap(),
-                text: RunWords::parse("Name the files.").unwrap(),
-            }),
+        let words = SaidToRun {
+            key: SendingKey::parse("w-1").unwrap(),
+            text: RunWords::parse("Name the files.").unwrap(),
         };
         let asked = Questions::approval(&PipelineName::parse("fee").unwrap());
-        let answered = |words: &str| Step::Answered(words.to_owned());
-        let (steps, told): (Vec<_>, Vec<_>) = [
-            // It goes on to the next step.
-            (explained(), 1),
-            (Step::Asked(asked), 0),
-            (answered("The card's."), 0),
-            (Step::CutOff, 0),
-            (given_back, 0),
-            // It asks for the approval.
-            (explained(), 1),
-            (answered("Name the lines too."), 0),
-            (explained(), 1),
-            (answered("Approve"), 0),
-        ]
-        .into_iter()
-        .unzip();
-        assert_eq!(replies(true, steps), told);
-        // It ends with the answer.
-        assert_eq!(replies(false, vec![explained(), explained()]), [1, 1]);
-        let stopped = vec![explained(), Step::Stopped];
-        assert_eq!(replies(false, stopped), [1, 0]);
-    }
-
-    #[test]
-    fn what_an_agent_says_beside_the_answer_that_used_up_the_limits_is_told() {
-        let mut before = answering(true);
-        let mut now = before.clone();
-        let answer = Step::Explained {
-            text: "Each line is rounded by itself.".to_owned(),
-            said: None,
-        };
         let all_its_time = Spent::time(time::Duration::HOUR);
-        now.progress.run = now.progress.run.after(answer, all_its_time).unwrap();
-        assert!(!now.progress.run.state().is_open());
-        now.progress.reply = REPLY.to_owned();
-        assert_eq!(told_replies(&before, &now), 1);
-        // The limit ended the agent before it was heard: these are its words of an earlier turn.
-        before.progress.reply = REPLY.to_owned();
-        assert_eq!(told_replies(&before, &now), 0);
+        let failure = Failure::Broken("the commit failed".to_owned());
+        for (step, spent, was_heard) in [
+            (answer(None), Spent::default(), true),
+            // Its person said something meanwhile, and the step is done again.
+            (answer(Some(words)), Spent::default(), true),
+            (answer(None), all_its_time, true),
+            (Step::Failed(failure), Spent::default(), true),
+            (Step::Asked(asked), Spent::default(), false),
+            (Step::CutOff, Spent::default(), false),
+            (Step::Stopped, Spent::default(), false),
+            (Step::CutOff, all_its_time, false),
+        ] {
+            let mut now = before.clone();
+            now.progress.run = now.progress.run.after(step, spent).unwrap();
+            now.progress.replies += u32::from(was_heard);
+            let stands = now.progress.run.state();
+            assert_eq!(
+                told_replies(&before, &now),
+                usize::from(was_heard),
+                "{stands:?}"
+            );
+            assert_eq!(told_replies(&now, &now), 0, "{stands:?}");
+        }
     }
 
     #[test]
