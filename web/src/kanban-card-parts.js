@@ -1,13 +1,15 @@
 // @ts-check
 /**
  * What a card of the board and a row of the list have in common: the title that opens its window,
- * what the card says of itself, what it is part of, and the button of its menu.
+ * what the card says of itself, what it is part of, the box that marks it, and the button of its menu.
  */
 
 import { ageText } from './age-text.js';
 import { isPlainClick } from './inspect-input.js';
 import { addressOf } from './kanban-filter.js';
 import { CardMenu } from './kanban-menu.js';
+import { RUNS, placesIn } from './kanban-focus.js';
+import { canBeMarked } from './kanban-marks.js';
 import { decision, hasRun, reasonText, workLabel } from './kanban-card-work.js';
 import { orderLine, orderOn } from './kanban-orders.js';
 import { Amount, Anchor, Avatar, Icon, RunFacts, StateLabel, plural } from './kanban-parts.js';
@@ -33,6 +35,7 @@ export const PAGE = 20;
  * @property {boolean} writable
  * @property {import('./kanban-control.js').Known} control
  * @property {number | null} opened the item whose window is open
+ * @property {ReadonlySet<number>} marked the items marked to do one thing with
  * @property {OpenMenu | null} menu
  * @property {(menu: OpenMenu | null) => void} setMenu
  * @property {import('./kanban-menu.js').MenuActions} actions
@@ -116,6 +119,37 @@ export const PartOf = ({ parent, open }) => (parent === null
  * @returns {OpenMenu | null}
  */
 export const menuOf = ({ id }, row, { menu, opened }) => (menu?.id === id && menu.row === row && opened === null ? menu : null);
+
+/**
+ * The box that marks a card, for a member who may change something. Pressed with Shift it marks the cards
+ * from the last one marked to this one, when both stand in one column or in the list.
+ * @param {CardDrawing & { card: Card, row?: string }} props
+ */
+export const MarkBox = ({ card, row = '', kanban, writable, marked }) => (!writable || !canBeMarked(card) ? null : h('input', {
+  type: 'checkbox',
+  class: 'card__mark',
+  'aria-label': `Mark ${card.ticket.label}`,
+  checked: marked.has(card.id),
+  // Shift held with a press selects the text up to it.
+  onMouseDown: (/** @type {MouseEvent} */ event) => {
+    if (event.shiftKey) {
+      event.preventDefault();
+    }
+  },
+  onClick: (/** @type {MouseEvent} */ event) => {
+    const { currentTarget: box, shiftKey } = event;
+    const run = box instanceof HTMLElement ? box.closest(RUNS) : null;
+    const place = { key: row || String(card.id), id: card.id };
+    if (box instanceof HTMLElement) {
+      box.focus();
+    }
+    if (shiftKey && run !== null) {
+      kanban.markTo(placesIn(run), place.key);
+    } else {
+      kanban.mark(place);
+    }
+  },
+}));
 
 /**
  * The button of a card's menu, for a member who may change something.

@@ -10,17 +10,17 @@ import { useClaim } from './kanban-claim-form.js';
 import { DeleteNote } from './kanban-comment-forms.js';
 import { useDropZone } from './kanban-attach-view.js';
 import { RemoveFile } from './kanban-files.js';
-import { STOPS_ID, Why } from './kanban-form-parts.js';
+import { FormDialog } from './kanban-form-dialog.js';
+import { Why } from './kanban-form-parts.js';
 import { Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
 import { newItem } from './kanban-new-form.js';
 import { titleOfNew } from './kanban-new-item.js';
-import { useCloseBeside } from './kanban-beside.js';
 import { HoldItem, LiftHold, Reorder } from './kanban-queue-forms.js';
 import { apart, unlink, useLink, usePartOf, useWait, waitNoMore } from './kanban-relation-forms.js';
 import { DropPull, RecordPull } from './kanban-review-forms.js';
 import { aboutRun } from './kanban-run-forms.js';
 import { WriteTo } from './kanban-write-form.js';
-import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { h, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
 /** @typedef {import('./kanban-cards.js').Card} Card */
@@ -152,7 +152,6 @@ const DIALOGS = Object.freeze({
  * }} props
  */
 export function RequestDialog({ kanban, board, item, control, looked, brief, ask, id, pick }) {
-  const box = useRef(/** @type {HTMLDialogElement | null} */ (null));
   const form = useRef(/** @type {HTMLFormElement | null} */ (null));
   const dialog = DIALOGS[ask];
   const card = id === null ? null : kanban.card(id);
@@ -162,7 +161,6 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, ask
   const attaching = kanban.attaching(ask, id, pick);
   const { fields, stops, title = card?.title } = dialog.useFields({ board, id, card, item, pick, control, looked, brief, draft, similar, attaching });
   const { over, takes } = useDropZone(dialog.attaches === true ? attaching : null);
-  const beside = useCloseBeside(kanban.dismiss);
 
   /** Keeps what the form says now; the locked fields of a request on its way say nothing. */
   const keep = () => {
@@ -171,77 +169,34 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, ask
     }
   };
 
-  useLayoutEffect(() => {
-    const element = box.current;
-    element?.showModal();
-    const first = element?.querySelector('.dlg__body input[type="radio"]:checked:not(:disabled)')
-      ?? element?.querySelector('.dlg__body :is(input:not([type="hidden"]):not(:disabled), select, textarea)');
-    if (first instanceof HTMLElement) {
-      first.focus();
-    }
-    return () => element?.close();
-  }, []);
-
   return h(
-    'dialog',
+    FormDialog,
     {
-      ref: box,
-      class: `dlg${dialog.wide === true ? ' dlg--wide' : ''}`,
-      'aria-labelledby': 'kb-dialog-title',
-      onCancel: (/** @type {Event} */ event) => {
-        event.preventDefault();
-        kanban.dismiss();
-      },
-      ...beside,
-    },
-    h(
-      'form',
-      {
-        ref: form,
-        class: over ? 'is-over' : undefined,
-        ...takes,
-        onSubmit: (/** @type {SubmitEvent} */ event) => {
-          if (stops === null) {
-            keep();
-            onSubmit(event);
-          } else {
-            event.preventDefault();
-          }
+      title: dialog.title(subject?.label ?? '', pick, board.cards),
+      wide: dialog.wide,
+      send: dialog.send,
+      ends: dialog.ends,
+      busy,
+      stops,
+      close: kanban.dismiss,
+      putAway: {
+        words: 'Cancel',
+        run: () => {
+          kanban.forget(ask, id, pick);
+          kanban.dismiss();
         },
-        onInput: keep,
       },
-      h(
-        'div',
-        { class: 'dlg__head' },
-        h('h2', { id: 'kb-dialog-title' }, dialog.title(subject?.label ?? '', pick, board.cards)),
-        h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onClick: kanban.dismiss }, '×'),
-      ),
-      h(
-        'div',
-        { class: 'dlg__body' },
+      submit: (event) => {
+        keep();
+        onSubmit(event);
+      },
+      form: { ref: form, class: over ? 'is-over' : undefined, ...takes, onInput: keep },
+      children: [
         title === undefined ? null : h('p', { class: 'dlg__item' }, title),
         h(Lock, { busy, waits, children: fields }),
         h(Refusal, { why }),
-      ),
-      h(
-        'div',
-        { class: 'dlg__foot' },
-        h('button', {
-          type: 'button',
-          class: 'btn',
-          onClick: () => {
-            kanban.forget(ask, id, pick);
-            kanban.dismiss();
-          },
-        }, 'Cancel'),
-        h('button', {
-          type: 'submit',
-          class: `btn ${dialog.ends === true ? 'btn--bad' : 'btn--pri'}`,
-          disabled: busy,
-          ...(stops === null ? {} : { 'aria-disabled': 'true', 'aria-describedby': STOPS_ID }),
-        }, dialog.send),
-      ),
-    ),
+      ],
+    },
   );
 }
 

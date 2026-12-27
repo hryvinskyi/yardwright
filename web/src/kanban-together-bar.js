@@ -1,0 +1,35 @@
+// @ts-check
+/**
+ * The bar under the board while cards are marked: how many, and what can be done with them at once. An
+ * action that is not done with all of them says with how many.
+ */
+
+import { Hidden, plural } from './kanban-parts.js';
+import { markedCards, offered } from './kanban-together.js';
+import { h } from './preact.js';
+
+/**
+ * How many cards are marked is told in an element that stands there before the first one is: what comes
+ * into the page together with its words is not read out.
+ * @param {{ kanban: import('./kanban-store.js').Kanban, state: import('./kanban-store.js').KanbanState }} props
+ */
+export function TogetherBar({ kanban, state }) {
+  const cards = markedCards(state);
+  const none = cards.length === 0;
+  return h(
+    'div',
+    { class: none ? undefined : 'mark-bar' },
+    h('p', { role: 'status' }, none ? '' : `${plural(cards.length, 'card')} marked`),
+    none ? null : h('button', { type: 'button', class: 'mini', onClick: () => kanban.clearMarks() }, 'Clear'),
+    none ? null : h(
+      'div',
+      { class: 'acts', role: 'group', 'aria-label': 'Marked cards' },
+      offered(cards).map(({ act, count }) => h(
+        'button',
+        { key: act.id, type: 'button', class: 'btn', onClick: () => kanban.startTogether(act.id) },
+        act.label,
+        count === cards.length ? null : h('span', { class: 'mark-bar__of' }, h(Hidden, { children: ' for ' }), `${count} of ${cards.length}`),
+      )),
+    ),
+  );
+}

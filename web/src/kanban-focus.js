@@ -21,6 +21,15 @@ export const itemOf = (link) => Number(link.getAttribute('data-card'));
 /** The key of the row a link stands for; `''` for a card of a column. @param {HTMLElement} link @returns {string} */
 export const rowOf = (link) => link.getAttribute('data-row') ?? '';
 
+/** Where the card or the row of a link is drawn, as a mark names it. @param {HTMLElement} link @returns {import('./kanban-marks.js').Place} */
+export const drawnAt = (link) => ({ key: rowOf(link) || String(itemOf(link)), id: itemOf(link) });
+
+/** What cards, or rows, are drawn one after another: each column, or the whole list. */
+export const RUNS = '[data-column], [data-rows]';
+
+/** The places of the cards drawn in an element, in their order. @param {Element} within */
+export const placesIn = (within) => drawnLinks(within).map(drawnAt);
+
 /** The link of the card or the row that has the focus. @returns {HTMLElement | null} */
 export function focusedLink() {
   const link = document.activeElement?.closest('.card, .row')?.querySelector('[data-card]');

@@ -6,7 +6,7 @@
 
 import { ageText } from './age-text.js';
 import { clockText } from './clock-text.js';
-import { Meta, MoreButton, OpenCardMenu, PAGE, PartOf, ShowMore, TitleLink, counted } from './kanban-card-parts.js';
+import { MarkBox, Meta, MoreButton, OpenCardMenu, PAGE, PartOf, ShowMore, TitleLink, counted } from './kanban-card-parts.js';
 import { columnName } from './kanban-columns.js';
 import { AreaTag, Hidden, Icon, Priority, Reference } from './kanban-parts.js';
 import { h, useState } from './preact.js';
@@ -31,13 +31,13 @@ function Age({ at, now }) {
 
 /** @param {RowDrawing & { card: import('./kanban-cards.js').Card, group: string }} props */
 function Row({ card, group, byColumn, onRow, ...drawing }) {
-  const { kanban, opened, now } = drawing;
+  const { kanban, opened, marked, now } = drawing;
   const row = `${group}/${card.id}`;
   const about = `row-${encodeURIComponent(row)}`;
   const here = () => onRow(row);
   return h(
     'div',
-    { class: 'row row--queue', 'aria-current': opened === card.id ? 'true' : undefined, onFocusCapture: here, onClickCapture: here },
+    { class: `row row--queue${marked.has(card.id) ? ' is-marked' : ''}`, 'aria-current': opened === card.id ? 'true' : undefined, onFocusCapture: here, onClickCapture: here },
     h(Priority, { priority: card.priority }),
     h(
       'div',
@@ -56,6 +56,7 @@ function Row({ card, group, byColumn, onRow, ...drawing }) {
       { class: 'row__e' },
       h('div', { class: 'row__s', id: about }, byColumn ? null : h('span', {}, columnName(card.column)), h(Meta, { card, ...drawing })),
       h(Age, { at: card.created, now }),
+      h(MarkBox, { card, row, ...drawing }),
       h(MoreButton, { card, row, ...drawing }),
     ),
     h(OpenCardMenu, { card, row, ...drawing }),

@@ -2,10 +2,11 @@
 /**
  * What stands above the cards: whether they lie in columns or as a list, the alerts of the board, the
  * fields that narrow the cards — whose cards, a person, an area, priorities, and words — and how the
- * list is arranged.
+ * list is arranged, or which columns there are.
  */
 
 import { personOf } from './kanban-cards.js';
+import { ColumnsChoice } from './kanban-columns-choice.js';
 import { PRIORITIES, addressOf, isAmong, narrows, pressed } from './kanban-filter.js';
 import { COLUMNS_VIEW, GROUPS, SORTS, groupWords, sortWords } from './kanban-list.js';
 import { Hidden } from './kanban-parts.js';
@@ -139,11 +140,18 @@ const Arrangement = ({ kanban, layout: { group, sort } }) => [
 ];
 
 /**
- * What narrows the board, and how its list is arranged.
- * @param {{ kanban: Kanban, state: KanbanState, cards: readonly Card[], seen: number, clear: () => void }} props
+ * What narrows the board, and how its list is arranged, or which columns it has.
+ * @param {{
+ *   kanban: Kanban,
+ *   state: KanbanState,
+ *   cards: readonly Card[],
+ *   seen: number,
+ *   clear: () => void,
+ *   hideColumns: import('./kanban-on-page.js').PagePorts['hideColumns'],
+ * }} props
  */
-export function Filters({ kanban, state, cards, seen, clear }) {
-  const { filter, layout } = state;
+export function Filters({ kanban, state, cards, seen, clear, hideColumns }) {
+  const { filter, layout, hidden } = state;
   const [more, setMore] = useState(false);
   const areas = [...new Set(cards.flatMap((card) => card.areas.map((area) => area.full)))].sort();
   const people = [...new Set(cards.flatMap((card) => personOf(card)?.handle ?? []))].sort();
@@ -173,7 +181,7 @@ export function Filters({ kanban, state, cards, seen, clear }) {
     }),
     h(Narrow, { label: 'Any area', value: filter.area, options: areas, pick: (area) => kanban.narrow({ area }) }),
     h(Priorities, { pri: filter.pri, kanban }),
-    layout.view === 'list' ? h(Arrangement, { kanban, layout }) : null,
+    layout.view === 'list' ? h(Arrangement, { kanban, layout }) : h(ColumnsChoice, { hidden, hide: hideColumns, say: kanban.say }),
     h('input', {
       class: 'search',
       type: 'search',

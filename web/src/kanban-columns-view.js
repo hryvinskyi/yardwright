@@ -5,7 +5,7 @@
  * cannot be put there by hand.
  */
 
-import { Meta, MoreButton, OpenCardMenu, PAGE, PartOf, ShowMore, TitleLink, counted, menuOf } from './kanban-card-parts.js';
+import { MarkBox, Meta, MoreButton, OpenCardMenu, PAGE, PartOf, ShowMore, TitleLink, counted, menuOf } from './kanban-card-parts.js';
 import { queuePlace } from './kanban-columns.js';
 import { planMove } from './kanban-moves.js';
 import { needsViewer } from './kanban-next-steps.js';
@@ -35,12 +35,12 @@ const CARD_AREAS = 2;
 
 /** @param {Drawing & { card: Card }} props */
 function CardView({ card, drag, setDrag, ...drawing }) {
-  const { kanban, writable, opened } = drawing;
+  const { kanban, writable, opened, marked } = drawing;
   const about = `card-${card.id}-meta`;
   return h(
     'article',
     {
-      class: `card${needsViewer(card) ? ' card--needs' : ''}${drag?.card.id === card.id ? ' card--dragged' : ''}`,
+      class: `card${needsViewer(card) ? ' card--needs' : ''}${marked.has(card.id) ? ' is-marked' : ''}${drag?.card.id === card.id ? ' card--dragged' : ''}`,
       'aria-current': opened === card.id ? 'true' : undefined,
       draggable: writable && menuOf(card, '', drawing) === null,
       onDragStart: (/** @type {DragEvent} */ event) => {
@@ -57,6 +57,7 @@ function CardView({ card, drag, setDrag, ...drawing }) {
       { class: 'card__top' },
       h(Reference, { named: card.ticket, open: kanban.open }),
       h(Priority, { priority: card.priority }),
+      h(MarkBox, { card, ...drawing }),
       h(MoreButton, { card, ...drawing }),
     ),
     h(TitleLink, { card, kanban, about, class: 'card__t', children: card.title }),
@@ -172,6 +173,7 @@ function dropping(column, { kanban, drag, setDrag }) {
 /** @param {ColumnProps} props */
 export function ColumnView({ column, cards, total, narrowed, onPhone, ...drawing }) {
   const { mark, hint, handlers } = dropping(column, drawing);
+  const { kanban, writable } = drawing;
   const hot = column.id === 'needs_you' && cards.length > 0;
   return h(
     'section',
@@ -182,6 +184,10 @@ export function ColumnView({ column, cards, total, narrowed, onPhone, ...drawing
       h('h2', { id: `col-${column.id}`, tabIndex: -1 }, column.name),
       h('span', { class: `k${hot ? ' k--hot' : ''}` }, counted(cards, total)),
       h('span', { class: 'col__hint', 'aria-hidden': 'true' }, hint),
+      // A new item is open and nobody's, so it stands in Ready and in no other column.
+      column.id === 'ready' && writable
+        ? h('button', { type: 'button', class: 'col__add', 'aria-label': `Add to ${column.name}`, onClick: () => kanban.ask('new', null) }, h(Icon, { name: 'plus' }))
+        : null,
     ),
     h(Cards, { column, cards, narrowed, ...drawing }),
   );

@@ -150,7 +150,7 @@ for (const [to, why] of NOT_THERE) {
 
 test('the menu of an item that waits with an answer offers lifting its hold, and dropping it once', () => {
   const nothing = () => {};
-  const actions = { ask: nothing, move: nothing, follow: nothing, showMoves: null, copyLink: nothing };
+  const actions = { ask: nothing, move: nothing, follow: nothing, showMoves: null, movesKey: null, copyLink: nothing };
   const labels = cardActions(withAnswer(true), actions).map(({ label }) => label);
   assert.deepEqual(labels.filter((label) => ['Lift the hold…', 'Drop it…'].includes(label)), ['Lift the hold…', 'Drop it…']);
 });

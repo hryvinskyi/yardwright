@@ -12,13 +12,25 @@ import { id as parseId, isRecord, list, record, text } from './shape.js';
 /** @typedef {import('./kanban-filled.js').Filled} Filled */
 /** The short name of an item by its id, as a form says it. @typedef {(id: string) => string} NameOf */
 
+/** What a person reads when the page itself failed. */
+export const BROKEN = 'Something went wrong here. Reload the page and look at the board.';
+
+/** What a person reads when they are not signed in any more. */
+export const SESSION_ENDED = 'Your session ended. Sign in again.';
+
 /**
- * What a change of stage says: the answer names the same stage twice when the item was not where
- * the board showed it.
+ * Whether a change of stage moved nothing: the answer names the same stage twice when the item was not
+ * where the board showed it. No other answer names one.
+ * @param {unknown} body the server's answer
+ */
+export const isUnmoved = (body) => isRecord(body) && body.from !== undefined && body.from === body.to;
+
+/**
+ * What a change of stage says.
  * @param {string} moved
  * @returns {(subject: Subject, body: Record<string, unknown>) => string}
  */
-const staged = (moved) => ({ label }, body) => (body.from === body.to
+const staged = (moved) => ({ label }, body) => (isUnmoved(body)
   ? `Nothing changed: somebody moved ${label} meanwhile.`
   : `${label} ${moved}`);
 
@@ -148,7 +160,7 @@ const UNSEEN = Object.freeze({
 });
 
 /** What a person reads when a request got no answer and is not known again when it is sent once more. */
-const LOOK_FIRST = 'No answer came, so this may or may not be done. Look at the board before you send it again.';
+export const LOOK_FIRST = 'No answer came, so this may or may not be done. Look at the board before you send it again.';
 
 /**
  * What a person reads when a request got no answer.

@@ -19,6 +19,7 @@ import { h } from './preact.js';
 const ICONS = Object.freeze({
   more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
   chevron: 'M6 3.5 10.5 8 6 12.5',
+  plus: 'M8 3.5v9M3.5 8h9',
   up: 'M3.5 10 8 5.5 12.5 10',
   down: 'M3.5 6 8 10.5 12.5 6',
   lock: 'M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7M3.5 7h9v6.5h-9z',

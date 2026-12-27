@@ -21,6 +21,9 @@ import { useLayoutEffect } from './preact.js';
  * @property {() => import('./editors.js').Editor | null} editor the one the person chose in this browser
  * @property {() => Date} now
  * @property {Pick<import('./browser-alerts.js').BrowserAlerts, 'state' | 'toggle' | 'toggleSound'>} alerts
+ * @property {(hidden: import('./kanban-hidden-columns.js').Hidden) => boolean} hideColumns answers whether
+ *   the browser keeps the choice
+ * @property {string} commandKey the name of the key held for a command on this keyboard
  * @property {Pick<import('./offers.js').Offers<import('./key-help-view.js').KeyGroup>, 'offer'>} keyHelp
  * @property {Pick<import('./offers.js').Offers<import('./palette-commands.js').Command>, 'offer'>} commands
  */
@@ -72,6 +75,8 @@ export function useBoardOnPage({ root, kanban, writable, page, menu, setMenu }) 
       }
     },
     showMoves: () => setMenu(menu === null ? null : { ...menu, kind: 'moves' }),
+    // While cards are marked, the key goes to what can be done with them.
+    movesKey: kanban.state().marks.ids.size === 0 ? 'M' : null,
     copyLink: (item, session = null) => {
       setMenu(null);
       const link = `${page.origin}${pathOf({ item, session })}`;
@@ -88,7 +93,7 @@ export function useBoardOnPage({ root, kanban, writable, page, menu, setMenu }) 
   useLayoutEffect(() => {
     root.toggleAttribute('data-sends', writable);
   }, [writable]);
-  useLayoutEffect(() => page.keyHelp.offer(() => [boardKeyGroup(writable)]), [writable]);
+  useLayoutEffect(() => page.keyHelp.offer(() => [boardKeyGroup(writable, page.commandKey)]), [writable]);
   useLayoutEffect(() => page.commands.offer(() => boardCommands({ root, kanban, writable, actions, openMenu: setMenu })));
 
   return actions;

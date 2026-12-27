@@ -128,13 +128,14 @@ export const Choice = ({ id, name, label, names, value, none, onPick }) => h(Fie
   ),
 });
 
-/** @param {{ id: string, value: string }} props */
-const PriorityChoice = ({ id, value }) => h(Field, {
+/** The priority of an item; `''` has the person choose one. @param {{ id: string, value: string }} props */
+export const PriorityChoice = ({ id, value }) => h(Field, {
   id,
   label: 'Priority',
   children: h(
     'select',
-    { class: 'input', id, name: 'priority' },
+    { class: 'input', id, name: 'priority', required: true },
+    value === '' ? h('option', { value: '', selected: true }, 'Choose…') : null,
     PRIORITIES.map((one) => h('option', { key: one, value: one, selected: one === value }, `P${one}`)),
   ),
 });

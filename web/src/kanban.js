@@ -11,9 +11,11 @@ import { editorOf } from './editors.js';
 import { refuseDrops } from './kanban-attach-view.js';
 import { addressOf, asksForNew, placeOf } from './kanban-filter.js';
 import { kanbanGateway } from './kanban-gateway.js';
+import { hiddenColumns } from './kanban-hidden-columns.js';
 import { createKanban } from './kanban-store.js';
 import { KanbanView } from './kanban-view.js';
 import { PAGE_TIMER } from './page-timer.js';
+import { commandKeyOf } from './platform.js';
 import { h, render } from './preact.js';
 import { scheduleRefreshes } from './refresh-scheduler.js';
 import { doorOf, parseScreenConfig } from './screen-config.js';
@@ -52,6 +54,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
   const { document, history, location, navigator } = window;
   const person = text(root.dataset.me, '$.me');
   const wantsNew = asksForNew(location.href);
+  const columns = hiddenColumns(window);
   const kanban = createKanban({
     gateway: kanbanGateway(doorOf(root.dataset)),
     person,
@@ -63,6 +66,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     timer: PAGE_TIMER,
     hidden: () => document.hidden,
     opensFiles: () => editorOf(editors.chosen()) !== null,
+    hiddenColumns: columns.hidden,
     newKey: () => Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''),
     storage: () => ofPerson(window.sessionStorage, person),
     now: () => clock.now(),
@@ -83,6 +87,8 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     editor: () => editorOf(editors.chosen()),
     now: () => clock.now(),
     alerts,
+    hideColumns: columns.hide,
+    commandKey: commandKeyOf(window),
     keyHelp,
     commands,
   };
@@ -129,6 +135,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     kanban.editorChosen();
     draw();
   });
+  const leaveColumns = columns.subscribe(kanban.columnsChosen);
   draw();
   if (wantsNew) {
     // The address asks once: read again, it shows the board alone. A board that could not be read keeps
@@ -171,6 +178,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     clearInterval(ages);
     leaveAlerts();
     leaveEditors();
+    leaveColumns();
     unsubscribe();
     refreshes.stop();
     kanban.stop();

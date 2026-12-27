@@ -10,7 +10,7 @@
 
 import { createDrafts } from './kanban-drafts.js';
 import { alsoFilledWith } from './kanban-filled.js';
-import { FILE_GONE, askedAbout, createdItem, goneIn, leftText, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
+import { BROKEN, FILE_GONE, SESSION_ENDED, askedAbout, createdItem, goneIn, leftText, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
 import { changeOf } from './kanban-requests.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
@@ -19,9 +19,6 @@ import { changeOf } from './kanban-requests.js';
 
 /** What a person reads when a form would change nothing. */
 const UNCHANGED = 'Nothing is changed yet.';
-
-/** What a person reads when the page itself failed. */
-const BROKEN = 'Something went wrong here. Reload the page and look at the board.';
 
 /** Why a request was refused, and the similar items to answer about. @typedef {{ why: string, similar: readonly Similar[] }} Refusal */
 
@@ -107,6 +104,11 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
   const go = (key, change) => {
     requests.set(key, { ...progressOf(key), ...change });
     redraw();
+  };
+
+  /** Reads again what may show a request, beside what is said of it: that does not wait. @param {Ask} ask */
+  const readBeside = (ask) => {
+    readBack(ask).catch((error) => console.error('yw: the board could not be read again', error));
   };
 
   /** How many files are chosen in a form now. @param {import('./kanban-uploads.js').OfForm} form */
@@ -270,11 +272,11 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
         }
         if (answer.kind === 'signed-out') {
           onSignedOut();
-          return refuse(form, { why: 'Your session ended. Sign in again.', similar });
+          return refuse(form, { why: SESSION_ENDED, similar });
         }
         if (answer.kind === 'refused') {
           if (OF_WORDS.has(ask)) {
-            readBack(ask);
+            readBeside(ask);
           }
           if (answer.code === FILE_GONE) {
             files.gone(form, goneIn(answer.details));
@@ -282,7 +284,7 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
           return refuse(form, { why: refusalText(answer), similar: askedAbout(similar, similarIn(answer.details)) });
         }
         if (answer.kind === 'unknown') {
-          readBack(ask);
+          readBeside(ask);
           return refuse(form, { why: unansweredText(ask), similar }, true);
         }
         const { body } = answer;

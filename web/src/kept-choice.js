@@ -1,7 +1,15 @@
 // @ts-check
 /**
- * A choice among a few that a person made in this browser, kept for all its tabs. In a browser that keeps
- * nothing for a page it is as if nobody chose.
+ * What a person chose in this browser, kept for all its tabs. In a browser that keeps nothing for a page
+ * it is as if nobody chose.
+ */
+
+/**
+ * A text that a browser keeps under a name.
+ * @typedef {object} KeptText
+ * @property {() => string | null} read
+ * @property {(text: string) => boolean} keep answers whether the browser could
+ * @property {(listener: () => void) => () => void} subscribe tells when it was kept, in another tab too
  */
 
 /**
@@ -13,13 +21,11 @@
  */
 
 /**
- * @template {string} T
  * @param {Window} win
  * @param {string} name what it is kept under
- * @param {readonly [T, ...T[]]} choices the first is what stands while nobody chose
- * @returns {KeptChoice<T>}
+ * @returns {KeptText}
  */
-export function keptChoice(win, name, choices) {
+export function keptText(win, name) {
   /** @type {Set<() => void>} */
   const listeners = new Set();
   const tell = () => listeners.forEach((listener) => listener());
@@ -31,18 +37,17 @@ export function keptChoice(win, name, choices) {
   });
 
   return {
-    chosen() {
+    read() {
       try {
-        const kept = win.localStorage.getItem(name);
-        return choices.find((choice) => choice === kept) ?? choices[0];
+        return win.localStorage.getItem(name);
       } catch {
-        return choices[0];
+        return null;
       }
     },
 
-    choose(choice) {
+    keep(text) {
       try {
-        win.localStorage.setItem(name, choice);
+        win.localStorage.setItem(name, text);
         return true;
       } catch {
         return false;
@@ -55,5 +60,25 @@ export function keptChoice(win, name, choices) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+  };
+}
+
+/**
+ * A choice among a few.
+ * @template {string} T
+ * @param {Window} win
+ * @param {string} name what it is kept under
+ * @param {readonly [T, ...T[]]} choices the first is what stands while nobody chose
+ * @returns {KeptChoice<T>}
+ */
+export function keptChoice(win, name, choices) {
+  const { read, keep, subscribe } = keptText(win, name);
+  return {
+    chosen() {
+      const kept = read();
+      return choices.find((choice) => choice === kept) ?? choices[0];
+    },
+    choose: keep,
+    subscribe,
   };
 }

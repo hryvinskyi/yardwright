@@ -18,7 +18,7 @@ import {
  * @param {Card} card
  * @returns {readonly import('./kanban-references.js').Hold[]}
  */
-const liftable = (card) =>
+export const liftable = (card) =>
   card.reasons.flatMap((reason) => (reason.kind === 'hold' && !reason.question ? [reason.hold] : []));
 
 /**

@@ -35,6 +35,7 @@ const GAP = 8;
  * @property {(link: import('./kanban-references.js').Link) => void} follow
  * @property {(() => void) | null} showMoves turns the menu into the one of the places it can go; `null`
  *   where no menu can open
+ * @property {string | null} movesKey the key that shows those places too; `null` while it does something else
  * @property {(item: number, session?: import('./kanban-filter.js').Session | null) => void} copyLink of an
  *   item's window
  */
@@ -56,7 +57,7 @@ const ENTRIES = Object.freeze({
     const run = ownRun(card);
     const session = run === null ? null : pathOf({ item: card.id, session: { run: run.run, helper: null } });
     return [
-      ...(actions.showMoves === null ? [] : [{ label: 'Move…', key: 'M', run: actions.showMoves }]),
+      ...(actions.showMoves === null ? [] : [{ label: 'Move…', ...(actions.movesKey === null ? {} : { key: actions.movesKey }), run: actions.showMoves }]),
       ...steps.map((step) => ({
         label: step.label,
         run: () => ('request' in step ? actions.ask(step.request, card.id, step.pick) : actions.follow(step.link)),

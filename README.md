@@ -1433,7 +1433,15 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   project that writes to a tracker, claiming an item that has no issue opens one, and so does giving it a severity the
   project publishes; the form says so before you send it. Dropping an item closes its issue as not planned. A
   [run](#runs-a-work-item-taken-to-a-pull-request) moves its card by itself: the card says where the run stands, which
-  round it is on and how many of its checks passed. A card opens the item in a window over the board. There you also
+  round it is on and how many of its checks passed. To change several items at once, mark their cards: with the box on
+  a card, with `Shift` and a click for all the cards up to that one, or with the keys. A bar under the board then offers
+  what can be done with them: change their priority, hold them back or lift the hold, release them, hand them to QA or
+  take them back, and drop them. One form asks once, for one reason. It names the items it leaves out and why, for
+  example those another member holds. What the server refuses stays marked, with the refusal beside it.
+  The *+* beside *Ready* starts a new item, and *Columns* hides the columns you do not need. Your browser keeps that
+  choice for all its tabs. *List* still shows the cards of a hidden column, and *Needs me* shows the column again while
+  a card in it waits for you.
+  A card opens the item in a window over the board. There you also
   change what the item is part of, its subtasks, what it waits for and its links, and you see its runs. Once a run opened
   its pull request, the story of the change stands above them: why it is made, what it brings, what was checked and
   where the pull request stands. The team reads it when the run may
@@ -1447,7 +1455,9 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have it go on.
   *List* shows the same cards as rows, under their column, area, person, priority or parent, in the order you choose;
   the address keeps both, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to card, `Enter` opens one,
-  `m` opens the places it can go to, and `n` starts a new item. *Alerts* has your browser call you when a run of yours
+  `m` opens the places it can go to, and `n` starts a new item. `x` marks the card in focus, `Shift` with `j`, `k`, `↑`
+  or `↓` marks on from it, and `⌘A` (`Ctrl+A` elsewhere) marks every card shown. While cards are marked, `m` goes to
+  the bar under the board, and `Escape` takes the marks away. *Alerts* has your browser call you when a run of yours
   stops by itself, when its pull request is ready for you, when it answered, and when an agent asks you something;
   *Sound* adds a sound.
   Your choice of both lasts for that tab, also while it is hidden. A run calls you only while the tab shows the board;

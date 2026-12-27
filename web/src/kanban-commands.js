@@ -1,14 +1,17 @@
 // @ts-check
 /**
- * What the board lets the search palette do: everything of the menu of the card at hand — the one in
- * the open window, or else the one that has the focus — and then what is done to the board. Nothing
- * while a form is open, which another would take the place of.
+ * What the board lets the search palette do: what can be done with the marked cards, while no window
+ * lies over them; everything of the menu of the card at hand — the one in the open window, or else the
+ * one that has the focus — and then what is done to the board. Nothing while a form is open, which
+ * another would take the place of.
  */
 
 import { NO_FILTER, narrows } from './kanban-filter.js';
 import { focusedLink, itemOf, rowOf } from './kanban-focus.js';
 import { cardActions } from './kanban-menu.js';
 import { needsViewer } from './kanban-next-steps.js';
+import { plural } from './kanban-parts.js';
+import { markedCards, offered } from './kanban-together.js';
 
 /** @typedef {import('./palette-commands.js').Command} Command */
 
@@ -56,14 +59,25 @@ function ofCard(board) {
 }
 
 /** @param {CommandBoard} board @returns {readonly Command[]} */
+function ofMarked({ kanban, writable }) {
+  const state = kanban.state();
+  return !writable || state.opened !== null ? [] : offered(markedCards(state)).map(({ act, count }) => ({
+    label: act.label,
+    about: plural(count, 'marked card'),
+    run: () => kanban.startTogether(act.id),
+  }));
+}
+
+/** @param {CommandBoard} board @returns {readonly Command[]} */
 export function boardCommands(board) {
   const { kanban, writable } = board;
-  const { board: read, asked, filter, layout } = kanban.state();
-  if (read === null || asked !== null) {
+  const { board: read, asked, together, filter, layout } = kanban.state();
+  if (read === null || asked !== null || together !== null) {
     return [];
   }
   const waiting = read.cards.filter(needsViewer).length;
   return [
+    ...ofMarked(board),
     ...ofCard(board),
     ...(writable ? [{ label: 'New item', key: 'n', run: () => kanban.ask('new', null) }] : []),
     ...(waiting === 0 || filter.who === 'needs' ? [] : [{ label: 'Show only what needs you', also: 'filter', run: () => kanban.narrow({ who: 'needs' }) }]),

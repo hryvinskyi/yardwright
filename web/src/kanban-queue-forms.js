@@ -23,12 +23,15 @@ const picking = (pick) => ({ currentTarget }) => {
   }
 };
 
+/** Holding one item back. @param {BodyProps} props */
+export const HoldItem = ({ board, id }) => h(HoldFields, { board, items: id === null ? [] : [id] });
+
 /**
- * Holding an item back. One that waits until another is done depends on it, which takes no words of
- * its own; any other hold says what it waits for.
- * @param {BodyProps} props
+ * Holding items back. One that waits until another is done depends on it, which takes no words of its
+ * own; any other hold says what it waits for. None of the items waits for another of them here.
+ * @param {{ board: import('./kanban-cards.js').Board, items: readonly number[] }} props
  */
-export function HoldItem({ board, card }) {
+export function HoldFields({ board, items }) {
   const [until, setUntil] = useState('needs_person');
   const [reaches, setReaches] = useState('done');
   const depends = until === 'until_item' && reaches === 'done';
@@ -60,7 +63,7 @@ export function HoldItem({ board, card }) {
             { class: 'input', id: 'kb-item', name: 'item', required: true },
             h('option', { value: '' }, 'Choose…'),
             board.cards
-              .filter((one) => one.done === null && one.id !== card?.id)
+              .filter((one) => one.done === null && !items.includes(one.id))
               .map((one) => h('option', { key: one.id, value: one.id }, `${one.ticket.label} ${one.title}`)),
           ),
         }),
@@ -78,7 +81,7 @@ export function HoldItem({ board, card }) {
       )
       : null,
     depends
-      ? h('p', { class: 'hint' }, 'The card names the item it waits for. To say why, comment on this item.')
+      ? h('p', { class: 'hint' }, `The card names the item it waits for. To say why, comment on ${items.length === 1 ? 'this item' : 'the items'}.`)
       : h(Field, {
         id: 'kb-text',
         label: 'What it waits for',

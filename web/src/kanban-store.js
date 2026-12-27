@@ -14,6 +14,7 @@ import { hasOwnRunAtWork } from './kanban-cards.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { nameIn } from './kanban-find-item.js';
+import { NO_MARKS, createMarks, kept } from './kanban-marks.js';
 import { createOpenForm } from './kanban-open-form.js';
 import { NOTHING_HEARD } from './kanban-output-feed.js';
 import { ITEM_CHANGED } from './kanban-outcomes.js';
@@ -24,6 +25,7 @@ import { createRemarkSending } from './kanban-remark-sending.js';
 import { discardOf } from './kanban-requests.js';
 import { createSaid } from './kanban-said.js';
 import { createSending } from './kanban-sending.js';
+import { createTogether } from './kanban-together-sending.js';
 import { NOT_ASKED } from './kanban-tree-feed.js';
 import { createUploads } from './kanban-uploads.js';
 
@@ -56,6 +58,7 @@ import { createUploads } from './kanban-uploads.js';
  * @property {import('./live-stream.js').StreamState} stream
  * @property {import('./kanban-filter.js').Filter} filter
  * @property {import('./kanban-list.js').Layout} layout
+ * @property {import('./kanban-hidden-columns.js').Hidden} hidden the columns the person keeps off the board
  * @property {Opened | null} opened
  * @property {import('./kanban-feed.js').FeedState | null} feed the steps of the run in the window;
  *   `null` until the item says that the run is the viewer's
@@ -68,6 +71,8 @@ import { createUploads } from './kanban-uploads.js';
  * @property {boolean} looked whether the machines were read since the form that is open asked for them
  * @property {import('./kanban-brief.js').Brief} brief what the item says that the last form of a claim or of a copy shows
  * @property {Refused | null} refused
+ * @property {import('./kanban-marks.js').Marks} marks the cards a person marked to do one thing with
+ * @property {import('./kanban-together-sending.js').Together | null} together the form of what is done with the marked cards
  * @property {string} said the last thing done, for a moment
  * @property {{ card: number, turn: number }} focus the card to give the focus to, once per turn; an
  *   open window keeps it
@@ -82,6 +87,7 @@ import { createUploads } from './kanban-uploads.js';
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
  * @property {() => boolean} opensFiles whether the person opens files in an editor from here
+ * @property {() => import('./kanban-hidden-columns.js').Hidden} hiddenColumns the columns the person keeps off the board
  * @property {() => string} newKey a name nobody else gives to a sending
  * @property {() => import('./tab-keep.js').Texts} storage where the tab keeps things
  * @property {() => Date} now
@@ -94,7 +100,7 @@ import { createUploads } from './kanban-uploads.js';
  * @template H
  * @param {StoreDeps<H>} deps
  */
-export function createKanban({ gateway, person, address, timer, hidden, opensFiles, newKey, storage, now, onSignedOut }) {
+export function createKanban({ gateway, person, address, timer, hidden, opensFiles, hiddenColumns, newKey, storage, now, onSignedOut }) {
   const control = openControlFeed({
     read: gateway.control,
     timer,
@@ -111,6 +117,7 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
     failed: false,
     stream: 'live',
     ...shownFirst(address.href()),
+    hidden: hiddenColumns(),
     feed: null,
     changes: NOTHING_READ,
     reviewers: NOTHING_READ,
@@ -121,6 +128,8 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
     looked: false,
     brief: UNREAD,
     refused: null,
+    marks: NO_MARKS,
+    together: null,
     said: '',
     focus: { card: 0, turn: 0 },
   };
@@ -130,6 +139,9 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
   /** @param {Partial<KanbanState>} change */
   const set = (change) => {
     state = { ...state, ...change };
+    if (change.board || change.filter || change.layout || change.hidden) {
+      state = { ...state, marks: kept(state) };
+    }
     if (change.board) {
       control.wake();
     }
@@ -243,6 +255,18 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
   });
   const remarkSending = createRemarkSending({ box: remarks, send: requests.send, newKey, redraw: () => set({}) });
 
+  const marking = createMarks({ state: () => state, set });
+  const together = createTogether({
+    state: () => state,
+    set,
+    deliver,
+    refresh,
+    unmark: marking.unmark,
+    newKey,
+    say: said.say,
+    onSignedOut: signedOut,
+  });
+
   const place = createPlace({ address, state: () => state, set, reads });
   const form = createOpenForm({
     state: () => state,
@@ -267,6 +291,8 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
     say: said.say,
     ...place,
     ...form,
+    ...marking,
+    ...together,
 
     /** @param {import('./live-stream.js').StreamState} stream */
     follow(stream) {
@@ -310,6 +336,11 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
     /** The person chose another editor, or none. */
     editorChosen() {
       reads.run.watch();
+    },
+
+    /** The person chose other columns to keep off the board. */
+    columnsChosen() {
+      set({ hidden: hiddenColumns() });
     },
 
     /** The person looks at where the work of the run in the window is from now on, or no more. @param {boolean} looks */

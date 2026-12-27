@@ -40,7 +40,7 @@ export function createOpenForm({ state, set, card, readMachines, readBrief, send
       readBrief(read);
     }
     const asked = { ask, id, pick: about === null ? pick : MEANT[ask]?.(about) ?? pick };
-    set({ asked, looked: false, refused: null });
+    set({ asked, together: null, looked: false, refused: null });
     if (ASKS_MACHINE.has(ask)) {
       readMachines().then(() => {
         if (state().asked === asked) {
@@ -76,7 +76,7 @@ export function createOpenForm({ state, set, card, readMachines, readBrief, send
       if (plan.ok) {
         open(plan.request, id, plan.request === 'reorder' ? place : '');
       } else {
-        set({ asked: null, refused: { id, why: plan.why, next: plan.next } });
+        set({ asked: null, together: null, refused: { id, why: plan.why, next: plan.next } });
       }
     },
 
