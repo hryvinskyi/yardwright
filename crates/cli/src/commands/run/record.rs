@@ -11,8 +11,11 @@ use yw_client::api::{ItemFile, OwnedClaim};
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId, SessionId};
 use yw_domain::item::ExternalRef;
+use yw_domain::run::RunState;
 use yw_domain::run::story::PublishedStory;
-use yw_run::{PublicationAttempt, PublicationPhase, PublicationTarget, Workplace};
+use yw_run::{
+    PublicationAttempt, PublicationPhase, PublicationTarget, State, StepAnswer, Workplace,
+};
 use yw_run_local::{Progress, RunSettings, StageEvent, StageMetric, StageResult};
 
 use crate::commands::run::lease::Lease;
@@ -47,11 +50,19 @@ pub struct Record {
     #[serde(default)]
     pub policy: Option<Policy>,
     /// Whether the server was told where the run's work stands: its pull request recorded on the
-    /// claim, the claim released, or the agent's questions put on the item.
+    /// claim, the claim released after all that goes before it, or the agent's questions put on the
+    /// item.
     pub told: bool,
     /// The hold that keeps the item from others while the run waits for an answer.
     #[serde(default)]
     pub hold: Option<HoldId>,
+    /// The number of the latest answer of the run that stands on the item, for a person to read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noted_answer: Option<u32>,
+    /// The hold that puts the item before its person once the run answered. It outlasts the run: only
+    /// a person lifts it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_hold: Option<HoldId>,
     /// A remote answer saved before resuming the run or lifting its question hold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_answer: Option<RemoteAnswer>,
@@ -143,6 +154,28 @@ impl Record {
             pull: pull.clone(),
             shared: target.account.is_some(),
         })
+    }
+
+    /// The latest answer that a person reads, while it is not known to stand on the item.
+    pub fn unnoted_answer(&self) -> Option<&StepAnswer> {
+        let answer = self.progress.run.step_answers().last()?;
+        (self.noted_answer != Some(answer.number)).then_some(answer)
+    }
+
+    /// Whether the run answered and its item is still to be handed to its person: the answer on it, a
+    /// hold for the person, and the claim given back.
+    pub fn hands_over(&self) -> bool {
+        *self.progress.run.state() == State::Answered && !self.told
+    }
+
+    /// Where the run stands, as others are told. One that answered counts as at its work until its
+    /// item is handed over: nobody could have a run go on that they are told is over.
+    pub fn known_state(&self) -> RunState {
+        if self.hands_over() {
+            RunState::Implementing
+        } else {
+            self.progress.run.state().plain()
+        }
     }
 
     pub fn stage(&mut self, event: StageEvent) {

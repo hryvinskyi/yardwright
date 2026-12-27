@@ -15,7 +15,7 @@ use yw_run_local::{GhForge, PipelineChoice, Pipelines, Programs, RunFile, RunSet
 use super::super::agents::{Proofs, Unusable, programs};
 use super::super::diagnostics::{chosen, pipelines, require_pool, usable_file};
 use super::super::journal::record::Destination;
-use super::super::pipelines::{Descriptions, Rows};
+use super::super::pipelines::{Descriptions, Offer, Rows};
 use super::super::reconcile::named_issue;
 use super::destination::destination;
 use super::{GH, runs_root};
@@ -189,31 +189,29 @@ pub(in crate::commands::run) struct Ready {
     pub(in crate::commands::run) amiss: Vec<String>,
 }
 
-/// Makes the checks of [`start`] that need no item: for a pipeline the settings can lead to, and with
-/// the agents a run usually has or those of any profile.
+/// Makes the checks of [`start`] that need no item: for any pipeline the machine names, whether the
+/// settings lead to it or a person has to choose it, and with the agents a run usually has or those
+/// of any profile.
 ///
 /// # Errors
-/// The [`Failure`] a run that names neither would end with, when none can start here.
+/// The [`Failure`] a run by the usual pipeline that names no profile would end with, when none can
+/// start here.
 pub(in crate::commands::run) fn ready(ctx: &Context) -> Result<Ready, Failure> {
     let (dirs, checkout) = checkout_here(ctx)?;
     let file = usable_file(&dirs)?;
     require_pool(&dirs, file.settings.worktree)?;
-    let rows = Rows::of(&dirs, pipelines(&dirs, &file)?);
-    if let Some(refusal) = rows.refusal() {
-        return Err(refusal);
-    }
+    let led = pipelines(&dirs, &file)?;
+    let offer = Offer::of(&dirs, led);
     let mut proofs = Proofs::default();
     if let Some(why) = refused(&file, |settings| {
-        unusable(&mut proofs, settings, &rows, ctx)
+        unusable(&mut proofs, settings, &offer, ctx)
     }) {
         return Err(why.into());
     }
     let trees = Trees::new(&checkout, &runs_root(&checkout));
     destination(&trees, &file.settings)?;
-    let mut amiss = rows.amiss();
-    if rows.reviews().any(|reviewed| reviewed)
-        && let Some(why) = refused(&file, |settings| proofs.usable(settings, true, ctx).err())
-    {
+    let mut amiss = Rows::of(&dirs, led).amiss();
+    if let Some(why) = refused(&file, |settings| proofs.usable(settings, true, ctx).err()) {
         let why = Failure::from(why).message;
         amiss.push(format!("No run with a review can start here. {why}"));
     }
@@ -232,21 +230,14 @@ fn refused(
     nobody.then_some(usual)
 }
 
-/// Why no run by any of the `rows` can work with the agents of `settings`; none when one can.
+/// Why no run by any pipeline of the `offer` can work with the agents of `settings`; none when one can.
 fn unusable(
     proofs: &mut Proofs,
     settings: &RunSettings,
-    rows: &Rows,
+    offer: &Offer,
     ctx: &Context,
 ) -> Option<Unusable> {
-    let mut first = None;
-    for reviewed in rows.reviews() {
-        match proofs.usable(settings, reviewed, ctx) {
-            Ok(()) => return None,
-            Err(why) => {
-                first.get_or_insert(why);
-            }
-        }
-    }
-    first
+    let why = proofs.usable(settings, true, ctx).err()?;
+    let is_usable = offer.has_unreviewed && proofs.usable(settings, false, ctx).is_ok();
+    (!is_usable).then_some(why)
 }

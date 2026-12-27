@@ -4,6 +4,7 @@ mod ack;
 mod acks;
 mod add_dependency;
 mod add_note;
+mod answered_items;
 mod apply_fact;
 mod apply_settings;
 mod ask_grant;
@@ -122,6 +123,8 @@ mod worktrees;
 mod writing;
 
 #[cfg(test)]
+mod answered_items_tests;
+#[cfg(test)]
 mod files_tests;
 #[cfg(test)]
 mod moved_mid_pass_tests;
@@ -136,6 +139,7 @@ pub use crate::publishing::IssueState;
 pub use ack::{AckMessage, Acknowledged};
 pub use add_dependency::{AddDependency, DependencyChange, DependencyInput};
 pub use add_note::{AddNote, AddNoteInput, InvalidRunNote, NoteMade, RunNote, RunNoteKind};
+pub use answered_items::{AnsweredItem, AnsweredItems};
 pub use apply_fact::{ApplyFact, DeploymentFact, FactApplied};
 pub use apply_settings::{AppliedSettings, ApplySettings};
 pub use ask_grant::{AskGrant, AskGrantInput, AskGrantResult, GrantAsked, GrantedByDibs};
@@ -328,6 +332,8 @@ pub struct UseCases {
     pub lift_hold: LiftHold,
     /// See [`ReportedRuns`].
     pub reported_runs: ReportedRuns,
+    /// See [`AnsweredItems`].
+    pub answered_items: AnsweredItems,
     /// See [`Subtasks`].
     pub subtasks: Subtasks,
     /// See [`RunSteps`].
@@ -576,6 +582,7 @@ impl UseCases {
             hold_item: HoldItem::new(deps),
             lift_hold: LiftHold::new(deps),
             reported_runs: ReportedRuns::new(deps),
+            answered_items: AnsweredItems::new(deps),
             subtasks: Subtasks::new(deps),
             run_steps: RunSteps::new(deps),
             run_changes: RunChangesKept::new(deps),

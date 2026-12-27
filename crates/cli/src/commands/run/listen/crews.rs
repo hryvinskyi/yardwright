@@ -1,5 +1,6 @@
-//! What a machine that listens tells of the agents its runs work with, so that whoever starts one
-//! elsewhere can choose among them and is not offered any that no run could work with.
+//! What a machine that listens tells of the agents its runs work with and of the pipelines they can
+//! follow, so that whoever starts one elsewhere can choose among them and is not offered any that no
+//! run could work with.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -10,13 +11,14 @@ use yw_domain::run::agents::{
     AgentChoice, AgentProgramName, AgentWord, MachineAgents, Profiles, Reviewer, RunAgent,
     RunAgents,
 };
+use yw_domain::run::pipeline::{MachinePipelines, PipelineName};
 use yw_run::{AgentProfile, AgentProgram};
 use yw_run_local::{Programs, RunFile, RunSettings};
 
 use super::super::agents::{Unusable, isolation, selected};
 use super::super::diagnostics::{NO_SETTINGS, able_git, needs_merges, pipelines, run_file};
-use super::super::order::{Refusal, SAID_THERE, places};
-use super::super::pipelines::Rows;
+use super::super::order::SAID_THERE;
+use super::super::pipelines::Offer;
 use crate::context::Context;
 use crate::failure::Failure;
 
@@ -44,90 +46,104 @@ impl Proof {
     }
 }
 
-/// Why no run could start by the settings of a checkout.
-struct Amiss {
-    /// For whoever is at this machine.
-    here: String,
-    /// For the board.
-    told: String,
-}
-
-impl Amiss {
-    /// That the settings cannot be used. Why stays here.
-    fn settings(here: String) -> Self {
-        Self {
-            here,
-            told: format!("{NO_SETTINGS} {SAID_THERE}"),
-        }
-    }
-
-    /// That no pipeline they lead to can be followed.
-    fn pipelines(refusal: &Failure, ctx: &Context) -> Self {
-        let refusal = Refusal::of(refusal, &places(ctx));
-        Self {
-            here: refusal.in_full().to_owned(),
-            told: refusal.why,
-        }
-    }
-}
-
-/// The agents of a checkout's runs, by the run settings as they are at each look.
+/// The agents and the pipelines of a checkout's runs, by the run settings and the descriptions as they
+/// are at each look.
 #[derive(Default)]
 pub(super) struct Crews {
     /// By the command of the program.
     proofs: BTreeMap<&'static str, Proof>,
     /// Why the settings could not be used at the last look.
     amiss: Option<String>,
+    /// The pipelines the board was not told of at the last look, as there were too many.
+    left_out: Vec<PipelineName>,
+}
+
+/// What was found at one look.
+pub(super) struct Told {
+    /// The agents a run started now would work with; none when their names cannot be told.
+    pub(super) agents: Option<MachineAgents>,
+    /// The pipelines it could follow; none when the settings cannot be used, so that no run starts.
+    pub(super) pipelines: Option<MachinePipelines>,
+    /// What there is to say here since the look before.
+    pub(super) news: Vec<String>,
 }
 
 impl Crews {
-    /// Those a run started now would work with, and what there is to say here since the last look.
-    /// Nothing is told of agents whose names cannot be.
-    pub(super) async fn look(&mut self, ctx: &Context) -> (Option<MachineAgents>, Option<String>) {
-        let (file, rows) = match self.file(ctx).await {
+    /// What a run started now would work with, and what there is to say here since the last look.
+    pub(super) async fn look(&mut self, ctx: &Context) -> Told {
+        let (file, offer) = match self.file(ctx).await {
             Ok(found) => found,
-            Err(Amiss { here, told }) => return (unusable(&told), self.amiss(Some(here))),
+            Err(why) => {
+                return Told {
+                    agents: unusable(),
+                    pipelines: None,
+                    news: self.amiss(Some(why)).into_iter().collect(),
+                };
+            }
         };
-        let news = self.amiss(None);
-        let Some(usual) = self.choice(&file.settings, &rows, ctx).await else {
-            return (None, news);
-        };
+        let agents = self.agents(&file, offer.has_unreviewed, ctx).await;
+        let news = self.amiss(None).into_iter();
+        Told {
+            agents,
+            news: news.chain(self.left_out(offer.left_out)).collect(),
+            pipelines: MachinePipelines::new(offer.named).ok(),
+        }
+    }
+
+    /// The agents that `file` names. Nothing is told of agents whose names cannot be.
+    async fn agents(
+        &mut self,
+        file: &RunFile,
+        has_unreviewed: bool,
+        ctx: &Context,
+    ) -> Option<MachineAgents> {
+        let usual = self.choice(&file.settings, has_unreviewed, ctx).await?;
         let mut profiles = BTreeMap::new();
         for name in file.profiles() {
             let Some(settings) = file.with(name) else {
                 continue;
             };
-            let Some(choice) = self.choice(&settings, &rows, ctx).await else {
-                return (None, news);
-            };
+            let choice = self.choice(&settings, has_unreviewed, ctx).await?;
             profiles.insert(name.clone(), choice);
         }
-        let agents = Profiles::new(profiles).ok();
-        (
-            agents.map(|profiles| MachineAgents { usual, profiles }),
-            news,
-        )
+        let profiles = Profiles::new(profiles).ok()?;
+        Some(MachineAgents { usual, profiles })
     }
 
-    /// The run file as it is now and where it leads, or why no run could follow it.
-    async fn file(&mut self, ctx: &Context) -> Result<(RunFile, Rows), Amiss> {
+    /// The run file and the pipelines as they are now.
+    ///
+    /// # Errors
+    /// Why no run could start by the settings, for whoever is at this machine.
+    async fn file(&mut self, ctx: &Context) -> Result<(RunFile, Offer), String> {
         let said = |failure: Failure| failure.message;
-        let dirs = GitDirs::around(&ctx.cwd)
-            .ok_or_else(|| Amiss::settings("no checkout is here.".to_owned()))?;
-        let file = run_file(&dirs).map_err(|failure| Amiss::settings(failure.message))?;
+        let dirs = GitDirs::around(&ctx.cwd).ok_or_else(|| "no checkout is here.".to_owned())?;
+        let file = run_file(&dirs).map_err(said)?;
         if needs_merges(&file)
             && let Some(why) = self
                 .refusal("git", move || able_git().err().map(said))
                 .await
         {
-            return Err(Amiss::settings(why));
+            return Err(why);
         }
-        let led = pipelines(&dirs, &file).map_err(|failure| Amiss::settings(failure.message))?;
-        let rows = Rows::of(&dirs, led);
-        if let Some(refusal) = rows.refusal() {
-            return Err(Amiss::pipelines(&refusal, ctx));
+        let offer = Offer::of(&dirs, pipelines(&dirs, &file).map_err(said)?);
+        Ok((file, offer))
+    }
+
+    /// What is said here when other pipelines are left out than at the last look.
+    fn left_out(&mut self, names: Vec<PipelineName>) -> Option<String> {
+        if self.left_out == names {
+            return None;
         }
-        Ok((file, rows))
+        self.left_out = names;
+        if self.left_out.is_empty() {
+            return Some("The board can offer every pipeline of this machine again.".to_owned());
+        }
+        let names: Vec<&str> = self.left_out.iter().map(PipelineName::as_str).collect();
+        Some(format!(
+            "The board can offer {} pipelines of a machine at most. Left out: {}. Those that run.toml leads to come first, then the others by name.",
+            MachinePipelines::MAX,
+            names.join(", ")
+        ))
     }
 
     /// What is said here when the settings stopped being usable, `why` they are not or whether they
@@ -143,36 +159,29 @@ impl Crews {
         ))
     }
 
-    /// The agents of `settings` for the runs by the `rows`: those of the runs with a review where such
-    /// a run can start, and else the one of the runs without. None when their names cannot be told.
+    /// The agents of `settings`: those of a run with a review where such a run can start, and else the
+    /// one of a run without, where a pipeline has none. None when their names cannot be told.
     async fn choice(
         &mut self,
         settings: &RunSettings,
-        rows: &Rows,
+        has_unreviewed: bool,
         ctx: &Context,
     ) -> Option<AgentChoice> {
-        let mut refused: Option<String> = None;
-        for reviewed in rows.reviews() {
-            match self.programs(settings, reviewed, ctx).await {
-                Ok(programs) => {
-                    let reviewer = if reviewed {
-                        Reviewer::Ready(agent(programs.reviewer, &settings.reviewer_profile)?)
-                    } else if let Some(why) = &refused {
-                        Reviewer::Unready(RunReason::of(why)?)
-                    } else {
-                        Reviewer::Unneeded
-                    };
-                    return Some(AgentChoice::Ready(RunAgents {
-                        implementer: agent(programs.implementer, &settings.implementer_profile)?,
-                        reviewer,
-                    }));
-                }
-                Err(why) => {
-                    refused.get_or_insert(why);
-                }
+        let (programs, reviewer) = match self.programs(settings, true, ctx).await {
+            Ok(programs) => {
+                let reviewer = agent(programs.reviewer, &settings.reviewer_profile)?;
+                (programs, Reviewer::Ready(reviewer))
             }
-        }
-        unready(&refused?)
+            Err(why) if has_unreviewed => match self.programs(settings, false, ctx).await {
+                Ok(programs) => (programs, Reviewer::Unready(RunReason::of(&why)?)),
+                Err(_) => return unready(&why),
+            },
+            Err(why) => return unready(&why),
+        };
+        Some(AgentChoice::Ready(RunAgents {
+            implementer: agent(programs.implementer, &settings.implementer_profile)?,
+            reviewer,
+        }))
     }
 
     /// The programs of a run, `reviewed` or not.
@@ -224,9 +233,10 @@ impl Crews {
     }
 }
 
-fn unusable(told: &str) -> Option<MachineAgents> {
+/// What the board is told of settings that cannot be used. Why stays here: the reason can repeat them.
+fn unusable() -> Option<MachineAgents> {
     Some(MachineAgents {
-        usual: unready(told)?,
+        usual: unready(&format!("{NO_SETTINGS} {SAID_THERE}"))?,
         profiles: Profiles::default(),
     })
 }
@@ -243,3 +253,7 @@ fn agent(program: &dyn AgentProgram, profile: &AgentProfile) -> Option<RunAgent>
         effort: word(profile.reasoning_effort.as_ref()).ok()?,
     })
 }
+
+#[cfg(test)]
+#[path = "crews_tests.rs"]
+mod tests;

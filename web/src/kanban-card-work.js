@@ -68,6 +68,14 @@ export const hasRun = (card) => card.run !== null || underRun(card);
  */
 export const handedOver = ({ run, column }) => (run === null ? column === 'review' : isWithPeople(run.standing));
 
+/**
+ * Whether an item nobody holds waits for a person with what its run answered: the run is over, and left
+ * the item held until somebody lifts its hold.
+ * @param {Card} card
+ * @returns {boolean}
+ */
+export const waitsWithAnswer = ({ claim, run }) => claim === null && run?.standing.state === 'answered';
+
 /** Whether the viewer runs the work on a card. @param {Card} card */
 export const isMine = ({ claim, run }) => claim?.mine ?? run?.runner?.mine ?? false;
 

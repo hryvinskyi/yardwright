@@ -9,8 +9,8 @@ use time::OffsetDateTime;
 
 use yw_app::records::ItemRecord;
 use yw_app::use_cases::{
-    CompletedItem, HeldItem, MAX_COMPLETED, NamedNotReady, NamedRun, RunQuestion, StatusView,
-    SubtaskOverview,
+    AnsweredItem, CompletedItem, HeldItem, MAX_COMPLETED, NamedNotReady, NamedRun, RunQuestion,
+    StatusView, SubtaskOverview,
 };
 use yw_domain::claim::Claim;
 use yw_domain::handle::Handle;
@@ -44,7 +44,7 @@ pub(super) enum Column {
     Checks,
     /// Its claim waits in a pull request, or its run has the work reviewed.
     Review,
-    /// Its claim or its run waits for a person.
+    /// Its claim or its run waits for a person, or its last run answered and the answer waits for one.
     NeedsYou,
     /// Its claim is handed over to QA.
     Qa,
@@ -74,9 +74,11 @@ impl Column {
     /// Where a run at work puts its item; `None` for one that is over.
     const fn of_run(run: &RunStanding) -> Option<Self> {
         let column = match run.state {
-            RunState::Merged | RunState::Rejected | RunState::Failed | RunState::Stopped => {
-                return None;
-            }
+            RunState::Merged
+            | RunState::Rejected
+            | RunState::Answered
+            | RunState::Failed
+            | RunState::Stopped => return None,
             _ if run.held_up => Self::NeedsYou,
             RunState::WaitingForAnswer | RunState::WaitingForPerson => Self::NeedsYou,
             RunState::Checking | RunState::Rechecking | RunState::WaitingForCi => Self::Checks,
@@ -113,7 +115,7 @@ pub(super) struct Card {
     /// Who holds it.
     pub claim: Option<ClaimTag>,
     /// The managed run that works under the claim, or worked under it last; on an item nobody holds,
-    /// one that is being made ready.
+    /// one that is being made ready, or the one whose answer it waits with.
     pub run: Option<RunTag>,
     /// Who completed it, and when.
     pub done: Option<DoneTag>,
@@ -259,6 +261,8 @@ pub(super) struct Reading<'a> {
     pub questions: &'a [RunQuestion],
     /// The runs that work or worked on the items somebody holds and on those that wait to be claimed.
     pub runs: &'a [NamedRun],
+    /// The items that wait for their person with the answer of their last run.
+    pub answered: &'a BTreeMap<ItemId, AnsweredItem>,
     /// The holds with which any member's run waits for an answer.
     pub asking: &'a BTreeSet<HoldId>,
     /// The items completed lately, newest first.
@@ -315,9 +319,17 @@ pub(super) fn cards(reading: &Reading<'_>) -> Vec<Card> {
             Standing::Ready { .. } => (Column::Ready, Vec::new()),
             Standing::NotReady { reasons } => (Column::Waiting, reasons_of(reasons, reading)),
         };
+        let item = entry.item.id;
+        let (column, run) = if let Some(preparing) = being_made_ready(item, reading) {
+            (column, Some(preparing))
+        } else if let Some(answered) = answered(item, &reasons, reading) {
+            (Column::NeedsYou, Some(answered))
+        } else {
+            (column, None)
+        };
         Card {
             reasons,
-            run: being_made_ready(entry.item.id, reading),
+            run,
             ..open_card(entry.item, column, reading)
         }
     });
@@ -350,10 +362,32 @@ fn being_made_ready(item: ItemId, reading: &Reading<'_>) -> Option<RunTag> {
         })
         .map(|named| (named.holder == *reading.viewer, named))
         .max_by_key(|(mine, named)| (*mine, named.run.started_at))
-        .map(|(mine, named)| {
-            let holder = PersonView::of(&named.holder);
-            RunTag::of(&named.run, Some(RunnerTag { holder, mine }), reading.now)
-        })
+        .map(|(_, named)| unclaimed_run(named, reading))
+}
+
+/// The run whose answer an item nobody holds waits with. The hold that puts it before its person has
+/// to be among its `reasons`: the card is where they lift it.
+fn answered(item: ItemId, reasons: &[Reason], reading: &Reading<'_>) -> Option<RunTag> {
+    let waits = reading.answered.get(&item)?;
+    let is_its_hold =
+        |reason: &Reason| matches!(reason, Reason::Hold { hold, .. } if hold.id == waits.hold);
+    if !reasons.iter().any(is_its_hold) {
+        return None;
+    }
+    let named = reading
+        .runs
+        .iter()
+        .find(|named| named.run.run == waits.run)?;
+    Some(unclaimed_run(named, reading))
+}
+
+/// The row of a run on an item nobody holds, which says whose it is.
+fn unclaimed_run(named: &NamedRun, reading: &Reading<'_>) -> RunTag {
+    let runner = RunnerTag {
+        holder: PersonView::of(&named.holder),
+        mine: named.holder == *reading.viewer,
+    };
+    RunTag::of(&named.run, Some(runner), reading.now)
 }
 
 /// The card of an item nobody holds.

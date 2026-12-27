@@ -32,9 +32,11 @@ fn a_run_hears_its_member_until_it_is_over_unless_its_agent_waits_for_an_answer(
     for state in RunState::ALL {
         let expected = match state {
             RunState::WaitingForAnswer => Err(WordsRefused::Asks),
-            RunState::Merged | RunState::Rejected | RunState::Failed | RunState::Stopped => {
-                Err(WordsRefused::Over)
-            }
+            RunState::Merged
+            | RunState::Rejected
+            | RunState::Answered
+            | RunState::Failed
+            | RunState::Stopped => Err(WordsRefused::Over),
             _ => Ok(true),
         };
         assert_eq!(

@@ -19,6 +19,7 @@ fn start(run: &str) -> Wanted {
         seen: ItemDigest::parse(&"a".repeat(64)).unwrap(),
         base: None,
         profile: None,
+        pipeline: None,
         run: key(run),
     }
 }
@@ -44,6 +45,7 @@ fn given(id: u64, wanted: &Wanted) -> GivenRunOrder {
             seen,
             base,
             profile,
+            pipeline,
             run: _,
         } => RunOrderWork::Start {
             item,
@@ -51,6 +53,7 @@ fn given(id: u64, wanted: &Wanted) -> GivenRunOrder {
             seen,
             base,
             profile,
+            pipeline,
             run: None,
         },
         Wanted::Stop { run } => RunOrderWork::Stop { run },

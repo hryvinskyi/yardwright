@@ -417,6 +417,7 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::RunOrder(
             RunOrderRefused::NobodyListens { .. }
             | RunOrderRefused::ProfileUnknown { .. }
+            | RunOrderRefused::PipelineUnknown { .. }
             | RunOrderRefused::Open { .. }
             | RunOrderRefused::RunOver { .. }
             | RunOrderRefused::Taken { .. }

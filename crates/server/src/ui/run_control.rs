@@ -22,6 +22,7 @@ use yw_domain::run::agents::{
 };
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener};
 use yw_domain::run::order::{ItemDigest, OrderState, Wanted};
+use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::{CheckoutToken, HostName};
 
@@ -30,6 +31,9 @@ use crate::error::{ApiError, sentence};
 use crate::fields::{item_in_body, made_run, parse, run_order_in_path};
 use crate::http::AppState;
 use crate::views::{Done, reply};
+
+/// Why no run can follow a pipeline, for the member whose machine named it.
+const UNFIT: &str = "Its description does not fit. yw run pipelines says why on that machine.";
 
 /// The answer of `GET /ui/api/run-control`.
 #[derive(Serialize)]
@@ -60,6 +64,8 @@ struct ListenerView {
     /// The agents a run can be started with there: first those of a run that names no profile, then
     /// each profile's. Empty when the machine does not say.
     agents: Vec<AgentsView>,
+    /// The pipelines its machine names, by name. Empty when the machine does not say.
+    pipelines: Vec<PipelineView>,
 }
 
 /// Agents a run can be started with.
@@ -75,6 +81,17 @@ struct AgentsView {
     unreviewed: Option<String>,
     /// Why no run can work with them, a sentence.
     why: Option<String>,
+}
+
+/// A pipeline that a machine names.
+#[derive(Serialize)]
+struct PipelineView {
+    /// What an order names it by.
+    name: PipelineName,
+    /// What it is for; `None` when no run can follow it.
+    title: Option<PipelineTitle>,
+    /// Why no run can follow it; `None` when one can.
+    why: Option<&'static str>,
 }
 
 /// An order.
@@ -138,6 +155,21 @@ impl AgentsView {
     }
 }
 
+impl PipelineView {
+    fn of(name: PipelineName, choice: PipelineChoice) -> Self {
+        let (title, why) = match choice {
+            PipelineChoice::Fit(title) => (Some(title), None),
+            PipelineChoice::Unfit => (None, Some(UNFIT)),
+        };
+        Self { name, title, why }
+    }
+
+    fn all(pipelines: MachinePipelines) -> Vec<Self> {
+        let named = BTreeMap::from(pipelines).into_iter();
+        named.map(|(name, choice)| Self::of(name, choice)).collect()
+    }
+}
+
 impl ListenerView {
     fn of(listener: RunListener) -> Self {
         Self {
@@ -149,6 +181,7 @@ impl ListenerView {
             resting: listener.resting,
             lacks: listener.lacks,
             agents: listener.agents.map_or_else(Vec::new, AgentsView::all),
+            pipelines: listener.pipelines.map_or_else(Vec::new, PipelineView::all),
         }
     }
 }
@@ -211,6 +244,8 @@ pub enum OrderBody {
         /// The profile whose agents are to do the work; those the machine gives a run that names
         /// none when it is left out.
         profile: Option<String>,
+        /// The pipeline the run is to follow; the one the machine chooses when it is left out.
+        pipeline: Option<String>,
     },
     /// Stop a run.
     Stop {
@@ -239,6 +274,7 @@ impl OrderBody {
                 seen,
                 base,
                 profile,
+                pipeline,
             } => RunOrderAsk::Start {
                 item: item_in_body("item", Some(item))?,
                 areas,
@@ -249,6 +285,9 @@ impl OrderBody {
                     .transpose()?,
                 profile: profile
                     .map(|profile| parse("profile", &profile, ProfileName::parse))
+                    .transpose()?,
+                pipeline: pipeline
+                    .map(|pipeline| parse("pipeline", &pipeline, PipelineName::parse))
                     .transpose()?,
             },
             Self::Stop { run } => RunOrderAsk::Stop {

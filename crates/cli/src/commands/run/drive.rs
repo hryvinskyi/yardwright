@@ -25,7 +25,7 @@ use super::policy::{
     check_selected_isolations, is_base_chosen, pin_policy, policy, verify_active_policy,
 };
 use super::prepare::prepare;
-use super::questions::how_to_answer;
+use super::questions::{said_beside, what_is_asked};
 use super::telling::{describe, line, stands_elsewhere};
 use super::tree::{confirm_slot, keep_worktree, owned_tree, pooled, release_tree, take_slot};
 use super::{
@@ -203,7 +203,13 @@ async fn drive_once(
                 checkpoint(journal, &record)?;
             }
         }
-        let issues = match account::issues_for_run(&record, settings, &forge) {
+        // Commits name the issues, and a pipeline without work makes none.
+        let named = if record.progress.run.pipeline().has_work() {
+            account::issues_for_run(&record, settings, &forge)
+        } else {
+            Ok(Vec::new())
+        };
+        let issues = match named {
             Ok(issues) => issues,
             Err(error) if record.progress.run.state().is_working() => {
                 tracing::debug!(
@@ -420,13 +426,19 @@ async fn drive_once(
         drop(watch);
         tell(connection, &trees, journal, &mut record, ctx).await?;
         checkpoint(journal, &record)?;
+        if *record.progress.run.state() == State::Answered {
+            // To hand its item over is all that a run which answered can go on with.
+            caller.begun();
+        }
     }
     item_files::clear(journal, &record);
     println!("{}", line(&record));
-    if let State::WaitingForAnswer(questions) = record.progress.run.state() {
-        print!("{questions}");
-        println!("{}", how_to_answer(&key));
-    }
+    let more = if *record.progress.run.state() == State::Answered {
+        said_beside(&record)
+    } else {
+        what_is_asked(&record)
+    };
+    print!("{}", more.unwrap_or_default());
     if record.progress.run.held_up().is_some() {
         println!("Settle what held it up, then go on by yw run resume {key}.");
     }

@@ -6,6 +6,9 @@ use yw_domain::run::pipeline::PipelineName;
 
 use super::*;
 
+#[path = "answering_tests.rs"]
+mod answering_tests;
+
 #[path = "step_prompt_tests.rs"]
 mod step_prompt_tests;
 

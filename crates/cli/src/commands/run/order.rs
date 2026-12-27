@@ -28,6 +28,7 @@ use yw_domain::radar::BranchName;
 use yw_domain::run::RunReason;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::order::ItemDigest;
+use yw_domain::run::pipeline::PipelineName;
 use yw_domain::session::CheckoutToken;
 use yw_run::RunKey;
 
@@ -64,6 +65,9 @@ pub(super) enum Wanted {
         /// The profile whose agents do the work; `None` for those the settings name for every run.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         profile: Option<ProfileName>,
+        /// The pipeline it follows; `None` for the one the labels of the item or the settings lead to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pipeline: Option<PipelineName>,
         /// The key it begins under.
         run: RunKey,
     },

@@ -5,10 +5,15 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 use yw_domain::ids::ItemId;
+use yw_domain::run::questions::{Questions, QuestionsError};
 use yw_domain::run::story::{Story, cut_at_word, plain_line};
 
 use super::closing::{attribution, has_disallowed_commit_text, without_closings};
 use super::markdown;
+use crate::report::Report;
+
+/// The heading over the choices of the implementer.
+const CHOICES: &str = "Choices the item left open";
 
 /// What the work is, in the words of its item and its implementer, fit for everybody who can read
 /// the repository.
@@ -106,11 +111,7 @@ impl Account {
         if !self.summary.is_empty() {
             let _ = writeln!(text, "{}\n", self.summary);
         }
-        list(
-            &mut text,
-            "## Choices the item left open",
-            &self.assumptions,
-        );
+        list(&mut text, &format!("## {CHOICES}"), &self.assumptions);
         list(&mut text, "## Checked", &self.checks);
         let _ = write!(text, "---\n{evidence}");
         text
@@ -137,11 +138,7 @@ impl Account {
             text,
             "<details>\n<summary>The run and the full account of the work</summary>\n\n{evidence}"
         );
-        list(
-            &mut text,
-            "### Choices the item left open",
-            &self.assumptions,
-        );
+        list(&mut text, &format!("### {CHOICES}"), &self.assumptions);
         if !self.summary.is_empty() {
             let _ = writeln!(text, "### Summary\n\n{}\n", self.summary);
         }
@@ -220,14 +217,61 @@ fn public_text(text: &str, private: &[&str]) -> String {
         .to_owned()
 }
 
+/// What a step that only answers says to the person who reads it: the summary of its `report`, then the
+/// choices it made. Empty when the summary says nothing.
+pub fn answer_of(report: &Report, private: &[&str]) -> String {
+    let summary = public_answer(&report.summary, private);
+    if summary.trim().is_empty() {
+        return String::new();
+    }
+    let choices: Vec<String> = report
+        .assumptions
+        .iter()
+        .map(|choice| public_answer(&plain_line(choice), private))
+        .filter(|choice| !choice.is_empty())
+        .collect();
+    let mut text = format!("{summary}\n\n");
+    list(&mut text, &format!("## {CHOICES}"), &choices);
+    text.trim_end().to_owned()
+}
+
+/// `text` as people beside this machine may read it: without the directories in `private`, and without
+/// control characters other than a new line and a tab.
+pub fn public_answer(text: &str, private: &[&str]) -> String {
+    let shown: String = without_directories(text, private)
+        .chars()
+        .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))
+        .collect();
+    // A control character can also stand within the name of a directory, which is whole only now.
+    without_directories(&shown, private)
+}
+
+/// `questions` as people beside this machine may read them: each text and each choice as
+/// [`public_answer`] leaves it.
+///
+/// # Errors
+/// [`QuestionsError`] when what is left cannot be put to a person.
+pub fn public_questions(
+    questions: &Questions,
+    private: &[&str],
+) -> Result<Questions, QuestionsError> {
+    questions.changed(|text| public_answer(text, private))
+}
+
 /// `text` without the directories in `private`: a file in one is named by its path from there, and
 /// the directory itself is `.`. In the middle of a longer name, or of an address or a path that does
-/// not begin at the root of a machine, it is another, as far as [`letters_of_a_name`] can tell.
+/// not begin at the root of a machine, it is another, as far as [`letters_of_a_name`] can tell. They
+/// may stand in any order: a longer one is taken out before a shorter one that holds it, which would
+/// leave the rest of its path.
 fn without_directories(text: &str, private: &[&str]) -> String {
-    private
+    let mut directories: Vec<&str> = private
         .iter()
         .map(|directory| directory.trim_end_matches('/'))
         .filter(|directory| !directory.is_empty())
+        .collect();
+    directories.sort_by_key(|directory| std::cmp::Reverse(directory.len()));
+    directories
+        .into_iter()
         .fold(text.to_owned(), |text, directory| {
             without_directory(&text, directory)
         })

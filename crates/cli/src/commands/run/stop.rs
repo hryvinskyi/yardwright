@@ -12,7 +12,7 @@ use super::super::journal::Journal;
 use super::super::journal::driving::Driving;
 use super::super::journal::envelope::NewerRun;
 use super::super::report::ReportedWork;
-use super::telling::{line, newer_line};
+use super::telling::{at_rest, line, newer_line};
 use super::{driven, end_here, lock_run, principal, read};
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
@@ -57,11 +57,21 @@ pub(in crate::commands::run) async fn stop(key: &RunKey, ctx: &Context) -> Resul
         ));
     }
     if !state.is_open() && record.told && !record.cleanup_pending {
-        println!("Run {key} is {}: there is nothing to stop.", state.name());
+        println!("{}: there is nothing to stop.", at_rest(&record));
         return Ok(());
     }
-    journal.note("stopped with no process at its work");
+    // The item of a run that answered would stay with a run nobody works on: what is missing of its
+    // handing over is done here.
+    let hands_over = record.hands_over();
+    if !hands_over {
+        journal.note("stopped with no process at its work");
+    }
     end_here(&connection, &journal, &mut record, Step::Stopped, ctx).await?;
+    if hands_over {
+        println!(
+            "Run {key} has answered, so it has no work to stop. Its item is handed over to you."
+        );
+    }
     println!("{}", line(&record));
     Ok(())
 }

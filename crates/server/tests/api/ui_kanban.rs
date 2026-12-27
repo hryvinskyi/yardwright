@@ -6,6 +6,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use yw_domain::member::Role;
+use yw_domain::run::{RunKey, answered_hold_key};
 
 use crate::support::{Answer, PEER, Person, World, assert_error, request};
 use crate::ui_support::{Browser, claim, sign_in};
@@ -559,6 +560,46 @@ async fn a_run_being_made_ready_is_on_the_card_of_its_item_before_there_is_a_cla
             })
         );
     }
+}
+
+#[tokio::test]
+async fn an_item_a_run_answered_stands_before_its_person_until_they_lift_the_runs_hold() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let item = world.item(&desk.alice, None, "Why is the bill slow?").await;
+    let run = "r-0123456789ab";
+    let report = json!({
+        "seq": 1, "items": [{"item": item}], "state": "answered", "round": 1,
+    });
+    let path = format!("/v1/runs/{run}");
+    let told = world.put(&desk.bob, &path, report).await;
+    assert_eq!(told.status, StatusCode::OK, "{}", told.body);
+    let key = answered_hold_key(&RunKey::parse(run).unwrap());
+    let hold = json!({
+        "text": "Read its note", "until": {"kind": "needs_person"}, "key": key.as_str(),
+    });
+    let holds = format!("/v1/items/{item}/holds");
+    let held = world.post(&desk.bob, &holds, hold).await;
+    assert_eq!(held.status, StatusCode::CREATED, "{}", held.body);
+
+    let answered = desk.card(item).await;
+    assert_eq!(answered["column"], "needs_you", "{answered}");
+    let shown = &answered["run"];
+    assert_eq!(
+        (&shown["run"], &shown["state"]),
+        (&json!(run), &json!("answered"))
+    );
+    assert_eq!(shown["holder"]["handle"], "bob");
+    let hold = &answered["reasons"][0]["hold"]["id"];
+    assert_eq!(hold, &held.body["hold"]["id"], "{answered}");
+
+    let lift = format!("/ui/api/items/{item}/holds/{hold}?reason=read");
+    desk.change(Method::DELETE, &lift, None).await;
+    let lifted = desk.card(item).await;
+    assert_eq!(
+        (&lifted["column"], &lifted["run"]),
+        (&json!("ready"), &Value::Null)
+    );
 }
 
 #[tokio::test]

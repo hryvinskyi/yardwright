@@ -905,6 +905,7 @@ impl TestServer {
             listener: CheckoutToken::parse(listener).map_err(failed("the checkout is named"))?,
             base: None,
             profile: None,
+            pipeline: None,
         };
         self.runtime
             .block_on(self.app.run_orders.place(&who.actor, ask))

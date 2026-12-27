@@ -3,6 +3,7 @@ use super::pipeline::{PipelineName, PipelinePlace};
 use super::spending::Amount;
 use super::story::{PublishedStory, Story};
 use super::*;
+use crate::item::SendingKey;
 use crate::report::MachineId;
 use crate::review::PrRef;
 use crate::session::HostName;
@@ -97,6 +98,15 @@ fn a_runs_key_is_a_file_name_everywhere() {
     let too_long = "a".repeat(RunKey::MAX_CHARS + 1);
     for bad in ["", "-a", "A", "a b", "a/b", "../a", "a.b", &too_long] {
         assert_eq!(RunKey::parse(bad), Err(RunKeyError::Malformed), "{bad}");
+    }
+}
+
+#[test]
+fn the_hold_on_an_answered_item_is_known_by_its_run_whatever_key_that_has() {
+    let longest = "r".repeat(RunKey::MAX_CHARS);
+    for run in ["r-1", longest.as_str()] {
+        let key = answered_hold_key(&RunKey::parse(run).unwrap());
+        assert_eq!(key, SendingKey::parse(&format!("answered-{run}")).unwrap());
     }
 }
 

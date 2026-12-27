@@ -1,11 +1,11 @@
 // @ts-check
 /**
  * The form of a claim: who works on the item — the person, or their agents on one of their machines,
- * and which agents — what the item tells those agents to do, the areas nobody else may edit
+ * which agents and by which pipeline — what the item tells those agents to do, the areas nobody else may edit
  * meanwhile, and what claiming the item brings with it.
  */
 
-import { Machines, ToRun, WhichAgents } from './kanban-claim-agents.js';
+import { Machines, ToRun, WhichAgents, WhichPipeline } from './kanban-claim-agents.js';
 import { NOT_KNOWN } from './kanban-control.js';
 import { Field, Stops } from './kanban-form-parts.js';
 import { isReferenced, plain } from './kanban-references.js';
@@ -93,7 +93,7 @@ function WhoWorks({ offer: { obstacle, known }, chosen, choose }) {
     mode({
       who: 'agents',
       title: 'My agents',
-      note: 'A run on your machine claims the item, does the work and opens the pull request.',
+      note: 'A run on your machine claims the item, does the work and opens a pull request for what it changed.',
       disabled: obstacle !== null && chosen.who !== 'agents',
     }),
     obstacle === null
@@ -112,7 +112,7 @@ function WhoWorks({ offer: { obstacle, known }, chosen, choose }) {
 const BaseBranch = () => h(Field, {
   id: 'kb-base',
   label: 'Base branch',
-  hint: 'They work from it, and their pull request goes to it. Leave it empty for the one the run settings on that machine name.',
+  hint: 'They work from it, and a pull request of theirs goes to it. Leave it empty for the one the run settings on that machine name.',
   children: h('input', {
     class: 'input mono',
     id: 'kb-base',
@@ -182,6 +182,7 @@ export function useClaim({ board, card, control, looked, brief }) {
       ? h(Machines, { machines: offer.machines, chosen, choose })
       : null,
     agents && on !== undefined ? h(WhichAgents, { key: on.listener, pairs: on.agents, chosen, choose }) : null,
+    agents && on !== undefined ? h(WhichPipeline, { key: `pipeline ${on.listener}`, pipelines: on.pipelines, chosen, choose }) : null,
     agents ? h(BaseBranch, {}) : null,
     agents ? h(WhatItSays, { brief }) : null,
     h(

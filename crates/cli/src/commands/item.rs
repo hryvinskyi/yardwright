@@ -303,6 +303,7 @@ pub async fn hold(args: HoldArgs, ctx: &Context) -> Result<(), Failure> {
     let request = HoldRequest {
         until,
         text: args.text,
+        key: None,
     };
     let recorded = connection
         .client

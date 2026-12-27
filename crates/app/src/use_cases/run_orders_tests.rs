@@ -14,6 +14,7 @@ use yw_domain::report::MachineId;
 use yw_domain::run::agents::{AgentChoice, MachineAgents, ProfileName, Profiles};
 use yw_domain::run::listener::{RestingRuns, RunMachine};
 use yw_domain::run::order::{OrderStanding, OrderState, Wanted};
+use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
 use yw_domain::run::{RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState};
 use yw_domain::session::HostName;
 
@@ -49,6 +50,7 @@ fn says(digit: char, host: &str) -> ListenInput {
         resting: RestingRuns::default(),
         lacks: std::collections::BTreeSet::new(),
         agents: None,
+        pipelines: None,
     }
 }
 
@@ -99,6 +101,7 @@ impl Scene {
             seen: digest_of_item(&state.unwrap(), &files).unwrap(),
             base: None,
             profile: None,
+            pipeline: None,
         }
     }
 
@@ -292,6 +295,39 @@ async fn a_start_names_only_a_profile_its_machine_names_and_the_machine_is_given
     };
     assert!(
         matches!(&order.wanted, Wanted::Start { profile, .. } if *profile == Some(quick)),
+        "{order:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_start_names_only_a_pipeline_its_machine_offers_and_the_machine_is_given_it() {
+    let scene = Scene::new().await;
+    let alice = &scene.env.alice;
+    let item = scene.env.item("gh:acme/widgets#42").await;
+    let plan = PipelineName::parse("plan").unwrap();
+    let mut ask = scene.start(item).await;
+    if let RunOrderAsk::Start { pipeline, .. } = &mut ask {
+        *pipeline = Some(plan.clone());
+    }
+    let unknown = refusal(scene.place(alice, ask.clone()).await);
+    assert_eq!(unknown.0, "run_pipeline_unknown");
+    assert!(unknown.1.contains("alice-mac offers no pipeline plan"));
+
+    let fit = PipelineChoice::Fit(PipelineTitle::parse("A plan first").unwrap());
+    let pipelines = BTreeMap::from([(plan.clone(), fit)]);
+    let said = || ListenInput {
+        pipelines: Some(MachinePipelines::new(pipelines.clone()).unwrap()),
+        ..says('a', "alice-mac")
+    };
+    let listens = || scene.listeners.listen(&alice.actor, said());
+    listens().await.unwrap();
+    scene.place(alice, ask).await.unwrap();
+    let given = listens().await.unwrap().waiting;
+    let [order] = &given[..] else {
+        panic!("one order: {given:?}")
+    };
+    assert!(
+        matches!(&order.wanted, Wanted::Start { pipeline, .. } if *pipeline == Some(plan)),
         "{order:?}"
     );
 }

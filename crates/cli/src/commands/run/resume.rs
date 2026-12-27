@@ -12,10 +12,10 @@ use super::drive::drive;
 use super::policy::{
     check_recorded_worktree, pin_policy, require_recorded_worktree, saved_settings, wait_as_now,
 };
-use super::questions::how_to_answer;
+use super::questions::what_is_asked;
 use super::reviewed::reconcile_review;
 use super::stop::stop_on_signals;
-use super::telling::line;
+use super::telling::{at_rest, line};
 use super::tree::pooled;
 use super::{
     Caller, checkout_of, checkpoint, ci, ended_on_standing, handoff, is_reviewed, lock_run,
@@ -58,8 +58,8 @@ pub async fn resume(
         return Err(Failure::refused(
             "run_has_its_branch",
             format!(
-                "Run {key} is {}. The base is brought into its branch only while its pull request waits for you.",
-                record.progress.run.state().name()
+                "{}. The base is brought into its branch only while its pull request waits for you.",
+                at_rest(&record)
             ),
         ));
     }
@@ -113,10 +113,7 @@ pub async fn resume(
             if let Some(refused) = refused {
                 return Err(refused);
             }
-            println!(
-                "Run {key} is {}: there is nothing to go on with.",
-                record.progress.run.state().name()
-            );
+            println!("{}: there is nothing to go on with.", at_rest(&record));
             return Ok(());
         }
         let settings = record
@@ -143,10 +140,7 @@ pub async fn resume(
     }
     let state = record.progress.run.state().clone();
     if !state.is_open() && record.told && !record.cleanup_pending && !ended_on_standing(&record) {
-        println!(
-            "Run {key} is {}: there is nothing to go on with.",
-            state.name()
-        );
+        println!("{}: there is nothing to go on with.", at_rest(&record));
         return Ok(());
     }
     let dirs = checkout_of(&record)?;
@@ -156,7 +150,8 @@ pub async fn resume(
         .transpose()?;
     pin_policy(&journal, &mut record, &settings, programs.as_ref())?;
     if matches!(record.progress.run.state(), State::WaitingForAnswer(_)) && record.told {
-        println!("Run {key} waits for your answer. {}", how_to_answer(key));
+        println!("Run {key} waits for your answer.");
+        print!("{}", what_is_asked(&record).unwrap_or_default());
         return Ok(());
     }
     claim_held_up(&connection, &journal, &mut record, ctx).await?;

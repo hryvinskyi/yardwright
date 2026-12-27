@@ -118,6 +118,7 @@ fn listening() -> Value {
                 }},
             },
         },
+        "pipelines": {"plan": {"fit": "A plan first"}, "broken": "unfit"},
     })
 }
 
@@ -146,6 +147,10 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
     let mut ask = desk.start(item).await;
     ask["base"] = json!("release/2");
     ask["profile"] = json!("quick");
+    ask["pipeline"] = json!("broken");
+    let unfit = desk.asks(ask.clone()).await;
+    assert_error(&unfit, StatusCode::CONFLICT, "run_pipeline_unknown");
+    ask["pipeline"] = json!("plan");
     let seen = ask["seen"].clone();
     let placed = desk.asks(ask).await;
     assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.body);
@@ -180,6 +185,13 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
                 "unreviewed": "None is installed.", "why": null,
             },
         ],
+        "pipelines": [
+            {
+                "name": "broken", "title": null,
+                "why": "Its description does not fit. yw run pipelines says why on that machine.",
+            },
+            {"name": "plan", "title": "A plan first", "why": null},
+        ],
     });
     assert_eq!(
         desk.control(&desk.browser).await,
@@ -188,7 +200,7 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
 
     let mut given = json!({
         "id": id, "kind": "start", "item": item, "areas": ["web:orders"], "seen": seen,
-        "base": "release/2", "profile": "quick",
+        "base": "release/2", "profile": "quick", "pipeline": "plan",
     });
     let path = format!("/v1/items/{item}");
     let says = desk.world.get(&desk.alice, &path).await.body["digest"].clone();
@@ -227,6 +239,31 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
     done(&desk.world.delete(&desk.alice, &leaves).await);
     let left = json!({"listeners": [], "orders": []});
     assert_eq!(desk.control(&desk.browser).await, left);
+}
+
+#[tokio::test]
+async fn a_machine_that_names_no_pipelines_is_shown_with_none_and_is_asked_for_none() {
+    let desk = Desk::new().await;
+    let item = desk.world.item(&desk.alice, None, "Round the bill").await;
+    let path = format!("/v1/run-listeners/{CHECKOUT}");
+    let mut says_nothing = listening();
+    says_nothing.as_object_mut().unwrap().remove("pipelines");
+    let hears = async || {
+        let told = desk
+            .world
+            .put(&desk.alice, &path, says_nothing.clone())
+            .await;
+        assert_eq!(told.status, StatusCode::OK, "{}", told.body);
+        told.body
+    };
+    hears().await;
+    let control = desk.control(&desk.browser).await;
+    assert_eq!(control["listeners"][0]["pipelines"], json!([]));
+    let placed = desk.asks(desk.start(item).await).await;
+    assert_eq!(placed.status, StatusCode::CREATED, "{}", placed.body);
+    let given = hears().await["waiting"][0].clone();
+    assert_eq!(given["item"], json!(item));
+    assert_eq!(given.get("pipeline"), None);
 }
 
 #[tokio::test]
@@ -392,6 +429,14 @@ async fn a_field_that_breaks_a_rule_is_refused_naming_it_and_an_order_carries_no
             with("agents", json!({"usual": "best"})),
             "agents",
         ),
+        (
+            &listener,
+            with(
+                "pipelines",
+                json!({"plan": {"unfit": "step 'red' says nothing"}}),
+            ),
+            "pipelines",
+        ),
     ] {
         let refused = world.put(&desk.alice, path, body).await;
         assert_field(&refused, field);
@@ -421,6 +466,9 @@ async fn a_field_that_breaks_a_rule_is_refused_naming_it_and_an_order_carries_no
     let mut by_nobody = start(1, &"a".repeat(64));
     by_nobody["profile"] = json!("--quick");
     assert_field(&desk.asks(by_nobody).await, "profile");
+    let mut by_no_name = start(1, &"a".repeat(64));
+    by_no_name["pipeline"] = json!("--plan");
+    assert_field(&desk.asks(by_no_name).await, "pipeline");
     let stop = json!({"kind": "stop", "run": "r-1"});
     assert_field(&desk.asks(stop).await, "run");
     let more = json!({"kind": "stop", "run": RUN, "command": "ls"});

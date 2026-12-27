@@ -68,7 +68,7 @@ test('a machine that does not fit says why, and one without room that the start 
 test('a machine that could not open the pull request is passed over for one that can, and says what to run there', () => {
   const both = offer(known([machine({ lacks: ['forge_sign_in'] }), studio]));
   assert.equal(both.obstacle, null);
-  assert.deepEqual(settle(UNCHOSEN, both), { who: 'agents', machine: studio, profile: null });
+  assert.deepEqual(settle(UNCHOSEN, both), { who: 'agents', machine: studio, profile: null, pipeline: null });
   assert.equal(both.machines[0]?.remedy?.command, 'gh auth login');
 });
 
@@ -100,8 +100,8 @@ test('agents can be chosen when a machine fits, whatever else it was asked, also
 });
 
 test('agents are chosen from the start when a machine fits, with that machine when it is the only one', () => {
-  assert.deepEqual(settle(UNCHOSEN, offer(known([mac, web]))), { who: 'agents', machine: mac, profile: null });
-  assert.deepEqual(settle(UNCHOSEN, offer(known([mac, studio]))), { who: 'agents', machine: null, profile: null });
+  assert.deepEqual(settle(UNCHOSEN, offer(known([mac, web]))), { who: 'agents', machine: mac, profile: null, pipeline: null });
+  assert.deepEqual(settle(UNCHOSEN, offer(known([mac, studio]))), { who: 'agents', machine: null, profile: null, pipeline: null });
   assert.equal(settle(UNCHOSEN, offer(known([]))).who, 'me');
   assert.equal(settle(UNCHOSEN, offer(known([], [], 'failed'))).who, 'me');
 });
@@ -111,7 +111,7 @@ test('the form chooses nothing by itself before both the machines and the item a
   const unread = offer(known([mac, web]), inApi, { brief: UNREAD });
   assert.deepEqual(settle(UNCHOSEN, unread), UNCHOSEN);
   assert.equal(startStops(UNCHOSEN, unread, 'reading'), 'Reading what the item says…');
-  const agents = /** @type {const} */ ({ who: 'agents', machine: null, profile: null });
+  const agents = /** @type {const} */ ({ who: 'agents', machine: null, profile: null, pipeline: null });
   assert.deepEqual(settle(agents, unread), agents, 'the item may turn out to be for another machine');
 });
 
@@ -120,26 +120,27 @@ test('what is chosen never turns to something else while the form is open', () =
   assert.equal(settle(mine, offer(known([mac]))).who, 'me', 'a machine that begins to listen does not make the agents claim it');
   const agents = settle(UNCHOSEN, offer(known([mac])));
   assert.deepEqual(settle(agents, offer(known([studio]))), agents, 'another machine does not take the place of the one chosen');
+  assert.equal(settle({ ...agents, pipeline: 'plan' }, offer(known([mac]))).pipeline, 'plan');
 });
 
 test('a start goes out once a machine is chosen that listens and can start the item; a claim of the person’s own always does', () => {
   const two = offer(known([mac, studio]));
-  assert.equal(startStops({ who: 'agents', machine: null, profile: null }, two, 'shown'), 'Choose a machine.');
-  assert.equal(startStops({ who: 'agents', machine: studio, profile: null }, two, 'shown'), null);
-  assert.match(startStops({ who: 'agents', machine: studio, profile: null }, offer(known([mac])), 'shown') ?? '', /alice-studio does not listen any more/);
+  assert.equal(startStops({ who: 'agents', machine: null, profile: null, pipeline: null }, two, 'shown'), 'Choose a machine.');
+  assert.equal(startStops({ who: 'agents', machine: studio, profile: null, pipeline: null }, two, 'shown'), null);
+  assert.match(startStops({ who: 'agents', machine: studio, profile: null, pipeline: null }, offer(known([mac])), 'shown') ?? '', /alice-studio does not listen any more/);
   assert.equal(
-    startStops({ who: 'agents', machine: mac, profile: null }, offer(known([mac, web]), card({ areas: [cart] })), 'shown'),
+    startStops({ who: 'agents', machine: mac, profile: null, pipeline: null }, offer(known([mac, web]), card({ areas: [cart] })), 'shown'),
     'The areas of this item are in web. Choose another machine.',
     'a machine that listens is not said to have stopped when the item turns out to be for another',
   );
-  assert.notEqual(startStops({ who: 'agents', machine: mac, profile: null }, offer(known([])), 'shown'), null);
-  assert.equal(startStops({ who: 'me', machine: null, profile: null }, offer(known([], [], 'failed')), 'failed'), null);
+  assert.notEqual(startStops({ who: 'agents', machine: mac, profile: null, pipeline: null }, offer(known([])), 'shown'), null);
+  assert.equal(startStops({ who: 'me', machine: null, profile: null, pipeline: null }, offer(known([], [], 'failed')), 'failed'), null);
   assert.notEqual(startStops(UNCHOSEN, offer(known([], [], 'reading')), 'shown'), null, 'nobody is chosen yet');
 });
 
 test('agents get no item before the person has what it says before them', () => {
   const now = offer(known([mac]));
-  const stops = (/** @type {import('../src/kanban-brief.js').Brief['status']} */ brief) => startStops({ who: 'agents', machine: mac, profile: null }, now, brief);
+  const stops = (/** @type {import('../src/kanban-brief.js').Brief['status']} */ brief) => startStops({ who: 'agents', machine: mac, profile: null, pipeline: null }, now, brief);
   assert.equal(stops('reading'), 'Reading what the item says…');
   assert.match(stops('failed') ?? '', /could not be read/);
   assert.match(stops('missing') ?? '', /not in this project any more/);
@@ -148,14 +149,30 @@ test('agents get no item before the person has what it says before them', () => 
 
 test('a start waits while no run can work with the agents chosen, and says so', () => {
   const listening = offer(known([machine({ agents: [pair(null)] })]));
-  const stops = (/** @type {string | null} */ profile) => startStops({ who: 'agents', machine: mac, profile }, listening, 'shown');
+  const stops = (/** @type {string | null} */ profile) => startStops({ who: 'agents', machine: mac, profile, pipeline: null }, listening, 'shown');
   assert.equal(stops(null), null);
   assert.equal(stops('quick'), 'alice-mac names no profile quick any more. Choose other agents.');
 });
 
 test('a profile stays chosen with another machine only when that machine names it too', () => {
-  const chosen = /** @type {const} */ ({ who: 'agents', machine: mac, profile: 'quick' });
+  const chosen = /** @type {const} */ ({ who: 'agents', machine: mac, profile: 'quick', pipeline: null });
   const same = machine({ agents: [pair(null), pair('quick')] });
   assert.deepEqual(onMachine(chosen, same), { ...chosen, machine: same });
   assert.deepEqual(onMachine(chosen, studio), { ...chosen, machine: studio, profile: null });
+});
+
+test('a pipeline stays chosen with another machine only where that machine names it as one a run can follow', () => {
+  const chosen = /** @type {const} */ ({ who: 'agents', machine: mac, profile: null, pipeline: 'plan' });
+  const on = (/** @type {import('../src/kanban-control.js').Machine['pipelines']} */ pipelines) =>
+    onMachine(chosen, machine({ pipelines })).pipeline;
+  assert.equal(on([{ name: 'plan', title: 'A plan first', why: null }]), 'plan');
+  assert.equal(on([{ name: 'plan', title: null, why: 'It does not fit.' }]), null);
+  assert.equal(on([{ name: 'bug', title: 'A test first', why: null }]), null);
+});
+
+test('a start waits while the chosen pipeline is gone from the machine', () => {
+  assert.equal(
+    startStops({ who: 'agents', machine: mac, profile: null, pipeline: 'plan' }, offer(known([mac])), 'shown'),
+    'alice-mac names no pipeline plan any more. Choose another pipeline.',
+  );
 });

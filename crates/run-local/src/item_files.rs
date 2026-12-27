@@ -27,6 +27,12 @@ impl ItemFiles {
         }
     }
 
+    /// The folder by the path it is configured at, whether it is there or not and links on the way or
+    /// not.
+    pub(crate) fn configured(&self) -> &Path {
+        &self.folder
+    }
+
     /// The folder by the path a program started elsewhere finds it at, no link on the way.
     ///
     /// # Errors

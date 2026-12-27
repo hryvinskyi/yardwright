@@ -10,6 +10,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::agents::ProfileName;
 use super::listener::{RunListener, RunMachine};
+use super::pipeline::PipelineName;
 use super::{KeptRun, RunKey, RunReason, RunState};
 use crate::area::QualifiedArea;
 use crate::claim::Claim;
@@ -63,6 +64,8 @@ pub enum Wanted {
         /// The profile whose agents are to do the work; `None` for those its machine gives a run
         /// that names none.
         profile: Option<ProfileName>,
+        /// The pipeline the run is to follow; `None` for the one its machine chooses.
+        pipeline: Option<PipelineName>,
     },
     /// A run stops.
     Stop {
@@ -423,6 +426,7 @@ impl KeptRun {
             RunState::WaitingForPerson
             | RunState::Merged
             | RunState::Rejected
+            | RunState::Answered
             | RunState::Failed
             | RunState::Stopped => false,
         }

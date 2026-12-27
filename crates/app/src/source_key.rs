@@ -70,7 +70,13 @@ impl SourceKey {
 
     /// The key of a note or a hold that `member` sent to `item` under a key of the sending.
     pub(crate) fn of_sending(member: MemberId, item: ItemId, key: &SendingKey) -> Self {
-        Self(format!("{SENDING}{member}:{item}:{key}"))
+        let scope = Self::sending_member_scope(member);
+        Self(format!("{scope}{item}:{key}"))
+    }
+
+    /// What the key of everything `member` sent under a key of the sending starts with.
+    pub(crate) fn sending_member_scope(member: MemberId) -> String {
+        format!("{SENDING}{member}:")
     }
 
     /// The key of an item that `member` created under a key of the sending.

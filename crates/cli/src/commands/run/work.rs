@@ -26,6 +26,8 @@ const GH: &str = "gh";
 
 #[path = "account.rs"]
 mod account;
+#[path = "answer_note.rs"]
+mod answer_note;
 #[path = "ci.rs"]
 mod ci;
 #[path = "claims.rs"]
@@ -38,6 +40,8 @@ mod drive;
 mod found;
 #[path = "handoff.rs"]
 mod handoff;
+#[path = "handover.rs"]
+mod handover;
 #[path = "legacy_review.rs"]
 mod legacy_review;
 #[path = "means.rs"]
@@ -78,6 +82,7 @@ mod tree;
 mod watch;
 
 use claims::release_primary;
+use handover::hand_over;
 pub(super) use means::{Ready, checkout_here, ready};
 pub(super) use ordered::{go_on_as_ordered, stop_as_ordered};
 pub(super) use questions::answer;
@@ -164,6 +169,10 @@ async fn tell(
                 return release_tree(connection, trees, journal, record, ctx).await;
             }
             reconcile_review(connection, journal, record, &pull_request).await
+        }
+        State::Answered => {
+            hand_over(connection, journal, record).await?;
+            tell_end(connection, trees, journal, record, ctx).await
         }
         State::Failed(_) | State::Stopped => {
             tell_end(connection, trees, journal, record, ctx).await

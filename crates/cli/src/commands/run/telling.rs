@@ -91,6 +91,7 @@ pub(super) fn summary(record: &Record) -> Summary<'_> {
         Some(failure) => Reason::Failure(StageResult::failure(failure)),
         None if run.held_up().is_some() => Reason::Failure(StageResult::HeldUp),
         None if pending.is_some() => Reason::State("publication_pending"),
+        None if record.hands_over() => Reason::State("handover_pending"),
         None => Reason::State(state),
     };
     Summary {
@@ -232,6 +233,9 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
                     unfinished(why, record)
                 )),
         ),
+        State::WaitingForAnswer(_) if !record.told => format!(
+            "has something to ask you that is not known to be on its item, resume to put it there{step}"
+        ),
         State::WaitingForAnswer(questions) => match questions.all().len() {
             1 => format!("waits for your answer to its question{step}"),
             many => format!("waits for your answer to its {many} questions{step}"),
@@ -239,6 +243,10 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
         State::Merged(pull_request) => format!("merged as {pull_request}"),
         State::Rejected(pull_request) => format!("{pull_request} was closed without a merge"),
         State::Failed(failure) => failed(failure, record.safe_diagnostics),
+        State::Answered if record.hands_over() => {
+            "answered; its item is not handed over to you yet, resume to finish".to_owned()
+        }
+        State::Answered => "answered in a note on its item, without a pull request".to_owned(),
         other => {
             let state = other.name().replace('_', " ") + &step;
             match record.progress.run.held_up() {
@@ -247,6 +255,15 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
                 None => state,
             }
         }
+    }
+}
+
+/// That the run stands where nothing goes on from, for whoever asks more of it.
+pub(super) fn at_rest(record: &Record) -> String {
+    let run = &record.progress.run;
+    match run.state() {
+        State::Answered => format!("Run {} {}", run.key(), describe(record)),
+        state => format!("Run {} is {}", run.key(), state.name()),
     }
 }
 

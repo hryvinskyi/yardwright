@@ -13,7 +13,7 @@ use super::super::patience::{POLL, RETRY, passing};
 use super::super::report::ReportedWork;
 use super::claims::verify_waiting_claims;
 use super::policy::{check_recorded_worktree, require_recorded_worktree};
-use super::questions::{answer_record, ask};
+use super::questions::{answer_record, ask, is_the_end, what_is_asked};
 use super::stop::stop_on_signals;
 use super::telling::line;
 use super::{Caller, checkpoint, principal, read, unwritable};
@@ -198,8 +198,8 @@ async fn answer_to(
         .find_map(|question| matching_answer(run, question)))
 }
 
-/// Puts the question on its item when the run could not at the time it asked. Whether it is there;
-/// it is not while another process drives the run.
+/// Puts the question on its item when the run could not at the time it asked, and asks it in the
+/// terminal then. Whether it is there; it is not while another process drives the run.
 ///
 /// # Errors
 /// The failure to tell the server or to write the run down.
@@ -221,6 +221,7 @@ async fn post_question(
         ask(connection, journal, &mut record, &questions).await?;
         record.told = true;
         checkpoint(journal, &record)?;
+        print!("{}", what_is_asked(&record).unwrap_or_default());
     }
     Ok(true)
 }
@@ -252,10 +253,6 @@ async fn continue_answer(
     }
 
     require_recorded_worktree(&record)?;
-    verify_waiting_claims(connection, &record).await?;
-    if stop.load(Ordering::Relaxed) {
-        return Ok(false);
-    }
     // The inbox no longer lists a question once its hold is lifted. Keep the
     // selected reply in the private journal until the transition is recorded.
     let answer = record
@@ -263,6 +260,13 @@ async fn continue_answer(
         .take()
         .filter(|saved| saved.turn == answer.turn)
         .unwrap_or(answer);
+    // Only work after the answer needs what the run holds.
+    if !is_the_end(&record.progress.run, answer.text.trim()) {
+        verify_waiting_claims(connection, &record).await?;
+    }
+    if stop.load(Ordering::Relaxed) {
+        return Ok(false);
+    }
     let response = answer.text.clone();
     record.remote_answer = Some(answer);
     checkpoint(journal, &record)?;

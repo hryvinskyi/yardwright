@@ -1,10 +1,11 @@
 // @ts-check
 /**
- * Where a claim puts an item in the hands of the person's agents: on which of their machines, and
- * which agents there.
+ * Where a claim puts an item in the hands of the person's agents: on which of their machines, which
+ * agents there, and by which pipeline.
  */
 
 import { isChoice, pairChoices, pairWords } from './kanban-pairs.js';
+import { isPipelineChoice, pipelineChoices } from './kanban-pipelines.js';
 import { onMachine } from './kanban-start.js';
 import { h, useRef } from './preact.js';
 
@@ -74,6 +75,35 @@ export function WhichAgents({ pairs, chosen, choose }) {
         onChange: () => choose({ ...chosen, profile }),
       }),
       h('span', {}, h('b', {}, profile ?? 'As the machine is set'), says.map((line) => h('small', { key: line }, line))),
+    )),
+  );
+}
+
+/**
+ * Which steps a run on the chosen machine follows, where there is a choice. Once there was one it stays
+ * in sight, so that it does not go from under the keyboard. A pipeline no run can follow is out of
+ * reach and says why.
+ * @param {{ pipelines: import('./kanban-control.js').Machine['pipelines'], chosen: Chosen, choose: (chosen: Chosen) => void }} props
+ */
+export function WhichPipeline({ pipelines, chosen, choose }) {
+  const offered = useRef(false);
+  offered.current ||= isPipelineChoice(pipelines, chosen.pipeline);
+  return !offered.current ? null : h(
+    'fieldset',
+    { class: 'choices' },
+    h('legend', {}, 'Which pipeline'),
+    pipelineChoices(pipelines, chosen.pipeline).map(({ pipeline, says, out }) => h(
+      'label',
+      { class: 'choice', key: pipeline ?? '' },
+      h('input', {
+        type: 'radio',
+        name: 'pipeline',
+        value: pipeline ?? '',
+        checked: chosen.pipeline === pipeline,
+        disabled: out,
+        onChange: () => choose({ ...chosen, pipeline }),
+      }),
+      h('span', {}, h('b', {}, pipeline ?? 'As the machine decides'), h('small', {}, says)),
     )),
   );
 }

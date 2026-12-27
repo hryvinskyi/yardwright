@@ -16,7 +16,7 @@ fn a_question_hold_can_be_recorded_and_lifted_when_item_holds_are_truncated() {
     write(&lab.bin, "ask-implement", "");
     let started = succeeded(lab.yw(&["run", &reference]));
     let key = Lab::key(&started);
-    assert!(text(&started.stdout).contains("waits for your answer"));
+    assert!(text(&started.stdout).contains("not known to be on its item, resume to put it there"));
 
     let client = Client::new(
         ServerUrl::parse(&lab.server.url()).unwrap(),
@@ -36,6 +36,7 @@ fn a_question_hold_can_be_recorded_and_lifted_when_item_holds_are_truncated() {
                     &HoldRequest {
                         until: HoldUntil::NeedsPerson {},
                         text: format!("Wait for decision {n}: {}", "x".repeat(165)),
+                        key: None,
                     },
                 )
                 .await
@@ -320,7 +321,9 @@ fn a_question_the_server_did_not_take_is_put_on_the_item_again_while_the_run_wai
     let child = remote_watcher(&lab, &["run", "--wait-for-answers", &item]);
     let key = run_of(&question_note(&lab, &item, 1));
     record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
-    finish_remote_watcher(child);
+    let told = text(&finish_remote_watcher(child).stdout);
+    let asked = format!("1. Is a refund of zero charged a fee?\nAnswer with yw run answer {key}");
+    assert_eq!(told.matches(&asked).count(), 1, "{told}");
     assert_eq!(lab.calls("implement"), 2);
 }
 

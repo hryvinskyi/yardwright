@@ -11,6 +11,7 @@ use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::listener::{RunListener, RunMachine};
 use yw_domain::run::order::{ItemDigest, OrderStanding, OrderState, RunOrder, Wanted};
+use yw_domain::run::pipeline::PipelineName;
 use yw_domain::run::{KeptRun, RunKey};
 use yw_domain::session::CheckoutToken;
 
@@ -42,6 +43,8 @@ pub enum RunOrderAsk {
         /// The profile whose agents are to do the work; `None` for those the machine gives a run
         /// that names none.
         profile: Option<ProfileName>,
+        /// The pipeline the run is to follow; `None` for the one the machine chooses.
+        pipeline: Option<PipelineName>,
     },
     /// The end of a run of theirs, on the machine it works on.
     Stop {
@@ -111,7 +114,8 @@ impl RunOrders {
     /// for a start on a closed item; [`AppError::Area`] for an area that does not resolve;
     /// [`AppError::RunOrder`] when the machine does not listen, the same was asked already, the run
     /// is over, or for a start when a claim or a run of the caller is in its way, the item says
-    /// something else than its member read or the machine names no such profile;
+    /// something else than its member read, the machine names no such profile or it offers no such
+    /// pipeline;
     /// [`AppError::ProjectMoved`] when the project moved to another server; [`AppError::Store`] when
     /// the store fails.
     pub async fn place(&self, actor: &Actor, ask: RunOrderAsk) -> Result<ShownOrder, AppError> {
@@ -127,6 +131,7 @@ impl RunOrders {
                 seen,
                 base,
                 profile,
+                pipeline,
             } => {
                 let scene =
                     StartScene::read(&mut work, &self.hot_rules, actor.member, item).await?;
@@ -140,6 +145,7 @@ impl RunOrders {
                     seen,
                     base,
                     profile,
+                    pipeline,
                 };
                 (wanted, item, Addressee::Checkout(listener))
             }
@@ -174,6 +180,15 @@ impl RunOrders {
         {
             let (host, profile) = (listener.machine.host.clone(), profile.clone());
             return Err(RunOrderRefused::ProfileUnknown { host, profile }.into());
+        }
+        if let Wanted::Start {
+            pipeline: Some(pipeline),
+            ..
+        } = &wanted
+            && !listener.offers(pipeline)
+        {
+            let (host, pipeline) = (listener.machine.host.clone(), pipeline.clone());
+            return Err(RunOrderRefused::PipelineUnknown { host, pipeline }.into());
         }
         let order = RunOrder {
             id: RunOrderId(self.ids.next()),

@@ -46,6 +46,24 @@ pub(super) fn followed(steps: Vec<Step>) -> Record {
     )
 }
 
+/// The record of a run that answered, as its pipeline asks, and changed nothing. It is `told` once
+/// its item has the answer and a hold, and its claim was given back.
+pub(super) fn answered(told: bool) -> Record {
+    let pipeline: Pipeline = serde_json::from_value(json!({
+        "name": "research", "title": "An answer, no change",
+        "steps": [{"name": "research", "does": "answer", "instructions": "Answer the question."}],
+    }))
+    .unwrap();
+    let said = Step::Explained {
+        text: "Each line is rounded by itself.".to_owned(),
+        said: None,
+    };
+    let new = new_run().following(pipeline);
+    let mut record = record_of(new, place(), "widgets", vec![said], true);
+    record.told = told;
+    record
+}
+
 fn place() -> Workplace {
     Workplace {
         tree: "tree".into(),

@@ -40,6 +40,12 @@ test('one whose run ended rests, unless its person has to decide what comes next
   );
 });
 
+test('one whose run answered rests though its card waits for a person: the run is over', () => {
+  const answered = run({ state: 'answered' }, { runner: { holder: bob, mine: true } });
+  const agent = agentOf({ column: 'needs_you', claim: null, reasons: [held(true)], run: answered });
+  assert.deepEqual([agent.place, agent.wants, labelOf(agent).words], ['resting', null, 'Answered']);
+});
+
 test('one that no process carries any more waits for help, wherever its card is', () => {
   const { place, wants } = agentOf({ column: 'working', run: run({}, { tended: 'resting' }) });
   assert.deepEqual([place, wants], ['needs_you', 'help']);

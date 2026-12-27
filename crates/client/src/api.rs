@@ -1229,6 +1229,9 @@ pub struct HoldRequest {
     pub until: HoldUntil,
     /// What it says.
     pub text: String,
+    /// The key of this sending: the same one sent again answers the hold it made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<SendingKey>,
 }
 
 /// What a hold asked for waits for, tagged by `kind`.

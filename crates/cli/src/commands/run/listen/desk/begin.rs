@@ -26,6 +26,7 @@ pub(super) fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
             seen,
             base,
             profile,
+            pipeline,
             run: _,
         } => Wanted::Start {
             item: *item,
@@ -33,6 +34,7 @@ pub(super) fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
             seen: seen.clone(),
             base: base.clone(),
             profile: profile.clone(),
+            pipeline: pipeline.clone(),
             run: new_key()?,
         },
         RunOrderWork::Stop { run } => Wanted::Stop { run: run.clone() },
@@ -50,11 +52,13 @@ pub(super) fn arguments(wanted: &Wanted) -> Vec<String> {
             areas,
             base,
             profile,
+            pipeline,
             ..
         } => std::iter::once(item.to_string())
             .chain(areas.iter().map(|area| format!("--area={area}")))
             .chain(base.iter().map(|base| format!("--base={base}")))
             .chain(profile.iter().map(|name| format!("--profile={name}")))
+            .chain(pipeline.iter().map(|name| format!("--pipeline={name}")))
             .collect(),
         Wanted::Stop { run } => vec!["stop".to_owned(), run.to_string()],
         Wanted::Resume { run } => vec!["resume".to_owned(), run.to_string()],

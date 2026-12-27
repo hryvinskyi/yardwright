@@ -208,6 +208,7 @@ pub async fn board(
         .chain(listed(&status).map(|entry| entry.item.id))
         .collect();
     let runs = state.app.reported_runs.on_items(&actor, &shown).await?;
+    let answered = state.app.answered_items.among(&actor, &runs).await?;
     shown.extend(completed.iter().map(|completed| completed.item.item.id));
     let subtasks = state.app.subtasks.execute(&actor, &shown).await?;
     let links = LinkContext::new(
@@ -227,6 +228,7 @@ pub async fn board(
         held: &held,
         questions: &questions,
         runs: &runs,
+        answered: &answered,
         asking: &asking,
         completed: &completed,
         subtasks: &subtasks,

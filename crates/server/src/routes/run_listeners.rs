@@ -21,6 +21,7 @@ use yw_domain::run::agents::ProfileName;
 use yw_domain::run::ask::{RunAsk, RunWant};
 use yw_domain::run::listener::{MachineLack, RestingRuns};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
+use yw_domain::run::pipeline::PipelineName;
 use yw_domain::session::CheckoutToken;
 
 use crate::auth::Authed;
@@ -34,6 +35,9 @@ use crate::views::{Done, reply};
 /// What a machine says of the agents of its runs.
 const AGENTS: &str = "it has 'usual' and may have 'profiles', at most 20 by name; each is 'ready' with an 'implementer' and a 'reviewer', of a 'program' and perhaps a 'model' and an 'effort', or 'unready' with one line of 1 to 500 characters that says why";
 
+/// What a machine says of the pipelines of its runs.
+const PIPELINES: &str = "it has at most 20 pipelines by name; each is 'fit' with its title, one line of 1 to 80 characters, or 'unfit' and nothing more";
+
 /// The body of `PUT /v1/run-listeners/{checkout}`.
 #[derive(Deserialize)]
 pub struct ListenBody {
@@ -43,6 +47,7 @@ pub struct ListenBody {
     resting: Option<Vec<String>>,
     lacks: Option<Vec<String>>,
     agents: Option<Value>,
+    pipelines: Option<Value>,
 }
 
 impl ListenBody {
@@ -61,6 +66,10 @@ impl ListenBody {
             .agents
             .map(|agents| shaped("agents", agents, AGENTS))
             .transpose()?;
+        let pipelines = self
+            .pipelines
+            .map(|pipelines| shaped("pipelines", pipelines, PIPELINES))
+            .transpose()?;
         Ok(ListenInput {
             checkout,
             machine: required("machine", self.machine)?.machine()?,
@@ -70,6 +79,7 @@ impl ListenBody {
                 .map_err(|error| ApiError::invalid_field("resting", &error))?,
             lacks,
             agents,
+            pipelines,
         })
     }
 }
@@ -127,6 +137,9 @@ enum OrderedWork {
         /// that names none.
         #[serde(skip_serializing_if = "Option::is_none")]
         profile: Option<ProfileName>,
+        /// The pipeline the run is to follow; absent for the one the machine chooses.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pipeline: Option<PipelineName>,
         /// The run that was begun; absent until the order is taken.
         #[serde(skip_serializing_if = "Option::is_none")]
         run: Option<RunKey>,
@@ -157,12 +170,14 @@ impl GivenOrder {
                     seen,
                     base,
                     profile,
+                    pipeline,
                 } => OrderedWork::Start {
                     item,
                     areas,
                     seen,
                     base,
                     profile,
+                    pipeline,
                     run: begun,
                 },
                 Wanted::Stop { run } => OrderedWork::Stop { run },

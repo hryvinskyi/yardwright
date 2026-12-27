@@ -25,6 +25,7 @@ use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::run::RunKey;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::order::{OrderRefusal, RunOrder};
+use yw_domain::run::pipeline::PipelineName;
 use yw_domain::run::words::WordsRefused;
 use yw_domain::session::HostName;
 use yw_domain::settings::{AreaLookupError, SettingsError};
@@ -188,6 +189,14 @@ pub enum RunOrderRefused {
         /// The profile that was asked for.
         profile: ProfileName,
     },
+    /// The machine offers no such pipeline, offers it no more, or its description does not fit.
+    #[error("{host} offers no pipeline {pipeline} that a run can follow, so no run was started")]
+    PipelineUnknown {
+        /// The machine.
+        host: HostName,
+        /// The pipeline that was asked for.
+        pipeline: PipelineName,
+    },
     /// The same was asked already, or the run is asked to stop.
     #[error(
         "what you asked {host} to do here is still open; take it back, or wait until it is done"
@@ -244,6 +253,7 @@ impl RunOrderRefused {
         match self {
             Self::NobodyListens { .. } => "nobody_listens",
             Self::ProfileUnknown { .. } => "run_profile_unknown",
+            Self::PipelineUnknown { .. } => "run_pipeline_unknown",
             Self::Open { .. } => "run_order_open",
             Self::RunOver { .. } => "run_over",
             Self::Taken { .. } => "run_order_taken",

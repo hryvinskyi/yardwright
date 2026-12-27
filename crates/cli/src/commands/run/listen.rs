@@ -192,10 +192,10 @@ impl Listener<'_> {
         if news {
             println!("{}", equipment::told(&lacks));
         }
-        let Some((agents, news)) = within_grace(&self.stop, self.crews.look(self.ctx)).await else {
+        let Some(told) = within_grace(&self.stop, self.crews.look(self.ctx)).await else {
             return Ok(());
         };
-        if let Some(news) = news {
+        for news in told.news {
             println!("{news}");
         }
         let here = self.desk.look();
@@ -205,7 +205,8 @@ impl Listener<'_> {
             room: here.room(),
             resting: here.resting(),
             lacks,
-            agents,
+            agents: told.agents,
+            pipelines: told.pipelines,
         };
         self.asked = true;
         let asked = self

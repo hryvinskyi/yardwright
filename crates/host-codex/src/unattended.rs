@@ -1,7 +1,8 @@
 //! Codex started by a program, with no person at it: an order as `codex exec`, and the JSON events
 //! it prints a line each as an answer.
 //!
-//! This invocation shape requests workspace-write for implementation and read-only for review.
+//! This invocation shape requests workspace-write for implementation, and read-only for an answer
+//! in words and for review.
 //! An isolated profile is checked by the adapter before selecting or starting the program.
 //!
 //! Codex asks for a review's form only from a file, and reports no cost.
@@ -165,7 +166,10 @@ impl AgentProgram for Codex {
             Work::Implement { session: None, .. } => {
                 arguments.extend(["--sandbox", "workspace-write"].map(Argument::from));
             }
-            Work::Review => {
+            Work::Answer { session: Some(_) } => {
+                arguments.extend(["-c", "sandbox_mode=\"read-only\""].map(Argument::from));
+            }
+            Work::Answer { session: None } | Work::Review => {
                 arguments.extend(["--sandbox", "read-only"].map(Argument::from));
             }
         }
@@ -179,7 +183,9 @@ impl AgentProgram for Codex {
             ]);
         }
         let (name, schema) = match order.work {
-            Work::Implement { .. } => ("implement-schema.json", IMPLEMENT_SCHEMA),
+            Work::Implement { .. } | Work::Answer { .. } => {
+                ("implement-schema.json", IMPLEMENT_SCHEMA)
+            }
             Work::Review => ("review-schema.json", REVIEW_SCHEMA),
         };
         arguments.extend([
@@ -236,8 +242,10 @@ fn said(order: &Order<'_>, exit: &Exit, told: Told) -> Said {
         }
     }
     match order.work {
-        Work::Implement { .. } => read_report(told.last.as_deref().unwrap_or_default())
-            .unwrap_or_else(|error| Said::Broken(error.to_string())),
+        Work::Implement { .. } | Work::Answer { .. } => {
+            read_report(told.last.as_deref().unwrap_or_default())
+                .unwrap_or_else(|error| Said::Broken(error.to_string()))
+        }
         Work::Review => match told.last {
             None => Said::Broken("Codex ended its review without a verdict".to_owned()),
             Some(text) => match read_review(&text) {
@@ -465,5 +473,34 @@ mod tests {
             name: "review-schema.json",
             content: REVIEW_SCHEMA.to_owned(),
         }));
+    }
+
+    #[test]
+    fn an_agent_that_only_answers_writes_nothing_also_in_a_thread_that_could() {
+        let session = AgentSession {
+            id: "t-1".to_owned(),
+            cost: None,
+        };
+        for (session, begins, rights) in [
+            (None, &["exec", "--json"][..], ["--sandbox", "read-only"]),
+            (
+                Some(&session),
+                &["exec", "resume", "t-1"][..],
+                ["-c", "sandbox_mode=\"read-only\""],
+            ),
+        ] {
+            let work = Work::Answer { session };
+            let invocation = Codex.invocation(&order(work), &[]);
+            let args = texts(&invocation);
+            assert!(args.starts_with(begins), "{args:?}");
+            assert!(args.windows(2).any(|args| args == rights), "{args:?}");
+            assert!(!args.iter().any(|arg| arg.contains("workspace-write")));
+            assert!(invocation.arguments.contains(&Argument::File {
+                name: "implement-schema.json",
+                content: IMPLEMENT_SCHEMA.to_owned(),
+            }));
+            let events = with_report(include_str!("../unattended/success.jsonl"));
+            assert!(matches!(read(work, true, &events).said, Said::Done(_)));
+        }
     }
 }

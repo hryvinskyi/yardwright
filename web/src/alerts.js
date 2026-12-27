@@ -1,30 +1,32 @@
 // @ts-check
 /**
- * What the board calls its person for: a run of theirs that stopped, and one whose pull request waits
- * for them. A run is told of once, when it comes to that; how the board stood when it was first read
- * is no news. An alert names no item, since a system shows it to whoever sees the screen. What agents
- * ask is told on every page, so the board leaves it out.
+ * What the board calls its person for: a run of theirs that stopped, one whose pull request waits for
+ * them, and one that answered in place of a pull request. A run is told of once, when it comes to that;
+ * how the board stood when it was first read is no news. An alert names no item, since a system shows it
+ * to whoever sees the screen. What agents ask is told on every page, so the board leaves it out.
  */
 
 import { ownRun } from './kanban-cards.js';
 import { isHeldUp, isWithPeople } from './kanban-runs.js';
 
 /** @typedef {import('./kanban-cards.js').Board} Board */
-/** @typedef {'stopped' | 'ready'} Reason */
+/** @typedef {'stopped' | 'ready' | 'answered'} Reason */
 
 /** When a run calls for its person. @type {Readonly<Record<Reason, (run: import('./kanban-runs.js').Standing) => boolean>>} */
 const CALLS = Object.freeze({
   stopped: (run) => run.state === 'failed' || isHeldUp(run),
   ready: isWithPeople,
+  answered: (run) => run.state === 'answered',
 });
 
 /** @type {readonly Reason[]} */
-const REASONS = ['stopped', 'ready'];
+const REASONS = ['stopped', 'ready', 'answered'];
 
 /** What each call says. @type {Readonly<Record<Reason, import('./browser-alerts.js').Alert>>} */
 export const CALLED = Object.freeze({
   stopped: { title: 'A run of yours stopped', body: 'Open the board in yw to see why.', tag: 'yw-run-stopped' },
   ready: { title: 'A run of yours is ready to review', body: 'Its pull request waits. Open the board in yw.', tag: 'yw-run-ready' },
+  answered: { title: 'A run of yours answered', body: 'Its answer is a note on the item. Open the board in yw.', tag: 'yw-run-answered' },
 });
 
 /**

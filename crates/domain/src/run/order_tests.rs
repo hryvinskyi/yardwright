@@ -48,6 +48,7 @@ fn start(item: u64) -> Wanted {
         seen: digest("a"),
         base: None,
         profile: None,
+        pipeline: None,
     }
 }
 
@@ -202,6 +203,7 @@ fn listener(digit: &str, id: u128) -> RunListener {
         resting: RestingRuns::default(),
         lacks: std::collections::BTreeSet::new(),
         agents: None,
+        pipelines: None,
         seen_at: PLACED,
     }
 }
@@ -374,6 +376,7 @@ fn a_run_begins_only_when_no_other_of_the_member_is_at_work_on_the_item() {
             RunState::WaitingForPerson
                 | RunState::Merged
                 | RunState::Rejected
+                | RunState::Answered
                 | RunState::Failed
                 | RunState::Stopped
         );

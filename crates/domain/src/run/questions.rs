@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::RunKey;
+use super::pipeline::PipelineName;
 use crate::text::{has_control, hides_or_breaks};
 
 /// What the answers to choose from are told apart by, in their order.
@@ -192,6 +193,27 @@ impl Questions {
         Ok(asked)
     }
 
+    /// Whether what the step `step` says is approved: one question, which offers consent alone. It
+    /// says where the answer of the step is, because it is also read away from the item.
+    pub fn approval(step: &PipelineName) -> Self {
+        Self(vec![Question {
+            text: format!("Approve what step `{step}` says? Its answer is a note on this item."),
+            choices: vec!["Approve".to_owned()],
+        }])
+    }
+
+    /// The questions with each text and each choice as `change` makes it.
+    ///
+    /// # Errors
+    /// [`QuestionsError`] when what it makes breaks the rules above.
+    pub fn changed(&self, change: impl Fn(&str) -> String) -> Result<Self, QuestionsError> {
+        let changed = self.0.iter().map(|one| {
+            let choices: Vec<String> = one.choices.iter().map(|choice| change(choice)).collect();
+            Question::offering(&change(&one.text), &choices)
+        });
+        Self::new(changed.collect())
+    }
+
     /// The questions, in the order asked.
     pub fn all(&self) -> &[Question] {
         &self.0
@@ -275,6 +297,34 @@ impl Questions {
             return None;
         }
         Some(format!("{answer}\n{words}").trim().to_owned())
+    }
+
+    /// The choice that `answer` consists of when it says nothing beside it, for a single question: its
+    /// text, its letter or both, each with the number of the question or without it, in any case. An
+    /// answer that could mean two of the choices is none of them.
+    pub fn taken_alone(&self, answer: &str) -> Option<&str> {
+        let [question] = self.0.as_slice() else {
+            return None;
+        };
+        let answer = answer.trim().to_lowercase();
+        let unnumbered = answer.strip_prefix("1. ").unwrap_or(&answer);
+        let mut meant = LETTERS
+            .iter()
+            .zip(&question.choices)
+            .filter(|(letter, choice)| {
+                let choice = choice.to_lowercase();
+                [
+                    format!("{letter}"),
+                    format!("{letter})"),
+                    format!("{letter}) {choice}"),
+                    choice,
+                ]
+                .iter()
+                .any(|form| *form == answer || form == unnumbered)
+            })
+            .map(|(_, choice)| choice.as_str());
+        let choice = meant.next()?;
+        meant.next().is_none().then_some(choice)
     }
 }
 

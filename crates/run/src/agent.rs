@@ -194,6 +194,11 @@ pub enum Work<'a> {
         /// The commands it may run, each with any arguments after it.
         commands: &'a [String],
     },
+    /// Read the tree, change nothing, and answer in words, as the one who does the work.
+    Answer {
+        /// The session to go on with; a new one without.
+        session: Option<&'a AgentSession>,
+    },
     /// Read the tree, change nothing, and answer with a review. Always a new session, so that the
     /// work is read by somebody who did not write it.
     Review,
@@ -203,7 +208,7 @@ impl Work<'_> {
     /// The session the work goes on with.
     pub const fn session(&self) -> Option<&AgentSession> {
         match self {
-            Self::Implement { session, .. } => *session,
+            Self::Implement { session, .. } | Self::Answer { session } => *session,
             Self::Review => None,
         }
     }

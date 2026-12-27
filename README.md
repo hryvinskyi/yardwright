@@ -687,8 +687,9 @@ reasoning_effort = "xhigh"
 ### Give a run another order of steps
 
 A run implements the whole item, has the checks judge it, and has it reviewed. A *pipeline* describes another order, in
-a file of your own at `.git/yw/pipelines/<name>.toml`: first a test that has to fail, then the fix, or work without a
-review. Choose one with `yw run 12 --pipeline bug`, or have a label of the GitHub issue choose it:
+a file of your own at `.git/yw/pipelines/<name>.toml`: first a test that has to fail, then the fix; a plan that you
+approve before the work; an answer in place of a pull request; or work without a review. Choose one with
+`yw run 12 --pipeline bug`, on the Kanban screen, or have a label of the GitHub issue choose it:
 
 ```toml
 [[run.pipelines]]
@@ -697,7 +698,7 @@ use = "bug"
 ```
 
 `yw run pipelines` lists those of the checkout, and says which cannot be used and why. The required checks judge the
-last work in every pipeline. See
+last work in every pipeline that has any. See
 [Give runs an order of their own](docs/operations.md#give-runs-an-order-of-their-own).
 
 ### Start a run
@@ -779,7 +780,8 @@ Answer with yw run answer r-3f9c0a1b2d4e "<your answer>", or stop the run with y
 ```
 
 - **The item says so too.** The questions are a note on the item, and a hold that needs a person keeps it off
-  everybody's ready list; `yw item <item>` and the board show both. The run keeps its claim and its tree.
+  everybody's ready list; `yw item <item>` and the board show both. The run keeps its claim and its tree. When the
+  server did not take the note, the terminal asks you nothing yet and says that `yw run resume <run>` puts it there.
 - **No limit counts** while the run waits, and a question costs no fix round.
 - **Answer** in a checkout of the run's project, in your own words, whether the question offers answers or not; `-` reads
   the answer from standard input:
@@ -792,6 +794,11 @@ Answer with yw run answer r-3f9c0a1b2d4e "<your answer>", or stop the run with y
   agent's same session, with the questions and your answer, in the foreground as `yw run` does. The agent may ask
   again. Each independent reviewer receives all the questions and answers for this run. Keep secrets out of both.
 - **Stop it** instead with `yw run stop <run>`: the hold is lifted. Check the item afterward to see whether a claim remains.
+
+A run can also ask you to approve what its agent answered, when its [pipeline](#give-a-run-another-order-of-steps) has
+such a step. The answer is a note on the item. `yw run answer <run> Approve` agrees to it, and any other words go to the
+agent as what to change. See
+[Have the agent answer first](docs/operations.md#have-the-agent-answer-first).
 
 ### Answer in the browser or Telegram
 
@@ -941,12 +948,14 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
 `yw run 12` starts: the same `run.toml`, checks, limits and rules, on the same machine, as you.
 
 - **Start.** On the Kanban screen open a card and choose *Claim it…*, then *My agents*. With several machines or
-  checkouts that listen, choose one. The form shows the description your agents will work by. *Base branch* takes another
-  branch than the machine's `run.toml` names; leave it empty for that one. *Which agents* offers the
-  [profiles](#name-agents-to-choose-from) of that machine, each with its programs, models and reasoning effort. One that no
-  run can work with is out of reach and says why. The run takes the areas the item names and those you add. It starts only
-  on an item that nobody holds, you included, and that still says what you read: when somebody changed the title, the
-  description, the areas or the item's own files since, it does not start. Read the item again and ask again.
+  checkouts that listen, choose one. The form shows the description your agents will work by. *Base branch* takes
+  another branch than the machine's `run.toml` names; leave it empty for that one. *Which agents* offers the
+  [profiles](#name-agents-to-choose-from) of that machine, each with its programs, models and reasoning effort. One
+  that no run can work with is out of reach and says why. *Which pipeline* offers the [orders of
+  steps](#give-a-run-another-order-of-steps) described on that machine, by name and title. The run takes the areas the
+  item names and those you add. It starts only on an item that nobody holds, you included, and that still says what you
+  read: when somebody changed the title, the description, the areas or the item's own files since, it does not start.
+  Read the item again and ask again.
 - **A machine that cannot open pull requests** is not offered: without `gh`, or with `gh` signed out, a run would do its
   work and end without one. The form names the command to run there, and offers the machine within seconds of it. The
   listener prints the same.
@@ -1305,6 +1314,7 @@ yw sync [--force] [--quiet] [--update] [--report] [--heartbeat-only]   # heartbe
 yw self-update [--version 1.2.3]                # install a newer release, checked against the release key
 yw run 12 [--area billing] [--base release/2]   # hand item 12 to agents, up to a pull request (see Runs)
 yw run 12 --profile thorough                    # the same with the agents of a profile in run.toml
+yw run 12 --pipeline plan                       # the same with the steps of a pipeline; yw run pipelines lists yours
 yw run status                                   # the runs of this project on this machine; settles merged and closed pull requests
 yw run log <run> [--output 4]                   # what a run did, or all that one of its programs printed
 yw run tree <run> [--close]                     # where its work can be looked at; opens a worktree, or removes it
@@ -1399,9 +1409,10 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   every claim by who holds it and for how long, and what happened today.
 - **Kanban** (`/ui/kanban`): every open item as a card, in the column of how far its work got: *Ready*, *Working*,
   *Checks* (the checks of a managed run are at work), *Review* (a pull request in review, or a run whose work another
-  agent reviews), *Needs you* (work that waits for a person: a decision, an answer, the review of a run's pull request,
-  or a run its machine holds up) and *QA*. Two shelves under the columns hold what is held back, with the reason, and
-  what was completed in the last 14 days, the latest 200 at most. From here you create an item, a subtask or a copy of
+  agent reviews), *Needs you* (work that waits for a person: a decision, an answer to an agent, the review of a run's
+  pull request, what a run answered, or a run its machine holds up) and *QA*. Two shelves under the columns hold what is
+  held back, with the reason, and what was completed in the last 14 days, the latest 200 at most.
+  From here you create an item, a subtask or a copy of
   an item, and change one: claim and release it, hold it and lift a hold, change its place in the queue, record a pull
   request on your claim, hand it to QA and take it back, edit it and drop it. You comment on it, quote and react to a
   comment, change or delete one of your own. Drop, paste or pick files to add them to the item, to a comment or to a new
@@ -1428,14 +1439,15 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   *List* shows the same cards as rows, under their column, area, person, priority or parent, in the order you choose;
   the address keeps both, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to card, `Enter` opens one,
   `m` opens the places it can go to, and `n` starts a new item. *Alerts* has your browser call you when a run of yours
-  stops by itself, when its pull request is ready for you, and when an agent asks you something; *Sound* adds a sound.
+  stops by itself, when its pull request is ready for you, when it answered, and when an agent asks you something;
+  *Sound* adds a sound.
   Your choice of both lasts for that tab, also while it is hidden. A run calls you only while the tab shows the board;
   an agent's question calls you on every page. An alert never names the item.
 - **Agents** (`/ui/agents`): the agents of the project's managed runs, in their office. Each is named after its item and
   is in the room its work puts it in: *Working*, *Checks*, *Review* (with another agent beside it while that one reviews
-  the work), *Needs you* (it waits for its person, or its machine went silent) or *Resting* (its run was stopped or
-  merged, or its item waits for QA). When a run goes on, its
-  agent walks to the next room; when the item is completed or released, it leaves. The list beside the office says the
+  the work), *Needs you* (it waits for its person, or its machine went silent) or *Resting* (its run was stopped, was
+  merged or answered, or its item waits for QA). When a run goes on, its agent walks to the next room;
+  when the item is completed or released, it leaves. The list beside the office says the
   same in words: the item, how the run stands, when it started and whose it is. For your own runs it also says what the
   agent does now and names the helpers it has at work; no other member sees that. A name leads to what the agent did,
   and for another member's run to the item. *Pause* stops the picture, and a system set to less motion shows it still.

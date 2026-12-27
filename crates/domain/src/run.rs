@@ -10,6 +10,7 @@ use time::OffsetDateTime;
 
 use crate::claim::ClaimInstance;
 use crate::ids::{ItemId, MemberId};
+use crate::item::SendingKey;
 use crate::text::{has_control, is_slug, one_line, string_value};
 
 pub mod agents;
@@ -103,6 +104,12 @@ impl RunKey {
 
 string_value!(RunKey, RunKeyError);
 
+/// The key of the hold that puts the item of `run` before its person once the run has answered. The
+/// hold is known by it, so asking for it again makes no second one.
+pub fn answered_hold_key(run: &RunKey) -> SendingKey {
+    SendingKey::of_the_answer_of(run)
+}
+
 /// Where a run stands, as everybody may know it: the state alone, without the questions, the pull
 /// request or the failure that go with it on its machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -130,7 +137,9 @@ pub enum RunState {
     Merged,
     /// Its pull request was closed without a merge.
     Rejected,
-    /// It ended without a pull request.
+    /// It answered in words, as its pipeline asks, and changed nothing.
+    Answered,
+    /// It ended before it had done what it was for.
     Failed,
     /// A person stopped it.
     Stopped,
@@ -143,7 +152,7 @@ pub struct UnknownRunState;
 
 impl RunState {
     /// Every state.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Preparing,
         Self::Implementing,
         Self::Checking,
@@ -155,6 +164,7 @@ impl RunState {
         Self::WaitingForPerson,
         Self::Merged,
         Self::Rejected,
+        Self::Answered,
         Self::Failed,
         Self::Stopped,
     ];
@@ -173,6 +183,7 @@ impl RunState {
             Self::WaitingForPerson => "waiting_for_person",
             Self::Merged => "merged",
             Self::Rejected => "rejected",
+            Self::Answered => "answered",
             Self::Failed => "failed",
             Self::Stopped => "stopped",
         }
@@ -193,7 +204,7 @@ impl RunState {
     pub const fn is_over(self) -> bool {
         matches!(
             self,
-            Self::Merged | Self::Rejected | Self::Failed | Self::Stopped
+            Self::Merged | Self::Rejected | Self::Answered | Self::Failed | Self::Stopped
         )
     }
 }

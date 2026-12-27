@@ -764,6 +764,7 @@ mod use_cases {
             resting: RestingRuns::default(),
             lacks: std::collections::BTreeSet::new(),
             agents: None,
+            pipelines: None,
         };
         app.run_listeners.listen(admin, said).await.unwrap();
         let ask = RunOrderAsk::Start {
@@ -773,6 +774,7 @@ mod use_cases {
             seen: said_by(app, admin, item).await,
             base: None,
             profile: None,
+            pipeline: None,
         };
         let order = app.run_orders.place(admin, ask).await.unwrap().order.id;
         let mut tasks = Vec::new();

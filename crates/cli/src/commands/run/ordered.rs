@@ -72,7 +72,11 @@ fn not_gone_on(record: &Record, noted: Option<Refusal>) -> Option<Refusal> {
         State::WaitingForAnswer(_) => {
             Some(format!("Run {key} waits for an answer to its question.").into())
         }
-        State::Merged(_) | State::Rejected(_) | State::Failed(_) | State::Stopped => {
+        State::Merged(_)
+        | State::Rejected(_)
+        | State::Answered
+        | State::Failed(_)
+        | State::Stopped => {
             Some(in_the_way().unwrap_or_else(|| format!("Run {key} is over.").into()))
         }
         State::Preparing

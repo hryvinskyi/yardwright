@@ -109,7 +109,11 @@ impl Standing {
             }
             State::WaitingForAnswer(_) => Self::Asks,
             State::WaitingForPerson(_) => Self::Waits,
-            State::Merged(_) | State::Rejected(_) | State::Failed(_) | State::Stopped => Self::Over,
+            State::Merged(_)
+            | State::Rejected(_)
+            | State::Answered
+            | State::Failed(_)
+            | State::Stopped => Self::Over,
         }
     }
 

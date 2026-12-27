@@ -14,6 +14,7 @@ use yw_domain::retention::RunOrdersPast;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::listener::{RunListener, RunMachine};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
+use yw_domain::run::pipeline::PipelineName;
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::{CheckoutToken, HostName};
 
@@ -33,7 +34,7 @@ const BRING_IN_BASE: &str = "bring_in_base";
 macro_rules! order_columns {
     () => {
         "id, member_id, listener, host, kind, item_id, run, areas, seen, placed_at, taken_at, \
-         made_run, refused_at, why, base, profile"
+         made_run, refused_at, why, base, profile, pipeline"
     };
 }
 
@@ -52,6 +53,7 @@ fn listener(row: &SqliteRow) -> StoreResult<RunListener> {
         resting: f.json("resting")?,
         lacks: f.json("lacks")?,
         agents: f.opt_json("agents")?,
+        pipelines: f.opt_json("pipelines")?,
         seen_at: f.time("seen_at")?,
     })
 }
@@ -64,6 +66,7 @@ fn wanted(f: &Fields<'_>) -> StoreResult<Wanted> {
             seen: f.parse("seen", ItemDigest::parse)?,
             base: f.opt_parse("base", BranchName::parse)?,
             profile: f.opt_parse("profile", ProfileName::parse)?,
+            pipeline: f.opt_parse("pipeline", PipelineName::parse)?,
         }),
         STOP => Ok(Wanted::Stop {
             run: f.parse("run", RunKey::parse)?,
@@ -115,7 +118,7 @@ impl RunOrderRows for SqliteTx {
     ) -> StoreResult<Vec<RunListener>> {
         let statement = sqlx::query(
             "SELECT member_id, checkout, machine, host, repository, room, resting, seen_at, lacks, \
-             agents FROM run_listeners WHERE project_id = ?1 AND member_id = ?2 ORDER BY checkout",
+             agents, pipelines FROM run_listeners WHERE project_id = ?1 AND member_id = ?2 ORDER BY checkout",
         )
         .bind(int(project.get())?)
         .bind(int(member.get())?);
@@ -129,13 +132,14 @@ impl RunOrderRows for SqliteTx {
     ) -> StoreResult<()> {
         let statement = sqlx::query(
             "INSERT INTO run_listeners (project_id, member_id, checkout, machine, host, \
-             repository, room, resting, seen_at, lacks, agents) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
+             repository, room, resting, seen_at, lacks, agents, pipelines) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
              ON CONFLICT (project_id, member_id, checkout) DO UPDATE SET \
              machine = excluded.machine, host = excluded.host, \
              repository = excluded.repository, room = excluded.room, \
              resting = excluded.resting, seen_at = excluded.seen_at, \
-             lacks = excluded.lacks, agents = excluded.agents",
+             lacks = excluded.lacks, agents = excluded.agents, \
+             pipelines = excluded.pipelines",
         )
         .bind(int(project.get())?)
         .bind(int(listener.member.get())?)
@@ -147,7 +151,8 @@ impl RunOrderRows for SqliteTx {
         .bind(json(&listener.resting)?)
         .bind(nanos(listener.seen_at)?)
         .bind(json(&listener.lacks)?)
-        .bind(listener.agents.as_ref().map(json).transpose()?);
+        .bind(listener.agents.as_ref().map(json).transpose()?)
+        .bind(listener.pipelines.as_ref().map(json).transpose()?);
         self.run(statement).await?;
         Ok(())
     }
@@ -205,14 +210,15 @@ impl RunOrderRows for SqliteTx {
 
     async fn save_run_order(&mut self, project: ProjectId, order: &RunOrder) -> StoreResult<()> {
         let none = BTreeSet::new();
-        let about = |kind, run| (kind, None, Some(run), &none, None, None, None);
-        let (kind, item, run, areas, seen, base, profile) = match &order.wanted {
+        let about = |kind, run| (kind, None, Some(run), &none, None, None, None, None);
+        let (kind, item, run, areas, seen, base, profile, pipeline) = match &order.wanted {
             Wanted::Start {
                 item,
                 areas,
                 seen,
                 base,
                 profile,
+                pipeline,
             } => (
                 START,
                 Some(int(item.get())?),
@@ -221,6 +227,7 @@ impl RunOrderRows for SqliteTx {
                 Some(seen),
                 base.as_ref(),
                 profile.as_ref(),
+                pipeline.as_ref(),
             ),
             Wanted::Stop { run } => about(STOP, run),
             Wanted::Resume { run } => about(RESUME, run),
@@ -233,15 +240,17 @@ impl RunOrderRows for SqliteTx {
         };
         let statement = sqlx::query(
             "INSERT INTO run_orders (id, project_id, member_id, listener, host, kind, item_id, \
-             run, areas, seen, placed_at, taken_at, made_run, refused_at, why, base, profile) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
+             run, areas, seen, placed_at, taken_at, made_run, refused_at, why, base, profile, pipeline) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
+             ?18) \
              ON CONFLICT (id) DO UPDATE SET project_id = excluded.project_id, \
              member_id = excluded.member_id, listener = excluded.listener, \
              host = excluded.host, kind = excluded.kind, item_id = excluded.item_id, \
              run = excluded.run, areas = excluded.areas, seen = excluded.seen, \
              placed_at = excluded.placed_at, taken_at = excluded.taken_at, \
              made_run = excluded.made_run, refused_at = excluded.refused_at, \
-             why = excluded.why, base = excluded.base, profile = excluded.profile",
+             why = excluded.why, base = excluded.base, profile = excluded.profile, \
+             pipeline = excluded.pipeline",
         )
         .bind(int(order.id.get())?)
         .bind(int(project.get())?)
@@ -259,7 +268,8 @@ impl RunOrderRows for SqliteTx {
         .bind(opt_nanos(refused_at)?)
         .bind(why.map(RunReason::as_str))
         .bind(base.map(BranchName::as_str))
-        .bind(profile.map(ProfileName::as_str));
+        .bind(profile.map(ProfileName::as_str))
+        .bind(pipeline.map(PipelineName::as_str));
         self.run(statement).await?;
         Ok(())
     }

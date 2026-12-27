@@ -4,12 +4,14 @@ use std::sync::atomic::Ordering;
 
 use yw_client::api::{HoldRecorded, ReasonRequest, RunNoteKind};
 use yw_domain::item::NoteText;
-use yw_run::{Questions, RunKey, State, Step};
+use yw_domain::run::step::StepText;
+use yw_run::{Questions, Run, RunKey, Spent, State, Step};
 use yw_run_local::Trees;
 
 use super::super::agents::programs;
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
+use super::answer_note::put_answer;
 use super::claims::{begin_claim, claim, remember_claim};
 use super::destination::checked_work_forge;
 use super::drive::drive;
@@ -93,9 +95,14 @@ pub(super) async fn answer_record(
     }
     let dirs = checkout_of(&record)?;
     let settings = saved_settings(&mut record, &dirs)?;
-    let reached = record.progress.run.limit_before_agent();
-    let programs = reached
-        .is_none()
+    // Consent to the last answer ends the run: no agent works on, so nothing an agent needs is asked for.
+    let ends = is_the_end(&record.progress.run, &answer);
+    let reached = if ends {
+        None
+    } else {
+        record.progress.run.limit_before_agent()
+    };
+    let programs = (!ends && reached.is_none())
         .then(|| programs(&settings, is_reviewed(&record), ctx))
         .transpose()?;
     pin_policy(journal, &mut record, &settings, programs.as_ref())?;
@@ -106,9 +113,15 @@ pub(super) async fn answer_record(
         checkpoint(journal, &record)?;
         return drive(connection, journal, record, &settings, None, ctx, caller).await;
     }
-    let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
-    checked_work_forge(&trees, &settings, &record)?;
-    confirm_slot(connection, ctx, &record).await?;
+    if !ends {
+        let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
+        checked_work_forge(&trees, &settings, &record)?;
+        confirm_slot(connection, ctx, &record).await?;
+    }
+    if record.progress.run.waits_for_approval() {
+        // Whoever answers here may do so before the server took what they answer.
+        put_answer(connection, journal, &mut record).await?;
+    }
     let item = record.item();
     connection
         .client
@@ -122,19 +135,10 @@ pub(super) async fn answer_record(
         .await
         .map_err(|error| connection.failed(error))?;
     lift_question(connection, journal, &mut record, "was answered").await?;
-    let session = begin_claim(connection, journal, &mut record).await?;
-    let step = match claim(connection, &record, session).await {
-        Ok(claimed) => {
-            remember_claim(connection, &mut record, claimed).await?;
-            Step::Answered(answer)
-        }
-        // The server gave no decision. The run goes on waiting, so the same answer can be given
-        // again once the server is back, and a watcher gives the one it saved.
-        Err(failure) if failure.kind == Kind::Unreachable => return Err(failure),
-        Err(failure) => {
-            tracing::debug!(code = failure.code, "the item could not be claimed again");
-            broken("the item could not be claimed again".to_owned())
-        }
+    let step = if ends {
+        Step::Answered(answer)
+    } else {
+        claimed_again(connection, journal, &mut record, answer).await?
     };
     record.remote_answer = None;
     record.progress.run = settle(&record.progress.run, step);
@@ -146,15 +150,79 @@ pub(super) async fn answer_record(
     .await
 }
 
-/// The command that answers run `key`.
-pub(super) fn how_to_answer(key: &RunKey) -> String {
+/// Whether `run` is over with `answer`, as its person's consent to the last thing it said is.
+pub(super) fn is_the_end(run: &Run, answer: &str) -> bool {
+    run.after(Step::Answered(answer.to_owned()), Spent::default())
+        .is_ok_and(|next| *next.state() == State::Answered)
+}
+
+/// The step that takes `answer` to the agent of the run, once the item is claimed for its work again.
+///
+/// # Errors
+/// The failure of a server that gave no decision. The run goes on waiting, so the same answer can be
+/// given again once the server is back, and a watcher gives the one it saved.
+async fn claimed_again(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+    answer: String,
+) -> Result<Step, Failure> {
+    let session = begin_claim(connection, journal, record).await?;
+    match claim(connection, record, session).await {
+        Ok(claimed) => {
+            remember_claim(connection, record, claimed).await?;
+            Ok(Step::Answered(answer))
+        }
+        Err(failure) if failure.kind == Kind::Unreachable => Err(failure),
+        Err(failure) => {
+            tracing::debug!(code = failure.code, "the item could not be claimed again");
+            Ok(broken("the item could not be claimed again".to_owned()))
+        }
+    }
+}
+
+/// What the terminal says of a run that waits for its person: what it asks and the commands that answer
+/// it, once that is on the item, and how it gets there before. None for a run that asks nothing.
+pub(super) fn what_is_asked(record: &Record) -> Option<String> {
+    let run = &record.progress.run;
+    let State::WaitingForAnswer(questions) = run.state() else {
+        return None;
+    };
+    if !record.told {
+        let missing = record.unnoted_answer().map_or("question", |_| "answer");
+        return Some(format!(
+            "The server has not confirmed that the {missing} is on the item, so nothing is asked of you yet. yw run resume {} puts it there and asks you.\n",
+            run.key()
+        ));
+    }
+    let approval = run.waits_for_approval().then_some(record);
+    let beside = approval.and_then(said_beside).unwrap_or_default();
+    Some(format!("{beside}{questions}{}\n", how_to_answer(run)))
+}
+
+/// The line that says what the agent told its person alone beside its answer; none when it told them
+/// nothing.
+pub(super) fn said_beside(record: &Record) -> Option<String> {
+    let reply = StepText::said(&record.progress.reply)?;
+    Some(format!("Its agent answered: {}\n", reply.start()))
+}
+
+/// The commands that answer what `run` asks.
+fn how_to_answer(run: &Run) -> String {
+    let key = run.key();
+    if run.waits_for_approval() {
+        return format!(
+            "Approve it with yw run answer {key} Approve, or say what to change with yw run answer {key} \"<your changes>\", or stop the run with yw run stop {key}."
+        );
+    }
     format!(
         "Answer with yw run answer {key} \"<your answer>\", or stop the run with yw run stop {key}."
     )
 }
 
 /// Puts the agent's questions on the item, as a note, and holds the item for a person meanwhile,
-/// so that it leaves everybody's ready list. The claim and the tree stay.
+/// so that it leaves everybody's ready list. The claim and the tree stay. An answer that is to be
+/// approved stands on the item before its approval is asked: nobody approves what they cannot read.
 pub(super) async fn ask(
     connection: &Connection,
     journal: &Journal,
@@ -163,6 +231,9 @@ pub(super) async fn ask(
 ) -> Result<(), Failure> {
     if record.hold.is_some() {
         return Ok(());
+    }
+    if record.progress.run.waits_for_approval() {
+        put_answer(connection, journal, record).await?;
     }
     let run = &record.progress.run;
     let (key, item, turn) = (run.key(), run.item(), run.asked());
@@ -224,3 +295,7 @@ fn question_unconfirmed() -> Failure {
         "The run cannot confirm its question note or hold. Inspect the item before retrying.",
     )
 }
+
+#[cfg(test)]
+#[path = "questions_tests.rs"]
+mod tests;

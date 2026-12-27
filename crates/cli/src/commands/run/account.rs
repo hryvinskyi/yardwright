@@ -23,7 +23,7 @@ pub(super) fn told_of_the_work(
     let settings = rounds.settings;
     let told = &record.progress;
     let private = rounds.private_directories(place);
-    let private = private.each_ref().map(String::as_str);
+    let private: Vec<&str> = private.iter().map(String::as_str).collect();
     let title = work_title(&told.title, &record.title, &private);
     let passed: Vec<String> = checks
         .all()

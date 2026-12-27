@@ -25,6 +25,12 @@ import { count, id, list, nullable, oneOf, record, text } from './shape.js';
  */
 
 /**
+ * An order of steps a run can be asked to follow, by its name: with its title, or, while no run can
+ * follow it, with why.
+ * @typedef {{ name: string, title: string, why: null } | { name: string, title: null, why: string }} Pipeline
+ */
+
+/**
  * A checkout on one of the viewer's machines that listens for what is asked on the board.
  * @typedef {object} Machine
  * @property {string} listener the checkout, which a request names
@@ -36,6 +42,7 @@ import { count, id, list, nullable, oneOf, record, text } from './shape.js';
  * @property {readonly Lack[]} lacks what it lacks to open the pull request of a run
  * @property {readonly Pair[]} agents those a run can be started with, the ones under no name first; none
  *   when the machine does not say
+ * @property {readonly Pipeline[]} pipelines those the machine names, by name; none when it does not say
  */
 
 /**
@@ -112,6 +119,14 @@ const pair = (value, path) => {
     : { profile, does: null, reviews: null, unreviewed: null, why };
 };
 
+/** @type {import('./shape.js').Parse<Pipeline>} */
+const pipeline = (value, path) => {
+  const raw = record(value, path);
+  const name = text(raw.name, `${path}.name`);
+  const why = nullable(text)(raw.why, `${path}.why`);
+  return why === null ? { name, title: text(raw.title, `${path}.title`), why } : { name, title: null, why };
+};
+
 /** @type {import('./shape.js').Parse<Machine>} */
 const machine = (value, path) => {
   const raw = record(value, path);
@@ -124,6 +139,7 @@ const machine = (value, path) => {
     resting: list(text)(raw.resting, `${path}.resting`),
     lacks: list(oneOf(LACKS))(raw.lacks, `${path}.lacks`),
     agents: list(pair)(raw.agents, `${path}.agents`),
+    pipelines: list(pipeline)(raw.pipelines, `${path}.pipelines`),
   };
 };
 

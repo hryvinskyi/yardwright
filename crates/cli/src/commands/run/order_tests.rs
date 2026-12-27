@@ -16,6 +16,7 @@ fn wanted() -> Wanted {
         seen: ItemDigest::parse(&"a".repeat(64)).unwrap(),
         base: Some(BranchName::parse("release/2").unwrap()),
         profile: Some(ProfileName::parse("quick").unwrap()),
+        pipeline: Some(PipelineName::parse("plan").unwrap()),
         run: key("r-0123456789ab"),
     }
 }

@@ -309,6 +309,7 @@ impl Link {
         let request = HoldRequest {
             until,
             text: input.text,
+            key: None,
         };
         self.call(self.connection.client.hold(item, &request)).await
     }

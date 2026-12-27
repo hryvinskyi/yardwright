@@ -9,7 +9,9 @@
  * the machine that does not listen and lets it go once that machine listens. A run nothing works on
  * says so, and goes on from its window. A machine that could not open a pull request is not given an
  * item until it can, and the branch the person names goes with the request. The agents a machine names
- * are chosen by their profile. The base is brought into the branch of a run whose pull request waits.
+ * are chosen by their profile, and the pipeline a run follows by its name. The base is brought into the
+ * branch of a run whose pull request waits. An item whose run answered waits for its person, who lifts
+ * the run's hold to have it worked on again.
  */
 
 import { expect, test } from './fixtures.js';
@@ -17,7 +19,7 @@ import { holdBack } from './hold-back.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { signIn } from './sign-in.js';
 import {
-  CHECKOUTS, applySettings, attachFile, claimItem, describeItem, endOrder, heartbeatOn, importItems, listenForRuns, openSession, reportFootprint, runOn,
+  CHECKOUTS, applySettings, attachFile, claimItem, describeItem, endOrder, heartbeatOn, holdItem, importItems, listenForRuns, openSession, reportFootprint, runOn,
   startReview, startRun, takeOrder, widgetsSettings,
 } from './yw-api.js';
 
@@ -313,6 +315,51 @@ test('a chosen profile the machine names no more gives way to the agents the mac
   await expect(form).toHaveCount(0);
   const waiting = await listenForRuns(url, token, CHECKOUTS.alice, MAC, { agents });
   expect(waiting.map(({ kind, profile }) => ({ kind, profile: profile ?? null }))).toEqual([{ kind: 'start', profile: null }]);
+});
+
+test('an item is asked to follow a pipeline its machine names, and one that does not fit is out of reach and says why', async ({ page, yw }) => {
+  const item = await readyItem(yw);
+  const { url, adminToken: token } = yw;
+  const pipelines = { bug: 'unfit', feature: { fit: 'Tests, then a review' }, plan: { fit: 'A plan first' } };
+  await listenForRuns(url, token, CHECKOUTS.alice, MAC, { pipelines });
+  await openBoard(page, yw, item);
+  await dialog(page, 'Item widgets#42').getByRole('button', { name: 'Claim it…' }).click();
+
+  const form = dialog(page, 'Claim widgets#42');
+  const which = form.getByRole('group', { name: 'Which pipeline' });
+  await expect(which.getByRole('radio', { name: /^As the machine decides By the item’s label/ })).toBeChecked();
+  await expect(which.getByRole('radio', { name: 'bug Its description does not fit. yw run pipelines says why on that machine.' })).toBeDisabled();
+  await which.getByRole('radio', { name: 'plan A plan first' }).check();
+  await form.getByRole('button', { name: 'Claim', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  const waiting = await listenForRuns(url, token, CHECKOUTS.alice, MAC, { pipelines });
+  expect(waiting.map(({ kind, pipeline }) => ({ kind, pipeline }))).toEqual([{ kind: 'start', pipeline: 'plan' }]);
+});
+
+test('an item whose run answered waits in Needs you, and lifting the run’s hold makes it ready for another run', async ({ page, yw }) => {
+  const item = await readyItem(yw);
+  const { url, adminToken: token } = yw;
+  await runOn(url, token, item, RUN)({ state: 'answered', machine: MAC });
+  await holdItem(url, token, item, `Run ${RUN} answered: read its note.`, `answered-${RUN}`);
+  await listenForRuns(url, token, CHECKOUTS.alice, MAC);
+  await openBoard(page, yw);
+  const waits = page.getByRole('region', { name: 'Needs you' }).getByRole('article').filter({ hasText: TITLE });
+  await expect(waits).toContainText('Answered');
+  await expect(waits).toContainText('alice');
+
+  await waits.getByRole('link', { name: TITLE }).click();
+  const window = dialog(page, 'Item widgets#42');
+  await expect(window.getByRole('button', { name: 'Drop it…' })).toBeVisible();
+  await window.getByRole('button', { name: 'Lift the hold…' }).click();
+  const lift = dialog(page, 'Lift the hold of widgets#42');
+  await lift.getByRole('textbox').fill('Read it.');
+  await lift.getByRole('button', { name: 'Lift the hold' }).click();
+  await expect(lift).toHaveCount(0);
+
+  await expect(page.getByRole('region', { name: 'Ready' }).getByRole('article').filter({ hasText: TITLE })).toBeAttached();
+  await expect(card(page)).not.toContainText('Answered');
+  await window.getByRole('button', { name: 'Claim it…' }).click();
+  await expect(dialog(page, 'Claim widgets#42').getByRole('radio', { name: 'My agents' })).toBeChecked();
 });
 
 test('the base is brought into the branch of a run whose pull request waits, from the branches of its item', async ({ page, yw }) => {

@@ -19,6 +19,9 @@ impl Listener<'_> {
                 format!("has a question that could not be put on the item: {why}")
             }
             News::Failed(Aim::Answer, why) => format!("does not go on with your answer: {why}"),
+            News::KeepsItem(why) => format!(
+                "took your answer, but its item is not handed over to you: {why} yw run resume {run} finishes that."
+            ),
         };
         println!("{}run {run} {went}", of_item(self.desk.item(run)));
     }

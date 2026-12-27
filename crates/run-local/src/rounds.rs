@@ -9,14 +9,16 @@ use std::{fs, io};
 use serde::{Deserialize, Serialize};
 
 use yw_domain::commit::CommitSha;
+use yw_domain::item::SendingKey;
 use yw_run::{
     AgentProgram, AgentSession, Assignment, Decision, Does, Expect, Failure, Given, ItemBrief,
     Limit, Order, Report, Run, Said, Spent, State, Step, Work, Workplace, after_a_cut,
-    commit_message, implementer_prompt, publication_text, reviewer_prompt, work_subject,
-    work_title,
+    commit_message, implementer_prompt, public_questions, publication_text, reviewer_prompt,
+    work_subject, work_title,
 };
 
 use crate::checks::{CheckedOutcome, Checker, Judges};
+use crate::item_files::ItemFiles;
 use crate::launch::{Agents, Place};
 use crate::metrics::{Stage, StageEvent, StageMetric, StageResult};
 use crate::outputs::StageRecords;
@@ -27,6 +29,7 @@ use crate::trees::Trees;
 use crate::words::{Words, next_words};
 
 mod ends;
+mod reading;
 mod records;
 mod required;
 
@@ -106,7 +109,8 @@ pub struct Rounds<'a> {
     pub records: &'a Path,
     /// Raised when a person stops the run; the agents and the checks are given it too.
     pub stop: &'a AtomicBool,
-    /// What the person who runs it says meanwhile, asked for before each piece of work.
+    /// What the person who runs it says meanwhile, asked for before each piece of work and before a run
+    /// leaves a step that answers.
     pub words: &'a dyn Words,
     /// The commit that work on the run's open pull request began at: what that shows, or what the run
     /// had left on top of it.
@@ -118,10 +122,23 @@ pub struct Rounds<'a> {
 }
 
 impl Rounds<'_> {
-    /// The directories of this machine that no text for others names, while the run works at `place`.
-    pub fn private_directories(&self, place: &Workplace) -> [String; 3] {
-        [&place.tree, self.trees.checkout(), self.home]
-            .map(|directory| directory.to_string_lossy().into_owned())
+    /// The directories of this machine that no text for others names, while the run works at `place`:
+    /// those its agents work in or are given, and the home directory. Each is spelled as it is
+    /// configured and, where it is there, as the system resolves it: an agent may cite either.
+    pub fn private_directories(&self, place: &Workplace) -> Vec<String> {
+        let files = ItemFiles::beside(self.records);
+        [
+            &place.tree,
+            self.trees.checkout(),
+            files.configured(),
+            self.records,
+            self.home,
+        ]
+        .into_iter()
+        .flat_map(|directory| [Some(directory.to_owned()), fs::canonicalize(directory).ok()])
+        .flatten()
+        .map(|directory| directory.to_string_lossy().into_owned())
+        .collect()
     }
 
     /// Does the run's work until it waits for a person, is held up or ends. Checkpoints record each stage's
@@ -234,10 +251,13 @@ impl Rounds<'_> {
                     checkpoint(&progress, None)?;
                 }
                 let started = std::time::Instant::now();
-                let (next, result) = self.step(item, progress, issues, &mut metric);
+                let (next, result, heard) = self.step(item, progress, issues, &mut metric);
                 let metric = metric.finished(started.elapsed(), result);
                 progress = next;
                 checkpoint(&progress, Some(StageEvent::Finished(metric)))?;
+                if let Some(key) = heard {
+                    self.words.written_down(&key);
+                }
                 continue;
             };
             checkpoint(&progress, None)?;
@@ -268,20 +288,24 @@ impl Rounds<'_> {
         })
     }
 
-    /// Does the work of the run's state once.
+    /// Does the work of the run's state once. Answers the run after it, how the work ended, and the key
+    /// of what its person said that the run holds since, to be let go of once the run is saved.
     fn step(
         &self,
         item: &ItemBrief<'_>,
         mut progress: Progress,
         issues: Option<&[u64]>,
         metric: &mut StageMetric,
-    ) -> (Progress, StageResult) {
+    ) -> (Progress, StageResult, Option<SendingKey>) {
         let Some(place) = progress.run.workplace().cloned() else {
-            return (progress, StageResult::Failed);
+            return (progress, StageResult::Failed, None);
         };
         let mut checked_head = None;
         let (step, spent) = match progress.run.state().clone() {
             State::Preparing => self.prepare(&place, &progress.run, issues.unwrap_or_default()),
+            State::Implementing(assignment) if progress.run.answers_in_words() => {
+                self.answer(item, assignment, &place, &mut progress, metric)
+            }
             State::Implementing(assignment) => {
                 self.implement(item, assignment, &place, &mut progress, issues, metric)
             }
@@ -295,17 +319,23 @@ impl Rounds<'_> {
             | State::WaitingForPerson(_)
             | State::Merged(_)
             | State::Rejected(_)
+            | State::Answered
             | State::Failed(_)
-            | State::Stopped => return (progress, StageResult::Failed),
+            | State::Stopped => return (progress, StageResult::Failed, None),
         };
         let result = StageResult::step(&step);
+        let heard = match &step {
+            Step::Explained { said, .. } => said.as_ref().map(|said| said.key.clone()),
+            _ => None,
+        };
         progress.run.mark_agent_returned();
         progress.run = apply(&progress.run, step, spent);
         if let Some(head) = checked_head {
             progress.run.record_checked_head(head);
         }
         let result = StageResult::ended(&progress.run).unwrap_or(result);
-        (progress, result)
+        let heard = heard.filter(|key| progress.run.knows(key));
+        (progress, result, heard)
     }
 
     /// Makes the tree ready for its work. What comes into the branch comes first, so that the tree is
@@ -436,26 +466,28 @@ impl Rounds<'_> {
         if let Some(session) = answer.session {
             progress.session = Some(session);
         }
-        let step = match answer.said {
-            Said::Done(_) | Said::Asked(_)
-                if !crate::launch::fresh_hook_proof(&self.records.join(HOOKS_SEEN)) =>
-            {
-                broken(format!(
-                    "{} worked without yw's hooks, so nothing kept it out of the areas others hold. {}",
-                    self.implementer.name(),
-                    self.implementer.without_hooks()
-                ))
-            }
-            Said::Done(report) => {
+        if matches!(answer.said, Said::Done(_) | Said::Asked(_))
+            && !crate::launch::fresh_hook_proof(&self.records.join(HOOKS_SEEN))
+        {
+            let why = format!(
+                "{} worked without yw's hooks, so nothing kept it out of the areas others hold. {}",
+                self.implementer.name(),
+                self.implementer.without_hooks()
+            );
+            return (broken(why), spent);
+        }
+        let private = self.private_directories(place);
+        let private: Vec<&str> = private.iter().map(String::as_str).collect();
+        let step = match self.report_of(answer.said, progress.session.is_some(), &private) {
+            Ok(report) => {
                 // What the agent says of its turn is told whatever becomes of the commit.
                 progress.reply.clone_from(&report.reply);
-                let private = self.private_directories(place);
-                let private = private.each_ref().map(String::as_str);
                 let message = match assignment {
                     Assignment::Item
                     | Assignment::NextStep
                     | Assignment::Answers
-                    | Assignment::Words => work_subject(
+                    | Assignment::Words
+                    | Assignment::Changes => work_subject(
                         item.id,
                         self.settings
                             .describe
@@ -504,17 +536,33 @@ impl Rounds<'_> {
                     Err(error) => broken(error.diagnostic().to_owned()),
                 }
             }
-            Said::Asked(questions) => Step::Asked(questions),
+            Err(step) => step,
+        };
+        (step, spent)
+    }
+
+    /// What the implementer reports when its turn ended with a report, or how that turn ended. One
+    /// that broke off can go on where it `has_a_session`, and so can one whose questions say nothing
+    /// without the directories in `private`: everybody in the project reads what it asks.
+    fn report_of(&self, said: Said, has_a_session: bool, private: &[&str]) -> Result<Report, Step> {
+        // Without a session there is nothing to go on with, and the program itself is at fault.
+        let broke_off = if has_a_session {
+            Step::CutOff
+        } else {
+            Step::Failed(Failure::AgentFailed)
+        };
+        Err(match said {
+            Said::Done(report) => return Ok(report),
+            Said::Asked(questions) => {
+                public_questions(&questions, private).map_or(broke_off, Step::Asked)
+            }
             Said::OutOfBudget => limit(Limit::Budget),
             Said::Reviewed(_) => broken(format!(
                 "{} answered with a review where it was asked for work",
                 self.implementer.name()
             )),
-            // Without a session there is nothing to go on with, and the program itself is at fault.
-            Said::Broken(_) if progress.session.is_some() => Step::CutOff,
-            Said::Broken(_) => Step::Failed(Failure::AgentFailed),
-        };
-        (step, spent)
+            Said::Broken(_) => broke_off,
+        })
     }
 
     /// The commands the implementer may run: those of every judge of its pipeline, so that it can judge
@@ -627,14 +675,7 @@ impl Rounds<'_> {
             Ok(prepared) => prepared,
             Err(why) => return (broken(why), Spent::default()),
         };
-        let prompt = reviewer_prompt(
-            item,
-            &diff,
-            checks,
-            run.clarifications(),
-            run.heard(),
-            &progress.reply,
-        );
+        let prompt = reviewer_prompt(item, &diff, checks, run.asked_for(), &progress.reply);
         let order = Order {
             prompt: &prompt,
             work: Work::Review,
@@ -649,22 +690,13 @@ impl Rounds<'_> {
             self.trees.time_left(time_left(run)),
         );
         let (answer, spent) = agent_outcome(launched, metric);
-        if let Err(error) = self.trees.require_branch(place) {
-            return (tree_failure(error), spent);
-        }
-        match self.trees.is_at(&place.tree, at) {
-            Ok(true) => {}
-            Ok(false) => {
-                let step = match self.trees.restore(&place.tree, at) {
-                    Ok(()) => Step::Failed(Failure::ReviewerChangedTheWork),
-                    Err(error) => broken(format!(
-                        "the reviewer changed the work and git could not restore it: {}",
-                        error.diagnostic()
-                    )),
-                };
-                return (step, spent);
-            }
-            Err(error) => return (broken(error.diagnostic().to_owned()), spent),
+        if let Some(step) = self.changed_by_a_reader(
+            place,
+            at,
+            "the reviewer changed the work",
+            Step::Failed(Failure::ReviewerChangedTheWork),
+        ) {
+            return (step, spent);
         }
         let answer = match answer {
             Ok(answer) => answer,

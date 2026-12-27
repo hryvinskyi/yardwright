@@ -164,6 +164,8 @@ impl StageResult {
             Step::Conflicts(_) => Self::ChangesRequested,
             Step::Failed(failure) => Self::failure(failure),
             Step::CutOff => Self::AgentFailed,
+            // An answer that says nothing is that of an agent which ended before its answer.
+            Step::Explained { text, .. } if text.trim().is_empty() => Self::AgentFailed,
             Step::HeldUp(_) => Self::HeldUp,
             Step::Stopped => Self::Stopped,
             _ => Self::Passed,

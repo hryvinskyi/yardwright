@@ -1,7 +1,7 @@
 use yw_run::{Questions, Step};
 
 use super::*;
-use crate::commands::run::sample::record;
+use crate::commands::run::sample::{self, record};
 
 fn answered() -> Step {
     Step::Answered("Zero.".to_owned())
@@ -38,6 +38,20 @@ fn a_run_that_the_answer_ended_is_told_to_be_over_and_not_to_go_on() {
     assert_eq!(told(&asking(2, false)), Some(News::GoesOn));
     let stopped = Some(News::Over("stopped".to_owned()));
     assert_eq!(told(&after(Step::Stopped)), stopped);
+    // Whether its item is handed over, the end of its process shows.
+    assert_eq!(told(&sample::answered(false)), None);
+}
+
+#[test]
+fn a_failure_of_a_run_that_answered_and_keeps_its_item_is_told_apart_since_nothing_tries_it_again()
+{
+    let why = || "The server does not answer.".to_owned();
+    let told = |now: Option<&Record>| not_done(Aim::Answer, now, why());
+    let failed = News::Failed(Aim::Answer, why());
+    assert_eq!(told(Some(&asking(1, true))), failed);
+    assert_eq!(told(None), failed);
+    let kept = News::KeepsItem(why());
+    assert_eq!(told(Some(&sample::answered(false))), kept);
 }
 
 #[test]

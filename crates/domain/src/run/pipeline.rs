@@ -1,10 +1,12 @@
 //! Where a run stands among the steps of its pipeline: the order of work that the owner of its
 //! machine described, in place of the one every run follows otherwise.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::text::{is_slug, string_value};
+use crate::text::{has_control, hides_or_breaks, is_slug, one_line, string_value, without_hidden};
 
 /// The name of a pipeline or of one of its steps.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -57,6 +59,108 @@ impl PipelineName {
 }
 
 string_value!(PipelineName, PipelineNameError);
+
+/// What a pipeline is for, as a person reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct PipelineTitle(String);
+
+/// Why a text is no title of a pipeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error(
+    "the title of a pipeline is one line of 1 to {} characters",
+    PipelineTitle::MAX_CHARS
+)]
+pub struct PipelineTitleError;
+
+impl PipelineTitle {
+    /// The longest title, in characters.
+    pub const MAX_CHARS: usize = 80;
+
+    /// Parses a title, trimming whitespace at both ends.
+    ///
+    /// # Errors
+    /// [`PipelineTitleError`] when the text breaks the rule above.
+    pub fn parse(text: &str) -> Result<Self, PipelineTitleError> {
+        let text = text.trim();
+        let shown = !has_control(text) && !text.chars().any(hides_or_breaks);
+        if !text.is_empty() && shown && text.chars().count() <= Self::MAX_CHARS {
+            Ok(Self(text.to_owned()))
+        } else {
+            Err(PipelineTitleError)
+        }
+    }
+
+    /// The title that others read of the pipeline `name`, whose description says `written`: that on
+    /// one line and without the characters that hide or break, or the name when nothing is left.
+    pub fn shown(name: &PipelineName, written: &str) -> Self {
+        let line = one_line(&without_hidden(written), Self::MAX_CHARS);
+        Self(line.unwrap_or_else(|| name.to_string()))
+    }
+}
+
+string_value!(PipelineTitle, PipelineTitleError);
+
+/// What a machine says of a pipeline that its owner described.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineChoice {
+    /// A run can follow it, and this is its title.
+    Fit(PipelineTitle),
+    /// None can: its description breaks a rule. Which one is told on the machine alone, for the
+    /// reason may repeat a line of the file.
+    Unfit,
+}
+
+/// The pipelines a machine names.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    try_from = "BTreeMap<PipelineName, PipelineChoice>",
+    into = "BTreeMap<PipelineName, PipelineChoice>"
+)]
+pub struct MachinePipelines(BTreeMap<PipelineName, PipelineChoice>);
+
+/// Why a list is not the pipelines of a machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a machine names {} pipelines at most", MachinePipelines::MAX)]
+pub struct MachinePipelinesError;
+
+impl MachinePipelines {
+    /// The most pipelines a machine names.
+    pub const MAX: usize = 20;
+
+    /// The pipelines of these names.
+    ///
+    /// # Errors
+    /// [`MachinePipelinesError`] for more than [`Self::MAX`].
+    pub fn new(
+        pipelines: BTreeMap<PipelineName, PipelineChoice>,
+    ) -> Result<Self, MachinePipelinesError> {
+        if pipelines.len() > Self::MAX {
+            return Err(MachinePipelinesError);
+        }
+        Ok(Self(pipelines))
+    }
+
+    /// Every pipeline, by its name.
+    pub const fn all(&self) -> &BTreeMap<PipelineName, PipelineChoice> {
+        &self.0
+    }
+}
+
+impl TryFrom<BTreeMap<PipelineName, PipelineChoice>> for MachinePipelines {
+    type Error = MachinePipelinesError;
+
+    fn try_from(pipelines: BTreeMap<PipelineName, PipelineChoice>) -> Result<Self, Self::Error> {
+        Self::new(pipelines)
+    }
+}
+
+impl From<MachinePipelines> for BTreeMap<PipelineName, PipelineChoice> {
+    fn from(pipelines: MachinePipelines) -> Self {
+        pipelines.0
+    }
+}
 
 /// The step of a pipeline that a run stands on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

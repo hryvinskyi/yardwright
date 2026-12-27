@@ -6,6 +6,7 @@ use time::Duration;
 
 use super::agents::{AgentChoice, MachineAgents, Profiles};
 use super::listener::{MachineLack, RestingRuns, RestingRunsError, RunListener, RunMachine};
+use super::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
 use super::{RunKey, RunReason};
 use crate::repo::RepoId;
 use crate::report::MachineId;
@@ -16,6 +17,20 @@ fn made(numbers: std::ops::Range<u64>) -> BTreeSet<RunKey> {
     numbers
         .map(|n| RunKey::parse(&format!("r-{n:012x}")).unwrap())
         .collect()
+}
+
+fn pipeline(name: &str) -> PipelineName {
+    PipelineName::parse(name).unwrap()
+}
+
+/// A pipeline that a run can follow, `plan`, and one that none can, `broken`.
+fn pipelines() -> MachinePipelines {
+    let title = PipelineTitle::parse("A plan first").unwrap();
+    let named = [
+        (pipeline("plan"), PipelineChoice::Fit(title)),
+        (pipeline("broken"), PipelineChoice::Unfit),
+    ];
+    MachinePipelines::new(named.into()).unwrap()
 }
 
 fn listener() -> RunListener {
@@ -31,6 +46,7 @@ fn listener() -> RunListener {
         resting: RestingRuns::default(),
         lacks: BTreeSet::new(),
         agents: None,
+        pipelines: None,
         seen_at: at(0),
     }
 }
@@ -55,7 +71,7 @@ fn what_a_listener_says_is_news_when_it_differs_or_the_last_word_kept_is_old() {
     };
     assert!(!said(15, |_| {}));
     assert!(said(16, |_| {}));
-    let differs: [fn(&mut RunListener); 6] = [
+    let differs: [fn(&mut RunListener); 7] = [
         |now| now.machine.host = HostName::parse("alice-air").unwrap(),
         |now| now.repository = RepoId::parse("api").unwrap(),
         |now| now.room = 0,
@@ -67,11 +83,24 @@ fn what_a_listener_says_is_news_when_it_differs_or_the_last_word_kept_is_old() {
                 profiles: Profiles::default(),
             });
         },
+        |now| now.pipelines = Some(pipelines()),
     ];
     for (index, change) in differs.into_iter().enumerate() {
         assert!(said(1, change), "{index}");
     }
     assert!(kept.is_news(None));
+}
+
+#[test]
+fn a_listener_offers_a_pipeline_that_its_machine_names_and_whose_description_fits() {
+    let says = RunListener {
+        pipelines: Some(pipelines()),
+        ..listener()
+    };
+    for (name, is_offered) in [("plan", true), ("broken", false), ("bug", false)] {
+        assert_eq!(says.offers(&pipeline(name)), is_offered, "{name}");
+    }
+    assert!(!listener().offers(&pipeline("plan")));
 }
 
 #[test]

@@ -5,6 +5,7 @@ use thiserror::Error;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::run::pipeline::PipelinePlace;
+use yw_domain::run::questions::Questions;
 
 use super::Run;
 use crate::outcome::Checks;
@@ -76,6 +77,7 @@ fn place_in_state(pipeline: &Pipeline, state: &State) -> usize {
         | State::WaitingForPerson(_)
         | State::Merged(_)
         | State::Rejected(_)
+        | State::Answered
         | State::Failed(_)
         | State::Stopped => |_| false,
     };
@@ -123,7 +125,7 @@ impl Run {
     }
 
     /// How many steps of its pipeline are behind it.
-    fn place(&self) -> usize {
+    pub(super) fn place(&self) -> usize {
         self.follows.as_ref().map_or_else(
             || place_in_state(Pipeline::feature(), &self.state),
             |follows| follows.place,
@@ -137,21 +139,38 @@ impl Run {
         }
     }
 
-    /// Leaves the step it stands on behind, and says what the next one makes of the run.
+    /// Leaves the step it stands on behind, and says what the next one makes of the run. The first work
+    /// is told of the whole item, also after answers: they needed less of what it says.
     pub(super) fn pass_on(&mut self) -> State {
         let place = self.place() + 1;
         self.stand_at(place);
-        match self.pipeline().steps().get(place).map(|step| &step.does) {
-            Some(Does::Work { .. }) => State::Implementing(Assignment::NextStep),
-            Some(Does::Checks(_)) => State::Checking,
-            Some(Does::Review) => State::Reviewing,
-            None => State::Publishing,
+        let pipeline = self.pipeline();
+        let Some(step) = pipeline.steps().get(place) else {
+            return if pipeline.has_work() {
+                State::Publishing
+            } else {
+                State::Answered
+            };
+        };
+        match step.does {
+            Does::Work { .. } if !pipeline.has_work_before(place) => {
+                State::Implementing(Assignment::Item)
+            }
+            Does::Work { .. } | Does::Answer { .. } => State::Implementing(Assignment::NextStep),
+            Does::Approval => {
+                let answer = pipeline.steps().get(pipeline.agent_for(place));
+                let approval = Questions::approval(&answer.unwrap_or(step).name);
+                self.asked += 1;
+                State::WaitingForAnswer(approval)
+            }
+            Does::Checks(_) => State::Checking,
+            Does::Review => State::Reviewing,
         }
     }
 
-    /// Moves it back to the nearest step that does work, whose judges all follow again.
-    pub(super) fn back_to_work(&mut self) {
-        self.stand_at(self.pipeline().work_for(self.place()));
+    /// Moves it back to the nearest step of its agent, and everything after that step follows again.
+    pub(super) fn back_to_the_nearest_agent(&mut self) {
+        self.stand_at(self.pipeline().agent_for(self.place()));
     }
 
     /// The state of work that goes back with `assignment`: one fix round used, or the run's end
@@ -160,7 +179,7 @@ impl Run {
         if self.fixes == self.limits.fix_rounds() {
             return State::Failed(Failure::NoRoundsLeft);
         }
-        self.back_to_work();
+        self.back_to_the_nearest_agent();
         self.by_word = false;
         self.fixes += 1;
         State::Implementing(assignment)

@@ -16,14 +16,14 @@ const SENT = [
   [
     'an item given to agents is asked of the machine chosen, with the areas added and what the person read of it',
     'claim',
-    [['who', 'agents'], ['listener', LISTENER], ['area', 'web:cart'], ['seen', SEEN]],
+    [['who', 'agents'], ['listener', LISTENER], ['area', 'web:cart'], ['seen', SEEN], ['pipeline', '']],
     { method: 'POST', path: '/run-orders', body: { kind: 'start', item: 7, areas: ['web:cart'], listener: LISTENER, seen: SEEN } },
   ],
   [
-    'a branch to work from and the profile of the agents are named only when the person chose them',
+    'a branch to work from, the profile of the agents and the pipeline are named only when the person chose them',
     'claim',
-    [['who', 'agents'], ['listener', LISTENER], ['seen', SEEN], ['base', 'release/2'], ['profile', 'quick']],
-    { method: 'POST', path: '/run-orders', body: { kind: 'start', item: 7, areas: [], listener: LISTENER, seen: SEEN, base: 'release/2', profile: 'quick' } },
+    [['who', 'agents'], ['listener', LISTENER], ['seen', SEEN], ['base', 'release/2'], ['profile', 'quick'], ['pipeline', 'plan']],
+    { method: 'POST', path: '/run-orders', body: { kind: 'start', item: 7, areas: [], listener: LISTENER, seen: SEEN, base: 'release/2', profile: 'quick', pipeline: 'plan' } },
   ],
   ['a claim that does not say who works on it sends nothing', 'claim', [['area', 'web:cart']], null],
   ['a stop names the run, and not the item', 'stop', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'stop', run: RUN } }],

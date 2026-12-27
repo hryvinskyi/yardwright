@@ -25,7 +25,8 @@ pub enum State {
     Publishing,
     /// Checks and review must run again because the prior evidence is stale.
     Rechecking,
-    /// The implementer asked these, and the run waits for the answer of the person who runs it.
+    /// The implementer asked these, or the run asks whether its answer is approved, and it waits for the
+    /// answer of the person who runs it.
     WaitingForAnswer(Questions),
     /// Its pull request is open, and the forge's checks on the published commit have not all
     /// answered. The run keeps its tree and its claim: work they refuse goes back to the agent.
@@ -36,7 +37,9 @@ pub enum State {
     Merged(PrRef),
     /// Its pull request was closed without a merge.
     Rejected(PrRef),
-    /// It ended without a pull request.
+    /// Its agent answered in words, as its pipeline asks, and there is no work to publish.
+    Answered,
+    /// It ended before it had done what it was for.
     Failed(Failure),
     /// A person stopped it.
     Stopped,
@@ -57,6 +60,7 @@ impl State {
             | Self::WaitingForPerson(_)
             | Self::Merged(_)
             | Self::Rejected(_)
+            | Self::Answered
             | Self::Failed(_)
             | Self::Stopped => false,
         }
@@ -88,6 +92,7 @@ impl State {
             Self::WaitingForPerson(_) => RunState::WaitingForPerson,
             Self::Merged(_) => RunState::Merged,
             Self::Rejected(_) => RunState::Rejected,
+            Self::Answered => RunState::Answered,
             Self::Failed(_) => RunState::Failed,
             Self::Stopped => RunState::Stopped,
         }
@@ -103,7 +108,7 @@ impl State {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Assignment {
-    /// The work item.
+    /// The work item: the first step of the pipeline, and the first that does work.
     Item,
     /// A later step of the pipeline, in the session that did the ones before it.
     NextStep,
@@ -117,6 +122,8 @@ pub enum Assignment {
     Answers,
     /// Do what the person who runs the work says.
     Words,
+    /// Change the answer of the step as the person who read it asks.
+    Changes,
     /// Settle the conflicts between the work and what comes into its branch.
     Conflicts,
 }

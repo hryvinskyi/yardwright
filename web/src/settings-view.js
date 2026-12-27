@@ -136,7 +136,7 @@ function Alerts({ alerts }) {
     Part,
     { id: 'settings-alerts', title: 'Alerts', says: 'Kept for this tab, so that several tabs do not call you at once.' },
     h(Switch, {
-      label: 'Call me when a run of mine stops or is ready, or an agent asks me something',
+      label: 'Call me when a run of mine stops, is ready or answered, or an agent asks me something',
       checked: stand === 'on',
       disabled: stand === 'unavailable' || stand === 'refused' || stand === 'asking',
       turn: () => alerts.toggle().catch(failed),

@@ -6,7 +6,9 @@
  * changes a card: the server answers the request, and the board is read again.
  */
 
-import { claimPage, claimable, decision, handedOver, reasonText, standsStill, stoppable, underRun } from './kanban-card-work.js';
+import {
+  claimPage, claimable, decision, handedOver, reasonText, standsStill, stoppable, underRun, waitsWithAnswer,
+} from './kanban-card-work.js';
 import { ownRun } from './kanban-cards.js';
 import { columnName } from './kanban-columns.js';
 import { isWithPeople } from './kanban-runs.js';
@@ -55,6 +57,12 @@ export const STOP_IT = { label: 'Stop the run…', request: 'stop' };
 export const GO_ON = { label: 'Have it go on…', request: 'resume' };
 
 /** @type {{ label: string, request: Request }} */
+export const DROP_IT = { label: 'Drop it…', request: 'drop' };
+
+/** @type {{ label: string, request: Request }} */
+const LIFT_IT = { label: 'Lift the hold…', request: 'lift' };
+
+/** @type {{ label: string, request: Request }} */
 const RECORD_PR = { label: 'Record a pull request…', request: 'record-pr' };
 
 /**
@@ -83,9 +91,7 @@ function notYet(card) {
   if (claimable(card)) {
     return refuse(`It ${reasonText(first)}. Claim it, and the claim waits for the area.`, CLAIM_IT);
   }
-  const next = first.kind === 'hold'
-    ? { label: 'Lift the hold…', request: /** @type {const} */ ('lift') }
-    : { label: `Open ${first.ticket.label}`, link: first.ticket.main };
+  const next = first.kind === 'hold' ? LIFT_IT : { label: `Open ${first.ticket.label}`, link: first.ticket.main };
   return refuse(`It ${reasonText(first)}.`, next);
 }
 
@@ -99,7 +105,7 @@ function notYet(card) {
  * @type {{ [C in Goal]: (card: Card) => Plan }}
  */
 const OPEN = {
-  ready: (card) => (card.reasons[0]?.kind === 'hold' ? allow('lift', 'Lift the hold…') : notYet(card)),
+  ready: (card) => (card.reasons[0]?.kind === 'hold' ? allow(LIFT_IT.request, LIFT_IT.label) : notYet(card)),
   waiting: () => allow('hold', 'Hold it…'),
   working: (card) => {
     if (ownRun(card) !== null) {
@@ -112,8 +118,20 @@ const OPEN = {
   qa: (card) => refuse('QA checks finished work, and nobody has claimed this item.', wayIn(card)),
   history: () => refuse(
     'Only a merge, a completion or a drop ends work, and yw never merges for you.',
-    { label: 'Drop it…', request: 'drop' },
+    DROP_IT,
   ),
+};
+
+/**
+ * Where an item may go that waits with what its run answered. It is worked on again once the hold of
+ * that run is lifted, and there is no pull request and no finished work of it to move on.
+ * @type {{ [C in Goal]: (card: Card) => Plan }}
+ */
+const ANSWERED = {
+  ...OPEN,
+  working: () => refuse('Its run answered. Lift the hold to have the item worked on again.', LIFT_IT),
+  review: () => refuse('Its run gave an answer and opened no pull request, so there is none to review.', LIFT_IT),
+  qa: () => refuse('QA checks finished work, and the run on this item only gave an answer.', LIFT_IT),
 };
 
 /**
@@ -124,7 +142,7 @@ const OPEN = {
  */
 function backToWork({ column, claim, run }) {
   if (column === 'needs_you') {
-    return allow('lift', 'Lift the hold…');
+    return allow(LIFT_IT.request, LIFT_IT.label);
   }
   return claim?.silent === true && run !== null
     ? refuse(
@@ -208,7 +226,7 @@ function ofRun(card, claim, to) {
       : refuse('QA checks finished work, and a run is still at work on this item.');
   }
   if (claim.mine && to === 'working' && decision(card) !== null) {
-    return allow('lift', 'Lift the hold…');
+    return allow(LIFT_IT.request, LIFT_IT.label);
   }
   return claim.mine ? byItself(card) : ofAnother(card, claim, to);
 }
@@ -243,7 +261,7 @@ export function planMove(card, to) {
     return refuse('Completed work does not come back. Create a new item that follows it up.');
   }
   if (card.claim === null) {
-    return OPEN[to](card);
+    return (waitsWithAnswer(card) ? ANSWERED : OPEN)[to](card);
   }
   if (card.column === 'qa') {
     return ofQa(to);

@@ -201,6 +201,7 @@ struct World {
     held: BTreeMap<ItemId, ItemState>,
     asking: BTreeSet<HoldId>,
     runs: Vec<NamedRun>,
+    answered: BTreeMap<ItemId, AnsweredItem>,
     completed: Vec<CompletedItem>,
 }
 
@@ -222,20 +223,27 @@ impl World {
             held: BTreeMap::new(),
             asking: BTreeSet::new(),
             runs: Vec::new(),
+            answered: BTreeMap::new(),
             completed: Vec::new(),
         }
     }
 
     fn cards(&self) -> Vec<Card> {
+        self.cards_for("alice")
+    }
+
+    /// The board as `viewer` sees it.
+    fn cards_for(&self, viewer: &str) -> Vec<Card> {
         let settings =
             ProjectSettings::parse(&SettingsDocument::default(), &HotRuleRegistry::standard())
                 .unwrap();
         cards(&Reading {
-            viewer: &handle("alice"),
+            viewer: &handle(viewer),
             status: &self.status,
             held: &self.held,
             questions: &[],
             runs: &self.runs,
+            answered: &self.answered,
             asking: &self.asking,
             completed: &self.completed,
             subtasks: &SubtaskOverview::default(),
@@ -311,6 +319,7 @@ fn a_run_at_work_says_where_the_item_stands_and_one_that_is_over_says_nothing() 
     for over in [
         RunState::Merged,
         RunState::Rejected,
+        RunState::Answered,
         RunState::Failed,
         RunState::Stopped,
     ] {
@@ -587,4 +596,73 @@ fn a_free_card_shows_the_viewers_run_being_made_ready_and_else_the_one_started_l
         }];
         assert_eq!(keys(&world), [shown], "an item that waits");
     }
+}
+
+/// Item 1, which nobody holds, held for a person and until another item is merged, once bob's run of
+/// it answered.
+fn answered() -> World {
+    let mut world = World::new();
+    let answer = run("bob", RunState::Answered, 9, 5);
+    let waits = AnsweredItem {
+        run: answer.run.run.clone(),
+        hold: for_a_person().id,
+    };
+    world.answered = BTreeMap::from([(ItemId(1), waits)]);
+    world.runs = vec![run("carol", RunState::Failed, 20, 15), answer];
+    world.status.ready.excluded = vec![ExcludedEntry {
+        item: named(1, 2),
+        link: None,
+        reasons: vec![NamedNotReady::Held {
+            holds: vec![until_merged(9), for_a_person()],
+        }],
+    }];
+    world
+}
+
+/// The column of the first card, and the run it shows.
+fn first(cards: &[Card]) -> (Column, Option<String>) {
+    let card = &cards[0];
+    (
+        card.column,
+        card.run.as_ref().map(|run| run.run.to_string()),
+    )
+}
+
+#[test]
+fn an_answered_item_stands_in_needs_you_with_its_run_and_its_holds_whoever_looks() {
+    let world = answered();
+    for (viewer, mine) in [("alice", false), ("bob", true)] {
+        let cards = world.cards_for(viewer);
+        let shown = first(&cards);
+        assert_eq!(shown, (Column::NeedsYou, Some("bob-9".to_owned())));
+        let runner = cards[0].run.as_ref().and_then(|run| run.runner.as_ref());
+        let runner = runner.map(|runner| (runner.holder.handle.as_str(), runner.mine));
+        assert_eq!(runner, Some(("bob", mine)));
+        let holds = cards[0].reasons.iter().map(|reason| match reason {
+            Reason::Hold { hold, .. } => hold.id.get(),
+            other => panic!("{other:?}"),
+        });
+        assert_eq!(Vec::from_iter(holds), [2, 1]);
+    }
+}
+
+#[test]
+fn an_answer_gives_way_to_a_run_being_made_ready_to_a_claim_and_to_a_hold_the_card_does_not_name() {
+    assert_eq!(first(&answered().cards()).0, Column::NeedsYou);
+
+    let mut preparing = answered();
+    let next = run("carol", RunState::Preparing, 2, 1);
+    preparing.runs.push(next);
+    let shown = first(&preparing.cards());
+    assert_eq!(shown, (Column::Waiting, Some("carol-2".to_owned())));
+
+    let mut claimed = answered();
+    claimed.status.live = vec![held(1, "alice", Duration::hours(1))];
+    assert_eq!(first(&claimed.cards()), (Column::Working, None));
+
+    let mut unnamed = answered();
+    unnamed.status.ready.excluded[0].reasons = vec![NamedNotReady::Held {
+        holds: vec![until_merged(9)],
+    }];
+    assert_eq!(first(&unnamed.cards()), (Column::Waiting, None));
 }

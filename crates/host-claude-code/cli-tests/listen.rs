@@ -11,6 +11,7 @@ use yw_client::credentials::CredentialKey;
 use yw_client::private_file::{self, Principal};
 use yw_client::state::StateDir;
 use yw_domain::member::Role;
+use yw_domain::run::RunState;
 use yw_test_server::Browser;
 
 use super::checks::append;
@@ -637,6 +638,42 @@ fn a_run_nobody_drives_is_said_to_rest_and_goes_on_where_it_stopped_when_asked()
         stands(&lab, id, &key) == Some(yw_domain::run::RunState::WaitingForPerson)
     });
     assert_eq!((lab.calls("implement"), lab.creates()), (1, 1));
+}
+
+#[test]
+fn a_run_that_has_yet_to_hand_its_item_over_goes_on_from_the_browser_and_only_then_is_over() {
+    use super::pipelines::answered::researching;
+    let lab = researching();
+    let _ends = Ends(&lab);
+    let (item, id) = new_item(&lab, 208);
+    let holds = format!("/v1/items/{id}/holds");
+    lab.server.refuse_once("POST", &holds);
+    let ran = lab.yw(&["run", &item, "--pipeline", "research"]);
+    assert!(!ran.status.success(), "{}", text(&ran.stdout));
+    let key = Lab::key(&ran);
+    let mut listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    assert_eq!(control(&browser)["listeners"][0]["resting"], json!([key]));
+    assert_eq!(stands(&lab, id, &key), Some(RunState::Implementing));
+
+    ask(&browser, &json!({"kind": "resume", "run": key}));
+    assert_eq!(
+        listener.says(&format!("run {key}")),
+        format!("#{id}: run {key} goes on.")
+    );
+    until("the run is over", || {
+        stands(&lab, id, &key) == Some(RunState::Answered)
+    });
+    let card = card(&browser, id);
+    assert_eq!(card["claim"], Value::Null, "{card}");
+    assert_eq!(
+        (&card["column"], &card["run"]["state"]),
+        (&json!("needs_you"), &json!("answered")),
+        "{card}"
+    );
+    until("the machine has nothing more to go on with", || {
+        control(&browser)["listeners"][0]["resting"] == json!([])
+    });
 }
 
 #[test]

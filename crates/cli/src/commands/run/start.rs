@@ -282,6 +282,8 @@ impl InitialRun {
             policy: Some(self.policy),
             told: false,
             hold: None,
+            noted_answer: None,
+            answered_hold: None,
             remote_answer: None,
             related: self.related,
             primary: None,

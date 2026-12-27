@@ -125,10 +125,10 @@ INSERT INTO runs VALUES
 INSERT INTO run_listeners VALUES
     ({p}, ~11, '0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210', 'desktop',
         'default', 3, '["r-0123456789ab"]', 1107, '["forge_tool"]',
-        '{"usual":{"unready":"None is installed"},"profiles":{}}');
+        '{"usual":{"unready":"None is installed"},"profiles":{}}', '{"plan":"unfit"}');
 INSERT INTO run_orders VALUES
     (~1, {p}, ~11, '0123456789abcdef0123456789abcdef', 'desktop', 'stop', NULL, 'r-0123456789ab',
-        '[]', NULL, 1108, NULL, NULL, NULL, NULL, NULL, NULL);
+        '[]', NULL, 1108, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 INSERT INTO run_steps VALUES
     ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}');
 INSERT INTO run_words VALUES

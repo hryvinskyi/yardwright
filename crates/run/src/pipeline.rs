@@ -11,8 +11,9 @@ use thiserror::Error;
 
 use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
 
-/// The steps of a run and what they are called. It begins with work, the checks judge the work of each
-/// step that does any, and the required checks judge the last of it.
+/// The steps of a run and what they are called. Its agent may answer in words first, and a person
+/// approve that. From the first step that does work on, the checks judge the work of each step that does
+/// any, and the required checks judge the last of it. Without such a step the run ends with an answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "PipelineFields", into = "PipelineFields")]
 pub struct Pipeline {
@@ -39,6 +40,13 @@ pub enum Does {
         /// What it is to do in this step; none where the step is the whole of the work item.
         instructions: Option<String>,
     },
+    /// The agent reads the files, changes none and answers in words.
+    Answer {
+        /// What it is to answer.
+        instructions: String,
+    },
+    /// A person approves the answer right before it, or says what to change in it.
+    Approval,
     /// Commands judge the work.
     Checks(Judges),
     /// Another agent judges the work.
@@ -47,6 +55,8 @@ pub enum Does {
 
 impl Does {
     const WORK: &str = "work";
+    const ANSWER: &str = "answer";
+    const APPROVAL: &str = "approval";
     const CHECKS: &str = "checks";
     const REVIEW: &str = "review";
 
@@ -54,6 +64,8 @@ impl Does {
     pub const fn kind(&self) -> &'static str {
         match self {
             Self::Work { .. } => Self::WORK,
+            Self::Answer { .. } => Self::ANSWER,
+            Self::Approval => Self::APPROVAL,
             Self::Checks(_) => Self::CHECKS,
             Self::Review => Self::REVIEW,
         }
@@ -120,12 +132,21 @@ pub enum PipelineError {
     /// It has more steps than a place in it can tell.
     #[error("a pipeline has at most {} steps", PipelinePlace::MAX_STEPS)]
     ManySteps,
-    /// Its first step judges work that nobody did.
-    #[error("step '{0}': a pipeline begins with a step that does work")]
+    /// Its first step judges what nobody did.
+    #[error("step '{0}': a pipeline begins with a step that does work or answers")]
     BeginsWithoutWork(PipelineName),
     /// Two steps have one name.
     #[error("step '{0}': another step has that name")]
     SameStep(PipelineName),
+    /// An answer would come when the work is done, which its pull request tells of.
+    #[error("step '{0}': an answer stands before the first step that does work")]
+    AnswerAfterWork(PipelineName),
+    /// There is no answer for a person to approve.
+    #[error("step '{0}': an approval comes right after an answer")]
+    ApprovalWithoutAnswer(PipelineName),
+    /// It judges work before any is done.
+    #[error("step '{0}': checks and a review judge work, and no step before it does any")]
+    NothingToJudge(PipelineName),
     /// Something else follows work, or nothing does.
     #[error("step '{0}': a step of checks comes right after each step that does work")]
     Unchecked(PipelineName),
@@ -141,6 +162,9 @@ pub enum PipelineError {
     /// The agent would not know which part of the work the step is.
     #[error("step '{0}': where several steps do work, each of them has instructions")]
     NoInstructions(PipelineName),
+    /// The agent would not know what to answer.
+    #[error("step '{0}': a step that answers has instructions")]
+    AnswerWithoutInstructions(PipelineName),
     /// The instructions say nothing or too much.
     #[error(
         "step '{0}': instructions are 1 to {longest} characters",
@@ -178,13 +202,19 @@ pub enum PipelineError {
     #[error("step '{0}': expect stands beside run, for the required checks always have to pass")]
     ExpectWithoutRun(PipelineName),
     /// A step that judges is told what to do.
-    #[error("step '{0}': only a step that does work has instructions")]
+    #[error("step '{0}': only a step that does work has instructions, or one that answers")]
     InstructionsWithoutWork(PipelineName),
+    /// An approval is told what to do.
+    #[error("step '{0}': an approval says nothing of its own; it asks about the answer before it")]
+    ApprovalSays(PipelineName),
     /// A step that is none of checks has commands.
     #[error("step '{0}': only a step of checks has run and expect")]
     RunWithoutChecks(PipelineName),
     /// No step does that.
-    #[error("step '{step}': a step does work, checks or review, not '{does}'")]
+    #[error(
+        "step '{step}': a step does work, checks or review, not '{does}'; before the first work it \
+         may also do answer or approval"
+    )]
     UnknownKind {
         /// The step.
         step: PipelineName,
@@ -238,7 +268,7 @@ impl Pipeline {
         if !u32::try_from(steps.len()).is_ok_and(|steps| steps <= PipelinePlace::MAX_STEPS) {
             return Err(PipelineError::ManySteps);
         }
-        if !first.does_work() {
+        if !first.is_an_agents() {
             return Err(PipelineError::BeginsWithoutWork(first.name.clone()));
         }
         let mut names = BTreeSet::new();
@@ -264,7 +294,13 @@ impl Pipeline {
         let works = self.steps.iter().filter(|step| step.does_work()).count();
         for (place, step) in self.steps.iter().enumerate() {
             let next = self.steps.get(place + 1);
+            let is_work_done = self.has_work_before(place);
             let refused = match &step.does {
+                Does::Answer { .. } if is_work_done => PipelineError::AnswerAfterWork,
+                Does::Approval if !self.answers_before(place) => {
+                    PipelineError::ApprovalWithoutAnswer
+                }
+                Does::Checks(_) | Does::Review if !is_work_done => PipelineError::NothingToJudge,
                 Does::Work { .. }
                     if !next.is_some_and(|next| matches!(next.does, Does::Checks(_))) =>
                 {
@@ -275,7 +311,11 @@ impl Pipeline {
                     PipelineError::NotRequired
                 }
                 Does::Review if next.is_some() => PipelineError::ReviewNotLast,
-                Does::Work { .. } | Does::Checks(_) | Does::Review => continue,
+                Does::Work { .. }
+                | Does::Answer { .. }
+                | Does::Approval
+                | Does::Checks(_)
+                | Does::Review => continue,
             };
             return Err(refused(step.name.clone()));
         }
@@ -287,7 +327,8 @@ impl Pipeline {
         &self.name
     }
 
-    /// What a person reads it is for.
+    /// What a person reads it is for, as its description says it: it may hold characters that no
+    /// reader sees.
     pub fn title(&self) -> &str {
         &self.title
     }
@@ -309,6 +350,25 @@ impl Pipeline {
             .any(|step| matches!(step.does, Does::Review))
     }
 
+    /// Whether a step of it changes the files. A run without one ends with an answer, and has nothing
+    /// to publish.
+    pub fn has_work(&self) -> bool {
+        self.has_work_before(self.steps.len())
+    }
+
+    /// Whether a step before `place` does work.
+    pub(crate) fn has_work_before(&self, place: usize) -> bool {
+        self.steps.iter().take(place).any(PipelineStep::does_work)
+    }
+
+    /// Whether the step right before `place` answers.
+    fn answers_before(&self, place: usize) -> bool {
+        place
+            .checked_sub(1)
+            .and_then(|before| self.steps.get(before))
+            .is_some_and(|before| matches!(before.does, Does::Answer { .. }))
+    }
+
     /// The commands of every step's own checks, in order.
     pub fn commands(&self) -> impl Iterator<Item = &str> {
         self.steps
@@ -317,18 +377,22 @@ impl Pipeline {
             .map(|command| command.command.as_str())
     }
 
-    /// The nearest step that does work, at `place` or before it.
-    pub(crate) fn work_for(&self, place: usize) -> usize {
+    /// The nearest step of the agent, at `place` or before it. After work that is always work, for no
+    /// step answers then.
+    pub(crate) fn agent_for(&self, place: usize) -> usize {
         self.steps
             .iter()
             .take(place.saturating_add(1))
-            .rposition(PipelineStep::does_work)
+            .rposition(PipelineStep::is_an_agents)
             .unwrap_or_default()
     }
 
-    /// The first step that judges the last work.
+    /// The first step that judges the last work; the end where none does any.
     pub(crate) fn judged_from(&self) -> usize {
-        self.work_for(self.steps.len()) + 1
+        self.steps
+            .iter()
+            .rposition(PipelineStep::does_work)
+            .map_or(self.steps.len(), |last| last + 1)
     }
 }
 
@@ -337,12 +401,18 @@ impl PipelineStep {
         matches!(self.does, Does::Work { .. })
     }
 
-    /// What the agent is to do in it; none in a step that judges, and where the work is the whole of
-    /// the item.
+    /// Whether the agent of the run does it.
+    const fn is_an_agents(&self) -> bool {
+        matches!(self.does, Does::Work { .. } | Does::Answer { .. })
+    }
+
+    /// What the agent is to do in it; none in a step that others do, and where the work is the whole
+    /// of the item.
     pub fn instructions(&self) -> Option<&str> {
         match &self.does {
             Does::Work { instructions } => instructions.as_deref(),
-            Does::Checks(_) | Does::Review => None,
+            Does::Answer { instructions } => Some(instructions),
+            Does::Approval | Does::Checks(_) | Does::Review => None,
         }
     }
 
@@ -350,7 +420,11 @@ impl PipelineStep {
     fn commands(&self) -> &[StepCommand] {
         match &self.does {
             Does::Checks(Judges::Own { commands, .. }) => commands,
-            Does::Work { .. } | Does::Checks(Judges::Required) | Does::Review => &[],
+            Does::Work { .. }
+            | Does::Answer { .. }
+            | Does::Approval
+            | Does::Checks(Judges::Required)
+            | Does::Review => &[],
         }
     }
 
@@ -359,13 +433,19 @@ impl PipelineStep {
         match &self.does {
             Does::Work {
                 instructions: Some(text),
-            } if text.trim().is_empty()
-                || text.chars().count() > Pipeline::LONGEST_INSTRUCTIONS =>
+            }
+            | Does::Answer { instructions: text }
+                if text.trim().is_empty()
+                    || text.chars().count() > Pipeline::LONGEST_INSTRUCTIONS =>
             {
                 Err(PipelineError::Instructions(self.name.clone()))
             }
             Does::Checks(Judges::Own { commands, .. }) => self.check_commands(commands),
-            Does::Work { .. } | Does::Checks(Judges::Required) | Does::Review => Ok(()),
+            Does::Work { .. }
+            | Does::Answer { .. }
+            | Does::Approval
+            | Does::Checks(Judges::Required)
+            | Does::Review => Ok(()),
         }
     }
 
@@ -448,8 +528,9 @@ impl From<PipelineStep> for StepFields {
         let does = step.does.kind().to_owned();
         let (instructions, run, expect) = match step.does {
             Does::Work { instructions } => (instructions, None, None),
+            Does::Answer { instructions } => (Some(instructions), None, None),
             Does::Checks(Judges::Own { commands, expect }) => (None, Some(commands), Some(expect)),
-            Does::Checks(Judges::Required) | Does::Review => (None, None, None),
+            Does::Approval | Does::Checks(Judges::Required) | Does::Review => (None, None, None),
         };
         Self {
             name: step.name,
@@ -474,6 +555,8 @@ impl TryFrom<StepFields> for PipelineStep {
         } = fields;
         let does = match (does.as_str(), instructions, run, expect) {
             (Does::WORK, instructions, None, None) => Does::Work { instructions },
+            (Does::ANSWER, Some(instructions), None, None) => Does::Answer { instructions },
+            (Does::APPROVAL, None, None, None) => Does::Approval,
             (Does::CHECKS, None, None, None) => Does::Checks(Judges::Required),
             (Does::CHECKS, None, Some(commands), expect) => Does::Checks(Judges::Own {
                 commands,
@@ -486,7 +569,13 @@ impl TryFrom<StepFields> for PipelineStep {
             (Does::CHECKS | Does::REVIEW, Some(_), ..) => {
                 return Err(PipelineError::InstructionsWithoutWork(name));
             }
-            (Does::WORK | Does::REVIEW, ..) => return Err(PipelineError::RunWithoutChecks(name)),
+            (Does::ANSWER, None, None, None) => {
+                return Err(PipelineError::AnswerWithoutInstructions(name));
+            }
+            (Does::APPROVAL, ..) => return Err(PipelineError::ApprovalSays(name)),
+            (Does::WORK | Does::ANSWER | Does::REVIEW, ..) => {
+                return Err(PipelineError::RunWithoutChecks(name));
+            }
             _ => return Err(PipelineError::UnknownKind { step: name, does }),
         };
         Ok(Self { name, does })

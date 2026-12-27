@@ -23,6 +23,15 @@ fn own(name: &str, commands: &[(&str, &str)]) -> Value {
     json!({ "name": name, "does": "checks", "run": run, "expect": "pass" })
 }
 
+/// A step that answers in words, called `name`.
+fn answer(name: &str) -> Value {
+    json!({ "name": name, "does": "answer", "instructions": "Say how." })
+}
+
+fn approval(name: &str) -> Value {
+    json!({ "name": name, "does": "approval" })
+}
+
 fn review(name: &str) -> Value {
     json!({ "name": name, "does": "review" })
 }
@@ -52,7 +61,60 @@ fn a_description_is_followed_only_when_its_work_is_judged_and_a_refusal_names_th
         (
             described(&[required("checks"), work("work"), required("again")]),
             Some("checks"),
-            "begins with a step that does work",
+            "begins with a step that does work or answers",
+        ),
+        (
+            described(&[approval("agreed"), work("work"), required("checks")]),
+            Some("agreed"),
+            "begins with a step that does work or answers",
+        ),
+        (
+            described(&[
+                answer("plan"),
+                required("early"),
+                work("work"),
+                required("checks"),
+            ]),
+            Some("early"),
+            "no step before it does any",
+        ),
+        (
+            described(&[answer("plan"), review("review")]),
+            Some("review"),
+            "no step before it does any",
+        ),
+        (
+            described(&ending(answer("report"))),
+            Some("report"),
+            "an answer stands before the first step that does work",
+        ),
+        (
+            described(&ending(approval("agreed"))),
+            Some("agreed"),
+            "an approval comes right after an answer",
+        ),
+        (
+            described(&[json!({ "name": "plan", "does": "answer" })]),
+            Some("plan"),
+            "a step that answers has instructions",
+        ),
+        (
+            described(&[with(answer("plan"), "instructions", &json!(" "))]),
+            Some("plan"),
+            "instructions are 1 to 4000 characters",
+        ),
+        (
+            described(&[with(answer("plan"), "expect", &json!("pass"))]),
+            Some("plan"),
+            "only a step of checks has run and expect",
+        ),
+        (
+            described(&[
+                answer("plan"),
+                with(approval("agreed"), "instructions", &json!("Be kind.")),
+            ]),
+            Some("agreed"),
+            "an approval says nothing of its own",
         ),
         (
             described(&[work("work"), work("more"), required("checks")]),
@@ -233,6 +295,11 @@ fn a_description_at_every_limit_is_followed() {
     for description in [
         described(&steps_of(12)),
         with(described(&longest), "title", &json!("é".repeat(80))),
+        with(
+            described(&longest),
+            "title",
+            &json!("\u{2764}\u{fe0f} first"),
+        ),
         described(&[
             json!({ "name": "only", "does": "work" }),
             required("checks"),
@@ -261,6 +328,26 @@ fn a_description_is_kept_in_the_shape_it_is_written_in_and_read_back_as_it_was()
         ["scripts/new.sh", "make css", "make js"]
     );
     assert!(pipeline.has_review() && !pipeline.is_feature());
+    assert!(pipeline.has_work());
+
+    for (steps, has_work) in [
+        (vec![answer("look"), answer("research")], false),
+        (vec![answer("research"), approval("agreed")], false),
+        (
+            vec![
+                answer("plan"),
+                approval("agreed"),
+                work("build"),
+                required("checks"),
+            ],
+            true,
+        ),
+    ] {
+        let kept = described(&steps);
+        let pipeline = read(&kept).unwrap();
+        assert_eq!(serde_json::to_value(&pipeline).unwrap(), kept);
+        assert_eq!(pipeline.has_work(), has_work, "{kept}");
+    }
 
     let command = StepCommand {
         name: "css".to_owned(),

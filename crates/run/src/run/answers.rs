@@ -1,0 +1,127 @@
+//! The answers a run gives a person to read, and what the person says of them.
+
+use serde::{Deserialize, Serialize};
+
+use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::questions::Questions;
+use yw_domain::run::words::SaidToRun;
+
+use super::Run;
+use crate::pipeline::Does;
+use crate::state::{Assignment, State};
+
+/// What a step of a run said to its person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepAnswer {
+    /// The step.
+    pub step: PipelineName,
+    /// Which of the answers of the run that a person was given to read it is, counted from 1.
+    pub number: u32,
+    /// What it says.
+    pub text: String,
+    /// What the person said of it; none before they did, and where nobody is asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<Verdict>,
+}
+
+/// What a person says of an answer they were asked to approve.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    /// The run goes on from it.
+    Approved,
+    /// These words say what to change in it.
+    ToChange(String),
+}
+
+impl Run {
+    /// The latest answer of each step whose answer a person reads, in the order of the steps. What a
+    /// step said that more work of the agent follows at once is known to the agent alone.
+    pub fn step_answers(&self) -> &[StepAnswer] {
+        &self.step_answers
+    }
+
+    /// Whether what it waits for is the approval of the answer it gave last, and not an answer to a
+    /// question of its agent.
+    pub fn waits_for_approval(&self) -> bool {
+        matches!(self.state, State::WaitingForAnswer(_))
+            && self
+                .step_now()
+                .is_some_and(|step| step.does == Does::Approval)
+    }
+
+    /// Whether the agent answers in words in the step the run stands on, and changes no file.
+    pub fn answers_in_words(&self) -> bool {
+        self.step_now()
+            .is_some_and(|step| matches!(step.does, Does::Answer { .. }))
+    }
+
+    /// Where the run stands once its agent answered with `text`, its person having `said` something
+    /// meanwhile.
+    pub(super) fn explained(&mut self, text: String, said: Option<SaidToRun>) -> State {
+        if text.trim().is_empty() {
+            self.told.extend(said);
+            return self.cut_off();
+        }
+        self.cuts = 0;
+        self.by_word = false;
+        self.record_what_was_heard();
+        if !self.is_read_next() {
+            self.told.extend(said);
+            return self.pass_on();
+        }
+        // A person reads the answer to what they said, unless no agent can start on that any more.
+        if said.is_some() && self.limit_before_agent().is_none() {
+            self.work_on(said);
+            return State::Implementing(Assignment::Words);
+        }
+        self.told.extend(said);
+        self.keep_answer(text);
+        self.pass_on()
+    }
+
+    /// Where the run stands once its person said `words` of the answer they were to approve with
+    /// `asked`. Consent is the choice alone; anything else goes to the agent, so that no word of it is
+    /// lost.
+    pub(super) fn judged(&mut self, asked: &Questions, words: String) -> State {
+        let approves = asked.taken_alone(&words).is_some();
+        if let Some(answer) = self.step_answers.last_mut() {
+            answer.verdict = Some(if approves {
+                Verdict::Approved
+            } else {
+                Verdict::ToChange(words)
+            });
+        }
+        if approves {
+            self.pass_on()
+        } else {
+            self.back_to_the_nearest_agent();
+            State::Implementing(Assignment::Changes)
+        }
+    }
+
+    /// Whether a person reads what the step the run stands on answers: they approve it, or the run
+    /// ends with it.
+    fn is_read_next(&self) -> bool {
+        self.pipeline()
+            .steps()
+            .get(self.place() + 1)
+            .is_none_or(|next| next.does == Does::Approval)
+    }
+
+    /// Keeps `text` as the latest answer of the step the run stands on, under the next number. No step
+    /// before that one answers again, so the last kept is the one a person reads.
+    fn keep_answer(&mut self, text: String) {
+        let Some(step) = self.step_now().map(|step| step.name.clone()) else {
+            return;
+        };
+        let given = self.step_answers.last().map_or(0, |answer| answer.number);
+        self.step_answers.retain(|answer| answer.step != step);
+        self.step_answers.push(StepAnswer {
+            step,
+            number: given + 1,
+            text,
+            verdict: None,
+        });
+    }
+}

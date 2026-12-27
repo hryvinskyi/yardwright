@@ -1,5 +1,6 @@
 //! A run and the steps it goes through.
 
+mod answers;
 mod place;
 
 use std::path::PathBuf;
@@ -19,9 +20,10 @@ use yw_domain::run::words::SaidToRun;
 use crate::limits::{Limit, Limits, Spent};
 use crate::outcome::{Checks, Decision, Review};
 use crate::pipeline::PipelineStep;
-use crate::prompts::Given;
+use crate::prompts::{AskedFor, Given};
 use crate::state::{Assignment, Failure, State, Unfinished};
 
+pub use answers::{StepAnswer, Verdict};
 use place::{Following, OwnChecks};
 
 /// Where a run's work is.
@@ -100,8 +102,15 @@ pub enum Step {
     Assigned(Workplace),
     /// Its tree and its claim are ready.
     Prepared(Workplace),
-    /// The agent finished.
+    /// The agent finished its work on the files.
     Implemented,
+    /// The agent of a step that answers gave its answer.
+    Explained {
+        /// The answer. One that says nothing is that of an agent which ended before its answer.
+        text: String,
+        /// What the person who runs it said meanwhile.
+        said: Option<SaidToRun>,
+    },
     /// The agent did what the person who runs it said and changed nothing its pull request shows:
     /// they only asked.
     LeftAsItWas,
@@ -165,6 +174,7 @@ impl Step {
             Self::Assigned(_) => "assigned",
             Self::Prepared(_) => "prepared",
             Self::Implemented => "implemented",
+            Self::Explained { .. } => "explained",
             Self::LeftAsItWas => "left_as_it_was",
             Self::CutOff => "cut_off",
             Self::Asked(_) => "asked",
@@ -224,7 +234,10 @@ pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     own_checks: Option<OwnChecks>,
     review: Option<Review>,
-    /// How many times the agent asked.
+    /// The latest answer of each step whose answer a person reads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    step_answers: Vec<StepAnswer>,
+    /// How many times the run asked its person: a question of the agent, or an approval.
     #[serde(default)]
     asked: u32,
     /// The questions it asked last and their answer, until it worked on them.
@@ -288,6 +301,7 @@ impl Run {
             checked_head: None,
             own_checks: None,
             review: None,
+            step_answers: Vec::new(),
             asked: 0,
             exchange: None,
             clarifications: Vec::new(),
@@ -311,8 +325,14 @@ impl Run {
     ///
     /// Its pipeline says what comes next. Work that fails its checks or its review goes back to the
     /// agent while a fix round is left, and ends the run when none is. Whatever sends work back, it
-    /// goes to the nearest step that does work, where the run stands or before it, and every judge
-    /// after that step judges it again. Passing to the next step that does work uses no fix round.
+    /// goes to the nearest step of the agent, where the run stands or before it, and every judge
+    /// after that step judges it again. Passing to the next step of the agent uses no fix round.
+    ///
+    /// In a step that answers, the agent changes no file and its answer is its work. A person reads the
+    /// answer when they are to approve it or when the run ends with it. What they said while the agent
+    /// was at it is worked on before that, as long as a limit does not forbid it. Consent leads to the
+    /// next step; any other words go back to the answer with no fix round used, and approval of the new
+    /// answer is asked anew. A run whose pipeline has no work is [`State::Answered`] after its last step.
     ///
     /// An agent that ends before its answer is started again, [`Run::MOST_CUTS`] times in a row at
     /// most. That uses no fix round, and what the agent took counts.
@@ -349,6 +369,8 @@ impl Run {
     pub fn after(&self, step: Step, spent: Spent) -> Result<Self, StepRefused> {
         let mut next = self.clone();
         next.held_up = None;
+        next.spent = self.spent().plus(spent);
+        next.agent_in_flight = false;
         next.state = match (&self.state, step) {
             (State::Preparing, Step::Assigned(workplace)) if self.workplace.is_none() => {
                 next.workplace = Some(workplace);
@@ -362,14 +384,7 @@ impl Run {
                     Assignment::Item
                 })
             }
-            (state @ (State::Implementing(_) | State::Reviewing), Step::CutOff) => {
-                next.cuts += 1;
-                if next.cuts > Self::MOST_CUTS {
-                    State::Failed(Failure::AgentFailed)
-                } else {
-                    state.clone()
-                }
-            }
+            (State::Implementing(_) | State::Reviewing, Step::CutOff) => next.cut_off(),
             (
                 state @ (State::Preparing | State::Implementing(Assignment::Conflicts)),
                 Step::BroughtIn,
@@ -416,12 +431,15 @@ impl Run {
                 }
             }
             (State::Implementing(assignment), Step::Implemented)
-                if *assignment != Assignment::Conflicts =>
+                if *assignment != Assignment::Conflicts && !self.answers_in_words() =>
             {
                 next.work_changed_from(None);
                 next.by_word = false;
                 next.record_what_was_heard();
                 next.pass_on()
+            }
+            (State::Implementing(_), Step::Explained { text, said }) if self.answers_in_words() => {
+                next.explained(text, said)
             }
             (state @ State::Implementing(assignment), Step::LeftAsItWas)
                 if *assignment != Assignment::Conflicts =>
@@ -441,6 +459,11 @@ impl Run {
                 next.record_what_was_heard();
                 next.asked += 1;
                 State::WaitingForAnswer(questions)
+            }
+            (State::WaitingForAnswer(approval), Step::Answered(words))
+                if self.waits_for_approval() =>
+            {
+                next.judged(approval, words)
             }
             (State::WaitingForAnswer(questions), Step::Answered(answer)) => {
                 next.exchange = Some(Exchange {
@@ -465,7 +488,7 @@ impl Run {
                 | State::WaitingForCi(_),
                 Step::Told(said),
             ) if !self.tree_changed() => {
-                next.back_to_work();
+                next.back_to_the_nearest_agent();
                 next.work_on(Some(said));
                 State::Implementing(Assignment::Words)
             }
@@ -475,7 +498,7 @@ impl Run {
                 next.workplace = Some(up.place);
                 next.bringing = up.brings;
                 next.agent_head = None;
-                next.back_to_work();
+                next.back_to_the_nearest_agent();
                 next.work_on(up.said);
                 State::Preparing
             }
@@ -548,8 +571,6 @@ impl Run {
         if next.state != self.state {
             next.cuts = 0;
         }
-        next.spent = self.spent().plus(spent);
-        next.agent_in_flight = false;
         if let Some(limit) = next.limit_before_work() {
             next.state = State::Failed(Failure::Limit(limit));
         }
@@ -575,6 +596,17 @@ impl Run {
             next.leave_the_steps();
         }
         Ok(next)
+    }
+
+    /// Counts an agent that ended before its answer: its work begins again where the run stands, or the
+    /// run ends when that happened too often in a row.
+    fn cut_off(&mut self) -> State {
+        self.cuts += 1;
+        if self.cuts > Self::MOST_CUTS {
+            State::Failed(Failure::AgentFailed)
+        } else {
+            self.state.clone()
+        }
     }
 
     /// Forgets what the checks and the review said, for the work is another now: on top of `base`,
@@ -785,7 +817,8 @@ impl Run {
             )
     }
 
-    /// How many times the agent asked the person who runs it.
+    /// How many times it asked the person who runs it: a question of its agent, or an approval of its
+    /// answer. It tells one of them from another.
     pub const fn asked(&self) -> u32 {
         self.asked
     }
@@ -799,6 +832,8 @@ impl Run {
     pub fn given(&self) -> Given<'_> {
         Given {
             instructions: self.step_now().and_then(PipelineStep::instructions),
+            in_words: self.answers_in_words(),
+            answers: self.step_answers(),
             unreviewed: !self.pipeline().has_review(),
             checks: self.last_checks(),
             expect: self.expected(),
@@ -807,6 +842,15 @@ impl Run {
             said: self.told(),
             bringing: self.bringing(),
             template: None,
+        }
+    }
+
+    /// What its reviewer judges the work by, beside the item.
+    pub fn asked_for(&self) -> AskedFor<'_> {
+        AskedFor {
+            answers: self.step_answers(),
+            clarifications: self.clarifications(),
+            said: self.heard(),
         }
     }
 

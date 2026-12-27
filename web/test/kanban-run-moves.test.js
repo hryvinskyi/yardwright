@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { planMove } from '../src/kanban-moves.js';
-import { mayAsk, nextSteps } from '../src/kanban-next-steps.js';
+import { cardActions } from '../src/kanban-menu.js';
+import { mayAsk, needsViewer, nextSteps } from '../src/kanban-next-steps.js';
 import { RUN_STATES, runLabel } from '../src/kanban-runs.js';
-import { bob, card, claim, held, run, standing } from './kanban-sample.js';
+import { alice, bob, card, claim, held, run, standing } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-cards.js').Card} Card */
 
@@ -107,4 +108,49 @@ test('a run nothing works on says so in place of its state, unless it did its pa
   assert.equal(words({ state: 'waiting_for_person' }), 'Pull request to review');
   assert.equal(words({ state: 'stopped' }), 'Run stopped');
   assert.equal(words({ heldUp: true }), 'Held up by the machine');
+});
+
+/**
+ * An item nobody holds that waits with the answer of a run, under the hold the run left on it.
+ * @param {boolean} mine whether the run was the viewer's
+ */
+const withAnswer = (mine) => card({
+  column: 'needs_you',
+  run: run({ state: 'answered' }, { runner: { holder: mine ? alice : bob, mine } }),
+  reasons: [held(true)],
+});
+
+test('an item that waits with the answer of a run has its hold lifted or is dropped, whoever ran it', () => {
+  for (const mine of [true, false]) {
+    assert.deepEqual(nextSteps(withAnswer(mine)), [
+      { label: 'Lift the hold…', request: 'lift' },
+      { label: 'Drop it…', request: 'drop' },
+    ]);
+  }
+});
+
+test('such an item waits for the member whose run answered', () => {
+  assert.equal(needsViewer(withAnswer(true)), true);
+  assert.equal(needsViewer(withAnswer(false)), false);
+});
+
+/** @type {[import('../src/kanban-cards.js').ColumnId, string][]} */
+const NOT_THERE = [
+  ['working', 'Its run answered. Lift the hold to have the item worked on again.'],
+  ['review', 'Its run gave an answer and opened no pull request, so there is none to review.'],
+  ['qa', 'QA checks finished work, and the run on this item only gave an answer.'],
+];
+
+for (const [to, why] of NOT_THERE) {
+  test(`an item that waits with an answer is not put into ${to}, and the way on is lifting its hold`, () => {
+    const next = { label: 'Lift the hold…', request: 'lift' };
+    assert.deepEqual(planMove(withAnswer(true), to), { ok: false, why, next });
+  });
+}
+
+test('the menu of an item that waits with an answer offers lifting its hold, and dropping it once', () => {
+  const nothing = () => {};
+  const actions = { ask: nothing, move: nothing, follow: nothing, showMoves: null, copyLink: nothing };
+  const labels = cardActions(withAnswer(true), actions).map(({ label }) => label);
+  assert.deepEqual(labels.filter((label) => ['Lift the hold…', 'Drop it…'].includes(label)), ['Lift the hold…', 'Drop it…']);
 });

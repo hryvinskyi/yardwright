@@ -39,6 +39,8 @@ pub(super) enum News {
     Over(String),
     /// What was to be done was not, and why.
     Failed(Aim, String),
+    /// It took the answer and ended with it, but its item was not handed over to its person, and why.
+    KeepsItem(String),
 }
 
 /// The processes begun for runs that ask something.
@@ -118,7 +120,7 @@ impl Attendants {
                 } else {
                     "The checkout it was started from is not there any more."
                 };
-                self.failed(run, aim, turn, why.to_owned())
+                self.failed(run, aim, turn, why.to_owned(), Some(&record))
             }
         }
     }
@@ -138,7 +140,7 @@ impl Attendants {
             };
             let (aim, turn) = (begun.aim, begun.turn);
             if !begun.told
-                && let Some(became) = now.and_then(|now| became(aim, turn, &now))
+                && let Some(became) = now.as_ref().and_then(|now| became(aim, turn, now))
             {
                 begun.told = true;
                 news.push((run.clone(), became));
@@ -162,16 +164,23 @@ impl Attendants {
                 self.tried.insert(run, tried);
             } else {
                 let why = last_words(&self.dir.join(run.as_str()));
-                let failed = self.failed(&run, aim, turn, why);
+                let failed = self.failed(&run, aim, turn, why, now.as_ref());
                 news.extend(failed.map(|failed| (run, failed)));
             }
         }
         news
     }
 
-    /// Leaves `run` alone for a while. What there is to tell of it: nothing when the same was told of
-    /// the same question before.
-    fn failed(&mut self, run: &RunKey, aim: Aim, turn: u32, why: String) -> Option<News> {
+    /// Leaves `run`, of which `now` is written, alone for a while. What there is to tell of it: nothing
+    /// when the same was told of the same question before.
+    fn failed(
+        &mut self,
+        run: &RunKey,
+        aim: Aim,
+        turn: u32,
+        why: String,
+        now: Option<&Record>,
+    ) -> Option<News> {
         let tried = Tried {
             aim,
             turn,
@@ -182,7 +191,7 @@ impl Attendants {
         let is_known = before.is_some_and(|before| {
             before.aim == aim && before.turn == turn && before.why.as_ref() == Some(&why)
         });
-        (!is_known).then_some(News::Failed(aim, why))
+        (!is_known).then(|| not_done(aim, now, why))
     }
 }
 
@@ -199,15 +208,27 @@ pub(super) fn last_words(dir: &Path) -> String {
 }
 
 /// What became of a run a process was begun for at its question `turn`, by what is written of it
-/// `now`; none while that shows nothing.
+/// `now`; none while that shows nothing. Whether the item of a run that answered is handed over, or why
+/// it is not, the end of the process shows.
 fn became(aim: Aim, turn: u32, now: &Record) -> Option<News> {
     let is_same = now.progress.run.asked() == turn;
     match (aim, standing(Some(now))) {
         (Aim::Ask, Standing::Asks) if is_same => Some(News::Asked),
         (Aim::Ask, _) => None,
+        (Aim::Answer, _) if now.hands_over() => None,
         (Aim::Answer, Standing::Over) => Some(News::Over(describe(now))),
         (Aim::Answer, Standing::Asks | Standing::Unasked) if is_same => None,
         (Aim::Answer, _) => Some(News::GoesOn),
+    }
+}
+
+/// What there is to tell of a run, by what is written of it `now`, whose process did not do what it was
+/// begun for, and `why`.
+fn not_done(aim: Aim, now: Option<&Record>, why: String) -> News {
+    if now.is_some_and(Record::hands_over) {
+        News::KeepsItem(why)
+    } else {
+        News::Failed(aim, why)
     }
 }
 

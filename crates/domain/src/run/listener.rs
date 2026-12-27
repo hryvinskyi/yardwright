@@ -8,6 +8,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::RunKey;
 use super::agents::{MachineAgents, ProfileName};
+use super::pipeline::{MachinePipelines, PipelineChoice, PipelineName};
 use crate::ids::MemberId;
 use crate::repo::RepoId;
 use crate::report::MachineId;
@@ -124,6 +125,8 @@ pub struct RunListener {
     pub lacks: BTreeSet<MachineLack>,
     /// The agents its runs work with; `None` when it does not say.
     pub agents: Option<MachineAgents>,
+    /// The pipelines its runs can follow; `None` when it does not say.
+    pub pipelines: Option<MachinePipelines>,
     /// When it was last heard.
     pub seen_at: OffsetDateTime,
 }
@@ -147,6 +150,15 @@ impl RunListener {
         agents.is_some_and(|agents| agents.profiles.all().contains_key(profile))
     }
 
+    /// Whether a run can be started there that follows this pipeline: its machine names it, and its
+    /// description fits.
+    pub fn offers(&self, pipeline: &PipelineName) -> bool {
+        let pipelines = self.pipelines.as_ref();
+        pipelines.is_some_and(|pipelines| {
+            matches!(pipelines.all().get(pipeline), Some(PipelineChoice::Fit(_)))
+        })
+    }
+
     /// Whether this word is worth writing down over `kept`, the one written of the same checkout:
     /// it says something else, or that one has grown old.
     pub fn is_news(&self, kept: Option<&Self>) -> bool {
@@ -157,6 +169,7 @@ impl RunListener {
                 || self.resting != kept.resting
                 || self.lacks != kept.lacks
                 || self.agents != kept.agents
+                || self.pipelines != kept.pipelines
                 || self.seen_at - kept.seen_at > Self::TOLD_EVERY
         })
     }

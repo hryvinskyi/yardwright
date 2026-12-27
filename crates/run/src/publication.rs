@@ -13,7 +13,10 @@ mod account;
 mod closing;
 mod markdown;
 
-pub use account::{Account, Layout, public_story, work_subject, work_title};
+pub use account::{
+    Account, Layout, answer_of, public_answer, public_questions, public_story, work_subject,
+    work_title,
+};
 pub use closing::has_disallowed_commit_text;
 
 /// The immutable target and evidence of a publication attempt.

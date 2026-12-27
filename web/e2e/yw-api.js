@@ -389,10 +389,11 @@ export async function escalateItem(baseUrl, token, itemId, reason) {
  * @param {string} token
  * @param {number} itemId
  * @param {string} text
+ * @param {string} [key] the name of this sending, which a run gives the hold it leaves
  * @returns {Promise<void>}
  */
-export async function holdItem(baseUrl, token, itemId, text) {
-  await post(baseUrl, token, `/v1/items/${itemId}/holds`, { until: { kind: 'needs_person' }, text });
+export async function holdItem(baseUrl, token, itemId, text, key) {
+  await post(baseUrl, token, `/v1/items/${itemId}/holds`, { until: { kind: 'needs_person' }, text, key });
 }
 
 /**
@@ -502,7 +503,7 @@ export async function askFromRun(baseUrl, token, item, run, text) {
 
 /** A machine as it names itself: 32 lowercase hexadecimal characters, and its host name. @typedef {{ id: string, host: string }} Machine */
 
-/** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], base?: string, profile?: string, run?: string }} Order */
+/** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], base?: string, profile?: string, pipeline?: string, run?: string }} Order */
 
 /** What a member asks of a run's machine while they look at the run. @typedef {{ id: number, run: string, want: string, part?: { number: number, place: 'end' | { before: number } | { after: number } } }} RunAsk */
 
@@ -513,7 +514,7 @@ export async function askFromRun(baseUrl, token, item, run, text) {
  * @param {string} token the member's token
  * @param {string} checkout
  * @param {Machine} machine
- * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown> }} [over]
+ * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown> }} [over]
  * @returns {Promise<{ waiting: Order[], asks: RunAsk[] }>} what waits for that checkout, and what is asked of the
  *   runs of that machine
  */

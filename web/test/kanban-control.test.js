@@ -22,6 +22,7 @@ const LISTENER = {
     { profile: 'quick', implementer: null, reviewer: null, unreviewed: null, why: 'None is installed.' },
     { profile: 'short', implementer: { program: 'Some Agent' }, reviewer: null, unreviewed: 'None is installed.', why: null },
   ],
+  pipelines: [{ name: 'bug', title: null, why: 'It does not fit.' }, { name: 'plan', title: 'A plan first', why: null }],
 };
 const PLACED = {
   id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, placed_at: '2026-03-02T09:00:00Z',
@@ -36,6 +37,7 @@ test('what the server says of the machines and of what they were asked is read, 
         { profile: 'quick', does: null, reviews: null, unreviewed: null, why: 'None is installed.' },
         { ...pair('short'), reviews: null, unreviewed: 'None is installed.' },
       ],
+      pipelines: [{ name: 'bug', title: null, why: 'It does not fit.' }, { name: 'plan', title: 'A plan first', why: null }],
     }],
     orders: [{
       id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null,
@@ -46,6 +48,7 @@ test('what the server says of the machines and of what they were asked is read, 
     [{ listeners: [{ ...LISTENER, room: -1 }], orders: [] }, '$.listeners[0].room'],
     [{ listeners: [{ ...LISTENER, lacks: ['patience'] }], orders: [] }, '$.listeners[0].lacks[0]'],
     [{ listeners: [{ ...LISTENER, agents: [{ profile: 'quick', implementer: null, reviewer: null, unreviewed: null, why: null }] }], orders: [] }, '$.listeners[0].agents[0].implementer'],
+    [{ listeners: [{ ...LISTENER, pipelines: [{ name: 'plan', title: null, why: null }] }], orders: [] }, '$.listeners[0].pipelines[0].title'],
     [{ listeners: [], orders: [{ ...PLACED, kind: 'erase' }] }, '$.orders[0].kind'],
     [{ listeners: [], orders: [{ ...PLACED, standing: 'lost' }] }, '$.orders[0].standing'],
   ];

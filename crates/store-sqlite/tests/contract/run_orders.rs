@@ -12,6 +12,7 @@ use yw_domain::run::agents::{
 };
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
+use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
 use yw_domain::run::{
     KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding, RunState,
 };
@@ -60,6 +61,23 @@ fn agents() -> MachineAgents {
     }
 }
 
+fn plan() -> PipelineName {
+    PipelineName::parse("plan").unwrap()
+}
+
+/// A pipeline a run can follow, and one none can.
+fn pipelines() -> MachinePipelines {
+    let title = PipelineTitle::parse("A plan first").unwrap();
+    let named = [
+        (plan(), PipelineChoice::Fit(title)),
+        (
+            PipelineName::parse("broken").unwrap(),
+            PipelineChoice::Unfit,
+        ),
+    ];
+    MachinePipelines::new(named.into()).unwrap()
+}
+
 fn listener(member: MemberId, digit: &str, seen: i64) -> RunListener {
     RunListener {
         member,
@@ -73,6 +91,7 @@ fn listener(member: MemberId, digit: &str, seen: i64) -> RunListener {
         resting: RestingRuns::new(BTreeSet::from([key(KEY)])).unwrap(),
         lacks: BTreeSet::from([MachineLack::ForgeTool]),
         agents: Some(agents()),
+        pipelines: Some(pipelines()),
         seen_at: at(seen),
     }
 }
@@ -84,6 +103,7 @@ fn start(item: ItemId) -> Wanted {
         seen: ItemDigest::parse(&"d".repeat(64)).unwrap(),
         base: Some(BranchName::parse("release/2").unwrap()),
         profile: Some(quick()),
+        pipeline: Some(plan()),
     }
 }
 
@@ -203,6 +223,7 @@ async fn a_listener_is_one_per_checkout_of_a_member_and_is_replaced_whole(store:
         resting: RestingRuns::default(),
         lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
         agents: None,
+        pipelines: None,
         seen_at: at(30),
         ..first.clone()
     };

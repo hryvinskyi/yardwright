@@ -15,7 +15,7 @@ use super::super::wording::why;
 /// that was over before anything was reported of it is no news. One that goes on and whose machine
 /// was not named is due, as this may be the time it can be.
 pub(in crate::commands::run) fn is_due(journal: &Journal, record: &Record) -> bool {
-    let goes_on = || !record.progress.run.state().plain().is_over();
+    let goes_on = || !record.known_state().is_over();
     match journal.last_report() {
         Some(last) => {
             let machine = last.report.machine.as_ref();
@@ -82,7 +82,7 @@ pub(super) fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) ->
     Some(RunReport {
         seq,
         standing: RunStanding {
-            state: run.state().plain(),
+            state: record.known_state(),
             held_up: run.held_up().is_some(),
             round: run.fixes().saturating_add(1),
             checks,

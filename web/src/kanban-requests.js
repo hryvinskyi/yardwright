@@ -131,8 +131,8 @@ const given = (filled, name) => (filled.text(name) === '' ? {} : { [name]: fille
 /**
  * The claim of an item, by who works on it. For the person's agents a machine of theirs is asked to
  * start a run, which claims the item itself, with the areas it names and those added, and works from
- * the branch and with the agents the person named, if any; the request names what the item said to the
- * person.
+ * the branch, with the agents and by the pipeline the person named, if any; the request names what the
+ * item said to the person.
  * @type {Readonly<Record<import('./kanban-start.js').Who, (subject: Subject, filled: Filled) => Change>>}
  */
 const CLAIMED_FOR = Object.freeze({
@@ -147,6 +147,7 @@ const CLAIMED_FOR = Object.freeze({
       seen: filled.text('seen'),
       ...given(filled, 'base'),
       ...given(filled, 'profile'),
+      ...given(filled, 'pipeline'),
     },
   }),
   me: ({ id }, filled) => ({ method: 'POST', path: `/items/${id}/claim`, body: { areas: filled.all('area') } }),

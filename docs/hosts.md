@@ -475,9 +475,10 @@ changed executable can require a new run. Do not approve hooks from the worktree
 
 The implementer uses a writable workspace and a structured report: a title, why the change is made, what it brings,
 a summary, its questions and assumptions, and a reply to those who run it.
-A fix or an answer continues its session. Every review starts separately
-with a read-only sandbox and a JSON verdict schema. A prior invocation's hook marker cannot satisfy
-the next invocation. An isolation failure leaves unverified edits for inspection. Sandbox policies
+A fix or an answer to its question continues its session. In a step that
+[only answers](operations.md#have-the-agent-answer-first) it has a read-only sandbox, also in a session it wrote in.
+Every review starts separately with a read-only sandbox and a JSON verdict schema. A prior invocation's hook marker
+cannot satisfy the next invocation. An isolation failure leaves unverified edits for inspection. Sandbox policies
 limit writes and tool network use. Use a separate machine account when other files must stay unreadable.
 
 ## Running a host unattended
@@ -515,6 +516,12 @@ the command that made it.
   without one, and ends with `structured_output` in the schema's form, a refused tool included (`report.json`,
   `asked.json`, `refused.json`). yw asks its implementer this way for a title, why the change is made, what it brings, a
   summary, the choices it made, its questions and its reply.
+- **The rights of a session are those of the command that goes on with it.** A session that wrote a file, resumed with
+  `--tools Read,Grep,Glob` and `--permission-mode dontAsk` (Claude Code 2.1.358) or with `-c sandbox_mode="read-only"`
+  (Codex CLI 0.179.0), wrote no more: Claude Code has no tool for it then, and Codex's sandbox refuses the command. yw
+  gives the rights anew for each step this way when a run [answers first](operations.md#have-the-agent-answer-first),
+  and compares the tree after such a step all the same. With a new version of a host, try it again: begin a session
+  that may write, go on with it under the rights to read, and ask it to create a file and to change one.
 - **A refused tool is not a failure.** Either host tells its agent and goes on, and exits `0`. Claude Code lists what it
   refused in `permission_denials`; Codex shows a command of status `failed`.
 - **A variable of the starting process reaches the hooks and the shell** of both hosts, in a resumed session too.
@@ -540,6 +547,16 @@ the command that made it.
   the host's descendants it took before.
 - **Codex reads standard input** to its end before it starts when it is not a terminal: give it none (`/dev/null`).
 
+### The rights of an answer
+
+In a step that [only answers](operations.md#have-the-agent-answer-first), as in a review, either host has no way to
+write. How far it can read differs:
+
+- **Claude Code** reads the tree and, when the item has files, the folder of their copies. It refuses any other file
+  (2.1.358, `--permission-mode dontAsk`), unless your own Claude Code settings allow reading it.
+- **Codex** reads whatever your account can read: its sandbox stops writing only. For items that people outside your
+  team write, run it under a separate machine account, or have another program answer.
+
 ## Adding a host
 
 1. Write an adapter: a crate `crates/host-<host>` implementing `HostAdapter` from `yw-agent-host` — `id`,
@@ -564,8 +581,10 @@ the command that made it.
    come together, that the terms leave the guard time and keep the host's own worktrees inside the repository, and that
    both replies read back.
 5. If the host can work unattended, implement `AgentProgram` from `yw-run` and add it to the programs of
-   `crates/cli/src/hosts.rs`. `steps` returns what reads the steps of a run out of what the program prints; without it the
-   browser shows none of the agent's. `optional` names the options that older versions of the program do not have.
+   `crates/cli/src/hosts.rs`. It carries out three kinds of `Work`: `Implement` changes the tree, `Answer` reads it in
+   the implementer's session, and `Review` reads it in a session of its own. `steps` returns what reads the steps of a
+   run out of what the program prints; without it the browser shows none of the agent's. `optional` names the options
+   that older versions of the program do not have.
 6. Register it: one entry in `crates/cli/src/hosts.rs`. Nothing else in yw changes — not the domain, the server,
    the store or the client; the server stores a session's `agent` label and never interprets it.
 7. Package it under `integrations/<host>/`: the host's hook and MCP configuration, and a `workflow.toml` naming the

@@ -11,6 +11,7 @@ use yw_domain::run::agents::MachineAgents;
 use yw_domain::run::ask::RunAsk;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{OrderState, RunOrder, Wanted};
+use yw_domain::run::pipeline::MachinePipelines;
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
@@ -42,6 +43,8 @@ pub struct ListenInput {
     pub lacks: BTreeSet<MachineLack>,
     /// The agents its runs work with; `None` when it does not say.
     pub agents: Option<MachineAgents>,
+    /// The pipelines its runs can follow; `None` when it does not say.
+    pub pipelines: Option<MachinePipelines>,
 }
 
 /// What a listening checkout is told.
@@ -103,6 +106,7 @@ impl RunListeners {
             resting: input.resting,
             lacks: input.lacks,
             agents: input.agents,
+            pipelines: input.pipelines,
             seen_at: now,
         };
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;

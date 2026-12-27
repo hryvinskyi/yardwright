@@ -25,6 +25,9 @@ use yw_run_local::{
 use crate::publish::{GH, fixture_forge};
 use crate::trees::{Bench, branch, git, key};
 
+#[path = "round_answers.rs"]
+mod round_answers;
+
 #[path = "round_evidence.rs"]
 mod round_evidence;
 
@@ -34,8 +37,8 @@ mod round_merges;
 #[path = "round_steps.rs"]
 mod round_steps;
 
-/// An agent that runs a script, numbering its calls and keeping each prompt and the session it
-/// was told to go on with in `log`. It answers what the script printed: as a review when it was
+/// An agent that runs a script, numbering its calls and keeping each prompt, the session it was told
+/// to go on with and the kind of its work in `log`. It answers what the script printed: as a review when it was
 /// asked for one. Each call costs a thousandth of a dollar.
 struct Scripted {
     log: PathBuf,
@@ -55,7 +58,7 @@ impl Scripted {
             .join(HOOKS_SEEN);
         let script = format!(
             "log='{}'\nif [ -f \"$log/hooks\" ]; then touch '{}'; fi\nn=$(( $(cat \"$log/count\" 2>/dev/null || echo 0) + 1 ))\necho $n > \"$log/count\"\n\
-             cat > \"$log/prompt-$n\"\necho \"$1\" > \"$log/session-$n\"\ncase $n in\n{cases}\nesac\n",
+             cat > \"$log/prompt-$n\"\necho \"$1\" > \"$log/session-$n\"\necho \"$2\" > \"$log/work-$n\"\ncase $n in\n{cases}\nesac\n",
             log.display(),
             proof.display()
         );
@@ -73,7 +76,16 @@ impl Scripted {
     }
 
     fn session(&self, call: u32) -> String {
-        fs::read_to_string(self.log.join(format!("session-{call}")))
+        self.told(&format!("session-{call}"))
+    }
+
+    /// What it was allowed to do.
+    fn work(&self, call: u32) -> String {
+        self.told(&format!("work-{call}"))
+    }
+
+    fn told(&self, name: &str) -> String {
+        fs::read_to_string(self.log.join(name))
             .unwrap()
             .trim()
             .to_owned()
@@ -95,6 +107,11 @@ impl AgentProgram for Scripted {
 
     fn invocation(&self, order: &Order<'_>, _options: &[&'static str]) -> Invocation {
         let session = order.work.session().map(|session| session.id.clone());
+        let work = match order.work {
+            Work::Implement { .. } => "implement",
+            Work::Answer { .. } => "answer",
+            Work::Review => "review",
+        };
         Invocation {
             program: "sh".to_owned(),
             arguments: vec![
@@ -102,6 +119,7 @@ impl AgentProgram for Scripted {
                 self.script.clone().into(),
                 "agent".into(),
                 session.unwrap_or_default().into(),
+                work.into(),
             ],
             input: order.prompt.to_owned(),
         }
@@ -117,15 +135,16 @@ impl AgentProgram for Scripted {
                 Ok(review) => Said::Reviewed(review),
                 Err(error) => Said::Broken(error.to_string()),
             },
-            Work::Implement { .. } if exit.stdout.trim() == BROKE_OFF => {
+            Work::Implement { .. } | Work::Answer { .. } if exit.stdout.trim() == BROKE_OFF => {
                 Said::Broken(BROKE_OFF.to_owned())
             }
-            Work::Implement { .. } => read_report(exit.stdout.trim()).unwrap_or_else(|_| {
-                Said::Done(Report {
-                    summary: exit.stdout.clone(),
-                    ..Report::default()
-                })
-            }),
+            Work::Implement { .. } | Work::Answer { .. } => read_report(exit.stdout.trim())
+                .unwrap_or_else(|_| {
+                    Said::Done(Report {
+                        summary: exit.stdout.clone(),
+                        ..Report::default()
+                    })
+                }),
         };
         Answer {
             session: Some(AgentSession {

@@ -1030,11 +1030,12 @@ to the machine.
   programs of both roles with their model and reasoning effort, or why no run can work with them. Where nobody would
   review the work, it says that, and why when a reviewer is missing. A program that has to be kept apart from your own
   setup is started to prove that it is, once a minute, and every 15 seconds while it is not. That takes 8 seconds at
-  most, and a listener told to stop meanwhile ends after it. With `bring_in_base` Git is asked for its version as often.
-  When the file cannot be used, the server hears only that, and the listener prints why. A pipeline that cannot be
-  followed is told by its name, without what its file holds. The listener itself sends nothing else of `run.toml`. The
-  reports of a run carry its limits: the time, the cost, the tokens and the fix rounds it may take.
-  Only you can read all this there. The listener reads the file again every few seconds, so a change needs no restart.
+  most, and a listener told to stop meanwhile ends after it. With `bring_in_base` Git is asked for its version as
+  often. When the file cannot be used, the server hears only that, and the listener prints why. Of the
+  [pipelines](#give-runs-an-order-of-their-own) it tells the name and the title, without characters that no reader
+  sees. One that cannot be followed is told by its name alone, without what its file holds. The listener itself sends nothing else of `run.toml`. The reports of a
+  run carry its limits: the time, the cost, the tokens and the fix rounds it may take. Only you can read all this
+  there. The listener reads the file again every few seconds, so a change needs no restart.
 - **What it reads out while you look.** While a page of yours shows the output of a run or where its files are, the
   server passes on what you ask of the run's machine: the list of what its programs printed, up to 256 KiB of one of
   them at a time, the paths of the run's worktrees, and that a worktree be opened for you or removed. The listener
@@ -1071,12 +1072,13 @@ unless they have a token of yours. An admin can make a new token for you with `y
 operates the server can change its database.
 
 A request names only the item, a digest of what the item said to whoever asked, areas to add, the branch to start from,
-a profile, the checkout and the key of a run. The digest can only stop a start: an item that says something else by then is
-not started. The branch is one of the remote your `run.toml` names. The profile is one your `run.toml` describes: a
-request can choose it and cannot change what it says. Such a request carries no command and no path, and the branch and the
-profile are the only settings it can change. An ask for an output names the run and the number of the output, and one
-for a worktree names the run alone: the machine finds the file and the path itself. The item's title and text reach the
-agent as they do with `yw run`.
+a profile, a pipeline, the checkout and the key of a run. The digest can only stop a start: an item that says something
+else by then is not started. The branch is one of the remote your `run.toml` names. The profile is one your `run.toml`
+describes: a request can choose it and cannot change what it says. The same holds for a pipeline, which lies in a file
+of that checkout: whoever is signed in as you can choose one of yours that has no review. Such a request carries no
+command and no path, and the branch, the profile and the pipeline are the only settings it can change. An ask for an
+output names the run and the number of the output, and one for a worktree names the run alone: the machine finds the
+file and the path itself. The item's title and text reach the agent as they do with `yw run`.
 
 Where your `run.toml` leads labels to [pipelines](#give-runs-an-order-of-their-own), a label of the issue chooses among
 those you described. Whoever may set labels in the repository decides that way which steps a run goes through, and with
@@ -1235,13 +1237,14 @@ A run keeps its pool worktree while it waits. Count that when you size the pool.
 ### Give runs an order of their own
 
 Every run goes the same way: one agent does the whole item, the required checks judge it, another agent reviews it. A
-*pipeline* describes another order of steps, for example a bug where a failing test comes first. You describe it in a
-file on your machine, and choose it when a run starts or by a label of the issue. The usual order is a pipeline too: its
-name is `feature`.
+*pipeline* describes another order of steps: for a bug a failing test first, for a large change a plan that you approve
+before anything is changed, for a question an answer and no pull request. You describe it in a file on your machine, and
+choose it when a run starts, in the terminal or in the browser, or by a label of the issue. The usual order is a
+pipeline too: its name is `feature`.
 
 Whatever the pipeline says, these stay as they are: the required checks (`[[run.checks]]`) judge the last work, a
 commit is published only after every judge that follows the last work passed it, the limits of `[run]` hold, and a
-person merges.
+person merges. A pipeline without work commits and publishes nothing.
 
 #### Describe a pipeline
 
@@ -1320,26 +1323,29 @@ The fields of a step:
 | Field | What it says |
 |---|---|
 | `name` | Required. Unlike the other steps of the pipeline. Like the name of a pipeline, it is 1 to 40 lowercase letters, digits and `-`, and begins with a letter or a digit |
-| `does` | Required. `work`: the implementer changes the files. `checks`: commands judge the work. `review`: another agent judges it |
-| `instructions` | Only with `work`, and required where several steps do work. What the agent is to do in this step, at most 4,000 characters. Without it the step is the whole item |
+| `does` | Required. `work`: the implementer changes the files. `answer`: the implementer reads the files, changes none and answers in words. `approval`: you approve that answer, or say what to change in it. `checks`: commands judge the work. `review`: another agent judges it |
+| `instructions` | Required with `answer`, and with `work` where several steps do work; not for the other steps. What the agent is to do in this step, at most 4,000 characters. A step of `work` without it is the whole item |
 | `run` | Only with `checks`. The commands of this step, each with a `name` (one line, at most 100 characters) and a `command`. Without it the step has the required checks |
 | `expect` | Only beside `run`. `"pass"` (the default): each command has to succeed. `"fail"`: each has to fail |
 
-The order of the steps follows four rules:
+The order of the steps follows these rules:
 
-- The first step does `work`.
+- The first step does `work` or `answer`.
+- Every `answer` comes before the first `work`, and an `approval` comes right after an `answer`.
 - A step of `checks` comes right after each step of `work`.
 - The required checks, a `checks` step without `run`, come right after the last `work`. More steps of `checks` may
   follow.
 - `review` is the last step, and there is one at most.
+- Without a step of `work` there is nothing to judge: such a pipeline has neither `checks` nor `review`, and the run
+  [ends with the answer](#end-a-run-with-an-answer).
 
 yw knows no other field and refuses a file that holds one.
 
 #### What a run does with it
 
-- **One agent, one session.** The implementer does every step of `work` in the same session, and each is a commit. It is
-  given the instructions of the step it is in. What you tell the run comes before them where the two differ. The answer
-  that ends the last step describes the whole change in the pull request.
+- **One agent, one session.** The implementer does every step of `answer` and `work` in the same session, and each step
+  of `work` is a commit. It is given the instructions of the step it is in. What you tell the run comes before them
+  where the two differ. The answer that ends the last step describes the whole change in the pull request.
 - **Work that is sent back** goes to the nearest `work` at the step or before it, and every judge after that work runs
   again. When `red` does not end as it has to, `reproduce` is done again. When the checks or the review refuse the work,
   or the pull request does, it is `fix`. That costs a fix round. Going on to the next step costs none.
@@ -1348,8 +1354,10 @@ yw knows no other field and refuses a file that holds one.
 - **Without a step of `review`** no second agent reads the work before the pull request opens. The pull request says so,
   and so does the note about its merge. No reviewer has to be installed then.
 - **Everybody in the project sees** the names of the pipeline and of its steps: the card of the run says
-  `reproduce, 1 of 5`. The title and the instructions are not sent to the server. A command that the implementer runs
-  itself goes there with what it printed, one of the pipeline's included. Only you can read it there.
+  `reproduce, 1 of 5`. They also read the [answers](#have-the-agent-answer-first) that the run puts on the item. The
+  instructions are not sent to the server. The title goes there only from `yw run listen`, and only you see it. A
+  command that the implementer runs itself goes there with what it printed, one of the pipeline's included. Only you can
+  read it there.
 
 #### Commands that have to fail
 
@@ -1366,6 +1374,105 @@ status:
 
 A script inside the repository is a file the agent can change. Keep a command that you want to rely on outside the
 checkout.
+
+#### Have the agent answer first
+
+A step of `answer` has the agent read the files and say something before it changes any: how it will do the item, or
+what it found. Put an `approval` after it, and the run goes on only when you agree. `plan.toml`:
+
+```toml
+contract = 1
+title = "A plan first"
+
+[[steps]]
+name = "plan"
+does = "answer"
+instructions = "Say how you will do the item: which files change, which do not, and what could go wrong."
+
+[[steps]]
+name = "agreed"
+does = "approval"
+
+[[steps]]
+name = "build"
+does = "work"
+instructions = "Do the item as the plan says."
+
+[[steps]]
+name = "checks"
+does = "checks"
+
+[[steps]]
+name = "review"
+does = "review"
+```
+
+The approval is your choice for each pipeline: without that step the agent goes on by its own plan, and nothing waits
+for you. No pipeline has it by itself.
+
+- **What the agent may do.** Read, and nothing else. It is given no tool that writes, and none of the commands of
+  `run.toml`. yw compares the tree afterwards. When the agent changed it all the same, yw undoes the change and the run
+  fails with a sentence that names the step.
+- **What it can read** outside the tree depends on the program that runs it: with one the files attached to the item
+  alone, with another whatever your account can read. See [the rights of an answer](hosts.md#the-rights-of-an-answer).
+  The answer is on the item, for the whole project, before you approve anything.
+- **Where you read the answer.** It is a note on the item that begins with `Answer of run r-3f9c0a1b2d4e, step plan:`.
+  A note holds 2,000 characters. A longer answer is whole in the file `answer-r-3f9c0a1b2d4e.md` of that note. When the
+  server has no room for the file, the note says so in its last line, and the whole answer is in `run.json` of the run on
+  your machine. The approval is asked once the note is on the server. Until then the terminal says that it is not, and
+  that `yw run resume <run>` puts it there.
+- **Who else reads it.** Everybody in the project, as they read the questions of an agent. yw takes the directories of
+  your machine out of both. It cannot tell a secret that the agent read and repeated.
+- **What only you read.** What the agent says beside its answer, such as a file it could not open. It stands among the
+  steps of the run and, when you are asked to approve or the run ends with its answer, in your terminal.
+- **Which answers are put there.** The one before an `approval`, and the one a run ends with. What a step answered
+  before another `answer` or `work` stays in the session of the agent.
+
+The run then waits for you, as it does with [a question of its agent](../README.md#when-the-agent-asks): the item is
+held for a person, *Questions* and your alerts show it, and no limit of time counts meanwhile.
+
+```sh
+yw run answer r-3f9c0a1b2d4e Approve
+```
+
+Your consent is the choice alone: `Approve`, or its letter `a`, in upper or lower case. **Anything more is a change you
+ask for.** `Approve, but leave the cache out` goes to the agent, which answers anew, and you are asked again. That costs
+no fix round, and you can do it as often as the time and the budget of the run allow.
+
+Once you agree, the agent does the work in the same session, and is told that you agreed. The reviewer reads what you
+approved, whole, as a part of what was asked for.
+
+#### End a run with an answer
+
+Where no step does `work`, the answer is what the run is for. `research.toml`:
+
+```toml
+contract = 1
+title = "An answer, and no change"
+
+[[steps]]
+name = "research"
+does = "answer"
+instructions = "Answer the question of the item. Name the files that show it."
+```
+
+Add an `approval` after it when you want to send the answer back until it says what you need. The run opens no pull
+request and pushes nothing. It checks the remote, the base and `gh` at its start, as every run does.
+
+When it has answered, the run puts the answer on the item, holds the item for a person, gives back the claim it took and
+removes its tree. `yw run status` says `answered in a note on its item, without a pull request`. The card stands in
+*Needs you* with the run on it until you decide:
+
+- **Nothing is left to do:** *Drop it…* on the card, or `yw drop <item> --reason "<why>"`.
+- **The item is to be worked on:** *Lift the hold…* on the card, or `yw lift <item> <hold> --reason "<why>"`. The item
+  is ready again, and the next run or person finds the answer among its notes.
+- **The answer was the work, and the item counts as done:** `yw claim <item>`, then `yw done <item>`. Its issue closes
+  as `[tracker.close]` of the project says.
+
+A claim you held before the run began stays yours, and so does one of a `--related` item. When the machine went down
+in between, or the server did not answer, the run is not over yet. `yw run status` says `answered; its item is not
+handed over to you yet, resume to finish`, and the board shows it at its work. `yw run resume <run>`, *Have it go on…*
+on the board or `yw run stop <run>` does what is missing, and nothing twice.
 
 #### Choose the pipeline of a run
 
@@ -1384,8 +1491,8 @@ label = "docs"
 use = "text-only"
 ```
 
-The first of these that says something counts: `--pipeline`, the first row whose label the issue has, `pipeline`,
-`feature`. Case does not tell labels apart, and a label stands in one row only.
+The first of these that says something counts: `--pipeline` or a choice in the browser, the first row whose label the
+issue has, `pipeline`, `feature`. Case does not tell labels apart, and a label stands in one row only.
 
 - **Where the labels come from.** When the run starts, `gh` on your machine reads the labels of the GitHub issue of the
   item, in the repository of that issue. An item without a GitHub issue has no labels, and the issues of `--related`
@@ -1397,14 +1504,21 @@ The first of these that says something counts: `--pipeline`, the first row whose
   lie in any repository. Where the settings of the project list its repositories, a member can name only an issue of
   those; an integration can still name any. None of them can change a pipeline: they choose among those you described.
   When a row leads to one without a step of `review`, a label is enough to leave the review out.
-- **In the browser**, a run started from the board follows the same rows. The form has no choice of a pipeline.
+- **In the browser**, the form that starts a run asks *Which pipeline* when the machine names another than `feature`.
+  *As the machine decides* follows the rows above. A pipeline you choose there counts as `--pipeline` does, whatever
+  labels the issue has. One that cannot be followed is listed too, and cannot be chosen.
 - **A run keeps its pipeline.** It goes on by the description it began with, also when you change or remove the file or
   the rows. `--pipeline` is not for `yw run resume`.
 
-`yw run listen` works as long as one of the pipelines that `run.toml` can lead to can be followed on the machine. At its
-start it prints which descriptions cannot be used, and why. A run that is led to such a one, or to one whose reviewer
-the machine does not have, is refused before it claims the item. The board says so, and the terminal of the listener
-says why.
+`yw run listen` names the pipelines of the machine to the board: 20 at most, `feature` among them. Those that
+`run.toml` leads to come first, then the others by name, and the listener prints which it left out. It reads the files
+anew every few seconds, so a new description needs no restart. It works as long as the programs of one of the
+pipelines it names are there.
+
+At its start it prints which descriptions that `run.toml` leads to cannot be used, and why. Any other shows on the
+board as one that does not fit, and `yw run pipelines` says why. A run that is led to such a one, or to one whose
+reviewer the machine does not have, is refused before it claims the item. The board says so, and the terminal of the
+listener says why. Another pipeline can still be chosen in the form.
 
 #### Update yw before you add pipelines
 
@@ -1437,8 +1551,9 @@ choices the implementer made and its full summary. When the implementer told nei
 starts with its summary, its choices and the names of the checks, and nothing is folded.
 
 What the implementer says of its turn, such as why it left a finding or what it could not run, goes to the reviewer and
-stays in the run's journal (`reply` in `run.json`). yw cuts the paths of the worktree, the checkout and your home
-directory out of the text, changes phrases that would close an issue, and notifies nobody the text names.
+stays in the run's journal (`reply` in `run.json`). yw cuts the paths of the worktree, the checkout, the item's files,
+the run's records and your home directory out of the text, changes phrases that would close an issue, and notifies
+nobody the text names.
 
 After a fix round the run rewrites the text only if nobody has edited it. If GitHub refuses that, the run's line says so
 and `yw run resume <run>` tries again.

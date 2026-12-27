@@ -79,6 +79,8 @@ pub(super) fn standing(record: Option<&Record>) -> Standing {
     };
     match Standing::of(&record.progress.run) {
         Standing::Asks if !record.told => Standing::Unasked,
+        // Its item is still to be handed over, which any process can go on with.
+        Standing::Over if record.hands_over() => Standing::Works,
         standing => standing,
     }
 }

@@ -86,6 +86,7 @@ impl OutputStage {
             | RunState::WaitingForPerson
             | RunState::Merged
             | RunState::Rejected
+            | RunState::Answered
             | RunState::Failed
             | RunState::Stopped => Self::Publishing,
         }

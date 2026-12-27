@@ -38,6 +38,7 @@ fn listening() -> ListenRequest {
         resting: RestingRuns::new(BTreeSet::from([key("r-ba9876543210")])).unwrap(),
         lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
         agents: None,
+        pipelines: None,
     }
 }
 
@@ -81,6 +82,7 @@ fn a_listener_is_given_an_order_takes_it_twice_and_ends_it_once() {
                 seen: seen.clone(),
                 base: None,
                 profile: None,
+                pipeline: None,
                 run: run.map(key),
             },
         };

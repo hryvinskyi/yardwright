@@ -12,6 +12,7 @@ use super::error::ItemError;
 use super::note::Note;
 use crate::event::{EventKind, HandledFile};
 use crate::ids::{FileId, ItemId, MemberId, NoteId};
+use crate::run::RunKey;
 use crate::text::{has_control, hides_or_breaks, is_slug, string_value};
 
 /// The name of a file: 1 to 200 bytes after trimming, a single name rather than a path, with no
@@ -59,6 +60,12 @@ impl SendingKey {
         } else {
             Err(ItemError::SendingKey)
         }
+    }
+
+    /// The key of what is made for the answer of `run`. A run's key is of the same characters, and
+    /// short enough to follow the word.
+    pub(crate) fn of_the_answer_of(run: &RunKey) -> Self {
+        Self(format!("answered-{run}"))
     }
 
     /// The key these 32 bytes spell, such as a digest of what is sent: the same thing sent again

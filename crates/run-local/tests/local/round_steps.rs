@@ -8,7 +8,7 @@ use yw_run_local::Outputs;
 
 use super::*;
 
-fn pipeline(steps: Vec<(&str, Does)>) -> Pipeline {
+pub(super) fn pipeline(steps: Vec<(&str, Does)>) -> Pipeline {
     let name = |name: &str| PipelineName::parse(name).unwrap();
     let steps = steps.into_iter().map(|(step, does)| PipelineStep {
         name: name(step),
@@ -22,13 +22,13 @@ fn pipeline(steps: Vec<(&str, Does)>) -> Pipeline {
     .unwrap()
 }
 
-fn work(instructions: &str) -> Does {
+pub(super) fn work(instructions: &str) -> Does {
     Does::Work {
         instructions: Some(instructions.to_owned()),
     }
 }
 
-fn required() -> Does {
+pub(super) fn required() -> Does {
     Does::Checks(Judges::Required)
 }
 

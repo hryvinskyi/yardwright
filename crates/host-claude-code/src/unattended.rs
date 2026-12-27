@@ -4,7 +4,8 @@
 //! The person's own settings stay in force, since they hold the plugin whose hooks guard the run. What
 //! those settings allow is narrowed on the command line, where a refusal wins over any permission:
 //! nothing is asked of a person, no tool server of theirs is started, and an agent is refused a push
-//! and GitHub's own program. A reviewer is given no tool that writes or runs anything.
+//! and GitHub's own program. A reviewer is given no tool that writes or runs anything, and neither is
+//! an agent that only answers.
 //!
 //! An error is told by `is_error`; `subtype` says `success` for a request the provider refused. The
 //! cost printed is the whole session's, so what an order cost is what it adds to it.
@@ -119,17 +120,16 @@ impl AgentProgram for ClaudeCode {
             add(&["--max-budget-usd", &dollars(budget)]);
         }
         let readable = order.readable.map(may_read);
+        let schema = match order.work {
+            Work::Implement { .. } | Work::Answer { .. } => IMPLEMENT_SCHEMA,
+            Work::Review => REVIEW_SCHEMA,
+        };
+        if let Some(session) = order.work.session() {
+            add(&["--resume", &session.id]);
+        }
         match order.work {
-            Work::Implement { session, commands } => {
-                if let Some(session) = session {
-                    add(&["--resume", &session.id]);
-                }
-                add(&[
-                    "--permission-mode",
-                    "acceptEdits",
-                    "--json-schema",
-                    IMPLEMENT_SCHEMA,
-                ]);
+            Work::Implement { commands, .. } => {
+                add(&["--permission-mode", "acceptEdits", "--json-schema", schema]);
                 if !commands.is_empty() || readable.is_some() {
                     add(&["--allowedTools"]);
                     for command in commands {
@@ -142,14 +142,14 @@ impl AgentProgram for ClaudeCode {
                 add(&["--disallowedTools"]);
                 add(&REFUSED);
             }
-            Work::Review => {
+            Work::Answer { .. } | Work::Review => {
                 add(&[
                     "--permission-mode",
                     "dontAsk",
                     "--tools",
                     "Read,Grep,Glob",
                     "--json-schema",
-                    REVIEW_SCHEMA,
+                    schema,
                 ]);
                 if let Some(rule) = &readable {
                     add(&["--allowedTools", rule]);
@@ -229,7 +229,7 @@ fn said(order: &Order<'_>, exit: &Exit, printed: Printed) -> Said {
         return Said::Broken(format!("Claude Code stopped with an error: {why}"));
     }
     match order.work {
-        Work::Implement { .. } => match printed.structured_output {
+        Work::Implement { .. } | Work::Answer { .. } => match printed.structured_output {
             None => {
                 Said::Broken("Claude Code ended its work without the closing answer".to_owned())
             }
@@ -541,5 +541,35 @@ mod tests {
         let invocation = ClaudeCode.invocation(&order(Work::Review), &[]);
         assert_eq!(values(&invocation, "--tools"), ["Read,Grep,Glob"]);
         assert_eq!(values(&invocation, "--permission-mode"), ["dontAsk"]);
+    }
+
+    #[test]
+    fn an_agent_that_only_answers_goes_on_in_its_session_with_tools_that_only_read() {
+        let session = AgentSession {
+            id: "s-1".to_owned(),
+            cost: Some(Money::from_micros(3298)),
+        };
+        let rule = "Read(//state/r-1/item-files/**)";
+        for (session, resumes) in [(None, &[][..]), (Some(&session), &["s-1"][..])] {
+            let invocation = ClaudeCode.invocation(
+                &Order {
+                    readable: Some(Path::new("/state/r-1/item-files")),
+                    ..order(Work::Answer { session })
+                },
+                &[],
+            );
+            assert_eq!(values(&invocation, "--resume"), resumes);
+            assert_eq!(values(&invocation, "--tools"), ["Read,Grep,Glob"]);
+            assert_eq!(values(&invocation, "--permission-mode"), ["dontAsk"]);
+            assert_eq!(values(&invocation, "--allowedTools"), [rule]);
+            assert_eq!(values(&invocation, "--json-schema"), [IMPLEMENT_SCHEMA]);
+        }
+        let on = Work::Answer {
+            session: Some(&session),
+        };
+        let answer = read(on, true, include_str!("../unattended/resume.json"));
+        assert_eq!(answer.cost, Some(Money::from_micros(595)));
+        let answer = read(on, true, include_str!("../unattended/report.json"));
+        assert!(matches!(answer.said, Said::Done(_)), "{:?}", answer.said);
     }
 }

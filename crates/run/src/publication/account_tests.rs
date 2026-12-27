@@ -1,12 +1,13 @@
 //! What the account and the story of the work say to everybody who can read the repository.
 
 use crate::{
-    Account, Layout, PublicationTarget, RunKey, has_disallowed_commit_text, public_story,
-    work_subject, work_title,
+    Account, Layout, PublicationTarget, Report, RunKey, answer_of, has_disallowed_commit_text,
+    public_answer, public_questions, public_story, work_subject, work_title,
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
+use yw_domain::run::questions::{Question, Questions, QuestionsError};
 
 #[test]
 fn an_account_of_the_work_closes_no_issue_notifies_nobody_and_names_no_directory_of_the_machine() {
@@ -471,4 +472,84 @@ fn a_carriage_return_alone_ends_a_line_of_the_summary() {
     let summary = "a ` @bob\r\rCo-Authored-By: Some Agent <agent@example.com>\rb ` x\r\nc";
     let account = Account::new("", summary, &[], vec![], &[], Layout::StoryFirst);
     assert_eq!(account.summary, "a ` @&#x200B;bob\n\nb ` x\nc");
+}
+
+#[test]
+fn an_answer_loses_the_directories_of_the_machine_and_its_control_characters_and_nothing_else() {
+    let private = [
+        "/home/alice",
+        "/home/alice/trees/w1",
+        "/state/runs",
+        "/mnt/state/runs/r-1/item-files/",
+    ];
+    for (said, told) in [
+        (
+            "In /home/alice/trees/w1/src/refund.rs:12, not /home/alice.",
+            "In src/refund.rs:12, not ..",
+        ),
+        (
+            "Says /mnt/state/runs/r-1/item-files/3-steps.txt of /state/runs/r-2.",
+            "Says 3-steps.txt of r-2.",
+        ),
+        // A control character within the name of a directory, and one that parts it from a word.
+        ("/home/al\u{7}ice/notes", "notes"),
+        ("see\u{0}/home/alice/notes", "seenotes"),
+        ("\u{1b}bold\u{85} end\r\n\n\tcode\n", "bold end\n\n\tcode\n"),
+        (
+            "  Fixes #7, says @bob.\nCo-authored-by: Bob <bob@example.com>\n",
+            "  Fixes #7, says @bob.\nCo-authored-by: Bob <bob@example.com>\n",
+        ),
+    ] {
+        assert_eq!(public_answer(said, &private), told, "{said:?}");
+    }
+}
+
+#[test]
+fn a_question_and_its_choices_lose_the_directories_of_the_machine_and_what_is_left_has_to_be_usable()
+ {
+    let asked = |text: &str, choices: &[&str]| {
+        let choices: Vec<String> = choices.iter().map(|&one| one.to_owned()).collect();
+        let questions = Questions::new(vec![Question::offering(text, &choices)]).unwrap();
+        public_questions(&questions, &["/home/alice", "/home/alice/w1"])
+    };
+    for (text, choices, told) in [
+        (
+            "Is /home/alice/w1/a.rs right?",
+            ["Keep /home/alice/w1/a.rs", "Drop it"],
+            "1. Is a.rs right?\n   a) Keep a.rs\n   b) Drop it\n",
+        ),
+        ("Which?", ["/home/alice/a.rs", "a.rs"], "1. Which?\n"),
+    ] {
+        assert_eq!(asked(text, &choices).unwrap().to_string(), told);
+    }
+    assert_eq!(asked("/home/alice/", &["Yes"]), Err(QuestionsError::Length));
+}
+
+#[test]
+fn an_answer_is_its_summary_with_the_choices_below_and_nothing_without_a_summary() {
+    let report = |summary: &str, assumptions: &[&str]| Report {
+        title: "A title".to_owned(),
+        why: "A reason.".to_owned(),
+        changes: vec!["A change.".to_owned()],
+        summary: summary.to_owned(),
+        assumptions: assumptions.iter().map(|&one| one.to_owned()).collect(),
+        reply: "A reply.".to_owned(),
+    };
+    let choices = [
+        "Only refunds of\nexactly zero.",
+        "\u{7}",
+        "/home/alice/a.rs stays.",
+    ];
+    for (summary, assumptions, told) in [
+        ("The fee.\n\nIn b.rs.", &[][..], "The fee.\n\nIn b.rs."),
+        (
+            "The fee.",
+            &choices[..],
+            "The fee.\n\n## Choices the item left open\n\n- Only refunds of exactly zero.\n- a.rs stays.",
+        ),
+        ("\u{7} \n", &choices[..], ""),
+    ] {
+        let answer = answer_of(&report(summary, assumptions), &["/home/alice"]);
+        assert_eq!(answer, told);
+    }
 }

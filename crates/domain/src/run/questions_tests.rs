@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::RunKey;
+use super::pipeline::PipelineName;
 use super::questions::{Question, Questions};
 use crate::item::NoteText;
 
@@ -125,6 +126,49 @@ fn an_answer_says_what_was_chosen_and_leaves_no_question_without_one() {
     let one = Questions::new(vec![offering("Which rate?", &["None"])]).unwrap();
     let chosen = one.answered(&BTreeMap::from([(1, 1)]), "");
     assert_eq!(chosen.as_deref(), Some("1. None"));
+}
+
+#[test]
+fn an_approval_asks_of_the_step_by_its_name_and_offers_consent_alone() {
+    let asks = Questions::approval(&PipelineName::parse("plan").unwrap());
+    assert_eq!(
+        asks.to_string(),
+        "1. Approve what step `plan` says? Its answer is a note on this item.\n   a) Approve\n"
+    );
+}
+
+#[test]
+fn an_answer_is_a_choice_only_when_it_says_nothing_beside_it() {
+    let asks = Questions::approval(&PipelineName::parse("plan").unwrap());
+    let pressed = |words| asks.answered(&BTreeMap::from([(1, 1)]), words).unwrap();
+    let (alone, with_words) = (pressed(""), pressed("Skip the cache."));
+    for (answer, taken) in [
+        (alone.as_str(), Some("Approve")),
+        ("Approve", Some("Approve")),
+        ("a", Some("Approve")),
+        ("a)", Some("Approve")),
+        ("a) Approve", Some("Approve")),
+        ("1. a) Approve", Some("Approve")),
+        (" APPROVE\n", Some("Approve")),
+        ("A)", Some("Approve")),
+        (with_words.as_str(), None),
+        ("Approve, but skip the cache", None),
+        ("a) Approve the first half", None),
+        ("2. Approve", None),
+        ("b", None),
+        ("", None),
+    ] {
+        assert_eq!(asks.taken_alone(answer), taken, "{answer:?}");
+    }
+
+    let rate = Questions::new(vec![offering(
+        "Which rate?",
+        &["The published one", "None"],
+    )]);
+    assert_eq!(rate.unwrap().taken_alone("b) none"), Some("None"));
+    // A letter is as good a choice of the one question as of the other.
+    let both = Questions::new(vec![offering("Which rate?", &["None"]); 2]);
+    assert_eq!(both.unwrap().taken_alone("a"), None);
 }
 
 #[test]

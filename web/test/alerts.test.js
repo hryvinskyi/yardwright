@@ -26,6 +26,14 @@ for (const { on, standing, tells } of BECAME) {
   });
 }
 
+test('a run that answered calls the member who ran it, though it gave their claim back', () => {
+  const answered = (/** @type {boolean} */ own) => board([
+    card({ column: 'needs_you', claim: null, run: run({ state: 'answered' }, { runner: { holder: bob, mine: own } }) }),
+  ]);
+  assert.deepEqual(arrivals(mine({ state: 'implementing' }), answered(true)), ['answered']);
+  assert.deepEqual(arrivals(mine({ state: 'implementing' }), answered(false)), []);
+});
+
 test('what the first read finds calls nobody, and what was told once is not told again', () => {
   const failed = mine({ state: 'failed' });
   assert.deepEqual(arrivals(null, failed), []);

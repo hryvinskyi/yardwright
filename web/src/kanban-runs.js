@@ -9,7 +9,7 @@ import { count, flag, nullable, oneOf, record, text } from './shape.js';
 /**
  * @typedef {'preparing' | 'implementing' | 'checking' | 'rechecking' | 'reviewing' | 'publishing'
  *   | 'waiting_for_ci' | 'waiting_for_answer' | 'waiting_for_person'
- *   | 'merged' | 'rejected' | 'failed' | 'stopped'} RunState
+ *   | 'merged' | 'rejected' | 'answered' | 'failed' | 'stopped'} RunState
  */
 
 /**
@@ -56,6 +56,7 @@ const LABELS = Object.freeze({
   waiting_for_person: { words: 'Pull request to review', drawn: 'tag', tone: 'review' },
   merged: { words: 'Merged', drawn: 'tag', tone: 'plain' },
   rejected: { words: 'Pull request closed', drawn: 'tag', tone: 'plain' },
+  answered: { words: 'Answered', drawn: 'tag', tone: 'plain' },
   failed: { words: 'Run failed', drawn: 'tag', tone: 'bad' },
   stopped: { words: 'Run stopped', drawn: 'tag', tone: 'plain' },
 });
@@ -79,7 +80,7 @@ export const UNDECIDED = Object.freeze({ words: 'Waits for a decision', drawn: '
 export const IN_QA = Object.freeze({ words: 'Waits for QA', drawn: 'tag', tone: 'plain' });
 
 /** The states after which nothing more happens in a run. @type {ReadonlySet<RunState>} */
-const OVER = new Set(/** @type {const} */ (['merged', 'rejected', 'failed', 'stopped']));
+const OVER = new Set(/** @type {const} */ (['merged', 'rejected', 'answered', 'failed', 'stopped']));
 
 /** The states in which the project's checks are at work. @type {ReadonlySet<RunState>} */
 const JUDGING = new Set(/** @type {const} */ (['checking', 'rechecking']));

@@ -15,6 +15,7 @@ use yw_domain::run::agents::{MachineAgents, ProfileName};
 use yw_domain::run::ask::RunWant;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
 use yw_domain::run::order::ItemDigest;
+use yw_domain::run::pipeline::{MachinePipelines, PipelineName};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
@@ -34,6 +35,9 @@ pub struct ListenRequest {
     /// The agents its runs work with; `None` when they cannot be told.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agents: Option<MachineAgents>,
+    /// The pipelines its runs can follow; `None` when they cannot be told.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pipelines: Option<MachinePipelines>,
 }
 
 /// What a listening checkout is told. An order or an ask this client cannot read is left out of it,
@@ -95,6 +99,9 @@ pub enum RunOrderWork {
         /// every run.
         #[serde(default)]
         profile: Option<ProfileName>,
+        /// The pipeline the run is to follow; `None` for the one this machine decides on.
+        #[serde(default)]
+        pipeline: Option<PipelineName>,
         /// The run that was begun; `None` until the order is taken.
         #[serde(default, deserialize_with = "made_unless_absent")]
         run: Option<RunKey>,
