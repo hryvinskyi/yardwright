@@ -107,8 +107,9 @@ notification that carries one delivery. A host without one simply gets no push.
   when the host names that session, so the push and the hooks are one session to the server; it registers again every
   minute, which is how the server knows it still runs;
 - follows `GET /v1/events/stream`, reopening it with the id of the last event it received; a message somebody else
-  posted, or a slot offered to the member, makes it read the inbox, as does a sweep every five minutes, at which a
-  stream the server refused is opened again;
+  posted, or a slot offered to the member, makes it read the inbox. So does a stream opened with no event to go on
+  from, which tells nothing of what came before, and a sweep every five minutes, at which a stream the server refused
+  is opened again;
 - pushes only while the session waits for its person. The hooks stamp each prompt and each tool as work and each end
   of a turn (and the start of a session) as waiting, on this machine, without waiting for a lock or the disk; a
   session at work hears from its hooks between tool calls as before. A stamp of work older than ten minutes counts for

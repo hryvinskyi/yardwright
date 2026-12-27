@@ -1913,7 +1913,8 @@ server. What it sees of such a session:
 - it holds one event stream open, which counts towards the 8 streams a member may hold and the 128 the server
   serves; a stream the server refuses (`429`, `503 too_many_streams`) is opened again at the next five-minute sweep;
 - it claims each delivery with `POST /v1/messages/{id}/deliver` (or the offer route), as the background sync of the
-  hooks does, and reads `GET /v1/inbox` when the stream says something arrived, and every five minutes;
+  hooks does, and reads `GET /v1/inbox` when the stream says something arrived, when a stream opens with no event to
+  go on from, and every five minutes;
 - a message about a work item is kept for 60 seconds for the session that holds the item's claim, when that session
   can be woken and was seen within three minutes; other sessions of the member are answered `409 reserved`
   meanwhile, and are not counted as having delivered it;

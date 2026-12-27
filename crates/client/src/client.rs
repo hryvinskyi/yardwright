@@ -40,13 +40,14 @@ use yw_domain::settings::SettingsDocument;
 
 use crate::api::{
     Acked, AddDependency, ClaimRequest, Claimed, CreatedItem, Delivered, DependencyChange,
-    DropPrRequest, EditCheck, EditCheckRequest, Ended, Enrolled, Event, EventPage, GrantAskRequest,
-    GrantAsked, GrantRequest, Granted, Heartbeat, Inbox, InboxRequest, Item, ItemDetail,
-    ItemFilter, Items, ListedItem, MarkedRead, Me, Member, MessageStatus, NarrowRequest, Narrowed,
-    NewItem, NewMember, OnBranch, PostMessage, Posted, ReadTogether, ReadTogetherBody, ReadyList,
-    RegisterSession, ReviewRequest, Reviewed, Revoked, SearchFound, SearchRequest, Session,
-    SettingsApplied, StartThread, StartThreadBody, Started, Status, TakeOverRequest, TakenOver,
-    ThreadDetail, Threads, TokenRevoked, UnlinkRequest, Unlinked, Versions,
+    DropPrRequest, EditCheck, EditCheckRequest, Ended, Enrolled, Event, EventPage, Followed,
+    GrantAskRequest, GrantAsked, GrantRequest, Granted, Heartbeat, Inbox, InboxRequest, Item,
+    ItemDetail, ItemFilter, Items, ListedItem, MarkedRead, Me, Member, MessageStatus,
+    NarrowRequest, Narrowed, NewItem, NewMember, OnBranch, PostMessage, Posted, ReadTogether,
+    ReadTogetherBody, ReadyList, RegisterSession, ReviewRequest, Reviewed, Revoked, SearchFound,
+    SearchRequest, Session, SettingsApplied, StartThread, StartThreadBody, Started, Status,
+    TakeOverRequest, TakenOver, ThreadDetail, Threads, TokenRevoked, UnlinkRequest, Unlinked,
+    Versions,
 };
 use crate::api::{
     BeatWorktreesRequest, ForceReleaseWorktreeRequest, ReleaseWorktreeRequest, SessionEnded,
@@ -1205,12 +1206,14 @@ impl Client {
 
     /// `GET /v1/events/stream`: the log as it grows, after `after` (from the newest event on when
     /// `None`). A dropped or silent connection is reopened after a growing pause, with the id of
-    /// the last event received, so nothing is missed or repeated. The stream ends after yielding a
-    /// refusal: a revoked token, a forbidden caller.
+    /// the last event received, so nothing is missed or repeated. Each time it is opened with no
+    /// event to go on from, it yields [`Followed::FromHere`] first: whoever reads the state after
+    /// that misses nothing. The stream ends after yielding a refusal: a revoked token, a forbidden
+    /// caller.
     pub fn events_stream(
         &self,
         after: Option<EventId>,
-    ) -> impl Stream<Item = Result<Event, ClientError>> + Send + 'static {
+    ) -> impl Stream<Item = Result<Followed, ClientError>> + Send + 'static {
         let follow = Follow {
             client: self.clone(),
             last: after,
@@ -1892,7 +1895,7 @@ enum Opened {
 }
 
 impl Follow {
-    async fn next(mut self) -> Option<(Result<Event, ClientError>, Self)> {
+    async fn next(mut self) -> Option<(Result<Followed, ClientError>, Self)> {
         if self.ended {
             return None;
         }
@@ -1901,7 +1904,7 @@ impl Follow {
                 match serde_json::from_str::<Event>(&frame.data) {
                     Ok(event) => {
                         self.last = Some(event.id);
-                        return Some((Ok(event), self));
+                        return Some((Ok(Followed::Event(Box::new(event))), self));
                     }
                     Err(error) => {
                         tracing::debug!(error = %error, "an event of the stream is not in a shape this client reads");
@@ -1914,6 +1917,9 @@ impl Follow {
                     Opened::Body(body) => {
                         self.body = Some(body);
                         self.pause = self.client.options.stream_backoff;
+                        if self.last.is_none() {
+                            return Some((Ok(Followed::FromHere), self));
+                        }
                     }
                     Opened::Retry => self.wait().await,
                     Opened::Refused(error) => {

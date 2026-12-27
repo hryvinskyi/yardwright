@@ -38,6 +38,7 @@ use yw_agent_host::ports::{ClaimedDelivery, DeliveryLedger, Pending, Seen, Sessi
 use yw_agent_host::push::McpExtension;
 use yw_agent_host::{HostId, HostRegistry, SessionKey};
 use yw_client::ClientError;
+use yw_client::api::Followed;
 use yw_domain::delivery::{PUSH_ANNOUNCE_EVERY, RESERVED_FOR};
 use yw_domain::handle::Handle;
 
@@ -51,8 +52,8 @@ use crate::mcp::tools::Tools;
 pub const PUSH_VAR: &str = "YW_PUSH_TO_IDLE";
 
 /// How long the inbox may go unread while nothing arrives on the stream and nothing waits, so
-/// that what the stream could not say — it was refused, or it was reopened without an event to
-/// resume from — still goes out. A refused stream is reopened no more often.
+/// that what a refused stream could not say still goes out. A refused stream is reopened no more
+/// often.
 const SWEEP_EVERY: Duration = Duration::from_secs(300);
 
 /// How soon to try again when the server could not be reached or a session ledger was busy.
@@ -231,8 +232,9 @@ async fn open(tools: &Tools) -> Arc<Link> {
 
 /// The events that may bring the member something, as a signal to look: the stream is followed
 /// in the background and reopened with the id of the last event received, so nothing that
-/// happened while it was closed is missed. A stream the server refused ends; it is opened anew at
-/// the next sweep.
+/// happened while it was closed is missed. A stream opened with no event to go on from is a signal
+/// as well: what came before it is in the inbox alone. A stream the server refused ends; it is
+/// opened anew at the next sweep.
 struct Woken {
     signals: mpsc::Receiver<()>,
     open: bool,
@@ -264,10 +266,14 @@ fn watch(link: &Link, me: &Handle) -> Woken {
         let mut stream = std::pin::pin!(stream);
         while let Some(next) = stream.next().await {
             match next {
-                Ok(event) if delivery::may_bring(&event.kind, &event.members, &me) => {
+                Ok(Followed::FromHere) => {
                     let _ = signal.try_send(());
                 }
-                Ok(_) => {}
+                Ok(Followed::Event(event)) => {
+                    if delivery::may_bring(&event.kind, &event.members, &me) {
+                        let _ = signal.try_send(());
+                    }
+                }
                 Err(error) => {
                     tracing::debug!(code = error.code(), "the event stream was refused");
                     return;

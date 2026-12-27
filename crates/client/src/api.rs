@@ -2771,6 +2771,16 @@ pub struct Event {
     pub message: Option<Message>,
 }
 
+/// What following the log tells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Followed {
+    /// The stream was opened with no event to go on from: it tells what happens from here on, and
+    /// nothing of what happened before.
+    FromHere,
+    /// The next event.
+    Event(Box<Event>),
+}
+
 /// `GET /v1/events`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventPage {
