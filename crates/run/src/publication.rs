@@ -10,15 +10,17 @@ use yw_domain::run::story::Story;
 use crate::RunKey;
 
 mod account;
+mod answer;
 mod closing;
 mod markdown;
 mod public;
+mod subject;
 
-pub use account::{
-    Account, Layout, Looks, SaidView, answer_of, public_story, work_subject, work_title,
-};
+pub use account::{Account, Layout, Looks, SaidView, public_story};
+pub use answer::answer_of;
 pub use closing::has_disallowed_commit_text;
 pub use public::{public_answer, public_questions};
+pub use subject::{work_subject, work_title};
 
 /// The immutable target and evidence of a publication attempt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

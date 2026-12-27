@@ -14,7 +14,9 @@ use yw_domain::run::{HelperWord, KeptRun, RunKey};
 
 use super::MemoryTx;
 use super::run_pictures::PicturesState;
-use crate::ports::{RunRows, StepPage, StepsOf, StoreResult};
+use crate::ports::{
+    RunChangeRows, RunRows, RunStepRows, RunWordRows, StepPage, StepsOf, StoreResult,
+};
 
 /// Every project's runs.
 #[derive(Debug, Clone, Default)]
@@ -108,112 +110,6 @@ impl RunRows for MemoryTx {
         Ok(found)
     }
 
-    async fn add_run_steps(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-        steps: &[RunStep],
-    ) -> StoreResult<()> {
-        if !steps.is_empty() {
-            let kept = self.work.runs.steps.entry((project, run.clone()));
-            kept.or_default().extend_from_slice(steps);
-        }
-        Ok(())
-    }
-
-    async fn run_steps(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-        whose: &StepsOf,
-        page: StepPage,
-        most: u32,
-    ) -> StoreResult<Vec<RunStep>> {
-        let theirs = |step: &&RunStep| match whose {
-            StepsOf::Agent => step.agent.is_none(),
-            StepsOf::Helper(helper) => {
-                let named: [Option<&StepId>; 2] = [step.agent.as_ref(), step.body.helper()];
-                named.contains(&Some(helper))
-            }
-        };
-        let kept = self.work.runs.steps.get(&(project, run.clone()));
-        let steps: Vec<RunStep> = kept
-            .into_iter()
-            .flatten()
-            .filter(theirs)
-            .filter(|step| match page {
-                StepPage::Last => true,
-                StepPage::Before(seq) => step.seq < seq,
-                StepPage::After(seq) => step.seq > seq,
-            })
-            .cloned()
-            .collect();
-        let most = usize::try_from(most).unwrap_or(usize::MAX);
-        let passed_by = match page {
-            StepPage::After(_) => 0,
-            StepPage::Last | StepPage::Before(_) => steps.len().saturating_sub(most),
-        };
-        Ok(steps.into_iter().skip(passed_by).take(most).collect())
-    }
-
-    async fn run_helper_words(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-    ) -> StoreResult<Vec<HelperWord>> {
-        let kept = self.work.runs.steps.get(&(project, run.clone()));
-        let steps = kept.into_iter().flatten();
-        Ok(steps
-            .filter_map(|step| HelperWord::of(&step.body))
-            .collect())
-    }
-
-    async fn run_words(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-    ) -> StoreResult<Option<KeptWords>> {
-        Ok(self.work.runs.words.get(&(project, run.clone())).cloned())
-    }
-
-    async fn save_run_words(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-        words: &KeptWords,
-    ) -> StoreResult<()> {
-        let key = (project, run.clone());
-        self.work.runs.words.insert(key, words.clone());
-        Ok(())
-    }
-
-    async fn delete_run_words(&mut self, project: ProjectId, run: &RunKey) -> StoreResult<()> {
-        self.work.runs.words.remove(&(project, run.clone()));
-        Ok(())
-    }
-
-    async fn run_changes(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-    ) -> StoreResult<Option<RunChanges>> {
-        let kept = self.work.runs.changes.get(&(project, run.clone()));
-        Ok(kept.map(|(_, changes)| changes.clone()))
-    }
-
-    async fn save_run_changes(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-        changes: &RunChanges,
-    ) -> StoreResult<()> {
-        let key = (project, run.clone());
-        let kept = &mut self.work.runs.changes;
-        let told = kept.get(&key).map_or(1, |(told, _)| told + 1);
-        kept.insert(key, (told, changes.clone()));
-        Ok(())
-    }
-
     async fn delete_old_run_steps(
         &mut self,
         project: ProjectId,
@@ -287,6 +183,121 @@ impl RunRows for MemoryTx {
                 run.report.story.take_if(|story| !story.shared);
             }
         }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl RunStepRows for MemoryTx {
+    async fn add_run_steps(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        steps: &[RunStep],
+    ) -> StoreResult<()> {
+        if !steps.is_empty() {
+            let kept = self.work.runs.steps.entry((project, run.clone()));
+            kept.or_default().extend_from_slice(steps);
+        }
+        Ok(())
+    }
+
+    async fn run_steps(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        whose: &StepsOf,
+        page: StepPage,
+        most: u32,
+    ) -> StoreResult<Vec<RunStep>> {
+        let theirs = |step: &&RunStep| match whose {
+            StepsOf::Agent => step.agent.is_none(),
+            StepsOf::Helper(helper) => {
+                let named: [Option<&StepId>; 2] = [step.agent.as_ref(), step.body.helper()];
+                named.contains(&Some(helper))
+            }
+        };
+        let kept = self.work.runs.steps.get(&(project, run.clone()));
+        let steps: Vec<RunStep> = kept
+            .into_iter()
+            .flatten()
+            .filter(theirs)
+            .filter(|step| match page {
+                StepPage::Last => true,
+                StepPage::Before(seq) => step.seq < seq,
+                StepPage::After(seq) => step.seq > seq,
+            })
+            .cloned()
+            .collect();
+        let most = usize::try_from(most).unwrap_or(usize::MAX);
+        let passed_by = match page {
+            StepPage::After(_) => 0,
+            StepPage::Last | StepPage::Before(_) => steps.len().saturating_sub(most),
+        };
+        Ok(steps.into_iter().skip(passed_by).take(most).collect())
+    }
+
+    async fn run_helper_words(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+    ) -> StoreResult<Vec<HelperWord>> {
+        let kept = self.work.runs.steps.get(&(project, run.clone()));
+        let steps = kept.into_iter().flatten();
+        Ok(steps
+            .filter_map(|step| HelperWord::of(&step.body))
+            .collect())
+    }
+}
+
+#[async_trait]
+impl RunWordRows for MemoryTx {
+    async fn run_words(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+    ) -> StoreResult<Option<KeptWords>> {
+        Ok(self.work.runs.words.get(&(project, run.clone())).cloned())
+    }
+
+    async fn save_run_words(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        words: &KeptWords,
+    ) -> StoreResult<()> {
+        let key = (project, run.clone());
+        self.work.runs.words.insert(key, words.clone());
+        Ok(())
+    }
+
+    async fn delete_run_words(&mut self, project: ProjectId, run: &RunKey) -> StoreResult<()> {
+        self.work.runs.words.remove(&(project, run.clone()));
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl RunChangeRows for MemoryTx {
+    async fn run_changes(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+    ) -> StoreResult<Option<RunChanges>> {
+        let kept = self.work.runs.changes.get(&(project, run.clone()));
+        Ok(kept.map(|(_, changes)| changes.clone()))
+    }
+
+    async fn save_run_changes(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        changes: &RunChanges,
+    ) -> StoreResult<()> {
+        let key = (project, run.clone());
+        let kept = &mut self.work.runs.changes;
+        let told = kept.get(&key).map_or(1, |(told, _)| told + 1);
+        kept.insert(key, (told, changes.clone()));
         Ok(())
     }
 }

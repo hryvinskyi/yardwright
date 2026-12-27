@@ -5,30 +5,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 
-use yw_app::ports::{RunRows, StepPage, StepsOf, StoreResult};
+use yw_app::ports::{RunRows, StoreResult};
 use yw_domain::ids::{ItemId, MemberId, ProjectId};
-use yw_domain::item::SendingKey;
 use yw_domain::report::MachineId;
 use yw_domain::retention::StepsPast;
-use yw_domain::run::changes::{ChangedSoFar, ChangesTally, RunChanges};
+use yw_domain::run::changes::ChangedSoFar;
 use yw_domain::run::listener::RunMachine;
-use yw_domain::run::step::{RunStep, StepId, StepLine};
-use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordsStand};
 use yw_domain::run::{
-    ChecksTally, HelperNews, HelperWord, KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason,
-    RunReport, RunStanding, RunState,
+    ChecksTally, KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport, RunStanding,
+    RunState,
 };
 
 use yw_domain::session::HostName;
 
 use crate::SqliteTx;
-use crate::codec::{Fields, from_name, int, json, nanos, opt_nanos};
+use crate::codec::{Fields, int, json, nanos, opt_nanos};
 
 const RUNS: &str = "runs";
 const ITEMS: &str = "run_items";
-const STEPS: &str = "run_steps";
-const WORDS: &str = "run_words";
-const CHANGES: &str = "run_changes";
 
 /// The columns of a run, in every statement that reads one.
 macro_rules! run_columns {
@@ -42,64 +36,6 @@ macro_rules! run_columns {
          'removed', c.removed) FROM run_changes c \
          WHERE c.project_id = runs.project_id AND c.run = runs.run) AS changed"
     };
-}
-
-/// The statement that reads a page of a run's steps from one end.
-macro_rules! step_page {
-    ($order:literal) => {
-        concat!(
-            "SELECT seq, at, agent, body FROM run_steps \
-             WHERE project_id = ?1 AND run = ?2 \
-             AND CASE WHEN ?3 IS NULL THEN agent IS NULL ELSE agent = ?3 OR helper = ?3 END \
-             AND seq > ?4 AND (?5 IS NULL OR seq < ?5) \
-             ORDER BY seq ",
-            $order,
-            " LIMIT ?6"
-        )
-    };
-}
-
-fn step(row: &SqliteRow) -> StoreResult<RunStep> {
-    let f = Fields::of(row, STEPS);
-    Ok(RunStep {
-        seq: f.number("seq")?,
-        at: f.time("at")?,
-        agent: f.opt_parse("agent", StepId::parse)?,
-        body: f.json("body")?,
-    })
-}
-
-/// What a step says of a helper: how it ended, or, in one without an end, that it was started.
-fn helper_word(row: &SqliteRow) -> StoreResult<HelperWord> {
-    let f = Fields::of(row, STEPS);
-    let news = match f.opt_parse("state", from_name)? {
-        Some(end) => HelperNews::Ended(end),
-        None => HelperNews::Started {
-            role: f.parse("role", StepLine::parse)?,
-            title: f.parse("title", StepLine::parse)?,
-        },
-    };
-    Ok(HelperWord {
-        helper: f.parse("helper", StepId::parse)?,
-        news,
-    })
-}
-
-fn kept_words(row: &SqliteRow) -> StoreResult<KeptWords> {
-    let f = Fields::of(row, WORDS);
-    let stand = match (f.opt_time("heard_at")?, f.opt_time("taken_at")?) {
-        (Some(heard), _) => WordsStand::Heard(heard),
-        (None, Some(asked)) => WordsStand::Asked(asked),
-        (None, None) => WordsStand::Waiting,
-    };
-    Ok(KeptWords {
-        said: SaidToRun {
-            key: f.parse("key", SendingKey::parse)?,
-            text: f.parse("text", RunWords::parse)?,
-        },
-        said_at: f.time("said_at")?,
-        stand,
-    })
 }
 
 fn checks(f: &Fields<'_>) -> StoreResult<Option<ChecksTally>> {
@@ -303,178 +239,6 @@ impl RunRows for SqliteTx {
         .bind(json(items)?);
         let rows = self.all(statement).await?;
         self.runs_of(project, &rows).await
-    }
-
-    async fn add_run_steps(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-        steps: &[RunStep],
-    ) -> StoreResult<()> {
-        for step in steps {
-            let statement = sqlx::query(
-                "INSERT INTO run_steps (project_id, run, seq, at, agent, helper, body) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            )
-            .bind(int(project.get())?)
-            .bind(run.as_str())
-            .bind(int(step.seq)?)
-            .bind(nanos(step.at)?)
-            .bind(step.agent.as_ref().map(StepId::as_str))
-            .bind(step.body.helper().map(StepId::as_str))
-            .bind(json(&step.body)?);
-            self.run(statement).await?;
-        }
-        Ok(())
-    }
-
-    async fn run_steps(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-        whose: &StepsOf,
-        page: StepPage,
-        most: u32,
-    ) -> StoreResult<Vec<RunStep>> {
-        let helper = match whose {
-            StepsOf::Agent => None,
-            StepsOf::Helper(helper) => Some(helper.as_str()),
-        };
-        let (after, before) = match page {
-            StepPage::Last => (0, None),
-            StepPage::Before(seq) => (0, Some(int(seq)?)),
-            StepPage::After(seq) => (int(seq)?, None),
-        };
-        let statement = sqlx::query(match page {
-            StepPage::After(_) => step_page!("ASC"),
-            StepPage::Last | StepPage::Before(_) => step_page!("DESC"),
-        })
-        .bind(int(project.get())?)
-        .bind(run.as_str())
-        .bind(helper)
-        .bind(after)
-        .bind(before)
-        .bind(i64::from(most));
-        let mut steps = self
-            .all(statement)
-            .await?
-            .iter()
-            .map(step)
-            .collect::<StoreResult<Vec<_>>>()?;
-        steps.sort_by_key(|step| step.seq);
-        Ok(steps)
-    }
-
-    async fn run_helper_words(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-    ) -> StoreResult<Vec<HelperWord>> {
-        let statement = sqlx::query(
-            "SELECT helper, body ->> '$.role' AS role, body ->> '$.title' AS title, \
-             body ->> '$.state' AS state FROM run_steps \
-             WHERE project_id = ?1 AND run = ?2 AND helper IS NOT NULL ORDER BY seq",
-        )
-        .bind(int(project.get())?)
-        .bind(run.as_str());
-        self.all(statement).await?.iter().map(helper_word).collect()
-    }
-
-    async fn run_words(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-    ) -> StoreResult<Option<KeptWords>> {
-        let statement = sqlx::query(
-            "SELECT key, text, said_at, taken_at, heard_at FROM run_words \
-             WHERE project_id = ?1 AND run = ?2",
-        )
-        .bind(int(project.get())?)
-        .bind(run.as_str());
-        self.all(statement)
-            .await?
-            .first()
-            .map(kept_words)
-            .transpose()
-    }
-
-    async fn save_run_words(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-        words: &KeptWords,
-    ) -> StoreResult<()> {
-        let (taken_at, heard_at) = match words.stand {
-            WordsStand::Waiting => (None, None),
-            WordsStand::Asked(at) => (Some(at), None),
-            WordsStand::Heard(at) => (None, Some(at)),
-        };
-        let statement = sqlx::query(
-            "INSERT INTO run_words (project_id, run, key, text, said_at, taken_at, heard_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
-             ON CONFLICT (project_id, run) DO UPDATE SET key = excluded.key, \
-             text = excluded.text, said_at = excluded.said_at, taken_at = excluded.taken_at, \
-             heard_at = excluded.heard_at",
-        )
-        .bind(int(project.get())?)
-        .bind(run.as_str())
-        .bind(words.said.key.as_str())
-        .bind(words.said.text.as_str())
-        .bind(nanos(words.said_at)?)
-        .bind(opt_nanos(taken_at)?)
-        .bind(opt_nanos(heard_at)?);
-        self.run(statement).await?;
-        Ok(())
-    }
-
-    async fn delete_run_words(&mut self, project: ProjectId, run: &RunKey) -> StoreResult<()> {
-        let statement = sqlx::query("DELETE FROM run_words WHERE project_id = ?1 AND run = ?2")
-            .bind(int(project.get())?)
-            .bind(run.as_str());
-        self.run(statement).await?;
-        Ok(())
-    }
-
-    async fn run_changes(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-    ) -> StoreResult<Option<RunChanges>> {
-        let statement =
-            sqlx::query("SELECT body FROM run_changes WHERE project_id = ?1 AND run = ?2")
-                .bind(int(project.get())?)
-                .bind(run.as_str());
-        let row = self.optional(statement).await?;
-        row.map(|row| Fields::of(&row, CHANGES).json("body"))
-            .transpose()
-    }
-
-    async fn save_run_changes(
-        &mut self,
-        project: ProjectId,
-        run: &RunKey,
-        changes: &RunChanges,
-    ) -> StoreResult<()> {
-        let ChangesTally {
-            files,
-            added,
-            removed,
-        } = changes.tally();
-        let statement = sqlx::query(
-            "INSERT INTO run_changes (project_id, run, told, files, added, removed, body) \
-             VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6) \
-             ON CONFLICT (project_id, run) DO UPDATE SET told = run_changes.told + 1, \
-             files = excluded.files, added = excluded.added, removed = excluded.removed, \
-             body = excluded.body",
-        )
-        .bind(int(project.get())?)
-        .bind(run.as_str())
-        .bind(i64::from(files))
-        .bind(i64::from(added))
-        .bind(i64::from(removed))
-        .bind(json(changes)?);
-        self.run(statement).await?;
-        Ok(())
     }
 
     async fn delete_old_run_steps(

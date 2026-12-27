@@ -8,7 +8,9 @@ use thiserror::Error;
 
 use super::view::{Picture, ShownView, Views};
 use crate::review::PrRef;
-use crate::text::{has_control, hides_or_breaks, one_line, without_hidden};
+use crate::text::{has_control, hides_or_breaks, shortened};
+
+pub use crate::text::{cut_at_word, plain_line};
 
 /// The story of a change, each text of it on one line, within its limit and without a character that
 /// a reader would not see. It says why the change is
@@ -180,46 +182,6 @@ pub struct PublishedStory {
     /// Whether members other than the one who runs the work may read it.
     #[serde(default)]
     pub shared: bool,
-}
-
-/// The words of `line`, which single spaces part, as far as they fit in `most` characters. A word
-/// that is longer than `most` by itself is cut between two characters.
-pub fn cut_at_word(line: &str, most: usize) -> String {
-    let mut cut = String::new();
-    let mut left = most;
-    for word in line.split(' ') {
-        let space = usize::from(!cut.is_empty());
-        let long = word.chars().count();
-        let fits = left.saturating_sub(space);
-        if fits == 0 || long > fits && long <= most {
-            break;
-        }
-        if space > 0 {
-            cut.push(' ');
-        }
-        cut.extend(word.chars().take(fits));
-        if long > fits {
-            break;
-        }
-        left = fits - long;
-    }
-    cut
-}
-
-/// The words of `text` on one line, without the characters that a reader would not see; empty when it
-/// says nothing.
-pub fn plain_line(text: &str) -> String {
-    one_line(&without_hidden(text), usize::MAX).unwrap_or_default()
-}
-
-/// `text` on one line of at most `most` characters, with a mark at its end where something is
-/// missing; `None` when it says nothing.
-pub(super) fn shortened(text: &str, most: usize) -> Option<String> {
-    let line = plain_line(text);
-    if line.chars().count() > most {
-        return Some(format!("{}…", cut_at_word(&line, most.saturating_sub(1))));
-    }
-    (!line.is_empty()).then_some(line)
 }
 
 /// A story as it travels.

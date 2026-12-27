@@ -14,6 +14,7 @@ use crate::context::Connection;
 mod changes;
 mod content;
 mod pictures;
+mod steps;
 mod teller;
 
 pub(super) use content::{is_due, is_unheard};

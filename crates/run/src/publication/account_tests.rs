@@ -1,8 +1,8 @@
 //! What the account and the story of the work say to everybody who can read the repository.
 
 use crate::{
-    Account, Layout, Looks, NamedView, PublicationTarget, Report, RunKey, SaidView, answer_of,
-    has_disallowed_commit_text, public_story, work_subject, work_title,
+    Account, Layout, Looks, PublicationTarget, RunKey, SaidView, has_disallowed_commit_text,
+    public_story,
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
@@ -58,46 +58,6 @@ fn an_account_of_the_work_closes_no_issue_notifies_nobody_and_names_no_directory
     }
     assert!(!body.contains("/home/alice") && !has_disallowed_commit_text(&body));
     assert_eq!(target("Fixes #98").text().0, "Work item 42");
-}
-
-#[test]
-fn work_is_named_by_its_implementer_in_words_everybody_may_read() {
-    let item = "Refunds of zero are charged a fee";
-    for (said, title) in [
-        ("Skip refunds of zero", "Skip refunds of zero"),
-        ("", item),
-        ("Closes #12", item),
-        ("Skip zero in (/home/bob/refund.rs)", item),
-        ("Skip zero in `~/refund.rs`", item),
-        ("修复/home/alice/refund.rs", item),
-        (
-            "Read src/home/alice/refund.rs",
-            "Read src/home/alice/refund.rs",
-        ),
-        ("\u{200b}/home/bob/refund.rs", item),
-        ("\u{200b}", item),
-    ] {
-        assert_eq!(work_title(said, item, &["/home/alice"]), title, "{said}");
-    }
-}
-
-#[test]
-fn a_commit_is_named_by_its_item_in_one_short_line() {
-    let long = "Charge the late fee once for every overdue invoice of a customer who pays by card";
-    for (title, subject) in [
-        (Some("Skip refunds of zero"), "Skip refunds of zero"),
-        (
-            Some(long),
-            "Charge the late fee once for every overdue invoice of a customer who",
-        ),
-        (Some("Tell @bob of a@b.example"), "Tell bob of a@b.example"),
-        (Some("Tell é@bob"), "Tell ébob"),
-        (Some("Closes #12"), "Work item 42"),
-        (Some("Clo\u{200b}ses #12"), "Work item 42"),
-        (None, "Work item 42"),
-    ] {
-        assert_eq!(work_subject(ItemId(42), title), subject);
-    }
 }
 
 /// What an implementer told of its work, in the order `public_story` takes it.
@@ -569,38 +529,4 @@ fn a_carriage_return_alone_ends_a_line_of_the_summary() {
     let summary = "a ` @bob\r\rCo-Authored-By: Some Agent <agent@example.com>\rb ` x\r\nc";
     let account = Account::new("", summary, &[], vec![], &[], Layout::StoryFirst);
     assert_eq!(account.summary, "a ` @&#x200B;bob\n\nb ` x\nc");
-}
-
-#[test]
-fn an_answer_is_its_summary_with_the_choices_below_and_nothing_without_a_summary() {
-    let report = |summary: &str, assumptions: &[&str]| Report {
-        title: "A title".to_owned(),
-        why: "A reason.".to_owned(),
-        changes: vec!["A change.".to_owned()],
-        summary: summary.to_owned(),
-        assumptions: assumptions.iter().map(|&one| one.to_owned()).collect(),
-        reply: "A reply.".to_owned(),
-        views: vec![NamedView {
-            name: "cart".to_owned(),
-            caption: "A caption.".to_owned(),
-        }],
-        no_views: "No page.".to_owned(),
-    };
-    let choices = [
-        "Only refunds of\nexactly zero.",
-        "\u{7}",
-        "/home/alice/a.rs stays.",
-    ];
-    for (summary, assumptions, told) in [
-        ("The fee.\n\nIn b.rs.", &[][..], "The fee.\n\nIn b.rs."),
-        (
-            "The fee.",
-            &choices[..],
-            "The fee.\n\n## Choices the item left open\n\n- Only refunds of exactly zero.\n- a.rs stays.",
-        ),
-        ("\u{7} \n", &choices[..], ""),
-    ] {
-        let answer = answer_of(&report(summary, assumptions), &["/home/alice"]);
-        assert_eq!(answer, told);
-    }
 }

@@ -5,11 +5,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, io};
 
-use serde::{Deserialize, Serialize};
-
 use yw_domain::commit::CommitSha;
 use yw_domain::item::SendingKey;
-use yw_run::{AgentProgram, AgentSession, ItemBrief, Report, Run, Spent, State, Step, Workplace};
+use yw_run::{AgentProgram, ItemBrief, Run, Spent, State, Step, Workplace};
 
 use crate::checks::Checker;
 use crate::item_files::ItemFiles;
@@ -17,9 +15,9 @@ use crate::launch::{Agents, Place};
 use crate::metrics::{Stage, StageEvent, StageMetric, StageResult};
 use crate::outputs::StageRecords;
 use crate::publish::Publisher;
-use crate::settings::{CheckCommand, RunSettings, ViewCommand};
+use crate::settings::{CheckCommand, RunSettings};
 use crate::trees::Trees;
-use crate::views::{Pictures, ViewFiles};
+use crate::views::ViewFiles;
 use crate::words::{Words, next_words};
 
 mod checking;
@@ -28,6 +26,7 @@ mod implementing;
 mod named;
 mod picturing;
 mod preparing;
+mod progress;
 mod publishing;
 mod reading;
 mod records;
@@ -36,7 +35,7 @@ mod reviewing;
 
 use ends::{agent_commit, apply, limit, tree_failure};
 pub use named::CaptionedView;
-use named::known_views;
+pub use progress::Progress;
 pub use records::opening_records;
 use records::{records_of, step_place};
 use required::RequiredChecks;
@@ -45,76 +44,6 @@ pub use required::before_publication;
 /// The file yw's hooks leave in a run's records once they ran for it: a program that skips them
 /// says nothing of it, so a run looks for the sign.
 pub const HOOKS_SEEN: &str = "hooks-seen";
-
-/// A run, and what its work needs that the run's rules do not.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Progress {
-    /// The run.
-    pub run: Run,
-    /// The implementer's session, which every fix round goes on with.
-    pub session: Option<AgentSession>,
-    /// The line it last named the whole change by.
-    #[serde(default)]
-    pub title: String,
-    /// Why it last said the change is made; empty when that answer gave no reason.
-    #[serde(default)]
-    pub why: String,
-    /// What it last said a person who uses the project gets; empty when that answer named nothing.
-    #[serde(default)]
-    pub changes: Vec<String>,
-    /// What the implementer last said the change does.
-    pub summary: String,
-    /// The choices it said it made where the item left one open.
-    #[serde(default)]
-    pub assumptions: Vec<String>,
-    /// What it last said to those who run the work, which no reader of the repository is shown.
-    #[serde(default)]
-    pub reply: String,
-    /// How many of its closing answers were taken, each with a reply of its own. A reply can repeat the
-    /// words of the one before.
-    #[serde(default)]
-    pub replies: u32,
-    /// Whether the implementer was given the repository's template for pull requests, which it fills
-    /// with its summary; `None` in a journal from before that was written down, and until the first
-    /// round.
-    #[serde(default)]
-    pub by_template: Option<bool>,
-    /// The pictures taken of the views before the work and after it.
-    #[serde(default, skip_serializing_if = "Pictures::is_empty")]
-    pub pictures: Pictures,
-    /// The views it last said show the change, of those that the settings have: each once, in its
-    /// order.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub views: Vec<CaptionedView>,
-    /// Why it last said there is nothing to see of the change; empty beside a view.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub no_views: String,
-}
-
-impl Progress {
-    /// Takes what `report` says to those who run the work, whatever becomes of the rest of it.
-    fn hear(&mut self, report: &Report) {
-        self.reply.clone_from(&report.reply);
-        self.replies = self.replies.saturating_add(1);
-    }
-
-    /// Takes over how `report` tells the whole change, in place of all an earlier one told of it. Of
-    /// the views it names those count that are among `known`, and why there is nothing to see only
-    /// when none is left and there was one to name.
-    fn tell(&mut self, report: Report, known: &[ViewCommand]) {
-        self.title = report.title;
-        self.why = report.why;
-        self.changes = report.changes;
-        self.summary = report.summary;
-        self.assumptions = report.assumptions;
-        self.views = known_views(report.views, known);
-        self.no_views = if self.views.is_empty() && !known.is_empty() {
-            report.no_views
-        } else {
-            String::new()
-        };
-    }
-}
 
 /// What does a run's work.
 pub struct Rounds<'a> {

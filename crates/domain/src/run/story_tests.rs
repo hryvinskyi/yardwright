@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::story::{PublishedStory, Story, cut_at_word};
+use super::story::{PublishedStory, Story};
 use crate::review::PrRef;
 
 fn owned(texts: &[&str]) -> Vec<String> {
@@ -37,20 +37,6 @@ fn held(story: &Story, field: &str) -> String {
         .or_else(|| held[0].as_str())
         .unwrap()
         .to_owned()
-}
-
-#[test]
-fn a_line_is_cut_between_two_words_and_a_word_that_is_too_long_between_two_characters() {
-    for (line, most, cut) in [
-        ("one two three", 7, "one two"),
-        ("one two three", 6, "one"),
-        ("éééé", 3, "ééé"),
-        ("yw éééééé", 5, "yw éé"),
-        ("yw éééééé", 3, "yw"),
-        ("yw éééé", 4, "yw"),
-    ] {
-        assert_eq!(cut_at_word(line, most), cut, "{line:?} at {most}");
-    }
 }
 
 #[test]

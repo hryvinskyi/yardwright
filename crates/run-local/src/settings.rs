@@ -4,25 +4,26 @@
 //! commands are only ever the person's own.
 
 mod choice;
+mod ci;
+mod labels;
 mod profiles;
 mod views;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::Duration;
 
-use yw_domain::commit::CommitSha;
-use yw_domain::item::EvidenceDigest;
 use yw_domain::run::agents::{ProfileName, Profiles};
 use yw_domain::run::view::{ViewName, ViewNameError};
 use yw_domain::settings::parse_duration;
-use yw_domain::tracker::IssueLabel;
 use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError, StepCommand};
 
 pub use choice::{LabelledPipeline, PipelineChoice, Pipelines};
+use ci::CiTable;
+pub use ci::{CiComment, CiSettings};
+pub use labels::{LabelVerifier, RunLabels};
 use profiles::RolesTable;
 pub use profiles::RunFile;
 pub use views::ViewCommand;
@@ -94,76 +95,6 @@ pub struct PullRequestSettings {
     pub template: bool,
 }
 
-/// How a run waits for the forge's checks, and what it does once they accept the commit.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CiSettings {
-    /// How long one published commit is waited for.
-    pub timeout: Duration,
-    /// How often the forge is asked.
-    pub every: Duration,
-    /// The checks that must have accepted the commit, beside every other that started.
-    pub required: Vec<String>,
-    /// The checks whose refusal is a person's to settle, because its cause lies outside the work.
-    #[serde(default)]
-    pub person: Vec<String>,
-    /// Whether the base is brought into the pull request when nothing but `person` refuses the
-    /// commit and the base's newest commit shows that the cause is mended there.
-    #[serde(default)]
-    pub bring_in_base: bool,
-    /// How many times refused and cancelled checks run again on a commit before a refusal goes to
-    /// the agent, and a check that was cut off to the person.
-    pub reruns: u32,
-    /// What is said on the pull request, once for each accepted commit.
-    pub comment: Option<CiComment>,
-}
-
-impl CiSettings {
-    /// How long one wait can last: once the base was brought in, the commit made of the two is
-    /// waited for as long as the published one.
-    pub fn longest_wait(&self) -> Duration {
-        self.timeout * if self.bring_in_base { 2 } else { 1 }
-    }
-}
-
-/// A comment for an accepted commit, one line, naming the commit where it says `{commit}`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct CiComment(String);
-
-impl CiComment {
-    const COMMIT: &str = "{commit}";
-
-    /// The comment as `head` gets it.
-    pub fn on(&self, head: &CommitSha) -> String {
-        self.0.replace(Self::COMMIT, head.as_str())
-    }
-}
-
-impl TryFrom<String> for CiComment {
-    type Error = SettingsError;
-
-    fn try_from(text: String) -> Result<Self, SettingsError> {
-        let named = text.contains(Self::COMMIT);
-        let braces = text.replace(Self::COMMIT, "");
-        if !named
-            || text.trim() != text
-            || text.chars().any(char::is_control)
-            || braces.contains(['{', '}'])
-        {
-            return Err(SettingsError::Ci(
-                "comment is one line that names the commit as {commit}",
-            ));
-        }
-        Ok(Self(text))
-    }
-}
-
-impl From<CiComment> for String {
-    fn from(comment: CiComment) -> Self {
-        comment.0
-    }
-}
-
 /// Which kind of worktree a run requires.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -173,50 +104,6 @@ pub enum WorktreeMode {
     Standalone,
     /// A worktree owned by this run through the pool.
     Pool,
-}
-
-/// Labels a repository opts in to adding.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RunLabels {
-    /// The name of an existing pull request label.
-    pub pr: Option<String>,
-    /// The existing issue label added on verified release inclusion.
-    pub delivered: Option<IssueLabel>,
-    /// The existing issue label added on verified factory closure.
-    pub closed: Option<IssueLabel>,
-    /// The trusted program that verifies release inclusion.
-    pub delivered_verifier: Option<LabelVerifier>,
-    /// The trusted program that verifies factory closure.
-    pub closed_verifier: Option<LabelVerifier>,
-}
-
-/// A verifier whose absolute path and file digest are pinned in the run's policy.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct LabelVerifier {
-    /// The verifier executable outside the checkouts.
-    pub program: PathBuf,
-    /// The verifier file's SHA-256 digest.
-    pub sha256: EvidenceDigest,
-    /// The time allowed to verify one issue.
-    pub timeout: String,
-}
-
-impl LabelVerifier {
-    /// The verifier's positive deadline, capped at one minute.
-    ///
-    /// # Errors
-    /// [`SettingsError::LabelVerifier`] if the path or deadline cannot be used.
-    pub fn deadline(&self) -> Result<std::time::Duration, SettingsError> {
-        parse_duration(&self.timeout)
-            .ok()
-            .filter(|time| {
-                self.program.is_absolute() && *time > Duration::ZERO && *time <= Duration::MINUTE
-            })
-            .and_then(|time| std::time::Duration::try_from(time).ok())
-            .ok_or(SettingsError::LabelVerifier)
-    }
 }
 
 /// One check: a command that succeeds when the work holds.
@@ -377,63 +264,6 @@ struct Table {
     ci: Option<CiTable>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CiTable {
-    timeout: Option<String>,
-    every: Option<String>,
-    #[serde(default)]
-    required: Vec<String>,
-    #[serde(default)]
-    person: Vec<String>,
-    #[serde(default)]
-    bring_in_base: bool,
-    #[serde(default)]
-    reruns: u32,
-    comment: Option<String>,
-}
-
-impl CiTable {
-    fn parse(self) -> Result<CiSettings, SettingsError> {
-        let positive = |text: Option<String>, otherwise, why| {
-            text.map_or(Ok(otherwise), |text| {
-                parse_duration(&text)
-                    .ok()
-                    .filter(|time| *time > Duration::ZERO)
-                    .ok_or(SettingsError::Ci(why))
-            })
-        };
-        let mut named = self.required.iter().chain(&self.person);
-        if named.any(|name| name.trim().is_empty()) {
-            return Err(SettingsError::Ci(
-                "every check in required and person has a name",
-            ));
-        }
-        if self.bring_in_base && self.person.is_empty() {
-            return Err(SettingsError::Ci(
-                "bring_in_base answers the refusals of the checks in person, and there is none",
-            ));
-        }
-        Ok(CiSettings {
-            timeout: positive(
-                self.timeout,
-                Duration::hours(2),
-                "timeout is a duration like '90m'",
-            )?,
-            every: positive(
-                self.every,
-                Duration::seconds(30),
-                "every is a duration like '30s'",
-            )?,
-            required: self.required,
-            person: self.person,
-            bring_in_base: self.bring_in_base,
-            reruns: self.reruns,
-            comment: self.comment.map(CiComment::try_from).transpose()?,
-        })
-    }
-}
-
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProfileTable {
@@ -554,6 +384,8 @@ fn check_names(checks: &[CheckCommand]) -> Result<(), SettingsError> {
 mod tests {
     use super::*;
 
+    #[path = "ci_tests.rs"]
+    mod ci_tests;
     #[path = "pipeline_tests.rs"]
     mod pipeline_tests;
     #[path = "profile_tests.rs"]
@@ -592,49 +424,6 @@ mod tests {
             Limits::new(Duration::minutes(90), 0, Some(Money::from_dollars(2.5))).unwrap()
         );
         assert_eq!(settings.base, "main");
-    }
-
-    #[test]
-    fn a_comment_for_an_accepted_commit_names_that_commit() {
-        let settings = |ci: &str| parsed(&format!("[run.ci]\n{ci}\n{CHECK}"));
-        let ci = settings("comment = \"/deploy {commit}\"\ntimeout = \"20m\"")
-            .unwrap()
-            .ci
-            .unwrap();
-        assert_eq!(ci.timeout, Duration::minutes(20));
-        let head = CommitSha::parse("0123456789abcdef0123456789abcdef01234567").unwrap();
-        assert_eq!(
-            ci.comment.unwrap().on(&head),
-            "/deploy 0123456789abcdef0123456789abcdef01234567"
-        );
-        for refused in [
-            "comment = \"/deploy\"",
-            "comment = \"/deploy {commit}\\nnow\"",
-            "comment = \"/deploy {commit} {branch}\"",
-            "timeout = \"0m\"",
-            "required = [\" \"]",
-            "bring_in_base = true",
-        ] {
-            assert!(
-                matches!(settings(refused), Err(SettingsError::Ci(_))),
-                "{refused}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_wait_leaves_time_for_the_commit_made_with_the_base_too() {
-        let once = "timeout = \"30m\"\nperson = [\"advisories\"]\n";
-        for (options, minutes) in [
-            (once.to_owned(), 30),
-            (format!("{once}bring_in_base = true\n"), 60),
-        ] {
-            let settings = parsed(&format!("{CHECK}[run.ci]\n{options}")).unwrap();
-            assert_eq!(
-                settings.ci.unwrap().longest_wait(),
-                Duration::minutes(minutes)
-            );
-        }
     }
 
     #[test]

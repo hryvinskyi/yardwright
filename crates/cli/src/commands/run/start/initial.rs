@@ -1,0 +1,133 @@
+//! The first record of a run: what is known of it before anything is done.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use yw_client::api::ItemFile;
+use yw_run::Run;
+use yw_run_local::{Pictures, Progress};
+
+use super::super::super::journal::record::{Destination, LinkedClaim, Policy, Record};
+
+// A new run always has a destination. Only a journal from an older client can lack one.
+pub(in crate::commands::run::work) struct InitialRun {
+    pub(super) title: String,
+    pub(super) text: String,
+    pub(super) files: Vec<ItemFile>,
+    pub(super) checkout: PathBuf,
+    pub(super) areas: Vec<String>,
+    pub(super) run: Run,
+    pub(super) policy: Policy,
+    pub(super) related: Vec<LinkedClaim>,
+    pub(super) destination: Destination,
+}
+
+impl InitialRun {
+    pub(in crate::commands::run::work) fn persist(
+        self,
+        write: impl FnOnce(&Record) -> std::io::Result<()>,
+    ) -> std::io::Result<Record> {
+        let record = Record {
+            title: self.title,
+            text: self.text,
+            files: self.files,
+            checkout: self.checkout,
+            areas: self.areas,
+            progress: Progress {
+                run: self.run,
+                session: None,
+                title: String::new(),
+                summary: String::new(),
+                assumptions: Vec::new(),
+                reply: String::new(),
+                replies: 0,
+                why: String::new(),
+                changes: Vec::new(),
+                by_template: None,
+                pictures: Pictures::default(),
+                views: Vec::new(),
+                no_views: String::new(),
+            },
+            preparing_tree: None,
+            lease: None,
+            policy: Some(self.policy),
+            told: false,
+            hold: None,
+            noted_answer: None,
+            answered_hold: None,
+            remote_answer: None,
+            related: self.related,
+            primary: None,
+            claim_session: None,
+            claim_in_flight: false,
+            primary_ownership: None,
+            destination: Some(self.destination),
+            publication: None,
+            standing: None,
+            shown: None,
+            kept: None,
+            text_of: Vec::new(),
+            ci: None,
+            acknowledged: BTreeSet::new(),
+            settled: BTreeSet::new(),
+            labeled: false,
+            pending: None,
+            status_read_failure: None,
+            stages: Vec::new(),
+            safe_diagnostics: true,
+            cleanup_pending: false,
+        };
+        write(&record)?;
+        Ok(record)
+    }
+}
+
+#[cfg(test)]
+pub(in crate::commands::run::work) mod initial_journal {
+    use super::*;
+    use yw_run::RunKey;
+    use yw_run_local::RunFile;
+
+    /// A run as it starts, with nothing done yet.
+    pub(in crate::commands::run::work) fn initial() -> InitialRun {
+        let key = RunKey::parse("r-0123456789ab").unwrap();
+        let file = RunFile::parse(
+            "[run]\nbase='origin/release'\n[[run.checks]]\nname='build'\ncommand='true'",
+        );
+        let settings = file.unwrap().settings;
+        InitialRun {
+            title: "Adjust totals".into(),
+            text: String::new(),
+            files: Vec::new(),
+            checkout: PathBuf::from("widgets"),
+            areas: Vec::new(),
+            run: Run::new(key, yw_domain::ids::ItemId(1), settings.limits),
+            policy: Policy {
+                settings,
+                base_chosen: false,
+                implementer: "worker".into(),
+                reviewer: "reviewer".into(),
+                isolations: Default::default(),
+            },
+            related: Vec::new(),
+            destination: Destination::new("acme/api", "release"),
+        }
+    }
+
+    #[test]
+    fn the_first_write_includes_the_destination_even_if_startup_ends_there() {
+        let mut first = Vec::new();
+        let result = initial().persist(|record| {
+            first = serde_json::to_vec(record).unwrap();
+            Err(std::io::ErrorKind::Interrupted.into())
+        });
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+        let saved: Record = serde_json::from_slice(&first).unwrap();
+        assert_eq!(
+            saved.destination,
+            Some(Destination::new("acme/api", "release"))
+        );
+        assert!(saved.stages.is_empty());
+        assert!(saved.primary.is_none());
+    }
+}

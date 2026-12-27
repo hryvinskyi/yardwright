@@ -1,19 +1,17 @@
-//! What a person reads of the work: its name, its story and the account of it, in words fit for
-//! everybody who can read the repository.
+//! What a person reads of the work: its story and the account of it, in words fit for everybody who can
+//! read the repository.
 
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
-use yw_domain::ids::ItemId;
-use yw_domain::run::story::{Story, cut_at_word, plain_line};
+use yw_domain::run::story::{Story, plain_line};
 use yw_domain::run::view::{After, Picture, ShownView, ViewName};
 
 use super::markdown;
-use super::public::{public_answer, public_line, public_text, public_title, without_directories};
-use crate::report::Report;
+use super::public::{public_line, public_text, public_title};
 
 /// The heading over the choices of the implementer.
-const CHOICES: &str = "Choices the item left open";
+pub(super) const CHOICES: &str = "Choices the item left open";
 
 /// What the work is, in the words of its item and its implementer, fit for everybody who can read
 /// the repository.
@@ -148,7 +146,7 @@ impl Account {
 }
 
 /// Adds `lines` under `heading` to `text`, and nothing where there are none.
-fn list(text: &mut String, heading: &str, lines: &[String]) {
+pub(super) fn list(text: &mut String, heading: &str, lines: &[String]) {
     if lines.is_empty() {
         return;
     }
@@ -216,54 +214,6 @@ pub fn public_story(
     )?;
     let views = looks.views.into_iter().map(|view| view.public(private));
     Some(story.with_views(views.collect(), &public_line(looks.no_views, private)))
-}
-
-/// What a step that only answers says to the person who reads it: the summary of its `report`, then the
-/// choices it made. Empty when the summary says nothing.
-pub fn answer_of(report: &Report, private: &[&str]) -> String {
-    let summary = public_answer(&report.summary, private);
-    if summary.trim().is_empty() {
-        return String::new();
-    }
-    let choices: Vec<String> = report
-        .assumptions
-        .iter()
-        .map(|choice| public_answer(&plain_line(choice), private))
-        .filter(|choice| !choice.is_empty())
-        .collect();
-    let mut text = format!("{summary}\n\n");
-    list(&mut text, &format!("## {CHOICES}"), &choices);
-    text.trim_end().to_owned()
-}
-
-/// The longest first line of a commit made for an item, in characters.
-const LONGEST_SUBJECT: usize = 72;
-
-/// The line that names the work: what the implementer calls the change, or the item's title when it
-/// gave no line that everybody may read. One that names a directory in `private` where
-/// [`Account::new`] would cut it out is not such a line, nor is one with a word that begins as a path
-/// from the root of a machine or from a home.
-pub fn work_title<'a>(said: &'a str, item: &'a str, private: &[&str]) -> &'a str {
-    let line = plain_line(said);
-    let names_a_place = without_directories(&line, private) != line
-        || line.split(' ').any(|word| {
-            word.trim_start_matches(['`', '"', '\'', '('])
-                .starts_with(['/', '~'])
-        });
-    if names_a_place || public_title(said).is_none() {
-        item
-    } else {
-        said
-    }
-}
-
-/// The first line of the commit of work on `item`: `title`, cut at a word, where the repository
-/// lets its commits say so and the title can stand there.
-pub fn work_subject(item: ItemId, title: Option<&str>) -> String {
-    title.and_then(public_title).map_or_else(
-        || format!("Work item {item}"),
-        |title| cut_at_word(&title, LONGEST_SUBJECT),
-    )
 }
 
 #[cfg(test)]

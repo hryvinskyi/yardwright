@@ -6,6 +6,8 @@ use yw_client::private_file::Principal;
 use yw_domain::run::order::ItemDigest;
 use yw_domain::session::CheckoutToken;
 
+use super::super::super::order::{Kept, OrderDir};
+use super::orders::ON_ITS_WAY;
 use super::*;
 
 fn token(digit: char) -> CheckoutToken {

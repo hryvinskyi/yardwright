@@ -42,27 +42,6 @@ fn told(digit: char) -> Value {
 }
 
 #[test]
-fn the_sides_of_a_picture_are_read_from_a_png_file_alone() {
-    let png = |width: u32, height: u32| {
-        let mut file = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
-        file.extend(width.to_be_bytes());
-        file.extend(height.to_be_bytes());
-        file
-    };
-    let read = |content: &[u8]| PngSize::read(content).map(|size| (size.width, size.height));
-    assert_eq!(read(&png(1440, 900)), Some((1440, 900)));
-    assert_eq!(read(&png(1, 20_000)), Some((1, 20_000)));
-    for (width, height) in [(0, 900), (1440, 0), (20_001, 900), (1440, 20_001)] {
-        assert_eq!(read(&png(width, height)), None, "{width} by {height}");
-    }
-    assert_eq!(read(&png(1440, 900)[..23]), None, "the header breaks off");
-    let mut other = png(1440, 900);
-    other[12] = b'X';
-    assert_eq!(read(&other), None, "it begins with another part");
-    assert_eq!(read(b"<!doctype html><title>Not found</title>"), None);
-}
-
-#[test]
 fn a_story_shows_the_first_six_views_and_the_first_of_one_name() {
     let mut views = vec![
         view("cart", "The fee\nis gone", Some('a'), after('b')),

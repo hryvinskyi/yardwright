@@ -1,14 +1,12 @@
 //! The thread that tells the server of a run: each report until the server has it, and between them
 //! the steps, the changes and the pictures.
 
-use std::fmt::Display;
 use std::io;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 use yw_client::{Client, ClientError, ClientOptions};
-use yw_domain::run::RunKey;
 use yw_domain::run::listener::RunMachine;
 
 use super::super::journal::record::Record;
@@ -17,6 +15,7 @@ use super::LastWord;
 use super::changes::ToldChanges;
 use super::content::news;
 use super::pictures::ToldPictures;
+use super::steps::ToldSteps;
 use crate::context::Connection;
 
 /// The pauses before a report the server did not hear is sent again; the last one repeats.
@@ -27,19 +26,6 @@ pub(super) const AGAIN: [Duration; 5] = [
     Duration::from_secs(15),
     Duration::from_secs(30),
 ];
-
-/// The most steps sent at once.
-const STEPS_AT_ONCE: usize = 100;
-
-/// The most of them in bytes, unless one step alone is longer.
-const BYTES_AT_ONCE: u64 = 1024 * 1024;
-
-/// How many more bytes go at once after a batch the server took, up to the most. A batch that took
-/// too long is halved, so a slow connection comes to carry about as much as it can.
-const BYTES_MORE: u64 = 64 * 1024;
-
-/// How long fewer steps than are sent at once wait for others to go with them.
-const STEPS_EVERY: Duration = Duration::from_secs(1);
 
 /// The thread that tells the server.
 pub(super) struct Teller {
@@ -173,34 +159,31 @@ async fn given(mut leaving: watch::Receiver<Option<Instant>>) -> Option<Instant>
     *until
 }
 
+/// Waits before a report is sent again: less when there is a later one, or the work ends.
+pub(super) async fn pause(
+    pause: Duration,
+    written: &mut watch::Receiver<Option<Record>>,
+    leaving: &mut watch::Receiver<Option<Instant>>,
+) {
+    tokio::select! {
+        () = tokio::time::sleep(pause) => {}
+        _ = written.changed() => {}
+        _ = leaving.changed() => {}
+    }
+}
+
 struct Telling {
     client: Client,
     /// The machine the run is on; the reports name none when it cannot be told.
     machine: Option<RunMachine>,
     journal: Journal,
     written: watch::Receiver<Option<Record>>,
-    steps: watch::Receiver<u64>,
     leaving: watch::Receiver<Option<Instant>>,
-    heard: Heard,
-    /// When steps are sent again, however few there are.
-    next_steps: Instant,
-    /// How many bytes of them go at once.
-    bytes_at_once: u64,
+    steps: ToldSteps,
     changes: ToldChanges,
     pictures: ToldPictures,
     /// How the end of the work goes on for them, once it is over.
     for_pictures: watch::Receiver<Option<PicturesTime>>,
-}
-
-/// How far the server heard what the run did.
-#[derive(Debug, Clone, Copy)]
-enum Heard {
-    /// It was not asked yet.
-    Unknown,
-    /// Up to this step.
-    Through(u64),
-    /// As far as it will: it has as many steps as it keeps of a run, or takes none from here.
-    Enough,
 }
 
 /// What came of telling the server what the run did.
@@ -225,12 +208,9 @@ impl Telling {
             client,
             machine: None,
             written: journal.written(),
-            steps: journal.steps().written(),
+            steps: ToldSteps::new(journal),
             journal: journal.clone(),
             leaving,
-            heard: Heard::Unknown,
-            next_steps: Instant::now(),
-            bytes_at_once: BYTES_AT_ONCE,
             changes: ToldChanges::new(),
             pictures: ToldPictures::new(files),
             for_pictures: watch::channel(None).1,
@@ -272,7 +252,12 @@ impl Telling {
                     return true;
                 }
                 if told == Told::Unheard {
-                    self.pause(AGAIN[unheard.min(AGAIN.len() - 1)]).await;
+                    pause(
+                        AGAIN[unheard.min(AGAIN.len() - 1)],
+                        &mut self.written,
+                        &mut self.leaving,
+                    )
+                    .await;
                     unheard += 1;
                 } else {
                     unheard = 0;
@@ -294,7 +279,12 @@ impl Telling {
                 Err(error) => match Deaf::of(&error) {
                     Deaf::ForNow => {
                         tracing::debug!(code = error.code(), "the server did not hear of the run");
-                        self.pause(AGAIN[unheard.min(AGAIN.len() - 1)]).await;
+                        pause(
+                            AGAIN[unheard.min(AGAIN.len() - 1)],
+                            &mut self.written,
+                            &mut self.leaving,
+                        )
+                        .await;
                         unheard += 1;
                         continue;
                     }
@@ -324,15 +314,21 @@ impl Telling {
             self.changes.let_go(&self.journal);
             return Told::All;
         };
-        match self.tell_steps(record.progress.run.key()).await {
+        let Self {
+            client,
+            journal,
+            written,
+            leaving,
+            steps,
+            changes,
+            ..
+        } = self;
+        let run = record.progress.run.key();
+        match steps
+            .tell_steps(client, journal, run, written, leaving)
+            .await
+        {
             Told::All => {
-                let Self {
-                    client,
-                    journal,
-                    leaving,
-                    changes,
-                    ..
-                } = self;
                 changes
                     .tell(client, journal, record, is_leaving, leaving)
                     .await
@@ -369,69 +365,6 @@ impl Telling {
             .await
     }
 
-    /// Sends the next steps the server has not heard.
-    async fn tell_steps(&mut self, run: &RunKey) -> Told {
-        self.steps.mark_unchanged();
-        let steps = match self.heard {
-            Heard::Enough => return Told::All,
-            Heard::Unknown => Vec::new(),
-            Heard::Through(after) => {
-                let log = self.journal.steps();
-                match log.after(after, STEPS_AT_ONCE, self.bytes_at_once) {
-                    Ok(steps) if steps.is_empty() => return Told::All,
-                    Ok(steps) => steps,
-                    Err(error) => return self.no_more_steps("steps_unreadable", &error),
-                }
-            }
-        };
-        let early = self.next_steps.saturating_duration_since(Instant::now());
-        if (1..STEPS_AT_ONCE).contains(&steps.len())
-            && !early.is_zero()
-            && self.leaving.borrow().is_none()
-        {
-            self.pause(early).await;
-            return Told::Part;
-        }
-        let answer = self.client.send_run_steps(run, &steps).await;
-        self.next_steps = Instant::now() + STEPS_EVERY;
-        let taken = match answer {
-            Ok(taken) => taken,
-            Err(error) => {
-                return match Deaf::of(&error) {
-                    Deaf::ForNow => {
-                        tracing::debug!(code = error.code(), "the server did not hear the steps");
-                        if matches!(error, ClientError::Timeout { .. }) {
-                            self.bytes_at_once /= 2;
-                        }
-                        Told::Unheard
-                    }
-                    Deaf::ToThisReport => self.no_more_steps("steps_refused", &error.code()),
-                    Deaf::ToThisMachine => self.no_more_steps("steps_unsupported", &error.code()),
-                };
-            }
-        };
-        self.bytes_at_once = (self.bytes_at_once + BYTES_MORE).min(BYTES_AT_ONCE);
-        if let Heard::Unknown = self.heard
-            && let Err(error) = self.journal.steps().go_on_after(taken.after)
-        {
-            return self.no_more_steps("steps_unreadable", &error);
-        }
-        self.heard = match self.heard {
-            _ if taken.full => Heard::Enough,
-            // It has a step this machine lost, and takes none of those after it.
-            Heard::Through(after) if after == taken.after => Heard::Enough,
-            Heard::Unknown | Heard::Through(_) | Heard::Enough => Heard::Through(taken.after),
-        };
-        Told::Part
-    }
-
-    /// Goes on without telling the steps, which `why` names in the run's log.
-    fn no_more_steps(&mut self, why: &str, detail: &dyn Display) -> Told {
-        self.journal.note(&format!("{why} {detail}"));
-        self.heard = Heard::Enough;
-        Told::All
-    }
-
     /// Waits until there may be something to tell. Whether the work is over with nothing left
     /// instead: when it `was_leaving` before that was looked at, or nothing was put off.
     async fn nothing_more(&mut self, was_leaving: bool) -> bool {
@@ -449,15 +382,6 @@ impl Telling {
             written = self.steps.changed() => written.is_err(),
             _ = self.leaving.wait_for(Option::is_some) => was_leaving || put_off.is_none(),
             () = again => false,
-        }
-    }
-
-    /// Waits before a report is sent again: less when there is a later one, or the work ends.
-    async fn pause(&mut self, pause: Duration) {
-        tokio::select! {
-            () = tokio::time::sleep(pause) => {}
-            _ = self.written.changed() => {}
-            _ = self.leaving.changed() => {}
         }
     }
 }
@@ -506,52 +430,13 @@ mod tests {
     use serde_json::json;
     use yw_client::private_file::Principal;
     use yw_domain::report::MachineId;
-    use yw_domain::run::step::{RunStepBody, StepText};
     use yw_fake_endpoints::{FakeHttp, HttpAnswer, HttpRequest};
-    use yw_run::{RunKey, Spent, Step, StepSink, ToldStep};
+    use yw_run::{RunKey, Spent, Step};
 
     use super::super::changes::tests::{Repository, client_of};
     use super::super::content::{is_due, report};
     use super::super::pictures::tests::{journal_in, known_by, showing, taken, write_picture};
     use super::*;
-
-    #[tokio::test]
-    async fn steps_a_slow_connection_cannot_carry_at_once_go_in_smaller_batches() {
-        let server = FakeHttp::responding(Arc::new(|request: &HttpRequest| {
-            let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
-            let last = body["steps"].as_array().and_then(|steps| steps.last());
-            let after = last.map_or(0, |step| step["seq"].as_u64().unwrap());
-            let answer = HttpAnswer::new(200, &json!({"after": after, "full": false}).to_string());
-            if request.body.len() > 300_000 {
-                answer.delayed(Duration::from_secs(30))
-            } else {
-                answer
-            }
-        }))
-        .unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let key = RunKey::parse("r-0123456789ab").unwrap();
-        let journal = Journal::of(dir.path(), &key, Principal::from_env(&|_| None));
-        let _driving = journal.drive().unwrap().unwrap();
-        for _ in 0..40 {
-            journal.steps().told(ToldStep {
-                agent: None,
-                body: RunStepBody::Said {
-                    text: StepText::of(&"a".repeat(StepText::MAX_BYTES)),
-                },
-            });
-        }
-        // The work is over, so no batch waits for others to go with it.
-        let (_leave, leaving) = watch::channel(Some(Instant::now()));
-        let client = client_of(&server);
-        let mut telling = Telling::new(client.clone(), client, &journal, leaving);
-        let mut tries = 0;
-        while !matches!(telling.tell_steps(&key).await, Told::All) {
-            tries += 1;
-            assert!(tries < 30, "{:?}", telling.heard);
-        }
-        assert!(matches!(telling.heard, Heard::Through(40)));
-    }
 
     /// What a server answers a run that tells it all: reports and steps are taken, and what the run
     /// changed when `takes_changes` says so of the number of the try.

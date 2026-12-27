@@ -251,7 +251,7 @@ pub fn router(
         .route("/v1/runs/{run}", put(routes::runs::report))
         .route(
             "/v1/runs/{run}/steps",
-            post(routes::runs::steps).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
+            post(routes::run_steps::steps).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
         .route(
             "/v1/runs/{run}/words",
