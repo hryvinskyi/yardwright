@@ -105,7 +105,7 @@ test('a picture opens large, the arrows go to its neighbours, and Escape gives t
   await card(files, 'before.png').click();
   const large = viewer(page);
   await expect(large.getByRole('img', { name: 'before.png' })).toBeVisible();
-  expect(await large.getByRole('img').evaluate((image) => image instanceof HTMLImageElement && image.naturalWidth)).toBe(1);
+  await expect.poll(() => large.getByRole('img').evaluate((image) => image instanceof HTMLImageElement && image.naturalWidth)).toBe(1);
 
   await page.keyboard.press('ArrowRight');
   await expect(large.locator('pre')).toHaveText('order 8812 <b>49.00</b>');

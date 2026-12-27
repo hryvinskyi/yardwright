@@ -169,13 +169,13 @@ test('the office moves until it is paused, and never for a person who wants less
   expect(await moves(page)).toBe(true);
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
-  expect(await moves(page)).toBe(false);
+  await expect.poll(() => moves(page)).toBe(false);
   await page.getByRole('button', { name: 'Play' }).click();
   await expect.poll(() => moves(page)).toBe(true);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(page.getByRole('button', { name: /Pause|Play/ })).toHaveCount(0);
-  expect(await moves(page)).toBe(false);
+  await expect.poll(() => moves(page)).toBe(false);
 });
 
 test('an office whose events do not arrive stands still until they do again', async ({ page, yw }) => {
@@ -186,7 +186,7 @@ test('an office whose events do not arrive stands still until they do again', as
   await expect(agents(page)).toHaveCount(1);
   await expect(stillness(page)).toContainText('Reconnecting…');
   await expect(page.getByRole('button', { name: 'Pause' })).toHaveCount(0);
-  expect(await moves(page)).toBe(false);
+  await expect.poll(() => moves(page)).toBe(false);
 
   await page.unroute('**/ui/events/stream*');
   await expect(stillness(page)).toHaveCount(0, { timeout: 15_000 });
