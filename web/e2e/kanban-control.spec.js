@@ -277,7 +277,7 @@ test('a machine that is not signed in to the forge is given an item once it is, 
 test('an item is given to the agents of a profile, and one no run can work with is out of reach and says why', async ({ page, yw }) => {
   const item = await readyItem(yw);
   const { url, adminToken: token } = yw;
-  const reviewer = { program: 'Other Agent', effort: 'high' };
+  const reviewer = { ready: { program: 'Other Agent', effort: 'high' } };
   const ready = (/** @type {string} */ model) => ({ ready: { implementer: { program: 'Some Agent', model }, reviewer } });
   const agents = { usual: ready('example-1'), profiles: { odd: { unready: 'no agent named nobody is known' }, quick: ready('example-2') } };
   await listenForRuns(url, token, CHECKOUTS.alice, MAC, { agents });
@@ -297,7 +297,7 @@ test('an item is given to the agents of a profile, and one no run can work with 
 test('a chosen profile the machine names no more gives way to the agents the machine is set to', async ({ page, yw }) => {
   const item = await readyItem(yw);
   const { url, adminToken: token } = yw;
-  const ready = { ready: { implementer: { program: 'Some Agent' }, reviewer: { program: 'Other Agent' } } };
+  const ready = { ready: { implementer: { program: 'Some Agent' }, reviewer: { ready: { program: 'Other Agent' } } } };
   await listenForRuns(url, token, CHECKOUTS.alice, MAC, { agents: { usual: ready, profiles: { quick: ready } } });
   await openBoard(page, yw, item);
   await dialog(page, 'Item widgets#42').getByRole('button', { name: 'Claim it…' }).click();

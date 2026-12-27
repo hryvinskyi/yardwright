@@ -32,15 +32,27 @@ const STAGES = Object.freeze({
 const ENDS = Object.freeze({
   passed: 'passed',
   failed: 'failed',
+  expected_failure: 'failed',
+  unexpected_pass: 'passed',
   disturbed: 'failed for another reason than the work',
   stopped: 'was stopped',
   out_of_time: 'ran out of time',
   unknown: 'nobody saw it end',
 });
 
+/** What there is to add of a command that had to fail. @type {Readonly<Partial<Record<NonNullable<Output['end']>, string>>>} */
+const HAD_TO_FAIL = Object.freeze({ expected_failure: ', as it had to', unexpected_pass: ', though it had to fail' });
+
 /** The same where there is little room. @type {Readonly<Record<NonNullable<Output['end']>, string>>} */
 const ENDS_IN_SHORT = Object.freeze({
-  passed: 'passed', failed: 'failed', disturbed: 'disturbed', stopped: 'stopped', out_of_time: 'out of time', unknown: 'end not seen',
+  passed: 'passed',
+  failed: 'failed',
+  expected_failure: 'failed as it had to',
+  unexpected_pass: 'passed, had to fail',
+  disturbed: 'disturbed',
+  stopped: 'stopped',
+  out_of_time: 'out of time',
+  unknown: 'end not seen',
 });
 
 /** @param {Output} output */
@@ -95,7 +107,7 @@ function About({ output, now }) {
     { role: 'status' },
     h('b', {}, nameOf(output)),
     ` · ${STAGES[stage]}, round ${round} · `,
-    h('span', { class: `state${isBad(output) ? ' is-bad' : ''}` }, end === null ? 'works now' : `${ENDS[end]}${took === null ? '' : ` after ${took}`}`),
+    h('span', { class: `state${isBad(output) ? ' is-bad' : ''}` }, end === null ? 'works now' : `${ENDS[end]}${took === null ? '' : ` after ${took}`}${HAD_TO_FAIL[end] ?? ''}`),
     ' · began ',
     h(When, { at: began, now }),
   );

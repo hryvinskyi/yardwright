@@ -105,6 +105,8 @@ impl State {
 pub enum Assignment {
     /// The work item.
     Item,
+    /// A later step of the pipeline, in the session that did the ones before it.
+    NextStep,
     /// Make the checks that failed pass.
     FailedChecks,
     /// Fix what the forge's checks refuse in the published commit.

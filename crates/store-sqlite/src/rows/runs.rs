@@ -34,8 +34,8 @@ const CHANGES: &str = "run_changes";
 macro_rules! run_columns {
     () => {
         "run, member_id, seq, state, held_up, round, checks_passed, checks_total, reason, \
-         machine, host, spending, story, started_at, reported_at, ended_at, steps_through, \
-         steps_weight, steps_full, \
+         machine, host, spending, story, pipeline, started_at, reported_at, ended_at, \
+         steps_through, steps_weight, steps_full, \
          steps_through > 0 AND NOT EXISTS (SELECT 1 FROM run_steps s \
          WHERE s.project_id = runs.project_id AND s.run = runs.run) AS steps_removed, \
          (SELECT json_object('told', c.told, 'files', c.files, 'added', c.added, \
@@ -148,6 +148,7 @@ fn kept(row: &SqliteRow, items: Vec<RunItem>) -> StoreResult<KeptRun> {
             machine: machine(&f)?,
             spending: f.opt_json("spending")?,
             story: f.opt_json("story")?,
+            pipeline: f.opt_json("pipeline")?,
         },
         started_at: f.time("started_at")?,
         reported_at: f.time("reported_at")?,
@@ -230,9 +231,10 @@ impl RunRows for SqliteTx {
         let statement = sqlx::query(
             "INSERT INTO runs (project_id, run, member_id, seq, state, held_up, round, \
              checks_passed, checks_total, reason, started_at, reported_at, ended_at, \
-             steps_through, steps_weight, steps_full, machine, host, spending, story) \
+             steps_through, steps_weight, steps_full, machine, host, spending, story, \
+             pipeline) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-             ?17, ?18, ?19, ?20) \
+             ?17, ?18, ?19, ?20, ?21) \
              ON CONFLICT (project_id, run) DO UPDATE SET member_id = excluded.member_id, \
              seq = excluded.seq, state = excluded.state, held_up = excluded.held_up, \
              round = excluded.round, checks_passed = excluded.checks_passed, \
@@ -241,7 +243,7 @@ impl RunRows for SqliteTx {
              ended_at = excluded.ended_at, steps_through = excluded.steps_through, \
              steps_weight = excluded.steps_weight, steps_full = excluded.steps_full, \
              machine = excluded.machine, host = excluded.host, spending = excluded.spending, \
-             story = excluded.story",
+             story = excluded.story, pipeline = excluded.pipeline",
         )
         .bind(int(project.get())?)
         .bind(run.run.as_str())
@@ -262,7 +264,8 @@ impl RunRows for SqliteTx {
         .bind(machine.map(|machine| machine.id.as_str()))
         .bind(machine.map(|machine| machine.host.as_str()))
         .bind(run.report.spending.as_ref().map(json).transpose()?)
-        .bind(run.report.story.as_ref().map(json).transpose()?);
+        .bind(run.report.story.as_ref().map(json).transpose()?)
+        .bind(run.report.pipeline.as_ref().map(json).transpose()?);
         self.run(statement).await?;
         let gone = sqlx::query("DELETE FROM run_items WHERE project_id = ?1 AND run = ?2")
             .bind(int(project.get())?)

@@ -600,6 +600,7 @@ a.sq:hover { transform: scale(1.2); }
 .rowlist .run { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .run__line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .run__why { overflow-wrap: anywhere; }
+.run__facts, .agent__facts > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .run__command { white-space: nowrap; }
 .order { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .order + .rowlist { margin-top: 10px; }

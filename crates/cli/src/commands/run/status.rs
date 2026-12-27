@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use serde::Serialize;
 use tokio::sync::OnceCell;
 
 use yw_client::credentials::CredentialKey;
@@ -9,12 +10,56 @@ use yw_client::state::StateDir;
 
 use super::super::item_files;
 use super::super::journal::Journal;
+use super::super::journal::envelope::{NewerRun, Unread};
+use super::super::journal::record::Record;
 use super::super::report::{LAST_WORD, ReportedWork, SETTLING, is_due};
 use super::reviewed::{Seen, waits_for_a_review};
-use super::telling::{line, summary, write_stages};
+use super::telling::{
+    NewerSummary, Summary, line, newer_line, newer_summary, summary, write_stages,
+};
 use super::{principal, printed};
 use crate::context::Context;
 use crate::failure::Failure;
+
+/// A run that the listing names.
+enum Listed {
+    Run(Box<Record>),
+    /// One of a newer yw, which is left as it is and of which the server is told nothing.
+    Newer(NewerRun),
+}
+
+/// What a program reads of a listed run.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ListedSummary<'a> {
+    Run(Summary<'a>),
+    Newer(NewerSummary<'a>),
+}
+
+impl Listed {
+    fn run(record: Record) -> Self {
+        Self::Run(Box::new(record))
+    }
+
+    fn summary(&self) -> ListedSummary<'_> {
+        match self {
+            Self::Run(record) => ListedSummary::Run(summary(record)),
+            Self::Newer(newer) => ListedSummary::Newer(newer_summary(newer)),
+        }
+    }
+
+    fn text(&self) -> String {
+        match self {
+            Self::Run(record) => {
+                let mut shown = line(record);
+                shown.push('\n');
+                write_stages(&mut shown, record);
+                shown
+            }
+            Self::Newer(newer) => newer_line(newer) + "\n",
+        }
+    }
+}
 
 /// Lists the runs on this machine, settles each whose pull request was merged or closed, and tells
 /// the server where the runs stand of which it has not heard.
@@ -39,13 +84,21 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         let state = StateDir::new(locations.state_dir(), &key);
         Journal::all(state.runs(), &principal(ctx))
     });
-    let mut records = Vec::new();
+    let mut listed = Vec::new();
     // Asked for by the first run that needs it, and once: a server away for one is away for all.
     let connection = OnceCell::new();
     let mut patience = LAST_WORD;
     for journal in journals {
-        let Ok(mut current) = journal.read() else {
-            continue;
+        let mut current = match journal.read() {
+            Ok(record) => record,
+            Err(Unread::Newer(newer)) => {
+                listed.push(Listed::Newer(newer));
+                continue;
+            }
+            Err(Unread::Broken(error)) => {
+                tracing::debug!(%error, run = %journal.key(), "a run's journal could not be read");
+                continue;
+            }
         };
         if journal.driver().is_none() {
             current.interrupt_stage();
@@ -63,7 +116,7 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
             .flatten();
         // The process whose turn it is needs the hold on the run next, and says all that is due.
         if waits && turn.is_none() {
-            records.push(current);
+            listed.push(Listed::run(current));
             continue;
         }
         let seen = if waits {
@@ -73,7 +126,7 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
             None
         };
         if seen.is_none() && (patience.is_zero() || !is_due(&journal, &current)) {
-            records.push(current);
+            listed.push(Listed::run(current));
             continue;
         }
         // What was seen is not lost to a process that only tells the server of the run.
@@ -85,12 +138,12 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
         let driving = match journal.settle_within(held_for).await {
             Ok(Some(driving)) => driving,
             Ok(None) => {
-                records.push(current);
+                listed.push(Listed::run(current));
                 continue;
             }
             Err(error) => {
                 tracing::debug!(error = %error, "a run's journal could not be locked");
-                records.push(current);
+                listed.push(Listed::run(current));
                 continue;
             }
         };
@@ -111,23 +164,15 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
                 patience = ReportedWork::new(connection, &journal, driving).finish(patience);
             }
         }
-        records.push(record);
+        listed.push(Listed::run(record));
     }
-    let summaries: Vec<_> = records.iter().map(summary).collect();
+    let summaries: Vec<_> = listed.iter().map(Listed::summary).collect();
     ctx.printer.show(&summaries, || {
-        if records.is_empty() {
+        if listed.is_empty() {
             return "No runs on this machine.".to_owned();
         }
-        records
-            .iter()
-            .map(|record| {
-                let mut shown = line(record);
-                shown.push('\n');
-                write_stages(&mut shown, record);
-                shown
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        let texts: Vec<_> = listed.iter().map(Listed::text).collect();
+        texts.join("\n")
     });
     Ok(())
 }

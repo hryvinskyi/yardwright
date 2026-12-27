@@ -9,10 +9,18 @@ import { machine, pair } from './kanban-sample.js';
  * @param {string | null} profile
  * @returns {import('../src/kanban-control.js').Pair}
  */
-const absent = (profile) => ({ profile, does: null, reviews: null, why: 'None is installed.' });
+const absent = (profile) => ({ profile, does: null, reviews: null, unreviewed: null, why: 'None is installed.' });
 
 test('two agents are told by their programs, with the model and the effort they are given', () => {
   assert.deepEqual(pairWords(pair('quick', 'example-1')), ['Work: Some Agent · example-1', 'Review: Other Agent · high']);
+});
+
+test('where nobody reviews the work the second line says so, and why when a review was asked for', () => {
+  const second = (/** @type {string | null} */ unreviewed) => pairWords({
+    profile: null, does: { program: 'Some Agent', model: null, effort: null }, reviews: null, unreviewed, why: null,
+  })[1];
+  assert.equal(second(null), 'Review: nobody');
+  assert.equal(second('None is installed.'), 'Review: nobody, so a run that has a review cannot start. None is installed.');
 });
 
 test('agents are a choice where a machine names more than one pair, or names the chosen one no more', () => {

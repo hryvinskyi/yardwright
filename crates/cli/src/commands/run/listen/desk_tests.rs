@@ -109,3 +109,43 @@ fn a_run_another_checkouts_listener_has_just_begun_takes_a_place_on_the_machine(
     begun.say(&Word::refused("The pool is full.")).unwrap();
     assert_eq!(room(), 2, "nothing came of it");
 }
+
+#[test]
+fn a_run_that_a_newer_yw_wrote_down_is_neither_over_nor_at_rest_and_an_order_about_it_says_why() {
+    let state = tempfile::tempdir().unwrap();
+    let mut desk = desk(state.path());
+    let run = RunKey::parse("r-00000000000b").unwrap();
+    let head = serde_json::json!({
+        "contract": 2, "run": run, "item": 42, "state": "stopped", "pipeline": "bug", "record": {},
+    });
+    let journal = state
+        .path()
+        .join("runs")
+        .join(run.as_str())
+        .join("run.json");
+    yw_client::private_file::write(&journal, &head.to_string(), &Principal::from_env(&|_| None))
+        .unwrap();
+
+    desk.look();
+    let here = desk.look();
+    let stands = RunHere {
+        standing: Standing::Unreadable,
+        driven: false,
+    };
+    assert_eq!(here.runs.get(&run), Some(&stands));
+    assert!(here.resting().all().is_empty());
+
+    let id = RunOrderId(8);
+    let wanted = Wanted::Resume { run };
+    let kept = Kept {
+        listener: token('a'),
+        wanted: wanted.clone(),
+    };
+    let dir = OrderDir::of(&state.path().join("run-orders"), id);
+    dir.write(&kept).unwrap();
+    desk.begin(id, &wanted);
+    let Some(Word::Refused { refusal, .. }) = dir.word() else {
+        panic!("{:?}", dir.word());
+    };
+    assert!(refusal.why.contains("needs a newer yw"), "{refusal:?}");
+}

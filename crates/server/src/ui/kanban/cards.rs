@@ -19,6 +19,7 @@ use yw_domain::item::{Hold, ItemState, Stage};
 use yw_domain::review::ClaimState;
 use yw_domain::run::changes::ChangesTally;
 use yw_domain::run::listener::RunMachine;
+use yw_domain::run::pipeline::PipelinePlace;
 use yw_domain::run::{KeptRun, RunKey, RunStanding, RunState, run_of_claim};
 
 use crate::ui::claims::classify::finished;
@@ -168,6 +169,8 @@ pub(super) struct RunTag {
     /// Where it stands.
     #[serde(flatten)]
     pub standing: RunStanding,
+    /// The step of its pipeline it stands on; `None` when it follows the usual order.
+    pub pipeline: Option<PipelinePlace>,
     /// The machine it works on; only its own member is told.
     pub machine: Option<RunMachine>,
     /// When it was started.
@@ -194,6 +197,7 @@ impl RunTag {
         Self {
             run: run.run.clone(),
             standing: run.report.standing,
+            pipeline: run.report.pipeline.clone(),
             machine: run.report.machine.clone(),
             started: moment(run.started_at, now),
             changed: run.changed.map(|changed| changed.tally),

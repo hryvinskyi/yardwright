@@ -83,6 +83,7 @@ test('the output shown unasked says most: what works now, then what failed in th
   const first = (...outputs) => firstToShow(outputs)?.number;
   assert.equal(first(failedBefore, failed, works, output(5, { round: 2, end: null, stream: 'err' })), 4);
   assert.equal(first(failedBefore, output(2, { round: 2 }), failed, output(6, { round: 2 })), 3);
+  assert.equal(first(output(1, { end: 'unexpected_pass' }), output(2, { end: 'expected_failure' }), output(3)), 1);
   assert.equal(first(failedBefore, output(2, { round: 2 })), 2);
   assert.equal(first(), undefined);
 });

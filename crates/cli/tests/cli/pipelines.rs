@@ -1,0 +1,90 @@
+//! `yw run pipelines`: what a run in a checkout can follow, and where its run settings lead.
+
+use std::process::{Command, Output};
+
+use serde_json::json as fields;
+
+use crate::support::{API_REMOTE, json, make_checkout, status, text, write};
+
+const QUICK: &str = "contract = 1\ntitle = \"No review\"\n\
+    [[steps]]\nname = \"write\"\ndoes = \"work\"\n\
+    [[steps]]\nname = \"checks\"\ndoes = \"checks\"\n";
+
+#[test]
+fn every_pipeline_is_listed_and_where_the_settings_lead_with_why_one_cannot_be_followed() {
+    let place = tempfile::tempdir().unwrap();
+    let api = place.path().join("api");
+    // Nobody is signed in, no server answers there, and no `gh` is on the path.
+    make_checkout(&api, "http://127.0.0.1:9", "acme", Some("api"), API_REMOTE);
+    let yw = |args: &[&str]| -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_yw"));
+        command
+            .current_dir(&api)
+            .env_clear()
+            .env("HOME", place.path());
+        command.args(args).output().unwrap()
+    };
+    write(&api, ".git/yw/pipelines/quick.toml", QUICK);
+    let unjudged = QUICK.replace("does = \"checks\"", "does = \"review\"");
+    write(&api, ".git/yw/pipelines/unjudged.toml", &unjudged);
+
+    let unset = yw(&["--json", "run", "pipelines"]);
+    assert_eq!(status(&unset), 0);
+    let unset = json(&unset);
+    assert_eq!(unset["pipelines"].as_array().unwrap().len(), 3, "{unset}");
+    let why = unset["unusable_settings"].as_str().unwrap();
+    assert!(why.contains("run.toml does not exist"), "{why}");
+
+    write(
+        &api,
+        ".git/yw/run.toml",
+        "[run]\npipeline = 'quick'\n[[run.checks]]\nname = 'tests'\ncommand = 'true'\n\
+         [[run.pipelines]]\nlabel = 'bug'\nuse = 'gone'\n",
+    );
+    let rule = "step 'write': a step of checks comes right after each step that does work";
+    let listed = yw(&["--json", "run", "pipelines"]);
+    assert_eq!(status(&listed), 0);
+    let mut listed = json(&listed);
+    let directory = listed["directory"].take();
+    assert!(
+        directory.as_str().unwrap().ends_with(".git/yw/pipelines"),
+        "{directory}"
+    );
+    let step = |name: &str, does: &str| fields!({"name": name, "does": does});
+    assert_eq!(
+        listed,
+        fields!({
+            "directory": null,
+            "pipelines": [
+                {
+                    "name": "feature", "file": null, "unfit": null,
+                    "title": "Work, the required checks and a review",
+                    "steps": [step("work", "work"), step("checks", "checks"), step("review", "review")],
+                },
+                {
+                    "name": "quick", "file": "quick.toml", "unfit": null, "title": "No review",
+                    "steps": [step("write", "work"), step("checks", "checks")],
+                },
+                {
+                    "name": "unjudged", "file": "unjudged.toml", "unfit": rule, "title": null,
+                    "steps": [],
+                },
+            ],
+            "rows": [
+                {"label": "bug", "pipeline": "gone", "unfit": "there is no gone.toml"},
+                {"label": null, "pipeline": "quick", "unfit": null},
+            ],
+            "unusable_settings": null,
+        })
+    );
+    let listed = text(&yw(&["run", "pipelines"]).stdout);
+    for part in [
+        "work, checks, review",
+        "quick: No review",
+        "write (work), checks",
+        rule,
+        "there is no gone.toml",
+    ] {
+        assert!(listed.contains(part), "{listed}");
+    }
+}

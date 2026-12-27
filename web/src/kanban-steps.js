@@ -28,7 +28,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  *   | { kind: 'edited', call: string | null, path: string, change: FileChange, diff: StepText | null }
  *   | { kind: 'helper_started', helper: string, role: string, title: string, task: StepText }
  *   | { kind: 'helper_ended', helper: string, state: HelperEnd, summary: StepText | null }
- *   | { kind: 'checked', name: string, passed: boolean, output: StepText, whole: number | null }
+ *   | { kind: 'checked', name: string, passed: boolean, hadToFail: boolean, output: StepText, whole: number | null }
  *   | { kind: 'asked', text: StepText }
  *   | { kind: 'told', text: StepText }
  *   | { kind: 'cut_off' }
@@ -159,6 +159,7 @@ const BODIES = {
     kind: 'checked',
     name: text(raw.name, `${path}.name`),
     passed: flag(raw.passed, `${path}.passed`),
+    hadToFail: raw.had_to_fail === undefined ? false : flag(raw.had_to_fail, `${path}.had_to_fail`),
     output: stepText(raw.output, `${path}.output`),
     whole: raw.whole === undefined ? null : id(raw.whole, `${path}.whole`),
   }),

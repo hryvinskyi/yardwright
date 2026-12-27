@@ -1,5 +1,5 @@
-//! The file the run settings are read from, with the profiles it names: other agents for the two
-//! roles of a run, to choose when it starts.
+//! The file the run settings are read from, with what a run chooses from when it starts: the profiles,
+//! which are other agents for its two roles, and the pipelines.
 
 use std::collections::BTreeMap;
 
@@ -8,6 +8,7 @@ use serde::Deserialize;
 use yw_domain::run::agents::{ProfileName, Profiles};
 use yw_run::AgentProfile;
 
+use super::choice::Pipelines;
 use super::{File, ProfileTable, RunSettings, SettingsError};
 
 /// What the file says.
@@ -16,6 +17,7 @@ pub struct RunFile {
     /// How a run works that names no profile.
     pub settings: RunSettings,
     profiles: BTreeMap<ProfileName, Roles>,
+    pipelines: Result<Pipelines, SettingsError>,
 }
 
 /// The agents of a profile; `None` for a role it leaves as it is.
@@ -85,7 +87,8 @@ impl RunFile {
     /// Parses the file's text.
     ///
     /// # Errors
-    /// [`SettingsError`] naming the first rule broken.
+    /// [`SettingsError`] naming the first rule broken. One that what it says of pipelines breaks is told
+    /// by [`Self::pipelines`].
     pub fn parse(text: &str) -> Result<Self, SettingsError> {
         let file: File = toml::from_str(text)
             .map_err(|error| SettingsError::Form(error.message().to_owned()))?;
@@ -98,10 +101,21 @@ impl RunFile {
             let roles = roles.parse(&name)?;
             Ok((name, roles))
         });
+        let pipelines = Pipelines::read(table.pipeline.take(), table.pipelines.take());
         Ok(Self {
+            pipelines,
             profiles: profiles.collect::<Result<_, SettingsError>>()?,
             settings: RunSettings::of(table)?,
         })
+    }
+
+    /// Which pipeline a run follows that starts. One under way keeps its own, so nothing of it stands
+    /// in the way when these cannot be used.
+    ///
+    /// # Errors
+    /// The first rule that what the file says of them breaks.
+    pub const fn pipelines(&self) -> Result<&Pipelines, &SettingsError> {
+        self.pipelines.as_ref()
     }
 
     /// The names of the profiles, in their order.

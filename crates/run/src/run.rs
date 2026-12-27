@@ -1,5 +1,7 @@
 //! A run and the steps it goes through.
 
+mod place;
+
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -16,8 +18,11 @@ use yw_domain::run::words::SaidToRun;
 
 use crate::limits::{Limit, Limits, Spent};
 use crate::outcome::{Checks, Decision, Review};
+use crate::pipeline::PipelineStep;
 use crate::prompts::Given;
 use crate::state::{Assignment, Failure, State, Unfinished};
+
+use place::{Following, OwnChecks};
 
 /// Where a run's work is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,6 +220,9 @@ pub struct Run {
     checks: Option<Checks>,
     #[serde(default)]
     checked_head: Option<CommitSha>,
+    /// What the commands of a step's own said of the work since the required checks did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    own_checks: Option<OwnChecks>,
     review: Option<Review>,
     /// How many times the agent asked.
     #[serde(default)]
@@ -256,6 +264,10 @@ pub struct Run {
     /// What keeps it from the work of its state, until a person has it go on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     held_up: Option<String>,
+    /// The pipeline it was told to follow and its place there; none for the usual one, where its state
+    /// tells the place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    follows: Option<Following>,
     state: State,
 }
 
@@ -274,6 +286,7 @@ impl Run {
             workplace: None,
             checks: None,
             checked_head: None,
+            own_checks: None,
             review: None,
             asked: 0,
             exchange: None,
@@ -289,14 +302,17 @@ impl Run {
             published: None,
             unfinished: None,
             held_up: None,
+            follows: None,
             state: State::Preparing,
         }
     }
 
     /// The run after `step`, which took `spent`.
     ///
-    /// Work that fails its checks or its review goes back to the agent while a fix round is left,
-    /// and ends the run when none is.
+    /// Its pipeline says what comes next. Work that fails its checks or its review goes back to the
+    /// agent while a fix round is left, and ends the run when none is. Whatever sends work back, it
+    /// goes to the nearest step that does work, where the run stands or before it, and every judge
+    /// after that step judges it again. Passing to the next step that does work uses no fix round.
     ///
     /// An agent that ends before its answer is started again, [`Run::MOST_CUTS`] times in a row at
     /// most. That uses no fix round, and what the agent took counts.
@@ -374,10 +390,10 @@ impl Run {
                     next.bringing = Some(*then);
                     State::Preparing
                 } else if is_settled {
-                    State::Checking
+                    next.pass_on()
                 } else if next.told.is_empty() {
                     next.by_word = false;
-                    State::Rechecking
+                    next.judge_again()
                 } else {
                     State::Implementing(Assignment::Words)
                 }
@@ -405,7 +421,7 @@ impl Run {
                 next.work_changed_from(None);
                 next.by_word = false;
                 next.record_what_was_heard();
-                State::Checking
+                next.pass_on()
             }
             (state @ State::Implementing(assignment), Step::LeftAsItWas)
                 if *assignment != Assignment::Conflicts =>
@@ -449,6 +465,7 @@ impl Run {
                 | State::WaitingForCi(_),
                 Step::Told(said),
             ) if !self.tree_changed() => {
+                next.back_to_work();
                 next.work_on(Some(said));
                 State::Implementing(Assignment::Words)
             }
@@ -458,14 +475,15 @@ impl Run {
                 next.workplace = Some(up.place);
                 next.bringing = up.brings;
                 next.agent_head = None;
+                next.back_to_work();
                 next.work_on(up.said);
                 State::Preparing
             }
             (State::Checking | State::Rechecking, Step::Checked(checks)) => {
                 let passed = checks.passed();
-                next.checks = Some(checks);
+                next.keep_what_was_checked(checks);
                 if passed {
-                    State::Reviewing
+                    next.pass_on()
                 } else {
                     next.back_to_the_agent(Assignment::FailedChecks)
                 }
@@ -474,17 +492,19 @@ impl Run {
                 let decision = review.decision();
                 next.review = Some(review);
                 match decision {
-                    Decision::Approve => State::Publishing,
+                    Decision::Approve => next.pass_on(),
                     Decision::Revise => next.back_to_the_agent(Assignment::Findings),
                 }
             }
             (State::Publishing, Step::Rebased(base)) => {
                 next.work_changed_from(Some(base));
-                State::Rechecking
+                next.judge_again()
             }
-            (State::Reviewing | State::Publishing, Step::Recheck) => {
+            (State::Checking | State::Reviewing | State::Publishing, Step::Recheck)
+                if self.stands_on_proven_work() =>
+            {
                 next.work_changed_from(None);
-                State::Rechecking
+                next.judge_again()
             }
             (State::Publishing, Step::Published(pr)) => {
                 next.published = Some(pr.clone());
@@ -501,7 +521,7 @@ impl Run {
                 if checks.passed() {
                     State::WaitingForPerson(pr.clone())
                 } else {
-                    next.checks = Some(checks);
+                    next.keep_what_was_checked(checks);
                     next.back_to_the_agent(Assignment::RefusedOnForge)
                 }
             }
@@ -551,6 +571,9 @@ impl Run {
         if !next.state.is_working() {
             next.held_up = None;
         }
+        if !next.state.is_open() {
+            next.leave_the_steps();
+        }
         Ok(next)
     }
 
@@ -562,6 +585,7 @@ impl Run {
         }
         self.checks = None;
         self.checked_head = None;
+        self.own_checks = None;
         self.review = None;
     }
 
@@ -654,17 +678,6 @@ impl Run {
         self.agent_head = Some(head);
     }
 
-    /// The state of work that goes back with `assignment`: one fix round used, or the run's end
-    /// when none is left.
-    fn back_to_the_agent(&mut self, assignment: Assignment) -> State {
-        if self.fixes == self.limits.fix_rounds() {
-            return State::Failed(Failure::NoRoundsLeft);
-        }
-        self.by_word = false;
-        self.fixes += 1;
-        State::Implementing(assignment)
-    }
-
     /// The run's key.
     pub const fn key(&self) -> &RunKey {
         &self.key
@@ -721,8 +734,9 @@ impl Run {
         self.workplace.as_ref()
     }
 
-    /// What the checks said of the work as it is; none while the work is newer than they are. While
-    /// the agent fixes the work, what they said of the work it fixes.
+    /// What the required checks said of the work as it is; none while the work is newer than they are.
+    /// While the agent fixes the work, what they said of the work it fixes. The commands of a step's own
+    /// never change it.
     pub const fn checks(&self) -> Option<&Checks> {
         self.checks.as_ref()
     }
@@ -730,13 +744,6 @@ impl Run {
     /// The commit that passed the current checks, if those checks were scoped to a commit.
     pub const fn checked_head(&self) -> Option<&CommitSha> {
         self.checked_head.as_ref()
-    }
-
-    /// Records the commit proven by the successful checks that just finished.
-    pub fn record_checked_head(&mut self, head: CommitSha) {
-        if self.state == State::Reviewing && self.checks.as_ref().is_some_and(Checks::passed) {
-            self.checked_head = Some(head);
-        }
     }
 
     /// What the reviewer said of the work as checked.
@@ -791,7 +798,10 @@ impl Run {
     /// What its agent is given for the work of its state.
     pub fn given(&self) -> Given<'_> {
         Given {
-            checks: self.checks(),
+            instructions: self.step_now().and_then(PipelineStep::instructions),
+            unreviewed: !self.pipeline().has_review(),
+            checks: self.last_checks(),
+            expect: self.expected(),
             review: self.review(),
             exchange: self.exchange(),
             said: self.told(),

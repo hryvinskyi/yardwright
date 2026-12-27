@@ -37,7 +37,8 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// What a pull request was opened against, and whether as a draft, is left in `opened`. `gh` is not
 /// signed in while a file `signed-out` is there.
 /// A file `crash-base` ends the run's process once the forge has taken its request, once. The merge
-/// does not land while a file `base-waits` is there.
+/// does not land while a file `base-waits` is there. An issue has the labels in the file
+/// `labels-<number>`, a line each, whatever repository it is of; GitHub knows none without that file.
 const GH: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 if [ "$1 $2" = 'auth token' ]; then [ ! -f "$here/signed-out" ]; exit; fi
@@ -208,6 +209,10 @@ case "$method $endpoint" in
   printf 'HTTP/2 200 OK\r\n\r\n[{"name":"existing"},{"name":"factory"}]' ;;
 "GET repos/acme/api/issues/31"|"GET repos/acme/api/issues/32")
   printf 'HTTP/2 200 OK\r\n\r\n{"number":%s}' "${endpoint##*/}" ;;
+"GET repos/"*"/issues/"*)
+  n=${endpoint##*/}
+  if [ ! -f "$here/labels-$n" ]; then answer '404 Not Found' '{}'; exit 1; fi
+  answer '200 OK' "{\"number\":$n,\"labels\":[$(sed 's/.*/{"name":"&"}/' "$here/labels-$n" | paste -sd, -)]}" ;;
 *) exit 2 ;;
 esac
 "#;

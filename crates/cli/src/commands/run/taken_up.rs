@@ -71,7 +71,7 @@ pub(super) async fn take_up(
         ));
     }
     let settings = saved_settings(record, &checkout_of(record)?)?;
-    let programs = programs(&settings, ctx)?;
+    let programs = programs(&settings, is_reviewed(record), ctx)?;
     pin_policy(journal, record, &settings, Some(&programs))?;
     verify_claims(connection, record).await?;
 

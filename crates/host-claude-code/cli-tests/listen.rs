@@ -6,6 +6,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 
 use serde_json::json;
+use yw_client::checkout::Checkout;
+use yw_client::credentials::CredentialKey;
+use yw_client::private_file::{self, Principal};
+use yw_client::state::StateDir;
 use yw_domain::member::Role;
 use yw_test_server::Browser;
 
@@ -16,6 +20,8 @@ use super::*;
 mod opened_trees;
 #[path = "outputs.rs"]
 mod outputs;
+#[path = "pipeline_orders.rs"]
+mod pipeline_orders;
 
 /// How long anything a test waits for may take.
 const PATIENCE: Duration = Duration::from_secs(90);
@@ -114,6 +120,13 @@ struct Listener {
 impl Listener {
     /// Starts to listen in the checkout, and waits until it does.
     fn start(lab: &Lab, options: &[&str]) -> Self {
+        let mut listener = Self::begin(lab, options);
+        listener.says("Listening on ");
+        listener
+    }
+
+    /// Starts the command that listens, which may refuse to.
+    fn begin(lab: &Lab, options: &[&str]) -> Self {
         let args = [&["run", "listen"][..], options].concat();
         let mut child = lab
             .process(&args)
@@ -132,13 +145,11 @@ impl Listener {
                 }
             }
         });
-        let mut listener = Self {
+        Self {
             child,
             printed,
             reads: Some(reads),
-        };
-        listener.says("Listening on ");
-        listener
+        }
     }
 
     fn printed(&self) -> MutexGuard<'_, String> {
@@ -732,6 +743,41 @@ fn a_run_whose_claim_is_refused_ends_and_says_who_is_in_the_way() {
     let key = run.file_name().unwrap().to_str().unwrap().to_owned();
     assert!(state_of(&lab, &key).get("failed").is_some());
     assert_eq!(lab.calls("implement"), 0);
+}
+
+#[test]
+fn an_item_whose_run_a_newer_yw_wrote_down_here_gets_no_second_run() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let (_, item) = new_item(&lab, 212);
+    let config = Checkout::discover(&lab.api).unwrap().unwrap();
+    let project = CredentialKey {
+        server: config.config().server.clone(),
+        project: "acme".parse().unwrap(),
+    };
+    let state = StateDir::new(&lab.root.path().join("alice/state"), &project);
+    let run = "r-0123456789ab";
+    let newer = json!({
+        "contract": 2, "run": run, "item": item, "state": "stopped", "pipeline": "bug",
+    });
+    let journal = state.runs().join(run).join("run.json");
+    private_file::write(
+        &journal,
+        &newer.to_string(),
+        &Principal::from_env(&|_| None),
+    )
+    .unwrap();
+    let _listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    ask_to_start(&browser, item, &[]);
+
+    let why = refusal(&browser, item)["why"].clone();
+    let why = why.as_str().unwrap();
+    assert!(
+        why.contains(run) && why.contains("needs a newer yw"),
+        "{why}"
+    );
+    assert_eq!(runs(&lab), [state.runs().join(run)]);
 }
 
 #[test]

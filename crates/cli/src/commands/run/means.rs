@@ -1,0 +1,243 @@
+//! What a run of a checkout works with: its settings, where its pull requests go, the pipeline it
+//! follows and the programs of its agents. All of it that is known before the item is, is checked
+//! before anything is asked of the server.
+
+use yw_client::api::Item;
+use yw_domain::run::pipeline::PipelineName;
+use yw_run::Pipeline;
+use yw_run_local::{PipelineChoice, Pipelines, RunFile};
+
+use super::super::agents::{Proofs, Unusable};
+use super::super::diagnostics::pipelines;
+use super::super::pipelines::{Descriptions, Rows};
+use super::super::reconcile::named_issue;
+use super::*;
+
+/// The checkout around the directory a command runs in, by its git directories and its main work
+/// tree.
+pub(in crate::commands::run) fn checkout_here(
+    ctx: &Context,
+) -> Result<(GitDirs, PathBuf), Failure> {
+    let dirs = GitDirs::around(&ctx.cwd).ok_or_else(|| {
+        Failure::config(
+            "no_checkout",
+            "Run yw run in a checkout of the repository the item is about.",
+        )
+    })?;
+    let checkout = dirs
+        .main_work_tree()
+        .unwrap_or_else(|| dirs.work_tree().to_path_buf());
+    Ok((dirs, checkout))
+}
+
+/// What a run that starts works with.
+pub(super) struct Means {
+    pub(super) checkout: PathBuf,
+    pub(super) settings: RunSettings,
+    pub(super) destination: Destination,
+    pub(super) follows: Follows,
+}
+
+/// The pipeline of a run, and the programs that its steps need.
+pub(super) struct Followed {
+    pub(super) pipeline: Pipeline,
+    pub(super) programs: Programs<'static>,
+}
+
+/// Which pipeline a run follows, as far as that is known without its item.
+pub(super) enum Follows {
+    /// This one.
+    Known(Box<Followed>),
+    /// The labels of the item say, by the rows of the file.
+    ByLabels {
+        pipelines: Pipelines,
+        descriptions: Descriptions,
+    },
+}
+
+impl Means {
+    /// What a run started here works with: from the branch `base` when one is given, else from the
+    /// one the settings name, with the agents of `profile` when one is named, and by `pipeline` when
+    /// one is.
+    pub(super) fn here(
+        ctx: &Context,
+        base: Option<&BranchName>,
+        profile: Option<&ProfileName>,
+        pipeline: Option<&PipelineName>,
+    ) -> Result<Self, Failure> {
+        let (dirs, checkout) = checkout_here(ctx)?;
+        let file = usable_file(&dirs)?;
+        let pipelines = pipelines(&dirs, &file)?.clone();
+        let mut settings = chosen(file, profile)?;
+        require_pool(&dirs, settings.worktree)?;
+        let descriptions = Descriptions::of(&dirs);
+        let follows = match pipelines.choice(pipeline) {
+            PipelineChoice::Known(name) => {
+                let followed = Followed::by(&name, &descriptions, &settings, ctx)?;
+                Follows::Known(Box::new(followed))
+            }
+            PipelineChoice::ByLabels => Follows::ByLabels {
+                pipelines,
+                descriptions,
+            },
+        };
+        let trees = Trees::new(&checkout, &runs_root(&checkout));
+        if let Some(base) = base {
+            settings.base = trees.beside(&settings.base, base).map_err(|error| {
+                Failure::config("unreadable_remotes", sentence(&error.to_string()))
+                    .telling(sentence(error.diagnostic()))
+            })?;
+        }
+        let destination = destination(&trees, &settings)?;
+        Ok(Self {
+            checkout,
+            settings,
+            destination,
+            follows,
+        })
+    }
+}
+
+impl Followed {
+    /// The pipeline `name` and the programs for it by `settings`.
+    fn by(
+        name: &PipelineName,
+        descriptions: &Descriptions,
+        settings: &RunSettings,
+        ctx: &Context,
+    ) -> Result<Self, Failure> {
+        let pipeline = descriptions.named(name)?;
+        let programs = programs(settings, pipeline.has_review(), ctx)?;
+        Ok(Self { pipeline, programs })
+    }
+}
+
+impl Follows {
+    /// The pipeline of a run of `item` with these `settings`. The forge is asked for the labels of the
+    /// item only where they decide.
+    ///
+    /// # Errors
+    /// A [`Failure`] when the labels cannot be read, when no run can follow the pipeline they lead to,
+    /// and when a program for it cannot be used.
+    pub(super) async fn of(
+        self,
+        item: &Item,
+        checkout: &Path,
+        settings: &RunSettings,
+        ctx: &Context,
+    ) -> Result<Followed, Failure> {
+        match self {
+            Self::Known(followed) => Ok(*followed),
+            Self::ByLabels {
+                pipelines,
+                descriptions,
+            } => {
+                let labels = labels(item, checkout).await?;
+                let name = pipelines.by_labels(&labels);
+                Followed::by(&name, &descriptions, settings, ctx)
+            }
+        }
+    }
+}
+
+/// The labels of the item's issue, read as the person signed in to `gh`; none for an item without
+/// one.
+async fn labels(item: &Item, checkout: &Path) -> Result<Vec<String>, Failure> {
+    let Some(reference) = &item.external_ref else {
+        return Ok(Vec::new());
+    };
+    let Some((repo, number)) = named_issue(reference) else {
+        return Ok(Vec::new());
+    };
+    let forge = GhForge::new(Path::new(GH), checkout);
+    // It waits for a process.
+    let read = tokio::task::spawn_blocking(move || forge.issue_labels(&repo, number)).await;
+    let why = match read {
+        Ok(Ok(labels)) => return Ok(labels),
+        Ok(Err(error)) => error.to_string(),
+        Err(error) => {
+            tracing::debug!(%error, "reading the labels of an issue was cut short");
+            "the reading was cut short".to_owned()
+        }
+    };
+    let id = item.id;
+    Err(Failure::refused(
+        "issue_labels_unread",
+        format!(
+            "The run of work item #{id} was not started: the labels of {reference} choose its pipeline and could not be read: {why}. To start it without asking GitHub, name the pipeline: yw run {id} --pipeline <name>."
+        ),
+    )
+    .telling(format!(
+        "The labels of {reference} choose the pipeline of a run of #{id} and could not be read from GitHub, so the run was not started."
+    )))
+}
+
+/// A checkout in which a run can start.
+pub(in crate::commands::run) struct Ready {
+    /// Its main work tree.
+    pub(in crate::commands::run) checkout: PathBuf,
+    /// What to know of the runs that cannot start in it, though others can.
+    pub(in crate::commands::run) amiss: Vec<String>,
+}
+
+/// Makes the checks of [`start`] that need no item: for a pipeline the settings can lead to, and with
+/// the agents a run usually has or those of any profile.
+///
+/// # Errors
+/// The [`Failure`] a run that names neither would end with, when none can start here.
+pub(in crate::commands::run) fn ready(ctx: &Context) -> Result<Ready, Failure> {
+    let (dirs, checkout) = checkout_here(ctx)?;
+    let file = usable_file(&dirs)?;
+    require_pool(&dirs, file.settings.worktree)?;
+    let rows = Rows::of(&dirs, pipelines(&dirs, &file)?);
+    if let Some(refusal) = rows.refusal() {
+        return Err(refusal);
+    }
+    let mut proofs = Proofs::default();
+    if let Some(why) = refused(&file, |settings| {
+        unusable(&mut proofs, settings, &rows, ctx)
+    }) {
+        return Err(why.into());
+    }
+    let trees = Trees::new(&checkout, &runs_root(&checkout));
+    destination(&trees, &file.settings)?;
+    let mut amiss = rows.amiss();
+    if rows.reviews().any(|reviewed| reviewed)
+        && let Some(why) = refused(&file, |settings| proofs.usable(settings, true, ctx).err())
+    {
+        let why = Failure::from(why).message;
+        amiss.push(format!("No run with a review can start here. {why}"));
+    }
+    Ok(Ready { checkout, amiss })
+}
+
+/// Why nobody the file names is fit by `unfit`, told by those a run usually has; none when they are,
+/// or those of a profile.
+fn refused(
+    file: &RunFile,
+    mut unfit: impl FnMut(&RunSettings) -> Option<Unusable>,
+) -> Option<Unusable> {
+    let usual = unfit(&file.settings)?;
+    let mut others = file.profiles().filter_map(|name| file.with(name));
+    let nobody = !others.any(|settings| unfit(&settings).is_none());
+    nobody.then_some(usual)
+}
+
+/// Why no run by any of the `rows` can work with the agents of `settings`; none when one can.
+fn unusable(
+    proofs: &mut Proofs,
+    settings: &RunSettings,
+    rows: &Rows,
+    ctx: &Context,
+) -> Option<Unusable> {
+    let mut first = None;
+    for reviewed in rows.reviews() {
+        match proofs.usable(settings, reviewed, ctx) {
+            Ok(()) => return None,
+            Err(why) => {
+                first.get_or_insert(why);
+            }
+        }
+    }
+    first
+}

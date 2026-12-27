@@ -4,24 +4,62 @@ use serde_json::json;
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
-use yw_run::{Limits, Run, RunKey, Spent, Step, Workplace};
+use yw_run::{Limits, Pipeline, Run, RunKey, Spent, Step, Workplace};
 
 use super::journal::record::Record;
 
 /// The record of a run of item 1, with item 2 beside it, after `steps`.
 pub(super) fn record(steps: Vec<Step>, safe: bool) -> Record {
-    let place = Workplace {
-        tree: "tree".into(),
-        branch: BranchName::parse("alice/1-work").unwrap(),
-        base: CommitSha::parse(&"a".repeat(40)).unwrap(),
-    };
-    record_at(place, "widgets", steps, safe)
+    record_at(place(), "widgets", steps, safe)
 }
 
 /// The same of a run that works at `place`, in the repository of `checkout`.
 pub(super) fn record_at(place: Workplace, checkout: &str, steps: Vec<Step>, safe: bool) -> Record {
+    record_of(new_run(), place, checkout, steps, safe)
+}
+
+/// The record of a run that follows a pipeline of its own. After its last work come the required
+/// checks and two steps with commands of their own.
+pub(super) fn followed(steps: Vec<Step>) -> Record {
+    let own = |name: &str, expect: &str| {
+        json!({
+            "name": name, "does": "checks", "expect": expect,
+            "run": [{"name": name, "command": format!("make {name}")}],
+        })
+    };
+    let work = |name: &str| json!({"name": name, "does": "work", "instructions": "Do this part."});
+    let pipeline: Pipeline = serde_json::from_value(json!({
+        "name": "bug", "title": "A failing test first",
+        "steps": [
+            work("reproduce"), own("red", "fail"), work("fix"),
+            {"name": "checks", "does": "checks"}, own("style", "pass"), own("links", "pass"),
+            {"name": "review", "does": "review"},
+        ],
+    }))
+    .unwrap();
+    record_of(
+        new_run().following(pipeline),
+        place(),
+        "widgets",
+        steps,
+        true,
+    )
+}
+
+fn place() -> Workplace {
+    Workplace {
+        tree: "tree".into(),
+        branch: BranchName::parse("alice/1-work").unwrap(),
+        base: CommitSha::parse(&"a".repeat(40)).unwrap(),
+    }
+}
+
+fn new_run() -> Run {
     let limits = Limits::new(time::Duration::HOUR, 3, None).unwrap();
-    let new = Run::new(RunKey::parse("r-0123456789ab").unwrap(), ItemId(1), limits);
+    Run::new(RunKey::parse("r-0123456789ab").unwrap(), ItemId(1), limits)
+}
+
+fn record_of(new: Run, place: Workplace, checkout: &str, steps: Vec<Step>, safe: bool) -> Record {
     let run = std::iter::once(Step::Prepared(place))
         .chain(steps)
         .fold(new, |run, step| run.after(step, Spent::default()).unwrap());

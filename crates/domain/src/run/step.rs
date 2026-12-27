@@ -456,8 +456,11 @@ pub enum RunStepBody {
     Checked {
         /// The check.
         name: StepLine,
-        /// Whether it passed.
+        /// Whether it ended as it had to.
         passed: bool,
+        /// Whether it had to fail for the work to hold.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        had_to_fail: bool,
         /// What it printed.
         output: StepText,
         /// Where all it printed is among the outputs of the run; `None` when it ran elsewhere.

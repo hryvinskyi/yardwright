@@ -183,6 +183,7 @@ fn run(holder: &str, state: RunState, started: i64, heard: i64) -> NamedRun {
                 machine: None,
                 spending: None,
                 story: None,
+                pipeline: None,
             },
             started_at: NOW - Duration::minutes(started),
             reported_at: NOW - Duration::minutes(heard),

@@ -167,7 +167,7 @@ fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) -> Option<Run
         .filter(|item| named.insert(item.item))
         .take(RunItems::MAX)
         .collect();
-    let checks = run.checks().and_then(|checks| {
+    let checks = run.last_checks().and_then(|checks| {
         let count = |checks: usize| u32::try_from(checks).unwrap_or(u32::MAX);
         let all = checks.all();
         let passed = all.iter().filter(|check| check.passed).count();
@@ -186,6 +186,7 @@ fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) -> Option<Run
         machine: machine.cloned(),
         spending: Some(spending(record)),
         story: record.published_story(),
+        pipeline: run.place_in_pipeline(),
     })
 }
 
@@ -586,6 +587,9 @@ impl Deaf {
 }
 
 #[cfg(test)]
+mod pipeline_tests;
+
+#[cfg(test)]
 mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -597,7 +601,7 @@ mod tests {
     use yw_domain::run::RunState;
     use yw_domain::run::step::{HelperEnd, RunStepBody, StepId, StepLine, StepText};
     use yw_fake_endpoints::{FakeHttp, HttpAnswer, HttpRequest};
-    use yw_run::{Check, Checks, Failure, Money, RunKey, Spent, Step, StepSink, ToldStep};
+    use yw_run::{Check, Checks, Expect, Failure, Money, RunKey, Spent, Step, StepSink, ToldStep};
 
     use super::changes::tests::{Repository, client_of};
     use super::*;
@@ -607,6 +611,7 @@ mod tests {
     fn checked(results: &[bool]) -> Step {
         let check = |passed: &bool| Check {
             name: "tests".to_owned(),
+            expect: Expect::Pass,
             passed: *passed,
             output: String::new(),
             whole: None,

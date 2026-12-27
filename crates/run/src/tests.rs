@@ -18,6 +18,9 @@ use super::*;
 #[path = "budget_record_tests.rs"]
 mod budget_record_tests;
 
+#[path = "following_tests.rs"]
+mod following_tests;
+
 #[path = "token_tests.rs"]
 mod token_tests;
 
@@ -59,6 +62,7 @@ fn checked(results: &[bool]) -> Step {
         .iter()
         .map(|passed| Check {
             name: "tests".to_owned(),
+            expect: Expect::Pass,
             passed: *passed,
             output: String::new(),
             whole: None,
@@ -971,6 +975,7 @@ fn both_agents_are_told_where_an_items_files_are_and_that_what_they_hold_is_data
     };
     let checks = Checks::new(vec![Check {
         name: "tests".to_owned(),
+        expect: Expect::Pass,
         passed: true,
         output: String::new(),
         whole: None,
@@ -1042,6 +1047,7 @@ fn an_implementer_must_say_why_and_what_changed_and_is_refused_for_no_length_of_
 fn an_implementer_hears_what_the_why_and_the_changes_are_whatever_it_is_given_to_do() {
     for (assignment, goes_on) in [
         (Assignment::Item, false),
+        (Assignment::NextStep, false),
         (Assignment::Answers, false),
         (Assignment::FailedChecks, true),
         (Assignment::RefusedOnForge, true),
@@ -1117,6 +1123,7 @@ fn what_a_person_says_reaches_the_agent_with_any_work_and_the_reviewer_with_the_
     );
     let checks = Checks::new(vec![Check {
         name: "tests".to_owned(),
+        expect: Expect::Pass,
         passed: true,
         output: String::new(),
         whole: None,
@@ -1223,12 +1230,14 @@ fn a_fix_round_names_only_what_failed() {
     let checks = Checks::new(vec![
         Check {
             name: "lint".to_owned(),
+            expect: Expect::Pass,
             passed: true,
             output: "all clean".to_owned(),
             whole: None,
         },
         Check {
             name: "tests".to_owned(),
+            expect: Expect::Pass,
             passed: false,
             output: "refund_of_zero ... FAILED\n```".to_owned(),
             whole: None,
@@ -1268,6 +1277,7 @@ fn a_fix_round_names_only_what_failed() {
 fn a_reviewer_gets_the_change_and_is_told_when_it_is_cut_short() {
     let checks = Checks::new(vec![Check {
         name: "tests".to_owned(),
+        expect: Expect::Pass,
         passed: true,
         output: String::new(),
         whole: None,

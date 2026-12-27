@@ -61,7 +61,7 @@ const NOT_BEGUN: &str = "yw run listen ended before it started it.";
 /// A [`Failure`] when no run could start here, whatever its agents, when another process listens in
 /// this checkout, or when asking the server again would not mend its refusal.
 pub async fn listen(at_once: u32, ctx: &Context) -> Result<(), Failure> {
-    let checkout = work::ready(ctx)?;
+    let work::Ready { checkout, amiss } = work::ready(ctx)?;
     let mut ctx = ctx.clone();
     ctx.cwd.clone_from(&checkout);
     let ctx = &ctx;
@@ -70,6 +70,9 @@ pub async fn listen(at_once: u32, ctx: &Context) -> Result<(), Failure> {
     let connection = ctx.connect().await?.forgetful();
     let seat = Seat::of(&connection, checkout, ctx)?;
     let _turn = Turn::take(&connection.state, &seat.place.token)?;
+    for way in amiss {
+        println!("{way}");
+    }
     let token = seat.place.token.clone();
     let equipment = Equipment::of(seat.place.checkout.clone());
     let mut listener = Listener {

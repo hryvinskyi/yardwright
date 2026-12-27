@@ -4,9 +4,11 @@ use std::fmt::Write as _;
 
 use serde::Serialize;
 
-use yw_run::State;
+use yw_domain::run::pipeline::PipelinePlace;
+use yw_run::{Run, State};
 use yw_run_local::{StageMetric, StageResult};
 
+use super::super::journal::envelope::{CONTRACT, NEWER_YW_NEEDED, NewerRun};
 use super::super::journal::record::{PendingCode, PendingNotice, PublicationPending, Record};
 use super::super::wording::{failed, unfinished};
 use super::ci;
@@ -36,6 +38,45 @@ pub(super) struct Summary<'a> {
     publication_pending_detail: Option<PendingNotice>,
     ci: Option<ci::Followed<'a>>,
     stages: &'a [StageMetric],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pipeline: Option<PipelinePlace>,
+}
+
+/// What `yw run status` says to a program of a run that a newer yw wrote down.
+#[derive(Serialize)]
+pub(super) struct NewerSummary<'a> {
+    run: &'a str,
+    item: u64,
+    state: &'a str,
+    reason: &'static str,
+    pipeline: &'a str,
+    contract: u64,
+    known_contract: u64,
+}
+
+pub(super) fn newer_summary(newer: &NewerRun) -> NewerSummary<'_> {
+    NewerSummary {
+        run: newer.run.as_str(),
+        item: newer.item.0,
+        state: &newer.state,
+        reason: NEWER_YW_NEEDED,
+        pipeline: &newer.pipeline,
+        contract: newer.contract,
+        known_contract: CONTRACT,
+    }
+}
+
+/// One line for a run that a newer yw wrote down: what the head of its journal says, and what it
+/// needs.
+pub(super) fn newer_line(newer: &NewerRun) -> String {
+    format!(
+        "{}  #{}  {} ({})  {}",
+        newer.run,
+        newer.item,
+        newer.state,
+        newer.pipeline,
+        newer.need()
+    )
 }
 
 /// What `yw run status` and `yw run log` say of a run to a program.
@@ -74,6 +115,7 @@ pub(super) fn summary(record: &Record) -> Summary<'_> {
         publication_pending_detail: pending,
         ci: ci::state(record),
         stages: &record.stages,
+        pipeline: run.place_in_pipeline(),
     }
 }
 
@@ -145,8 +187,30 @@ pub(super) fn write_stages(text: &mut String, record: &Record) {
     }
 }
 
-/// Where a run stands, as a person reads it.
+/// Whether the run `now` stands elsewhere than it `was`, for its log to say so. Two steps of its
+/// pipeline can have one state.
+pub(super) fn stands_elsewhere(was: &Run, now: &Run) -> bool {
+    was.state() != now.state()
+        || was.held_up() != now.held_up()
+        || was.place_in_pipeline() != now.place_in_pipeline()
+}
+
+/// Where a run stands, as a person reads it: with the step it is at, when its pipeline is one of its
+/// own.
 pub(in crate::commands::run) fn describe(record: &Record) -> String {
+    let step = record
+        .progress
+        .run
+        .place_in_pipeline()
+        .map_or_else(String::new, |place| {
+            format!(
+                " ({}, step {} of {} of {})",
+                place.step(),
+                place.number(),
+                place.of(),
+                place.name()
+            )
+        });
     match record.progress.run.state() {
         State::WaitingForCi(pull_request) => {
             format!("waits for the checks on {pull_request}")
@@ -169,14 +233,14 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
                 )),
         ),
         State::WaitingForAnswer(questions) => match questions.all().len() {
-            1 => "waits for your answer to its question".to_owned(),
-            many => format!("waits for your answer to its {many} questions"),
+            1 => format!("waits for your answer to its question{step}"),
+            many => format!("waits for your answer to its {many} questions{step}"),
         },
         State::Merged(pull_request) => format!("merged as {pull_request}"),
         State::Rejected(pull_request) => format!("{pull_request} was closed without a merge"),
         State::Failed(failure) => failed(failure, record.safe_diagnostics),
         other => {
-            let state = other.name().replace('_', " ");
+            let state = other.name().replace('_', " ") + &step;
             match record.progress.run.held_up() {
                 Some(why) if record.safe_diagnostics => format!("{state}, held up: {why}"),
                 Some(_) => format!("{state}, held up: see its private records"),
@@ -185,3 +249,7 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "telling_tests.rs"]
+mod tests;

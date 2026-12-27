@@ -18,8 +18,10 @@ import { count, id, list, nullable, oneOf, record, text } from './shape.js';
 
 /**
  * The two agents a run can be started with: those a profile names, or, under no name, those of a run
- * that names none. While no run can work with them it says why.
- * @typedef {{ profile: string | null, does: Agent, reviews: Agent, why: null } | { profile: string | null, does: null, reviews: null, why: string }} Pair
+ * that names none. While no run can work with them it says why. Where nobody reviews the work,
+ * `unreviewed` says why, or is `null` when no run there has a review.
+ * @typedef {{ profile: string | null, does: Agent, reviews: Agent | null, unreviewed: string | null, why: null }
+ *   | { profile: string | null, does: null, reviews: null, unreviewed: null, why: string }} Pair
  */
 
 /**
@@ -100,8 +102,14 @@ const pair = (value, path) => {
   const profile = nullable(text)(raw.profile, `${path}.profile`);
   const why = nullable(text)(raw.why, `${path}.why`);
   return why === null
-    ? { profile, does: agent(raw.implementer, `${path}.implementer`), reviews: agent(raw.reviewer, `${path}.reviewer`), why }
-    : { profile, does: null, reviews: null, why };
+    ? {
+      profile,
+      does: agent(raw.implementer, `${path}.implementer`),
+      reviews: nullable(agent)(raw.reviewer, `${path}.reviewer`),
+      unreviewed: nullable(text)(raw.unreviewed, `${path}.unreviewed`),
+      why,
+    }
+    : { profile, does: null, reviews: null, unreviewed: null, why };
 };
 
 /** @type {import('./shape.js').Parse<Machine>} */

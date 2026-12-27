@@ -177,7 +177,7 @@ export const StateLabel = ({ label: { words, drawn, tone } }) => (drawn === 'dot
 /** What is worth knowing beside the state of a managed run. @param {{ run: import('./kanban-runs.js').Standing }} props */
 export function RunFacts({ run }) {
   const facts = runFacts(run);
-  return facts.length === 0 ? null : h('span', {}, facts.join(' · '));
+  return facts.length === 0 ? null : h('span', { class: 'run__facts' }, facts.join(' · '));
 }
 
 /** How many lines are new and how many are gone, where any are. @param {{ added: number, removed: number }} props */

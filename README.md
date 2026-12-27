@@ -684,6 +684,22 @@ reasoning_effort = "xhigh"
 `yw run preflight` lists the profiles and says which of them no run can work with. Choose one with
 `yw run 12 --profile thorough`, or on the Kanban screen under *Which agents*. A run keeps its profile when it is resumed.
 
+### Give a run another order of steps
+
+A run implements the whole item, has the checks judge it, and has it reviewed. A *pipeline* describes another order, in
+a file of your own at `.git/yw/pipelines/<name>.toml`: first a test that has to fail, then the fix, or work without a
+review. Choose one with `yw run 12 --pipeline bug`, or have a label of the GitHub issue choose it:
+
+```toml
+[[run.pipelines]]
+label = "bug"
+use = "bug"
+```
+
+`yw run pipelines` lists those of the checkout, and says which cannot be used and why. The required checks judge the
+last work in every pipeline. See
+[Give runs an order of their own](docs/operations.md#give-runs-an-order-of-their-own).
+
 ### Start a run
 
 In the checkout, as yourself:
@@ -711,9 +727,12 @@ r-3f9c0a1b2d4e  #12  waits for you on acme/widgets#7  14 min, cost unknown, 0 fi
 does not count towards `time`; it has a limit of its own. `--area <area>` adds an area to the ones the
 item names. Repeat it for several. `--base <branch>` has this one run start from another branch than `base` names, on the
 same remote, and open its pull request into it: `yw run 12 --base release/2`. `--profile <name>` gives this one run the
-agents of a [profile](#name-agents-to-choose-from). Use `--related <item>` for each additional item you already hold that
+agents of a [profile](#name-agents-to-choose-from), and `--pipeline <name>` the steps of a
+[pipeline](#give-a-run-another-order-of-steps). Use `--related <item>` for each additional item you already hold that
 the same pull request delivers. Set `refs = true` under `[run]` to include `Refs #N` for every linked
 issue in each generated commit. This requires issue references in the target repository.
+
+A run without a pipeline of its own goes through these steps:
 
 1. **Preparing.** yw borrows a prepared pool worktree or creates a standalone one at `<checkout>-runs/<run>`.
    It starts a branch from `base` named `<handle>/<item>-work`, adding a number if the name is taken

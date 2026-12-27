@@ -169,6 +169,7 @@ mod tests {
             machine: None,
             spending: None,
             story: None,
+            pipeline: None,
         };
         let bob = &env.bob.actor;
         let runs = ReportedRuns::new(&env.deps);

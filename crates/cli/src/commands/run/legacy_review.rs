@@ -58,6 +58,7 @@ pub(super) fn observe(
             .collect(),
         issues: Vec::new(),
         checks: checks.all().len(),
+        unreviewed: false,
         account: None,
         story: None,
     };

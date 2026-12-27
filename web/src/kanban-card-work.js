@@ -158,7 +158,7 @@ export function standsStill(card) {
 export const stoppable = (card) => canStop(ownRun(card)?.standing ?? OVER);
 
 /** Where a run stands that nothing more happens in. @type {import('./kanban-runs.js').Standing} */
-export const OVER = { state: 'stopped', heldUp: false, round: 1, checks: null };
+export const OVER = { state: 'stopped', heldUp: false, round: 1, checks: null, place: null };
 
 /**
  * The page of the claim on a card, where its conversation is and, once it went silent, the way to

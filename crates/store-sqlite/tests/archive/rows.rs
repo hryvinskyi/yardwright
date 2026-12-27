@@ -121,7 +121,7 @@ INSERT INTO worktree_holds VALUES
 INSERT INTO runs VALUES
     ({p}, 'r-0123456789ab', ~11, 4, 'failed', 1, 2, 3, 4, 'The disk is full', 1102, 1103, 1104, 1, 2,
         1, 'fedcba9876543210fedcba9876543210', 'desktop',
-        '{"fixes":4}', '{"title":"Round the bill"}');
+        '{"fixes":4}', '{"title":"Round the bill"}', '{"name":"bug"}');
 INSERT INTO run_listeners VALUES
     ({p}, ~11, '0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210', 'desktop',
         'default', 3, '["r-0123456789ab"]', 1107, '["forge_tool"]',

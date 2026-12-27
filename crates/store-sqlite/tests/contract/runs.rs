@@ -11,6 +11,7 @@ use yw_domain::run::changes::{
     ChangeKind, ChangedFile, ChangedPath, ChangedSoFar, FilePatch, RunChanges,
 };
 use yw_domain::run::listener::RunMachine;
+use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
 use yw_domain::run::spending::{Measure, RunSpending};
 use yw_domain::run::step::{HelperEnd, RunStep, RunStepBody, StepId, StepLine, StepText};
 use yw_domain::run::story::{PublishedStory, Story};
@@ -77,6 +78,15 @@ fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
                 pull: PrRef::parse("acme/widgets#7").unwrap(),
                 shared: true,
             }),
+            pipeline: Some(
+                PipelinePlace::new(
+                    PipelineName::parse("bug").unwrap(),
+                    PipelineName::parse("reproduce").unwrap(),
+                    1,
+                    5,
+                )
+                .unwrap(),
+            ),
         },
         started_at: at(started),
         reported_at: at(started + 1),
@@ -129,6 +139,7 @@ async fn a_run_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
             machine: None,
             spending: None,
             story: None,
+            pipeline: None,
         },
         ended_at: None,
         ..first

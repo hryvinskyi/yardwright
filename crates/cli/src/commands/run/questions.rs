@@ -18,8 +18,8 @@ use super::policy::{
 use super::stop::stop_on_signals;
 use super::tree::confirm_slot;
 use super::{
-    Caller, broken, checkout_of, checkpoint, drive, limit_reached, lock_run, principal, read,
-    runs_root, settle,
+    Caller, broken, checkout_of, checkpoint, drive, is_reviewed, limit_reached, lock_run,
+    principal, read, runs_root, settle,
 };
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, Kind};
@@ -95,7 +95,7 @@ pub(super) async fn answer_record(
     let reached = record.progress.run.limit_before_agent();
     let programs = reached
         .is_none()
-        .then(|| programs(&settings, ctx))
+        .then(|| programs(&settings, is_reviewed(&record), ctx))
         .transpose()?;
     pin_policy(journal, &mut record, &settings, programs.as_ref())?;
     if let Some(limit) = reached {

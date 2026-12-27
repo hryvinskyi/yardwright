@@ -11,8 +11,8 @@
  * changed meanwhile; a comment being typed survives a change of the item and a read that fails; a
  * form is locked while its request is on its way, also when it is opened again, and says how it
  * ended; one that kept nothing of what was sent says that it waits; the question of a run is answered, never lifted; and nobody is offered to lift a hold of a
- * finished item. A managed run moves its card for every member, and tells its holder alone why it
- * stopped. An item whose area is held for clean-up is claimed all the same, a held card
+ * finished item. A managed run moves its card for every member, says there which step of its
+ * pipeline it stands on, and tells its holder alone why it stopped. An item whose area is held for clean-up is claimed all the same, a held card
  * dragged to Ready lifts its hold, and a place in the queue that is gone is asked for again.
  * `Escape` and a press beside close only what lies on top, and a form says beforehand what goes to
  * the tracker. The same cards stand as a list, in groups, at an address of its own; the keys walk its
@@ -745,10 +745,13 @@ test('a run moves its card for every member, and why it stopped is told to its h
     await expect(column(tab, 'Checks')).toContainText(TITLES.queued);
   }
 
-  const back = { state: 'implementing', round: 2, checks: { passed: 4, total: 5 } };
+  const pipeline = { name: 'bug', step: 'reproduce', number: 1, of: 5 };
+  const back = { state: 'implementing', round: 2, checks: { passed: 4, total: 5 }, pipeline };
   await report(back);
   for (const tab of tabs) {
-    await expect(column(tab, 'Working').getByRole('article').filter({ hasText: TITLES.queued })).toContainText('Round 2 · 4 of 5 checks passed');
+    const working = column(tab, 'Working').getByRole('article').filter({ hasText: TITLES.queued });
+    await expect(working).toContainText('Round 2 · 4 of 5 checks passed');
+    await expect(working).toContainText('reproduce, 1 of 5');
   }
 
   await report({ ...back, held_up: true, reason: 'The disk is full' });

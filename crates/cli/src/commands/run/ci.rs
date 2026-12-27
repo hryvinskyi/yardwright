@@ -10,8 +10,8 @@ use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
 use yw_domain::run::words::SaidToRun;
 use yw_run::{
-    Check, Checks, CiCheck, CiStanding, PublicationAttempt, PublicationPhase, PublicationTarget,
-    State, Step, judge_ci, mended_on_the_base, refused_for_a_person,
+    Check, Checks, CiCheck, CiStanding, Expect, PublicationAttempt, PublicationPhase,
+    PublicationTarget, State, Step, judge_ci, mended_on_the_base, refused_for_a_person,
 };
 use yw_run_local::{
     CheckedPrStatus, CiJob, CiSettings, GhForge, Stage, StageEvent, StageResult, Trees, Words,
@@ -443,6 +443,7 @@ fn judged(watch: &Watch<'_>, target: &PublicationTarget, jobs: &[CiJob], fixable
         .map(|job| {
             let passed = job.check.standing == CiStanding::Passed;
             Check {
+                expect: Expect::Pass,
                 name: format!("{} (on the pull request)", job.check.name),
                 passed,
                 output: if passed {

@@ -286,7 +286,7 @@ fn a_look_at_the_pull_request_keeps_nobody_from_the_run() {
         r#"
   if rm "$here/hangs" 2>/dev/null; then
     echo > "$here/looks"
-    until [ -f "$here/may-answer" ]; do sleep 0.05; done
+    until [ -f "$here/may-answer" ] || [ ! -d "$here" ]; do sleep 0.05; done
   fi"#,
     );
     let closes = ["run", "tree", key.as_str(), "--close", "--once-over"];

@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * The pairs of agents a machine has for a run, one that does the work and one that reviews it: who
- * they are, which of them the claim form offers, and why no run can be started with the ones chosen.
+ * The pairs of agents a machine has for a run, one that does the work and one that reviews it, if
+ * anybody does: who they are, which of them the claim form offers, and why no run can be started with the ones chosen.
  * Pure.
  */
 
@@ -16,12 +16,20 @@
 /** @param {import('./kanban-control.js').Agent} agent @returns {string} */
 const named = ({ program, model, effort }) => [program, model, effort].filter((word) => word !== null).join(' · ');
 
+/** Who reviews the work, or that nobody does. @param {Pick<Pair, 'reviews' | 'unreviewed'>} pair @returns {string} */
+const reviewWords = ({ reviews, unreviewed }) => {
+  if (reviews !== null) {
+    return `Review: ${named(reviews)}`;
+  }
+  return unreviewed === null ? 'Review: nobody' : `Review: nobody, so a run that has a review cannot start. ${unreviewed}`;
+};
+
 /**
  * Who the two agents are, each on a line of its own, or why no run can work with them.
  * @param {Pair} pair
  * @returns {readonly string[]}
  */
-export const pairWords = ({ does, reviews, why }) => (why === null ? [`Work: ${named(does)}`, `Review: ${named(reviews)}`] : [why]);
+export const pairWords = (pair) => (pair.why === null ? [`Work: ${named(pair.does)}`, reviewWords(pair)] : [pair.why]);
 
 /**
  * Whether the machine names `chosen`, or it is what the machine is set to.

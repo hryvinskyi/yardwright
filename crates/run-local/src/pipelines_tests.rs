@@ -1,0 +1,127 @@
+use serde_json::json;
+
+use yw_domain::run::pipeline::PipelineName;
+use yw_run::Pipeline;
+
+use crate::pipelines::{PipelineFileError, read_pipeline};
+
+fn read(text: &str) -> Result<Pipeline, PipelineFileError> {
+    read_pipeline(PipelineName::parse("bug").unwrap(), text)
+}
+
+/// A description of these steps, written for the rules this yw knows.
+fn of_steps(steps: &str) -> String {
+    format!("contract = 1\ntitle = \"A failing test first\"\n{steps}")
+}
+
+const WORK: &str = "[[steps]]\nname = \"work\"\ndoes = \"work\"\n";
+const CHECKS: &str = "[[steps]]\nname = \"checks\"\ndoes = \"checks\"\n";
+
+#[test]
+fn a_file_describes_the_pipeline_it_is_named_after() {
+    let read = read(&of_steps(
+        r#"
+[[steps]]
+name = "reproduce"
+does = "work"
+instructions = "Write one test that fails."
+
+[[steps]]
+name = "red"
+does = "checks"
+expect = "fail"
+run = [{ name = "new test", command = "scripts/changed-tests.sh" }]
+
+[[steps]]
+name = "fix"
+does = "work"
+instructions = "Mend it."
+
+[[steps]]
+name = "checks"
+does = "checks"
+"#,
+    ));
+    let steps = json!([
+        { "name": "reproduce", "does": "work", "instructions": "Write one test that fails." },
+        {
+            "name": "red",
+            "does": "checks",
+            "run": [{ "name": "new test", "command": "scripts/changed-tests.sh" }],
+            "expect": "fail"
+        },
+        { "name": "fix", "does": "work", "instructions": "Mend it." },
+        { "name": "checks", "does": "checks" }
+    ]);
+    assert_eq!(
+        serde_json::to_value(read.unwrap()).unwrap(),
+        json!({ "name": "bug", "title": "A failing test first", "steps": steps })
+    );
+}
+
+#[test]
+fn a_file_for_other_rules_is_refused_with_those_this_yw_knows_whatever_else_it_says() {
+    for contract in ["2", "0"] {
+        let text = format!("contract = {contract}\nends = \"an answer\"\nsteps = 3\n");
+        let refused = read(&text).unwrap_err().to_string();
+        assert!(
+            refused.contains(&format!("contract {contract}"))
+                && refused.contains("this yw knows contract 1"),
+            "{refused}"
+        );
+    }
+    let unsaid = of_steps(&format!("{WORK}{CHECKS}")).replace("contract = 1\n", "");
+    for text in [unsaid.clone(), format!("contract = \"1\"\n{unsaid}")] {
+        assert_eq!(read(&text), Err(PipelineFileError::NoContract), "{text}");
+    }
+}
+
+#[test]
+fn a_refusal_names_the_step_once_and_the_rule() {
+    let step = |step: &str| of_steps(&format!("{WORK}{CHECKS}[[steps]]\n{step}"));
+    for (text, named, rule) in [
+        (
+            step("name = \"ship\"\ndoes = \"deploy\"\n"),
+            Some("step 'ship'"),
+            "not 'deploy'",
+        ),
+        (
+            step("name = \"review\"\ndoes = \"review\"\nagent = \"other\"\n"),
+            Some("step 'review'"),
+            "unknown field `agent`",
+        ),
+        (
+            step("name = \"Red Step\"\ndoes = \"review\"\n"),
+            Some("step 'Red Step'"),
+            "lowercase letters",
+        ),
+        (
+            step("does = \"review\"\n"),
+            Some("step 3"),
+            "missing field `name`",
+        ),
+        (
+            of_steps(WORK),
+            Some("step 'work'"),
+            "checks comes right after",
+        ),
+        (of_steps(""), None, "at least one step"),
+        (
+            format!("name = \"bug\"\n{}", of_steps(&format!("{WORK}{CHECKS}"))),
+            None,
+            "unknown field `name`",
+        ),
+        ("contract = 1\ntitle = ".to_owned(), None, "string"),
+    ] {
+        let refused = read(&text).expect_err(&text).to_string();
+        assert!(refused.contains(rule), "{refused}");
+        assert_eq!(
+            refused.matches("step '").count() + refused.matches("step 3").count(),
+            usize::from(named.is_some()),
+            "{refused}"
+        );
+        if let Some(named) = named {
+            assert!(refused.starts_with(named), "{refused}");
+        }
+    }
+}

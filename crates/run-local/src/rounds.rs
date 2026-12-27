@@ -1,6 +1,7 @@
 //! A run's work from its first agent to its pull request: the work of each state done once, and
 //! what came of it handed to the run, whose rules say what comes next.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,13 +12,13 @@ use serde::{Deserialize, Serialize};
 use yw_domain::commit::CommitSha;
 use yw_run::output::OutputStage;
 use yw_run::{
-    AgentProgram, AgentSession, Answer, Assignment, Conflict, Decision, Failure, Given, ItemBrief,
-    Limit, Order, Report, Run, Said, Spent, State, Step, Work, Workplace, after_a_cut,
-    commit_message, implementer_prompt, publication_text, reviewer_prompt, work_subject,
-    work_title,
+    AgentProgram, AgentSession, Answer, Assignment, Conflict, Decision, Does, Expect, Failure,
+    Given, ItemBrief, Limit, Order, Report, Run, Said, Spent, State, Step, Work, Workplace,
+    after_a_cut, commit_message, implementer_prompt, publication_text, reviewer_prompt,
+    work_subject, work_title,
 };
 
-use crate::checks::{CheckedOutcome, Checker};
+use crate::checks::{CheckedOutcome, Checker, Judges};
 use crate::launch::{Agents, Launched, Outcome, Place};
 use crate::metrics::{Stage, StageEvent, StageMetric, StageResult};
 use crate::outputs::StageRecords;
@@ -234,7 +235,7 @@ impl Rounds<'_> {
     }
 
     fn refresh_evidence(&self, run: &Run) -> Option<Step> {
-        if !matches!(run.state(), State::Reviewing | State::Publishing) {
+        if !run.stands_on_proven_work() {
             return None;
         }
         let place = run.workplace()?;
@@ -357,13 +358,7 @@ impl Rounds<'_> {
         if let Err(error) = self.trees.require_branch(place) {
             return (tree_failure(error), Spent::default());
         }
-        let commands: Vec<String> = self
-            .settings
-            .checks
-            .iter()
-            .map(|check| check.command.clone())
-            .chain(self.settings.commands.iter().cloned())
-            .collect();
+        let commands = self.agent_commands(run);
         let template = if assignment == Assignment::Item && self.settings.pull_request.template {
             match pull_request_template(self.trees.checkout(), &place.base) {
                 Ok(template) => template,
@@ -446,7 +441,10 @@ impl Rounds<'_> {
                 let private = self.private_directories(place);
                 let private = private.each_ref().map(String::as_str);
                 let message = match assignment {
-                    Assignment::Item | Assignment::Answers | Assignment::Words => work_subject(
+                    Assignment::Item
+                    | Assignment::NextStep
+                    | Assignment::Answers
+                    | Assignment::Words => work_subject(
                         item.id,
                         self.settings
                             .describe
@@ -508,6 +506,24 @@ impl Rounds<'_> {
         (step, spent)
     }
 
+    /// The commands the implementer may run: those of every judge of its pipeline, so that it can judge
+    /// its own work, and those the settings add.
+    fn agent_commands(&self, run: &Run) -> Vec<String> {
+        let mut commands: Vec<String> = self
+            .settings
+            .checks
+            .iter()
+            .map(|check| check.command.clone())
+            .chain(self.settings.commands.iter().cloned())
+            .collect();
+        for command in run.pipeline().commands() {
+            if !commands.iter().any(|known| known == command) {
+                commands.push(command.to_owned());
+            }
+        }
+        commands
+    }
+
     /// Whether `head` holds just what the work began at, or that with what the pull request held
     /// beside it.
     fn adds_nothing(&self, head: &CommitSha) -> bool {
@@ -525,7 +541,17 @@ impl Rounds<'_> {
             })
     }
 
-    /// The project's checks on the work.
+    /// The commands that judge the work in the step the run stands on, and how each has to end.
+    fn judges(&self, run: &Run) -> (Cow<'_, [CheckCommand]>, Expect) {
+        match run.step_now().map(|step| &step.does) {
+            Some(Does::Checks(yw_run::Judges::Own { commands, expect })) => {
+                (commands.iter().map(CheckCommand::from).collect(), *expect)
+            }
+            _ => (Cow::Borrowed(&self.settings.checks), Expect::Pass),
+        }
+    }
+
+    /// The judges of the run's step on the work.
     fn check(&self, place: &Workplace, run: &Run, proof: &mut Option<CommitSha>) -> (Step, Spent) {
         let head = match self.trees.clean_head(place) {
             Ok(head) => head,
@@ -535,11 +561,16 @@ impl Rounds<'_> {
             Ok(records) => records,
             Err(why) => return (broken(why), Spent::default()),
         };
+        let (commands, expect) = self.judges(run);
+        let judges = Judges {
+            commands: &commands,
+            expect,
+            evidence_head: None,
+        };
         let checked = self.checker.run_stage(
-            &self.settings.checks,
+            judges,
             self.place(run, place, &records),
             self.trees.time_left(time_left(run)),
-            None,
             || self.trees.require_at(place, &head),
         );
         let spent = Spent::time(elapsed(checked.took));
@@ -640,7 +671,8 @@ impl Rounds<'_> {
         (step, spent)
     }
 
-    /// The approved work published.
+    /// The work published that every judge of its pipeline passed: a pipeline with a review has it
+    /// approved.
     fn publish(
         &self,
         item: &ItemBrief<'_>,
@@ -648,16 +680,19 @@ impl Rounds<'_> {
         progress: &Progress,
     ) -> (Step, Spent) {
         let run = &progress.run;
-        let (Some(checks), Some(review), Some(head)) =
-            (run.checks(), run.review(), run.checked_head())
-        else {
+        let (Some(checks), Some(head)) = (run.checks(), run.checked_head()) else {
             return (Step::Recheck, Spent::default());
         };
-        if review.decision() != Decision::Approve {
-            return (
-                broken("there is no checked and approved work to publish".to_owned()),
-                Spent::default(),
-            );
+        if run.pipeline().has_review() {
+            let Some(review) = run.review() else {
+                return (Step::Recheck, Spent::default());
+            };
+            if review.decision() != Decision::Approve {
+                return (
+                    broken("there is no checked and approved work to publish".to_owned()),
+                    Spent::default(),
+                );
+            }
         }
         if let Err(error) = self.trees.require_at(place, head) {
             return (tree_failure(error), Spent::default());
@@ -680,7 +715,14 @@ impl Rounds<'_> {
         if started.elapsed() >= time_left(run) {
             return (limit(Limit::Time), spent);
         }
-        let (title, body) = publication_text(run.key(), head, &[item.id], &[], checks.all().len());
+        let (title, body) = publication_text(
+            run.key(),
+            head,
+            &[item.id],
+            &[],
+            checks.all().len(),
+            !run.pipeline().has_review(),
+        );
         let evidence = PushEvidence {
             head,
             expected_remote: self.began_at,
@@ -804,11 +846,15 @@ impl RequiredChecks<'_> {
             Ok(records) => records,
             Err(why) => return (Some(broken(why)), Spent::default()),
         };
-        let checked = self.checker.run_stage(
+        let judges = Judges {
             commands,
+            expect: Expect::Pass,
+            evidence_head,
+        };
+        let checked = self.checker.run_stage(
+            judges,
             step_place(run, place, &records),
             self.trees.time_left(time_left(run)),
-            evidence_head,
             || self.trees.require_at(place, head),
         );
         let failure = match checked.outcome {

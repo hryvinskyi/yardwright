@@ -29,11 +29,17 @@ mod mcp;
 #[cfg(test)]
 mod messages;
 #[cfg(test)]
+#[cfg(unix)]
+mod newer_journal;
+#[cfg(test)]
 mod notes;
 #[cfg(test)]
 mod notify;
 #[cfg(test)]
 mod older_name;
+#[cfg(test)]
+#[cfg(unix)]
+mod pipelines;
 #[cfg(test)]
 mod push;
 #[cfg(test)]

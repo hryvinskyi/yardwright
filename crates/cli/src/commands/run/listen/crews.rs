@@ -7,14 +7,16 @@ use std::time::{Duration, Instant};
 use yw_client::git_dirs::GitDirs;
 use yw_domain::run::RunReason;
 use yw_domain::run::agents::{
-    AgentChoice, AgentProgramName, AgentWord, MachineAgents, Profiles, RunAgent, RunAgents,
+    AgentChoice, AgentProgramName, AgentWord, MachineAgents, Profiles, Reviewer, RunAgent,
+    RunAgents,
 };
 use yw_run::{AgentProfile, AgentProgram};
-use yw_run_local::{RunFile, RunSettings};
+use yw_run_local::{Programs, RunFile, RunSettings};
 
 use super::super::agents::{Unusable, isolation, selected};
-use super::super::diagnostics::{NO_SETTINGS, able_git, needs_merges, run_file};
-use super::super::order::SAID_THERE;
+use super::super::diagnostics::{NO_SETTINGS, able_git, needs_merges, pipelines, run_file};
+use super::super::order::{Refusal, SAID_THERE, places};
+use super::super::pipelines::Rows;
 use crate::context::Context;
 use crate::failure::Failure;
 
@@ -42,6 +44,33 @@ impl Proof {
     }
 }
 
+/// Why no run could start by the settings of a checkout.
+struct Amiss {
+    /// For whoever is at this machine.
+    here: String,
+    /// For the board.
+    told: String,
+}
+
+impl Amiss {
+    /// That the settings cannot be used. Why stays here.
+    fn settings(here: String) -> Self {
+        Self {
+            here,
+            told: format!("{NO_SETTINGS} {SAID_THERE}"),
+        }
+    }
+
+    /// That no pipeline they lead to can be followed.
+    fn pipelines(refusal: &Failure, ctx: &Context) -> Self {
+        let refusal = Refusal::of(refusal, &places(ctx));
+        Self {
+            here: refusal.in_full().to_owned(),
+            told: refusal.why,
+        }
+    }
+}
+
 /// The agents of a checkout's runs, by the run settings as they are at each look.
 #[derive(Default)]
 pub(super) struct Crews {
@@ -55,12 +84,12 @@ impl Crews {
     /// Those a run started now would work with, and what there is to say here since the last look.
     /// Nothing is told of agents whose names cannot be.
     pub(super) async fn look(&mut self, ctx: &Context) -> (Option<MachineAgents>, Option<String>) {
-        let file = match self.file(ctx).await {
-            Ok(file) => file,
-            Err(why) => return (unusable(), self.amiss(Some(why))),
+        let (file, rows) = match self.file(ctx).await {
+            Ok(found) => found,
+            Err(Amiss { here, told }) => return (unusable(&told), self.amiss(Some(here))),
         };
         let news = self.amiss(None);
-        let Some(usual) = self.choice(&file.settings, ctx).await else {
+        let Some(usual) = self.choice(&file.settings, &rows, ctx).await else {
             return (None, news);
         };
         let mut profiles = BTreeMap::new();
@@ -68,7 +97,7 @@ impl Crews {
             let Some(settings) = file.with(name) else {
                 continue;
             };
-            let Some(choice) = self.choice(&settings, ctx).await else {
+            let Some(choice) = self.choice(&settings, &rows, ctx).await else {
                 return (None, news);
             };
             profiles.insert(name.clone(), choice);
@@ -80,19 +109,25 @@ impl Crews {
         )
     }
 
-    /// The run file as it is now, or why no run could follow it.
-    async fn file(&mut self, ctx: &Context) -> Result<RunFile, String> {
+    /// The run file as it is now and where it leads, or why no run could follow it.
+    async fn file(&mut self, ctx: &Context) -> Result<(RunFile, Rows), Amiss> {
         let said = |failure: Failure| failure.message;
-        let dirs = GitDirs::around(&ctx.cwd).ok_or_else(|| "no checkout is here.".to_owned())?;
-        let file = run_file(&dirs).map_err(said)?;
+        let dirs = GitDirs::around(&ctx.cwd)
+            .ok_or_else(|| Amiss::settings("no checkout is here.".to_owned()))?;
+        let file = run_file(&dirs).map_err(|failure| Amiss::settings(failure.message))?;
         if needs_merges(&file)
             && let Some(why) = self
                 .refusal("git", move || able_git().err().map(said))
                 .await
         {
-            return Err(why);
+            return Err(Amiss::settings(why));
         }
-        Ok(file)
+        let led = pipelines(&dirs, &file).map_err(|failure| Amiss::settings(failure.message))?;
+        let rows = Rows::of(&dirs, led);
+        if let Some(refusal) = rows.refusal() {
+            return Err(Amiss::pipelines(&refusal, ctx));
+        }
+        Ok((file, rows))
     }
 
     /// What is said here when the settings stopped being usable, `why` they are not or whether they
@@ -108,12 +143,51 @@ impl Crews {
         ))
     }
 
-    async fn choice(&mut self, settings: &RunSettings, ctx: &Context) -> Option<AgentChoice> {
-        let (implementer, reviewer) = match selected(settings, &|name| ctx.var(name)) {
-            Ok(programs) => (programs.implementer, programs.reviewer),
-            Err(why) => return unready(&why.told()),
-        };
-        for program in [implementer, reviewer] {
+    /// The agents of `settings` for the runs by the `rows`: those of the runs with a review where such
+    /// a run can start, and else the one of the runs without. None when their names cannot be told.
+    async fn choice(
+        &mut self,
+        settings: &RunSettings,
+        rows: &Rows,
+        ctx: &Context,
+    ) -> Option<AgentChoice> {
+        let mut refused: Option<String> = None;
+        for reviewed in rows.reviews() {
+            match self.programs(settings, reviewed, ctx).await {
+                Ok(programs) => {
+                    let reviewer = if reviewed {
+                        Reviewer::Ready(agent(programs.reviewer, &settings.reviewer_profile)?)
+                    } else if let Some(why) = &refused {
+                        Reviewer::Unready(RunReason::of(why)?)
+                    } else {
+                        Reviewer::Unneeded
+                    };
+                    return Some(AgentChoice::Ready(RunAgents {
+                        implementer: agent(programs.implementer, &settings.implementer_profile)?,
+                        reviewer,
+                    }));
+                }
+                Err(why) => {
+                    refused.get_or_insert(why);
+                }
+            }
+        }
+        unready(&refused?)
+    }
+
+    /// The programs of a run, `reviewed` or not.
+    ///
+    /// # Errors
+    /// Why no such run can work with them.
+    async fn programs(
+        &mut self,
+        settings: &RunSettings,
+        reviewed: bool,
+        ctx: &Context,
+    ) -> Result<Programs<'static>, String> {
+        let programs = selected(settings, reviewed, &|name| ctx.var(name));
+        let programs = programs.map_err(|why| why.told())?;
+        for program in [programs.implementer, programs.reviewer] {
             let ctx = ctx.clone();
             let look = move || {
                 let error = isolation(program, &ctx).err()?;
@@ -121,13 +195,10 @@ impl Crews {
                 Some(Unusable::Isolation { program, error }.told())
             };
             if let Some(why) = self.refusal(program.command(), look).await {
-                return unready(&why);
+                return Err(why);
             }
         }
-        Some(AgentChoice::Ready(RunAgents {
-            implementer: agent(implementer, &settings.implementer_profile)?,
-            reviewer: agent(reviewer, &settings.reviewer_profile)?,
-        }))
+        Ok(programs)
     }
 
     /// Why no run can use the program `command`, as last found; `look` finds it.
@@ -153,9 +224,9 @@ impl Crews {
     }
 }
 
-fn unusable() -> Option<MachineAgents> {
+fn unusable(told: &str) -> Option<MachineAgents> {
     Some(MachineAgents {
-        usual: unready(&format!("{NO_SETTINGS} {SAID_THERE}"))?,
+        usual: unready(told)?,
         profiles: Profiles::default(),
     })
 }

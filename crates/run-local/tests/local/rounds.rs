@@ -15,7 +15,7 @@ use yw_domain::review::PrRef;
 use yw_domain::run::words::{RunWords, SaidToRun};
 use yw_run::{
     AgentProgram, AgentSession, Answer, Exit, Failure, Invocation, ItemBrief, Limits, Money, Order,
-    Report, Run, Said, Spent, State, Step, TakenUp, Work, read_report, read_review,
+    Pipeline, Report, Run, Said, Spent, State, Step, TakenUp, Work, read_report, read_review,
 };
 use yw_run_local::{
     Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Progress, Publisher, Rounds, RunFile,
@@ -30,6 +30,9 @@ mod round_evidence;
 
 #[path = "round_merges.rs"]
 mod round_merges;
+
+#[path = "round_steps.rs"]
+mod round_steps;
 
 /// An agent that runs a script, numbering its calls and keeping each prompt and the session it
 /// was told to go on with in `log`. It answers what the script printed: as a review when it was
@@ -222,7 +225,7 @@ impl Factory {
         fs::create_dir(&tools).unwrap();
         let gh = tools.join("gh");
         fs::write(&gh, GH).unwrap();
-        Command::new("chmod").arg("+x").arg(&gh).status().unwrap();
+        make_executable(&gh);
         let logs = bench.dir.path().join("agents");
         let file = RunFile::parse(&format!(
             "[run]\nrounds = {rounds}\ncommands = [\"cargo fmt\"]\n[[run.checks]]\nname = \"tests\"\ncommand = \"grep -q skip_zero refund.rs\"\n"
@@ -249,15 +252,21 @@ impl Factory {
     }
 
     fn work_with(&self, checkpoint: impl FnMut(&Progress)) -> Progress {
+        self.go_on(self.prepared(Pipeline::feature()), checkpoint)
+    }
+
+    /// A run that follows `pipeline`, with its tree made ready.
+    fn prepared(&self, pipeline: &Pipeline) -> Progress {
         let place = self
             .bench
             .trees
             .make(&key("r-1"), &branch(), &self.settings.base)
             .unwrap();
         let run = Run::new(key("r-1"), ItemId(42), self.settings.limits)
+            .following(pipeline.clone())
             .after(Step::Prepared(place), Spent::default())
             .unwrap();
-        self.go_on(not_begun(run), checkpoint)
+        not_begun(run)
     }
 
     /// The run's work from where `progress` stands to where it stops.
@@ -319,6 +328,23 @@ impl Factory {
     fn tree(&self) -> PathBuf {
         self.bench.dir.path().join("runs/r-1")
     }
+
+    /// Somebody adds a commit of their own to the work.
+    fn somebody_commits(&self) {
+        let tree = self.tree();
+        fs::write(tree.join("extra.rs"), "fn extra() {}\n").unwrap();
+        git(&tree, &["add", "extra.rs"]);
+        let no_hooks = "core.hooksPath=/dev/null";
+        git(
+            &tree,
+            &["-c", no_hooks, "commit", "-m", "Add another change"],
+        );
+    }
+}
+
+fn make_executable(file: &Path) {
+    let made = Command::new("chmod").arg("+x").arg(file).status();
+    assert!(made.unwrap().success());
 }
 
 /// `run` before any agent worked on it.

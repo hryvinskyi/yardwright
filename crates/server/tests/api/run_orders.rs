@@ -107,8 +107,16 @@ fn listening() -> Value {
         "machine": {"id": MACHINE, "host": "alice-mac"},
         "repository": "web", "room": 2, "resting": [RESTING], "lacks": ["forge_sign_in"],
         "agents": {
-            "usual": {"ready": {"implementer": agent("example-1"), "reviewer": agent("example-2")}},
-            "profiles": {"quick": {"unready": "none is installed"}},
+            "usual": {"ready": {
+                "implementer": agent("example-1"), "reviewer": {"ready": agent("example-2")},
+            }},
+            "profiles": {
+                "alone": {"ready": {"implementer": agent("example-1"), "reviewer": "unneeded"}},
+                "quick": {"unready": "none is installed"},
+                "short": {"ready": {
+                    "implementer": agent("example-1"), "reviewer": {"unready": "none is installed"},
+                }},
+            },
         },
     })
 }
@@ -157,11 +165,19 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
         "agents": [
             {
                 "profile": null, "implementer": agent("example-1"),
-                "reviewer": agent("example-2"), "why": null,
+                "reviewer": agent("example-2"), "unreviewed": null, "why": null,
             },
             {
-                "profile": "quick", "implementer": null, "reviewer": null,
+                "profile": "alone", "implementer": agent("example-1"), "reviewer": null,
+                "unreviewed": null, "why": null,
+            },
+            {
+                "profile": "quick", "implementer": null, "reviewer": null, "unreviewed": null,
                 "why": "None is installed.",
+            },
+            {
+                "profile": "short", "implementer": agent("example-1"), "reviewer": null,
+                "unreviewed": "None is installed.", "why": null,
             },
         ],
     });

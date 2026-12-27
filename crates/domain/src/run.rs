@@ -20,6 +20,7 @@ mod kept_steps;
 pub mod listener;
 pub mod order;
 pub mod output;
+pub mod pipeline;
 pub mod questions;
 pub mod spending;
 pub mod step;
@@ -31,6 +32,7 @@ use changes::ChangedSoFar;
 pub use helpers::{HelperNews, HelperWord, RunHelper};
 pub use kept_steps::KeptSteps;
 use listener::RunMachine;
+use pipeline::PipelinePlace;
 use spending::RunSpending;
 use story::PublishedStory;
 
@@ -40,6 +42,8 @@ mod agents_tests;
 mod listener_tests;
 #[cfg(test)]
 mod order_tests;
+#[cfg(test)]
+mod pipeline_tests;
 #[cfg(test)]
 mod questions_tests;
 #[cfg(test)]
@@ -387,6 +391,10 @@ pub struct RunReport {
     /// every other member; `None` while nothing is published and from a yw that does not tell it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub story: Option<PublishedStory>,
+    /// The step it stands on of the pipeline it follows, for everybody in the project; `None` for a
+    /// run that follows the usual order and from a yw that does not tell it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pipeline: Option<PipelinePlace>,
 }
 
 impl RunReport {
@@ -416,6 +424,7 @@ pub fn decide_report(stored: Option<&RunReport>, new: &RunReport) -> Reported {
         Some(stored) => Reported::Taken {
             moved: stored.standing != new.standing
                 || stored.items != new.items
+                || stored.pipeline != new.pipeline
                 || stored.shared_story() != new.shared_story(),
         },
         None => Reported::Taken { moved: true },

@@ -3,6 +3,7 @@
 //! The file names commands that run as the person. It lies where no branch can carry it, so those
 //! commands are only ever the person's own.
 
+mod choice;
 mod profiles;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,8 +18,9 @@ use yw_domain::item::EvidenceDigest;
 use yw_domain::run::agents::{ProfileName, Profiles};
 use yw_domain::settings::parse_duration;
 use yw_domain::tracker::IssueLabel;
-use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError};
+use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError, StepCommand};
 
+pub use choice::{LabelledPipeline, PipelineChoice, Pipelines};
 use profiles::RolesTable;
 pub use profiles::RunFile;
 
@@ -220,6 +222,15 @@ pub struct CheckCommand {
     pub command: String,
 }
 
+impl From<&StepCommand> for CheckCommand {
+    fn from(of_a_step: &StepCommand) -> Self {
+        Self {
+            name: of_a_step.name.clone(),
+            command: of_a_step.command.clone(),
+        }
+    }
+}
+
 /// Why the settings cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SettingsError {
@@ -283,6 +294,9 @@ pub enum SettingsError {
     /// There are more profiles than a person can be shown to choose from.
     #[error("run.profiles holds {} profiles at most", Profiles::MAX)]
     ManyProfiles,
+    /// One label leads to two pipelines.
+    #[error("run.pipelines: another row has the label '{0}'; case does not tell labels apart")]
+    SameLabel(String),
 }
 
 #[derive(Deserialize)]
@@ -302,6 +316,10 @@ struct Table {
     reviewer_profile: ProfileTable,
     #[serde(default)]
     profiles: BTreeMap<ProfileName, RolesTable>,
+    /// Read apart, as only a run that starts needs it.
+    pipeline: Option<toml::Value>,
+    /// Read apart too.
+    pipelines: Option<toml::Value>,
     #[serde(default)]
     worktree: WorktreeMode,
     time: Option<String>,
@@ -506,6 +524,8 @@ fn check_names(checks: &[CheckCommand]) -> Result<(), SettingsError> {
 mod tests {
     use super::*;
 
+    #[path = "pipeline_tests.rs"]
+    mod pipeline_tests;
     #[path = "profile_tests.rs"]
     mod profile_tests;
     #[path = "stage_tests.rs"]

@@ -390,6 +390,7 @@ async fn a_teammates_run_moves_the_card_and_why_it_stopped_where_it_works_and_wh
             "checks": {"passed": 4, "total": 5},
             "changed": null,
             "machine": null,
+            "pipeline": null,
             "started": checked["run"]["started"],
         })
     );
@@ -490,6 +491,30 @@ async fn a_teammates_story_is_read_in_the_window_only_when_it_is_shared() {
 }
 
 #[tokio::test]
+async fn every_member_reads_on_the_board_and_in_the_window_where_a_run_stands_in_its_pipeline() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let item = world.item(&desk.alice, None, "Round the bill").await;
+    let window = format!("{BOARD}/items/{item}");
+    let place = json!({"name": "bug", "step": "reproduce", "number": 1, "of": 5});
+    for (seq, place) in [(1, Value::Null), (2, place)] {
+        let report = json!({
+            "seq": seq, "items": [{"item": item}], "state": "preparing", "round": 1,
+            "pipeline": place,
+        });
+        let taken = world
+            .put(&desk.bob, "/v1/runs/r-0123456789ab", report)
+            .await;
+        assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+        let card = desk.card(item).await;
+        assert_eq!(card["run"].get("pipeline"), Some(&place), "{card}");
+        let read = desk.browser.script(world, Method::GET, &window, None).await;
+        let run = &read.body["runs"][0];
+        assert_eq!(run.get("pipeline"), Some(&place), "{run}");
+    }
+}
+
+#[tokio::test]
 async fn a_run_being_made_ready_is_on_the_card_of_its_item_before_there_is_a_claim() {
     let desk = Desk::new().await;
     let world = &desk.world;
@@ -527,6 +552,7 @@ async fn a_run_being_made_ready_is_on_the_card_of_its_item_before_there_is_a_cla
                 "checks": null,
                 "changed": null,
                 "machine": works_on,
+                "pipeline": null,
                 "holder": holder,
                 "mine": mine,
                 "started": shown["started"],

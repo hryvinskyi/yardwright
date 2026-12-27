@@ -197,6 +197,8 @@ fn output_line(output: &RunOutput) -> String {
         None => "still works",
         Some(OutputEnd::Passed) => "passed",
         Some(OutputEnd::Failed) => "failed",
+        Some(OutputEnd::ExpectedFailure) => "failed, as it had to",
+        Some(OutputEnd::UnexpectedPass) => "passed, though it had to fail",
         Some(OutputEnd::Disturbed) => "failed for another reason than the work",
         Some(OutputEnd::Stopped) => "was stopped",
         Some(OutputEnd::OutOfTime) => "ran out of time",

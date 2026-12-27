@@ -123,8 +123,20 @@ pub struct RunAgent {
 pub struct RunAgents {
     /// The one that does the work.
     pub implementer: RunAgent,
-    /// The one that reviews it.
-    pub reviewer: RunAgent,
+    /// Who reviews it.
+    pub reviewer: Reviewer,
+}
+
+/// Who reviews the work of the runs a machine can start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reviewer {
+    /// This one, where the order of a run's steps has a review.
+    Ready(RunAgent),
+    /// Nobody: no run there has a review.
+    Unneeded,
+    /// Nobody, and why: only the runs without a review can start there.
+    Unready(RunReason),
 }
 
 /// What a machine says of the agents a run would get there.

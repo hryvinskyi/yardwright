@@ -18,11 +18,14 @@ use yw_domain::run::RunReport;
 use yw_run::RunKey;
 use yw_run_local::HOOKS_SEEN;
 
+use self::envelope::{NewerRun, Unread, Written};
 use self::record::Record;
 use super::steps::StepLog;
 
 #[path = "driving.rs"]
 pub(super) mod driving;
+#[path = "envelope.rs"]
+pub(super) mod envelope;
 #[path = "opened_tree.rs"]
 mod opened_tree;
 #[path = "record.rs"]
@@ -130,13 +133,23 @@ impl Journal {
     /// The run as it was last written.
     ///
     /// # Errors
-    /// An [`io::Error`] when it cannot be read, or is not a run.
-    pub fn read(&self) -> io::Result<Record> {
+    /// [`Unread`] when it cannot be read, is not a run, or was written down by a newer yw.
+    pub fn read(&self) -> Result<Record, Unread> {
         let text = private_file::read(&self.dir.join(RUN), &self.principal)
-            .map_err(io::Error::other)?
-            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        serde_json::from_str(&text)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+            .map_err(io::Error::other)
+            .and_then(|text| text.ok_or_else(|| io::ErrorKind::NotFound.into()))
+            .map_err(Unread::Broken)?;
+        envelope::parse(&text)
+    }
+
+    /// The run, when a newer yw wrote it down. Whoever is to hold a run asks this first: to hold it
+    /// is to settle what an earlier process left of its steps and outputs, in the form this yw
+    /// knows.
+    pub fn newer(&self) -> Option<NewerRun> {
+        match self.read() {
+            Err(Unread::Newer(newer)) => Some(newer),
+            Ok(_) | Err(Unread::Broken(_)) => None,
+        }
     }
 
     /// Writes the run in one step, private to its user: it holds what the item says. What the run
@@ -146,7 +159,7 @@ impl Journal {
     /// An [`io::Error`] when it cannot be written.
     pub fn write(&self, record: &Record) -> io::Result<()> {
         let before = self.written.borrow().clone().or_else(|| self.read().ok());
-        self.write_private(RUN, record)?;
+        self.write_private(RUN, &Written::of(record))?;
         self.steps.follow(before.as_ref(), record);
         self.written.send_replace(Some(record.clone()));
         Ok(())
@@ -248,3 +261,7 @@ impl Journal {
             .map_err(io::Error::other)
     }
 }
+
+#[cfg(test)]
+#[path = "envelope_tests.rs"]
+mod envelope_tests;

@@ -150,3 +150,24 @@ fn a_run_begins_beside_no_open_run_of_its_item_and_under_no_key_there_is() {
     let same = run("r-0123456789ab", 43).after(Step::Stopped, Spent::default());
     assert!(may_begin(&[same.unwrap()], &new, item).is_err());
 }
+
+#[test]
+fn a_run_begins_beside_no_run_of_its_item_or_key_that_a_newer_yw_wrote_down() {
+    let newer = |run: &str, item| NewerRun {
+        contract: 2,
+        run: key(run),
+        item: ItemId(item),
+        state: "stopped".to_owned(),
+        pipeline: "bug".to_owned(),
+    };
+    let (new, item) = (key("r-0123456789ab"), ItemId(42));
+    for (run, may) in [
+        (newer("r-00000000000a", 43), true),
+        (newer("r-00000000000a", 42), false),
+        (newer("r-0123456789ab", 43), false),
+    ] {
+        let begins = may_begin_beside(&[run], &new, item);
+        let code = begins.err().map(|failure| failure.code);
+        assert_eq!(code.as_deref(), (!may).then_some("newer_yw_needed"));
+    }
+}

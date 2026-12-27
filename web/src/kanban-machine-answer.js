@@ -9,7 +9,11 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
 
 /** What a run was at when it started a program. @typedef {'preparing' | 'opening' | 'implementing' | 'checking' | 'reviewing' | 'publishing'} OutputStage */
 /** Which of what a program prints an output holds: all of it, what it answers with, or what it says beside that. @typedef {'all' | 'out' | 'err'} OutputStream */
-/** @typedef {'passed' | 'failed' | 'disturbed' | 'stopped' | 'out_of_time' | 'unknown'} OutputEnd */
+/**
+ * How a program ended. Of a command that had to fail: `expected_failure` when it did, `unexpected_pass`
+ * when it passed.
+ * @typedef {'passed' | 'failed' | 'expected_failure' | 'unexpected_pass' | 'disturbed' | 'stopped' | 'out_of_time' | 'unknown'} OutputEnd
+ */
 
 /**
  * What a program of a run printed, without the text.
@@ -53,7 +57,7 @@ const STAGES = ['preparing', 'opening', 'implementing', 'checking', 'reviewing',
 /** @type {readonly OutputStream[]} */
 const STREAMS = ['all', 'out', 'err'];
 /** @type {readonly OutputEnd[]} */
-const ENDS = ['passed', 'failed', 'disturbed', 'stopped', 'out_of_time', 'unknown'];
+const ENDS = ['passed', 'failed', 'expected_failure', 'unexpected_pass', 'disturbed', 'stopped', 'out_of_time', 'unknown'];
 
 /** @type {import('./shape.js').Parse<Output>} */
 const output = (value, path) => {

@@ -6,6 +6,7 @@ use yw_run::output::OutputStage;
 use yw_run_local::Outputs;
 
 use super::super::journal::Journal;
+use super::super::journal::envelope::Unread;
 use super::super::journal::record::Record;
 use super::no_run;
 use crate::context::Context;
@@ -20,24 +21,30 @@ pub(super) struct Found {
 }
 
 impl Found {
+    /// The run `key`.
+    ///
+    /// # Errors
+    /// A [`Failure`] when no run of that key can be read here, or a newer yw wrote it down.
     pub fn of(key: &RunKey, ctx: &Context) -> Result<Self, Failure> {
         let locations = ctx.locations()?;
         let principal = Principal::from_env(&|name| ctx.var(name));
-        Journal::all_under(locations.state_dir(), key, principal)
-            .into_iter()
-            .find_map(|journal| {
-                let mut record = journal.read().ok()?;
-                let is_driven = journal.driver().is_some();
-                if !is_driven {
-                    record.interrupt_stage();
-                }
-                Some(Self {
-                    journal,
-                    record,
-                    is_driven,
-                })
-            })
-            .ok_or_else(|| no_run(key))
+        for journal in Journal::all_under(locations.state_dir(), key, principal) {
+            let mut record = match journal.read() {
+                Ok(record) => record,
+                Err(Unread::Newer(newer)) => return Err(newer.refusal()),
+                Err(Unread::Broken(_)) => continue,
+            };
+            let is_driven = journal.driver().is_some();
+            if !is_driven {
+                record.interrupt_stage();
+            }
+            return Ok(Self {
+                journal,
+                record,
+                is_driven,
+            });
+        }
+        Err(no_run(key))
     }
 
     /// What its programs printed.

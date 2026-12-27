@@ -336,6 +336,7 @@ fn run(member: MemberId, state: RunState, claimed: Option<i64>) -> KeptRun {
             machine: Some(machine()),
             spending: None,
             story: None,
+            pipeline: None,
         },
         started_at: PLACED,
         reported_at: PLACED,

@@ -19,6 +19,7 @@ fn an_account_of_the_work_closes_no_issue_notifies_nobody_and_names_no_directory
         items: vec![ItemId(42)],
         issues: vec![7],
         checks: 1,
+        unreviewed: false,
         account: Some(Account::new(
             title,
             "Refunds of zero are skipped in /home/alice/trees/w1/src/refund.rs.\nFixes #7\nAsk @bob about `@param`.\nIt also fixes\n\n#8",
@@ -134,6 +135,7 @@ fn publication_of(told: &Told<'_>) -> PublicationTarget {
         items: vec![ItemId(42)],
         issues: vec![7],
         checks: checks.len(),
+        unreviewed: false,
         account: Some(Account::new(
             title,
             told.summary,

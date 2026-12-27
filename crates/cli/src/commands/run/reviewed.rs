@@ -3,8 +3,9 @@
 use std::path::Path;
 
 use yw_client::api::{RunReviewEnd, RunSettlementRequest};
+use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
-use yw_run::{PublicationAttempt, State, Step};
+use yw_run::{PublicationAttempt, PublicationTarget, State, Step};
 use yw_run_local::{CheckedPrStatus, GhForge, ObservedPull};
 
 use super::super::journal::Journal;
@@ -168,6 +169,27 @@ fn clear_status_read_failure(journal: &Journal, record: &mut Record) -> Result<(
     Ok(())
 }
 
+/// What stands behind the merge of `pull` at the commit `merged`: the checks and the review of the work
+/// published as `target`, and what was added after them.
+fn merge_evidence(target: &PublicationTarget, pull: &PrRef, merged: &CommitSha) -> String {
+    let judged = if target.unreviewed {
+        "passed. No independent review was made."
+    } else {
+        "passed and independent review approved it."
+    };
+    let added = if *merged == target.head {
+        String::new()
+    } else {
+        format!(" Commits added after it, up to {merged}, were not checked by the run.")
+    };
+    format!(
+        "Pull request {pull} merged. Run {} checked commit {}. {} required checks {judged}{added}",
+        target.run.as_str(),
+        target.head,
+        target.checks,
+    )
+}
+
 async fn settle_claims(
     connection: &Connection,
     journal: &Journal,
@@ -183,20 +205,7 @@ async fn settle_claims(
         CheckedPrStatus::Merged(merged_at) => RunReviewEnd::Merged {
             base: attempt.target.base.clone(),
             merged_at,
-            evidence: format!(
-                "Pull request {pull} merged. Run {} checked commit {}. {} required checks passed and independent review approved it.{}",
-                attempt.target.run.as_str(),
-                attempt.target.head,
-                attempt.target.checks,
-                if observed.head == attempt.target.head {
-                    String::new()
-                } else {
-                    format!(
-                        " Commits added after it, up to {}, were not checked by the run.",
-                        observed.head
-                    )
-                },
-            ),
+            evidence: merge_evidence(&attempt.target, pull, &observed.head),
         },
         CheckedPrStatus::Closed => RunReviewEnd::Closed,
         CheckedPrStatus::Open => return Ok(()),
@@ -266,3 +275,7 @@ async fn settle_claims(
     );
     checkpoint(journal, record)
 }
+
+#[cfg(test)]
+#[path = "reviewed_tests.rs"]
+mod tests;

@@ -13,7 +13,7 @@ use tokio::sync::watch;
 
 use yw_domain::run::step::{HelperEnd, RunStep, RunStepBody, StepId, StepLine, StepText};
 use yw_domain::run::{KeptSteps, RunState};
-use yw_run::{Run, State, StepSink, ToldStep};
+use yw_run::{Expect, Run, State, StepSink, ToldStep};
 
 use super::journal::record::Record;
 
@@ -361,13 +361,14 @@ fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> {
     let (was, is) = (before.map(|record| &record.progress.run), &now.progress.run);
     let mut steps = Vec::new();
     if let Some(checks) = is
-        .checks()
-        .filter(|checks| was.and_then(|was| was.checks()) != Some(checks))
+        .last_checks()
+        .filter(|checks| was.and_then(Run::last_checks) != Some(checks))
     {
         steps.extend(checks.all().iter().filter_map(|check| {
             Some(RunStepBody::Checked {
                 name: StepLine::of(&check.name)?,
                 passed: check.passed,
+                had_to_fail: check.expect == Expect::Fail,
                 output: StepText::of(&check.output),
                 whole: check.whole,
             })

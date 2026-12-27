@@ -88,12 +88,17 @@ impl From<Unusable> for Failure {
 pub(super) struct Proofs(BTreeMap<&'static str, Option<AgentIsolationError>>);
 
 impl Proofs {
-    /// Whether a run can work with the agents of `settings`.
+    /// Whether a run can work with the agents of `settings`, `reviewed` or not.
     ///
     /// # Errors
     /// [`Unusable`] when it cannot.
-    pub(super) fn usable(&mut self, settings: &RunSettings, ctx: &Context) -> Result<(), Unusable> {
-        let programs = selected(settings, &|name| ctx.var(name))?;
+    pub(super) fn usable(
+        &mut self,
+        settings: &RunSettings,
+        reviewed: bool,
+        ctx: &Context,
+    ) -> Result<(), Unusable> {
+        let programs = selected(settings, reviewed, &|name| ctx.var(name))?;
         self.kept_apart(programs.implementer, ctx)?;
         self.kept_apart(programs.reviewer, ctx)
     }
@@ -113,13 +118,14 @@ impl Proofs {
     }
 }
 
-/// The programs a run of the repository works with, among those installed on the path, each proven
-/// to be kept apart where it has to be.
+/// The programs a run of the repository works with, `reviewed` or not, among those installed on the
+/// path, each proven to be kept apart where it has to be.
 pub(super) fn programs(
     settings: &RunSettings,
+    reviewed: bool,
     ctx: &Context,
 ) -> Result<Programs<'static>, Unusable> {
-    let mut programs = selected(settings, &|name| ctx.var(name))?;
+    let mut programs = selected(settings, reviewed, &|name| ctx.var(name))?;
     for program in [programs.implementer, programs.reviewer] {
         if !programs.isolations.contains_key(program.command())
             && let Some(isolation) =
@@ -134,25 +140,28 @@ pub(super) fn programs(
     Ok(programs)
 }
 
-/// The installed programs the two roles work in by `settings`, each fit for its options.
+/// The installed programs the two roles work in by `settings`, each fit for its options. Where the
+/// work is not `reviewed`, nothing is asked of the reviewer the settings name, and the implementer
+/// stands in its place.
 pub(super) fn selected(
     settings: &RunSettings,
+    reviewed: bool,
     lookup: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Programs<'static>, Unusable> {
-    let programs = select(
-        settings.implementer.as_deref(),
-        settings.reviewer.as_deref(),
-        lookup,
-    )
-    .map_err(Unusable::Program)?;
-    for (role, program, options) in [
-        (
-            "implementer",
-            programs.implementer,
-            &settings.implementer_profile,
-        ),
-        ("reviewer", programs.reviewer, &settings.reviewer_profile),
-    ] {
+    let implementer = settings.implementer.as_deref();
+    let reviewer = if reviewed {
+        settings.reviewer.as_deref()
+    } else {
+        implementer
+    };
+    let mut programs = select(implementer, reviewer, lookup).map_err(Unusable::Program)?;
+    if !reviewed {
+        programs.reviewer = programs.implementer;
+    }
+    let options = &settings.implementer_profile;
+    let implementer = ("implementer", programs.implementer, options);
+    let reviewer = reviewed.then_some(("reviewer", programs.reviewer, &settings.reviewer_profile));
+    for (role, program, options) in std::iter::once(implementer).chain(reviewer) {
         program
             .validate_profile(options)
             .map_err(|error| Unusable::Options {
@@ -306,6 +315,28 @@ mod tests {
     }
 
     #[test]
+    fn without_a_review_nothing_is_asked_of_the_reviewer_and_the_implementer_stands_in_its_place() {
+        let bin = tempfile::tempdir().unwrap();
+        let (name, program) = hosts::AGENT_PROGRAMS[0];
+        let command = bin.path().join(program.command());
+        fs::write(&command, "").unwrap();
+        fs::set_permissions(&command, fs::Permissions::from_mode(0o700)).unwrap();
+        let path = bin.path().to_str().unwrap();
+        let lookup = |name: &str| (name == "PATH").then(|| path.to_owned());
+        let (unfit, usual) = ("[run.reviewer_profile]\nreasoning_effort = 'nonesuch'", "");
+        for (reviewer, options) in [("nobody", usual), (name, unfit)] {
+            let file = format!(
+                "[run]\nimplementer = '{name}'\nreviewer = '{reviewer}'\n{options}\n\
+                 [[run.checks]]\nname = 'tests'\ncommand = 'true'\n"
+            );
+            let settings = RunFile::parse(&file).unwrap().settings;
+            assert!(selected(&settings, true, &lookup).is_err(), "{reviewer}");
+            let programs = selected(&settings, false, &lookup).ok().unwrap();
+            assert_eq!(programs.reviewer.name(), programs.implementer.name());
+        }
+    }
+
+    #[test]
     fn options_a_program_does_not_take_are_told_by_the_table_that_may_hold_them() {
         let bin = tempfile::tempdir().unwrap();
         let (_, program) = hosts::AGENT_PROGRAMS[0];
@@ -315,7 +346,7 @@ mod tests {
         let path = bin.path().to_str().unwrap().to_owned();
         let refusal = |settings: &RunSettings| {
             let lookup = |name: &str| (name == "PATH").then(|| path.clone());
-            selected(settings, &lookup).err().unwrap().told()
+            selected(settings, true, &lookup).err().unwrap().told()
         };
         let file = "[run]\n[run.reviewer_profile]\nreasoning_effort = 'nonesuch'\n\
                     [run.profiles.quick.implementer_profile]\nmodel = 'example'\n\

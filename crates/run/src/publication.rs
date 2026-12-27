@@ -26,7 +26,7 @@ pub struct PublicationTarget {
     pub base: BranchName,
     /// The assigned source branch.
     pub branch: BranchName,
-    /// The full source commit that passed the checks and review.
+    /// The full source commit that passed the checks, and the review unless nobody made one.
     pub head: CommitSha,
     /// The primary item followed by every related item.
     pub items: Vec<ItemId>,
@@ -34,6 +34,9 @@ pub struct PublicationTarget {
     pub issues: Vec<u64>,
     /// The number of passing required checks.
     pub checks: usize,
+    /// Whether nobody but its author reviewed the work. A record that does not say was reviewed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unreviewed: bool,
     /// What the work is, where the repository lets its pull requests say so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<Account>,
@@ -54,6 +57,7 @@ impl PublicationTarget {
             &self.items,
             &self.issues,
             self.checks,
+            self.unreviewed,
         );
         match &self.account {
             None => (title, body),
@@ -65,16 +69,23 @@ impl PublicationTarget {
     }
 }
 
-/// The title and body contain only generated text and typed identifiers.
+/// The title and body contain only generated text and typed identifiers. They say of `unreviewed` work
+/// that nobody reviewed it.
 pub fn publication_text(
     run: &RunKey,
     head: &CommitSha,
     items: &[ItemId],
     issues: &[u64],
     checks: usize,
+    unreviewed: bool,
 ) -> (String, String) {
+    let review = if unreviewed {
+        "No independent review was made."
+    } else {
+        "Independent review approved the change."
+    };
     let mut body = format!(
-        "Run `{}`\n\nChecked commit `{head}`\n\n{checks} required checks passed. Independent review approved the change.\n\nWork items\n",
+        "Run `{}`\n\nChecked commit `{head}`\n\n{checks} required checks passed. {review}\n\nWork items\n",
         run.as_str()
     );
     for item in items {

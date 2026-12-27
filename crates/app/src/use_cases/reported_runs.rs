@@ -171,6 +171,7 @@ mod tests {
             machine: None,
             spending: None,
             story: None,
+            pipeline: None,
         }
     }
 

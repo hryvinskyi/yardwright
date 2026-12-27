@@ -112,7 +112,11 @@ pub enum OutputEnd {
     Passed,
     /// It failed.
     Failed,
-    /// It said that something other than the work made it fail.
+    /// It failed, and it had to.
+    ExpectedFailure,
+    /// It succeeded where it had to fail.
+    UnexpectedPass,
+    /// Something other than the work made it fail: it said so, or it never came to judge the work.
     Disturbed,
     /// A person stopped it.
     Stopped,

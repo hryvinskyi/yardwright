@@ -6,12 +6,17 @@ use thiserror::Error;
 use yw_domain::paths::RelPath;
 use yw_domain::run::output::OutputNumber;
 
+use crate::pipeline::Expect;
+
 /// One check after it ran.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Check {
     /// Its name in the project's configuration.
     pub name: String,
-    /// Whether its command succeeded.
+    /// How its command had to end for the work to hold.
+    #[serde(default, skip_serializing_if = "Expect::is_usual")]
+    pub expect: Expect,
+    /// Whether it ended so.
     pub passed: bool,
     /// The last lines it printed.
     pub output: String,
@@ -51,7 +56,7 @@ impl Checks {
         &self.0
     }
 
-    /// Whether every check succeeded.
+    /// Whether every check ended as it had to.
     pub fn passed(&self) -> bool {
         self.0.iter().all(|check| check.passed)
     }

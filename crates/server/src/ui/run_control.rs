@@ -17,10 +17,12 @@ use yw_domain::ids::{ItemId, RunOrderId};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::report::MachineId;
-use yw_domain::run::RunKey;
-use yw_domain::run::agents::{AgentChoice, MachineAgents, ProfileName, RunAgent};
+use yw_domain::run::agents::{
+    AgentChoice, MachineAgents, ProfileName, Reviewer, RunAgent, RunAgents,
+};
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener};
 use yw_domain::run::order::{ItemDigest, OrderState, Wanted};
+use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::{CheckoutToken, HostName};
 
 use crate::auth::Authed;
@@ -67,8 +69,10 @@ struct AgentsView {
     profile: Option<ProfileName>,
     /// The one that does the work; `None` when no run can work with them.
     implementer: Option<RunAgent>,
-    /// The one that reviews it; `None` when no run can work with them.
+    /// The one that reviews it; `None` when nobody does.
     reviewer: Option<RunAgent>,
+    /// Why nobody can review the work of a run that could start without it, a sentence.
+    unreviewed: Option<String>,
     /// Why no run can work with them, a sentence.
     why: Option<String>,
 }
@@ -104,14 +108,23 @@ struct PlacedView {
 
 impl AgentsView {
     fn of(profile: Option<ProfileName>, choice: AgentChoice) -> Self {
-        let (implementer, reviewer, why) = match choice {
-            AgentChoice::Ready(agents) => (Some(agents.implementer), Some(agents.reviewer), None),
-            AgentChoice::Unready(why) => (None, None, Some(sentence(why.as_str()))),
+        let said = |why: &RunReason| Some(sentence(why.as_str()));
+        let (implementer, reviewer, unreviewed, why) = match choice {
+            AgentChoice::Ready(RunAgents {
+                implementer,
+                reviewer,
+            }) => match reviewer {
+                Reviewer::Ready(agent) => (Some(implementer), Some(agent), None, None),
+                Reviewer::Unneeded => (Some(implementer), None, None, None),
+                Reviewer::Unready(why) => (Some(implementer), None, said(&why), None),
+            },
+            AgentChoice::Unready(why) => (None, None, None, said(&why)),
         };
         Self {
             profile,
             implementer,
             reviewer,
+            unreviewed,
             why,
         }
     }

@@ -20,6 +20,13 @@ import { count, flag, nullable, oneOf, record, text } from './shape.js';
  *   go on
  * @property {number} round how many times its agent was given the work, the first time included
  * @property {{ passed: number, total: number } | null} checks how the checks ended when they last ran
+ * @property {PipelinePlace | null} place the step of its pipeline it stands on, `null` where it has no
+ *   pipeline of its own
+ */
+
+/**
+ * The step of a pipeline a run stands on, counted from 1, and how many steps the pipeline has.
+ * @typedef {{ step: string, number: number, of: number }} PipelinePlace
  */
 
 /** The machine a run works on, as it names itself. @typedef {{ id: string, host: string }} RunMachine */
@@ -95,6 +102,12 @@ const STOPPABLE = new Set(/** @type {const} */ ([
 /** Every state a run can be in. @type {readonly RunState[]} */
 export const RUN_STATES = /** @type {RunState[]} */ (Object.keys(LABELS));
 
+/** @type {import('./shape.js').Parse<PipelinePlace>} */
+const pipelinePlace = (value, path) => {
+  const { step, number, of } = record(value, path);
+  return { step: text(step, `${path}.step`), number: count(number, `${path}.number`), of: count(of, `${path}.of`) };
+};
+
 /** @type {import('./shape.js').Parse<Standing>} */
 export const standing = (value, path) => {
   const raw = record(value, path);
@@ -106,6 +119,7 @@ export const standing = (value, path) => {
       const { passed, total } = record(tally, at);
       return { passed: count(passed, `${at}.passed`), total: count(total, `${at}.total`) };
     })(raw.checks, `${path}.checks`),
+    place: raw.pipeline === null ? null : pipelinePlace(raw.pipeline, `${path}.pipeline`),
   };
 };
 
@@ -199,12 +213,14 @@ export const stateLabel = (state) => LABELS[state];
 export const stateWords = (state) => LABELS[state].words;
 
 /**
- * What is worth knowing beside the state: the round, once the work was sent back, and how the checks
- * ended. While they run again, their last result is about work that has changed since.
+ * What is worth knowing beside the state: the step of its pipeline the run stands on, the round, once
+ * the work was sent back, and how the checks ended. While they run again, their last result is about
+ * work that has changed since.
  * @param {Standing} run
  * @returns {readonly string[]}
  */
-export const runFacts = ({ state, round, checks }) => [
+export const runFacts = ({ state, round, checks, place }) => [
+  ...(place === null ? [] : [`${place.step}, ${place.number} of ${place.of}`]),
   ...(round > 1 ? [`Round ${round}`] : []),
   ...(checks === null || JUDGING.has(state) ? [] : [`${checks.passed} of ${checks.total} checks passed`]),
 ];

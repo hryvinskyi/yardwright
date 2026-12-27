@@ -128,7 +128,7 @@ export function placesOf(pieces, words) {
 }
 
 /** The ends after which somebody wants to know why. @type {ReadonlySet<Output['end']>} */
-const BAD = new Set(/** @type {const} */ (['failed', 'disturbed', 'out_of_time']));
+const BAD = new Set(/** @type {const} */ (['failed', 'unexpected_pass', 'disturbed', 'out_of_time']));
 
 /** Whether a program came to a bad end. @param {Pick<Output, 'end'>} output */
 export const isBad = ({ end }) => BAD.has(end);

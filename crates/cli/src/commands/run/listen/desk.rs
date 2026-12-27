@@ -17,6 +17,7 @@ use yw_run::RunKey;
 use yw_run_local::Outputs;
 
 use super::super::journal::Journal;
+use super::super::journal::envelope::Unread;
 use super::super::order::{Kept, OrderDir, Wanted, Word, clear_old};
 use super::super::report::{ReportedWork, is_due};
 use super::super::work::new_key;
@@ -312,8 +313,15 @@ impl Desk {
             Wanted::Stop { run } | Wanted::Resume { run } | Wanted::BringInBase { run } => {
                 let record = self
                     .runs
-                    .record(run)
-                    .ok_or_else(|| format!("Run {run} cannot be read on that machine."))?;
+                    .journal(run)
+                    .read()
+                    .map_err(|unread| match unread {
+                        Unread::Newer(newer) => newer.refusal().message,
+                        Unread::Broken(error) => {
+                            tracing::debug!(%error, %run, "a run could not be read");
+                            format!("Run {run} cannot be read on that machine.")
+                        }
+                    })?;
                 (
                     record.checkout,
                     format!("The checkout run {run} was started from is not there any more."),

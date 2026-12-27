@@ -27,6 +27,8 @@ mod order;
 #[cfg(unix)]
 mod patience;
 #[cfg(unix)]
+mod pipelines;
+#[cfg(unix)]
 mod reconcile;
 #[cfg(unix)]
 mod report;
@@ -60,6 +62,7 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             ctx.printer.show(&report, || report.text());
             Ok(())
         }
+        Some(RunAction::Pipelines) => pipelines::list(ctx),
         Some(RunAction::Status) => work::status(ctx).await,
         Some(RunAction::Reconcile { run }) => reconcile::run(&run, ctx).await,
         Some(RunAction::Listen { at_once }) => listen::listen(at_once, ctx).await,
@@ -152,6 +155,7 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
                 related: args.related,
                 base: args.base,
                 profile: args.profile,
+                pipeline: args.pipeline,
                 wait_for_answers: args.wait_for_answers,
             };
             match args.order {

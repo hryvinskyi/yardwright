@@ -22,6 +22,7 @@ use crate::trees::Trees;
 
 mod base;
 mod ci;
+mod issues;
 mod publication;
 pub use ci::CiJob;
 pub use publication::{CheckedPrStatus, ObservedPull};

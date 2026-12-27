@@ -9,6 +9,7 @@ use yw_run_local::{Programs, RunFile, RunSettings, WorktreeMode};
 use super::super::agents::programs;
 use super::super::diagnostics::{chosen, require_pool, run_file, usable_file};
 use super::super::journal::Journal;
+use super::super::journal::envelope::Unread;
 use super::super::journal::record::{Policy, Record};
 use super::tree::pooled;
 use super::{principal, settle, unwritable};
@@ -67,9 +68,14 @@ pub(super) fn check_selected_isolations(programs: &Programs<'_>) -> Result<(), F
     Ok(())
 }
 
+/// Whether the run settings and the programs of a run, `reviewed` or not, are those `pinned`.
+///
+/// # Errors
+/// That they are not, in words for its person.
 pub(super) fn verify_active_policy(
     checkout: &Path,
     pinned: &Policy,
+    reviewed: bool,
     ctx: &Context,
 ) -> Result<(), String> {
     let changed = || {
@@ -84,7 +90,7 @@ pub(super) fn verify_active_policy(
     if current != pinned.settings {
         return Err(changed());
     }
-    let selected = programs(&current, ctx).map_err(|_| changed())?;
+    let selected = programs(&current, reviewed, ctx).map_err(|_| changed())?;
     if policy(&current, &selected, pinned.base_chosen) != *pinned {
         return Err(changed());
     }
@@ -151,12 +157,15 @@ pub(super) fn wait_as_now(record: &mut Record, current: &RunSettings) {
     }
 }
 
-/// Detects required pool mode before any server or journal changes.
+/// Detects required pool mode, and a run that a newer yw wrote down, before any server or journal
+/// changes.
 pub(super) fn check_recorded_worktree(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     let locations = ctx.locations()?;
     for journal in Journal::all_under(locations.state_dir(), key, principal(ctx)) {
-        if let Ok(record) = journal.read() {
-            require_recorded_worktree(&record)?;
+        match journal.read() {
+            Ok(record) => require_recorded_worktree(&record)?,
+            Err(Unread::Newer(newer)) => return Err(newer.refusal()),
+            Err(Unread::Broken(_)) => {}
         }
     }
     Ok(())

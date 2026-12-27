@@ -103,6 +103,14 @@ function Changed({ edits }) {
     : h('span', { class: 'entry__end' }, h('span', { class: 'is-added' }, `+${added}`), ' ', h('span', { class: 'is-removed' }, `−${removed}`));
 }
 
+/** How a check ended, after its name. @param {boolean} passed @param {boolean} hadToFail */
+function checkWords(passed, hadToFail) {
+  if (hadToFail) {
+    return passed ? ' failed, as it had to' : ' passed, though it had to fail';
+  }
+  return passed ? ' passed' : ' did not pass';
+}
+
 /** @param {{ at: Date, now: Date }} props */
 const At = ({ at, now }) => h('span', { class: 'entry__at' }, h(When, { at, now }));
 
@@ -258,10 +266,10 @@ const VIEWS = {
     now,
     children: text === null || isEmpty(text) ? null : h(Words, { text }),
   }),
-  check: ({ seq, at, what: { name, passed, output, whole }, drawing }) => {
+  check: ({ seq, at, what: { name, passed, hadToFail, output, whole }, drawing }) => {
     const line = [
       h(Icon, { name: passed ? 'check' : 'shell' }),
-      h('span', { class: 'entry__what' }, h('b', {}, name), passed ? ' passed' : ' did not pass'),
+      h('span', { class: 'entry__what' }, h('b', {}, name), checkWords(passed, hadToFail)),
       h(At, { at, now: drawing.now }),
     ];
     const kind = passed ? 'entry--passed' : 'entry--failed';

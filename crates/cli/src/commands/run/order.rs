@@ -30,6 +30,7 @@ use yw_domain::run::order::ItemDigest;
 use yw_domain::session::CheckoutToken;
 use yw_run::{Run, RunKey};
 
+use super::journal::envelope::NewerRun;
 use super::lock::release;
 use crate::context::Context;
 use crate::failure::Failure;
@@ -362,6 +363,22 @@ pub(super) fn may_begin(runs: &[Run], key: &RunKey, item: ItemId) -> Result<(), 
         )),
         None => Ok(()),
     }
+}
+
+/// Whether a run of `item` may begin here under `key`, beside the runs that a newer yw wrote down
+/// here. Nobody can tell whether one of them is over, so each stands in the way of its item.
+///
+/// # Errors
+/// The refusal that names the run in the way and what it needs.
+pub(super) fn may_begin_beside(
+    newer: &[NewerRun],
+    key: &RunKey,
+    item: ItemId,
+) -> Result<(), Failure> {
+    let in_the_way = newer
+        .iter()
+        .find(|newer| newer.run == *key || newer.item == item);
+    in_the_way.map_or(Ok(()), |newer| Err(newer.refusal()))
 }
 
 /// An order this process carries out, for as long as it lives.

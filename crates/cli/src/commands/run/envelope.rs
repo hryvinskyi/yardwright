@@ -1,0 +1,167 @@
+//! The form in which a run is written down. The record of a run that follows the usual pipeline
+//! stands alone, as every yw reads it. That of any other run stands in an envelope with the number
+//! of the contract it is written by: a yw that knows no envelope finds no record there and leaves
+//! the run alone, and one that does not know the contract still reads whose run it is.
+
+use std::fmt;
+use std::io;
+
+use serde::{Deserialize, Serialize};
+
+use yw_agent_host::text::Text;
+use yw_domain::ids::ItemId;
+use yw_domain::run::pipeline::PipelineName;
+use yw_run::RunKey;
+
+use super::record::Record;
+use crate::failure::Failure;
+
+/// The contract this yw writes an envelope by, the only one whose record it reads.
+pub(in crate::commands::run) const CONTRACT: u64 = 1;
+
+/// The stable code of a run that this yw cannot do anything with.
+pub(in crate::commands::run) const NEWER_YW_NEEDED: &str = "newer_yw_needed";
+
+/// A run as it is written.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum Written<'a> {
+    Alone(&'a Record),
+    InEnvelope(Envelope<'a>),
+}
+
+#[derive(Serialize)]
+pub(super) struct Envelope<'a> {
+    contract: u64,
+    run: &'a RunKey,
+    item: ItemId,
+    state: &'static str,
+    pipeline: &'a PipelineName,
+    record: &'a Record,
+}
+
+impl<'a> Written<'a> {
+    pub fn of(record: &'a Record) -> Self {
+        let run = &record.progress.run;
+        let pipeline = run.pipeline();
+        if pipeline.is_feature() {
+            return Self::Alone(record);
+        }
+        Self::InEnvelope(Envelope {
+            contract: CONTRACT,
+            run: run.key(),
+            item: run.item(),
+            state: run.state().name(),
+            pipeline: pipeline.name(),
+            record,
+        })
+    }
+}
+
+/// What tells the form of a journal.
+#[derive(Deserialize)]
+struct Form {
+    contract: Option<u64>,
+}
+
+/// What an envelope of the known contract holds beside its head, which repeats the record.
+#[derive(Deserialize)]
+struct Known {
+    record: Record,
+}
+
+/// The head of an envelope, which is the same in every contract.
+#[derive(Deserialize)]
+struct Head {
+    run: RunKey,
+    item: ItemId,
+    state: String,
+    pipeline: String,
+}
+
+/// The record that `text` holds.
+///
+/// # Errors
+/// [`Unread::Newer`] for a contract this yw does not know, and [`Unread::Broken`] for a text that
+/// is no run.
+pub(super) fn parse(text: &str) -> Result<Record, Unread> {
+    let form: Form = serde_json::from_str(text).map_err(no_run)?;
+    match form.contract {
+        None => serde_json::from_str(text).map_err(no_run),
+        Some(CONTRACT) => serde_json::from_str(text)
+            .map(|known: Known| known.record)
+            .map_err(no_run),
+        Some(contract) => {
+            let head: Head = serde_json::from_str(text).map_err(no_run)?;
+            let shown = |text: String| Text::new(text).one_line();
+            Err(Unread::Newer(NewerRun {
+                contract,
+                run: head.run,
+                item: head.item,
+                state: shown(head.state),
+                pipeline: shown(head.pipeline),
+            }))
+        }
+    }
+}
+
+fn no_run(error: serde_json::Error) -> Unread {
+    Unread::Broken(io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+/// Why there is no record of a run to work with.
+#[derive(Debug)]
+pub(in crate::commands::run) enum Unread {
+    /// It cannot be read, or is not a run.
+    Broken(io::Error),
+    /// A newer yw wrote it down.
+    Newer(NewerRun),
+}
+
+impl fmt::Display for Unread {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Broken(error) => error.fmt(f),
+            Self::Newer(newer) => f.write_str(&newer.need()),
+        }
+    }
+}
+
+/// A run that is written by a contract this yw does not know, as the head of its journal tells it.
+/// Nobody here can say whether it is over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::commands::run) struct NewerRun {
+    /// The number of the contract.
+    pub contract: u64,
+    /// The run.
+    pub run: RunKey,
+    /// The item it is an attempt at.
+    pub item: ItemId,
+    /// The word its yw has for where it stands. No character of it hides or steers the terminal.
+    pub state: String,
+    /// What its pipeline is called, as safe to show as the state.
+    pub pipeline: String,
+}
+
+impl NewerRun {
+    /// What the run needs, without its name.
+    pub fn need(&self) -> String {
+        format!(
+            "needs a newer yw: its journal is written by contract {}, \
+             and this yw knows contract {CONTRACT}",
+            self.contract
+        )
+    }
+
+    /// Why a command does nothing with the run.
+    pub fn refusal(&self) -> Failure {
+        Failure::refused(
+            NEWER_YW_NEEDED,
+            format!(
+                "Run {} {}. Update yw on the machine of the run, or use the yw that started it.",
+                self.run,
+                self.need()
+            ),
+        )
+    }
+}

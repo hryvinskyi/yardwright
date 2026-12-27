@@ -34,6 +34,7 @@ async fn a_report_is_taken_once_and_the_log_tells_everybody_the_state_and_no_tex
         "title": "Round the bill", "why": "Cents get lost.", "changes": [], "checks": [],
         "pull": "acme/widgets#7", "shared": true,
     });
+    told["pipeline"] = json!({"name": "bug", "step": "reproduce", "number": 1, "of": 5});
     for taken in [true, false] {
         let answer = world.put(&bob, RUN, told.clone()).await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
@@ -53,7 +54,7 @@ async fn a_report_is_taken_once_and_the_log_tells_everybody_the_state_and_no_tex
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[0]["run"], "r-0123456789ab");
     assert_eq!(told[0]["state"], "checking");
-    for text in ["The disk is full", "Cents get lost."] {
+    for text in ["The disk is full", "Cents get lost.", "reproduce"] {
         assert!(!log.body.to_string().contains(text), "{}", log.body);
     }
 }
@@ -104,6 +105,14 @@ async fn a_report_that_breaks_a_rule_is_refused_naming_the_field() {
                 }),
             ),
             "story",
+        ),
+        (
+            RUN,
+            with(
+                "pipeline",
+                json!({"name": "bug", "step": "reproduce", "number": 6, "of": 5}),
+            ),
+            "pipeline",
         ),
     ] {
         let answer = world.put(&alice, path, body).await;

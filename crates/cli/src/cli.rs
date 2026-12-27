@@ -25,6 +25,7 @@ use yw_domain::repo::RepoId;
 use yw_domain::report::RefusalId;
 use yw_domain::review::PrRef;
 use yw_domain::run::agents::ProfileName;
+use yw_domain::run::pipeline::PipelineName;
 use yw_domain::settings::parse_duration;
 use yw_domain::slot::{Purpose, SlotName};
 use yw_domain::worktree::{AgentKey, WorktreeName};
@@ -205,14 +206,15 @@ impl Command {
     /// Whether the command, once done, starts the background sync that sends what the hooks
     /// counted and no heartbeat carried yet: every command but the sync itself, the tool server,
     /// which runs for a whole session, `self-update`, which replaces the binary such a sync would
-    /// run, and the pre-push check while the guard is switched off.
+    /// run, the commands of `yw run` that only look at what is on this machine, and the pre-push
+    /// check while the guard is switched off.
     pub fn reports_after(&self, switched_off: bool) -> bool {
         match self {
             Self::Sync(_) | Self::Mcp(_) | Self::SelfUpdate(_) => false,
             Self::Run(args)
                 if matches!(
                     args.action,
-                    Some(RunAction::Preflight | RunAction::Log { .. })
+                    Some(RunAction::Preflight | RunAction::Pipelines | RunAction::Log { .. })
                 ) =>
             {
                 false
@@ -871,6 +873,10 @@ pub struct RunArgs {
     /// a name under `run.profiles` in them. `yw run preflight` lists them.
     #[arg(long, value_parser = ProfileName::parse)]
     pub profile: Option<ProfileName>,
+    /// The pipeline the run follows, whatever the run settings and the labels of the issue say. `yw run
+    /// pipelines` lists them.
+    #[arg(long, value_parser = PipelineName::parse)]
+    pub pipeline: Option<PipelineName>,
     /// Stay running and continue when you answer the agent in the web interface.
     #[arg(long)]
     pub wait_for_answers: bool,
@@ -884,6 +890,9 @@ pub struct RunArgs {
 pub enum RunAction {
     /// Inspect local run settings and prerequisites without starting a run.
     Preflight,
+    /// List the pipelines a run in this checkout can follow, and which of them the run settings lead
+    /// to. A description that cannot be used is listed with the reason.
+    Pipelines,
     /// List the runs, and settle the ones whose pull request was merged or closed.
     Status,
     /// Start, stop and resume runs in this checkout as you ask in the browser, until Ctrl-C. A run

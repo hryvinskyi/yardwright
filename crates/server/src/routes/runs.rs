@@ -10,6 +10,7 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
 use yw_domain::run::spending::{Amount, Measure, RunSpending};
 use yw_domain::run::step::RunStep;
 use yw_domain::run::story::{PublishedStory, Story};
@@ -54,6 +55,7 @@ pub struct ReportBody {
     machine: Option<MachineBody>,
     spending: Option<SpendingBody>,
     story: Option<Value>,
+    pipeline: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -145,6 +147,18 @@ fn story(told: Value) -> Result<PublishedStory, ApiError> {
     shaped("story", told, &rule)
 }
 
+/// The place under `pipeline` of the body.
+fn pipeline(told: Value) -> Result<PipelinePlace, ApiError> {
+    let rule = format!(
+        "it has the 'name' of the pipeline, the 'step' the run stands on, the 'number' of that step, \
+         counted from 1, and how many steps the pipeline has under 'of', at most {}; both names are \
+         1 to {} lowercase letters, digits and '-', and begin with a letter or a digit",
+        PipelinePlace::MAX_STEPS,
+        PipelineName::MAX_CHARS,
+    );
+    shaped("pipeline", told, &rule)
+}
+
 impl ReportBody {
     fn report(self) -> Result<RunReport, ApiError> {
         let seq = required("seq", self.seq)?;
@@ -177,6 +191,7 @@ impl ReportBody {
                 .transpose()?,
             spending: self.spending.map(SpendingBody::spending).transpose()?,
             story: self.story.map(story).transpose()?,
+            pipeline: self.pipeline.map(pipeline).transpose()?,
         })
     }
 }

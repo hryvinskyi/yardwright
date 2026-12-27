@@ -2,21 +2,31 @@
 //! hearing the signals that ask it of this process.
 
 use super::super::journal::driving::Driving;
+use super::super::journal::envelope::NewerRun;
+use super::telling::newer_line;
 use super::*;
 
 /// Stops a run: the process at its work is asked to end it, or, with none at it, it is ended here.
+/// A run that a newer yw wrote down is ended by its process alone.
 ///
 /// # Errors
-/// A [`Failure`] when the server cannot be reached, the run does not exist, or its process cannot
-/// be asked.
+/// A [`Failure`] when the server cannot be reached, the run does not exist, its process cannot be
+/// asked, or it has none and a newer yw wrote it down.
 pub(in crate::commands::run) async fn stop(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     let connection = ctx.connect().await?;
     let journal = Journal::of(connection.state.runs(), key, principal(ctx));
     let _driving = match journal.driver() {
-        None => lock_run(&connection, &journal, key).await?,
+        None => match journal.newer() {
+            Some(newer) => return Err(newer.refusal()),
+            None => lock_run(&connection, &journal, key).await?,
+        },
         Some(process) => match ask_to_stop(key, &journal, process).await? {
-            None => return Ok(()),
-            Some(driving) => {
+            Asked::AtWork => return Ok(()),
+            Asked::LeftNewer(newer) => {
+                println!("{}", newer_line(&newer));
+                return Ok(());
+            }
+            Asked::Left(driving) => {
                 let record = read(&journal, key)?;
                 if !matches!(record.progress.run.state(), State::WaitingForAnswer(_)) {
                     println!("{}", line(&record));
@@ -49,13 +59,18 @@ pub(in crate::commands::run) async fn stop(key: &RunKey, ctx: &Context) -> Resul
 /// end it.
 const STOP_WAIT: Duration = Duration::from_secs(30);
 
-/// Asks `process`, at the run's work, to stop it, and waits for it to. The lock it left, or none
-/// while it still holds it.
-async fn ask_to_stop(
-    key: &RunKey,
-    journal: &Journal,
-    process: u32,
-) -> Result<Option<Driving>, Failure> {
+/// What came of asking the process at a run's work to stop it.
+enum Asked {
+    /// It still holds the run.
+    AtWork,
+    /// It left the run, which this process holds now.
+    Left(Driving),
+    /// It left a run that a newer yw wrote down, which nobody holds.
+    LeftNewer(NewerRun),
+}
+
+/// Asks `process`, at the run's work, to stop it, and waits for it to.
+async fn ask_to_stop(key: &RunKey, journal: &Journal, process: u32) -> Result<Asked, Failure> {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
     let pid = i32::try_from(process).map_err(|_| driven(key, Some(process)))?;
@@ -69,16 +84,23 @@ async fn ask_to_stop(
     })?;
     journal.note(&format!("process {process} was asked to stop it"));
     let deadline = Instant::now() + Agents::GRACE + STOP_WAIT;
+    let is_newer = journal.newer().is_some();
     while Instant::now() < deadline {
-        if let Ok(Some(ended)) = journal.drive() {
-            return Ok(Some(ended));
+        if is_newer {
+            if journal.driver().is_none()
+                && let Some(newer) = journal.newer()
+            {
+                return Ok(Asked::LeftNewer(newer));
+            }
+        } else if let Ok(Some(ended)) = journal.drive() {
+            return Ok(Asked::Left(ended));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     println!(
         "Run {key} was asked to stop; process {process} has not ended it yet. yw run status shows when it has."
     );
-    Ok(None)
+    Ok(Asked::AtWork)
 }
 
 /// The signals that ask this process to end, heard until this is dropped. Their handlers only set

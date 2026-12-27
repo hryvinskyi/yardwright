@@ -16,6 +16,7 @@ fn evidence_renders_the_full_commit_review_checks_and_item_references() {
         &[ItemId(42), ItemId(43)],
         &[214, 215],
         3,
+        false,
     );
     assert_eq!(title, "Work item 42");
     for evidence in [
@@ -86,4 +87,26 @@ fn a_publication_an_earlier_version_recorded_keeps_the_text_it_was_opened_with()
     record.as_object_mut().unwrap().remove("account");
     let untold = ("Work item 42".to_owned(), evidence.to_owned());
     assert_eq!(text_of(&record), untold);
+}
+
+#[test]
+fn a_publication_nobody_reviewed_says_so_and_still_does_when_it_is_read_again() {
+    let record = json!({
+        "run": "r-123",
+        "repository": "acme/widgets",
+        "base": "main",
+        "branch": "alice/42-work",
+        "head": "0123456789abcdef0123456789abcdef01234567",
+        "items": [42],
+        "issues": [],
+        "checks": 2,
+        "unreviewed": true
+    });
+    let target: PublicationTarget = serde_json::from_value(record.clone()).unwrap();
+    assert_eq!(
+        target.text().1,
+        "Run `r-123`\n\nChecked commit `0123456789abcdef0123456789abcdef01234567`\n\n\
+         2 required checks passed. No independent review was made.\n\nWork items\n- 42\n"
+    );
+    assert_eq!(serde_json::to_value(&target).unwrap(), record);
 }

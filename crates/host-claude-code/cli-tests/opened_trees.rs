@@ -311,7 +311,7 @@ fn a_removal_that_was_cut_off_loses_nothing_that_was_saved_in_the_tree() {
     let tree = opened(&lab, &key);
     let bin = lab.bin.display();
     let goes_off = format!(
-        "touch {bin}/begun; until test -e {bin}/may-end; do sleep 0.05; done; kill -KILL $PPID; exit 1"
+        "touch {bin}/begun; until test -e {bin}/may-end || ! test -d {bin}; do sleep 0.05; done; kill -KILL $PPID; exit 1"
     );
     beside_its_removal(&lab, &tree, &goes_off);
     let _listener = Listener::start(&lab, &[]);
@@ -396,7 +396,7 @@ fn what_is_asked_in_the_browser_waits_for_the_terminal_that_has_the_tree_in_hand
     let key = waiting(&lab, 238);
     let bin = lab.bin.display();
     let command = format!(
-        "[[run.prepare]]\nname = \"install\"\ncommand = \"touch {bin}/begun; until test -e {bin}/may-end; do sleep 0.05; done\"\n"
+        "[[run.prepare]]\nname = \"install\"\ncommand = \"touch {bin}/begun; until test -e {bin}/may-end || ! test -d {bin}; do sleep 0.05; done\"\n"
     );
     append(&lab, &command);
     let mut listener = Listener::start(&lab, &[]);
@@ -433,7 +433,7 @@ fn a_preparation_that_was_cut_off_is_over_while_the_next_one_goes_on_and_a_remov
     let command = format!(
         "[[run.prepare]]\nname = \"install\"\ncommand = \"\"\"\n\
          if ! test -e {bin}/begun; then touch {bin}/begun; kill -KILL $PPID; exit; fi\n\
-         until test -e {bin}/may-end; do sleep 0.05; done\"\"\"\n"
+         until test -e {bin}/may-end || ! test -d {bin}; do sleep 0.05; done\"\"\"\n"
     );
     append(&lab, &command);
     let _listener = Listener::start(&lab, &[]);

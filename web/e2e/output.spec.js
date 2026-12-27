@@ -117,6 +117,29 @@ test('what was printed before is read when it is asked for, and words are found 
   await machine.stop();
 });
 
+test('a command that had to fail is told by whether it did, in the steps and among the outputs', async ({ page, yw }) => {
+  const { machine, address } = await running({ page, yw }, { state: 'implementing' });
+  machine.outputs = [
+    printed(1, 'the new test passed\n', { program: 'new test', end: 'unexpected_pass' }),
+    printed(2, 'the new test failed\n', { program: 'new test', end: 'expected_failure' }),
+    printed(3, 'ok\n', { program: 'unit' }),
+  ];
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [
+    { kind: 'checked', name: 'new test', passed: false, had_to_fail: true, output: { start: 'the new test passed' }, whole: 1 },
+    { kind: 'checked', name: 'new test', passed: true, had_to_fail: true, output: { start: 'the new test failed' }, whole: 2 },
+  ]);
+  await page.goto(address);
+  await expect(page.getByText('new test passed, though it had to fail')).toBeVisible();
+  await expect(page.getByText('new test failed, as it had to')).toBeVisible();
+  await page.goto(`${address}/output`);
+  // Of a round that is over, what went wrong is shown first.
+  await expect(text(page, 'new test')).toContainText('the new test passed');
+  await expect(page.locator('.changes__bar')).toContainText('passed after 5 s, though it had to fail');
+  await page.goto(`${address}/output/2`);
+  await expect(page.locator('.changes__bar')).toContainText('failed after 5 s, as it had to');
+  await machine.stop();
+});
+
 test('a check in the steps leads to all it printed', async ({ page, yw }) => {
   const { machine, address } = await running({ page, yw }, { state: 'implementing' });
   machine.outputs = [printed(1, 'Nothing\n', { program: 'install' }), printed(2, `${lines(1, 9)}not told in the step\n`, { end: 'failed' }), printed(3, '', { program: 'agent', end: null })];

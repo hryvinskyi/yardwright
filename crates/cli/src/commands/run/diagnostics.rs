@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::fs::{self, File, TryLockError};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -14,7 +14,9 @@ use yw_client::paths::{own_dir, plain};
 use yw_client::worktree_pool::{read_settings, settings_file};
 use yw_domain::run::agents::ProfileName;
 use yw_run::{AgentProfile, AgentProgram, Spent};
-use yw_run_local::{ProgramError, RunFile, RunSettings, WorktreeMode, remakes_merges};
+use yw_run_local::{
+    Pipelines, ProgramError, RunFile, RunSettings, SettingsError, WorktreeMode, remakes_merges,
+};
 
 use super::agents::{executable, select};
 use crate::commands::worktree::pool::Pool;
@@ -72,9 +74,31 @@ pub(super) fn able_git() -> Result<(), Failure> {
     ))
 }
 
-/// The run file of the repository as it reads now.
+fn invalid(path: &Path, error: &SettingsError) -> Failure {
+    Failure::config(
+        "invalid_run_settings",
+        format!("{} is not valid: {error}", path.display()),
+    )
+    .telling(NO_SETTINGS)
+}
+
+fn path_of_settings(dirs: &GitDirs) -> PathBuf {
+    own_dir(&plain(dirs.common_dir())).join(RunFile::NAME)
+}
+
+/// The pipelines that the run `file` of the repository leads a run to that starts.
+///
+/// # Errors
+/// A [`Failure`] when what the file says of them cannot be used.
+pub(super) fn pipelines<'f>(dirs: &GitDirs, file: &'f RunFile) -> Result<&'f Pipelines, Failure> {
+    file.pipelines()
+        .map_err(|error| invalid(&path_of_settings(dirs), error))
+}
+
+/// The run file of the repository as it reads now. What it says of pipelines can be unfit still:
+/// [`pipelines`] says so.
 pub(super) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
-    let path = own_dir(&plain(dirs.common_dir())).join(RunFile::NAME);
+    let path = path_of_settings(dirs);
     let text = fs::read_to_string(&path).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             Failure::config(
@@ -89,13 +113,7 @@ pub(super) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
             Failure::config("unreadable_run_settings", "The run settings could not be read.")
         }
     })?;
-    let mut file = RunFile::parse(&text).map_err(|error| {
-        Failure::config(
-            "invalid_run_settings",
-            format!("{} is not valid: {error}", path.display()),
-        )
-        .telling(NO_SETTINGS)
-    })?;
+    let mut file = RunFile::parse(&text).map_err(|error| invalid(&path, &error))?;
     if read_settings(dirs, &dirs.main_work_tree().ok_or_else(missing_pool)?)
         .map_err(|_| missing_pool())?
         .is_some()
@@ -345,7 +363,11 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
     let dirs = GitDirs::around(cwd);
     let file = dirs.as_ref().map_or_else(
         || Err(Failure::config("no_checkout", "No git checkout was found.")),
-        usable_file,
+        |dirs| {
+            let file = usable_file(dirs)?;
+            pipelines(dirs, &file)?;
+            Ok(file)
+        },
     );
     let path = env.get("PATH").map(std::ffi::OsStr::new);
     let mut dependencies: BTreeMap<_, _> = ["git", "gh", "sh"]

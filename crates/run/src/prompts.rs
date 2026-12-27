@@ -8,6 +8,7 @@ use yw_domain::run::story::Story;
 use yw_domain::run::words::SaidToRun;
 
 use crate::outcome::{Checks, Review};
+use crate::pipeline::Expect;
 use crate::run::{Bringing, Exchange};
 use crate::state::Assignment;
 
@@ -141,6 +142,62 @@ fn closing_again() -> String {
     )
 }
 
+/// What the closing answer of a later step is of: the pull request is told by the last answer alone.
+const OF_THE_WHOLE_CHANGE: &str = "In the closing answer `title`, `changes`, `summary`, \
+`assumptions` and `why` are of the whole change, the steps before this one included, and not of this \
+step alone. Where you were given a template for `summary`, it still follows that.";
+
+/// The instructions of the step a run is in, and how its work is told by them. In a run whose work is
+/// the whole of the item there are none, and nothing is said of a step.
+struct StepOfWork<'a>(Option<&'a str>);
+
+impl StepOfWork<'_> {
+    /// The instructions after `lead`, which says what to do with them.
+    fn after(&self, lead: &str) -> String {
+        self.0
+            .map(|instructions| format!("{lead}\n\n{}\n\n", fenced(instructions, "")))
+            .unwrap_or_default()
+    }
+
+    /// The instructions for work that goes back to the step, or on with it.
+    fn again(&self) -> String {
+        self.after("The step of the work you are in asks for this, and it still holds:")
+    }
+
+    /// What the agent is to finish.
+    const fn work(&self) -> &'static str {
+        match self.0 {
+            Some(_) => "this step",
+            None => "the work item",
+        }
+    }
+
+    /// What counts when a person asks for something else than the instructions do.
+    const fn beside_words(&self) -> &'static str {
+        match self.0 {
+            Some(_) => " Where their words and the step differ, their words count.",
+            None => "",
+        }
+    }
+}
+
+/// What a command that did not end as it had to asks of the agent. One that had to fail shows by
+/// passing that the work does not do yet what it is for.
+const fn failed_checks(expect: Expect) -> &'static str {
+    match expect {
+        Expect::Pass => {
+            "The project's checks failed on your work. Fix the work so that they pass; do not \
+             change a check to make it pass. The end of what each failed check printed:\n"
+        }
+        Expect::Fail => {
+            "The commands below had to fail on your work, as a new test does before the work it is \
+             for, and they passed. So your work does not show yet what this step is about. Change it \
+             until each of them fails for that reason; do not change a command, and break nothing \
+             else, to make one fail. The end of what each of them printed:\n"
+        }
+    }
+}
+
 /// What an implementer whose last turn ended before its answer is told, in the same session: `prompt`
 /// is what it was asked then.
 pub fn after_a_cut(prompt: &str) -> String {
@@ -226,8 +283,14 @@ fn conflicts_block(bringing: &Bringing) -> String {
 /// What a run has for its implementer beside the item.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Given<'a> {
+    /// What the step of the pipeline asks for.
+    pub instructions: Option<&'a str>,
+    /// Whether no other agent reviews the work before it is published.
+    pub unreviewed: bool,
     /// What the checks said of the work.
     pub checks: Option<&'a Checks>,
+    /// How the commands of those checks had to end.
+    pub expect: Expect,
     /// What the reviewer said of it.
     pub review: Option<&'a Review>,
     /// What the agent asked last, and the answer.
@@ -243,7 +306,9 @@ pub struct Given<'a> {
 /// What the implementer is told for `assignment`: the item at first, then what failed in the
 /// checks, what the review found, the answer to its questions, what the person who runs the work
 /// says or what conflicts with it, in the same session. What they said meanwhile goes with any of
-/// these. `commands` are the commands it may run.
+/// these. The instructions of a step stand in place of the whole item, and again with all work of the
+/// step but conflicts, which are of the whole change; what a person says comes after them and counts
+/// for more. `commands` are the commands it may run.
 pub fn implementer_prompt(
     item: &ItemBrief<'_>,
     assignment: Assignment,
@@ -251,21 +316,26 @@ pub fn implementer_prompt(
     given: Given<'_>,
 ) -> String {
     let Given {
+        instructions,
+        unreviewed,
         checks,
+        expect,
         review,
         exchange,
         said,
         bringing,
         template,
     } = given;
+    let step = StepOfWork(instructions.filter(|_| assignment != Assignment::Conflicts));
     let mut prompt = String::new();
     match assignment {
         Assignment::Item => {
             let _ = write!(
                 prompt,
-                "{}\n\nChange the files of this repository so that the work \
-                 item is done.",
-                item_block(item)
+                "{}\n\n{}Change the files of this repository so that {} is done.",
+                item_block(item),
+                step.after("Do now what this step of the work asks for, and no more of the item:"),
+                step.work()
             );
             if !commands.is_empty() {
                 prompt.push_str(" You may run these commands, with any arguments:\n\n");
@@ -273,19 +343,33 @@ pub fn implementer_prompt(
                     let _ = writeln!(prompt, "- `{command}`");
                 }
             }
-            prompt.push_str(
+            let review = if unreviewed {
+                ""
+            } else {
+                "has another agent review it, "
+            };
+            let _ = write!(
+                prompt,
                 "\nDo not commit and do not push: yw commits your work, runs the project's checks \
-                 on it, has another agent review it, and opens the pull request.\n\n",
+                 on it, {review}and opens the pull request.\n\n",
             );
             prompt.push_str(&closing());
             if let Some(template) = template {
                 let _ = write!(prompt, "\n\n{TEMPLATE}\n\n{}", fenced(template, "md"));
             }
         }
+        Assignment::NextStep => {
+            let _ = write!(
+                prompt,
+                "The step before this one is done. {}{}\n\n{OF_THE_WHOLE_CHANGE}",
+                step.after("Do now what the next one asks for, and no more of the item:"),
+                closing()
+            );
+        }
         Assignment::FailedChecks | Assignment::RefusedOnForge => {
+            prompt.push_str(&step.again());
             prompt.push_str(if assignment == Assignment::FailedChecks {
-                "The project's checks failed on your work. Fix the work so that they pass; do not \
-                 change a check to make it pass. The end of what each failed check printed:\n"
+                failed_checks(expect)
             } else {
                 "Your work is on a pull request, and checks there refuse it, though the same work \
                  passed the checks here. Fix the work so that they pass; do not change a check to \
@@ -305,6 +389,7 @@ pub fn implementer_prompt(
             prompt.push_str(&closing_again());
         }
         Assignment::Findings => {
+            prompt.push_str(&step.again());
             prompt.push_str(
                 "A reviewer who did not write your work asks for changes. Fix what each finding \
                  names. Where a finding is wrong, leave the code and say why in `reply`.\n\n",
@@ -323,12 +408,16 @@ pub fn implementer_prompt(
         Assignment::Answers => {
             let _ = write!(
                 prompt,
-                "{}\n\nGo on with the work item as they answered.\n\n{}",
+                "{}{}\n\nGo on with {} as they answered.{}\n\n{}",
+                step.again(),
                 exchange.map(exchange_block).unwrap_or_default(),
+                step.work(),
+                step.beside_words(),
                 closing()
             );
         }
         Assignment::Words => {
+            prompt.push_str(&step.again());
             // Work on the words may have been cut short when the agent had its answer to go on from.
             if let Some(exchange) = exchange {
                 let _ = write!(prompt, "{}\n\n", exchange_block(exchange));
@@ -336,8 +425,9 @@ pub fn implementer_prompt(
             let _ = write!(
                 prompt,
                 "{}\nChange the work as they say. Where they only ask, answer in `reply` and leave \
-                 the files as they are.\n{}",
+                 the files as they are.{}\n{}",
                 words_block(said),
+                step.beside_words(),
                 closing_again()
             );
         }
@@ -352,8 +442,9 @@ pub fn implementer_prompt(
     if assignment != Assignment::Words && !said.is_empty() {
         let _ = write!(
             prompt,
-            "\n\n{}\nDo the work above as they say.",
-            words_block(said)
+            "\n\n{}\nDo the work above as they say.{}",
+            words_block(said),
+            step.beside_words()
         );
     }
     prompt

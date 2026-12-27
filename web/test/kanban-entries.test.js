@@ -58,7 +58,7 @@ test('a thought its program tells nothing of is no entry', () => {
 });
 
 test('a group keeps the lines that divide the work, and words are looked for in everything an entry holds', () => {
-  const failed = { kind: 'checked', name: 'tests', passed: false, output: text('expected 3, was 2') };
+  const failed = { kind: 'checked', name: 'tests', passed: false, hadToFail: false, output: text('expected 3, was 2'), whole: null };
   const steps = stepsOf(entered, said('I round to the CENT'), called('c-1'), answered('c-1', { output: { start: 'head', leftOut: 9, end: 'in cents' } }), started('h-1'), failed);
   const entries = entriesOf(steps, null);
 

@@ -1,4 +1,5 @@
 use super::listener::RunMachine;
+use super::pipeline::{PipelineName, PipelinePlace};
 use super::spending::Amount;
 use super::story::{PublishedStory, Story};
 use super::*;
@@ -36,7 +37,14 @@ fn report(seq: u64) -> RunReport {
         machine: None,
         spending: None,
         story: None,
+        pipeline: None,
     }
+}
+
+/// The step `number` of two, called `step`, of the pipeline `bug`.
+fn place(step: &str, number: u32) -> PipelinePlace {
+    let named = |text| PipelineName::parse(text).unwrap();
+    PipelinePlace::new(named("bug"), named(step), number, 2).unwrap()
 }
 
 /// The story of a change made because of `why`.
@@ -203,6 +211,27 @@ fn a_later_report_moves_the_run_when_others_see_it_differ() {
 }
 
 #[test]
+fn a_run_moves_when_it_stands_on_another_step_of_its_pipeline() {
+    let told = |seq, pipeline| RunReport {
+        pipeline,
+        ..report(seq)
+    };
+    let first = || Some(place("tests", 1));
+    for (before, after, moved) in [
+        (None, first(), true),
+        (first(), Some(place("checks", 2)), true),
+        (first(), first(), false),
+    ] {
+        let decided = decide_report(Some(&told(1, before.clone())), &told(2, after.clone()));
+        assert_eq!(
+            decided,
+            Reported::Taken { moved },
+            "{before:?} to {after:?}"
+        );
+    }
+}
+
+#[test]
 fn a_story_moves_the_run_when_the_one_others_read_differs() {
     let told = |seq, story| RunReport {
         story,
@@ -260,11 +289,11 @@ fn an_amount_no_browser_holds_exactly_is_the_largest_it_does() {
 }
 
 #[test]
-fn a_report_that_names_no_machine_no_spending_and_no_story_is_read_and_written_without_them() {
+fn a_report_is_read_and_written_without_the_fields_it_has_nothing_to_say_in() {
     let written = serde_json::to_value(report(1)).unwrap();
     assert_eq!(
-        ["machine", "spending", "story"].map(|field| written.get(field)),
-        [None; 3]
+        ["machine", "spending", "story", "pipeline"].map(|field| written.get(field)),
+        [None; 4]
     );
     assert_eq!(
         serde_json::from_value::<RunReport>(written).unwrap(),

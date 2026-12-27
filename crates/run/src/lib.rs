@@ -1,11 +1,13 @@
 //! A run: one attempt to take one work item to a pull request that a person decides on.
 //!
 //! An agent implements the item in a tree of its own, the project's checks judge the result, another
-//! agent reviews it, and the work is published. A failed check, a review that asks for changes, or a
-//! refusal by the forge's checks on the open pull request sends the work back to the agent while fix
-//! rounds remain. This crate holds the rules: the states,
-//! the steps between them, the limits, and what an agent's program is asked and answers. It starts nothing and reads no clock; whoever drives a
-//! run tells it what happened and what that took, and it answers where the run stands.
+//! agent reviews it, and the work is published. A run may follow a pipeline that describes another
+//! order: more than one step of work, commands that judge one of them, no review. A failed check, a
+//! review that asks for changes, or a refusal by the forge's checks on the open pull request sends the
+//! work back to the agent while fix rounds remain. This crate holds the rules: the states, the steps
+//! between them, the limits, and what an agent's program is asked and answers. It starts nothing and
+//! reads no clock; whoever drives a run tells it what happened and what that took, and it answers where
+//! the run stands.
 
 mod agent;
 mod answer;
@@ -13,6 +15,7 @@ mod ci;
 mod forge;
 mod limits;
 mod outcome;
+mod pipeline;
 mod prompts;
 mod publication;
 mod report;
@@ -29,6 +32,7 @@ pub use ci::{CiCheck, CiStanding, judge_ci, mended_on_the_base, refused_for_a_pe
 pub use forge::{Forge, ForgeError, NewPullRequest, PrState};
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
+pub use pipeline::{Does, Expect, Judges, Pipeline, PipelineError, PipelineStep, StepCommand};
 pub use prompts::{
     FilesAtHand, Given, ItemBrief, after_a_cut, implementer_prompt, reviewer_prompt,
 };

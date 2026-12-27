@@ -88,6 +88,7 @@ pub(super) async fn intent(
             .collect(),
         issues: issues.to_vec(),
         checks: checks.all().len(),
+        unreviewed: !run.pipeline().has_review(),
         account,
         story,
     };
@@ -731,6 +732,7 @@ mod before_push {
                 items: vec![ItemId(1)],
                 issues: Vec::new(),
                 checks: 1,
+                unreviewed: false,
                 account: None,
                 story: None,
             },

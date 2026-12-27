@@ -80,7 +80,7 @@ test('a card names the machine of its run to the member who runs it, and whose r
       areas: [],
       column: 'ready',
       claim: null,
-      run: { run: RUN, state: 'preparing', held_up: false, round: 1, checks: null, started: { iso: '2026-03-01T09:30:00Z' }, ...over },
+      run: { run: RUN, state: 'preparing', held_up: false, round: 1, checks: null, pipeline: null, started: { iso: '2026-03-01T09:30:00Z' }, ...over },
       done: null,
       reasons: [],
       question: false,

@@ -7,8 +7,8 @@ use yw_domain::ids::RunOrderId;
 use yw_domain::report::MachineId;
 use yw_domain::retention::RunOrdersPast;
 use yw_domain::run::agents::{
-    AgentChoice, AgentProgramName, AgentWord, MachineAgents, ProfileName, Profiles, RunAgent,
-    RunAgents,
+    AgentChoice, AgentProgramName, AgentWord, MachineAgents, ProfileName, Profiles, Reviewer,
+    RunAgent, RunAgents,
 };
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
@@ -51,10 +51,10 @@ fn agents() -> MachineAgents {
     MachineAgents {
         usual: AgentChoice::Ready(RunAgents {
             implementer: agent.clone(),
-            reviewer: RunAgent {
+            reviewer: Reviewer::Ready(RunAgent {
                 effort: word("high"),
                 ..agent
-            },
+            }),
         }),
         profiles: Profiles::new([(quick(), unready)].into()).unwrap(),
     }
@@ -153,6 +153,7 @@ async fn seed_run(store: &Arc<dyn Store>) {
             machine: None,
             spending: None,
             story: None,
+            pipeline: None,
         },
         started_at: at(1),
         reported_at: at(1),

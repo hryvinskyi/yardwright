@@ -26,6 +26,8 @@ mod listen;
 mod managed_guest;
 #[path = "managed_hooks.rs"]
 mod managed_hooks;
+#[path = "pipelines.rs"]
+mod pipelines;
 #[path = "profiles.rs"]
 mod profiles;
 #[path = "publication.rs"]

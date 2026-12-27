@@ -46,7 +46,7 @@ export const claim = (over = {}) => ({
 });
 
 /** @param {Partial<import('../src/kanban-runs.js').Standing>} [over] @returns {import('../src/kanban-runs.js').Standing} */
-export const standing = (over = {}) => ({ state: 'implementing', heldUp: false, round: 1, checks: null, ...over });
+export const standing = (over = {}) => ({ state: 'implementing', heldUp: false, round: 1, checks: null, place: null, ...over });
 
 /** The key of the run the samples are about. */
 export const RUN = 'r-0123456789ab';
@@ -66,7 +66,7 @@ export const run = (over = {}, tag = {}) => ({
 
 /** Agents of a machine a run can work with, under this profile. @param {string | null} profile @param {string | null} [model] @returns {import('../src/kanban-control.js').Pair} */
 export const pair = (profile, model = null) => ({
-  profile, does: { program: 'Some Agent', model, effort: null }, reviews: { program: 'Other Agent', model: null, effort: 'high' }, why: null,
+  profile, does: { program: 'Some Agent', model, effort: null }, reviews: { program: 'Other Agent', model: null, effort: 'high' }, unreviewed: null, why: null,
 });
 
 /** A machine that listens, with room. @param {Partial<import('../src/kanban-control.js').Machine>} [over] @returns {import('../src/kanban-control.js').Machine} */

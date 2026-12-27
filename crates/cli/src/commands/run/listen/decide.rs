@@ -86,7 +86,7 @@ pub(in crate::commands::run) enum Standing {
     Waits,
     /// It is over.
     Over,
-    /// What is written of it cannot be read.
+    /// What is written of it cannot be read, or is for a newer yw to read.
     Unreadable,
 }
 

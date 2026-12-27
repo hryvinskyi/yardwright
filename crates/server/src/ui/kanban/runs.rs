@@ -6,6 +6,7 @@ use time::OffsetDateTime;
 use yw_app::use_cases::NamedRun;
 use yw_domain::handle::Handle;
 use yw_domain::run::listener::RunMachine;
+use yw_domain::run::pipeline::PipelinePlace;
 use yw_domain::run::spending::RunSpending;
 use yw_domain::run::story::PublishedStory;
 use yw_domain::run::{KeptSteps, RunKey, RunReason, RunStanding};
@@ -81,6 +82,8 @@ pub(super) struct RunView {
     /// Where it stands.
     #[serde(flatten)]
     standing: RunStanding,
+    /// The step of its pipeline it stands on; `None` when it follows the usual order.
+    pipeline: Option<PipelinePlace>,
     /// Why it stopped or waits; only its own member is told.
     reason: Option<RunReason>,
     /// The machine it works on; only its own member is told.
@@ -110,6 +113,7 @@ pub(super) fn shown(
             holder: PersonView::of(&named.holder),
             mine: named.holder == *viewer,
             standing: named.run.report.standing,
+            pipeline: named.run.report.pipeline.clone(),
             reason: named.run.report.reason.clone(),
             machine: named.run.report.machine.clone(),
             spending: named.run.report.spending,
