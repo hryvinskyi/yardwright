@@ -111,8 +111,9 @@ test('a redirect that lands on the sign-in page means the session ended, whateve
   assert.deepEqual(result, { kind: 'signed-out' });
 });
 
-test('the page of another member means the session ended for the member who is shown one', async () => {
-  for (const [member, kind] of [['5', 'signed-out'], ['4', 'ok'], [undefined, 'ok']]) {
+test('a member is shown only what was drawn for them: the page of another means that the session ended', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  for (const [member, kind] of [['5', 'signed-out'], ['4', 'ok'], [undefined, 'failed']]) {
     const { fetchImpl } = fetchAnswering(answer(200));
     const result = await requestRegions(PAGE, WANTED, pageWith(WANTED, member), { fetchImpl, member: '4', ...LOGIN });
     assert.equal(result.kind, kind, `an answer drawn for ${member}`);

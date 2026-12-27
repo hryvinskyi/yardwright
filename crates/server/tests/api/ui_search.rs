@@ -322,6 +322,7 @@ async fn the_page_lists_every_hit_of_a_kind_and_the_palette_five_and_how_many_mo
     );
     assert!(!palette.text.contains(r#"data-region="rail""#));
     assert!(!palette.text.contains("<dialog"));
+    assert_eq!(palette.member(), page.member(), "whom it is for");
     assert!(palette.text.contains(r#"<div role="group" aria-labelledby="hits-queue"><div class="pal__grp label" id="hits-queue">Tickets in the queue</div>"#), "{}", palette.text);
     for n in 0..5 {
         assert!(

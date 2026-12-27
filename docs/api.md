@@ -3292,6 +3292,7 @@ place; the address goes into the browser's history, and `Escape` closes the insp
 screen shows, the screen fetches its own address again, once per burst of events and not while the tab is hidden. A
 region the person is writing in is left as it is and a banner offers a reload, and a conversation follows the stream by
 itself. The search palette asks `GET /ui/search?q=…&palette=1` after a pause in the typing; what it can do beside
-finding, the page's script knows itself. An answer that is not the page of a live session, such as the sign-in page,
-never reaches the page, and neither does the page of another member who signed in with the same browser since (its
-`data-member` names them): the script shows that the session ended instead.
+finding, the page's script knows itself. That answer has no frame, so its results name the member in `data-member` as
+the frame of a page does. An answer that is not the page of a live session, such as the sign-in page, never reaches the
+page, and neither does one drawn for another member who signed in with the same browser since: the script shows that
+the session ended instead. An answer that names no member is not shown either.

@@ -18,6 +18,7 @@ use serde::Deserialize;
 use time::OffsetDateTime;
 
 use yw_app::use_cases::{MeView, StatusView};
+use yw_domain::ids::MemberId;
 
 use crate::error::ApiError;
 use crate::http::AppState;
@@ -60,8 +61,9 @@ pub struct RawSearch {
 struct ResultsView {
     /// The query.
     q: String,
-    /// Whether they are the palette's, whose hits are the options of a list box.
-    palette: bool,
+    /// The member whose palette they are for: its hits are the options of a list box, and they name
+    /// the member themselves, since they come without the frame that does. None on the page.
+    palette_of: Option<MemberId>,
     /// What they show.
     shown: Shown,
 }
@@ -116,7 +118,7 @@ struct OutView {
 
 impl ResultsView {
     /// The results of `q` among `entries`, at most `cap` per kind.
-    fn of(q: String, entries: &[Entry], cap: usize, palette: bool) -> Self {
+    fn of(q: String, entries: &[Entry], cap: usize, palette_of: Option<MemberId>) -> Self {
         let shown = if q.trim().is_empty() {
             Shown::Hint
         } else {
@@ -127,7 +129,11 @@ impl ResultsView {
                 Shown::Groups(views(&groups))
             }
         };
-        Self { q, palette, shown }
+        Self {
+            q,
+            palette_of,
+            shown,
+        }
     }
 }
 
@@ -193,7 +199,7 @@ pub async fn page(
     };
     let page = SearchPage {
         shell,
-        results: ResultsView::of(q, &found, PAGE_CAP, false),
+        results: ResultsView::of(q, &found, PAGE_CAP, None),
     };
     Ok(signed_page(&session, html(StatusCode::OK, &page)))
 }
@@ -218,7 +224,7 @@ async fn palette(state: &AppState, session: &UiSession, q: String) -> Result<Res
         read_entries(state, session, &me, &status, state.clock.now(), &links).await?
     };
     let answer = PaletteAnswer {
-        results: ResultsView::of(q, &found, PALETTE_CAP, true),
+        results: ResultsView::of(q, &found, PALETTE_CAP, Some(session.actor().member)),
     };
     Ok(signed_page(session, html(StatusCode::OK, &answer)))
 }

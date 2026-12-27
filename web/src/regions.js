@@ -2,7 +2,7 @@
 /**
  * The named regions of a page (`[data-region]`): fetching a page of this service and reading the
  * regions out of its answer, and swapping a region of the page shown for the one of the same name
- * in an answer. An answer is read only when it is the page of a live session, and of the member whom
+ * in an answer. An answer is read only when it is the page of a live session, and names the member whom
  * the page shown was drawn for: a sign-in page, an error page, a proxy's answer or the page of somebody
  * who signed in with the same browser since never reaches the page.
  *
@@ -43,7 +43,7 @@ const CARRIED_ATTRIBUTES = Object.freeze(['data-collapsible', 'data-open']);
  * @property {string} [loginPath] the sign-in page's path: a redirect that lands there means the
  *   session ended
  * @property {string} [member] whom the page shown was drawn for: an answer drawn for another means the
- *   session ended
+ *   session ended, and one that names nobody cannot be shown
  * @property {typeof fetch} [fetchImpl]
  */
 
@@ -120,15 +120,13 @@ function pickRegions(parsed, names) {
 }
 
 /**
- * Whether a parsed answer says that it was drawn for somebody else than `member`.
+ * Whom a parsed answer says it was drawn for; `null` when it names nobody.
  * @param {ParsedAnswer<RegionNode>} parsed
- * @param {string | undefined} member
- * @returns {boolean}
+ * @returns {string | null}
  */
-function isOfAnother(parsed, member) {
-  const [frame] = Array.from(parsed.querySelectorAll('[data-member]'));
-  const named = frame?.getAttribute('data-member') ?? null;
-  return member !== undefined && named !== null && named !== member;
+function memberOf(parsed) {
+  const [named] = Array.from(parsed.querySelectorAll('[data-member]'));
+  return named?.getAttribute('data-member') ?? null;
 }
 
 /**
@@ -168,12 +166,13 @@ export async function requestRegions(url, names, parse, options = {}) {
     const html = await response.text();
     caller?.throwIfAborted();
     const parsed = parse(html);
-    if (isOfAnother(parsed, member)) {
+    const drawnFor = memberOf(parsed);
+    if (member !== undefined && drawnFor !== null && drawnFor !== member) {
       return { kind: 'signed-out' };
     }
     const regions = pickRegions(parsed, names);
-    if (regions === null) {
-      console.error('yw: a page answered without a region it was asked for', url);
+    if (regions === null || (member !== undefined && drawnFor === null)) {
+      console.error('yw: a page answered without a region it was asked for, or without its member', url);
       return { kind: 'failed' };
     }
     return { kind: 'ok', regions };
