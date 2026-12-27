@@ -12,14 +12,23 @@ import { ofPerson, peopleWith, tabKeep } from './tab-keep.js';
 const ASKED = 'yw.sign-out';
 
 /**
+ * What the tab keeps for each person who asked to sign out in it.
+ * @param {() => import('./tab-keep.js').Store} store
+ */
+const ofLeaving = (store) => peopleWith(store, ASKED).map((person) => tabKeep(() => ofPerson(store(), person)));
+
+/**
  * Has the form that signs a person out (`form[data-sign-out]`, which names them) note in the tab who
- * asked for it, also a form drawn later.
+ * asked for it, also a form drawn later. A page with such a form never answers a sign-out that was made,
+ * so it takes back the notes of before: whoever left one was refused or got no answer, and keeps what
+ * they typed.
  * @param {Document} doc
  * @param {() => import('./tab-keep.js').Store} store throws where the browser refuses the page to keep
  *   anything
  * @returns {void}
  */
 export function mountSignOut(doc, store) {
+  ofLeaving(store).forEach((kept) => kept.write(ASKED, null));
   doc.addEventListener('submit', ({ target }) => {
     const person = target instanceof HTMLFormElement ? target.dataset.signOut : undefined;
     if (person !== undefined) {
@@ -36,8 +45,5 @@ export function mountSignOut(doc, store) {
  * @returns {void}
  */
 export function forgetSignedOut(store) {
-  peopleWith(store, ASKED).forEach((person) => {
-    const kept = tabKeep(() => ofPerson(store(), person));
-    kept.named('').forEach((name) => kept.write(name, null));
-  });
+  ofLeaving(store).forEach((kept) => kept.named('').forEach((name) => kept.write(name, null)));
 }

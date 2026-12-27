@@ -13,7 +13,7 @@ import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
 import { openItem, part, windowOf } from './item-window.js';
 import { TITLES, seedWidgets } from './seed.js';
-import { signIn } from './sign-in.js';
+import { signIn, signOut } from './sign-in.js';
 import { postMessage, startRun, startThread } from './yw-api.js';
 
 /** The colour the page is drawn on. @param {import('@playwright/test').Page} page */
@@ -260,12 +260,12 @@ test('a comment that was not sent is there after a visit to another page, and go
 
   await field.fill('Never mind');
   await page.goto(`${yw.url}/ui/claims`);
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signOut(page, yw.url);
   await openItem(page, yw, queued);
   await expect(field).toHaveValue('');
 });
 
-test('a sign-out that was refused takes nothing away of what was not sent', async ({ page, yw }) => {
+test('a sign-out that was refused takes nothing away of what was not sent, nor does the next person who signs out there', async ({ page, yw }) => {
   const { queued } = await seedWidgets(yw);
   await openItem(page, yw, queued);
   const field = windowOf(page, 'widgets#3').getByLabel('Write a comment');
@@ -276,7 +276,7 @@ test('a sign-out that was refused takes nothing away of what was not sent', asyn
   await signIn(beside, yw.url, yw.adminToken);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page, 'the page is of the session before').toHaveURL(`${yw.url}/ui/logout`);
-  await page.context().clearCookies();
+  await signOut(page, yw.url);
   await openItem(page, yw, queued);
   await expect(field).toHaveValue('Half up?');
 });
