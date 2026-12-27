@@ -269,6 +269,7 @@ impl KindCall for OpenIssue {
             repo: issue.repo.clone(),
             title: issue.title.clone(),
             body: issue.body.marked(item),
+            assignee: call.creator.cloned(),
         };
         let opened = call
             .tracker

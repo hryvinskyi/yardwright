@@ -270,11 +270,12 @@ pacing and its own limits (see [Writing to GitHub](#writing-to-github) and [Read
 
 ### Whose token makes a call
 
-What yw writes to GitHub appears under the member whose change caused it: the issue opened by the member who claimed
-an item, the comment and the close of the member who gave its evidence, the board row of the member whose change moved
-it. Three kinds of call have no such member and use the token of the project's `reader`, the member the `[tracker]`
-table names: every read, the commit statuses the forge writes, and the writes no member's change caused (a stale claim
-the server released, a claim a merge completed, a board row put back after someone moved it by hand).
+What yw writes to GitHub appears under the member whose change caused it: the issue opened by the member who claimed an
+item, the comment and the close of the member who gave its evidence, the board row of the member whose change moved it.
+An issue yw opens is assigned to the login it is opened under. Three kinds of call have no such member and use the token
+of the project's `reader`, the member the `[tracker]` table names: every read, the commit statuses the forge writes, and
+the writes no member's change caused (a stale claim the server released, a claim a merge completed, a board row put back
+after someone moved it by hand).
 
 A member with no usable token is never covered by the reader's: their writes wait as `waiting_for_token` until they
 store one. A reader with no usable token stops the ingest and the forge (see [Reading from GitHub](#reading-from-github)).

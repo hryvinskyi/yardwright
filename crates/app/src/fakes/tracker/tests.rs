@@ -20,6 +20,7 @@ fn issue(body: &str) -> NewIssue {
         repo: TrackerRepo::parse("acme/widgets").unwrap(),
         title: Title::parse("Rounding in invoices").unwrap(),
         body: body.to_owned(),
+        assignee: None,
     }
 }
 

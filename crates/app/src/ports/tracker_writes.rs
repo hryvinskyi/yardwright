@@ -27,6 +27,9 @@ pub struct NewIssue {
     pub title: Title,
     /// Its body, ending with the marker that names its item.
     pub body: String,
+    /// The login it is assigned to: the one it is opened under, or nobody while that login is
+    /// not known.
+    pub assignee: Option<ExternalLogin>,
 }
 
 /// An issue of a repository.

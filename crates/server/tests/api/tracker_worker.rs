@@ -257,6 +257,7 @@ async fn a_claim_opens_the_items_issue_on_github_and_the_claim_names_its_number(
     let issues = hub.github.issues("acme/widgets");
     assert_eq!(issues.len(), 1);
     assert_eq!(issues[0].author, "bob-gh");
+    assert_eq!(issues[0].assignees, ["bob-gh"], "assigned to who opened it");
     assert!(issues[0].body.contains(&issue_marker(ItemId(item))));
     assert_eq!(claimed.body["issue"]["number"], issues[0].number);
     assert_eq!(
@@ -307,6 +308,11 @@ async fn switching_to_always_publishes_the_waiting_items_through_the_worker_and_
     let issues = hub.github.issues("acme/widgets");
     assert_eq!(issues.len(), 1);
     assert!(issues[0].body.contains(&issue_marker(ItemId(waiting))));
+    assert_eq!(
+        issues[0].assignees,
+        [issues[0].author.clone()],
+        "assigned to who opened it"
+    );
     assert_eq!(hub.reference(waiting).await, "gh:acme/widgets#1");
     let created = hub
         .create(&hub.bob, "Another", json!({"severity": "S4"}))

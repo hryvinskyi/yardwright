@@ -21,6 +21,7 @@ fn new_issue(item: u64) -> NewIssue {
         body: IssueBody::parse("The form does not submit.")
             .unwrap()
             .marked(ItemId(item)),
+        assignee: None,
     }
 }
 
