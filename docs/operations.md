@@ -2687,6 +2687,32 @@ a server of the other. On every machine that runs agents:
 1. Let the runs under way end, then `yw self-update`.
 2. Look at `reruns` in `[run.ci]`: a check that GitHub cancelled now uses it too, not only one that failed.
 
+**0.8.0, a Kanban board, runs from the browser, and files on items.** The server migrates the database (migrations 33 to
+50: managed runs with their steps, changes, stories and pictures, what a machine is asked for from the browser,
+subtasks, files, comments that can be changed, reactions, followed items and their news). Going back to 0.7.1 therefore
+needs the snapshot taken before the upgrade. On deploy:
+
+1. Take a [snapshot](#snapshots), and verify that the current image can [restore](#restoring) it into a separate empty
+   directory. Look at the free space of the disk: files and the pictures of runs are kept in the database, so every
+   snapshot holds them too. `YW_FILES_LIMIT` says how much one project may hold, 1 GB when it is not set
+   (see [Files](#files)).
+2. A proxy of your own in front of the server has to let a body of 10 MB through and wait 2 minutes for it. The Caddy
+   files of `deploy/` need no change.
+3. Upgrade the server before any client. A 0.7.1 client works with it as before. What a run did, changed and printed
+   reaches the board only from a 0.8.0 client.
+4. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.8.0 (see [Client versions](#client-versions)).
+5. On every machine that runs agents, let the runs under way end, then `yw self-update`. A client of 0.7.1 or older
+   refuses a `run.toml` that names profiles, pipelines or views, so add those only once every machine that uses the
+   checkout is upgraded
+   (see [Update yw before you add pipelines](#update-yw-before-you-add-pipelines)).
+6. A member who wants to start runs from the board keeps `yw run listen` running in the checkout. Nobody can start a run
+   on a machine where it does not run (see
+   [Who can start a run on your machine](#who-can-start-a-run-on-your-machine)).
+
+The web pages need Chrome or Edge 123, Firefox 120 or Safari 17.5, or a newer version. The plugin's `min_binary` stays
+0.3.0. Its text for agents names `yw file`, `yw unlink` and `--parent`, which an older binary answers as commands it
+does not know.
+
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
 that migrated the schema means restoring the snapshot taken before the upgrade onto the older release; what changed
