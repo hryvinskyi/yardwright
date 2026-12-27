@@ -114,16 +114,20 @@ export function useSending({ kanban, ask, subject, pick }, onDone = () => {}) {
   };
 }
 
+/** Whether a request like this one is on its way. @param {Sending} sending */
+const isOnItsWay = ({ kanban, ask, subject, pick }) => kanban.progress(ask, subject?.id ?? null, pick).sending;
+
 /**
  * Sends a request that needs no form, unless one like it is on its way; the board says why it was
  * refused.
  * @param {Sending} sending
  * @param {Entries} [entries] what is sent with it
  */
-export function sendAtOnce({ kanban, ask, subject, pick }, entries = []) {
-  if (kanban.progress(ask, subject?.id ?? null, pick).sending) {
+export function sendAtOnce(sending, entries = []) {
+  if (isOnItsWay(sending)) {
     return;
   }
+  const { kanban, ask, subject, pick } = sending;
   kanban.send(ask, subject, filledWith(entries), NONE, pick).then(
     (answer) => {
       if (answer.kind === 'refused') {
@@ -133,6 +137,17 @@ export function sendAtOnce({ kanban, ask, subject, pick }, entries = []) {
     (error) => console.error('yw: a request could not be sent', error),
   );
 }
+
+/**
+ * What a button needs whose press sends a request at once: while one like it is on its way the button
+ * says that it takes no press, and keeps the focus.
+ * @param {Sending} sending
+ * @param {Entries} [entries] what is sent with it
+ */
+export const pressSends = (sending, entries) => ({
+  'aria-disabled': isOnItsWay(sending) ? 'true' : undefined,
+  onClick: () => sendAtOnce(sending, entries),
+});
 
 /**
  * The fields of a form. They are locked while its request is on its way, so nothing is typed that

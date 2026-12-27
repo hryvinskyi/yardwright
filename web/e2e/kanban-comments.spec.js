@@ -61,6 +61,34 @@ test('a person changes and deletes their own comment, and reacts to one of someb
   await other.close();
 });
 
+test('a reaction says that it waits until the server answered, and takes the next press then', async ({ page, yw }) => {
+  const { queued } = await seedWidgets(yw);
+  await openItem(page, yw, queued);
+  const sheet = windowOf(page, 'widgets#3');
+  await write(sheet, 'Half up?');
+  await comment(sheet, 'Half up?').getByRole('button', { name: 'React' }).click();
+  const agree = comment(sheet, 'Half up?').getByRole('button', { name: 'Agree' });
+
+  /** @type {() => void} */
+  let answer = () => {};
+  const answered = new Promise((resolve) => {
+    answer = () => resolve(undefined);
+  });
+  await page.route('**/reactions/**', async (route) => {
+    const response = await route.fetch();
+    await answered;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await agree.click();
+  await expect(agree).toHaveAttribute('aria-pressed', 'true');
+  await expect(agree).toBeDisabled();
+  await expect(agree).toBeFocused();
+
+  answer();
+  await agree.click();
+  await expect(agree).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('a quote is put under what is typed already and shown as a quote, and markup in it does nothing', async ({ page, yw }) => {
   const { queued } = await seedWidgets(yw);
   await openItem(page, yw, queued);

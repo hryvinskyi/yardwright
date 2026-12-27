@@ -666,7 +666,7 @@ a.sq:hover { transform: scale(1.2); }
 .attach { display: inline-flex; }
 .attach .mini { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
 .attach .icon { width: 14px; height: 14px; }
-.mini:disabled { opacity: .5; cursor: not-allowed; }
+.mini:is(:disabled, [aria-disabled="true"]), .react[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .field__name { font-size: 13px; font-weight: 500; }
 .filerow { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px 10px; }
 .filerow li { min-width: 0; }
