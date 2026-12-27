@@ -248,6 +248,13 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
     text(&output.stdout)
 }
 
+/// The built program, copied into `dir` as `dibs`, which a plugin from before the rename starts.
+pub fn built_as_dibs(dir: &Path) -> PathBuf {
+    let dibs = dir.join(format!("dibs{}", std::env::consts::EXE_SUFFIX));
+    yw_test_server::copy_program(Path::new(env!("CARGO_BIN_EXE_yw")), &dibs).unwrap();
+    dibs
+}
+
 /// The path as the file system resolves it, or as it is when it does not exist.
 pub fn canonical(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())

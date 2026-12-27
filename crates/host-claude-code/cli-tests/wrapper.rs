@@ -12,7 +12,9 @@ use assert_cmd::Command;
 use serde_json::Value;
 use tempfile::TempDir;
 
-use crate::support::{Setup, canonical, git, hook_input, last_line, reply, text, write_of};
+use crate::support::{
+    Setup, built_as_dibs, canonical, git, hook_input, last_line, reply, text, write_of,
+};
 
 /// The wrapper, in the plugin.
 fn wrapper() -> PathBuf {
@@ -240,13 +242,6 @@ fn switched_off_the_wrapper_never_starts_dibs_nor_adds_anything_beside_it() {
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     assert_eq!(names, ["dibs"], "dibs never ran and nothing was added");
-}
-
-/// The program this crate built, copied into `dir` as `dibs`.
-fn built_as_dibs(dir: &Path) -> PathBuf {
-    let dibs = dir.join(format!("dibs{}", std::env::consts::EXE_SUFFIX));
-    fs::copy(env!("CARGO_BIN_EXE_yw"), &dibs).unwrap();
-    dibs
 }
 
 #[cfg(unix)]

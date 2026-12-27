@@ -16,6 +16,7 @@
 //! through the use cases directly, as no route creates a project.
 
 mod browser;
+mod programs;
 
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
@@ -73,6 +74,7 @@ use yw_store_sqlite::SqliteStore;
 use yw_token_cipher::{OsNonces, TokenKey, XChaChaSealer};
 
 pub use browser::Browser;
+pub use programs::copy_program;
 pub use yw_fake_endpoints::Mail;
 
 /// When every test server's clock starts.
