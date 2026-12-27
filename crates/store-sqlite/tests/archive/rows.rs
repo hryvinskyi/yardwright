@@ -96,6 +96,9 @@ INSERT INTO item_followers VALUES
     ({p}, ~12, ~51, 0, NULL);
 INSERT INTO news_read VALUES ({p}, ~11, ~1);
 INSERT INTO news_opened VALUES ({p}, ~11, ~2);
+INSERT INTO saved_texts VALUES
+    ({p}, ~11, 'bug-report', 'Steps, expected, actual'),
+    ({p}, ~12, 'tests', 'Say which tests you ran.');
 INSERT INTO footprints VALUES
     ({p}, ~51, 'acme/widgets', 'sort', 'main', 'abc1', 1080, 1, 2, '{"files":2}', 3, 1);
 INSERT INTO footprint_paths VALUES

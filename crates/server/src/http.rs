@@ -229,6 +229,11 @@ pub fn router(
         )
         .route("/v1/news", get(routes::news::list))
         .route("/v1/news/read", post(routes::news::read))
+        .route("/v1/texts", get(routes::texts::list))
+        .route(
+            "/v1/texts/{name}",
+            put(routes::texts::save).delete(routes::texts::forget),
+        )
         .route("/v1/items/{id}/stage", post(routes::item_work::stage))
         .route("/v1/items/{id}/drop", post(routes::item_work::drop))
         .route("/v1/items/{id}/publish", post(routes::item_work::publish))

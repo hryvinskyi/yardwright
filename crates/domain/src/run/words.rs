@@ -7,7 +7,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::RunState;
 use crate::item::SendingKey;
-use crate::text::string_value;
+use crate::text::{string_value, written};
 
 /// What a member says: 1 to 8000 characters after trimming, with no control characters but line
 /// breaks and tabs.
@@ -31,17 +31,9 @@ impl RunWords {
     /// # Errors
     /// [`RunWordsError`] when the text breaks the rules above.
     pub fn parse(text: &str) -> Result<Self, RunWordsError> {
-        let text = text.trim();
-        if !text.is_empty()
-            && text.chars().count() <= Self::MAX_CHARS
-            && !text
-                .chars()
-                .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
-        {
-            Ok(Self(text.to_owned()))
-        } else {
-            Err(RunWordsError)
-        }
+        written(text, Self::MAX_CHARS)
+            .map(|text| Self(text.to_owned()))
+            .ok_or(RunWordsError)
     }
 }
 

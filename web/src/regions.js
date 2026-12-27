@@ -2,8 +2,9 @@
 /**
  * The named regions of a page (`[data-region]`): fetching a page of this service and reading the
  * regions out of its answer, and swapping a region of the page shown for the one of the same name
- * in an answer. Nothing else is read out of an answer, and an answer is read only when it is the
- * page of a live session: a sign-in page, an error page or a proxy's answer never reaches the page.
+ * in an answer. An answer is read only when it is the page of a live session, and of the member whom
+ * the page shown was drawn for: a sign-in page, an error page, a proxy's answer or the page of somebody
+ * who signed in with the same browser since never reaches the page.
  *
  * What the scripts set on rendered markup that the server does not render survives a swap: the
  * rail's collapsed state and the open `<details>` the old region and the new one share by `id`.
@@ -40,6 +41,8 @@ const CARRIED_ATTRIBUTES = Object.freeze(['data-collapsible', 'data-open']);
  * @property {AbortSignal} [signal] the caller's: aborting it rejects with its reason
  * @property {number} [timeoutMs] the deadline, 5000 when absent
  * @property {string} [loginPath] the sign-in page's path: a redirect that lands there means the
+ *   session ended
+ * @property {string} [member] whom the page shown was drawn for: an answer drawn for another means the
  *   session ended
  * @property {typeof fetch} [fetchImpl]
  */
@@ -117,6 +120,18 @@ function pickRegions(parsed, names) {
 }
 
 /**
+ * Whether a parsed answer says that it was drawn for somebody else than `member`.
+ * @param {ParsedAnswer<RegionNode>} parsed
+ * @param {string | undefined} member
+ * @returns {boolean}
+ */
+function isOfAnother(parsed, member) {
+  const [frame] = Array.from(parsed.querySelectorAll('[data-member]'));
+  const named = frame?.getAttribute('data-member') ?? null;
+  return member !== undefined && named !== null && named !== member;
+}
+
+/**
  * Fetches a page of this service and returns the named regions of the answer, parsed by `parse`.
  * @template {RegionNode} E
  * @param {string} url same-origin address
@@ -126,7 +141,7 @@ function pickRegions(parsed, names) {
  * @returns {Promise<RegionsAnswerOf<E>>}
  */
 export async function requestRegions(url, names, parse, options = {}) {
-  const { signal: caller, timeoutMs = DEFAULT_TIMEOUT_MS, loginPath, fetchImpl = fetch } = options;
+  const { signal: caller, timeoutMs = DEFAULT_TIMEOUT_MS, loginPath, member, fetchImpl = fetch } = options;
   const deadline = AbortSignal.timeout(timeoutMs);
   try {
     const response = await fetchImpl(url, {
@@ -152,7 +167,11 @@ export async function requestRegions(url, names, parse, options = {}) {
     }
     const html = await response.text();
     caller?.throwIfAborted();
-    const regions = pickRegions(parse(html), names);
+    const parsed = parse(html);
+    if (isOfAnother(parsed, member)) {
+      return { kind: 'signed-out' };
+    }
+    const regions = pickRegions(parsed, names);
     if (regions === null) {
       console.error('yw: a page answered without a region it was asked for', url);
       return { kind: 'failed' };

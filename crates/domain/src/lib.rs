@@ -41,6 +41,7 @@ pub mod reservation;
 pub mod retention;
 pub mod review;
 pub mod run;
+pub mod saved_text;
 pub mod session;
 pub mod settings;
 pub mod slot;

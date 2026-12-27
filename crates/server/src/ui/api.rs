@@ -5,7 +5,9 @@
 //! place holds each rule. What differs is who is asking: here it is the member of the browser's
 //! session, never a bearer token. A request without a live session is answered `401`, and one that
 //! changes anything must carry the session's form token in the [`FORM_TOKEN_HEADER`], which another
-//! site can neither read nor send.
+//! site can neither read nor send. A read can name the member its page was drawn for in the
+//! [`PAGE_MEMBER_HEADER`]: once somebody else signed in with the same browser, it is answered `401`,
+//! so nothing of theirs comes to a page that is not their own.
 //!
 //! What a member asks of their own machine (`/ui/api/run-orders`, `/ui/api/runs/{run}/asks`) is the
 //! exception: no route under `/v1` asks it. An order has a program run on the member's machine under
@@ -13,9 +15,9 @@
 //! lies in files and environments that agents read; so only somebody signed in to the browser asks,
 //! and what that machine says comes back under `/v1`.
 //!
-//! The door opens only what a person does with a work item and its runs, and with the news of the
-//! items they follow. The routes of an admin, of the tokens and of the integrations are not behind
-//! it.
+//! The door opens only what a person does with a work item and its runs, with the news of the items
+//! they follow and with the texts they save for themself. The routes of an admin, of the tokens and of
+//! the integrations are not behind it.
 
 use std::collections::BTreeMap;
 
@@ -40,7 +42,7 @@ use crate::incoming::let_go_by;
 use crate::routes::files;
 use crate::routes::{
     claims, dependencies, item_work, items, news, notes, review, run_asks, run_changes,
-    run_reviewers, run_words, threads,
+    run_reviewers, run_words, texts, threads,
 };
 use crate::ui::kanban;
 use crate::ui::run_control;
@@ -50,6 +52,9 @@ use crate::ui::web_session::{browser_session, web_label};
 
 /// The header a script sends the page's form token in.
 pub const FORM_TOKEN_HEADER: &str = "x-form-token";
+
+/// The header a script names the member of its page in.
+pub const PAGE_MEMBER_HEADER: &str = "x-page-member";
 
 /// The routes behind the door.
 pub fn routes(state: AppState) -> Router<AppState> {
@@ -102,6 +107,11 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/api/items/{id}/review", post(review::start))
         .route("/ui/api/items/{id}/review/drop", post(review::drop))
         .route("/ui/api/threads", post(write_to))
+        .route("/ui/api/texts", get(texts::list))
+        .route(
+            "/ui/api/texts/{name}",
+            put(texts::save).delete(texts::forget),
+        )
         .route_layer(middleware::from_fn_with_state(state, admit))
 }
 
@@ -129,13 +139,24 @@ pub async fn admit(
     response
 }
 
-/// The session, when the request changes nothing or carries its form token.
+/// The session, when the request carries its form token, or changes nothing and names no other member
+/// than the session's.
 fn may_ask(session: UiSession, request: &Request) -> Result<UiSession, ApiError> {
+    if request.method().is_safe() {
+        let member = session.actor().member.to_string();
+        let is_theirs = request
+            .headers()
+            .get(PAGE_MEMBER_HEADER)
+            .is_none_or(|named| named.as_bytes() == member.as_bytes());
+        return is_theirs
+            .then_some(session)
+            .ok_or_else(ApiError::unauthorized);
+    }
     let token = request
         .headers()
         .get(FORM_TOKEN_HEADER)
         .and_then(|value| value.to_str().ok());
-    if request.method().is_safe() || session.accepts(token) {
+    if session.accepts(token) {
         return Ok(session);
     }
     Err(ApiError::new(

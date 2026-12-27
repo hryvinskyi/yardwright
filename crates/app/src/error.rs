@@ -4,6 +4,7 @@
 mod run_orders;
 mod run_pictures;
 mod run_words;
+mod saved_text;
 mod tracker;
 mod tracker_token;
 
@@ -30,6 +31,7 @@ use yw_domain::repo::RepoId;
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::run::RunKey;
 use yw_domain::run::view::PictureDigest;
+use yw_domain::saved_text::TextName;
 use yw_domain::settings::{AreaLookupError, SettingsError};
 use yw_domain::slot::{BeatRefused, SlotRefused};
 use yw_domain::wide::WideScopeError;
@@ -45,6 +47,7 @@ use yw_domain::project::ProjectSlug;
 pub use run_orders::RunOrderRefused;
 pub use run_pictures::RunPictureRefused;
 pub use run_words::RunWordsRefused;
+pub use saved_text::SavedTextRefused;
 pub use tracker::TrackerRefused;
 pub use tracker_token::TrackerTokenRefused;
 
@@ -70,6 +73,9 @@ pub enum Missing {
     /// No such picture of a run, or one the caller is not told of.
     #[error("there is no picture {0} of that run")]
     RunPicture(PictureDigest),
+    /// No text of that name saved by the caller.
+    #[error("you have no saved text '{0}'")]
+    SavedText(TextName),
     /// Nothing of that id the caller asked of a machine of theirs.
     #[error("there is no run order {0} of yours")]
     RunOrder(RunOrderId),
@@ -184,6 +190,9 @@ pub enum AppError {
     /// A picture of a run of the caller's is not taken.
     #[error(transparent)]
     RunPicture(#[from] RunPictureRefused),
+    /// A text of the caller's is not saved.
+    #[error(transparent)]
+    SavedText(#[from] SavedTextRefused),
     /// The run session has no live worktree hold for the item.
     #[error("the run needs a live managed worktree hold for this item")]
     RunWorktreeRequired,
@@ -408,6 +417,7 @@ impl AppError {
             Self::RunOrder(refused) => refused.code(),
             Self::RunWords(refused) => refused.code(),
             Self::RunPicture(refused) => refused.code(),
+            Self::SavedText(refused) => refused.code(),
             Self::Claim(refused) => match refused.reason {
                 ClaimRefused::RunConflict => "run_claim_conflict",
                 ClaimRefused::HeldBy { .. } => "held",

@@ -53,6 +53,7 @@ use super::run_pictures::RunPictureRows;
 use super::run_rows::RunRows;
 use super::run_steps::RunStepRows;
 use super::run_words::RunWordRows;
+use super::saved_texts::SavedTextRows;
 use super::search::ItemIndexRows;
 use super::sessions::SessionRows;
 use super::slots::SlotRows;
@@ -139,6 +140,7 @@ pub trait Tx:
     + EventRows
     + ReportRows
     + SettingsRows
+    + SavedTextRows
     + UiSessionRows
     + TrackerTokenRows
     + TrackerActionRows

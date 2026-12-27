@@ -24,6 +24,14 @@ pub(crate) fn has_control(value: &str) -> bool {
     value.chars().any(char::is_control)
 }
 
+/// `text` without the blank space at both ends, when that is 1 to `most` characters with no control
+/// characters but line breaks and tabs.
+pub(crate) fn written(text: &str, most: usize) -> Option<&str> {
+    let text = text.trim();
+    let control = |c: char| c.is_control() && !matches!(c, '\n' | '\t');
+    (!text.is_empty() && text.chars().count() <= most && !text.chars().any(control)).then_some(text)
+}
+
 /// Whether `c` breaks a line without being a control character, or is not shown to a reader at
 /// all: the line and paragraph separators, the interlinear annotation marks, and every code point
 /// Unicode makes default-ignorable (the bidirectional marks, embeddings, overrides and isolates,

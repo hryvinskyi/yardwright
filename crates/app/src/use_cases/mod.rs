@@ -98,6 +98,7 @@ mod run_reviewers;
 mod run_start;
 mod run_steps;
 mod run_words;
+mod saved_texts;
 mod sent_status;
 mod set_stage;
 mod slots;
@@ -254,6 +255,7 @@ pub use run_questions::{QuestionChannel, RunAnswer, RunQuestion, RunQuestions};
 pub use run_reviewers::{ReviewersSaid, RunReviewers};
 pub use run_steps::{RunFeed, RunSteps, StepsTaken};
 pub use run_words::RunWordsKept;
+pub use saved_texts::SavedTexts;
 pub use sent_status::{RecipientStatus, SentStatus, SentStatusView};
 pub use set_stage::{SetStage, SetStageInput, StageSet};
 pub use slots::{
@@ -348,6 +350,8 @@ pub struct UseCases {
     pub run_pictures: RunPictures,
     /// See [`RunReviewers`].
     pub run_reviewers: RunReviewers,
+    /// See [`SavedTexts`].
+    pub saved_texts: SavedTexts,
     /// See [`RunWordsKept`].
     pub run_words: RunWordsKept,
     /// See [`RunListeners`].
@@ -594,6 +598,7 @@ impl UseCases {
             run_changes: RunChangesKept::new(deps),
             run_pictures: RunPictures::new(deps),
             run_reviewers: RunReviewers::new(deps),
+            saved_texts: SavedTexts::new(deps),
             run_words: RunWordsKept::new(deps),
             run_listeners: RunListeners::new(deps, asks.clone()),
             run_orders: RunOrders::new(deps),

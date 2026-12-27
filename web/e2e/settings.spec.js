@@ -198,6 +198,7 @@ test('Enter sends a comment once the person chose so in any tab, and Shift with 
   await page.getByRole('button', { name: 'Show the keys' }).click();
   await expect(keys.getByText('Show these keys')).toBeVisible();
   await expect(sending, 'this page has nothing to send').toHaveCount(0);
+  await expect(keys.locator('dl > div').filter({ hasText: 'Insert a saved text' }).locator('kbd')).toHaveText(['@']);
   await page.goto(`${yw.url}/ui/kanban`);
   await expect(page.getByRole('link', { name: TITLES.working })).toBeVisible();
   await page.keyboard.press('?');

@@ -205,7 +205,9 @@ test('the place chosen in the queue is asked for again when the item it names is
   await expect(form.getByLabel('Place')).toHaveValue('');
   await form.getByRole('button', { name: 'Move', exact: true }).click();
   await expect(form, 'nothing is sent before a place is chosen').toBeVisible();
-  await form.getByLabel('Place').selectOption('First in the queue');
+  // By a key, as a person picks: `selectOption` leaves the page no time between `input` and `change`.
+  await form.getByLabel('Place').press('F');
+  await expect(form.getByLabel('Place')).toHaveValue('top');
   await form.getByRole('button', { name: 'Move', exact: true }).click();
   await expect(column(page, 'Ready').locator('[data-card]')).toHaveText(['Remember the filters', 'Export orders']);
 });
@@ -300,7 +302,7 @@ test('a refusal of the server is shown in the form, which keeps what was filled 
   await expect(send, 'a press on the form itself takes the focus nowhere else').toBeFocused();
 });
 
-test('a form sent after the session ended leads to signing in, and back to the board', async ({ page, yw }) => {
+test('a form sent after the session ended leads to signing in, and back to the board with what was typed', async ({ page, yw }) => {
   await seedWidgets(yw);
   await openBoard(page, yw.url, yw.memberToken);
   await page.getByRole('button', { name: 'New item' }).click();
@@ -311,6 +313,16 @@ test('a form sent after the session ended leads to signing in, and back to the b
   await form.getByRole('alert').getByRole('link', { name: 'Sign in' }).click();
   await pasteToken(page, yw.memberToken);
   await expect(page).toHaveURL(`${yw.url}/ui/kanban`);
+  await page.getByRole('button', { name: 'New item' }).click();
+  await expect(form.getByLabel('Title')).toHaveValue('Weigh a parcel');
+  await expect(form).toContainText('You typed this earlier. It is not created yet.');
+  await form.getByLabel('Title').fill('Weigh each parcel');
+  await expect(form, 'it is typed now').not.toContainText('You typed this earlier');
+  await form.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(form).toBeHidden();
+  await page.getByRole('button', { name: 'New item' }).click();
+  await expect(form.getByLabel('Title')).toHaveValue('');
+  await expect(form).not.toContainText('You typed this earlier');
 });
 
 test('an item like an open one is created once it is said how the two relate', async ({ page, yw }) => {

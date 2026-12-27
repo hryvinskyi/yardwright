@@ -1,9 +1,10 @@
 // @ts-check
 /**
  * What was typed into the forms of the board and is not made yet, and what each form sent last to make
- * something new. The words of a comment and those to an agent are kept in the tab, so that they outlive
- * a reload and a visit to another page; the rest lasts as long as the page does. Files are not kept,
- * only how many were chosen: the next page tells that they are gone.
+ * something new. The words of a comment, of a new item and those to an agent or a member are kept in the
+ * tab, so that they outlive a reload, a visit to another page and signing in again; the rest lasts as
+ * long as the page does. Files are not kept, only how many were chosen: the next page tells that they are
+ * gone.
  */
 
 import { count, flag, list, nullable, record, text } from './shape.js';
@@ -34,7 +35,10 @@ import { tabKeep } from './tab-keep.js';
  */
 
 /** The forms whose words are kept in the tab. @type {ReadonlySet<Ask>} */
-const LASTING = new Set(/** @type {const} */ (['note', 'edit-note', 'tell']));
+const LASTING = new Set(/** @type {const} */ (['note', 'edit-note', 'tell', 'new', 'write']));
+
+/** The fields a person writes in; the others are picked, ticked or filled in for them. */
+const WORDS = new Set(['text', 'title', 'summary', 'body']);
 
 /** @type {Readonly<Kept>} */
 const NOTHING = Object.freeze({ entries: [], making: null, files: 0, gone: 0 });
@@ -45,8 +49,8 @@ const PLACES = 'yw.draft.';
 /** @param {Pick<Form, 'key'>} form */
 const placeOf = ({ key }) => `${PLACES}${key}`;
 
-/** Whether somebody wrote words there, and not only ticked a box beside them. @param {Entries} entries */
-const hasWords = (entries) => entries.some(([name, value]) => name === 'text' && value.trim() !== '');
+/** Whether somebody wrote words there, and not only picked something beside them. @param {Entries} entries */
+const hasWords = (entries) => entries.some(([name, value]) => WORDS.has(name) && value.trim() !== '');
 
 /** @type {import('./shape.js').Parse<readonly [string, string]>} */
 const entry = (value, path) => {

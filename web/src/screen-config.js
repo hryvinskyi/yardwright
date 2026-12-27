@@ -6,7 +6,7 @@
  */
 
 import { ContractError } from './shape.js';
-import { isLocalPath } from './view-config.js';
+import { isLocalPath, required } from './view-config.js';
 
 /**
  * The screen's stream, and the kinds of change it refreshes on (`null`: every change).
@@ -29,19 +29,18 @@ function localPath(data, name) {
 }
 
 /**
- * The door a screen that a script draws reads and changes the project through, from the attributes
- * of its element: the path every address of it starts with, and the token of the page's form.
+ * The door the scripts of a page read and change the project through, from the attributes of its `.app`
+ * element: the path every address of it starts with, the token of the page's form, and the member the
+ * page was drawn for. A handle names a member within one project only; this names them in all.
  * @param {import('./view-config.js').DataAttributes} data
- * @returns {{ base: string, token: string }}
+ * @returns {{ base: string, token: string, member: string }}
  * @throws {ContractError}
  */
-export function doorOf(data) {
-  const token = data.formToken ?? '';
-  if (token === '') {
-    throw new ContractError('dataset.formToken', 'a value');
-  }
-  return { base: localPath(data, 'api'), token };
-}
+export const doorOf = (data) => ({
+  base: localPath(data, 'api'),
+  token: required(data, 'formToken'),
+  member: required(data, 'member'),
+});
 
 /**
  * The configuration of a screen, from the attributes of its `.app` element: the stream's and the

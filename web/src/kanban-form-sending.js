@@ -46,7 +46,9 @@ function holdsFocus(form) {
  * the answer: its fields would show something else than what was sent.
  *
  * Of words that were left in the form before it was opened, `left` says how they stand until the form is
- * sent, by what `onTyped` tells of what the person goes on typing.
+ * sent, by what `onTyped` tells of what the person goes on typing. The form is drawn anew after each
+ * `input` then, before the browser tells of the `change`: a control whose value the form keeps listens
+ * to `input`, or it is set back to what it was.
  *
  * The focus of the fields goes while they are locked, and comes back with them unless the person
  * moved it elsewhere.

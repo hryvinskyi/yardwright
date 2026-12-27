@@ -1,8 +1,9 @@
 // @ts-check
 /**
  * The page of the settings, put together: who the person is, which the page says, the choices the
- * browser keeps, and the server's door, which tells what the person's machines are set to. No event of the project tells of a machine, so they are
- * read again and again while the page is in sight.
+ * browser keeps, and the server's door, which keeps the person's texts and tells what their machines are
+ * set to. No event of the project tells of a machine, so they are read again and again while the page is
+ * in sight.
  */
 
 import { accountOf } from './account.js';
@@ -13,6 +14,7 @@ import { commandKeyOf } from './platform.js';
 import { h, render } from './preact.js';
 import { doorOf } from './screen-config.js';
 import { SettingsView } from './settings-view.js';
+import { textDesk } from './text-desk.js';
 
 /**
  * What the page of the settings is given.
@@ -29,16 +31,19 @@ import { SettingsView } from './settings-view.js';
 /**
  * Draws the settings into their element and keeps them current; answers its teardown.
  * @param {HTMLElement} root the element of the page
+ * @param {HTMLElement} app the `.app` element, which names the server's door
  * @param {SettingsPageDeps} deps
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks its configuration
  */
-export function mountSettings(root, { window, look, sends, editors, alerts, showHelp, onSignedOut }) {
+export function mountSettings(root, app, { window, look, sends, editors, alerts, showHelp, onSignedOut }) {
   const { document } = window;
   const commandKey = commandKeyOf(window);
   const account = accountOf(root.dataset);
-  const ports = { look, sends, editors, alerts, showHelp };
-  const gateway = kanbanGateway(doorOf(root.dataset));
+  const gateway = kanbanGateway(doorOf(app.dataset));
+  const texts = textDesk({ savedTexts: gateway.savedTexts, send: gateway.send, onChange: () => draw(), onSignedOut });
+  const ports = { look, sends, editors, alerts, texts, showHelp };
+  let stands = true;
   const machines = openControlFeed({
     read: gateway.control,
     timer: PAGE_TIMER,
@@ -48,9 +53,15 @@ export function mountSettings(root, { window, look, sends, editors, alerts, show
     onChange: () => draw(),
     onSignedOut,
   });
-  const draw = () => render(h(SettingsView, { ports, account, known: machines.state(), commandKey }), root);
+  /** An answer can come after the teardown: it draws nothing then. */
+  const draw = () => {
+    if (stands) {
+      render(h(SettingsView, { ports, account, known: machines.state(), commandKey }), root);
+    }
+  };
   const read = () => {
     machines.news().catch((error) => console.error('yw: the machines could not be read', error));
+    texts.read().catch((error) => console.error('yw: the saved texts could not be read', error));
   };
   const seen = () => {
     if (!document.hidden) {
@@ -70,6 +81,7 @@ export function mountSettings(root, { window, look, sends, editors, alerts, show
   document.addEventListener('visibilitychange', seen);
 
   return () => {
+    stands = false;
     document.removeEventListener('visibilitychange', seen);
     leaveLook();
     leaveSends();

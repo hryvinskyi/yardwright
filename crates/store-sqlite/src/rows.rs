@@ -35,6 +35,7 @@ mod run_pictures;
 mod run_steps;
 mod run_words;
 mod runs;
+mod saved_texts;
 mod sessions;
 mod settings;
 mod slots;

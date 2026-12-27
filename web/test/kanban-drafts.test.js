@@ -31,13 +31,16 @@ async function comment({ kanban, boards }) {
   await sending;
 }
 
-test('the words of a comment and those to an agent outlive a reload, until they are sent or put away', async () => {
+test('the words of a comment, of a new item and those to somebody outlive a reload, until they are sent or put away', async () => {
   const kept = tab();
   const first = await opened(kept);
   first.kanban.keep('note', 1, TYPED);
   first.kanban.keep('tell', 1, [['text', 'Round it up']], 'r-1');
   first.kanban.keep('edit-note', 1, [['text', 'It rounds up'], ['only_from', 'It rounds']], '5');
   first.kanban.keep('hold', 1, [['until', 'me'], ['text', 'Wait for the rates']]);
+  first.kanban.keep('new', null, [['title', 'Weigh a parcel'], ['summary', '']], 'part 1');
+  first.kanban.keep('new', null, [['title', ''], ['summary', 'It is weighed']]);
+  first.kanban.keep('write', 1, [['subject', '#1'], ['body', 'Is it yours?']], 'bob');
 
   const second = await opened(kept);
   assert.deepEqual(second.kanban.draft('note', 1), TYPED);
@@ -46,13 +49,18 @@ test('the words of a comment and those to an agent outlive a reload, until they 
   assert.deepEqual(second.kanban.draft('hold', 1), [], 'the words of any other form last as long as the page');
   assert.match(second.kanban.left('note', 1), /not sent yet/);
   assert.match(second.kanban.left('edit-note', 1, '5'), /not saved yet/);
+  assert.deepEqual(second.kanban.draft('new', null, 'part 1'), [['title', 'Weigh a parcel'], ['summary', '']]);
+  assert.match(second.kanban.left('new', null), /not created yet/);
+  assert.match(second.kanban.left('write', 1, 'bob'), /not sent yet/);
   await comment(second);
   second.kanban.forget('tell', 1, 'r-1');
+  second.kanban.forget('new', null);
   second.kanban.keep('edit-note', 1, [['text', ' ']], '5');
 
   const { kanban } = await opened(kept);
   assert.deepEqual([kanban.draft('note', 1), kanban.draft('tell', 1, 'r-1'), kanban.draft('edit-note', 1, '5')], [[], [], []]);
   assert.equal(kanban.left('note', 1), '');
+  assert.deepEqual(kanban.draft('new', null), []);
 });
 
 test('the comments whose changes were left unsaved are found by their item, on a later page too', async () => {
@@ -163,8 +171,8 @@ test('what is no draft is none, and what one person typed is not shown to anothe
   for (const broken of ['', '[]', { ...whole, entries: [['text']] }, { ...whole, making: { ...making, key: 1 } }, { ...whole, files: 'a.log' }]) {
     assert.deepEqual(await readBack(broken), [], JSON.stringify(broken));
   }
-  const { kanban } = await opened(ofPerson(kept, 'alice'));
+  const { kanban } = await opened(ofPerson(kept, '7'));
   kanban.keep('note', 1, TYPED);
-  assert.deepEqual((await opened(ofPerson(kept, 'bob'))).kanban.draft('note', 1), []);
-  assert.deepEqual((await opened(ofPerson(kept, 'alice'))).kanban.draft('note', 1), TYPED);
+  assert.deepEqual((await opened(ofPerson(kept, '17'))).kanban.draft('note', 1), []);
+  assert.deepEqual((await opened(ofPerson(kept, '7'))).kanban.draft('note', 1), TYPED);
 });

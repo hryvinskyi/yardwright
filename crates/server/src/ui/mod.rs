@@ -94,7 +94,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::http::AppState;
 use crate::percent::query_value;
 
-pub use api::FORM_TOKEN_HEADER;
+pub use api::{FORM_TOKEN_HEADER, PAGE_MEMBER_HEADER};
 pub use assets::BUNDLE_HASH;
 pub use look::{RAIL_COOKIE, THEME_COOKIE};
 pub use session::SESSION_COOKIE;

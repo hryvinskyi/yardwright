@@ -108,9 +108,9 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
         uploaded.push(to);
         return upload(to);
       },
+      savedTexts: async () => ({ kind: 'failed' }),
       text: async () => ({ kind: 'failed' }),
     },
-    person: 'alice',
     address: { href: () => bar.href, push, replace: go },
     timer: { set: (run, ms) => timers.push({ run, ms }), clear: () => {} },
     hidden: () => false,

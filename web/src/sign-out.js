@@ -7,6 +7,7 @@
  */
 
 import { ofPerson, peopleWith, tabKeep } from './tab-keep.js';
+import { required } from './view-config.js';
 
 /** The name under which the tab keeps that its person asked to sign out. */
 const ASKED = 'yw.sign-out';
@@ -30,8 +31,8 @@ const ofLeaving = (store) => peopleWith(store, ASKED).map((person) => tabKeep(()
 export function mountSignOut(doc, store) {
   ofLeaving(store).forEach((kept) => kept.write(ASKED, null));
   doc.addEventListener('submit', ({ target }) => {
-    const person = target instanceof HTMLFormElement ? target.dataset.signOut : undefined;
-    if (person !== undefined) {
+    if (target instanceof HTMLFormElement && target.matches('[data-sign-out]')) {
+      const person = required(target.dataset, 'signOut');
       tabKeep(() => ofPerson(store(), person)).write(ASKED, '1');
     }
   });

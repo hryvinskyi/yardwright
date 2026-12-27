@@ -641,14 +641,6 @@ test('an ended session stops the board and is told once to the page', async () =
   assert.equal(signedOut(), 1);
 });
 
-test('a board read for another member ends the session of the page and is not shown', async () => {
-  const { kanban, boards, signedOut } = await showing([card({ id: 1 })]);
-  kanban.refresh();
-  boards.shift()?.({ kind: 'ok', value: { ...board([card({ id: 2 })]), me: 'bob' } });
-  await settle();
-  assert.deepEqual([kanban.state().stream, signedOut(), kanban.state().board?.cards.map(({ id }) => id)], ['ended', 1, [1]]);
-});
-
 test('a stop is on its way until the machines were read again, so its form never closes on what was asked before', async () => {
   const { kanban, boards, controls } = await showing([card({ id: 1 })], { change: { kind: 'ok', body: { order: { host: 'alice-mac' } } } });
   /** @type {() => void} */

@@ -1,9 +1,12 @@
 // @ts-check
 /**
  * The page of the settings: who the person is for the project, how the pages look, which key sends what
- * is typed, which editor files are opened in, what calls the person, and what their machines are set to.
- * Each choice acts at once, so there is nothing to save. The machines only tell what they are set to:
- * their settings are files of their own.
+ * is typed, which editor files are opened in, what calls the person, the texts the person saved, and what
+ * their machines are set to. Each choice acts at once; only a text is saved. The machines only tell what
+ * they are set to: their settings are files of their own.
+ *
+ * What the server is asked for stands last: it grows when the answer comes, and so moves nothing that a
+ * link from another page led to.
  */
 
 import { accountRows, newToken } from './account.js';
@@ -13,6 +16,8 @@ import { LISTEN } from './kanban-control.js';
 import { pairWords } from './kanban-pairs.js';
 import { lackOf } from './kanban-start.js';
 import { h, useState } from './preact.js';
+import { Part } from './settings-part.js';
+import { SavedTexts } from './settings-texts.js';
 
 /** @typedef {import('./kanban-control.js').Known} Known */
 /** @typedef {import('./kanban-control.js').Machine} Machine */
@@ -24,6 +29,7 @@ import { h, useState } from './preact.js';
  * @property {Pick<import('./send-key.js').SendKey, 'chosen' | 'choose'>} sends
  * @property {Pick<import('./editors.js').EditorChoice, 'chosen' | 'choose'>} editors
  * @property {Pick<import('./browser-alerts.js').BrowserAlerts, 'state' | 'toggle' | 'toggleSound'>} alerts
+ * @property {import('./text-desk.js').TextDesk} texts
  * @property {() => void} showHelp
  */
 
@@ -39,18 +45,6 @@ const senders = (commandKey) => /** @type {const} */ ([
   { value: 'command', label: `${commandKey} Enter`, says: 'Enter makes a new line.' },
   { value: 'plain', label: 'Enter', says: `Shift Enter makes a new line. ${commandKey} Enter sends too.` },
 ]);
-
-/**
- * A part of the page, with where its choices are kept.
- * @param {{ id: string, title: string, says: string, children?: import('./preact.js').ComponentChildren }} props
- */
-const Part = ({ id, title, says, children }) => h(
-  'section',
-  { class: 'settings__part', 'aria-labelledby': id },
-  h('h2', { id }, title),
-  h('p', { class: 'hint' }, says),
-  children,
-);
 
 /**
  * One of a few.
@@ -211,6 +205,7 @@ export const SettingsView = ({ ports, account, known, commandKey }) => [
     h(Keys, { sends: ports.sends, commandKey, showHelp: ports.showHelp }),
     h(Editor, { editors: ports.editors }),
     h(Alerts, { alerts: ports.alerts }),
+    h(SavedTexts, { desk: ports.texts }),
     h(Machines, { known }),
   ),
 ];

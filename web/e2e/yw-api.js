@@ -4,11 +4,13 @@
  * repository and areas; start a conversation and post a message as a member, each
  * optionally raised in importance or asking to be acknowledged; acknowledge a message; import
  * items as an integration does; open a session and claim an item from it, or give areas of a
- * claim up; search the items; record a pull request on a claim; send a session's heartbeat from a checkout on a
- * branch; report what a claim's branch changes as an integration does; take a slot; hold an item
- * back and complete one; add a file to one; escalate a work item to the project's arbiters; ask a member something on behalf of
- * their run; run on an item as a member's machine does, reporting where the run stands and what its
- * agents did, step by step, and sending the pictures its story names; and listen for what the board asks of that machine, take it and answer it. Answers are parsed into the few values a case needs; a body of another shape is an error.
+ * claim up; search the items; record a pull request on a claim; send a session's heartbeat from a
+ * checkout on a branch; report what a claim's branch changes as an integration does; take a slot; hold
+ * an item back and complete one; add a file to one; save a text for oneself; escalate a work item to the
+ * project's arbiters; ask a member something on behalf of their run; run on an item as a member's
+ * machine does, reporting where the run stands and what its agents did, step by step, and sending the
+ * pictures its story names; and listen for what the board asks of that machine, take it and answer it.
+ * Answers are parsed into the few values a case needs; a body of another shape is an error.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -406,6 +408,18 @@ export async function holdItem(baseUrl, token, itemId, text, key) {
  */
 export async function writeNote(baseUrl, token, itemId, text) {
   await post(baseUrl, token, `/v1/items/${itemId}/notes`, { text });
+}
+
+/**
+ * Saves a text for the member to put into what they write.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {string} name
+ * @param {string} words
+ * @returns {Promise<void>}
+ */
+export async function saveText(baseUrl, token, name, words) {
+  await send(baseUrl, token, 'PUT', `/v1/texts/${encodeURIComponent(name)}`, { words }, 200);
 }
 
 /**

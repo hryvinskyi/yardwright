@@ -82,7 +82,6 @@ import { createUploads } from './kanban-uploads.js';
  * @template H
  * @typedef {object} StoreDeps
  * @property {import('./kanban-gateway.js').KanbanGateway} gateway
- * @property {string} person the member the page was drawn for
  * @property {import('./kanban-place.js').Address} address
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
@@ -100,7 +99,7 @@ import { createUploads } from './kanban-uploads.js';
  * @template H
  * @param {StoreDeps<H>} deps
  */
-export function createKanban({ gateway, person, address, timer, hidden, opensFiles, hiddenColumns, newKey, storage, now, onSignedOut }) {
+export function createKanban({ gateway, address, timer, hidden, opensFiles, hiddenColumns, newKey, storage, now, onSignedOut }) {
   const control = openControlFeed({
     read: gateway.control,
     timer,
@@ -172,12 +171,7 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
       ...gateway,
       board: async (signal) => {
         const answer = await gateway.board(signal);
-        if (answer.kind !== 'ok') {
-          return answer;
-        }
-        // Whoever signed in since in another tab reads this board from now on. What the page shows and
-        // keeps is of the member it was drawn for, so to it the session is over.
-        return answer.value.me === person ? { kind: 'ok', value: tended(answer.value) } : { kind: 'signed-out' };
+        return answer.kind === 'ok' ? { kind: 'ok', value: tended(answer.value) } : answer;
       },
     },
     timer,

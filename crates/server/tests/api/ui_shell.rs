@@ -39,7 +39,7 @@ async fn every_screen_answers_in_the_frame_with_its_own_entry_current() {
         let page = browser.get(&world, path).await;
         assert_eq!(page.status, StatusCode::OK, "{path}: {}", page.text);
         assert!(
-            page.text.contains(&format!(r#"<div class="app" data-screen="{name}" data-stream-url="/ui/events/stream" data-session-url="/ui/session" data-login-url="/ui/login" data-after=""#)),
+            page.text.contains(&format!(r#"<div class="app" data-screen="{name}" data-stream-url="/ui/events/stream" data-session-url="/ui/session" data-login-url="/ui/login" data-api="/ui/api" data-form-token="{}" data-member="{}" data-after=""#, browser.token, page.member())),
             "{path}: {}",
             page.text
         );
@@ -554,9 +554,10 @@ async fn the_sign_out_form_carries_the_sessions_form_token_and_ends_the_session(
     let claims = browser.get(&world, "/ui/claims").await;
     let page = browser.get(&world, "/ui/").await;
     let token = claims.form_token();
+    let member = claims.member();
     assert!(
         page.text.contains(&format!(
-            r#"<form class="rail__foot" method="post" action="/ui/logout" data-sign-out="alice"><input type="hidden" name="csrf" value="{token}"><span>Signed in as alice</span><button class="btn btn--small" type="submit">Sign out</button></form>"#
+            r#"<form class="rail__foot" method="post" action="/ui/logout" data-sign-out="{member}"><input type="hidden" name="csrf" value="{token}"><span>Signed in as alice</span><button class="btn btn--small" type="submit">Sign out</button></form>"#
         )),
         "{}",
         page.text

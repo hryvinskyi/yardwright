@@ -2,11 +2,12 @@
 //! who the door lets in and what a change must carry, a person's work on an item from its creation
 //! to QA done from the browser and read back from the board, and what an item's window reads.
 
-use axum::http::{Method, StatusCode};
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use yw_domain::member::Role;
 use yw_domain::run::{RunKey, answered_hold_key};
+use yw_server::ui::PAGE_MEMBER_HEADER;
 
 use crate::support::{Answer, PEER, Person, World, assert_error, request};
 use crate::ui_support::{Browser, claim, sign_in};
@@ -898,6 +899,25 @@ async fn a_message_written_on_the_board_reaches_the_members_inbox_and_names_the_
     assert_error(&nobody, StatusCode::UNPROCESSABLE_ENTITY, "invalid_request");
 }
 
+#[tokio::test]
+async fn a_page_reads_nothing_once_another_member_signed_in_with_its_browser() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let bobs = sign_in(world, &desk.bob).await;
+    let page = desk.browser.get(world, "/ui/").await;
+    let read_with = async |cookie: &str| {
+        let mut read = request(Method::GET, BOARD, None, None);
+        let headers = read.headers_mut();
+        headers.insert(header::COOKIE, cookie.parse().unwrap());
+        headers.insert(PAGE_MEMBER_HEADER, page.member().parse().unwrap());
+        world.send(read, PEER).await
+    };
+    let own = read_with(&desk.browser.cookie).await;
+    assert_eq!(own.status, StatusCode::OK, "{}", own.body);
+    let another = read_with(&bobs.cookie).await;
+    assert_error(&another, StatusCode::UNAUTHORIZED, "unauthorized");
+}
+
 /// How a page tells its script where the form of a new item is; the board has the form itself.
 const NEW_ITEM: &str = "data-new-item=";
 
@@ -907,14 +927,7 @@ async fn the_pages_a_script_draws_carry_what_it_starts_from() {
     let item = desk.world.item(&desk.alice, None, "Refund rounding").await;
     let board = desk.browser.get(&desk.world, "/ui/kanban").await;
     assert_eq!(board.status, StatusCode::OK);
-    assert!(
-        board.text.contains(&format!(
-            r#"data-kanban data-me="alice" data-api="/ui/api" data-form-token="{}">"#,
-            desk.browser.token
-        )),
-        "{}",
-        board.text
-    );
+    assert!(board.text.contains("data-kanban>"), "{}", board.text);
     assert!(board.is_at("/ui/kanban"), "{}", board.text);
     assert!(!board.text.contains(NEW_ITEM), "{}", board.text);
 
@@ -925,11 +938,7 @@ async fn the_pages_a_script_draws_carry_what_it_starts_from() {
 
     let office = desk.browser.get(&desk.world, "/ui/agents").await;
     assert_eq!(office.status, StatusCode::OK);
-    let token = format!(
-        r#"data-agents data-api="/ui/api" data-form-token="{}">"#,
-        desk.browser.token
-    );
-    assert!(office.text.contains(&token), "{}", office.text);
+    assert!(office.text.contains("data-agents>"), "{}", office.text);
     assert!(office.is_at("/ui/agents"), "{}", office.text);
     assert!(office.text.contains(NEW_ITEM), "{}", office.text);
     let without_scripts = r#"<noscript><p class="note">The office needs scripts. Without them, <a class="lnk" href="/ui/claims">Claims</a>"#;
@@ -937,11 +946,11 @@ async fn the_pages_a_script_draws_carry_what_it_starts_from() {
 
     let settings = desk.browser.get(&desk.world, "/ui/settings").await;
     assert_eq!(settings.status, StatusCode::OK);
-    let token = format!(
-        r#"data-settings data-api="/ui/api" data-form-token="{}">"#,
-        desk.browser.token
+    assert!(
+        settings.text.contains("data-settings>"),
+        "{}",
+        settings.text
     );
-    assert!(settings.text.contains(&token), "{}", settings.text);
     assert!(
         settings
             .text

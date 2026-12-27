@@ -32,7 +32,7 @@ const AGES_MS = 60_000;
 /**
  * Draws the agents into their element and keeps them current; answers its teardown.
  * @param {HTMLElement} root the element of the page
- * @param {HTMLElement} app the `.app` element, which says what the screen follows and from where
+ * @param {HTMLElement} app the `.app` element, which says what the screen follows and through what door
  * @param {AgentsPageDeps} deps
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks its configuration
@@ -42,7 +42,7 @@ export function mountAgents(root, app, { clock, subscribe, window, look, onSigne
   const { document } = window;
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const agents = createAgents({
-    gateway: kanbanGateway(doorOf(root.dataset)),
+    gateway: kanbanGateway(doorOf(app.dataset)),
     timer: PAGE_TIMER,
     hidden: () => document.hidden,
     now: () => clock.now(),

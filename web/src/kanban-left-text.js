@@ -8,6 +8,9 @@ import { LOOK_FIRST, unansweredText } from './kanban-outcomes.js';
 /** What a person reads when a request got no answer and they changed the words since. */
 const EARLIER_ONE = 'No answer came when you sent an earlier version of this, so that one may be there already. Look before you send this one.';
 
+/** What did not become of the words of a form yet, where they are not to be sent. @type {Readonly<Partial<Record<Ask, string>>>} */
+const NOT_YET = Object.freeze({ 'edit-note': 'saved', new: 'created' });
+
 /**
  * How a form was left.
  * @typedef {object} LeftForm
@@ -27,7 +30,7 @@ function standingText(ask, { hasWords, sent, changed, goesOn }) {
   if (sent !== null && sent.unheard > 0) {
     return changed ? EARLIER_ONE : sent.whole ? unansweredText(ask) : LOOK_FIRST;
   }
-  return goesOn ? '' : `You typed this earlier. It is not ${ask === 'edit-note' ? 'saved' : 'sent'} yet.`;
+  return goesOn ? '' : `You typed this earlier. It is not ${NOT_YET[ask] ?? 'sent'} yet.`;
 }
 
 /** @param {number} gone @returns {string} */

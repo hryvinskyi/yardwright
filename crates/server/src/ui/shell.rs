@@ -17,6 +17,7 @@ use time::OffsetDateTime;
 use yw_app::use_cases::{
     HeldItem, InboxQuery, InboxView, MeView, RunQuestion, StatusView, UnreadNews, WorktreesView,
 };
+use yw_domain::ids::MemberId;
 use yw_domain::worktree::HolderKind;
 
 use crate::error::ApiError;
@@ -286,7 +287,9 @@ pub struct ShellView {
     pub assets: &'static str,
     /// The project's slug.
     pub project: String,
-    /// The handle of the member signed in.
+    /// The member signed in.
+    pub member: MemberId,
+    /// Their handle.
     pub handle: String,
     /// The session's form token.
     pub csrf: String,
@@ -500,6 +503,7 @@ pub async fn load(
     let shell = ShellView {
         assets: BUNDLE_HASH,
         project: loaded.me.project.slug.to_string(),
+        member: loaded.me.member.id,
         handle: loaded.me.member.handle.to_string(),
         csrf: session.form_token(),
         look: session.look(),

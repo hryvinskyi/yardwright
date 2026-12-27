@@ -14,7 +14,7 @@
 /**
  * The texts kept for one person, apart from those of whoever else signs in to the same tab.
  * @param {Store} store
- * @param {string} person
+ * @param {string} person what names them and nobody else, in whichever project they sign in to
  * @returns {Texts}
  */
 export function ofPerson(store, person) {

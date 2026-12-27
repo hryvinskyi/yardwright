@@ -1452,8 +1452,9 @@ drawn in one frame:
   that says what the agent does now. The arrows beside *You said* go between your own words to the agent. A helper the
   agent started has its own steps and its own address. *Changes* shows the files the run changed, in one column or side
   by side, and the name of a file in a step opens it there. *Output* shows all that the run's agents and checks printed,
-  and *Files on* your machine leads to its worktree and into your editor. A comment you began and did not send stays in
-  that browser tab, through a reload too, until you sign out there. While a machine of yours
+  and *Files on* your machine leads to its worktree and into your editor. A comment, a message to the holder or to an
+  agent, or a new item you began and did not send stays in that browser tab, through a reload and signing in again too,
+  until you press *Cancel* or sign out there. Files you chose for it are not kept. While a machine of yours
   [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have it go on.
   *List* shows the same cards as rows, under their column, area, person, priority or parent, in the order you choose;
   the address keeps both, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to card, `Enter` opens one,
@@ -1505,13 +1506,21 @@ drawn in one frame:
   that number first. The rail's search opens a palette: the arrow keys move between hits, Enter opens the hit here,
   and `⌘Enter` (`Ctrl+Enter` elsewhere) opens its page outside, in a new tab. The palette also does things: it goes to a
   screen, starts a new item, and on Kanban it does what the menu of the open item, or of the card in focus, does.
+- **Saved texts**: save what you write often under a name in *Settings*, such as `bug-report`. Then type `@` and the
+  first letters of the name in a comment, a message, a description, an answer or any other field of several lines, but
+  for the words of a saved text itself: your texts with such a name stand under the field. `Enter`, `Tab` or a click
+  puts one in place of its name, the arrows go through them, and `Escape` puts the list away. A text that is too long
+  for the field is not put in: the list says by how many characters. You can keep 100 texts of up to 8000 characters. No
+  other member sees them; whoever runs the server can read them there, and they move with the project when it moves to
+  another server.
 - **Settings** (`/ui/settings`): who you are for the project (your name, handle, role and GitHub login, and since when
   you are a member) and how you get a new token; light or dark colours or those of the system, whether the rail is
-  folded, whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the editor that
-  opens the files of a run, the browser alerts, and what your machines that
+  folded, whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the editor
+  that opens the files of a run, the browser alerts, your saved texts, and what your machines that
   [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many more runs each takes, and with
-  which agents. A choice acts at once. Your browser keeps the colours, the rail, the key and the editor for all its
-  tabs, and the alerts for one tab. The settings of a machine are changed in its `.git/yw/run.toml`.
+  which agents. A choice acts at once; a text is kept on the server once you press *Save*. Your browser keeps the
+  colours, the rail, the key and the editor for all its tabs, and the alerts for one tab. The settings of a machine are
+  changed in its `.git/yw/run.toml`.
 - **Keys**: `?` shows the keys of the page you are on. `g` and then a letter goes to a screen: `g` `k` to Kanban, `g` `i`
   to Inbox. No such key acts while you write in a field. A keyboard set to another alphabet works too: a letter counts by
   its place then.
@@ -1523,8 +1532,8 @@ drawn in one frame:
   old Board and Threads addresses lead to Claims and Inbox. A yw link pressed on another site, such as a mail or a chat
   in the browser, asks you to sign in even while your session lasts: the browser does not send the session along.
   Signing in with the same token keeps that session, so the pages you have open go on working.
-- **What can be changed**: work items on the Kanban screen, and your own runs through a machine of yours that listens.
-  The other screens are for watching and finding, and keep the
+- **What can be changed**: work items on the Kanban screen, your own runs through a machine of yours that listens, and
+  your saved texts in Settings. The other screens are for watching and finding, and keep the
   take-over of a silent claim, replying in a conversation, acknowledging a message, marking news as read, answering a
   run's question, turning question alerts on or off, and signing out.
 - **Live**: the screens follow the event stream and read themselves again, rail included, on every event that changes
@@ -1550,8 +1559,8 @@ over made-up data, to open from a checkout; the server's pages are the source of
   encrypts it under a key file only its operator holds (`YW_TOKEN_KEY_FILE`) and never prints it; a snapshot holds only
   the ciphertext. A GitHub App is not supported. See [operations](docs/operations.md#github-tokens-of-members).
 - **An exported project** (`yw-server admin project export`) is one file, readable by its owner alone, with the
-  project's conversations, the hashes of its members' yw tokens and their GitHub tokens as ciphertext. Hand it over like a
-  secret, apart from the key file, and delete it once it is imported.
+  project's conversations, the texts its members saved for themselves, the hashes of its members' yw tokens and their
+  GitHub tokens as ciphertext. Hand it over like a secret, apart from the key file, and delete it once it is imported.
 - **Tenancy.** A token belongs to one member of one project, and every query is scoped to that project: a record of
   another project is reported as missing, the same as one that does not exist. A conversation is visible to its
   participants only. Roles are `admin`, `member` and `importer`; an importer takes part in no conversation and holds

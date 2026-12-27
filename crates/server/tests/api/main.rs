@@ -78,6 +78,8 @@ mod stream;
 #[cfg(test)]
 mod tenancy;
 #[cfg(test)]
+mod texts;
+#[cfg(test)]
 mod threads;
 #[cfg(test)]
 mod tracker_forge;

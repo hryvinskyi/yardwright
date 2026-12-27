@@ -769,6 +769,7 @@ all of this in one transaction, so it happens whole or not at all:
 - what their managed runs did, step by step, what was said to those runs, what they changed, and each story of a change
   that only the member could read, with its pictures, is deleted: nobody else may read it;
 - what they asked of their machines in the browser is deleted, and their machines no longer count as listening;
+- the texts they saved for themself are deleted;
 - they are marked removed (`member_removed`) and leave `GET /v1/members`;
 - yw tells the project, in one message from yw addressed to everyone, what was released (the first 20 of each
   kind by name, then how many more, however much they held).
@@ -811,6 +812,7 @@ checkpointed.
 | A file of a note | as long as the note, unless it is removed first |
 | A file sent ahead of a note that never came | 24 to 48 hours |
 | Which items a member follows, and what news they read | until the member is removed |
+| A text a member saved for themself | until they delete it or are removed. A snapshot taken before still holds it |
 | Where a managed run last stood, how it ended and why | for good |
 | The story of a managed run's change: why it was made and what it brings | for good when every member may read it (`describe = true`); otherwise until its member is removed |
 | A picture that such a story shows | until the run tells a story without it; otherwise as long as what the run did, in the next row. The window then says that it is no longer kept |
@@ -2263,11 +2265,10 @@ board.
 
 **What moves:** the settings, the members with their yw tokens (as hashes, so each member keeps the token they have), the
 items with their fields, files, holds, notes with the reactions to them, links, evidence and dependencies, which items each
-member follows and what news they read, the claims and grants, the conversations, the event log, the slots and worktree
-holds, where the managed runs stand and the id and name of the machine each is on, what the tracker read and wrote, and
-the members' GitHub tokens when both keys are given. The numbers of items, members and conversations stay the same, so a
-comment that names item 12 still does.
-The numbers of events and of tracker actions change.
+member follows, what news they read and what texts they saved for themself, the claims and grants, the conversations, the
+event log, the slots and worktree holds, where the managed runs stand and the id and name of the machine each is on, what
+the tracker read and wrote, and the members' GitHub tokens when both keys are given. The numbers of items, members and
+conversations stay the same, so a comment that names item 12 still does. The numbers of events and of tracker actions change.
 
 **What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed
 runs did step by step, what they changed, what they took and why they stopped, which only the member who ran them may
@@ -2712,7 +2713,7 @@ needs the snapshot taken before the upgrade. On deploy:
 
 An issue yw opens on GitHub is now assigned to the login it is opened under.
 
-The web pages need Chrome or Edge 123, Firefox 120 or Safari 17.5, or a newer version. The plugin's `min_binary` stays
+The web pages need Chrome or Edge 123, Firefox 125 or Safari 17.5, or a newer version. The plugin's `min_binary` stays
 0.3.0. Its text for agents names `yw file`, `yw unlink` and `--parent`, which an older binary answers as commands it
 does not know.
 
@@ -2887,7 +2888,7 @@ the repository.
 | Now shows an *Integration* card, *The pull request integration has been silent since …* | Claims wait in review, or pull requests get a status, and no `importer` token has called for 15 minutes: the worker is down, its token was revoked, or it cannot reach the server. Merges complete no claims until it calls again. |
 | An integration reports `410` with `cursor_expired` | It was off for longer than the log keeps most events (90 days; an item's history stays); it reads the state again and follows the log from `after=0`. |
 | The web pages cannot sign in | The session cookie is `Secure`: use the pages over HTTPS (or `localhost`). |
-| The web pages have no colours, or black text on a transparent ground | The browser is older than the pages need. They work from Chrome and Edge 123, Firefox 120 and Safari 17.5 on. |
+| The web pages have no colours, or black text on a transparent ground, or the menu of a card on the board does not open | The browser is older than the pages need. They work from Chrome and Edge 123, Firefox 125 and Safari 17.5 on. |
 | A session opted into pushes hears a message only at its next tool call | Its host did not load the push for the session (see [hosts.md](hosts.md#waking-a-session-that-waits-for-its-person)), or the member holds 8 event streams already and the tool server falls back to reading the inbox every five minutes. |
 | The server exits at start with *the token key file … holds N bytes* or *… may be read or written by others* | `YW_TOKEN_KEY_FILE` names a file that is not 32 bytes, or that its group or others can read or write. Make it again (see [The key file](#the-key-file)) and `chmod 400` it; a new key means every member stores their token again. |
 | A token route answers `409 tracker_off` | The server has no `YW_TOKEN_KEY_FILE`, or this build cannot check a token with GitHub; the message says which. |

@@ -37,6 +37,7 @@ pub mod search;
 pub mod sessions;
 pub mod slots;
 pub mod status;
+pub mod texts;
 pub mod threads;
 pub mod tracker;
 pub mod version;

@@ -39,7 +39,7 @@ export function HoldFields({ board, items }) {
   const mode = ({ value, title, note }) => h(
     'label',
     { class: 'choice', key: value },
-    h('input', { type: 'radio', name: 'until', value, checked: until === value, onChange: () => setUntil(value) }),
+    h('input', { type: 'radio', name: 'until', value, checked: until === value, onInput: () => setUntil(value) }),
     h('span', {}, h('b', {}, title), h('small', {}, note)),
   );
   return [
@@ -72,7 +72,7 @@ export function HoldFields({ board, items }) {
           label: 'Until it is',
           children: h(
             'select',
-            { class: 'input', id: 'kb-reaches', name: 'reaches', value: reaches, onChange: picking(setReaches) },
+            { class: 'input', id: 'kb-reaches', name: 'reaches', value: reaches, onInput: picking(setReaches) },
             h('option', { value: 'done' }, 'done'),
             h('option', { value: 'merged' }, 'merged'),
             board.choices.environments.map((name) => h('option', { key: name, value: `deployed:${name}` }, `deployed to ${name}`)),
@@ -134,7 +134,7 @@ export function Reorder({ board, card, pick }) {
           name: 'place',
           required: true,
           value: chosen,
-          onChange: picking((value) => setPlace(placePicked(value))),
+          onInput: picking((value) => setPlace(placePicked(value))),
         },
         chosen === '' ? h('option', { value: '' }, 'Choose again: that item is not ready any more') : null,
         places.map(({ value, words }) => h('option', { key: value, value }, words)),

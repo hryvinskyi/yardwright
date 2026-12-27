@@ -19,7 +19,6 @@ import { commandKeyOf } from './platform.js';
 import { h, render } from './preact.js';
 import { scheduleRefreshes } from './refresh-scheduler.js';
 import { doorOf, parseScreenConfig } from './screen-config.js';
-import { text } from './shape.js';
 import { ofPerson } from './tab-keep.js';
 
 /** How long the events of one burst are gathered before the board is read, in milliseconds. */
@@ -44,7 +43,7 @@ const AGES_MS = 60_000;
 /**
  * Draws the board into its element and keeps it current; answers its teardown.
  * @param {HTMLElement} root the element of the board
- * @param {HTMLElement} app the `.app` element, which says what the screen follows and from where
+ * @param {HTMLElement} app the `.app` element, which says what the screen follows and through what door
  * @param {BoardDeps} deps
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks the board's configuration
@@ -52,12 +51,11 @@ const AGES_MS = 60_000;
 export function mountKanban(root, app, { clock, subscribe, window, alerts, editors, keyHelp, commands, onSignedOut }) {
   const { stream, kinds } = parseScreenConfig(app.dataset);
   const { document, history, location, navigator } = window;
-  const person = text(root.dataset.me, '$.me');
+  const door = doorOf(app.dataset);
   const wantsNew = asksForNew(location.href);
   const columns = hiddenColumns(window);
   const kanban = createKanban({
-    gateway: kanbanGateway(doorOf(root.dataset)),
-    person,
+    gateway: kanbanGateway(door),
     address: {
       href: () => location.href,
       push: (path) => history.pushState(null, '', path),
@@ -68,7 +66,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     opensFiles: () => editorOf(editors.chosen()) !== null,
     hiddenColumns: columns.hidden,
     newKey: () => Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''),
-    storage: () => ofPerson(window.sessionStorage, person),
+    storage: () => ofPerson(window.sessionStorage, door.member),
     now: () => clock.now(),
     onSignedOut,
   });

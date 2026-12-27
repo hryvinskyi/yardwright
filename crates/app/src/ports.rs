@@ -27,6 +27,7 @@ mod run_pictures;
 mod run_rows;
 mod run_steps;
 mod run_words;
+mod saved_texts;
 mod search;
 mod sessions;
 mod slots;
@@ -72,6 +73,7 @@ pub use run_pictures::{PictureStand, PictureStands, RunPictureRows};
 pub use run_rows::RunRows;
 pub use run_steps::{RunStepRows, StepPage, StepsOf};
 pub use run_words::RunWordRows;
+pub use saved_texts::SavedTextRows;
 pub use search::{
     EmbedError, Embedder, IndexedText, ItemIndexRows, ItemScope, ItemSimilarity, Meaning, ModelId,
     ModelIdError, SimilarItem, SimilarTo, SimilarityError, TextRole, Vector, VectorError,

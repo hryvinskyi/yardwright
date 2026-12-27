@@ -53,6 +53,15 @@ impl Page {
         self.text[start..end].to_owned()
     }
 
+    /// The member the page says it was drawn for.
+    pub(crate) fn member(&self) -> &str {
+        let (_, after) = self
+            .text
+            .split_once(r#" data-member=""#)
+            .unwrap_or_else(|| panic!("no member in {}", self.text));
+        after.split_once('"').unwrap().0
+    }
+
     /// What the entry of the screen at `path` says in the rail's navigation, as markup.
     pub(crate) fn entry(&self, path: &str) -> &str {
         self.entry_link(path).1

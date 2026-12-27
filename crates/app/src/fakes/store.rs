@@ -53,6 +53,7 @@ mod outbox;
 mod run_orders;
 mod run_pictures;
 mod runs;
+mod saved_texts;
 mod subtasks;
 mod tracker_tokens;
 
@@ -65,6 +66,7 @@ use news::NewsState;
 use outbox::OutboxState;
 use run_orders::RunOrdersState;
 use runs::RunsState;
+use saved_texts::SavedTextState;
 use tracker_tokens::TrackerTokenState;
 
 use crate::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, pull_requests};
@@ -160,6 +162,7 @@ struct State {
     last_event: u64,
     pruned_through: BTreeMap<ProjectId, EventId>,
     settings: BTreeMap<ProjectId, SettingsDocument>,
+    saved_texts: SavedTextState,
     hook_reports: BTreeMap<(ProjectId, ReportDay, MemberId, MachineId), (HostName, DayCounts)>,
     pr_states: BTreeMap<(ProjectId, PrRef), (bool, OffsetDateTime)>,
     ui_sessions: BTreeMap<TokenHash, InProject<UiSessionRecord>>,
@@ -415,7 +418,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 53] = [
+        let checks: [(&'static str, bool); 54] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -676,6 +679,10 @@ impl State {
                     .all(|(p, stored)| item(*p, stored.note.item) && member(*p, stored.note.by)),
             ),
             ("a follow or read news", self.news.holds(item, member)),
+            (
+                "a saved text",
+                self.saved_texts.keys().all(|(p, by, _)| member(*p, *by)),
+            ),
             (
                 "a reaction",
                 self.reactions.iter().all(|(p, given)| {

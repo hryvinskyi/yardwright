@@ -2,8 +2,8 @@
 /**
  * The dialog of a request about a card, or of a new item: one for each request, with the words of its
  * title and of its button and the body it asks with. One that takes more than a line keeps what was
- * typed or sent when it is closed, until it is made or cancelled. A form that cannot be sent as it is
- * says why, and its button names the reason and does nothing.
+ * typed or sent when it is closed, until it is made or cancelled, and says so when it is opened again. A
+ * form that cannot be sent as it is says why, and its button names the reason and does nothing.
  */
 
 import { useClaim } from './kanban-claim-form.js';
@@ -12,7 +12,7 @@ import { useDropZone } from './kanban-attach-view.js';
 import { RemoveFile } from './kanban-files.js';
 import { FormDialog } from './kanban-form-dialog.js';
 import { Why } from './kanban-form-parts.js';
-import { Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
+import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
 import { newItem } from './kanban-new-form.js';
 import { titleOfNew } from './kanban-new-item.js';
 import { HoldItem, LiftHold, Reorder } from './kanban-queue-forms.js';
@@ -157,7 +157,7 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, ask
   const card = id === null ? null : kanban.card(id);
   const [subject] = useState(() => (id === null ? null : { id, label: card?.ticket.label ?? `#${id}` }));
   const [draft] = useState(() => kanban.draft(ask, id, pick));
-  const { busy, waits, why, similar, onSubmit } = useSending({ kanban, ask, subject, pick });
+  const { busy, waits, why, left, similar, onTyped, onSubmit } = useSending({ kanban, ask, subject, pick });
   const attaching = kanban.attaching(ask, id, pick);
   const { fields, stops, title = card?.title } = dialog.useFields({ board, id, card, item, pick, control, looked, brief, draft, similar, attaching });
   const { over, takes } = useDropZone(dialog.attaches === true ? attaching : null);
@@ -190,10 +190,19 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, ask
         keep();
         onSubmit(event);
       },
-      form: { ref: form, class: over ? 'is-over' : undefined, ...takes, onInput: keep },
+      form: {
+        ref: form,
+        class: over ? 'is-over' : undefined,
+        ...takes,
+        onInput: () => {
+          keep();
+          onTyped();
+        },
+      },
       children: [
         title === undefined ? null : h('p', { class: 'dlg__item' }, title),
         h(Lock, { busy, waits, children: fields }),
+        h(Left, { words: left }),
         h(Refusal, { why }),
       ],
     },

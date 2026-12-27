@@ -676,6 +676,7 @@ mod archive {
              DROP TABLE item_followers; \
              DROP TABLE news_read; \
              DROP TABLE news_opened; \
+             DROP TABLE saved_texts; \
              DROP TRIGGER run_question_member_removed; \
              DROP TRIGGER run_question_channel_changed; \
              DROP TRIGGER run_question_hold_replaced; \

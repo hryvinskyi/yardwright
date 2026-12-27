@@ -8,8 +8,9 @@
  * a refresh is on its way keeps the row clicked; on a phone the rail stays collapsed across a refresh;
  * a slot taken shows as held in the rail; an overlap reported shows as a card on Now; a feature
  * claim's wait for an area debt work holds shows on the claim, and goes once the area is handed over;
- * a reply in an existing conversation raises the rail's Inbox count on Claims; and a branch a
- * heartbeat records replaces the claim's branch on an open Claims page.
+ * a reply in an existing conversation raises the rail's Inbox count on Claims; a branch a heartbeat
+ * records replaces the claim's branch on an open Claims page; and a page drawn for one member takes
+ * nothing in for another who signed in since.
  */
 
 import { ageClaim } from './claim-age.js';
@@ -94,6 +95,22 @@ test('an item claimed through the API shows on Claims without a reload', async (
   await expect(row.getByRole('link', { name: 'billing' })).toHaveAttribute('href', '/ui/areas/api:billing');
   await expect(changed(page)).toBeHidden();
   await expectSameDocument(page);
+});
+
+test('a page drawn for one member says that its session ended once another signed in with the browser', async ({ page, yw }) => {
+  await applySettings(yw.url, yw.adminToken, widgetsSettings());
+  const ids = await importItems(yw.url, yw.adminToken, [
+    { ref: 'gh:acme/widgets#4', title: 'Round the invoice totals' },
+  ]);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/claims`);
+  const beside = await page.context().newPage();
+  await signIn(beside, yw.url, yw.adminToken);
+
+  await claimFrom(yw.url, yw.adminToken, itemAt(ids, 0), 'alice-laptop', { areas: ['api:billing'] });
+  await expect(page.getByRole('alert').filter({ hasText: 'Your session ended.' })).toBeVisible();
+  await expect(page.getByText('Signed in as bob')).toBeAttached();
+  await expect(list(page)).not.toContainText('Round the invoice totals');
 });
 
 test('a half-typed take-over reason survives an event while the list follows, and the inspector catches up once the form is left', async ({

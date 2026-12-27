@@ -118,6 +118,8 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
             ("story", Emptied),
         ]),
     ),
+    // What a member keeps for themself goes along, so that they have it on the other server.
+    ("saved_texts", AS_IT_IS),
     ("search_cursors", LeftBehind),
     ("session_checkouts", AS_IT_IS),
     ("sessions", AS_IT_IS),

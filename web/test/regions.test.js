@@ -19,10 +19,12 @@ function region(name) {
 /**
  * A parser that answers a page holding these regions, whatever the text.
  * @param {readonly string[]} names
+ * @param {string} [member] whom the page says it was drawn for
  * @returns {(html: string) => { querySelectorAll(selectors: string): FakeRegion[] }}
  */
-function pageWith(names) {
-  return () => ({ querySelectorAll: () => names.map(region) });
+function pageWith(names, member) {
+  const frame = { name: 'frame', getAttribute: (/** @type {string} */ attribute) => (attribute === 'data-member' ? member ?? null : null) };
+  return () => ({ querySelectorAll: (selectors) => (selectors === '[data-region]' ? names.map(region) : [frame]) });
 }
 
 /**
@@ -107,6 +109,14 @@ test('a redirect that lands on the sign-in page means the session ended, whateve
   const { fetchImpl } = fetchAnswering(answer(200, { redirectedTo: 'http://yw.example.com/ui/login?next=x' }));
   const result = await requestRegions(PAGE, WANTED, pageWith(WANTED), { fetchImpl, ...LOGIN });
   assert.deepEqual(result, { kind: 'signed-out' });
+});
+
+test('the page of another member means the session ended for the member who is shown one', async () => {
+  for (const [member, kind] of [['5', 'signed-out'], ['4', 'ok'], [undefined, 'ok']]) {
+    const { fetchImpl } = fetchAnswering(answer(200));
+    const result = await requestRegions(PAGE, WANTED, pageWith(WANTED, member), { fetchImpl, member: '4', ...LOGIN });
+    assert.equal(result.kind, kind, `an answer drawn for ${member}`);
+  }
 });
 
 test('a redirect to another page of the service is read like any page', async () => {
