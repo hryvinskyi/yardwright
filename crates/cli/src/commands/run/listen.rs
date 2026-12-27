@@ -9,9 +9,9 @@ mod desk;
 mod equipment;
 mod openers;
 mod runs;
+mod turn;
+mod words;
 
-use std::fs::{File, OpenOptions, TryLockError};
-use std::io::{self, Read as _, Write as _};
 use std::path::PathBuf;
 use std::pin::pin;
 use std::time::{Duration, SystemTime};
@@ -24,24 +24,22 @@ use yw_client::api::{
     EndRunOrder, GivenRunAsk, GivenRunOrder, ListenRequest, RunOrderWork, TakeRunOrder,
 };
 use yw_client::private_file::Principal;
-use yw_client::state::StateDir;
-use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::ids::RunOrderId;
 use yw_domain::repo::RepoId;
 use yw_domain::run::RunReason;
 use yw_domain::run::listener::RunMachine;
-use yw_domain::session::CheckoutToken;
 use yw_run::RunKey;
 
-use attendants::{Aim, News};
+use attendants::Aim;
 use crews::Crews;
 pub(super) use decide::Standing;
 use decide::{Here, Step, is_fresh};
 use desk::{Desk, Place};
 use equipment::Equipment;
-use openers::{TreeAim, TreeNews};
+use turn::Turn;
+use words::farewell;
 
-use super::lock::release_named;
-use super::order::{Wanted, Word};
+use super::order::Wanted;
 use super::patience::{POLL, RETRY, passing};
 use super::work;
 use crate::context::{Connection, Context};
@@ -142,55 +140,6 @@ impl Seat {
                 orders: connection.state.run_orders().to_owned(),
             },
         })
-    }
-}
-
-/// The turn to listen in a checkout, which one process has.
-struct Turn(File);
-
-impl Turn {
-    fn take(state: &StateDir, checkout: &CheckoutToken) -> Result<Self, Failure> {
-        let unusable = |error: io::Error| {
-            Failure::config(
-                "listener_lock",
-                format!("The lock of this checkout's listener cannot be used: {error}."),
-            )
-        };
-        let path = state
-            .lock_file(&format!("run-listen-{checkout}"))
-            .map_err(unusable)?;
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)
-            .map_err(unusable)?;
-        match file.try_lock() {
-            Ok(()) => {
-                file.set_len(0).map_err(unusable)?;
-                writeln!(file, "{}", std::process::id()).map_err(unusable)?;
-                Ok(Self(file))
-            }
-            Err(TryLockError::WouldBlock) => {
-                let mut holder = String::new();
-                let by = match file.read_to_string(&mut holder) {
-                    Ok(_) if !holder.trim().is_empty() => format!("process {}", holder.trim()),
-                    Ok(_) | Err(_) => "another process".to_owned(),
-                };
-                Err(Failure::refused(
-                    "already_listening",
-                    format!("This checkout listens already, in {by}."),
-                ))
-            }
-            Err(TryLockError::Error(error)) => Err(unusable(error)),
-        }
-    }
-}
-
-impl Drop for Turn {
-    fn drop(&mut self) {
-        release_named(&self.0);
     }
 }
 
@@ -464,125 +413,11 @@ impl Listener<'_> {
             Err(failure) => Err(failure),
         }
     }
-
-    fn say_news(&self, run: &RunKey, news: &News) {
-        let went = match news {
-            News::Asked => "asks you something; its question is on the item now.".to_owned(),
-            News::GoesOn => "goes on with your answer.".to_owned(),
-            News::Over(how) => format!("took your answer and is over: {how}."),
-            News::Failed(Aim::Ask, why) => {
-                format!("has a question that could not be put on the item: {why}")
-            }
-            News::Failed(Aim::Answer, why) => format!("does not go on with your answer: {why}"),
-        };
-        println!("{}run {run} {went}", of_item(self.desk.item(run)));
-    }
-
-    fn say_tree_news(&self, run: &RunKey, news: &TreeNews) {
-        let left = news.left.iter().map(|path| path.display().to_string());
-        let left = left.collect::<Vec<_>>().join(", ");
-        let went = match (news.aim, &news.failed) {
-            (TreeAim::Open, None) => "has a tree open for you.".to_owned(),
-            (TreeAim::Open, Some(why)) => format!("has no tree ready for you: {why}"),
-            (TreeAim::Close, None) if left.is_empty() => "has your tree removed.".to_owned(),
-            (TreeAim::Close, None) => {
-                format!(
-                    "has your tree removed. Files of removed trees could not be deleted: {left}."
-                )
-            }
-            (TreeAim::Clear, None) => {
-                format!("has files of removed trees that could not be deleted: {left}.")
-            }
-            (TreeAim::Close | TreeAim::Clear, Some(why)) => format!("keeps your tree: {why}"),
-        };
-        println!("{}run {run} {went}", of_item(self.desk.item(run)));
-    }
-
-    fn went(&self, wanted: &Wanted, word: &Word) -> String {
-        match (wanted, word.in_full()) {
-            (Wanted::Start { item, .. }, Some(why)) => not_started(*item, why),
-            (Wanted::Stop { run }, Some(why)) => self.not_stopped(run, why),
-            (Wanted::Resume { run }, Some(why)) => self.not_resumed(run, why),
-            (Wanted::BringInBase { run }, Some(why)) => self.not_brought_in(run, why),
-            (Wanted::Start { item, run, .. }, None) => {
-                format!("#{item}: run {run} started.")
-            }
-            (Wanted::Stop { run }, None) => {
-                format!("{}run {run} stopped.", of_item(self.desk.item(run)))
-            }
-            (Wanted::Resume { run }, None) => {
-                format!("{}run {run} goes on.", of_item(self.desk.item(run)))
-            }
-            (Wanted::BringInBase { run }, None) => {
-                format!(
-                    "{}run {run} brings its base in.",
-                    of_item(self.desk.item(run))
-                )
-            }
-        }
-    }
-
-    fn not_done(&self, work: &RunOrderWork, why: &str) -> String {
-        match work {
-            RunOrderWork::Start { item, .. } => not_started(*item, why),
-            RunOrderWork::Stop { run } => self.not_stopped(run, why),
-            RunOrderWork::Resume { run } => self.not_resumed(run, why),
-            RunOrderWork::BringInBase { run } => self.not_brought_in(run, why),
-        }
-    }
-
-    fn not_stopped(&self, run: &RunKey, why: &str) -> String {
-        format!(
-            "{}run {run} not stopped: {why}",
-            of_item(self.desk.item(run))
-        )
-    }
-
-    fn not_brought_in(&self, run: &RunKey, why: &str) -> String {
-        format!(
-            "{}run {run} does not bring its base in: {why}",
-            of_item(self.desk.item(run))
-        )
-    }
-
-    fn not_resumed(&self, run: &RunKey, why: &str) -> String {
-        format!(
-            "{}run {run} does not go on: {why}",
-            of_item(self.desk.item(run))
-        )
-    }
 }
 
 /// Whether the server refused what it was asked for good, and not only for now.
 fn is_decided(failure: &Failure) -> bool {
     failure.kind == Kind::Refused && passing(failure.clone()).is_err()
-}
-
-fn not_started(item: ItemId, why: &str) -> String {
-    format!("#{item}: not started: {why}")
-}
-
-fn of_item(item: Option<ItemId>) -> String {
-    item.map_or_else(String::new, |item| format!("#{item}: "))
-}
-
-/// The last line: which runs go on here without the listener.
-fn farewell(at_work: &[(RunKey, Option<ItemId>)]) -> String {
-    let runs: Vec<String> = at_work
-        .iter()
-        .map(|(run, item)| match item {
-            Some(item) => format!("{run} of #{item}"),
-            None => run.to_string(),
-        })
-        .collect();
-    if runs.is_empty() {
-        "No longer listening.".to_owned()
-    } else {
-        format!(
-            "No longer listening. Still running here: {}.",
-            runs.join(", ")
-        )
-    }
 }
 
 /// Set once SIGINT, SIGTERM or SIGHUP arrives.

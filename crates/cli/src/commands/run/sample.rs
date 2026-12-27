@@ -4,7 +4,7 @@ use serde_json::json;
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::radar::BranchName;
-use yw_run::{Limits, Pipeline, Run, RunKey, Spent, Step, Workplace};
+use yw_run::{Check, Checks, Expect, Limits, Pipeline, Run, RunKey, Spent, Step, Workplace};
 
 use super::journal::record::Record;
 
@@ -72,4 +72,16 @@ fn record_of(new: Run, place: Workplace, checkout: &str, steps: Vec<Step>, safe:
         "primary": claim(1), "related": [claim(2)],
     }))
     .unwrap()
+}
+
+/// The end of the checks, each with one of `results`.
+pub(super) fn checked(results: &[bool]) -> Step {
+    let check = |passed: &bool| Check {
+        name: "tests".to_owned(),
+        expect: Expect::Pass,
+        passed: *passed,
+        output: String::new(),
+        whole: None,
+    };
+    Step::Checked(Checks::new(results.iter().map(check).collect()).unwrap())
 }

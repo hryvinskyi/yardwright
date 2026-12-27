@@ -1,6 +1,12 @@
-use yw_run::PublicationTarget;
+use serde::Deserialize;
+use time::OffsetDateTime;
+use yw_domain::commit::CommitSha;
+use yw_domain::review::PrRef;
+use yw_run::{ForgeError, NewPullRequest, PrState, PublicationTarget};
 
-use super::*;
+use super::pulls::Pull;
+use super::transport::{Response, query_value};
+use super::{GhForge, MAX_PAGES};
 
 /// A checked pull request's state, with the forge's timestamp if it merged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -310,6 +316,8 @@ impl GhForge {
 
 #[cfg(test)]
 mod tests {
+    use time::format_description::well_known::Rfc3339;
+
     use super::*;
 
     #[test]

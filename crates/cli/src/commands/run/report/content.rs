@@ -1,0 +1,266 @@
+//! What a run says of itself to the server: where it stands and what it took, under a number that
+//! grows with each report.
+
+use std::collections::BTreeSet;
+
+use yw_domain::run::listener::RunMachine;
+use yw_domain::run::spending::{Amount, Measure, RunSpending};
+use yw_domain::run::{ChecksTally, RunItem, RunItems, RunReason, RunReport, RunStanding};
+
+use super::super::journal::record::Record;
+use super::super::journal::{Journal, LastReport, ReportFate};
+use super::super::wording::why;
+
+/// Whether the server has yet to hear where the run stands, what it did or what it changed. A run
+/// that was over before anything was reported of it is no news. One that goes on and whose machine
+/// was not named is due, as this may be the time it can be.
+pub(in crate::commands::run) fn is_due(journal: &Journal, record: &Record) -> bool {
+    let goes_on = || !record.progress.run.state().plain().is_over();
+    match journal.last_report() {
+        Some(last) => {
+            let machine = last.report.machine.as_ref();
+            last.fate == ReportFate::Unheard
+                || (machine.is_none() && goes_on())
+                || news(Some(&last), record, machine).is_some()
+                || journal.steps().is_due()
+                || journal.unheard_changes().is_some()
+        }
+        None => goes_on(),
+    }
+}
+
+/// The next report of the run, when it says anything `last` did not. What the run took goes with it
+/// and is no news alone. The machine alone is no news of a run that is over: nobody asks anything
+/// more of it there.
+pub(super) fn news(
+    last: Option<&LastReport>,
+    record: &Record,
+    machine: Option<&RunMachine>,
+) -> Option<LastReport> {
+    let said = last.map(|last| &last.report);
+    let mut report = report(record, said.map_or(0, |said| said.seq), machine)?;
+    let heard = said.is_some_and(|said| {
+        let mut said = said.clone();
+        said.spending = report.spending;
+        if report.standing.state.is_over() {
+            said.machine.clone_from(&report.machine);
+        }
+        said == report
+    });
+    if heard {
+        return None;
+    }
+    report.seq += 1;
+    Some(LastReport {
+        report,
+        fate: ReportFate::Unheard,
+    })
+}
+
+/// What `machine`, when it can be named, says of the run under the number `seq`.
+pub(super) fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) -> Option<RunReport> {
+    let run = &record.progress.run;
+    let first = RunItem {
+        item: run.item(),
+        claimed_at: record.primary.as_ref().map(|claim| claim.claimed_at),
+    };
+    let mut named = BTreeSet::new();
+    let items = std::iter::once(first)
+        .chain(record.related.iter().map(|claim| RunItem {
+            item: claim.item,
+            claimed_at: Some(claim.claimed_at),
+        }))
+        .filter(|item| named.insert(item.item))
+        .take(RunItems::MAX)
+        .collect();
+    let checks = run.last_checks().and_then(|checks| {
+        let count = |checks: usize| u32::try_from(checks).unwrap_or(u32::MAX);
+        let all = checks.all();
+        let passed = all.iter().filter(|check| check.passed).count();
+        ChecksTally::new(count(passed), count(all.len())).ok()
+    });
+    Some(RunReport {
+        seq,
+        standing: RunStanding {
+            state: run.state().plain(),
+            held_up: run.held_up().is_some(),
+            round: run.fixes().saturating_add(1),
+            checks,
+        },
+        reason: why(record).as_deref().and_then(RunReason::of),
+        items: RunItems::new(items).ok()?,
+        machine: machine.cloned(),
+        spending: Some(spending(record)),
+        story: record.published_story(),
+        pipeline: run.place_in_pipeline(),
+    })
+}
+
+/// What the run took so far of what it may take.
+fn spending(record: &Record) -> RunSpending {
+    let run = &record.progress.run;
+    let (spent, limits) = (run.accounted(), run.limits());
+    let ms = |time: time::Duration| {
+        Amount::from(u64::try_from(time.whole_milliseconds()).unwrap_or_default())
+    };
+    RunSpending {
+        time_ms: Measure {
+            taken: ms(spent.worked()),
+            partial: false,
+            limit: Some(ms(limits.time())),
+        },
+        cost_micros: Measure {
+            taken: spent.known_cost().micros().into(),
+            partial: spent.cost().is_none(),
+            limit: limits.budget().map(|budget| budget.micros().into()),
+        },
+        tokens: Measure {
+            taken: spent.known_tokens().into(),
+            partial: spent.tokens_unknown() || !record.safe_diagnostics,
+            limit: limits.tokens().map(Amount::from),
+        },
+        fixes: Measure {
+            taken: u64::from(run.fixes()).into(),
+            partial: false,
+            limit: Some(u64::from(limits.fix_rounds()).into()),
+        },
+    }
+}
+
+#[cfg(test)]
+#[path = "pipeline_tests.rs"]
+mod pipeline_tests;
+
+#[cfg(test)]
+mod tests {
+    use yw_client::private_file::Principal;
+    use yw_domain::ids::ItemId;
+    use yw_domain::report::MachineId;
+    use yw_domain::run::RunState;
+    use yw_run::{Failure, Money, RunKey, Spent, Step};
+
+    use crate::commands::run::journal::record::tests::{attempt, found};
+    use crate::commands::run::sample::{checked, record};
+
+    use super::*;
+
+    #[test]
+    fn work_the_checks_sent_back_is_on_its_second_round_with_the_tally_that_sent_it_back() {
+        let sent_back = record(vec![Step::Implemented, checked(&[true, false, true])], true);
+        let report = report(&sent_back, 4, None).unwrap();
+        assert_eq!(report.seq, 4);
+        assert_eq!(report.standing.state, RunState::Implementing);
+        assert_eq!(report.standing.round, 2);
+        assert_eq!(report.standing.checks, ChecksTally::new(2, 3).ok());
+        assert_eq!(report.reason, None);
+        let items: Vec<_> = report.items.all().iter().map(|item| item.item).collect();
+        assert_eq!(items, [ItemId(1), ItemId(2)]);
+        assert!(
+            report
+                .items
+                .all()
+                .iter()
+                .all(|item| item.claimed_at.is_some())
+        );
+    }
+
+    #[test]
+    fn a_machine_named_for_the_first_time_is_news_of_a_run_that_goes_on_and_not_of_one_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = RunKey::parse("r-0123456789ab").unwrap();
+        let journal = Journal::of(dir.path(), &key, Principal::from_env(&|_| None));
+        let _driving = journal.drive().unwrap().unwrap();
+        let machine = RunMachine {
+            id: MachineId::from_bits(7),
+            host: "alice-mac".parse().unwrap(),
+        };
+        let broken = Step::Failed(Failure::Broken("the disk is full".to_owned()));
+        for (step, goes_on) in [(Step::Implemented, true), (broken, false)] {
+            let record = record(vec![step], true);
+            let unnamed = LastReport {
+                fate: ReportFate::Taken,
+                ..news(None, &record, None).unwrap()
+            };
+            journal.write_report(&unnamed).unwrap();
+            assert_eq!(is_due(&journal, &record), goes_on);
+            let named = news(Some(&unnamed), &record, Some(&machine));
+            let named = named.map(|news| (news.report.seq, news.report.machine));
+            assert_eq!(named, goes_on.then(|| (2, Some(machine.clone()))));
+        }
+    }
+
+    #[test]
+    fn a_story_the_server_was_not_told_is_news_by_itself() {
+        let mut record = record(vec![], true);
+        record.publication = Some(attempt("Bills were a cent off.", found()));
+        let mut told = news(None, &record, None).unwrap();
+        assert!(news(Some(&told), &record, None).is_none());
+        let story = told.report.story.take();
+        assert!(story.is_some());
+        let again = news(Some(&told), &record, None);
+        assert_eq!(again.map(|news| news.report.story), Some(story));
+    }
+
+    #[test]
+    fn what_a_run_took_goes_with_what_else_is_told_of_it_and_is_no_news_alone() {
+        let measure = |taken: u64, partial, limit: Option<u64>| Measure {
+            taken: taken.into(),
+            partial,
+            limit: limit.map(Amount::from),
+        };
+        for (cost, tokens) in [(Some(40), None), (None, Some(7))] {
+            let mut record = record(vec![], true);
+            let took = Spent::agent(time::Duration::MINUTE, cost.map(Money::from_micros), tokens);
+            let run = &record.progress.run;
+            record.progress.run = run.after(Step::Implemented, took).unwrap();
+            let mut told = news(None, &record, None).unwrap();
+            let spending = RunSpending {
+                time_ms: measure(60_000, false, Some(3_600_000)),
+                cost_micros: measure(cost.unwrap_or_default(), cost.is_none(), None),
+                tokens: measure(tokens.unwrap_or_default(), tokens.is_none(), None),
+                fixes: measure(0, false, Some(3)),
+            };
+            assert_eq!(told.report.spending, Some(spending));
+
+            told.report.spending = None;
+            assert!(news(Some(&told), &record, None).is_none());
+
+            record.progress.run.mark_agent_in_flight();
+            let at_work = news(None, &record, None).unwrap().report.spending;
+            assert_eq!(
+                at_work,
+                Some(spending),
+                "an agent at work kept nothing back yet"
+            );
+        }
+    }
+
+    #[test]
+    fn a_reason_holds_what_a_program_said_only_where_the_journal_keeps_its_output_out() {
+        let broken = || Step::Failed(Failure::Broken("the disk is\nfull".to_owned()));
+        let held = || Step::HeldUp("the disk is\nfull".to_owned());
+        for (step, safe, state, held_up, reason) in [
+            (broken(), true, RunState::Failed, false, "the disk is full"),
+            (
+                broken(),
+                false,
+                RunState::Failed,
+                false,
+                "see its private records",
+            ),
+            (held(), true, RunState::Checking, true, "the disk is full"),
+            (
+                held(),
+                false,
+                RunState::Checking,
+                true,
+                "see its private records",
+            ),
+        ] {
+            let report = report(&record(vec![Step::Implemented, step], safe), 1, None).unwrap();
+            assert_eq!(report.standing.state, state);
+            assert_eq!(report.standing.held_up, held_up);
+            assert_eq!(report.reason, RunReason::of(reason));
+        }
+    }
+}

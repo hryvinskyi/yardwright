@@ -1,6 +1,8 @@
+use serde::Deserialize;
 use yw_domain::tracker::{IssueNumber, TrackerRepo};
+use yw_run::ForgeError;
 
-use super::*;
+use super::GhForge;
 
 /// An issue as far as its labels go.
 #[derive(Deserialize)]

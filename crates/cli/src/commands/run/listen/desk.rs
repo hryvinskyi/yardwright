@@ -7,28 +7,29 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::time::{Duration, Instant, SystemTime};
 
-use yw_client::api::{GivenRunAsk, GivenRunOrder, RunOrderWork};
+use yw_client::api::GivenRunOrder;
 use yw_client::private_file::Principal;
 use yw_domain::ids::{ItemId, RunOrderId};
-use yw_domain::run::ask::{MachineAnswer, RunWant};
-use yw_domain::run::output::{RunOutputs, WantedOutput};
 use yw_domain::session::CheckoutToken;
 use yw_run::RunKey;
-use yw_run_local::Outputs;
 
 use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
 use super::super::order::{Kept, OrderDir, Wanted, Word, clear_old};
 use super::super::report::{ReportedWork, is_due};
-use super::super::work::new_key;
 use super::super::work::printed::delete_old;
 use super::attendants::{Aim, Attendants, News};
 use super::decide::{Here, OrderHere, RunHere, Stage, Standing, is_done};
-use super::openers::{Openers, TreeAim, TreeNews};
+use super::openers::Openers;
 use super::runs::{Runs, standing, written};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 use crate::release;
+
+mod asks;
+mod begin;
+
+use begin::{arguments, begins, wanted};
 
 /// How long after it was begun the process of another listener's order may not be seen at its run.
 /// From then on the run shows whether somebody is at it.
@@ -417,62 +418,6 @@ impl Desk {
         at_work.into_iter().collect()
     }
 
-    /// What is asked of a run that is written down here. What takes longer is begun, and the answer is how
-    /// it stands then; asked again meanwhile, it is not begun a second time. An output that cannot be
-    /// read is told as one that is not there.
-    ///
-    /// # Errors
-    /// The list of the run's outputs cannot be read.
-    pub fn answer(
-        &mut self,
-        ask: &GivenRunAsk,
-        here: &Here,
-    ) -> io::Result<(MachineAnswer, Option<TreeNews>)> {
-        let run = &ask.run;
-        let news = match ask.want {
-            RunWant::Outputs { part } => return Ok((self.outputs(run, part, here)?, None)),
-            RunWant::Trees => None,
-            RunWant::OpenTree => self.openers.begin(run, TreeAim::Open, &self.runs),
-            RunWant::CloseTree => self.openers.begin(run, TreeAim::Close, &self.runs),
-        };
-        let trees = self.openers.trees(run, &self.runs);
-        Ok((MachineAnswer::Trees { trees }, news))
-    }
-
-    fn outputs(
-        &self,
-        run: &RunKey,
-        part: Option<WantedOutput>,
-        here: &Here,
-    ) -> io::Result<MachineAnswer> {
-        let journal = self.runs.journal(run);
-        let outputs = Outputs::of(&journal.records());
-        let asked = part.map(|wanted| wanted.number);
-        // Listed first: an output that is said to have ended is then read to its end.
-        let told = outputs.told(
-            |stage| journal.is_at_work(stage, here.is_driven(run)),
-            asked,
-        )?;
-        let part = part.and_then(|wanted| {
-            outputs.part(wanted).unwrap_or_else(|error| {
-                tracing::debug!(%error, %run, "an output could not be read");
-                None
-            })
-        });
-        Ok(MachineAnswer::Outputs {
-            outputs: RunOutputs::last_of(told, asked).map_err(io::Error::other)?,
-            part,
-        })
-    }
-
-    /// What became of the trees members asked for since this was last asked. One that nobody needs any
-    /// more is removed meanwhile.
-    pub fn tree_news(&mut self) -> Vec<(RunKey, TreeNews)> {
-        let news = self.openers.news(&self.runs);
-        self.openers.clear(&self.runs);
-        news
-    }
-
     /// Deletes once a day what the programs printed of runs that were over long ago.
     pub fn tidy(&mut self) {
         if self.tidied.is_some_and(|at| at.elapsed() < TIDIES_AGAIN) {
@@ -496,16 +441,6 @@ impl Desk {
     }
 }
 
-/// The run a process of the order works on; none when it only stops one.
-fn begins(wanted: &Wanted) -> Option<&RunKey> {
-    match wanted {
-        Wanted::Start { run, .. } | Wanted::Resume { run } | Wanted::BringInBase { run } => {
-            Some(run)
-        }
-        Wanted::Stop { .. } => None,
-    }
-}
-
 /// Whether the process of another listener's order was begun a moment ago and has not said how it
 /// went. Whether it lives is not asked: to ask is to hold its order, and it would give it up.
 fn is_on_its_way(dir: &OrderDir) -> bool {
@@ -513,51 +448,6 @@ fn is_on_its_way(dir: &OrderDir) -> bool {
         .started_at()
         .map(|at| SystemTime::now().duration_since(at));
     age.is_some_and(|age| age.is_ok_and(|age| age < ON_ITS_WAY)) && dir.word().is_none()
-}
-
-/// What an order wants, a run that is to begin named by a new key.
-fn wanted(work: &RunOrderWork) -> Result<Wanted, Failure> {
-    Ok(match work {
-        RunOrderWork::Start {
-            item,
-            areas,
-            seen,
-            base,
-            profile,
-            run: _,
-        } => Wanted::Start {
-            item: *item,
-            areas: areas.clone(),
-            seen: seen.clone(),
-            base: base.clone(),
-            profile: profile.clone(),
-            run: new_key()?,
-        },
-        RunOrderWork::Stop { run } => Wanted::Stop { run: run.clone() },
-        RunOrderWork::Resume { run } => Wanted::Resume { run: run.clone() },
-        RunOrderWork::BringInBase { run } => Wanted::BringInBase { run: run.clone() },
-    })
-}
-
-/// The arguments of `yw run` that do what is wanted. Each value has been parsed into its own type,
-/// and none of them can be read as an option.
-fn arguments(wanted: &Wanted) -> Vec<String> {
-    match wanted {
-        Wanted::Start {
-            item,
-            areas,
-            base,
-            profile,
-            ..
-        } => std::iter::once(item.to_string())
-            .chain(areas.iter().map(|area| format!("--area={area}")))
-            .chain(base.iter().map(|base| format!("--base={base}")))
-            .chain(profile.iter().map(|name| format!("--profile={name}")))
-            .collect(),
-        Wanted::Stop { run } => vec!["stop".to_owned(), run.to_string()],
-        Wanted::Resume { run } => vec!["resume".to_owned(), run.to_string()],
-        Wanted::BringInBase { run } => vec!["bring-in-base".to_owned(), run.to_string()],
-    }
 }
 
 fn say(dir: &OrderDir, word: &Word) {

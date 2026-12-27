@@ -3,6 +3,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
 
 use super::*;
+use crate::commands::run::journal::envelope::NewerRun;
 
 fn key(text: &str) -> RunKey {
     RunKey::parse(text).unwrap()

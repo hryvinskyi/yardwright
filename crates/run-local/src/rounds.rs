@@ -2,7 +2,6 @@
 //! what came of it handed to the run, whose rules say what comes next.
 
 use std::borrow::Cow;
-use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, io};
@@ -10,23 +9,35 @@ use std::{fs, io};
 use serde::{Deserialize, Serialize};
 
 use yw_domain::commit::CommitSha;
-use yw_run::output::OutputStage;
 use yw_run::{
-    AgentProgram, AgentSession, Answer, Assignment, Conflict, Decision, Does, Expect, Failure,
-    Given, ItemBrief, Limit, Order, Report, Run, Said, Spent, State, Step, Work, Workplace,
-    after_a_cut, commit_message, implementer_prompt, publication_text, reviewer_prompt,
-    work_subject, work_title,
+    AgentProgram, AgentSession, Assignment, Decision, Does, Expect, Failure, Given, ItemBrief,
+    Limit, Order, Report, Run, Said, Spent, State, Step, Work, Workplace, after_a_cut,
+    commit_message, implementer_prompt, publication_text, reviewer_prompt, work_subject,
+    work_title,
 };
 
 use crate::checks::{CheckedOutcome, Checker, Judges};
-use crate::launch::{Agents, Launched, Outcome, Place};
+use crate::launch::{Agents, Place};
 use crate::metrics::{Stage, StageEvent, StageMetric, StageResult};
 use crate::outputs::StageRecords;
 use crate::publish::{Publication, PublishError, Publisher, PushEvidence};
 use crate::settings::{CheckCommand, RunSettings};
 use crate::template::pull_request_template;
-use crate::trees::{TreeError, Trees};
+use crate::trees::Trees;
 use crate::words::{Words, next_words};
+
+mod ends;
+mod records;
+mod required;
+
+use ends::{
+    agent_commit, agent_outcome, apply, broken, brought, check_failure, elapsed, limit, time_left,
+    tree_failure,
+};
+pub use records::opening_records;
+use records::{records_of, step_place};
+use required::RequiredChecks;
+pub use required::before_publication;
 
 /// The file yw's hooks leave in a run's records once they ran for it: a program that skips them
 /// says nothing of it, so a run looks for the sign.
@@ -771,230 +782,4 @@ impl Rounds<'_> {
     ) -> Place<'p> {
         step_place(run, place, records)
     }
-}
-
-/// Runs the required pre-push commands on the approved object.
-///
-/// # Errors
-/// The run step and elapsed time when stopped or when required evidence is absent.
-pub fn before_publication(
-    checker: &Checker<'_>,
-    trees: &Trees,
-    settings: &RunSettings,
-    records: &Path,
-    run: &Run,
-    stop: &AtomicBool,
-) -> Result<Spent, (Step, Spent)> {
-    if stop.load(Ordering::Relaxed) {
-        return Err((Step::Stopped, Spent::default()));
-    }
-    let (Some(place), Some(head)) = (run.workplace(), run.checked_head()) else {
-        return Err((
-            broken("the approved commit is unavailable".to_owned()),
-            Spent::default(),
-        ));
-    };
-    // A resumed attempt may have waited while its tree changed. Check the
-    // recorded commit before asking for evidence as well as after each command.
-    if !settings.before_push.is_empty()
-        && let Err(error) = trees.require_at(place, head)
-    {
-        return Err((tree_failure(error), Spent::default()));
-    }
-    let (failure, spent) = RequiredChecks {
-        checker,
-        trees,
-        records,
-    }
-    .run(
-        &settings.before_push,
-        place,
-        run,
-        head,
-        Some(head),
-        "before push",
-    );
-    if let Some(failure) = failure {
-        return Err((failure, spent));
-    }
-    if stop.load(Ordering::Relaxed) {
-        return Err((Step::Stopped, spent));
-    }
-    Ok(spent)
-}
-
-struct RequiredChecks<'a> {
-    checker: &'a Checker<'a>,
-    trees: &'a Trees,
-    records: &'a Path,
-}
-
-impl RequiredChecks<'_> {
-    fn run(
-        &self,
-        commands: &[CheckCommand],
-        place: &Workplace,
-        run: &Run,
-        head: &CommitSha,
-        evidence_head: Option<&CommitSha>,
-        stage: &str,
-    ) -> (Option<Step>, Spent) {
-        if commands.is_empty() {
-            return (None, Spent::default());
-        }
-        let records = match records_of(self.records, run) {
-            Ok(records) => records,
-            Err(why) => return (Some(broken(why)), Spent::default()),
-        };
-        let judges = Judges {
-            commands,
-            expect: Expect::Pass,
-            evidence_head,
-        };
-        let checked = self.checker.run_stage(
-            judges,
-            step_place(run, place, &records),
-            self.trees.time_left(time_left(run)),
-            || self.trees.require_at(place, head),
-        );
-        let failure = match checked.outcome {
-            CheckedOutcome::Ran(checks) if checks.passed() => None,
-            CheckedOutcome::Ran(checks) => {
-                let failed: Vec<_> = checks
-                    .all()
-                    .iter()
-                    .filter(|check| !check.passed)
-                    .map(|check| check.name.as_str())
-                    .collect();
-                Some(broken(format!(
-                    "required commands failed {stage}: {}",
-                    failed.join(", ")
-                )))
-            }
-            other => Some(check_failure(other)),
-        };
-        (failure, Spent::time(elapsed(checked.took)))
-    }
-}
-
-/// Each state and round keeps its records in its own directory.
-fn records_of(root: &Path, run: &Run) -> Result<StageRecords, String> {
-    let mut name = format!("{}-{}", run.fixes(), run.state().name());
-    if run.asked() > 0 {
-        let _ = write!(name, "-after-{}-answers", run.asked());
-    }
-    let words = run.told().len() + run.heard().len();
-    if words > 0 {
-        let _ = write!(name, "-after-{words}-words");
-    }
-    let stage = OutputStage::of(run.state().plain());
-    let round = run.fixes().saturating_add(1);
-    let dir = root.join(&name);
-    StageRecords::make(root, name, stage, round)
-        .map_err(|error| format!("{} could not be made: {error}", dir.display()))
-}
-
-/// Where the commands print to that prepare the tree opened for the member of `run`.
-///
-/// # Errors
-/// The directory cannot be made.
-pub fn opening_records(records: &Path, run: &Run) -> io::Result<StageRecords> {
-    let round = run.fixes().saturating_add(1);
-    StageRecords::make(records, "opened".to_owned(), OutputStage::Opening, round)
-}
-
-fn step_place<'p>(run: &'p Run, place: &'p Workplace, records: &'p StageRecords) -> Place<'p> {
-    Place {
-        run: run.key(),
-        tree: &place.tree,
-        records,
-    }
-}
-
-/// The accounting is independent of the command's verdict and later tree checks.
-fn agent_outcome(launched: Launched, metric: &mut StageMetric) -> (Result<Answer, Step>, Spent) {
-    let took = elapsed(launched.took);
-    let result = match launched.outcome {
-        Outcome::Answered(answer) => {
-            metric.agent_answer(launched.reported_model, &answer);
-            let spent = Spent::agent(took, answer.cost, answer.tokens);
-            return (Ok(answer), spent);
-        }
-        Outcome::IsolationRefused { reason, answer } => {
-            if let Some(answer) = &answer {
-                metric.agent_answer(launched.reported_model, answer);
-            }
-            let spent = answer.map_or_else(
-                || Spent::time(took),
-                |answer| Spent::agent(took, answer.cost, answer.tokens),
-            );
-            return (Err(Step::Failed(Failure::WorkChanged(reason))), spent);
-        }
-        Outcome::OutOfTime => limit(Limit::Time),
-        Outcome::RoleTimedOut => limit(Limit::RoleTime),
-        Outcome::Stopped => Step::Stopped,
-        Outcome::NotRun(why) => broken(why),
-    };
-    (Err(result), Spent::agent(took, None, None))
-}
-
-/// The run after `step`. A step its state cannot take, which this module never makes, ends it.
-fn apply(run: &Run, step: Step, spent: Spent) -> Run {
-    match run.after(step, spent) {
-        Ok(next) => next,
-        Err(refused) => run
-            .after(Step::Failed(Failure::Broken(refused.to_string())), spent)
-            .unwrap_or_else(|_| run.clone()),
-    }
-}
-
-fn broken(why: String) -> Step {
-    Step::Failed(Failure::Broken(why))
-}
-
-fn check_failure(outcome: CheckedOutcome) -> Step {
-    match outcome {
-        CheckedOutcome::OutOfTime => limit(Limit::Time),
-        CheckedOutcome::Stopped => Step::Stopped,
-        CheckedOutcome::WorkChanged(why) => Step::Failed(Failure::WorkChanged(why)),
-        CheckedOutcome::NotRun(why) => broken(why),
-        CheckedOutcome::HeldUp(why) => Step::HeldUp(why),
-        CheckedOutcome::Ran(_) => broken("required commands did not prove the work".to_owned()),
-    }
-}
-
-/// What came of a merge that leaves these conflicts.
-fn brought(left: Result<Vec<Conflict>, TreeError>) -> Step {
-    match left {
-        Ok(conflicts) if conflicts.is_empty() => Step::BroughtIn,
-        Ok(conflicts) => Step::Conflicts(conflicts),
-        Err(error) => tree_failure(error),
-    }
-}
-
-fn tree_failure(error: TreeError) -> Step {
-    Step::Failed(Failure::WorkChanged(error.diagnostic().to_owned()))
-}
-
-fn agent_commit() -> Step {
-    Step::Failed(Failure::WorkChanged(
-        "the implementer changed the branch commit".to_owned(),
-    ))
-}
-
-fn limit(limit: Limit) -> Step {
-    Step::Failed(Failure::Limit(limit))
-}
-
-/// The time the run has left, as a process is given it.
-fn time_left(run: &Run) -> std::time::Duration {
-    run.limits()
-        .time_left(run.spent())
-        .try_into()
-        .unwrap_or_default()
-}
-
-/// How long something took, as a run counts it.
-fn elapsed(took: std::time::Duration) -> time::Duration {
-    time::Duration::try_from(took).unwrap_or(time::Duration::MAX)
 }

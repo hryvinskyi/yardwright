@@ -11,11 +11,15 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use time::OffsetDateTime;
 use tokio::sync::watch;
 
-use yw_domain::run::step::{HelperEnd, RunStep, RunStepBody, StepId, StepLine, StepText};
-use yw_domain::run::{KeptSteps, RunState};
-use yw_run::{Expect, Run, State, StepSink, ToldStep};
+use yw_domain::run::KeptSteps;
+use yw_domain::run::step::{HelperEnd, RunStep, RunStepBody, StepId};
+use yw_run::{StepSink, ToldStep};
 
 use super::journal::record::Record;
+
+mod own;
+
+use own::own_steps;
 
 const STEPS: &str = "steps.jsonl";
 const HEARD: &str = "steps.heard";
@@ -354,81 +358,10 @@ fn private(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-/// The steps the run itself took from `before` to `now`: what its checks said, what the person who
-/// runs it said, where it stands, what its agent asked that person, and that the agent ended before
-/// its answer.
-fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> {
-    let (was, is) = (before.map(|record| &record.progress.run), &now.progress.run);
-    let mut steps = Vec::new();
-    if let Some(checks) = is
-        .last_checks()
-        .filter(|checks| was.and_then(Run::last_checks) != Some(checks))
-    {
-        steps.extend(checks.all().iter().filter_map(|check| {
-            Some(RunStepBody::Checked {
-                name: StepLine::of(&check.name)?,
-                passed: check.passed,
-                had_to_fail: check.expect == Expect::Fail,
-                output: StepText::of(&check.output),
-                whole: check.whole,
-            })
-        }));
-    }
-    let said = is.heard().iter().chain(is.told());
-    steps.extend(
-        said.filter(|said| !was.is_some_and(|was| was.knows(&said.key)))
-            .map(|said| RunStepBody::Told {
-                text: StepText::of(said.text.as_str()),
-            }),
-    );
-    if was.is_some_and(|was| has_done_its_turn(was, is)) {
-        let reply = StepText::said(&now.progress.reply);
-        steps.extend(reply.map(|text| RunStepBody::Said { text }));
-    }
-    let stands = |run: &Run| (run.state().plain(), run.fixes().saturating_add(1));
-    let (state, round) = stands(is);
-    if was.map(stands) != Some((state, round)) {
-        steps.push(RunStepBody::Entered {
-            state,
-            round,
-            program: program(state, now),
-        });
-        if let State::WaitingForAnswer(questions) = is.state() {
-            steps.extend(questions.all().iter().map(|question| RunStepBody::Asked {
-                text: StepText::of(&question.to_string()),
-            }));
-        }
-    } else if was.is_some_and(|was| is.cuts() > was.cuts()) {
-        steps.push(RunStepBody::CutOff);
-    }
-    let told = |body| ToldStep { agent: None, body };
-    steps.into_iter().map(told).collect()
-}
-
-/// Whether the agent at work in `was` said what it did, and asked nothing: its work is checked in
-/// `is`, or it left the pull request as it was.
-fn has_done_its_turn(was: &Run, is: &Run) -> bool {
-    matches!(was.state(), State::Implementing(_))
-        && match is.state() {
-            State::Checking => true,
-            State::WaitingForPerson(_) => is.unfinished().is_none(),
-            _ => false,
-        }
-}
-
-/// The program at work in `state`.
-fn program(state: RunState, record: &Record) -> Option<StepLine> {
-    let policy = record.policy.as_ref()?;
-    match state {
-        RunState::Implementing => StepLine::of(&policy.implementer),
-        RunState::Reviewing => StepLine::of(&policy.reviewer),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use tempfile::TempDir;
+    use yw_domain::run::step::{StepLine, StepText};
 
     use super::*;
 

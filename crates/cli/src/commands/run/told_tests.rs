@@ -3,10 +3,11 @@
 use yw_run::ForgeError;
 use yw_run_local::{ProgramError, TreeError};
 
+use super::super::order::Refusal;
 use super::publication::forge_failure;
 use super::taken_up::not_brought_back;
-use super::*;
 use crate::commands::run::agents::Unusable;
+use crate::failure::Failure;
 
 #[test]
 fn what_a_program_printed_and_what_the_settings_hold_stays_on_the_machine() {

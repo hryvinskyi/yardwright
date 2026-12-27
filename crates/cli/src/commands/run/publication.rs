@@ -719,7 +719,7 @@ mod before_push {
     #[test]
     fn only_a_run_held_up_after_its_push_goes_on_with_the_same_publication() {
         let sha = CommitSha::parse("0000000000000000000000000000000000000001").unwrap();
-        let mut record = super::super::initial_journal::initial()
+        let mut record = super::super::start::initial_journal::initial()
             .persist(|_| Ok(()))
             .unwrap();
         record.publication = Some(PublicationAttempt {

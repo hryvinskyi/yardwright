@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use yw_domain::ids::ItemId;
 use yw_domain::run::story::{Story, cut_at_word, plain_line};
 
-use super::{attribution, has_disallowed_commit_text, markdown, without_closings};
+use super::closing::{attribution, has_disallowed_commit_text, without_closings};
+use super::markdown;
 
 /// What the work is, in the words of its item and its implementer, fit for everybody who can read
 /// the repository.

@@ -12,14 +12,15 @@ use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::claims::{begin_claim, claim, remember_claim};
 use super::destination::checked_work_forge;
+use super::drive::drive;
 use super::policy::{
     check_recorded_worktree, pin_policy, require_recorded_worktree, saved_settings,
 };
 use super::stop::stop_on_signals;
 use super::tree::confirm_slot;
 use super::{
-    Caller, broken, checkout_of, checkpoint, drive, is_reviewed, limit_reached, lock_run,
-    principal, read, runs_root, settle,
+    Caller, broken, checkout_of, checkpoint, is_reviewed, limit_reached, lock_run, principal, read,
+    runs_root, settle,
 };
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, Kind};
