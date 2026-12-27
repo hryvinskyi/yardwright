@@ -2710,6 +2710,8 @@ needs the snapshot taken before the upgrade. On deploy:
    on a machine where it does not run (see
    [Who can start a run on your machine](#who-can-start-a-run-on-your-machine)).
 
+An issue yw opens on GitHub is now assigned to the login it is opened under.
+
 The web pages need Chrome or Edge 123, Firefox 120 or Safari 17.5, or a newer version. The plugin's `min_binary` stays
 0.3.0. Its text for agents names `yw file`, `yw unlink` and `--parent`, which an older binary answers as commands it
 does not know.
