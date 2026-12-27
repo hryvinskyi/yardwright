@@ -30,6 +30,9 @@ pub struct Failure {
     pub code: String,
     /// The sentence.
     pub message: String,
+    /// The sentence for anyone who is not at this machine, where the other one holds what must not
+    /// leave it: what a program printed, or what the person wrote in their own settings.
+    pub told: Option<String>,
     /// What the server's refusal names — the holder, their item, the area — for a caller that
     /// reads them as data; `None` for a failure the server did not refuse.
     pub details: Option<Box<ErrorDetails>>,
@@ -44,6 +47,7 @@ impl Failure {
             kind: Kind::Config,
             code: code.to_owned(),
             message: message.into(),
+            told: None,
             details: None,
             answered: false,
         }
@@ -55,6 +59,7 @@ impl Failure {
             kind: Kind::Refused,
             code: code.to_owned(),
             message: message.into(),
+            told: None,
             details: None,
             answered: false,
         }
@@ -66,6 +71,7 @@ impl Failure {
             kind: Kind::Unreachable,
             code: code.to_owned(),
             message: message.into(),
+            told: None,
             details: None,
             answered: false,
         }
@@ -78,6 +84,7 @@ impl Failure {
             kind: Kind::Passed(status),
             code: "command_failed".to_owned(),
             message: message.into(),
+            told: None,
             details: None,
             answered: true,
         }
@@ -87,6 +94,13 @@ impl Failure {
     #[must_use]
     pub fn after_answer(mut self) -> Self {
         self.answered = true;
+        self
+    }
+
+    /// The same failure, of which only `said` may leave this machine.
+    #[must_use]
+    pub fn telling(mut self, said: impl Into<String>) -> Self {
+        self.told = Some(said.into());
         self
     }
 
@@ -148,6 +162,7 @@ impl From<ClientError> for Failure {
             kind,
             code,
             message,
+            told: None,
             details: details
                 .filter(|details| **details != ErrorDetails::default())
                 .map(|details| Box::new(details.clone())),

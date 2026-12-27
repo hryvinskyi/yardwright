@@ -1,0 +1,350 @@
+//! `GET /ui/api/run-control`, `POST /ui/api/run-orders` and `DELETE /ui/api/run-orders/{id}`: the
+//! checkouts of the member that listen, and what the member asks of them. Each member reads and
+//! changes their own alone.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+
+use yw_app::use_cases::{RunControl, RunOrderAsk, ShownOrder};
+use yw_domain::ids::{ItemId, RunOrderId};
+use yw_domain::radar::BranchName;
+use yw_domain::repo::RepoId;
+use yw_domain::report::MachineId;
+use yw_domain::run::agents::{
+    AgentChoice, MachineAgents, ProfileName, Reviewer, RunAgent, RunAgents,
+};
+use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener};
+use yw_domain::run::order::{ItemDigest, OrderState, Wanted};
+use yw_domain::run::pipeline::{MachinePipelines, PipelineChoice, PipelineName, PipelineTitle};
+use yw_domain::run::{RunKey, RunReason};
+use yw_domain::session::{CheckoutToken, HostName};
+
+use crate::auth::Authed;
+use crate::error::{ApiError, sentence};
+use crate::fields::{item_in_body, made_run, parse, run_order_in_path};
+use crate::http::AppState;
+use crate::views::{Done, reply};
+
+/// Why no run can follow a pipeline, for the member whose machine named it.
+const UNFIT: &str = "Its description does not fit. yw run pipelines says why on that machine.";
+
+/// The answer of `GET /ui/api/run-control`.
+#[derive(Serialize)]
+struct ControlView {
+    /// The checkouts that listen now.
+    listeners: Vec<ListenerView>,
+    /// What was asked and is not done, the latest first.
+    orders: Vec<OrderView>,
+}
+
+/// A checkout that listens.
+#[derive(Serialize)]
+struct ListenerView {
+    /// What an order names it by.
+    listener: CheckoutToken,
+    /// The machine it is on.
+    machine: MachineId,
+    /// The machine's name.
+    host: HostName,
+    /// The repository checked out.
+    repository: RepoId,
+    /// How many more runs may begin there now.
+    room: u32,
+    /// The runs that rest there.
+    resting: RestingRuns,
+    /// What the machine lacks to open a run's pull request: `forge_tool` or `forge_sign_in`.
+    lacks: BTreeSet<MachineLack>,
+    /// The agents a run can be started with there: first those of a run that names no profile, then
+    /// each profile's. Empty when the machine does not say.
+    agents: Vec<AgentsView>,
+    /// The pipelines its machine names, by name. Empty when the machine does not say.
+    pipelines: Vec<PipelineView>,
+}
+
+/// Agents a run can be started with.
+#[derive(Serialize)]
+struct AgentsView {
+    /// The profile that names them; `None` for those of a run that names none.
+    profile: Option<ProfileName>,
+    /// The one that does the work; `None` when no run can work with them.
+    implementer: Option<RunAgent>,
+    /// The one that reviews it; `None` when nobody does.
+    reviewer: Option<RunAgent>,
+    /// Why nobody can review the work of a run that could start without it, a sentence.
+    unreviewed: Option<String>,
+    /// Why no run can work with them, a sentence.
+    why: Option<String>,
+}
+
+/// A pipeline that a machine names.
+#[derive(Serialize)]
+struct PipelineView {
+    /// What an order names it by.
+    name: PipelineName,
+    /// What it is for; `None` when no run can follow it.
+    title: Option<PipelineTitle>,
+    /// Why no run can follow it; `None` when one can.
+    why: Option<&'static str>,
+}
+
+/// An order.
+#[derive(Serialize)]
+struct OrderView {
+    id: RunOrderId,
+    /// `start`, `stop` or `resume`.
+    kind: &'static str,
+    /// The item it is about, or the one its run was started for.
+    item: ItemId,
+    /// The run it is about, or the one it began.
+    run: Option<RunKey>,
+    /// The checkout it is for.
+    listener: CheckoutToken,
+    /// The name of that checkout's machine.
+    host: HostName,
+    /// `waiting`, `lapsed`, `taken`, `unheard` or `refused`.
+    standing: &'static str,
+    /// Why it was not carried out, a sentence; `None` unless it was refused.
+    why: Option<String>,
+    /// When it was asked.
+    #[serde(serialize_with = "time::serde::rfc3339::serialize")]
+    placed_at: OffsetDateTime,
+}
+
+/// The answer of `POST /ui/api/run-orders`.
+#[derive(Serialize)]
+struct PlacedView {
+    order: OrderView,
+}
+
+impl AgentsView {
+    fn of(profile: Option<ProfileName>, choice: AgentChoice) -> Self {
+        let said = |why: &RunReason| Some(sentence(why.as_str()));
+        let (implementer, reviewer, unreviewed, why) = match choice {
+            AgentChoice::Ready(RunAgents {
+                implementer,
+                reviewer,
+            }) => match reviewer {
+                Reviewer::Ready(agent) => (Some(implementer), Some(agent), None, None),
+                Reviewer::Unneeded => (Some(implementer), None, None, None),
+                Reviewer::Unready(why) => (Some(implementer), None, said(&why), None),
+            },
+            AgentChoice::Unready(why) => (None, None, None, said(&why)),
+        };
+        Self {
+            profile,
+            implementer,
+            reviewer,
+            unreviewed,
+            why,
+        }
+    }
+
+    fn all(agents: MachineAgents) -> Vec<Self> {
+        let named = BTreeMap::from(agents.profiles).into_iter();
+        let named = named.map(|(name, choice)| Self::of(Some(name), choice));
+        std::iter::once(Self::of(None, agents.usual))
+            .chain(named)
+            .collect()
+    }
+}
+
+impl PipelineView {
+    fn of(name: PipelineName, choice: PipelineChoice) -> Self {
+        let (title, why) = match choice {
+            PipelineChoice::Fit(title) => (Some(title), None),
+            PipelineChoice::Unfit => (None, Some(UNFIT)),
+        };
+        Self { name, title, why }
+    }
+
+    fn all(pipelines: MachinePipelines) -> Vec<Self> {
+        let named = BTreeMap::from(pipelines).into_iter();
+        named.map(|(name, choice)| Self::of(name, choice)).collect()
+    }
+}
+
+impl ListenerView {
+    fn of(listener: RunListener) -> Self {
+        Self {
+            listener: listener.checkout,
+            machine: listener.machine.id,
+            host: listener.machine.host,
+            repository: listener.repository,
+            room: listener.room,
+            resting: listener.resting,
+            lacks: listener.lacks,
+            agents: listener.agents.map_or_else(Vec::new, AgentsView::all),
+            pipelines: listener.pipelines.map_or_else(Vec::new, PipelineView::all),
+        }
+    }
+}
+
+impl OrderView {
+    fn of(shown: ShownOrder) -> Self {
+        let order = shown.order;
+        Self {
+            id: order.id,
+            kind: match order.wanted {
+                Wanted::Start { .. } => "start",
+                Wanted::Stop { .. } => "stop",
+                Wanted::Resume { .. } => "resume",
+                Wanted::BringInBase { .. } => "bring_in_base",
+            },
+            item: shown.item,
+            run: shown.run,
+            listener: order.listener,
+            host: order.host,
+            standing: shown.standing.name(),
+            why: match order.state {
+                OrderState::Refused { why, .. } => Some(sentence(why.as_str())),
+                OrderState::Waiting | OrderState::Taken { .. } => None,
+            },
+            placed_at: order.placed_at,
+        }
+    }
+}
+
+impl ControlView {
+    fn of(control: RunControl) -> Self {
+        Self {
+            listeners: control
+                .listeners
+                .into_iter()
+                .map(ListenerView::of)
+                .collect(),
+            orders: control.orders.into_iter().map(OrderView::of).collect(),
+        }
+    }
+}
+
+/// The body of `POST /ui/api/run-orders`. It names what is to be done and nothing of how: a machine
+/// is never handed a command, a path or a setting from here.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum OrderBody {
+    /// Begin a run of an item.
+    Start {
+        /// The item.
+        item: u64,
+        /// The areas the run is to claim, `repo:area`.
+        areas: Vec<String>,
+        /// The checkout to run it in.
+        listener: String,
+        /// The digest of the item as the member read it.
+        seen: String,
+        /// The branch to work from; the one the machine's settings name when it is left out.
+        base: Option<String>,
+        /// The profile whose agents are to do the work; those the machine gives a run that names
+        /// none when it is left out.
+        profile: Option<String>,
+        /// The pipeline the run is to follow; the one the machine chooses when it is left out.
+        pipeline: Option<String>,
+    },
+    /// Stop a run.
+    Stop {
+        /// Its key.
+        run: String,
+    },
+    /// Have a run that rests go on.
+    Resume {
+        /// Its key.
+        run: String,
+    },
+    /// Bring what the base got into the branch of a run.
+    BringInBase {
+        /// Its key.
+        run: String,
+    },
+}
+
+impl OrderBody {
+    fn ask(self) -> Result<RunOrderAsk, ApiError> {
+        Ok(match self {
+            Self::Start {
+                item,
+                areas,
+                listener,
+                seen,
+                base,
+                profile,
+                pipeline,
+            } => RunOrderAsk::Start {
+                item: item_in_body("item", Some(item))?,
+                areas,
+                listener: parse("listener", &listener, CheckoutToken::parse)?,
+                seen: parse("seen", &seen, ItemDigest::parse)?,
+                base: base
+                    .map(|base| parse("base", &base, BranchName::parse))
+                    .transpose()?,
+                profile: profile
+                    .map(|profile| parse("profile", &profile, ProfileName::parse))
+                    .transpose()?,
+                pipeline: pipeline
+                    .map(|pipeline| parse("pipeline", &pipeline, PipelineName::parse))
+                    .transpose()?,
+            },
+            Self::Stop { run } => RunOrderAsk::Stop {
+                run: parse("run", &run, made_run)?,
+            },
+            Self::Resume { run } => RunOrderAsk::Resume {
+                run: parse("run", &run, made_run)?,
+            },
+            Self::BringInBase { run } => RunOrderAsk::BringInBase {
+                run: parse("run", &run, made_run)?,
+            },
+        })
+    }
+}
+
+/// `GET /ui/api/run-control`: the member's checkouts that listen, and what the member asked.
+///
+/// # Errors
+/// The answer for the use case's failure.
+pub async fn control(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+) -> Result<Response, ApiError> {
+    let control = state.app.run_orders.shown(&actor).await?;
+    Ok(reply(StatusCode::OK, &ControlView::of(control)))
+}
+
+/// `POST /ui/api/run-orders`: asks a machine of the member's to start a run, to stop one, to have one
+/// go on or to bring its base in.
+///
+/// # Errors
+/// `invalid_request` for a field that breaks its rule; `not_found` for an unknown item, for a run
+/// there is not and for another member's; the answer for the use case's refusal.
+pub async fn place(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    body: Result<Json<OrderBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let Json(body) = body?;
+    let placed = state.app.run_orders.place(&actor, body.ask()?).await?;
+    let order = OrderView::of(placed);
+    Ok(reply(StatusCode::CREATED, &PlacedView { order }))
+}
+
+/// `DELETE /ui/api/run-orders/{id}`: takes back what no machine has taken, or puts away what came to
+/// nothing.
+///
+/// # Errors
+/// `not_found` for an order there is not and for another member's; `run_order_taken` while its
+/// machine carries it out; the answer for the use case's failure.
+pub async fn withdraw(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Response, ApiError> {
+    let Path(segment) = path?;
+    let id = run_order_in_path(&segment)?;
+    state.app.run_orders.withdraw(&actor, id).await?;
+    Ok(reply(StatusCode::OK, &Done {}))
+}

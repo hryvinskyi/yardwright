@@ -4,7 +4,7 @@
  * attributes are strings the server printed; a missing or malformed one is a `ContractError`.
  */
 
-import { ContractError } from './events.js';
+import { ContractError } from './shape.js';
 
 /**
  * The attributes of an element, as `HTMLElement.dataset` holds them.
@@ -34,11 +34,13 @@ import { ContractError } from './events.js';
  */
 
 /**
+ * An attribute that must hold something.
  * @param {DataAttributes} data
  * @param {string} name
  * @returns {string}
+ * @throws {ContractError}
  */
-function required(data, name) {
+export function required(data, name) {
   const value = data[name];
   if (value === undefined || value.trim() === '') {
     throw new ContractError(`dataset.${name}`, 'a value');

@@ -4,13 +4,15 @@
 //! view, clearing, and that no token reaches an answer or the log.
 
 use std::io::{self, Write};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
 use time::Duration;
+use tracing::Dispatch;
 use tracing::level_filters::LevelFilter;
+use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::util::SubscriberInitExt;
 
 use yw_app::fakes::ScriptedVerifier;
@@ -441,11 +443,23 @@ async fn a_tokens_use_is_recorded_at_most_once_a_minute() {
     }
 }
 
+/// A second log, which keeps nothing. While a process has one log, whether a line is written at all
+/// is settled for every thread by the first thread to reach it, and the other tests of this binary
+/// run on threads without a log. With two, every line asks each log there is.
+static BESIDE: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(tracing_subscriber::registry()));
+
 /// Everything the log wrote, shared with the writer the log is given.
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
 
 impl Captured {
+    /// Starts the capture of what this thread logs, for as long as the guard lives.
+    fn listen(&self) -> DefaultGuard {
+        LazyLock::force(&BESIDE);
+        let writer = self.clone();
+        logger(LevelFilter::TRACE, move || writer.clone()).set_default()
+    }
+
     fn text(&self) -> String {
         let bytes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         String::from_utf8_lossy(&bytes).into_owned()
@@ -469,12 +483,10 @@ impl Write for Captured {
 #[tokio::test]
 async fn no_token_reaches_an_answer_or_the_log_whatever_the_body() {
     let captured = Captured::default();
-    let writer = captured.clone();
-    let _log = logger(LevelFilter::TRACE, move || writer.clone()).set_default();
+    let _log = captured.listen();
     let tokens = Tokens::new().await;
-    // The other tests of this binary reach the router's log lines on their own threads, with no
-    // log of theirs, while this one is set up; asked again now, every line reached so far asks
-    // this log too.
+    // A line another thread was reaching while the capture started may have asked no log; it asks
+    // again now.
     tracing::callsite::rebuild_interest_cache();
     let stored = tokens.set(&tokens.alice, ALICE_TOKEN).await;
     assert_eq!(stored.status, StatusCode::OK, "{}", stored.body);

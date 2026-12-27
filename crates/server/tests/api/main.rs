@@ -20,6 +20,8 @@ mod edit_check;
 #[cfg(test)]
 mod events;
 #[cfg(test)]
+mod files;
+#[cfg(test)]
 mod grants;
 #[cfg(test)]
 mod handover;
@@ -29,6 +31,10 @@ mod item_contract;
 mod items;
 #[cfg(test)]
 mod moved_projects;
+#[cfg(test)]
+mod news;
+#[cfg(test)]
+mod notes;
 #[cfg(test)]
 mod notify;
 #[cfg(test)]
@@ -46,7 +52,19 @@ mod review;
 #[cfg(test)]
 mod roles;
 #[cfg(test)]
+mod run_asks;
+#[cfg(test)]
+mod run_changes;
+#[cfg(test)]
 mod run_claims;
+#[cfg(test)]
+mod run_orders;
+#[cfg(test)]
+mod run_pictures;
+#[cfg(test)]
+mod run_words;
+#[cfg(test)]
+mod runs;
 #[cfg(test)]
 mod search;
 #[cfg(test)]
@@ -80,9 +98,15 @@ mod ui_areas;
 #[cfg(test)]
 mod ui_claims;
 #[cfg(test)]
+mod ui_files;
+#[cfg(test)]
 mod ui_inbox;
 #[cfg(test)]
 mod ui_item;
+#[cfg(test)]
+mod ui_kanban;
+#[cfg(test)]
+mod ui_news;
 #[cfg(test)]
 mod ui_now;
 #[cfg(test)]

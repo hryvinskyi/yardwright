@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use yw_client::api::{DependencyChange, ExcludedItem, Item, NotReady, ReadyItem, ReadyList};
 
 use crate::cli::{DepArgs, DepCommand, PageArgs};
-use crate::commands::item::{next_page_line, page_request};
+use crate::commands::paging::{next_page_line, page_request};
 use crate::context::Context;
 use crate::failure::Failure;
 

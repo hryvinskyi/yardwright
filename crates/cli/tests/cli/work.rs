@@ -61,6 +61,141 @@ fn an_item_is_created_claimed_listed_and_completed() {
 }
 
 #[test]
+fn subtasks_are_made_shown_listed_and_taken_out_from_the_command_line() {
+    let setup = Setup::new();
+    let api = setup.checkout("api", Some("api"), API_REMOTE);
+    let alice = |args: &[&str]| setup.yw(&setup.alice, &api).args(args).output().unwrap();
+    let id = |args: &[&str]| {
+        let made = alice(&[args, &["--json"]].concat());
+        assert_eq!(status(&made), 0, "{}", text(&made.stderr));
+        json(&made)["item"]["id"].to_string()
+    };
+    let refunds = id(&["new", "Refunds"]);
+    let exports = id(&["new", "Export totals"]);
+    let part = id(&[
+        "new",
+        "gh:acme/api#7",
+        "--title",
+        "Round lines",
+        "--parent",
+        &refunds,
+    ]);
+    let waits = alice(&["dep", "add", &exports, "--blocked-by", &part]);
+    assert_eq!(status(&waits), 0, "{}", text(&waits.stderr));
+
+    let shown = text(&alice(&["item", "gh:acme/api#7"]).stdout);
+    assert!(
+        shown.contains(&format!("Part of #{refunds} Refunds [open]")),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(&format!("Holds back #{exports} Export totals [open]")),
+        "{shown}"
+    );
+    let over = text(&alice(&["item", &refunds]).stdout);
+    assert!(
+        over.contains(&format!(
+            "Subtasks, 0 of 1 done:\n  #{part} gh:acme/api#7 Round lines [open]"
+        )),
+        "{over}"
+    );
+    let waiting = text(&alice(&["item", &exports]).stdout);
+    assert!(
+        waiting.contains(&format!(
+            "Waits for #{part} gh:acme/api#7 Round lines [open]"
+        )),
+        "{waiting}"
+    );
+    let listed = text(&alice(&["items", "--parent", &refunds]).stdout);
+    assert_eq!(
+        listed.trim(),
+        format!("#{part} gh:acme/api#7 Round lines [open]")
+    );
+
+    let found = text(
+        &alice(&[
+            "new",
+            "gh:acme/api#7",
+            "--title",
+            "Round lines",
+            "--parent",
+            &exports,
+        ])
+        .stdout,
+    );
+    assert_eq!(
+        found.trim(),
+        format!(
+            "Already there: #{part} gh:acme/api#7 Round lines [open]. It did not become part of \
+             #{exports}: it is part of #{refunds}."
+        )
+    );
+    let out = alice(&[
+        "edit",
+        &part,
+        "--parent",
+        "none",
+        "--reason",
+        "work of its own",
+    ]);
+    assert_eq!(
+        text(&out.stdout).trim(),
+        format!("Changed #{part}: parent #{refunds} → none.")
+    );
+    let loose = text(
+        &alice(&[
+            "new",
+            "gh:acme/api#7",
+            "--title",
+            "Round lines",
+            "--parent",
+            &exports,
+        ])
+        .stdout,
+    );
+    assert!(
+        loose.contains(&format!("It did not become part of #{exports}.")),
+        "{loose}"
+    );
+}
+
+#[test]
+fn a_link_is_taken_back_from_the_command_line_from_either_item() {
+    let setup = Setup::new();
+    let api = setup.checkout("api", Some("api"), API_REMOTE);
+    let alice = |args: &[&str]| setup.yw(&setup.alice, &api).args(args).output().unwrap();
+    for (reference, title) in [("gh:acme/api#1", "Refunds"), ("gh:acme/api#2", "Exports")] {
+        assert_eq!(status(&alice(&["new", reference, "--title", title])), 0);
+    }
+    let linked = alice(&["link", "gh:acme/api#2", "gh:acme/api#1", "follow_up"]);
+    assert_eq!(status(&linked), 0, "{}", text(&linked.stderr));
+    let unlink = || {
+        alice(&[
+            "unlink",
+            "gh:acme/api#1",
+            "gh:acme/api#2",
+            "follow_up",
+            "--reason",
+            "other work",
+        ])
+    };
+    let taken = unlink();
+    assert_eq!(status(&taken), 0, "{}", text(&taken.stderr));
+    assert!(
+        text(&taken.stdout).starts_with("Took back #"),
+        "{}",
+        text(&taken.stdout)
+    );
+    let again = unlink();
+    assert_eq!(status(&again), 0);
+    assert!(
+        text(&again.stdout).starts_with("Nothing changed: #"),
+        "{}",
+        text(&again.stdout)
+    );
+}
+
+#[test]
 fn a_claim_in_the_way_is_refused_naming_the_holder() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);

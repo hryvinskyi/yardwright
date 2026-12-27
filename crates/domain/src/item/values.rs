@@ -1,4 +1,4 @@
-//! The values an item's fields, notes, reasons and evidence take, each valid by construction.
+//! The values an item's fields, reasons and evidence take, each valid by construction.
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::error::ItemError;
 use crate::settings::{ItemLists, ListKind, is_list_name};
-use crate::text::{is_slug, string_value};
+use crate::text::{is_sha256, is_slug, string_value};
 
 /// How severe the problem an item describes is: `S1` is the most severe, `S4` the least. Written
 /// in either case, printed in upper case; ordered so that the most severe comes first.
@@ -164,7 +164,7 @@ impl<L> fmt::Display for Listed<L> {
 }
 
 /// Whether every character of `text` is printable, apart from those in `allowed`.
-fn controls_only(text: &str, allowed: &[char]) -> bool {
+pub(super) fn controls_only(text: &str, allowed: &[char]) -> bool {
     text.chars()
         .all(|c| !c.is_control() || allowed.contains(&c))
 }
@@ -206,35 +206,6 @@ impl Summary {
 }
 
 string_value!(Summary, ItemError);
-
-/// The text of a note on an item: 1 to 2000 characters after trimming, with no control
-/// characters but line breaks and tabs.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct NoteText(String);
-
-impl NoteText {
-    /// The most characters a note holds.
-    pub const LONGEST: usize = 2000;
-
-    /// Parses a note, trimming whitespace at both ends.
-    ///
-    /// # Errors
-    /// [`ItemError::Note`] when the text breaks the rules above.
-    pub fn parse(text: &str) -> Result<Self, ItemError> {
-        let text = text.trim();
-        if !text.is_empty()
-            && text.chars().count() <= Self::LONGEST
-            && controls_only(text, &['\n', '\t'])
-        {
-            Ok(Self(text.to_owned()))
-        } else {
-            Err(ItemError::Note)
-        }
-    }
-}
-
-string_value!(NoteText, ItemError);
 
 /// Why a member changed an item: one line of 1 to 300 characters after trimming.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -313,11 +284,7 @@ impl EvidenceDigest {
     /// # Errors
     /// [`ItemError::EvidenceDigest`] when the text is not 64 lowercase hexadecimal digits.
     pub fn parse(text: &str) -> Result<Self, ItemError> {
-        let ok = text.len() == 64
-            && text
-                .chars()
-                .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c));
-        if ok {
+        if is_sha256(text) {
             Ok(Self(text.to_owned()))
         } else {
             Err(ItemError::EvidenceDigest)

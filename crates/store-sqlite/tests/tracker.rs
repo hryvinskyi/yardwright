@@ -245,6 +245,7 @@ mod tracker {
                     repo: repo.clone(),
                     number: IssueNumber::new(pr.number()).unwrap(),
                     end: Some(PullEnd::Merged),
+                    draft: false,
                     merged_at: Some(OffsetDateTime::UNIX_EPOCH),
                     updated_at: OffsetDateTime::UNIX_EPOCH,
                     author: None,

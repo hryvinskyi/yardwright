@@ -7,7 +7,7 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{
     ChangeReason, FieldChange, FieldEdit, ItemChanges, ItemField, ItemState, Listed, NameList,
-    Priority, Severity, Summary, Title,
+    Priority, Severity, Summary, Title, may_be_part,
 };
 use yw_domain::settings::ItemLists;
 
@@ -39,6 +39,11 @@ pub struct EditItemInput {
     pub work_type: Option<FieldEdit<String>>,
     /// The summary; an empty one takes the summary away.
     pub summary: Option<Summary>,
+    /// The item it is part of.
+    pub parent: Option<FieldEdit<ItemId>>,
+    /// The item it must be part of for `parent` to change: one that is part of another by now, or of
+    /// none, stays there, and the rest of the edit is made.
+    pub only_from_parent: Option<ItemId>,
     /// Why.
     pub reason: ChangeReason,
 }
@@ -55,6 +60,8 @@ impl EditItemInput {
             environment: None,
             work_type: None,
             summary: None,
+            parent: None,
+            only_from_parent: None,
             reason,
         }
     }
@@ -70,6 +77,7 @@ impl EditItemInput {
             work_type: listed(self.work_type, lists)?,
             summary: self.summary,
             areas_hint: None,
+            parent: self.parent,
         })
     }
 }
@@ -127,8 +135,9 @@ impl EditItem {
     /// Makes the edit.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] for an integration; [`AppError::Item`] for a name the project's
-    /// list does not hold; [`AppError::NotFound`] for an unknown item; [`AppError::Store`] when
+    /// [`AppError::Forbidden`] for an integration; [`AppError::Item`] for a name the project's list
+    /// does not hold; [`AppError::NotFound`] for an unknown item, the one it is to be part of
+    /// included; [`AppError::Parent`] when it may not be part of that one; [`AppError::Store`] when
     /// the store fails.
     pub async fn execute(
         &self,
@@ -141,8 +150,16 @@ impl EditItem {
         let settings = work.project_settings(&self.hot_rules).await?;
         let id = input.item;
         let reason = input.reason.clone();
-        let changes = input.changes(settings.lists())?;
+        let only_from_parent = input.only_from_parent;
+        let mut changes = input.changes(settings.lists())?;
         let mut item = work.aggregate(id).await?;
+        if only_from_parent.is_some() && item.state().parent != only_from_parent {
+            changes.parent = None;
+        }
+        if let Some(FieldEdit::Set(parent)) = changes.parent {
+            work.aggregate(parent).await?;
+            may_be_part(&work.subtasks(actor.project).await?, id, parent)?;
+        }
         let events = item.edit(changes, actor.member, reason, now);
         let changes = events
             .iter()

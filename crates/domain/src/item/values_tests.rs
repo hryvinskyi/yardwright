@@ -1,8 +1,8 @@
-//! The value types of an item's fields, notes, reasons and evidence.
+//! The value types of an item's fields, reasons and evidence.
 
 use crate::item::{
     ChangeReason, DropReason, Environment, EnvironmentName, Evidence, EvidenceDigest, ItemError,
-    ModuleName, NoteText, Severity, Summary, WorkType,
+    ModuleName, Severity, Summary, WorkType,
 };
 use crate::settings::{ItemLists, ListKind};
 use crate::testing::settings;
@@ -149,20 +149,6 @@ fn a_summary_is_up_to_600_characters_on_any_number_of_lines_and_empty_means_none
         Summary::parse("s".repeat(601).as_str()).unwrap_err().code(),
         "invalid_summary"
     );
-}
-
-#[test]
-fn a_note_is_1_to_2000_characters() {
-    assert!(NoteText::parse(&"n".repeat(2000)).is_ok());
-    assert!(NoteText::parse("first\nsecond").is_ok());
-    for text in ["n".repeat(2001), String::new(), "  ".to_owned()] {
-        assert_eq!(
-            NoteText::parse(&text).unwrap_err().code(),
-            "invalid_note",
-            "{} characters",
-            text.len()
-        );
-    }
 }
 
 #[test]

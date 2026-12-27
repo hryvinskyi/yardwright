@@ -37,6 +37,8 @@ pub struct NewPullRequest<'a> {
     pub title: &'a str,
     /// Its text.
     pub body: &'a str,
+    /// Whether it opens as a draft.
+    pub draft: bool,
 }
 
 /// Where a pull request stands.

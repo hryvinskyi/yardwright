@@ -12,9 +12,6 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::BTreeMap;
 
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
-
 use yw_app::named::NamedClaim;
 use yw_app::use_cases::{FootprintInput, FootprintRecorded};
 use yw_domain::commit::CommitSha;
@@ -26,7 +23,7 @@ use yw_domain::repo::RepoId;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::{item_in_path, parse, parse_required, required};
+use crate::fields::{item_in_path, parse, parse_required, required, time_in_body};
 use crate::http::AppState;
 use crate::views::reply;
 
@@ -99,9 +96,7 @@ pub async fn footprint(
         base: FootprintBase {
             branch: parse_required("base", body.base.as_deref(), BranchName::parse_ref)?,
             sha: parse_required("base_sha", body.base_sha.as_deref(), CommitSha::parse)?,
-            at: parse_required("base_at", body.base_at.as_deref(), |text| {
-                OffsetDateTime::parse(text, &Rfc3339).map_err(|_| "it is a time in RFC 3339")
-            })?,
+            at: parse_required("base_at", body.base_at.as_deref(), time_in_body)?,
         },
         paths,
         truncated: body.truncated.unwrap_or(false),

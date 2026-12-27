@@ -1,8 +1,8 @@
-//! The browser pages for people: sign-in with a token; the frame every screen is drawn in — a rail
-//! with the screens, the people, the slots and the worktrees held — around Now, Questions,
-//! Claims, Queue, Areas and Inbox (the last four with inspectors),
-//! the search and the page of one item; the forms a page posts; the event stream over the session
-//! cookie; and the static bundle.
+//! The browser pages for people: sign-in with a token; the frame every screen is drawn in — a
+//! rail with the screens, the people, the slots and the worktrees held — around Now, Kanban,
+//! Agents, Questions, Claims, Queue, Areas and Inbox (the last four with inspectors), the search
+//! and the page of one item; the forms a page posts; the event stream over the session cookie;
+//! the door to the API for the scripts of a signed-in page; and the static bundle.
 //!
 //! The routes:
 //!
@@ -11,6 +11,16 @@
 //!   `GET /ui/queue`, `GET /ui/queue/{item}`, `GET /ui/areas`, `GET /ui/areas/{repo}:{area}`,
 //!   `GET /ui/inbox`, `GET /ui/inbox/{thread}` and `GET /ui/search`: the screens, and the object
 //!   each selects in its inspector;
+//! - `GET /ui/kanban` and `GET /ui/kanban/items/{item}`: the board, and an item's window over it,
+//!   with `…/runs/{run}` and `…/runs/{run}/agents/{helper}` for what a run and a helper of it did,
+//!   `…/runs/{run}/changes` for what it changed, with `…/changes/{file}` for one file of it, and
+//!   `…/runs/{run}/output` for what its programs printed, with `…/output/{number}` for one of them;
+//! - `GET /ui/agents`: the agents at work, in their office;
+//! - `GET /ui/settings`: how the pages look and what calls the viewer in their browser, and what
+//!   their machines are set to;
+//! - `/ui/api/…`: what the board's script reads, and the changes a person makes to an item from it,
+//!   by the handlers of the same routes under `/v1`, and what they ask of a machine of theirs that
+//!   listens ([`api`]);
 //! - `GET /ui/questions` and `POST /ui/questions/{item}/{run}/{turn}/answer`: questions awaiting
 //!   the member and the answer to one turn;
 //! - `POST /ui/questions/alerts/{kind}`: opt into or out of alerts on a confirmed channel;
@@ -26,35 +36,48 @@
 //!   as `who`), to Inbox, and to that conversation in Inbox.
 //!
 //! Pages are rendered on the server from the templates, which hold every word a page shows; the
-//! scripts only enhance them. Every answer carries a content security policy that allows nothing but
-//! this service's own scripts, styles, fonts and connections, so no inline script, style or handler
-//! runs. Every form posts a token of the session it was rendered for, and the session cookie is
-//! `SameSite=Strict`. Every text a person or an agent wrote is escaped by the templates.
+//! scripts only enhance them. Kanban and Agents alone are drawn by their scripts, from the JSON
+//! the door answers; without scripts they lead to the screens that show the same. Every answer
+//! carries a content security policy that allows nothing but this service's own scripts, styles,
+//! fonts and connections, so no inline script, style or handler runs. Every form posts a token
+//! of the session it was rendered for, and the session cookie is `SameSite=Strict`. Every text a
+//! person or an agent wrote is escaped by the templates.
 
+mod agents;
+mod api;
 mod areas;
 mod assets;
 mod claims;
 mod conversation;
 mod cookies;
+mod counted;
+pub mod files;
 mod inbox;
 mod item;
+mod kanban;
 mod links;
 mod live;
+mod look;
 mod matching;
 mod moments;
+mod news;
 mod notice;
 mod now;
 mod questions;
 mod queue;
 mod render;
+mod run_control;
+mod run_feed;
 mod search;
 mod session;
+mod settings;
 mod shell;
 mod sign_in;
 mod slots;
 mod takeover;
 mod text_query;
 mod threads;
+mod web_session;
 mod zone;
 
 use axum::Router;
@@ -67,9 +90,11 @@ use serde::Deserialize;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::http::AppState;
-use crate::ui::links::query_value;
+use crate::percent::query_value;
 
+pub use api::FORM_TOKEN_HEADER;
 pub use assets::BUNDLE_HASH;
+pub use look::{RAIL_COOKIE, THEME_COOKIE};
 pub use session::SESSION_COOKIE;
 pub use sign_in::LOGIN_COOKIE;
 pub use zone::ZONE_COOKIE;
@@ -80,10 +105,35 @@ use session::UiSession;
 pub const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
 /// The routes of the pages, with the headers every answer of theirs carries.
-pub fn routes() -> Router<AppState> {
+pub fn routes(state: AppState) -> Router<AppState> {
     Router::new()
         .route("/ui", get(to_now))
         .route("/ui/", get(now::page))
+        .route("/ui/kanban", get(kanban::page))
+        .route("/ui/kanban/items/{id}", get(kanban::inspect))
+        .route("/ui/kanban/items/{id}/runs/{run}", get(kanban::session))
+        .route(
+            "/ui/kanban/items/{id}/runs/{run}/agents/{helper}",
+            get(kanban::session),
+        )
+        .route(
+            "/ui/kanban/items/{id}/runs/{run}/changes",
+            get(kanban::session),
+        )
+        .route(
+            "/ui/kanban/items/{id}/runs/{run}/changes/{file}",
+            get(kanban::session),
+        )
+        .route(
+            "/ui/kanban/items/{id}/runs/{run}/output",
+            get(kanban::session),
+        )
+        .route(
+            "/ui/kanban/items/{id}/runs/{run}/output/{number}",
+            get(kanban::session),
+        )
+        .route("/ui/agents", get(agents::page))
+        .route("/ui/settings", get(settings::page))
         .route("/ui/claims", get(claims::list))
         .route("/ui/claims/{item}", get(claims::inspect))
         .route("/ui/items/{id}", get(item::page))
@@ -93,6 +143,7 @@ pub fn routes() -> Router<AppState> {
         .route("/ui/areas/{area}", get(areas::inspect))
         .route("/ui/inbox", get(inbox::list))
         .route("/ui/inbox/{thread}", get(inbox::inspect))
+        .route("/ui/news/read", post(news::read))
         .route("/ui/questions", get(questions::page))
         .route("/ui/questions/alerts/{kind}", post(questions::preference))
         .route(
@@ -114,6 +165,7 @@ pub fn routes() -> Router<AppState> {
         .route("/ui/events/stream", get(live::stream))
         .route("/ui/session", get(live::session))
         .route("/ui/static/{hash}/{name}", get(assets::file))
+        .merge(api::routes(state))
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(CONTENT_SECURITY_POLICY),

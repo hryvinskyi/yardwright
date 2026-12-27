@@ -8,7 +8,7 @@ use time::Duration;
 use yw_domain::claim::Claim;
 use yw_domain::commit::CommitSha;
 use yw_domain::event::{
-    CompletedByMerge, EventKind, PrReported, ReviewEnded, ReviewStarted as Started,
+    CompletedByMerge, EventKind, PrMerged, PrReported, ReviewEnded, ReviewStarted as Started,
 };
 use yw_domain::handover::ClaimKind;
 use yw_domain::ids::ItemId;
@@ -265,10 +265,11 @@ async fn the_last_recorded_pull_request_merged_completes_the_claim_and_tells_its
     assert_eq!(
         kinds[..2],
         [
-            EventKind::PrMerged(PrReported {
+            EventKind::PrMerged(PrMerged {
                 item,
                 member: bob,
                 pr: pr("acme/widgets#7"),
+                delivered: Some(true),
             }),
             EventKind::CompletedByMerge(CompletedByMerge { item, member: bob }),
         ]
@@ -330,12 +331,17 @@ async fn a_merge_with_more_to_follow_returns_the_claim_to_work_with_its_areas() 
     assert_eq!(
         env.kinds_after(before).await,
         [
-            EventKind::PrMerged(PrReported {
+            EventKind::PrMerged(PrMerged {
                 item,
                 member: bob,
                 pr: pr("acme/widgets#7"),
+                delivered: Some(true),
             }),
-            EventKind::ReviewEnded(ReviewEnded { item, member: bob }),
+            EventKind::ReviewEnded(ReviewEnded {
+                item,
+                member: bob,
+                by: None
+            }),
         ]
     );
     assert_eq!(status_of(&env, item).await, ItemStatus::Claimed);
@@ -750,7 +756,11 @@ async fn the_holder_drops_a_pull_request_recorded_by_mistake_and_leaves_review_w
                 member: bob,
                 pr: pr("acme/widgets#7"),
             }),
-            EventKind::ReviewEnded(ReviewEnded { item, member: bob }),
+            EventKind::ReviewEnded(ReviewEnded {
+                item,
+                member: bob,
+                by: Some(bob)
+            }),
         ]
     );
     assert_eq!(
@@ -1126,6 +1136,7 @@ async fn read_from_tracker(env: &Env, number: u64, end: Option<PullEnd>, head: &
             repo: repo.clone(),
             number: IssueNumber::new(number).unwrap(),
             end,
+            draft: false,
             merged_at: None,
             updated_at: env.now(),
             author: None,
@@ -1137,6 +1148,7 @@ async fn read_from_tracker(env: &Env, number: u64, end: Option<PullEnd>, head: &
         etag: None,
         reported: end,
         mergeable_told: None,
+        recorded: false,
     };
     let mut tx = env.deps.store.begin().await.unwrap();
     tx.put_forge_pull(env.project, &seen).await.unwrap();

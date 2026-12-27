@@ -4,16 +4,25 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use yw_domain::paths::RelPath;
+use yw_domain::run::output::OutputNumber;
+
+use crate::pipeline::Expect;
 
 /// One check after it ran.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Check {
     /// Its name in the project's configuration.
     pub name: String,
-    /// Whether its command succeeded.
+    /// How its command had to end for the work to hold.
+    #[serde(default, skip_serializing_if = "Expect::is_usual")]
+    pub expect: Expect,
+    /// Whether it ended so.
     pub passed: bool,
     /// The last lines it printed.
     pub output: String,
+    /// Where all it printed is among the outputs of the run; `None` when it ran elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole: Option<OutputNumber>,
 }
 
 /// The project's checks after they ran: one at least, since work nothing checked is not checked
@@ -47,7 +56,7 @@ impl Checks {
         &self.0
     }
 
-    /// Whether every check succeeded.
+    /// Whether every check ended as it had to.
     pub fn passed(&self) -> bool {
         self.0.iter().all(|check| check.passed)
     }

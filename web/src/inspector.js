@@ -19,15 +19,14 @@ import { currentRowLink, listRows, markSelected, rowLink } from './list-rows.js'
 import { OPENED_REGION, openingAction, regionsToAsk } from './opening-regions.js';
 import { answerStillWanted } from './answer-address.js';
 import { hasEdits } from './form-use.js';
+import { keySign } from './key-name.js';
+import { isInField } from './key-taken.js';
 import { swapKeepingPlace } from './region-swap.js';
 import { pathOf, sameOrigin, samePath } from './page-addresses.js';
 import { findRegion, swapRegion } from './regions.js';
 
 /** What a pushed history entry carries, so the page can tell its own entries. */
 const HISTORY_STATE = Object.freeze({ dibsInspect: true });
-
-/** What counts as a field, where `Escape` belongs to what the person is typing. */
-const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 
 /**
  * What the inspector's navigation is given.
@@ -37,6 +36,7 @@ const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="
  * @property {import('./regions.js').FetchRegions} fetchRegions
  * @property {Pick<History, 'pushState'>} history
  * @property {Pick<Location, 'href' | 'assign'>} location
+ * @property {Pick<import('./offers.js').Offers<import('./key-help-view.js').KeyGroup>, 'offer'>} keyHelp
  * @property {(region: Element) => void} onSwap called with each region swapped in
  * @property {() => void} onNavigate called when a navigation starts, before its request leaves
  * @property {() => void} showSignedOut called when the session turns out to have ended
@@ -82,7 +82,7 @@ export function mountInspector(app, deps) {
     return () => {};
   }
   mounted.add(app);
-  const { address, fetchRegions, history, location, onSwap, onNavigate, showSignedOut } = deps;
+  const { address, fetchRegions, history, location, keyHelp, onSwap, onNavigate, showSignedOut } = deps;
   const doc = app.ownerDocument;
   const controller = new AbortController();
   const { signal } = controller;
@@ -224,7 +224,7 @@ export function mountInspector(app, deps) {
     const inspector = findRegion(app, OPENED_REGION);
     const press = {
       key: event.key,
-      inField: event.target instanceof Element && event.target.closest(FIELD) !== null,
+      inField: isInField(event),
       dialogOpen: doc.querySelector('dialog[open]') !== null,
       selected: inspector?.getAttribute('data-selected') === 'true',
       defaultPrevented: event.defaultPrevented,
@@ -251,7 +251,12 @@ export function mountInspector(app, deps) {
     go(href, false);
   }, { signal });
 
+  const takeKeysBack = keyHelp.offer(() => (findRegion(app, OPENED_REGION) === null
+    ? []
+    : [{ title: 'On this page', rows: [{ keys: [keySign('Escape')], words: 'Close what is open beside the list' }] }]));
+
   return () => {
+    takeKeysBack();
     controller.abort();
     inflight?.abort();
     mounted.delete(app);

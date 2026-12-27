@@ -2,17 +2,21 @@
 //! script rewrites into the viewer's zone, the machine-readable time beside it, and how long ago it
 //! was, counted on the server's clock. The words around the numbers are the templates'.
 
+use serde::Serialize;
 use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime, UtcOffset};
 
-/// A moment as a page shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A moment as a page shows it. A script reads the time alone: it words the clock and the age
+/// itself, in the viewer's zone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Moment {
     /// The time in RFC 3339, UTC, for `<time datetime>`.
     pub iso: String,
     /// `HH:MM` when it falls on the same UTC day as now, else `YYYY-MM-DD HH:MM`.
+    #[serde(skip)]
     pub clock: String,
     /// How long before now it was.
+    #[serde(skip)]
     pub ago: Ago,
 }
 

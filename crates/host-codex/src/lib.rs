@@ -38,6 +38,7 @@ mod input;
 mod isolation;
 mod patch;
 mod reply;
+mod steps;
 mod unattended;
 
 #[cfg(all(test, unix))]

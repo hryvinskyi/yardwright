@@ -3,16 +3,21 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use time::OffsetDateTime;
+
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::ItemId;
+use yw_domain::item::SendingKey;
 use yw_domain::message::{Body, Importance, Recipients, SessionLabel, Subject};
+use yw_domain::settings::ProjectSettings;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{NamedMessage, NamedThread, Names};
-use crate::ports::{Clock, EventNotifier, IdGen, Store};
+use crate::ports::{Clock, EventNotifier, IdGen, Store, StoreError};
+use crate::records::{MessageRecord, SourceKey, ThreadRecord};
 use crate::use_cases::common::{existing_item, present_member_by_handle};
 use crate::use_cases::no_session::{NoSessionAtWork, no_session_at_work};
 use crate::use_cases::writing::{MemberThread, Posted};
@@ -46,8 +51,8 @@ pub struct StartThreadInput {
     pub ack_required: bool,
 }
 
-/// The new thread and its first message, their members named, with the recipients no session of
-/// whose will show it soon.
+/// The thread and its first message, their members named, with the recipients no session of whose
+/// will show it soon.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartedThread {
     /// The thread.
@@ -58,6 +63,8 @@ pub struct StartedThread {
     /// handle; nobody for a thread addressed to the whole project. The message is sent all the
     /// same and waits for their next session.
     pub no_session_at_work: Vec<NoSessionAtWork>,
+    /// Whether an earlier sending under the same key started the thread already.
+    pub existing: bool,
 }
 
 /// Starts a thread with its first message, and says which members it names have no session at
@@ -95,9 +102,41 @@ impl StartThread {
         actor: &Actor,
         input: StartThreadInput,
     ) -> Result<StartedThread, AppError> {
+        self.start(actor, input, None).await
+    }
+
+    /// Starts the thread under a key of the sending, which its author gives to each conversation
+    /// they start: the same key sent again, after an answer that was lost, answers the thread it
+    /// started and changes nothing, whatever else is asked.
+    ///
+    /// # Errors
+    /// As [`StartThread::execute`].
+    pub async fn execute_sent(
+        &self,
+        actor: &Actor,
+        input: StartThreadInput,
+        key: &SendingKey,
+    ) -> Result<StartedThread, AppError> {
+        let key = SourceKey::of_new_thread(actor.member, key);
+        self.start(actor, input, Some(&key)).await
+    }
+
+    async fn start(
+        &self,
+        actor: &Actor,
+        input: StartThreadInput,
+        key: Option<&SourceKey>,
+    ) -> Result<StartedThread, AppError> {
         actor.require_person()?;
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
+        if let Some(key) = key
+            && let Some(thread) = work.thread_by_source_key(actor.project, key).await?
+        {
+            let message = first_message(&mut work, &thread).await?;
+            let settings = work.project_settings(&self.hot_rules).await?;
+            return answered(&mut work, (thread, message), &settings, true, now).await;
+        }
         let recipients = match input.to {
             Addressees::Project => Recipients::Project,
             Addressees::Members(handles) => {
@@ -130,17 +169,44 @@ impl StartThread {
         }
         .start(&mut work, limit, now)
         .await?;
-        let names = Names::load(&mut work).await?;
-        let no_session_at_work =
-            no_session_at_work(&mut work, &thread, &message, &settings, &names, now).await?;
-        let started = StartedThread {
-            thread: names.thread(thread)?,
-            message: names.message(message)?,
-            no_session_at_work,
-        };
+        if let Some(key) = key {
+            work.set_thread_source_key(actor.project, thread.id, key)
+                .await?;
+        }
+        let started = answered(&mut work, (thread, message), &settings, false, now).await?;
         work.commit(&*self.notifier).await?;
         Ok(started)
     }
+}
+
+/// The message `thread` was started with.
+async fn first_message(work: &mut Work, thread: &ThreadRecord) -> Result<MessageRecord, AppError> {
+    let project = work.project_id();
+    let messages = work.messages(project, thread.id).await?;
+    messages.into_iter().next().ok_or_else(|| {
+        AppError::Store(StoreError::Corrupt {
+            what: format!("conversation {} holds no message", thread.id),
+        })
+    })
+}
+
+/// What its author is answered of a thread and the message it was started with.
+async fn answered(
+    work: &mut Work,
+    (thread, message): (ThreadRecord, MessageRecord),
+    settings: &ProjectSettings,
+    existing: bool,
+    now: OffsetDateTime,
+) -> Result<StartedThread, AppError> {
+    let names = Names::load(work).await?;
+    let no_session_at_work =
+        no_session_at_work(work, &thread, &message, settings, &names, now).await?;
+    Ok(StartedThread {
+        thread: names.thread(thread)?,
+        message: names.message(message)?,
+        no_session_at_work,
+        existing,
+    })
 }
 
 #[cfg(test)]

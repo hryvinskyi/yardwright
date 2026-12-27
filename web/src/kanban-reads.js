@@ -1,0 +1,83 @@
+// @ts-check
+/** Reading what the board shows: the board, the item whose window is open, and a run a person looks at in it. */
+
+import { inOrder } from './in-order.js';
+import { openBoardRead } from './kanban-board-read.js';
+import { createRunReads } from './kanban-run-reads.js';
+
+/** What the reads fill in. @typedef {Pick<import('./kanban-store.js').KanbanState, 'board' | 'failed' | 'opened'> & import('./kanban-run-reads.js').Shown} Shown */
+
+/**
+ * @template H
+ * @typedef {object} ReadsDeps
+ * @property {import('./kanban-run-reads.js').RunReadsDeps<H>['read'] & Pick<import('./kanban-gateway.js').KanbanGateway, 'board' | 'item'>} read
+ * @property {import('./coalesce.js').Timer<H>} timer
+ * @property {() => boolean} hidden whether nobody can see the page
+ * @property {() => boolean} opensFiles whether the person opens files in an editor from here
+ * @property {() => Pick<Shown, 'opened'>} state
+ * @property {(change: Partial<Shown>) => void} set
+ * @property {() => void} onSignedOut
+ */
+
+/**
+ * @template H
+ * @param {ReadsDeps<H>} deps
+ */
+export function createReads({ read, timer, hidden, opensFiles, state, set, onSignedOut }) {
+  const stopped = new AbortController();
+  const order = inOrder();
+  const board = openBoardRead({
+    read: read.board,
+    onRead: (now) => set({ board: now, failed: false }),
+    onFailed: () => set({ failed: true }),
+    onSignedOut,
+  });
+  const run = createRunReads({ read, timer, hidden, opensFiles, opened: () => state().opened, set, onSignedOut });
+
+  /** @param {number} id */
+  const readItem = async (id) => {
+    const turn = order.begin();
+    const answer = await read.item(id, stopped.signal);
+    const { opened } = state();
+    if (opened === null || opened.id !== id || turn.isLate()) {
+      return;
+    }
+    if (answer.kind === 'signed-out') {
+      onSignedOut();
+      return;
+    }
+    turn.isShown();
+    const { session, item } = opened;
+    set({
+      opened: answer.kind === 'ok'
+        ? { id, session, status: 'shown', item: answer.value }
+        : { id, session, status: answer.kind, item: answer.kind === 'missing' ? null : item },
+    });
+    const before = run.feed();
+    run.watch();
+    if (run.feed() === before) {
+      before?.news();
+    }
+  };
+
+  return {
+    /** Reads the board and the open item. */
+    async all() {
+      const { opened } = state();
+      await Promise.all([board.again(), ...(opened === null ? [] : [readItem(opened.id)])]);
+    },
+
+    /** Reads the item of the open window. @param {number} id */
+    item: readItem,
+
+    /** What is read of the run in the window. */
+    run,
+
+    /** Stops every read under way. */
+    stop() {
+      stopped.abort();
+      board.stop();
+      run.stop();
+    },
+  };
+}

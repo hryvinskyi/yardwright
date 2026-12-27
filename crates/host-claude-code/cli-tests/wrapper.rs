@@ -12,7 +12,9 @@ use assert_cmd::Command;
 use serde_json::Value;
 use tempfile::TempDir;
 
-use crate::support::{Setup, canonical, git, hook_input, last_line, reply, text, write_of};
+use crate::support::{
+    Setup, built_as_dibs, canonical, git, hook_input, last_line, reply, text, write_of,
+};
 
 /// The wrapper, in the plugin.
 fn wrapper() -> PathBuf {
@@ -242,13 +244,6 @@ fn switched_off_the_wrapper_never_starts_dibs_nor_adds_anything_beside_it() {
     assert_eq!(names, ["dibs"], "dibs never ran and nothing was added");
 }
 
-/// The program this crate built, copied into `dir` as `dibs`.
-fn built_as_dibs(dir: &Path) -> PathBuf {
-    let dibs = dir.join(format!("dibs{}", std::env::consts::EXE_SUFFIX));
-    fs::copy(env!("CARGO_BIN_EXE_yw"), &dibs).unwrap();
-    dibs
-}
-
 #[cfg(unix)]
 #[test]
 fn with_only_a_new_dibs_in_a_directory_it_cannot_write_the_hint_names_the_install_script() {
@@ -386,7 +381,8 @@ fn through_the_wrapper_the_real_binary_answers_and_a_broken_configuration_exits_
     );
 }
 
-/// A git repository with one commit, outside every checkout yw governs.
+/// A git repository with one commit, outside every checkout yw governs. Git starts no upkeep of its
+/// own in it: behind a commit it clears away the record of a worktree that is still being added.
 fn repository() -> TempDir {
     let dir = tempfile::tempdir().unwrap();
     for args in [
@@ -394,6 +390,7 @@ fn repository() -> TempDir {
         &["config", "user.name", "Bob"],
         &["config", "user.email", "bob@example.com"],
         &["config", "commit.gpgsign", "false"],
+        &["config", "maintenance.auto", "false"],
         &["commit", "-q", "--allow-empty", "-m", "start"],
     ] {
         git(dir.path(), args);

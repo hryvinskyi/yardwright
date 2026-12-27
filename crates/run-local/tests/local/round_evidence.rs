@@ -1,3 +1,5 @@
+use yw_run::Expect;
+
 use super::*;
 
 #[test]
@@ -27,23 +29,32 @@ fn a_clean_commit_changed_after_approval_gets_its_own_checks_and_review() {
     let progress = factory.work_with(|progress| {
         if *progress.run.state() == State::Publishing && !intervened {
             intervened = true;
-            fs::write(factory.tree().join("extra.rs"), "fn extra() {}\n").unwrap();
-            git(&factory.tree(), &["add", "extra.rs"]);
-            git(
-                &factory.tree(),
-                &[
-                    "-c",
-                    "core.hooksPath=/dev/null",
-                    "commit",
-                    "-m",
-                    "Add another change",
-                ],
-            );
+            factory.somebody_commits();
         }
     });
     assert_eq!(*progress.run.state(), published());
     assert_eq!(factory.reviewer.calls(), 2);
     assert!(factory.reviewer.prompt(2).contains("fn extra()"));
+}
+
+#[test]
+fn reviewed_work_is_not_published_from_a_journal_that_lacks_its_approval() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    factory.stop_at = Some(State::Publishing);
+    let mut kept = None;
+    factory.work_with(|progress| {
+        if *progress.run.state() == State::Publishing {
+            kept = Some(serde_json::to_value(progress).unwrap());
+        }
+    });
+    assert_eq!((factory.reviewer.calls(), factory.body()), (1, None));
+
+    let mut kept = kept.unwrap();
+    assert!(kept["run"]["review"].take().is_object());
+    factory.stop_at = None;
+    let progress = factory.go_on(serde_json::from_value(kept).unwrap(), |_| {});
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(factory.reviewer.calls(), 2);
 }
 
 #[test]
@@ -74,19 +85,21 @@ fn a_stop_at_evidence_collection_takes_precedence_over_a_changed_tree() {
     use yw_run_local::before_publication;
 
     let bench = Bench::new();
-    let settings = RunSettings::parse(
+    let file = RunFile::parse(
         "[[run.checks]]\nname = 'check'\ncommand = 'true'\n\
          [[run.before_push]]\nname = 'proof'\ncommand = 'true'\n",
-    )
-    .unwrap();
+    );
+    let settings = file.unwrap().settings;
     let place = bench
         .trees
         .make(&key("r-1"), &branch(), &settings.base)
         .unwrap();
     let checks = Checks::new(vec![Check {
         name: "check".to_owned(),
+        expect: Expect::Pass,
         passed: true,
         output: String::new(),
+        whole: None,
     }])
     .unwrap();
     let mut run = Run::new(key("r-1"), ItemId(42), settings.limits)

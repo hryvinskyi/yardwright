@@ -4,7 +4,7 @@
 
 #[cfg(test)]
 mod contract {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::sync::Arc;
 
     use tempfile::TempDir;
@@ -16,8 +16,8 @@ mod contract {
         AskedGrantRecord, ChannelRecord, ChannelState, ClaimThread, CompletionRecord, DueSend,
         EscalationRecord, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord,
         MessageRecord, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents,
-        RaisedMessage, ReadMark, SendGroup, SendRecord, SendState, SessionRecord, ThreadActivity,
-        ThreadRecord, TokenRecord, UiSessionRecord, WideAskRecord,
+        RaisedMessage, ReadMark, SendGroup, SendRecord, SendState, SessionRecord, SourceKey,
+        ThreadActivity, ThreadRecord, TokenRecord, UiSessionRecord, WideAskRecord,
     };
     use yw_app::token::{TokenHash, TokenPrefix};
     use yw_domain::area::QualifiedArea;
@@ -45,12 +45,12 @@ mod contract {
     use yw_domain::paths::{RelPath, RepoPath};
     use yw_domain::project::ProjectSlug;
     use yw_domain::radar::{
-        BranchName, BranchSource, Footprint, FootprintBase, FootprintDigest, MergeMark, Overlap,
-        OverlapKind, RecordedBranch, WorktreeRef,
+        BaseDistance, BranchName, BranchSource, Footprint, FootprintBase, FootprintDigest,
+        MergeMark, Overlap, OverlapKind, RecordedBranch, WorktreeRef,
     };
     use yw_domain::repo::{RemoteUrl, RepoId};
     use yw_domain::reservation::SharedPath;
-    use yw_domain::review::{ClaimState, PrRef, Review};
+    use yw_domain::review::{ClaimState, More, PrRef, Review};
     use yw_domain::session::{AgentLabel, CheckoutToken, HostName, SessionCheckout};
     use yw_domain::settings::SettingsDocument;
     use yw_domain::wide::{WideAsk, WideReason, WideScope};
@@ -178,6 +178,7 @@ mod contract {
         an_ended_session_is_not_seen_until_it_is_opened_again,
         a_removed_member_is_kept_with_the_first_time_they_were_removed,
         a_deleted_thread_takes_everything_that_refers_to_its_messages,
+        a_conversations_key_finds_it_is_held_once_in_a_project_and_goes_with_it,
         a_claims_conversation_keeps_its_claim_and_when_a_moved_base_was_last_told,
         a_claim_has_one_conversation_and_a_conversation_one_claim,
         a_claims_conversation_goes_with_its_thread,
@@ -207,9 +208,15 @@ mod contract {
         a_notify_row_naming_a_missing_record_fails_the_commit,
     );
 
+    mod files;
     mod item_index;
     mod item_reads;
     mod moved_projects;
+    mod news;
+    mod notes;
+    mod run_orders;
+    mod run_pictures;
+    mod runs;
     mod tracker;
     mod tracker_tokens;
     mod work_items;
@@ -888,15 +895,20 @@ mod contract {
             PrRef::parse("acme/api#12").unwrap(),
             PrRef::parse("acme/web#3").unwrap(),
         ];
-        let reviewing = Claim {
-            state: ClaimState::InReview(Review::new(prs.clone().into(), at(20), true).unwrap()),
+        let in_review = |more: More| Claim {
+            state: ClaimState::InReview(Review::new(prs.clone().into(), at(20), more).unwrap()),
             ..claim(THIRD, BOB, BOB_LAPTOP, &["api:billing"])
         };
+        let known = [false, true].map(|follows| [More::Reckoned(follows), More::Settled(follows)]);
+        for more in known.concat() {
+            let mut tx = store.begin().await.unwrap();
+            tx.save_claim(A, &in_review(more)).await.unwrap();
+            tx.commit().await.unwrap();
+            let mut tx = store.begin().await.unwrap();
+            assert_eq!(tx.claim(A, THIRD).await.unwrap(), Some(in_review(more)));
+        }
+        let reviewing = in_review(More::Settled(true));
         let mut tx = store.begin().await.unwrap();
-        tx.save_claim(A, &reviewing).await.unwrap();
-        tx.commit().await.unwrap();
-        let mut tx = store.begin().await.unwrap();
-        assert_eq!(tx.claim(A, THIRD).await.unwrap(), Some(reviewing.clone()));
         let fewer = Claim {
             state: ClaimState::InReview(
                 Review::new([prs[0].clone()].into(), at(20), false).unwrap(),
@@ -1281,6 +1293,7 @@ mod contract {
                 sha: CommitSha::parse(base).unwrap(),
                 at: at(since),
             },
+            distance: None,
             truncated: false,
             path_count: 0,
             digest: FootprintDigest {
@@ -1298,7 +1311,13 @@ mod contract {
         let mut tx = store.begin().await.unwrap();
         let many: Vec<String> = (0..3000).map(|n| format!("src/f{n}.rs")).collect();
         let many: BTreeSet<RelPath> = many.iter().map(|p| RelPath::parse(p).unwrap()).collect();
-        let api = footprint(FIRST, "api", "abcd", 20);
+        let api = Footprint {
+            distance: Some(BaseDistance {
+                ahead: 3,
+                behind: 7,
+            }),
+            ..footprint(FIRST, "api", "abcd", 20)
+        };
         tx.save_footprint(A, &api, &many).await.unwrap();
         let web = Footprint {
             truncated: true,
@@ -2232,6 +2251,7 @@ mod contract {
             &EventKind::ReviewEnded(yw_domain::event::ReviewEnded {
                 item: FIRST,
                 member: ALICE,
+                by: None,
             }),
         )
         .await
@@ -2322,6 +2342,7 @@ mod contract {
                 title: Title::parse("Fix the invoice totals").unwrap(),
                 by: ALICE,
                 similar_unchecked: None,
+                parent: Some(SECOND),
             }),
             EventKind::Claimed(Claimed {
                 item: FIRST,
@@ -4384,6 +4405,45 @@ mod contract {
             None,
             "another project's removal touches nothing here"
         );
+    }
+
+    async fn a_conversations_key_finds_it_is_held_once_in_a_project_and_goes_with_it(
+        store: Arc<dyn Store>,
+    ) {
+        seed(&store).await;
+        let key = |text| SourceKey::parse(text).unwrap();
+        let (first, second) = (
+            thread(ThreadId(81), ALICE, Some(FIRST), 60),
+            thread(ThreadId(82), ALICE, None, 61),
+        );
+        let mut tx = store.begin().await.unwrap();
+        for record in [&first, &second] {
+            tx.insert_thread(A, record).await.unwrap();
+        }
+        tx.insert_thread(B, &thread(ThreadId(81), DAVE, None, 60))
+            .await
+            .unwrap();
+        tx.set_thread_source_key(A, first.id, &key("s-1"))
+            .await
+            .unwrap();
+        assert!(is_duplicate(
+            tx.set_thread_source_key(A, second.id, &key("s-1")).await
+        ));
+        tx.set_thread_source_key(B, ThreadId(81), &key("s-1"))
+            .await
+            .unwrap();
+        assert_eq!(
+            tx.thread_by_source_key(A, &key("s-1")).await.unwrap(),
+            Some(first.clone())
+        );
+        assert_eq!(tx.thread_by_source_key(A, &key("s-2")).await.unwrap(), None);
+
+        tx.delete_thread(A, first.id).await.unwrap();
+        assert_eq!(tx.thread_by_source_key(A, &key("s-1")).await.unwrap(), None);
+        tx.set_thread_source_key(A, second.id, &key("s-1"))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
     }
 
     async fn a_deleted_thread_takes_everything_that_refers_to_its_messages(store: Arc<dyn Store>) {

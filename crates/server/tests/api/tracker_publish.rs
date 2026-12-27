@@ -276,7 +276,7 @@ async fn a_severe_item_or_one_its_creator_publishes_gets_its_issue_as_it_is_crea
         .create(
             &board.bob,
             "Footer links",
-            json!({"severity": "S4", "publish": true}),
+            json!({"severity": "S4", "publish": true, "key": "a-1"}),
         )
         .await;
     assert_eq!(asked.status, StatusCode::CREATED, "{}", asked.body);

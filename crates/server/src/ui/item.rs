@@ -7,9 +7,10 @@
 //! `404` with the whole page saying so.
 
 mod history;
-mod holds;
+pub(in crate::ui) mod holds;
 mod links;
-mod view;
+mod relations;
+pub(in crate::ui) mod view;
 
 use askama::Template;
 use axum::extract::rejection::{PathRejection, QueryRejection};
@@ -17,21 +18,25 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Deserialize;
+use time::OffsetDateTime;
 
-use yw_app::AppError;
 use yw_app::paging::{HistoryCursor, Page, PageSize};
-use yw_app::use_cases::{HistoryPage, ItemContext, ItemContextInput, ItemView as ItemWithClaim};
+use yw_app::use_cases::ItemContextInput;
+use yw_app::{Actor, AppError};
+use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
-use yw_domain::item::ExternalRef;
+use yw_domain::item::{ExternalRef, ItemState};
+use yw_domain::run::order::ItemDigest;
+use yw_domain::settings::ProjectSettings;
 
 use crate::error::ApiError;
 use crate::fields::item_in_path;
 use crate::http::AppState;
 use crate::ui::item::history::HistoryView;
-use crate::ui::item::view::ItemPageView;
+use crate::ui::item::view::{ItemPageView, Viewer};
 use crate::ui::links::{LinkContext, Place, places};
 use crate::ui::render::html;
-use crate::ui::session::{PageSession, UiSession};
+use crate::ui::session::PageSession;
 use crate::ui::shell::{self, Here, Screen, ShellView};
 use crate::ui::signed_page;
 
@@ -60,13 +65,31 @@ pub struct RawQuery {
     cursor: Option<String>,
 }
 
-/// What the use cases answered about one item.
-struct Read {
-    claim: ItemWithClaim,
-    context: ItemContext,
-    history: HistoryPage,
-    /// The items its holds and links name, with their references.
-    related: Vec<(ItemId, Option<ExternalRef>)>,
+/// What a reading of one item is made against: who looks, the project's settings, the time, and where
+/// the items it names have their pages.
+pub(in crate::ui) struct Around<'a> {
+    /// The member who looks at it.
+    pub viewer: &'a Handle,
+    /// The project's settings.
+    pub settings: &'a ProjectSettings,
+    /// The place an item it waits for or links to leads to.
+    pub related: Place,
+    /// The places of the other items its texts may name.
+    pub places: Vec<(ItemId, Option<ExternalRef>, Place)>,
+    /// The time.
+    pub now: OffsetDateTime,
+}
+
+/// An item as its page shows it, with what is stored of it.
+pub(in crate::ui) struct Shown {
+    /// What is stored of it.
+    pub state: ItemState,
+    /// What it says to do, in short.
+    pub digest: ItemDigest,
+    /// Whether the member who looks follows it.
+    pub following: bool,
+    /// What its page shows.
+    pub view: ItemPageView,
 }
 
 /// The item's page.
@@ -88,52 +111,38 @@ pub async fn page(
         .and_then(|Query(raw)| raw.cursor)
         .and_then(|text| HistoryCursor::parse(&text).ok());
     let (shell, loaded, _) = shell::load(&state, &session, Screen::Item, &here).await?;
-    let read = match id {
-        Some(id) => read(&state, &session, id, cursor).await?,
+    let around = Around {
+        viewer: &loaded.me.member.handle,
+        settings: &loaded.me.settings,
+        related: Place::Item,
+        places: places(&loaded.status),
+        now: loaded.now,
+    };
+    let found = match id {
+        Some(id) => show(&state, session.actor(), id, cursor, around).await?,
         None => None,
     };
-    let (body, status) = match read {
-        Some(read) => {
-            let links = LinkContext::new(
-                loaded.me.settings.clone(),
-                state.ref_schemes.clone(),
-                state.forges.clone(),
-                read.related
-                    .iter()
-                    .map(|(id, reference)| (*id, reference.clone(), Place::Item))
-                    .chain(places(&loaded.status)),
-            );
-            let history = HistoryView::of(
-                &read.history,
-                read.context.state.id,
-                cursor.is_some(),
-                loaded.now,
-            );
-            let view =
-                ItemPageView::of(&read.context, read.claim.claim.as_ref(), &links, loaded.now);
-            (
-                Body::Item(Box::new(view.with_history(history))),
-                StatusCode::OK,
-            )
-        }
+    let (body, status) = match found {
+        Some(shown) => (Body::Item(Box::new(shown.view)), StatusCode::OK),
         None => (Body::Gone, StatusCode::NOT_FOUND),
     };
     let page = ItemPage { shell, body };
     Ok(signed_page(&session, html(status, &page)))
 }
 
-/// What the use cases answer about the item `id`, or nothing when the project has no such item.
+/// The item `id` with the page of its history after `cursor`, or nothing when the project has no
+/// such item.
 ///
 /// # Errors
 /// The answer for a use case's failure.
-async fn read(
+pub(in crate::ui) async fn show(
     state: &AppState,
-    session: &UiSession,
+    actor: &Actor,
     id: ItemId,
     cursor: Option<HistoryCursor>,
-) -> Result<Option<Read>, ApiError> {
-    let actor = session.actor();
-    let Some(claim) = shown(state.app.get_item.execute(actor, id).await)? else {
+    around: Around<'_>,
+) -> Result<Option<Shown>, ApiError> {
+    let Some(held) = shown(state.app.get_item.execute(actor, id).await)? else {
         return Ok(None);
     };
     let context = state
@@ -152,17 +161,26 @@ async fn read(
         None => Page::first(PageSize::default()),
     };
     let history = state.app.item_history.execute(actor, id, page).await?;
-    let mut related = Vec::new();
-    for other in view::related(&context) {
-        if let Some(named) = shown(state.app.get_item.execute(actor, other).await)? {
-            related.push((other, named.item.item.external_ref));
-        }
-    }
-    Ok(Some(Read {
-        claim,
-        context,
-        history,
-        related,
+    let related =
+        view::related(&context).map(|item| (item.id, item.external_ref.clone(), around.related));
+    let links = LinkContext::new(
+        around.settings.clone(),
+        state.ref_schemes.clone(),
+        state.forges.clone(),
+        related.chain(around.places),
+    );
+    let history = HistoryView::of(&history, id, cursor.is_some(), around.now);
+    let viewer = Viewer {
+        member: actor.member,
+        handle: around.viewer,
+        is_admin: actor.role.is_admin(),
+    };
+    let view = ItemPageView::of(&context, held.claim.as_ref(), &viewer, &links, around.now);
+    Ok(Some(Shown {
+        following: context.following,
+        digest: context.digest()?,
+        state: context.state,
+        view: view.with_history(history),
     }))
 }
 

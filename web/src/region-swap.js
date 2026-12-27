@@ -2,19 +2,53 @@
 /**
  * Swaps a region of the page for the one of an answer while keeping the person's place: the new
  * region keeps the scroll position of the old one, and the focus that was inside the old one goes
- * back to the element of the new one that stands for it.
+ * back to the element of the new one that stands for it. Whoever holds an element of a region while
+ * the region is swapped finds the one that stands for it now.
  */
 
 import { focusIndex } from './focus-return.js';
-import { swapRegion } from './regions.js';
+import { findRegion, swapRegion } from './regions.js';
+
+/** What the heading of a region is: the page's, or the one of the object an inspector shows. */
+const HEADING = 'h1, [data-inspector-heading]';
 
 /**
- * The id and `href` an element is recognised by.
+ * What an element is recognised by.
  * @param {Element} element
- * @returns {{ id: string, href: string }}
+ * @returns {import('./focus-return.js').Identity}
  */
 function identity(element) {
-  return { id: element.id, href: element.getAttribute('href') ?? '' };
+  return { id: element.id, href: element.getAttribute('href') ?? '', heading: element.matches(HEADING) };
+}
+
+/**
+ * The element of `region` that stands for `was`, which was in the region it replaced; `null` when
+ * none does.
+ * @param {Element} was
+ * @param {Element} region
+ * @returns {HTMLElement | null}
+ */
+function counterpart(was, region) {
+  const candidates = Array.from(region.querySelectorAll(`[id], a[href], ${HEADING}`));
+  const target = candidates[focusIndex(identity(was), candidates.map(identity))];
+  return target instanceof HTMLElement ? target : null;
+}
+
+/**
+ * The element on the page that stands for `was`: itself while it is there, or else its counterpart
+ * in the region that replaced the one it was in, or else the heading of that region; `null` when
+ * there is none.
+ * @param {ParentNode} scope holds the regions of the page
+ * @param {Element} was
+ * @returns {Element | null}
+ */
+export function standIn(scope, was) {
+  if (was.isConnected) {
+    return was;
+  }
+  const name = was.closest('[data-region]')?.getAttribute('data-region') ?? null;
+  const region = name === null ? null : findRegion(scope, name);
+  return region === null ? null : counterpart(was, region) ?? region.querySelector(HEADING);
 }
 
 /**
@@ -25,17 +59,13 @@ function identity(element) {
  */
 export function swapKeepingPlace(current, incoming) {
   const active = current.ownerDocument.activeElement;
-  const was = active !== null && active !== current && current.contains(active) ? identity(active) : null;
+  const was = active !== null && active !== current && current.contains(active) ? active : null;
   const { scrollTop, scrollLeft } = current;
   const next = swapRegion(current, incoming);
   next.scrollTop = scrollTop;
   next.scrollLeft = scrollLeft;
   if (was !== null) {
-    const candidates = Array.from(next.querySelectorAll('[id], a[href]'));
-    const target = candidates[focusIndex(was, candidates.map(identity))];
-    if (target instanceof HTMLElement) {
-      target.focus({ preventScroll: true });
-    }
+    counterpart(was, next)?.focus({ preventScroll: true });
   }
   return next;
 }

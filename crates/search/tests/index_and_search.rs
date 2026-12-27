@@ -18,9 +18,9 @@ mod index_and_search {
     };
     use yw_app::{Actor, Dependencies};
     use yw_domain::handle::Handle;
-    use yw_domain::ids::ItemId;
+    use yw_domain::ids::{ItemId, NoteId};
     use yw_domain::item::{
-        ChangeReason, DropReason, ItemStatus, LinkKind, NoteText, Stage, Summary, Title,
+        ChangeReason, DropReason, ItemStatus, LinkKind, NoteFiles, NoteText, Stage, Summary, Title,
     };
     use yw_domain::member::DisplayName;
     use yw_domain::project::ProjectSlug;
@@ -109,7 +109,7 @@ mod index_and_search {
                 .unwrap();
         }
 
-        async fn note(&self, item: ItemId, text: &str) {
+        async fn note(&self, item: ItemId, text: &str) -> NoteId {
             self.app
                 .add_note
                 .execute(
@@ -119,10 +119,13 @@ mod index_and_search {
                         text: NoteText::parse(text).unwrap(),
                         publish: false,
                         source_key: None,
+                        files: NoteFiles::default(),
                     },
                 )
                 .await
-                .unwrap();
+                .unwrap()
+                .note
+                .id
         }
 
         async fn drop_item(&self, item: ItemId) {
@@ -274,17 +277,23 @@ mod index_and_search {
     }
 
     #[tokio::test]
-    async fn a_note_is_found_by_its_words_and_embeds_nothing_again() {
+    async fn a_note_is_found_by_its_words_until_it_is_deleted_and_embeds_nothing_again() {
         let world = World::new().await;
         let item = world.item("Export invoices as CSV", "").await;
         let meaning = embedder("1");
         world.index(Meaning::On(meaning.clone())).await;
         let embedded = meaning.embedded().len();
 
-        world.note(item, "flaky on the staging host").await;
+        let note = world.note(item, "flaky on the staging host").await;
         world.index(Meaning::On(meaning.clone())).await;
 
         assert_eq!(world.found(Meaning::Off, "flaky").await, vec![item]);
+
+        let removed = world.app.remove_note.execute(&world.alice, item, note);
+        assert!(removed.await.unwrap());
+        world.index(Meaning::On(meaning.clone())).await;
+
+        assert_eq!(world.found(Meaning::Off, "flaky").await, vec![]);
         assert_eq!(meaning.embedded().len(), embedded);
     }
 

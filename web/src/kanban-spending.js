@@ -1,0 +1,81 @@
+// @ts-check
+/**
+ * What a run took of what it may take, parsed, and the words for it: for the member who runs it alone.
+ */
+
+import { lengthText } from './amount-text.js';
+import { count, flag, nullable, record } from './shape.js';
+
+/**
+ * How much of one thing a run took.
+ * @typedef {object} Measure
+ * @property {number} taken
+ * @property {boolean} partial whether part of it is not known, so that the run took this much at least
+ * @property {number | null} limit the most it may take; `null` when nothing limits it
+ */
+
+/**
+ * What a run took so far: the time of its work in milliseconds, the cost of its agents in millionths
+ * of a US dollar, the tokens they read and wrote, and how many times the work went back to them.
+ * @typedef {{ time: Measure, cost: Measure, tokens: Measure, fixes: Measure }} Spending
+ */
+
+/** @type {import('./shape.js').Parse<Measure>} */
+const measure = (value, path) => {
+  const raw = record(value, path);
+  return {
+    taken: count(raw.taken, `${path}.taken`),
+    partial: flag(raw.partial, `${path}.partial`),
+    limit: nullable(count)(raw.limit, `${path}.limit`),
+  };
+};
+
+/** @type {import('./shape.js').Parse<Spending>} */
+export const spending = (value, path) => {
+  const raw = record(value, path);
+  return {
+    time: measure(raw.time_ms, `${path}.time_ms`),
+    cost: measure(raw.cost_micros, `${path}.cost_micros`),
+    tokens: measure(raw.tokens, `${path}.tokens`),
+    fixes: measure(raw.fixes, `${path}.fixes`),
+  };
+};
+
+const MICROS = 1_000_000;
+
+/** Less than this in millionths of a dollar shows no cent. */
+const CENT = 10_000;
+
+const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+
+/** @param {number} micros @returns {string} */
+const dollars = (micros) => `$${(micros / MICROS).toFixed(micros > 0 && micros < CENT ? 4 : 2)}`;
+
+/** @param {number} ms @returns {string} */
+const time = (ms) => lengthText(ms) ?? 'under a second';
+
+/**
+ * How much of its limit was taken. Where nothing is known of what was taken, only the limit is told.
+ * @param {Measure} measured
+ * @param {(amount: number) => string} write
+ * @returns {string}
+ */
+function measureWords({ taken, partial, limit }, write) {
+  if (partial && taken === 0) {
+    return limit === null ? 'unknown' : `unknown, ${write(limit)} at most`;
+  }
+  const told = `${partial ? 'at least ' : ''}${write(taken)}`;
+  return limit === null ? told : `${told} of ${write(limit)}`;
+}
+
+/**
+ * What the run took, each thing under its name.
+ * @param {Spending} spent
+ * @returns {readonly { name: string, words: string }[]}
+ */
+export const spendingWords = (spent) => [
+  { name: 'Worked', words: measureWords(spent.time, time) },
+  { name: 'Cost', words: measureWords(spent.cost, dollars) },
+  { name: 'Tokens', words: measureWords(spent.tokens, (tokens) => COMPACT.format(tokens)) },
+  { name: 'Fix rounds', words: measureWords(spent.fixes, String) },
+];

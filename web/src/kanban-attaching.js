@@ -1,0 +1,125 @@
+// @ts-check
+/**
+ * What a person chose to attach: which of the files they picked can go, what is said of the others,
+ * and what a paste brings. Pure, so each rule is proven without a page.
+ */
+
+/** The largest file the server takes, in bytes. */
+export const MOST_BYTES = 10 * 1024 * 1024;
+
+/** The most files a comment may have. */
+export const MOST_ON_NOTE = 10;
+
+const KB = 1024;
+const MB = KB * KB;
+
+/** A file as a person picked it. @typedef {{ name: string, content: Blob }} Picked */
+
+/**
+ * A file that was chosen and that the page does not show as attached yet.
+ * @typedef {object} Chosen
+ * @property {string} key by which the server knows the same sending when it is repeated
+ * @property {string} name
+ * @property {Blob} content
+ * @property {'waits' | 'sending' | 'sent' | 'refused'} standing
+ * @property {number | null} file its id once the server has it
+ * @property {string} why it did not reach the server, when it did not
+ */
+
+/**
+ * The files chosen for one place, and what is said of those left out the last time.
+ * @typedef {{ files: readonly Chosen[], leftOut: string }} Choice
+ */
+
+/** @type {Readonly<Choice>} */
+export const NOTHING_CHOSEN = Object.freeze({ files: [], leftOut: '' });
+
+/**
+ * A size as the server words it.
+ * @param {number} bytes
+ * @returns {string}
+ */
+export function sizeText(bytes) {
+  if (bytes < KB) {
+    return bytes === 1 ? '1 byte' : `${bytes} bytes`;
+  }
+  const tenths = Math.floor((bytes * 10) / MB);
+  return bytes < MB ? `${Math.floor(bytes / KB)} KB` : `${tenths % 10 === 0 ? tenths / 10 : (tenths / 10).toFixed(1)} MB`;
+}
+
+/**
+ * Why a file cannot go, in words that follow its name; `null` when it can.
+ * @param {Picked} picked
+ * @returns {string | null}
+ */
+function flaw({ content: { size } }) {
+  if (size > MOST_BYTES) {
+    return `is larger than ${sizeText(MOST_BYTES)}`;
+  }
+  return size === 0 ? 'is empty' : null;
+}
+
+/**
+ * The files chosen for a place once more are picked for it. One that cannot go is left out by name,
+ * and the rest stay.
+ * @param {Choice} choice
+ * @param {readonly Picked[]} picked
+ * @param {{ newKey: () => string, most: number }} rules `most` is how many the place takes
+ * @returns {Choice}
+ */
+export function withPicked({ files }, picked, { newKey, most }) {
+  const flaws = picked.flatMap((one) => {
+    const why = flaw(one);
+    return why === null ? [] : [`${one.name} ${why}.`];
+  });
+  const fine = picked.filter((one) => flaw(one) === null);
+  const room = Math.max(0, most - files.length);
+  const crowded = fine.slice(room).map(({ name }) => name);
+  return {
+    files: [
+      ...files,
+      ...fine.slice(0, room).map(({ name, content }) => /** @type {const} */ ({
+        key: newKey(), name: name.normalize('NFC'), content, standing: 'waits', file: null, why: '',
+      })),
+    ],
+    leftOut: [
+      ...flaws,
+      ...(crowded.length === 0 ? [] : [`${most} files are the most here, so ${crowded.join(', ')} stayed out.`]),
+    ].join(' '),
+  };
+}
+
+/** The names browsers give a picture that was copied and never had one. */
+const NAMELESS = new Set(['', 'image.png']);
+
+/** The endings of a pasted picture without a name, by its type. */
+const ENDINGS = Object.freeze({ 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' });
+
+/** @param {number} part */
+const two = (part) => String(part).padStart(2, '0');
+
+/** What a paste brings. @typedef {{ text: string, files: readonly File[] }} Pasted */
+
+/**
+ * The files a paste brings; none when it brings text. A copied part of a sheet or a page comes with a
+ * picture of it, and means its text; files copied in a file manager come with their names as the text,
+ * and mean the files.
+ * @param {Pasted} pasted
+ * @param {Date} at when, which names a picture that has no name
+ * @returns {readonly Picked[]}
+ */
+export function pastedFiles({ text, files }, at) {
+  const names = new Set(files.map(({ name }) => name));
+  const lines = text.split(/[\r\n]+/).filter((line) => line.trim() !== '');
+  if (lines.some((line) => !names.has(line.split('/').at(-1) ?? ''))) {
+    return [];
+  }
+  const time = [at.getHours(), at.getMinutes(), at.getSeconds()].map(two).join('-');
+  return files.map((content, order) => {
+    if (lines.length > 0 || !NAMELESS.has(content.name)) {
+      return { name: content.name, content };
+    }
+    const ending = Object.entries(ENDINGS).find(([type]) => type === content.type)?.[1] ?? 'png';
+    return { name: `pasted-${time}${order === 0 ? '' : `-${order + 1}`}.${ending}`, content };
+  });
+}

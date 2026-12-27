@@ -15,16 +15,18 @@ use serde::Deserialize;
 use time::OffsetDateTime;
 
 use yw_app::use_cases::{
-    HeldItem, InboxQuery, InboxView, MeView, RunQuestion, StatusView, WorktreesView,
+    HeldItem, InboxQuery, InboxView, MeView, RunQuestion, StatusView, UnreadNews, WorktreesView,
 };
 use yw_domain::worktree::HolderKind;
 
 use crate::error::ApiError;
 use crate::http::AppState;
 use crate::ui::assets::BUNDLE_HASH;
+use crate::ui::counted::Counted;
 use crate::ui::inbox::summary::{count_unread_among_people, waiting_grants};
 use crate::ui::links::{LinkContext, LinkedText, PersonView, TicketView, places};
 use crate::ui::live::latest_event;
+use crate::ui::look::Look;
 use crate::ui::moments::{Ago, Moment, Span, moment, span};
 use crate::ui::now;
 use crate::ui::session::UiSession;
@@ -46,17 +48,33 @@ const PROJECT_CHANGES: &str = "item_created item_updated dependency_added depend
      overlap_ordered footprint_changed yield_requested area_handed_over wait_withdrawn \
      claim_narrowed item_reopened worktree_taken worktree_released released_stale \
      areas_returned areas_handed_on item_changed item_moved hold_set hold_lifted note_added \
-     linked item_dropped stage_changed evidence_given item_published";
+     note_changed note_removed file_attached file_removed linked unlinked item_dropped stage_changed evidence_given \
+     item_published";
 
 /// The kinds of event that change the conversations: one started, written in, acknowledged,
 /// deleted by an admin, or removed by the daily retention.
 const MESSAGE_CHANGES: &str = "thread_started message_posted acked thread_deleted pruned";
+
+/// The kinds of event the board reads itself again on, beyond those of every screen: where the
+/// managed runs stand, and the reactions to the notes of an item its window shows.
+const BOARD_CHANGES: &str = "run_moved note_reacted";
+
+/// The kinds of event the agents' office reads itself again on, beyond those of every screen: where
+/// the managed runs stand.
+const OFFICE_CHANGES: &str = "run_moved";
+
+/// The kinds of event an item's page alone reads itself again on.
+const ITEM_PAGE_CHANGES: &str = "note_reacted";
 
 /// A screen of the pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     /// What needs the viewer now.
     Now,
+    /// The board of everybody's work.
+    Kanban,
+    /// The agents at work, in their office.
+    Agents,
     /// The claims.
     Claims,
     /// What waits to be claimed.
@@ -71,6 +89,8 @@ pub enum Screen {
     Search,
     /// One item, read-only.
     Item,
+    /// What the viewer sets for their browser, and what their machines are set to.
+    Settings,
 }
 
 impl Screen {
@@ -78,6 +98,8 @@ impl Screen {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Now => "now",
+            Self::Kanban => "kanban",
+            Self::Agents => "agents",
             Self::Claims => "claims",
             Self::Queue => "queue",
             Self::Areas => "areas",
@@ -85,6 +107,7 @@ impl Screen {
             Self::Questions => "questions",
             Self::Search => "search",
             Self::Item => "item",
+            Self::Settings => "settings",
         }
     }
 
@@ -92,6 +115,8 @@ impl Screen {
     pub const fn path(self) -> &'static str {
         match self {
             Self::Now => "/ui/",
+            Self::Kanban => "/ui/kanban",
+            Self::Agents => "/ui/agents",
             Self::Claims => "/ui/claims",
             Self::Queue => "/ui/queue",
             Self::Areas => "/ui/areas",
@@ -99,6 +124,7 @@ impl Screen {
             Self::Questions => "/ui/questions",
             Self::Search => "/ui/search",
             Self::Item => "/ui/items",
+            Self::Settings => "/ui/settings",
         }
     }
 
@@ -106,6 +132,8 @@ impl Screen {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Now => "Now",
+            Self::Kanban => "Kanban",
+            Self::Agents => "Agents",
             Self::Claims => "Claims",
             Self::Queue => "Queue",
             Self::Areas => "Areas",
@@ -113,6 +141,23 @@ impl Screen {
             Self::Questions => "Questions",
             Self::Search => "Search",
             Self::Item => "Item",
+            Self::Settings => "Settings",
+        }
+    }
+
+    /// The letter that goes to the screen after `g`; none for a screen the rail has no link to.
+    pub const fn letter(self) -> Option<char> {
+        match self {
+            Self::Now => Some('n'),
+            Self::Kanban => Some('k'),
+            Self::Agents => Some('a'),
+            Self::Claims => Some('c'),
+            Self::Queue => Some('q'),
+            Self::Areas => Some('r'),
+            Self::Inbox => Some('i'),
+            Self::Questions => Some('u'),
+            Self::Settings => Some('s'),
+            Self::Search | Self::Item => None,
         }
     }
 
@@ -120,23 +165,57 @@ impl Screen {
     pub const fn has_inspector(self) -> bool {
         !matches!(
             self,
-            Self::Now | Self::Questions | Self::Search | Self::Item
+            Self::Now
+                | Self::Kanban
+                | Self::Agents
+                | Self::Questions
+                | Self::Search
+                | Self::Item
+                | Self::Settings
         )
+    }
+
+    /// Whether a script of its own draws the screen and keeps it current, so the refresh that
+    /// swaps the other screens' regions leaves its region as it is.
+    pub const fn draws_itself(self) -> bool {
+        matches!(self, Self::Kanban | Self::Agents | Self::Settings)
+    }
+
+    /// The kinds of event that change this screen alone, and nothing the rail shows.
+    const fn own_changes(self) -> &'static str {
+        match self {
+            Self::Kanban => BOARD_CHANGES,
+            Self::Agents => OFFICE_CHANGES,
+            Self::Item => ITEM_PAGE_CHANGES,
+            Self::Now
+            | Self::Claims
+            | Self::Queue
+            | Self::Areas
+            | Self::Inbox
+            | Self::Questions
+            | Self::Search
+            | Self::Settings => "",
+        }
     }
 }
 
-/// The kinds of event after which a screen reads itself again, space separated, each once: those
-/// that change the claims, the rest of the project and the conversations. Every screen takes them
-/// all, as the rail every screen carries counts the claims, what waits on Now and the unread
-/// conversations.
-fn changed_kinds() -> String {
+/// The kinds of event after which `screen` reads itself again, space separated, each once: those
+/// that change the claims, the rest of the project and the conversations, and its own. Every screen
+/// takes the first three, as the rail every screen carries counts the claims, what waits on Now and
+/// the unread conversations.
+fn changed_kinds(screen: Screen) -> String {
     let mut seen = BTreeSet::new();
-    [STATUS_CHANGES, PROJECT_CHANGES, MESSAGE_CHANGES]
-        .iter()
-        .flat_map(|kinds| kinds.split_whitespace())
-        .filter(|kind| seen.insert(*kind))
-        .collect::<Vec<_>>()
-        .join(" ")
+    [
+        STATUS_CHANGES,
+        PROJECT_CHANGES,
+        MESSAGE_CHANGES,
+        screen.own_changes(),
+    ]
+    .iter()
+    .flat_map(|kinds| kinds.split_whitespace())
+    .filter(|kind| seen.insert(*kind))
+    .collect::<Vec<_>>()
+    .join(" ")
 }
 
 /// Where a page was asked for: its address with its query, and the slot the query opens in the
@@ -190,6 +269,8 @@ pub struct Loaded {
     pub status: StatusView,
     /// The conversations with messages the member has not read.
     pub unread: InboxView,
+    /// How much news of the items they follow the member has not read.
+    pub news: UnreadNews,
     /// The viewer's run questions, including replies awaiting pickup.
     pub questions: Vec<RunQuestion>,
     /// The worktree holds of every member.
@@ -209,6 +290,8 @@ pub struct ShellView {
     pub handle: String,
     /// The session's form token.
     pub csrf: String,
+    /// How the browser wants the page drawn.
+    pub look: Look,
     /// The screen shown.
     pub screen: Screen,
     /// The rail.
@@ -231,6 +314,12 @@ pub struct MovedNotice {
 }
 
 impl ShellView {
+    /// Where a new item is written, from a screen that is not the board itself; none in a project that
+    /// can only be read.
+    pub fn new_item(&self) -> Option<&'static str> {
+        (self.moved.is_none() && self.screen != Screen::Kanban).then_some("/ui/kanban?new=1")
+    }
+
     /// The frame of a page that answers a form: the browser's address is the form's, which the
     /// page's script cannot ask for again, so no change refreshes it; the stream still tells it when
     /// the session ends.
@@ -276,7 +365,7 @@ pub enum NavCount {
     /// So many held.
     Held(usize),
     /// So many unread.
-    Unread(usize),
+    Unread(Counted),
     /// So many waiting for a look.
     Waiting(usize),
 }
@@ -394,6 +483,7 @@ pub async fn load(
         status,
         unread,
         worktrees,
+        news: state.app.news.unread(actor).await?,
         questions: if actor.role.is_person() {
             state.app.run_questions.list(actor).await?
         } else {
@@ -412,11 +502,12 @@ pub async fn load(
         project: loaded.me.project.slug.to_string(),
         handle: loaded.me.member.handle.to_string(),
         csrf: session.form_token(),
+        look: session.look(),
         screen,
         rail: RailView::of(&loaded, &links, screen, here.slot.as_deref()),
         after: loaded.after,
         address: here.address.clone(),
-        changed_kinds: changed_kinds(),
+        changed_kinds: changed_kinds(screen),
         moved: loaded.me.project.moved.as_ref().map(|moved| MovedNotice {
             to: moved.to.as_ref().map(|address| address.as_str().to_owned()),
         }),
@@ -425,13 +516,15 @@ pub async fn load(
 }
 
 impl RailView {
-    /// The rail of `screen`, with the slot `slot` open. Inbox counts what its People tab counts:
-    /// the conversations from people holding a message the viewer has not read, whoever wrote it.
+    /// The rail of `screen`, with the slot `slot` open. Inbox counts what its People and News tabs
+    /// count: the conversations from people holding a message the viewer has not read, whoever wrote
+    /// it, and the news of the items they follow.
     fn of(loaded: &Loaded, links: &LinkContext, screen: Screen, slot: Option<&str>) -> Self {
         let status = &loaded.status;
         let held_areas: BTreeSet<_> = status.holds.iter().map(|hold| &hold.area).collect();
-        let unread =
+        let talks =
             count_unread_among_people(&loaded.unread.threads, &waiting_grants(&loaded.unread));
+        let unread = Counted::from(talks) + Counted::from(loaded.news);
         let waiting_turns: Vec<_> = loaded
             .questions
             .iter()
@@ -446,6 +539,8 @@ impl RailView {
         Self {
             nav: vec![
                 entry(Screen::Now, Some(NavCount::Waiting(now::count(loaded)))),
+                entry(Screen::Kanban, None),
+                entry(Screen::Agents, None),
                 entry(
                     Screen::Claims,
                     Some(NavCount::Plain(status.live.len() + status.stale.len())),
@@ -578,8 +673,10 @@ mod tests {
             .collect()
     }
 
-    const ALL: [Screen; 8] = [
+    const ALL: [Screen; 11] = [
         Screen::Now,
+        Screen::Kanban,
+        Screen::Agents,
         Screen::Claims,
         Screen::Queue,
         Screen::Areas,
@@ -587,6 +684,7 @@ mod tests {
         Screen::Questions,
         Screen::Search,
         Screen::Item,
+        Screen::Settings,
     ];
 
     /// The kinds that change nothing a screen or the rail shows.
@@ -603,7 +701,7 @@ mod tests {
 
     #[test]
     fn every_screen_refreshes_on_every_kind_of_event_that_changes_what_it_or_the_rail_shows() {
-        let kinds = changed_kinds();
+        let kinds = changed_kinds(Screen::Kanban);
         let listed: Vec<&str> = kinds.split(' ').collect();
         let refreshing: BTreeSet<&str> = listed.iter().copied().collect();
         assert_eq!(listed.len(), refreshing.len(), "each once: {kinds}");
@@ -629,6 +727,18 @@ mod tests {
             "message_posted",
         ] {
             assert!(refreshing.contains(kind), "{kind}");
+        }
+        for screen in ALL.into_iter().filter(|screen| *screen != Screen::Kanban) {
+            let others = changed_kinds(screen);
+            let missing: Vec<&str> = (listed.iter().copied())
+                .filter(|kind| !others.split(' ').any(|other| other == *kind))
+                .collect();
+            let expected: &[&str] = match screen {
+                Screen::Item => &["run_moved"],
+                Screen::Agents => &["note_reacted"],
+                _ => &["run_moved", "note_reacted"],
+            };
+            assert_eq!(missing, expected, "{}", screen.name());
         }
     }
 

@@ -142,13 +142,15 @@ async fn start(world: &World, who: &Person, body: Value) -> u64 {
     started.body["thread"]["id"].as_u64().unwrap()
 }
 
-/// The results region of a page.
+/// The results region of a page, without the palette that every page carries after it.
 fn results(page: &Page) -> &str {
     let start = page
         .text
         .find(r#"data-region="results""#)
         .unwrap_or_else(|| panic!("no results in {}", page.text));
-    &page.text[start..]
+    let rest = &page.text[start..];
+    rest.split_once("<dialog ")
+        .map_or(rest, |(region, _)| region)
 }
 
 /// The headings of the kinds listed, in order.
@@ -417,7 +419,7 @@ async fn every_page_carries_the_palette() {
         let page = seeded.page(path).await;
         let at = page
             .text
-            .find(r#"<dialog class="pal" data-palette aria-label="Search everything">"#)
+            .find(r#"<dialog class="pal" data-palette aria-label="Search, or do something">"#)
             .unwrap_or_else(|| panic!("{path}: {}", page.text));
         assert!(
             at > page.text.find(r#"<main id="main""#).unwrap(),
@@ -425,7 +427,7 @@ async fn every_page_carries_the_palette() {
         );
         let dialog = &page.text[at..];
         assert!(dialog.contains(r#"<form method="get" action="/ui/search" role="search"><input data-palette-input name="q" type="search" role="combobox" aria-expanded="true" aria-controls="palette-results" aria-autocomplete="list" autocomplete="off""#), "{path}");
-        assert!(dialog.contains(r#"<div id="palette-results" class="pal__list" role="listbox" aria-label="Results" data-palette-results><div class="pal__hint">"#), "{path}");
+        assert!(dialog.contains(r#"<div id="palette-results" class="pal__list" role="listbox" aria-label="Results"><div role="group" aria-label="Do" data-palette-commands></div><div role="presentation" data-palette-results><div class="pal__hint">"#), "{path}");
         assert!(
             dialog.contains(
                 r#"<kbd data-kbd-mac="⌘↵" data-kbd-other="Ctrl ↵">⌘↵</kbd> open outside"#

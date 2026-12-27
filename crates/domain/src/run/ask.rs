@@ -1,0 +1,68 @@
+//! What a member asks of the machine of a run of theirs while they look at the run, and what the machine
+//! answers. An ask is about now: it waits a moment and no longer, and doing twice what it asks does no
+//! more than doing it once.
+
+use serde::{Deserialize, Serialize};
+
+use super::RunKey;
+use super::output::{OutputPart, RunOutputs, WantedOutput};
+use super::tree::RunTrees;
+use crate::ids::RunAskId;
+
+/// What is asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "want", rename_all = "snake_case")]
+pub enum RunWant {
+    /// To be told what the programs of the run printed. The list of outputs is always told.
+    Outputs {
+        /// The part of one that is wanted beside the list.
+        part: Option<WantedOutput>,
+    },
+    /// To be told in which trees its work can be looked at.
+    Trees,
+    /// To have a tree opened for the member at the commit of the run's work.
+    OpenTree,
+    /// To have that tree removed.
+    CloseTree,
+}
+
+/// One thing a member asks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunAsk {
+    /// Its id, never given to another ask.
+    pub id: RunAskId,
+    /// The run.
+    pub run: RunKey,
+    /// What is asked.
+    pub want: RunWant,
+}
+
+/// What the machine of a run answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum MachineAnswer {
+    /// The outputs.
+    Outputs {
+        /// Those it has of the run.
+        outputs: RunOutputs,
+        /// The part that was wanted; `None` when none was, and when it has no such output.
+        part: Option<OutputPart>,
+    },
+    /// The trees, as they are once the machine began what was asked.
+    Trees {
+        /// Where the run's work can be looked at.
+        trees: RunTrees,
+    },
+}
+
+impl RunWant {
+    /// Whether `answer` is one to this.
+    pub const fn is_answered_by(&self, answer: &MachineAnswer) -> bool {
+        match self {
+            Self::Outputs { .. } => matches!(answer, MachineAnswer::Outputs { .. }),
+            Self::Trees | Self::OpenTree | Self::CloseTree => {
+                matches!(answer, MachineAnswer::Trees { .. })
+            }
+        }
+    }
+}

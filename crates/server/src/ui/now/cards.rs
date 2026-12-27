@@ -706,10 +706,7 @@ mod tests {
             stale: Vec::new(),
             holds: Vec::new(),
             wide: Vec::new(),
-            ready: ReadyView {
-                ready: Vec::new(),
-                excluded: Vec::new(),
-            },
+            ready: ReadyView::default(),
             slots: Vec::new(),
             worktrees: Vec::new(),
             escalations: Vec::new(),

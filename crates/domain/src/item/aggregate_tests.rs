@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::event::{
     EventKind, EvidenceGiven, HoldLifted, HoldSet, ItemChanged, ItemDropped, ItemMoved, Linked,
-    StageChanged,
+    StageChanged, Unlinked,
 };
 use crate::ids::{HoldId, ItemId};
 use crate::item::{
@@ -49,6 +49,7 @@ fn item_at(id: u64, status: ItemStatus, stage: Stage) -> Item {
         environment: None,
         work_type: None,
         summary: Summary::parse("").unwrap(),
+        parent: None,
         rank: Rank::parse("V").unwrap(),
         holds: Vec::new(),
         stage,
@@ -63,6 +64,73 @@ fn reason(text: &str) -> ChangeReason {
 
 fn rank(text: &str) -> Rank {
     Rank::parse(text).unwrap()
+}
+
+#[test]
+fn a_link_is_taken_back_with_its_reason_unless_it_closed_one_of_the_items() {
+    for kind in LinkKind::ALL {
+        let link = Link {
+            from: ItemId(41),
+            to: ItemId(40),
+            kind,
+            by: ALICE,
+            at: at(1),
+        };
+        let why = reason("the work was split another way");
+        let taken_back = EventKind::Unlinked(Unlinked {
+            from: ItemId(41),
+            to: ItemId(40),
+            kind,
+            by: BOB,
+            reason: why.clone(),
+        });
+        let expected = match kind {
+            LinkKind::Same => Err(ItemError::LinkStays),
+            LinkKind::FollowUp
+            | LinkKind::Sibling
+            | LinkKind::Twin
+            | LinkKind::FoundAt
+            | LinkKind::Differs => Ok(taken_back),
+        };
+        assert_eq!(link.take_back(BOB, why), expected, "{kind}");
+    }
+}
+
+#[test]
+fn a_change_of_what_an_item_is_part_of_names_both_items_as_people_write_them() {
+    let mut item = item(42, ItemStatus::Open);
+    let mut change = |edit| {
+        let changes = ItemChanges {
+            parent: Some(edit),
+            ..ItemChanges::default()
+        };
+        let events = item.edit(changes, ALICE, reason("split up"), at(5));
+        let fields = events.into_iter().flat_map(|event| match event {
+            EventKind::ItemChanged(changed) => changed.changes,
+            other => panic!("not a change of its fields: {other:?}"),
+        });
+        (fields.collect::<Vec<_>>(), item.state().parent)
+    };
+    let recorded = |before: Option<&str>, after: Option<&str>| {
+        vec![FieldChange {
+            field: ItemField::Parent,
+            before: before.map(ToOwned::to_owned),
+            after: after.map(ToOwned::to_owned),
+        }]
+    };
+    assert_eq!(
+        change(FieldEdit::Set(ItemId(40))),
+        (recorded(None, Some("#40")), Some(ItemId(40)))
+    );
+    assert_eq!(
+        change(FieldEdit::Set(ItemId(41))),
+        (recorded(Some("#40"), Some("#41")), Some(ItemId(41)))
+    );
+    assert_eq!(
+        change(FieldEdit::Clear),
+        (recorded(Some("#41"), None), None)
+    );
+    assert_eq!(change(FieldEdit::Clear), (vec![], None));
 }
 
 #[test]
@@ -705,6 +773,7 @@ fn a_member_moves_a_claimed_items_stage_to_ready_for_qa_and_back_to_claimed() {
             reason: reason("verified on staging"),
             from: Stage::InReview,
             to: Stage::ReadyForQa,
+            from_tracker: false,
         })]
     );
     assert_eq!(in_review.state().stage, Stage::ReadyForQa);
@@ -768,6 +837,22 @@ fn a_guarded_stage_move_outside_its_stages_does_nothing_and_refuses_nothing() {
         .set_stage(Stage::ReadyForQa, Some(&guard), BOB, reason("qa"), at(1))
         .unwrap();
     assert_eq!(moved.len(), 1);
+    assert_eq!(in_review.state().stage, Stage::ReadyForQa);
+}
+
+#[test]
+fn a_stage_taken_from_the_board_is_nobodys_act_and_never_brings_an_item_back() {
+    let mut in_review = item_at(1, ItemStatus::Claimed, Stage::InReview);
+    let taken = in_review
+        .adopt_stage(Stage::ReadyForQa, BOB, reason("on the board"), at(1))
+        .unwrap();
+    let [moved] = taken.as_slice() else {
+        panic!("one move: {taken:?}");
+    };
+    assert_eq!(moved.done_by(), None);
+    assert_eq!(in_review.state().stage, Stage::ReadyForQa);
+    let again = in_review.adopt_stage(Stage::Claimed, BOB, reason("on the board"), at(2));
+    assert_eq!(again.unwrap(), []);
     assert_eq!(in_review.state().stage, Stage::ReadyForQa);
 }
 

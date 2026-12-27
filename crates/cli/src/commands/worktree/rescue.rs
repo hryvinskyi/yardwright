@@ -267,10 +267,13 @@ impl WorktreeGit {
         Err(self.failed("name a rescue branch"))
     }
 
+    /// What git answers to `args`. It starts no upkeep of its own behind a commit: that would clear
+    /// away the record of a worktree that is still being added.
     fn text(&self, args: &[&str], action: &str) -> Result<String, GitFailed> {
         let output = Command::new("git")
             .arg("-C")
             .arg(&self.dir)
+            .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
             .args(args)
             .output()
             .map_err(|error| {
@@ -338,6 +341,32 @@ mod tests {
             branch: "yw/rescue/worktree1-20260302T090507".to_owned(),
             untracked: untracked.iter().map(|path| (*path).to_owned()).collect(),
         }
+    }
+
+    /// Git's own upkeep clears away the record of a worktree that is still being added: here it
+    /// would do so before the commit ends.
+    #[test]
+    fn a_rescue_leaves_a_worktree_somebody_is_still_adding() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = WorktreeGit::new(dir.path());
+        let author = Author {
+            name: "Alice".to_owned(),
+            email: "alice@example.com".to_owned(),
+        };
+        let name = WorktreeName::parse("worktree1").unwrap();
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["config", "maintenance.autoDetach", "false"],
+        ] {
+            git.text(args, "make the repository").unwrap();
+        }
+        let half_made = dir.path().join(".git/worktrees/somebody");
+        std::fs::create_dir_all(&half_made).unwrap();
+        std::fs::write(dir.path().join("round.rs"), "fn round() {}\n").unwrap();
+
+        let saved = git.rescue(&name, OffsetDateTime::UNIX_EPOCH, &author);
+        assert_eq!(saved.unwrap().untracked, ["round.rs"]);
+        assert!(half_made.is_dir());
     }
 
     #[test]

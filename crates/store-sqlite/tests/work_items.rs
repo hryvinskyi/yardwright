@@ -4,6 +4,15 @@
 
 #[cfg(test)]
 mod work_items {
+    #[path = "news.rs"]
+    mod news;
+    #[path = "notes.rs"]
+    mod notes;
+    #[path = "subtasks.rs"]
+    mod subtasks;
+    #[path = "unlinking.rs"]
+    mod unlinking;
+
     use std::collections::BTreeSet;
     use std::sync::Arc;
 
@@ -32,8 +41,8 @@ mod work_items {
     use yw_domain::item::{
         ChangeReason, DropReason, Environment, ExternalRef, FieldChange, FieldEdit, HoldKind,
         HoldText, ItemError, ItemField, ItemMilestone, ItemState, ItemStatus, LiftReason, LinkKind,
-        NoteText, Priority, Reaches, Severity, SourceId, SourceStatus, Stage, Summary, Title,
-        UntilCommit, UntilItem,
+        NoteFiles, NoteText, Priority, Reaches, Severity, SourceId, SourceStatus, Stage, Summary,
+        Title, UntilCommit, UntilItem,
     };
     use yw_domain::member::{DisplayName, Role};
     use yw_domain::message::SessionLabel;
@@ -720,6 +729,7 @@ mod work_items {
                     text: NoteText::parse("Seen on the March invoices too.").unwrap(),
                     publish: false,
                     source_key: None,
+                    files: NoteFiles::default(),
                 },
             )
             .await
@@ -804,7 +814,11 @@ mod work_items {
             .map(|link| (link.from, link.to, link.kind))
             .collect();
         assert_eq!(links, [(newer, older, LinkKind::Same)]);
-        assert_eq!(tx.notes_of(world.project(), newer).await.unwrap(), [note]);
+        let kept = tx.notes_of(world.project(), newer).await.unwrap();
+        assert_eq!(
+            kept.iter().map(|kept| &kept.note).collect::<Vec<_>>(),
+            [&note]
+        );
         let edges: Vec<(ItemId, ItemId)> = tx
             .dependencies(world.project())
             .await
@@ -963,6 +977,7 @@ mod work_items {
                 reason: reason("merged, waits for a check"),
                 from: Stage::InReview,
                 to: Stage::ReadyForQa,
+                from_tracker: false,
             })),
             "{recorded:?}"
         );
@@ -1222,6 +1237,7 @@ mod work_items {
             text: NoteText::parse("Migrated from the old list.").unwrap(),
             publish: false,
             source_key,
+            files: NoteFiles::default(),
         };
         let hold = |source_key| HoldItemInput {
             item,
@@ -1310,6 +1326,7 @@ mod work_items {
                     text: NoteText::parse("A note to keep.").unwrap(),
                     publish: false,
                     source_key: None,
+                    files: NoteFiles::default(),
                 },
             )
             .await

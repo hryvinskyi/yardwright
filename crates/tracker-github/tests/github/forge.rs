@@ -43,7 +43,7 @@ const HEAD: &str = "9999999999999999999999999999999999999999";
 #[tokio::test]
 async fn the_listing_reads_newest_first_and_stops_at_the_first_pull_request_older_than_its_floor() {
     let github = GitHub::new();
-    let page = json!([
+    let mut page = json!([
         wire(
             9,
             "closed",
@@ -61,6 +61,7 @@ async fn the_listing_reads_newest_first_and_stops_at_the_first_pull_request_olde
         wire(7, "open", None, "2026-12-14T09:40:00Z", own_branch("bob/7")),
         wire(6, "open", None, "2026-12-14T09:30:00Z", own_branch("bob/6")),
     ]);
+    page[1]["draft"] = json!(true);
     github
         .fake
         .then_answer(HttpAnswer::new(200, &page.to_string()));
@@ -84,6 +85,7 @@ async fn the_listing_reads_newest_first_and_stops_at_the_first_pull_request_olde
     assert_eq!(numbers, [9, 8]);
     let merged = &listed[0];
     assert_eq!(merged.end, Some(PullEnd::Merged));
+    assert_eq!((merged.draft, listed[1].draft), (false, true));
     assert_eq!(merged.merged_at, Some(datetime!(2026-12-14 09:58:00 UTC)));
     assert_eq!(merged.head_ref, "bob/9");
     assert_eq!(merged.head_repo, Some(repo()));
@@ -178,7 +180,9 @@ fn branch(name: &str) -> BranchName {
 /// A comparison as GitHub answers it: the merge base and its committer's time, and `files`.
 fn comparison(files: Option<Value>) -> String {
     let mut shown = json!({
-        "status": "ahead",
+        "status": "diverged",
+        "ahead_by": 2,
+        "behind_by": 5,
         "merge_base_commit": {
             "sha": "4F2A91C000000000000000000000000000000000",
             "commit": { "committer": { "date": "2026-12-14T08:00:00Z" } },
@@ -223,6 +227,8 @@ async fn a_branch_is_measured_from_its_merge_base_a_rename_by_both_paths_and_thr
         CommitSha::parse("4f2a91c000000000000000000000000000000000").unwrap()
     );
     assert_eq!(measured.base_at, datetime!(2026-12-14 08:00:00 UTC));
+    let distance = measured.distance;
+    assert_eq!((distance.ahead, distance.behind), (2, 5));
     let paths: Vec<&str> = measured.paths.iter().map(|path| path.as_str()).collect();
     assert_eq!(paths, ["src/cents.rs", "src/money.rs", "src/refunds.rs"]);
     assert!(!measured.truncated);

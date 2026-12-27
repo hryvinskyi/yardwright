@@ -58,6 +58,7 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
         "events_pruned",
         Carried(&[("through", CountedOn("events"))]),
     ),
+    ("file_contents", AS_IT_IS),
     ("footprint_paths", AS_IT_IS),
     ("footprints", AS_IT_IS),
     ("grant_asks", AS_IT_IS),
@@ -65,6 +66,8 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("grants", AS_IT_IS),
     ("hook_reports", AS_IT_IS),
     ("item_evidence", AS_IT_IS),
+    ("item_files", AS_IT_IS),
+    ("item_followers", Carried(&[("since", CountedOn("events"))])),
     ("item_holds", AS_IT_IS),
     ("item_links", AS_IT_IS),
     ("item_notes", AS_IT_IS),
@@ -76,6 +79,9 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("members", AS_IT_IS),
     ("message_deliveries", AS_IT_IS),
     ("messages", AS_IT_IS),
+    ("news_opened", Carried(&[("event_id", CountedOn("events"))])),
+    ("news_read", Carried(&[("through", CountedOn("events"))])),
+    ("note_reactions", AS_IT_IS),
     ("notification_sends", LeftBehind),
     ("notifications", LeftBehind),
     ("notify_channels", LeftBehind),
@@ -86,9 +92,32 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("projects", LeftBehind),
     ("raised_messages", AS_IT_IS),
     ("reads", AS_IT_IS),
+    // The lines a run changed are for the member who runs it.
+    ("run_changes", LeftBehind),
+    ("run_items", AS_IT_IS),
+    // What a member asked of their machines is for the server those machines listen to.
+    ("run_listeners", LeftBehind),
+    ("run_orders", LeftBehind),
+    ("run_pictures", LeftBehind),
     ("run_question_deliveries", LeftBehind),
     ("run_question_opt_ins", LeftBehind),
     ("run_question_send_times", LeftBehind),
+    // What a run did and why it stopped are for the member who runs it, and an admin exports the
+    // project.
+    ("run_steps", LeftBehind),
+    ("run_words", LeftBehind),
+    // The machine a run is on goes along: by it the other server finds the one to stop the run. What
+    // the run took is for the member who runs it, as its reason is. So may its story be, and it stays
+    // behind whether it is shared or not. The step it stands on goes along like its state: every member
+    // reads both.
+    (
+        "runs",
+        Carried(&[
+            ("reason", Emptied),
+            ("spending", Emptied),
+            ("story", Emptied),
+        ]),
+    ),
     ("search_cursors", LeftBehind),
     ("session_checkouts", AS_IT_IS),
     ("sessions", AS_IT_IS),

@@ -70,7 +70,9 @@ impl Served {
             board_catalog: None,
             tracker_ingest: None,
             tracker_forge: None,
+            review_reader: None,
             pacer: Arc::new(TimerPacer),
+            files_limit: 0,
         };
         let created = InitProject::new(&deps)
             .execute(InitProjectInput {

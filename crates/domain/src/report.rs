@@ -425,7 +425,8 @@ impl DayReport {
 
 /// The id a member's yw gave the machine it runs on, once, at random: 32 lowercase hexadecimal
 /// digits (128 bits). Reports are kept per machine by it, so a machine that is renamed keeps one
-/// report a day and two machines of one name keep two. It is never shown to anyone.
+/// report a day and two machines of one name keep two. Nobody but the member themselves is ever
+/// shown it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct MachineId(String);

@@ -54,6 +54,18 @@ id_type!(
     NoteId
 );
 id_type!(
+    /// A file attached to a work item.
+    FileId
+);
+id_type!(
+    /// Something a member asked of their own machine from the browser.
+    RunOrderId
+);
+id_type!(
+    /// Something a member asked of the machine of a run of theirs while they look at the run.
+    RunAskId
+);
+id_type!(
     /// A conversation.
     ThreadId
 );

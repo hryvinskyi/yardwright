@@ -1,0 +1,205 @@
+//! The listing of the runs on this machine, each settled and told to the server on the way.
+
+use serde::Serialize;
+use tokio::sync::OnceCell;
+
+use yw_client::credentials::CredentialKey;
+use yw_client::state::StateDir;
+
+use super::super::item_files;
+use super::super::journal::Journal;
+use super::super::journal::envelope::{NewerRun, Unread};
+use super::super::journal::record::Record;
+use super::super::report::{LastWord, ReportedWork, is_unheard, settle_in_turn};
+use super::printed;
+use super::reviewed::{Seen, waits_for_a_review};
+use super::saved::principal;
+use super::telling::{
+    NewerSummary, Summary, newer_line, newer_summary, standing_line, summary, write_stages,
+};
+use crate::context::{Connection, Context};
+use crate::failure::Failure;
+
+/// A run that the listing names.
+enum Listed {
+    Run {
+        record: Box<Record>,
+        /// Whether another process is at it.
+        is_driven: bool,
+    },
+    /// One of a newer yw, which is left as it is and of which the server is told nothing.
+    Newer(NewerRun),
+}
+
+/// What a program reads of a listed run.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ListedSummary<'a> {
+    Run(Summary<'a>),
+    Newer(NewerSummary<'a>),
+}
+
+impl Listed {
+    /// The run of `journal` as it stands now; `None` when it cannot be read. Who is at it is asked
+    /// first, so that the record holds all that a process did before it ended.
+    fn now(journal: &Journal) -> Option<Self> {
+        let is_driven = journal.driver().is_some();
+        match journal.read() {
+            Ok(mut record) => {
+                if !is_driven {
+                    record.interrupt_stage();
+                }
+                Some(Self::Run {
+                    record: Box::new(record),
+                    is_driven,
+                })
+            }
+            Err(Unread::Newer(newer)) => Some(Self::Newer(newer)),
+            Err(Unread::Broken(error)) => {
+                tracing::debug!(%error, run = %journal.key(), "a run's journal could not be read");
+                None
+            }
+        }
+    }
+
+    fn summary(&self) -> ListedSummary<'_> {
+        match self {
+            Self::Run { record, .. } => ListedSummary::Run(summary(record)),
+            Self::Newer(newer) => ListedSummary::Newer(newer_summary(newer)),
+        }
+    }
+
+    fn text(&self) -> String {
+        match self {
+            Self::Run { record, is_driven } => {
+                let mut shown = standing_line(record, *is_driven);
+                shown.push('\n');
+                write_stages(&mut shown, record);
+                shown
+            }
+            Self::Newer(newer) => newer_line(newer) + "\n",
+        }
+    }
+}
+
+/// Lists the runs on this machine, settles each whose pull request was merged or closed, and tells
+/// the server where the runs stand of which it has not heard.
+///
+/// # Errors
+/// A [`Failure`] when local settings or settlement cannot be read or recorded.
+pub async fn status(ctx: &Context) -> Result<(), Failure> {
+    let locations = ctx.locations()?;
+    let scope = match ctx.checkout()? {
+        Some(checkout) => Some(CredentialKey {
+            server: checkout.config().server.clone(),
+            project: checkout.config().project.clone(),
+        }),
+        None => ctx.credentials()?.sole_key().map_err(|_| {
+            Failure::config(
+                "unreadable_credentials",
+                "The project sign-in could not be read.",
+            )
+        })?,
+    };
+    let journals = scope.map_or_else(Vec::new, |key| {
+        let state = StateDir::new(locations.state_dir(), &key);
+        Journal::all(state.runs(), &principal(ctx))
+    });
+    // Asked for by the first run that needs it, and once: a server away for one is away for all.
+    let connection = OnceCell::new();
+    let mut patience = LastWord::WITHOUT_PICTURES;
+    // The run that was told of longest ago has its turn first: one that takes all the time there is
+    // keeps the others back once.
+    let mut in_turn: Vec<&Journal> = journals.iter().collect();
+    in_turn.sort_by_cached_key(|journal| journal.last_told());
+    let mut settled = Vec::new();
+    for journal in in_turn {
+        let Ok(mut current) = journal.read() else {
+            continue;
+        };
+        if journal.driver().is_none() {
+            current.interrupt_stage();
+            item_files::clear(journal, &current);
+            printed::delete_old(journal, &current);
+        }
+        let waits = waits_for_a_review(&current);
+        let turn = waits
+            .then(|| journal.look())
+            .transpose()
+            .unwrap_or_else(|error| {
+                tracing::debug!(error = %error, "a run's pull request could not be looked at in turn");
+                None
+            })
+            .flatten();
+        // The process whose turn it is needs the hold on the run next, and says all that is due.
+        if waits && turn.is_none() {
+            continue;
+        }
+        let seen = if waits {
+            let server = connection.get_or_init(|| async { ctx.connect().await.ok() });
+            server.await.as_ref().and_then(|_| Seen::of(&current))
+        } else {
+            None
+        };
+        settled.push(journal);
+        if seen.is_none() && (patience.is_over() || !is_unheard(journal, &current)) {
+            continue;
+        }
+        // What was seen is not lost to a process that only tells the server of the run.
+        let driving = if seen.is_some() {
+            settle_in_turn(journal).await
+        } else {
+            journal.settle()
+        };
+        let driving = match driving {
+            Ok(Some(driving)) => driving,
+            Ok(None) => continue,
+            Err(error) => {
+                tracing::debug!(error = %error, "a run's journal could not be locked");
+                continue;
+            }
+        };
+        let mut record = match journal.read() {
+            Ok(record) => record,
+            Err(error) => {
+                tracing::debug!(error = %error, "a run's journal could not be read");
+                continue;
+            }
+        };
+        record.interrupt_stage();
+        let server = connection.get_or_init(|| async { ctx.connect().await.ok() });
+        if let Some(connection) = server.await {
+            if let Some(seen) = seen {
+                seen.settle(connection, journal, &mut record).await?;
+            }
+            if !patience.is_over() && is_unheard(journal, &record) {
+                patience = ReportedWork::new(connection, journal, driving).finish(patience);
+            }
+        }
+    }
+    settled.retain(|journal| journal.wants_pictures());
+    if !settled.is_empty() {
+        let server = connection.get_or_init(|| async { ctx.connect().await.ok() });
+        if let Some(connection) = server.await {
+            send_pictures(connection, settled);
+        }
+    }
+    let listed: Vec<Listed> = journals.iter().filter_map(Listed::now).collect();
+    let summaries: Vec<_> = listed.iter().map(Listed::summary).collect();
+    ctx.printer.show(&summaries, || {
+        if listed.is_empty() {
+            return "No runs on this machine.".to_owned();
+        }
+        let texts: Vec<_> = listed.iter().map(Listed::text).collect();
+        texts.join("\n")
+    });
+    Ok(())
+}
+
+/// Sends the pictures that the server waits for of the runs in `journals`, one run after the other.
+fn send_pictures(connection: &Connection, journals: Vec<&Journal>) {
+    LastWord::PICTURES.one_by_one(journals, |journal, patience| {
+        let telling = ReportedWork::to_tell(connection, journal);
+        telling.map_or(patience, |telling| telling.finish(patience))
+    });
+}

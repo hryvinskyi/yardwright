@@ -166,6 +166,60 @@ async fn a_claim_on_a_moved_project_is_refused_with_its_address_and_nothing_is_s
 }
 
 #[tokio::test]
+async fn notes_and_news_of_a_moved_project_are_read_there_and_not_changed() {
+    let team = team().await;
+    let world = &team.world;
+    let item = format!("/v1/items/{}", team.item);
+    let claim = json!({"session_id": team.session});
+    let claimed = world.post(&team.bob, &format!("{item}/claim"), claim).await;
+    assert_eq!(claimed.status, StatusCode::OK, "{}", claimed.body);
+    let written = json!({"text": "Half up."});
+    let made = world
+        .post(&team.alice, &format!("{item}/notes"), written)
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let note = format!("{item}/notes/{}", made.body["note"]["id"]);
+    team.move_away(None).await;
+    let before = team.stored().await;
+
+    let shown = world.get(&team.bob, &item).await;
+    assert_eq!(shown.body["context"]["notes"][0]["text"], "Half up.");
+    let news = world.get(&team.bob, "/v1/news").await;
+    assert_eq!(news.status, StatusCode::OK, "{}", news.body);
+    assert_eq!(news.body["news"][0]["by"], "alice", "{}", news.body);
+
+    let page = sign_in(world, &team.bob).await;
+    let page = page.get(world, "/ui/inbox?tab=news").await;
+    assert!(page.text.contains("wrote a note"), "{}", page.text);
+    assert!(!page.text.contains("/ui/news/read"), "{}", page.text);
+
+    let agree = format!("{note}/reactions/agree");
+    let follow = format!("{item}/follow");
+    let through = news.body["through"].clone();
+    for (method, path, body) in [
+        (
+            Method::PATCH,
+            note.as_str(),
+            Some(json!({"text": "Half even."})),
+        ),
+        (Method::DELETE, &note, None),
+        (Method::PUT, &agree, None),
+        (Method::DELETE, &follow, None),
+        (
+            Method::POST,
+            "/v1/news/read",
+            Some(json!({"through": through})),
+        ),
+    ] {
+        let refused = world
+            .call(method, path, Some(&team.alice.token), body)
+            .await;
+        assert_error(&refused, StatusCode::CONFLICT, "project_moved");
+    }
+    assert_eq!(team.stored().await, before);
+}
+
+#[tokio::test]
 async fn every_question_about_a_moved_project_is_answered_and_stores_nothing() {
     let team = team().await;
     team.move_away(Some("https://yw.example.com")).await;
@@ -218,7 +272,8 @@ async fn every_question_about_a_moved_project_is_answered_and_stores_nothing() {
 }
 
 #[tokio::test]
-async fn the_pages_of_a_moved_project_sign_a_member_in_show_a_conversation_and_sign_them_out() {
+async fn the_pages_of_a_moved_project_sign_a_member_in_show_a_conversation_and_a_board_to_read_and_sign_them_out()
+ {
     let team = team().await;
     team.move_away(None).await;
     let before = team.stored().await;
@@ -229,6 +284,11 @@ async fn the_pages_of_a_moved_project_sign_a_member_in_show_a_conversation_and_s
         .await;
     assert_eq!(shown.status, StatusCode::OK, "{}", shown.text);
     assert!(shown.text.contains("The totals are off."), "{}", shown.text);
+    let board = browser
+        .script(&team.world, Method::GET, "/ui/api/kanban", None)
+        .await;
+    assert_eq!(board.status, StatusCode::OK, "{}", board.body);
+    assert_eq!(board.body["writable"], false);
     assert_eq!(team.stored().await, before);
 
     let out = browser
@@ -243,8 +303,11 @@ async fn the_pages_of_a_moved_project_sign_a_member_in_show_a_conversation_and_s
 /// The notice a page of a moved project carries: the sentence, and the link it ends with.
 const MOVED_SENTENCE: &str = "Here it can only be read.";
 
+/// Where a page's script finds the form of a new item.
+const NEW_ITEM: &str = r#"data-new-item="/ui/kanban?new=1""#;
+
 #[tokio::test]
-async fn a_screen_of_a_moved_project_says_so_and_links_to_where_it_moved_when_that_is_known() {
+async fn a_screen_of_a_moved_project_says_so_links_to_where_it_moved_and_offers_no_new_item() {
     let team = team().await;
     let browser = sign_in(&team.world, &team.bob).await;
     let screens = ["/ui/".to_owned(), format!("/ui/inbox/{}", team.thread)];
@@ -255,6 +318,7 @@ async fn a_screen_of_a_moved_project_says_so_and_links_to_where_it_moved_when_th
         assert!(page.text.contains("Signed in as bob"), "{path}");
         assert!(!page.text.contains("This project moved"), "{path}");
         assert!(!page.text.contains("Open it there"), "{path}");
+        assert!(page.text.contains(NEW_ITEM), "{path}: {}", page.text);
     }
 
     team.move_away(None).await;
@@ -269,6 +333,7 @@ async fn a_screen_of_a_moved_project_says_so_and_links_to_where_it_moved_when_th
             page.text
         );
         assert!(!page.text.contains("Open it there"), "{path}");
+        assert!(!page.text.contains(NEW_ITEM), "{path}: {}", page.text);
     }
 
     team.move_away(Some("https://yw.example.com:8443")).await;

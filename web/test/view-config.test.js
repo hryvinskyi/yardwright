@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ContractError } from '../src/events.js';
+import { ContractError } from '../src/shape.js';
 import { countLabel, isLocalPath, parseThreadConfig } from '../src/view-config.js';
 
 const thread = {

@@ -16,7 +16,7 @@ fn a_question_hold_can_be_recorded_and_lifted_when_item_holds_are_truncated() {
     write(&lab.bin, "ask-implement", "");
     let started = succeeded(lab.yw(&["run", &reference]));
     let key = Lab::key(&started);
-    assert!(text(&started.stdout).contains("waits for your answer"));
+    assert!(text(&started.stdout).contains("not known to be on its item, resume to put it there"));
 
     let client = Client::new(
         ServerUrl::parse(&lab.server.url()).unwrap(),
@@ -36,6 +36,7 @@ fn a_question_hold_can_be_recorded_and_lifted_when_item_holds_are_truncated() {
                     &HoldRequest {
                         until: HoldUntil::NeedsPerson {},
                         text: format!("Wait for decision {n}: {}", "x".repeat(165)),
+                        key: None,
                     },
                 )
                 .await
@@ -149,9 +150,13 @@ fn a_recorded_answer_cannot_be_replaced_and_the_same_text_is_allowed_on_another_
 fn remote_answers_continue_a_run_through_two_questions() {
     let lab = lab(true);
     let item = lab.item(108, "Skip refunds of zero");
-    write(&lab.bin, "ask-implement", "");
+    let offers = r#"[{"question":"Which fee?","choices":["None","The usual one"]}]"#;
+    write(&lab.bin, "ask-implement", offers);
     let child = remote_watcher(&lab, &["run", "--wait-for-answers", &item]);
-    let key = run_of(&question_note(&lab, &item, 1));
+    let note = question_note(&lab, &item, 1);
+    let asked = "asks:\n1. Which fee?\n   a) None\n   b) The usual one\n\nAnswer with";
+    assert!(note.contains(asked), "{note}");
+    let key = run_of(&note);
     write(&lab.bin, "ask-implement", "");
     record_remote_answer(&lab, &item, &key, 1, "The fee should be zero.");
     question_note(&lab, &item, 2);
@@ -246,6 +251,20 @@ fn question_note(lab: &Lab, item: &str, turn: u32) -> String {
     }
 }
 
+/// Answers `run` here. Its question is on the server a moment before the process that asked it lets
+/// the run go, and the answer is given again until then.
+fn answered_by_hand(lab: &Lab, run: &str, answer: &str) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let answered = lab.yw(&["run", "answer", run, answer]);
+        if Instant::now() >= deadline || !text(&answered.stderr).contains("is at work in process") {
+            succeeded(answered);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+}
+
 fn record_remote_answer(lab: &Lab, item: &str, run: &str, turn: u32, text: &str) {
     use yw_client::api::RunNoteKind;
     use yw_client::server_url::ServerUrl;
@@ -302,7 +321,9 @@ fn a_question_the_server_did_not_take_is_put_on_the_item_again_while_the_run_wai
     let child = remote_watcher(&lab, &["run", "--wait-for-answers", &item]);
     let key = run_of(&question_note(&lab, &item, 1));
     record_remote_answer(&lab, &item, &key, 1, "Use a zero rate.");
-    finish_remote_watcher(child);
+    let told = text(&finish_remote_watcher(child).stdout);
+    let asked = format!("1. Is a refund of zero charged a fee?\nAnswer with yw run answer {key}");
+    assert_eq!(told.matches(&asked).count(), 1, "{told}");
     assert_eq!(lab.calls("implement"), 2);
 }
 
@@ -314,7 +335,7 @@ fn a_watcher_stays_with_a_run_that_was_answered_by_hand_and_asks_again() {
     let child = remote_watcher(&lab, &["run", "--wait-for-answers", &item]);
     let key = run_of(&question_note(&lab, &item, 1));
     write(&lab.bin, "ask-implement", "");
-    succeeded(lab.yw(&["run", "answer", &key, "Use a zero rate."]));
+    answered_by_hand(&lab, &key, "Use a zero rate.");
     question_note(&lab, &item, 2);
     record_remote_answer(&lab, &item, &key, 2, "Include the case in the tests.");
     let output = finish_remote_watcher(child);

@@ -1,20 +1,24 @@
 //! Codex started by a program, with no person at it: an order as `codex exec`, and the JSON events
 //! it prints a line each as an answer.
 //!
-//! This invocation shape requests workspace-write for implementation and read-only for review.
+//! This invocation shape requests workspace-write for implementation, and read-only for an answer
+//! in words and for review.
 //! An isolated profile is checked by the adapter before selecting or starting the program.
 //!
 //! Codex asks for a review's form only from a file, and reports no cost.
+
+use std::path::Path;
 
 use serde::Deserialize;
 use serde_json::Value;
 
 use yw_run::{
     AgentProfile, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
-    Order, ProfileError, REVIEW_SCHEMA, Said, Work, read_report, read_review,
+    Order, ProfileError, REVIEW_SCHEMA, Said, StepReader, Work, read_report, read_review,
 };
 
 use crate::Codex;
+use crate::steps::Steps;
 
 /// What `codex exec` says nobody need be asked about.
 const NEVER_ASK: &str = "approval_policy=\"never\"";
@@ -117,7 +121,7 @@ impl AgentProgram for Codex {
     #[cfg(unix)]
     fn isolation(
         &self,
-        directory: &std::path::Path,
+        directory: &Path,
         lookup: &dyn Fn(&str) -> Option<std::ffi::OsString>,
         timeout: std::time::Duration,
     ) -> Result<Option<yw_run::AgentIsolation>, yw_run::AgentIsolationError> {
@@ -128,7 +132,7 @@ impl AgentProgram for Codex {
         profile.validate_effort(&["none", "minimal", "low", "medium", "high", "xhigh"])
     }
 
-    fn invocation(&self, order: &Order<'_>) -> Invocation {
+    fn invocation(&self, order: &Order<'_>, _options: &[&'static str]) -> Invocation {
         let mut arguments: Vec<Argument> = vec!["exec".into()];
         if let Some(session) = order.work.session() {
             arguments.extend(["resume".into(), session.id.clone().into()]);
@@ -162,7 +166,10 @@ impl AgentProgram for Codex {
             Work::Implement { session: None, .. } => {
                 arguments.extend(["--sandbox", "workspace-write"].map(Argument::from));
             }
-            Work::Review => {
+            Work::Answer { session: Some(_) } => {
+                arguments.extend(["-c", "sandbox_mode=\"read-only\""].map(Argument::from));
+            }
+            Work::Answer { session: None } | Work::Review => {
                 arguments.extend(["--sandbox", "read-only"].map(Argument::from));
             }
         }
@@ -176,7 +183,9 @@ impl AgentProgram for Codex {
             ]);
         }
         let (name, schema) = match order.work {
-            Work::Implement { .. } => ("implement-schema.json", IMPLEMENT_SCHEMA),
+            Work::Implement { .. } | Work::Answer { .. } => {
+                ("implement-schema.json", IMPLEMENT_SCHEMA)
+            }
             Work::Review => ("review-schema.json", REVIEW_SCHEMA),
         };
         arguments.extend([
@@ -207,6 +216,10 @@ impl AgentProgram for Codex {
         }
     }
 
+    fn steps(&self, tree: &Path) -> Box<dyn StepReader> {
+        Box::new(Steps::in_tree(tree))
+    }
+
     fn without_hooks(&self) -> &'static str {
         "Codex runs no hook nobody approved, and says nothing of it: start codex once, approve yw's \
          hooks in /hooks, and run the item again."
@@ -229,8 +242,10 @@ fn said(order: &Order<'_>, exit: &Exit, told: Told) -> Said {
         }
     }
     match order.work {
-        Work::Implement { .. } => read_report(told.last.as_deref().unwrap_or_default())
-            .unwrap_or_else(|error| Said::Broken(error.to_string())),
+        Work::Implement { .. } | Work::Answer { .. } => {
+            read_report(told.last.as_deref().unwrap_or_default())
+                .unwrap_or_else(|error| Said::Broken(error.to_string()))
+        }
         Work::Review => match told.last {
             None => Said::Broken("Codex ended its review without a verdict".to_owned()),
             Some(text) => match read_review(&text) {
@@ -279,6 +294,7 @@ mod tests {
             work,
             budget: None,
             profile: &AgentProfile::DEFAULT,
+            readable: &[],
         }
     }
 
@@ -430,10 +446,13 @@ mod tests {
             id: "t-1".to_owned(),
             cost: None,
         };
-        let invocation = Codex.invocation(&order(Work::Implement {
-            session: Some(&session),
-            commands: &[],
-        }));
+        let invocation = Codex.invocation(
+            &order(Work::Implement {
+                session: Some(&session),
+                commands: &[],
+            }),
+            &[],
+        );
         let args = texts(&invocation);
         assert!(args.starts_with(&["exec", "resume", "t-1"]));
         assert!(args.contains(&"approval_policy=\"never\""));
@@ -444,7 +463,7 @@ mod tests {
 
     #[test]
     fn a_reviewer_writes_nothing_and_answers_in_the_reviews_form() {
-        let invocation = Codex.invocation(&order(Work::Review));
+        let invocation = Codex.invocation(&order(Work::Review), &[]);
         assert!(
             texts(&invocation)
                 .windows(2)
@@ -454,5 +473,34 @@ mod tests {
             name: "review-schema.json",
             content: REVIEW_SCHEMA.to_owned(),
         }));
+    }
+
+    #[test]
+    fn an_agent_that_only_answers_writes_nothing_also_in_a_thread_that_could() {
+        let session = AgentSession {
+            id: "t-1".to_owned(),
+            cost: None,
+        };
+        for (session, begins, rights) in [
+            (None, &["exec", "--json"][..], ["--sandbox", "read-only"]),
+            (
+                Some(&session),
+                &["exec", "resume", "t-1"][..],
+                ["-c", "sandbox_mode=\"read-only\""],
+            ),
+        ] {
+            let work = Work::Answer { session };
+            let invocation = Codex.invocation(&order(work), &[]);
+            let args = texts(&invocation);
+            assert!(args.starts_with(begins), "{args:?}");
+            assert!(args.windows(2).any(|args| args == rights), "{args:?}");
+            assert!(!args.iter().any(|arg| arg.contains("workspace-write")));
+            assert!(invocation.arguments.contains(&Argument::File {
+                name: "implement-schema.json",
+                content: IMPLEMENT_SCHEMA.to_owned(),
+            }));
+            let events = with_report(include_str!("../unattended/success.jsonl"));
+            assert!(matches!(read(work, true, &events).said, Said::Done(_)));
+        }
     }
 }

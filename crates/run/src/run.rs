@@ -1,72 +1,28 @@
 //! A run and the steps it goes through.
 
-use std::path::PathBuf;
+mod answers;
+mod given;
+mod place;
+mod workplace;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
-use yw_domain::radar::BranchName;
+use yw_domain::item::SendingKey;
 use yw_domain::review::PrRef;
+use yw_domain::run::RunKey;
+use yw_domain::run::questions::Questions;
+use yw_domain::run::words::SaidToRun;
 
 use crate::limits::{Limit, Limits, Spent};
 use crate::outcome::{Checks, Decision, Review};
-use crate::report::Questions;
 use crate::state::{Assignment, Failure, State, Unfinished};
 
-/// A run's key: made on the machine it runs on, given to its agents in their environment, and the
-/// name of its directory there.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct RunKey(String);
-
-/// Why a text is not a run's key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum RunKeyError {
-    /// The text is not 1 to 32 lowercase letters, digits and `-`, starting with a letter or digit.
-    #[error(
-        "a run's key is 1 to 32 lowercase letters, digits and '-', starting with a letter or digit"
-    )]
-    Malformed,
-}
-
-impl RunKey {
-    /// The longest key, in characters.
-    pub const MAX_CHARS: usize = 32;
-
-    /// Parses a key.
-    ///
-    /// # Errors
-    /// [`RunKeyError::Malformed`] for a text that could not be a file name everywhere.
-    pub fn parse(text: &str) -> Result<Self, RunKeyError> {
-        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
-        if text.len() <= Self::MAX_CHARS
-            && text.starts_with(plain)
-            && text.chars().all(|c| plain(c) || c == '-')
-        {
-            Ok(Self(text.to_owned()))
-        } else {
-            Err(RunKeyError::Malformed)
-        }
-    }
-
-    /// The key as text.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// Where a run's work is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Workplace {
-    /// The directory of its tree.
-    pub tree: PathBuf,
-    /// The branch the work is on.
-    pub branch: BranchName,
-    /// The commit the work starts from.
-    pub base: CommitSha,
-}
+pub use answers::{StepAnswer, Verdict};
+use place::{Following, OwnChecks};
+pub use workplace::{Bringing, Conflict, Workplace};
 
 /// What happened to a run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,14 +31,34 @@ pub enum Step {
     Assigned(Workplace),
     /// Its tree and its claim are ready.
     Prepared(Workplace),
-    /// The agent finished.
+    /// The agent finished its work on the files.
     Implemented,
+    /// The agent of a step that answers gave its answer.
+    Explained {
+        /// The answer. One that says nothing is that of an agent which ended before its answer.
+        text: String,
+        /// What the person who runs it said meanwhile.
+        said: Option<SaidToRun>,
+    },
+    /// The agent did what the person who runs it said and changed nothing its pull request shows:
+    /// they only asked.
+    LeftAsItWas,
     /// The agent ended before its answer: its provider broke off, or the machine slept.
     CutOff,
     /// The agent asks these before it can go on.
     Asked(Questions),
     /// The person who runs it answered the questions, in these words.
     Answered(String),
+    /// The person who runs it said this to the agent, unasked.
+    Told(SaidToRun),
+    /// The pull request was theirs already, and its branch is checked out here again for what they
+    /// want of it.
+    TakenUp(Box<TakenUp>),
+    /// What was to come into the branch is in it.
+    BroughtIn,
+    /// What was to come into the branch conflicts with the work in these files, and the conflicts
+    /// are in them.
+    Conflicts(Vec<Conflict>),
     /// The checks ran.
     Checked(Checks),
     /// The reviewer answered, and left the work as it was.
@@ -109,6 +85,17 @@ pub enum Step {
     Stopped,
 }
 
+/// A published run's branch, checked out here again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TakenUp {
+    /// Where the work goes on.
+    pub place: Workplace,
+    /// What the person who runs it said, beside what the run had written down and not worked on.
+    pub said: Option<SaidToRun>,
+    /// What comes into the branch before anything else.
+    pub brings: Option<Bringing>,
+}
+
 impl Step {
     /// What happened, as a refusal names it.
     pub(crate) const fn name(&self) -> &'static str {
@@ -116,9 +103,15 @@ impl Step {
             Self::Assigned(_) => "assigned",
             Self::Prepared(_) => "prepared",
             Self::Implemented => "implemented",
+            Self::Explained { .. } => "explained",
+            Self::LeftAsItWas => "left_as_it_was",
             Self::CutOff => "cut_off",
             Self::Asked(_) => "asked",
             Self::Answered(_) => "answered",
+            Self::Told(_) => "told",
+            Self::TakenUp(_) => "taken_up",
+            Self::BroughtIn => "brought_in",
+            Self::Conflicts(_) => "conflicts",
             Self::Checked(_) => "checked",
             Self::Reviewed(_) => "reviewed",
             Self::Recheck => "recheck",
@@ -166,8 +159,14 @@ pub struct Run {
     checks: Option<Checks>,
     #[serde(default)]
     checked_head: Option<CommitSha>,
+    /// What the commands of a step's own said of the work since the required checks did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    own_checks: Option<OwnChecks>,
     review: Option<Review>,
-    /// How many times the agent asked.
+    /// The latest answer of each step whose answer a person reads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    step_answers: Vec<StepAnswer>,
+    /// How many times the run asked its person: a question of the agent, or an approval.
     #[serde(default)]
     asked: u32,
     /// The questions it asked last and their answer, until it worked on them.
@@ -175,6 +174,22 @@ pub struct Run {
     exchange: Option<Exchange>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     clarifications: Vec<Exchange>,
+    /// What the person who runs it said, until the agent worked on it, and again when that work was
+    /// cut short.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    told: Vec<SaidToRun>,
+    /// What they said and the agent worked on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    heard: Vec<SaidToRun>,
+    /// How many of the last of those the work is for that its pull request does not show yet.
+    #[serde(default)]
+    unshown: usize,
+    /// Whether the agent works because of what they said, and not of what a check or a review found.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    by_word: bool,
+    /// What comes into its branch, until it is in or the work ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bringing: Option<Bringing>,
     /// An agent started and its answer has not been accounted for.
     #[serde(default)]
     agent_in_flight: bool,
@@ -191,6 +206,10 @@ pub struct Run {
     /// What keeps it from the work of its state, until a person has it go on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     held_up: Option<String>,
+    /// The pipeline it was told to follow and its place there; none for the usual one, where its state
+    /// tells the place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    follows: Option<Following>,
     state: State,
 }
 
@@ -209,24 +228,40 @@ impl Run {
             workplace: None,
             checks: None,
             checked_head: None,
+            own_checks: None,
             review: None,
+            step_answers: Vec::new(),
             asked: 0,
             exchange: None,
             clarifications: Vec::new(),
+            told: Vec::new(),
+            heard: Vec::new(),
+            unshown: 0,
+            by_word: false,
+            bringing: None,
             agent_in_flight: false,
             agent_head: None,
             cuts: 0,
             published: None,
             unfinished: None,
             held_up: None,
+            follows: None,
             state: State::Preparing,
         }
     }
 
     /// The run after `step`, which took `spent`.
     ///
-    /// Work that fails its checks or its review goes back to the agent while a fix round is left,
-    /// and ends the run when none is.
+    /// Its pipeline says what comes next. Work that fails its checks or its review goes back to the
+    /// agent while a fix round is left, and ends the run when none is. Whatever sends work back, it
+    /// goes to the nearest step of the agent, where the run stands or before it, and every judge
+    /// after that step judges it again. Passing to the next step of the agent uses no fix round.
+    ///
+    /// In a step that answers, the agent changes no file and its answer is its work. A person reads the
+    /// answer when they are to approve it or when the run ends with it. What they said while the agent
+    /// was at it is worked on before that, as long as a limit does not forbid it. Consent leads to the
+    /// next step; any other words go back to the answer with no fix round used, and approval of the new
+    /// answer is asked anew. A run whose pipeline has no work is [`State::Answered`] after its last step.
     ///
     /// An agent that ends before its answer is started again, [`Run::MOST_CUTS`] times in a row at
     /// most. That uses no fix round, and what the agent took counts.
@@ -240,6 +275,21 @@ impl Run {
     /// same fix rounds. Once a pull request is open the run never ends without it: work that cannot
     /// go on leaves it to a person, with [`Run::unfinished`] saying why.
     ///
+    /// What the person who runs it says goes to the agent with its next work, or is that work when it
+    /// would have none: a person asked for it, so it uses no fix round. Once the agent changed the
+    /// work, the checks and the review of it as it was no longer count. Where it changed nothing of
+    /// what the open pull request shows, they stand, and the pull request is its person's again. Once
+    /// the pull request is a person's, the run has no tree any more, or one that changed under it: its
+    /// work is taken up in a tree brought back to what the pull request shows and made ready there as
+    /// the first one was. What the person said is worked on again then when the work on it was cut
+    /// short before the pull request showed it, and not when that work used up its fix rounds.
+    ///
+    /// Work is also taken up to bring in what its base got meanwhile. Where git brings the two
+    /// together, the checks and the review run on what it made. Where it cannot, the agent settles the
+    /// conflicts: a person asked for it, so it uses no fix round until the agent leaves some of them.
+    /// It hears what the person said along with them, since that may say how, so what it made of them
+    /// is checked, reviewed and published as any change of its own, also when they only asked something.
+    ///
     /// A command held up by something other than the work leaves the run in its state, with
     /// [`Run::held_up`] saying why, so the same work is done again once a person has it go on.
     ///
@@ -248,47 +298,144 @@ impl Run {
     pub fn after(&self, step: Step, spent: Spent) -> Result<Self, StepRefused> {
         let mut next = self.clone();
         next.held_up = None;
+        next.spent = self.spent().plus(spent);
+        next.agent_in_flight = false;
         next.state = match (&self.state, step) {
             (State::Preparing, Step::Assigned(workplace)) if self.workplace.is_none() => {
                 next.workplace = Some(workplace);
                 State::Preparing
             }
-            (State::Preparing, Step::Prepared(workplace)) => {
+            (State::Preparing, Step::Prepared(workplace)) if self.bringing.is_none() => {
                 next.workplace = Some(workplace);
-                State::Implementing(Assignment::Item)
-            }
-            (state @ (State::Implementing(_) | State::Reviewing), Step::CutOff) => {
-                next.cuts += 1;
-                if next.cuts > Self::MOST_CUTS {
-                    State::Failed(Failure::AgentFailed)
+                State::Implementing(if self.published.is_some() {
+                    Assignment::Words
                 } else {
-                    state.clone()
+                    Assignment::Item
+                })
+            }
+            (State::Implementing(_) | State::Reviewing, Step::CutOff) => next.cut_off(),
+            (
+                state @ (State::Preparing | State::Implementing(Assignment::Conflicts)),
+                Step::BroughtIn,
+            ) => {
+                let Some(bringing) = next.bringing.take() else {
+                    return Err(StepRefused {
+                        state: state.name(),
+                        step: Step::BroughtIn.name(),
+                    });
+                };
+                next.work_changed_from(Some(bringing.base));
+                let is_settled = *state != State::Preparing;
+                if is_settled {
+                    next.by_word = false;
+                    next.record_what_was_heard();
+                }
+                if let Some(then) = bringing.then {
+                    next.bringing = Some(*then);
+                    State::Preparing
+                } else if is_settled {
+                    next.pass_on()
+                } else if next.told.is_empty() {
+                    next.by_word = false;
+                    next.judge_again()
+                } else {
+                    State::Implementing(Assignment::Words)
                 }
             }
-            (State::Implementing(_), Step::Implemented) => {
-                next.checks = None;
-                next.checked_head = None;
-                next.review = None;
-                next.record_clarification();
-                State::Checking
+            (
+                state @ (State::Preparing | State::Implementing(Assignment::Conflicts)),
+                Step::Conflicts(files),
+            ) => {
+                let Some(bringing) = &mut next.bringing else {
+                    return Err(StepRefused {
+                        state: state.name(),
+                        step: "conflicts",
+                    });
+                };
+                bringing.conflicts = files;
+                if *state == State::Preparing {
+                    State::Implementing(Assignment::Conflicts)
+                } else {
+                    next.back_to_the_agent(Assignment::Conflicts)
+                }
+            }
+            (State::Implementing(assignment), Step::Implemented)
+                if *assignment != Assignment::Conflicts && !self.answers_in_words() =>
+            {
+                next.work_changed_from(None);
+                next.by_word = false;
+                next.record_what_was_heard();
+                next.pass_on()
+            }
+            (State::Implementing(_), Step::Explained { text, said }) if self.answers_in_words() => {
+                next.explained(text, said)
+            }
+            (state @ State::Implementing(assignment), Step::LeftAsItWas)
+                if *assignment != Assignment::Conflicts =>
+            {
+                let Some(pr) = self.published.clone().filter(|_| self.by_word) else {
+                    return Err(StepRefused {
+                        state: state.name(),
+                        step: Step::LeftAsItWas.name(),
+                    });
+                };
+                next.by_word = false;
+                next.record_what_was_heard();
+                next.unshown = 0;
+                State::WaitingForPerson(pr)
             }
             (State::Implementing(_), Step::Asked(questions)) => {
-                next.record_clarification();
+                next.record_what_was_heard();
                 next.asked += 1;
                 State::WaitingForAnswer(questions)
+            }
+            (State::WaitingForAnswer(approval), Step::Answered(words))
+                if self.waits_for_approval() =>
+            {
+                next.judged(approval, words)
             }
             (State::WaitingForAnswer(questions), Step::Answered(answer)) => {
                 next.exchange = Some(Exchange {
                     questions: questions.clone(),
                     answer,
                 });
-                State::Implementing(Assignment::Answers)
+                State::Implementing(if self.bringing.is_some() {
+                    Assignment::Conflicts
+                } else {
+                    Assignment::Answers
+                })
+            }
+            (state @ (State::Preparing | State::Implementing(_)), Step::Told(said)) => {
+                next.told.push(said);
+                state.clone()
+            }
+            (
+                State::Checking
+                | State::Rechecking
+                | State::Reviewing
+                | State::Publishing
+                | State::WaitingForCi(_),
+                Step::Told(said),
+            ) if !self.tree_changed() => {
+                next.back_to_the_nearest_agent();
+                next.work_on(Some(said));
+                State::Implementing(Assignment::Words)
+            }
+            (State::WaitingForPerson(_), Step::TakenUp(up))
+                if up.said.is_some() || up.brings.is_some() || !self.told.is_empty() =>
+            {
+                next.workplace = Some(up.place);
+                next.bringing = up.brings;
+                next.agent_head = None;
+                next.back_to_the_nearest_agent();
+                next.work_on(up.said);
+                State::Preparing
             }
             (State::Checking | State::Rechecking, Step::Checked(checks)) => {
                 let passed = checks.passed();
-                next.checks = Some(checks);
+                next.keep_what_was_checked(checks);
                 if passed {
-                    State::Reviewing
+                    next.pass_on()
                 } else {
                     next.back_to_the_agent(Assignment::FailedChecks)
                 }
@@ -297,27 +444,23 @@ impl Run {
                 let decision = review.decision();
                 next.review = Some(review);
                 match decision {
-                    Decision::Approve => State::Publishing,
+                    Decision::Approve => next.pass_on(),
                     Decision::Revise => next.back_to_the_agent(Assignment::Findings),
                 }
             }
             (State::Publishing, Step::Rebased(base)) => {
-                if let Some(workplace) = &mut next.workplace {
-                    workplace.base = base;
-                }
-                next.checks = None;
-                next.checked_head = None;
-                next.review = None;
-                State::Rechecking
+                next.work_changed_from(Some(base));
+                next.judge_again()
             }
-            (State::Reviewing | State::Publishing, Step::Recheck) => {
-                next.checks = None;
-                next.checked_head = None;
-                next.review = None;
-                State::Rechecking
+            (State::Checking | State::Reviewing | State::Publishing, Step::Recheck)
+                if self.stands_on_proven_work() =>
+            {
+                next.work_changed_from(None);
+                next.judge_again()
             }
             (State::Publishing, Step::Published(pr)) => {
                 next.published = Some(pr.clone());
+                next.unshown = 0;
                 State::WaitingForPerson(pr)
             }
             (State::WaitingForPerson(pr), Step::AwaitsCi) => {
@@ -330,7 +473,7 @@ impl Run {
                 if checks.passed() {
                     State::WaitingForPerson(pr.clone())
                 } else {
-                    next.checks = Some(checks);
+                    next.keep_what_was_checked(checks);
                     next.back_to_the_agent(Assignment::RefusedOnForge)
                 }
             }
@@ -357,8 +500,6 @@ impl Run {
         if next.state != self.state {
             next.cuts = 0;
         }
-        next.spent = self.spent().plus(spent);
-        next.agent_in_flight = false;
         if let Some(limit) = next.limit_before_work() {
             next.state = State::Failed(Failure::Limit(limit));
         }
@@ -368,17 +509,71 @@ impl Run {
                 State::Stopped => Some(Unfinished::Stopped),
                 _ => None,
             };
-            if unfinished.is_some() {
+            if let Some(why) = unfinished {
                 next.state = State::WaitingForPerson(pr.clone());
+                next.bringing = None;
+                next.leave_what_was_said(&why);
                 if !next.tree_changed() {
-                    next.unfinished = unfinished;
+                    next.unfinished = Some(why);
                 }
             }
         }
         if !next.state.is_working() {
             next.held_up = None;
         }
+        if !next.state.is_open() {
+            next.leave_the_steps();
+        }
         Ok(next)
+    }
+
+    /// Counts an agent that ended before its answer: its work begins again where the run stands, or the
+    /// run ends when that happened too often in a row.
+    fn cut_off(&mut self) -> State {
+        self.cuts += 1;
+        if self.cuts > Self::MOST_CUTS {
+            State::Failed(Failure::AgentFailed)
+        } else {
+            self.state.clone()
+        }
+    }
+
+    /// Forgets what the checks and the review said, for the work is another now: on top of `base`,
+    /// when that is another one too.
+    fn work_changed_from(&mut self, base: Option<CommitSha>) {
+        if let (Some(place), Some(base)) = (&mut self.workplace, base) {
+            place.base = base;
+        }
+        self.checks = None;
+        self.checked_head = None;
+        self.own_checks = None;
+        self.review = None;
+    }
+
+    /// Makes what a person said the next work. Why the work before it was left to them counts no
+    /// longer.
+    fn work_on(&mut self, said: Option<SaidToRun>) {
+        self.told.extend(said);
+        self.by_word = true;
+        self.unfinished = None;
+    }
+
+    /// Has what the pull request does not show of what a person said worked on again, unless the work
+    /// on it was sent back as often as it may be: how it goes on from there is for them to say.
+    fn leave_what_was_said(&mut self, why: &Unfinished) {
+        let unshown = std::mem::take(&mut self.unshown);
+        if *why != Unfinished::Failed(Failure::NoRoundsLeft) {
+            let shown = self.heard.len().saturating_sub(unshown);
+            let mut again = self.heard.split_off(shown);
+            again.append(&mut self.told);
+            self.told = again;
+        }
+    }
+
+    /// Whether the agent's work is done when it leaves the published work as it is: its person said
+    /// what to do, and may only have asked.
+    pub const fn may_leave_as_it_is(&self) -> bool {
+        self.by_word && self.published.is_some()
     }
 
     /// Whether the work of its state can be done now: it still works, and nothing holds it up.
@@ -444,16 +639,6 @@ impl Run {
         self.agent_head = Some(head);
     }
 
-    /// The state of work that goes back with `assignment`: one fix round used, or the run's end
-    /// when none is left.
-    fn back_to_the_agent(&mut self, assignment: Assignment) -> State {
-        if self.fixes == self.limits.fix_rounds() {
-            return State::Failed(Failure::NoRoundsLeft);
-        }
-        self.fixes += 1;
-        State::Implementing(assignment)
-    }
-
     /// The run's key.
     pub const fn key(&self) -> &RunKey {
         &self.key
@@ -469,7 +654,7 @@ impl Run {
         self.limits
     }
 
-    /// What it took.
+    /// What it took, with an agent at work now counted as one whose usage is not known.
     pub fn spent(&self) -> Spent {
         if self.agent_in_flight {
             self.spent
@@ -477,6 +662,11 @@ impl Run {
         } else {
             self.spent
         }
+    }
+
+    /// What it took without the agent at work now, whose usage nobody knows before it ends.
+    pub const fn accounted(&self) -> Spent {
+        self.spent
     }
 
     /// Accounts for a completed stage before a checkpointed external effect, without changing
@@ -490,6 +680,11 @@ impl Run {
         self.cuts > 0
     }
 
+    /// How many agents in a row ended before their answer, since the run came to stand where it does.
+    pub const fn cuts(&self) -> u32 {
+        self.cuts
+    }
+
     /// How many fix rounds it used.
     pub const fn fixes(&self) -> u32 {
         self.fixes
@@ -500,8 +695,9 @@ impl Run {
         self.workplace.as_ref()
     }
 
-    /// What the checks said of the work as it is; none while the work is newer than they are. While
-    /// the agent fixes the work, what they said of the work it fixes.
+    /// What the required checks said of the work as it is; none while the work is newer than they are.
+    /// While the agent fixes the work, what they said of the work it fixes. The commands of a step's own
+    /// never change it.
     pub const fn checks(&self) -> Option<&Checks> {
         self.checks.as_ref()
     }
@@ -509,13 +705,6 @@ impl Run {
     /// The commit that passed the current checks, if those checks were scoped to a commit.
     pub const fn checked_head(&self) -> Option<&CommitSha> {
         self.checked_head.as_ref()
-    }
-
-    /// Records the commit proven by the successful checks that just finished.
-    pub fn record_checked_head(&mut self, head: CommitSha) {
-        if self.state == State::Reviewing && self.checks.as_ref().is_some_and(Checks::passed) {
-            self.checked_head = Some(head);
-        }
     }
 
     /// What the reviewer said of the work as checked.
@@ -557,7 +746,8 @@ impl Run {
             )
     }
 
-    /// How many times the agent asked the person who runs it.
+    /// How many times it asked the person who runs it: a question of its agent, or an approval of its
+    /// answer. It tells one of them from another.
     pub const fn asked(&self) -> u32 {
         self.asked
     }
@@ -567,10 +757,33 @@ impl Run {
         self.exchange.as_ref()
     }
 
-    fn record_clarification(&mut self) {
-        if let Some(exchange) = self.exchange.take() {
-            self.clarifications.push(exchange);
-        }
+    /// What comes into its branch now, with the conflicts its agent has to settle.
+    pub const fn bringing(&self) -> Option<&Bringing> {
+        self.bringing.as_ref()
+    }
+
+    /// What the person who runs it said and the agent has to work on, in order.
+    pub fn told(&self) -> &[SaidToRun] {
+        &self.told
+    }
+
+    /// What they said and the agent worked on, in order, for each independent review.
+    pub fn heard(&self) -> &[SaidToRun] {
+        &self.heard
+    }
+
+    /// Whether the words sent under `key` are the run's already.
+    pub fn knows(&self, key: &SendingKey) -> bool {
+        self.told
+            .iter()
+            .chain(&self.heard)
+            .any(|said| said.key == *key)
+    }
+
+    fn record_what_was_heard(&mut self) {
+        self.clarifications.extend(self.exchange.take());
+        self.unshown += self.told.len();
+        self.heard.append(&mut self.told);
     }
 
     /// Questions answered during implementation, in order, for each independent review.
@@ -581,25 +794,5 @@ impl Run {
     /// Where it stands.
     pub const fn state(&self) -> &State {
         &self.state
-    }
-}
-
-impl std::fmt::Display for RunKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl From<RunKey> for String {
-    fn from(key: RunKey) -> Self {
-        key.0
-    }
-}
-
-impl TryFrom<String> for RunKey {
-    type Error = RunKeyError;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        Self::parse(&text)
     }
 }

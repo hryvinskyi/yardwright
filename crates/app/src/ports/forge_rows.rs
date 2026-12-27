@@ -27,6 +27,9 @@ pub struct SeenPull {
     pub reported: Option<PullEnd>,
     /// Whether it merges cleanly, as yw was last told; `None` before yw was.
     pub mergeable_told: Option<bool>,
+    /// Whether it was recorded on the claims whose work it proposes since it was last opened, by
+    /// their holder or by yw.
+    pub recorded: bool,
 }
 
 /// A commit status the forge wrote, and when.

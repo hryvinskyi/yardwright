@@ -611,13 +611,7 @@ async fn a_reply_from_inbox_is_signed_from_the_web_and_one_to_no_conversation_is
         "{}",
         nowhere.text
     );
-    assert!(
-        nowhere
-            .text
-            .contains(r#"<a href="/ui/inbox" aria-current="page">Inbox"#),
-        "{}",
-        nowhere.text
-    );
+    assert!(nowhere.is_at("/ui/inbox"), "{}", nowhere.text);
     assert!(nowhere.text.contains(r#"<h1 tabindex="-1">Not found</h1>"#));
     assert!(nowhere.text.contains("There is no such page"));
     assert!(
@@ -845,9 +839,9 @@ async fn the_take_over_form_takes_a_silent_claim_and_a_refusal_shows_in_the_fram
         )
         .await;
     assert_eq!(again.status, StatusCode::CONFLICT, "{}", again.text);
+    assert!(again.is_at("/ui/claims"), "{}", again.text);
     for part in [
         r#"<aside id="rail" class="rail" data-region="rail" aria-label="Project">"#,
-        r#"<a href="/ui/claims" aria-current="page">Claims"#,
         r#"<div class="pane" data-region="list"><div class="bar-top"><h1 tabindex="-1">Not done</h1></div>"#,
         r#"<a class="banner__action" href="/ui/claims">Go back</a>"#,
         "This claim is yours; claim the item again to renew it.",

@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
+use yw_app::Actor;
 use yw_app::use_cases::{Addressees, InboxQuery, PostMessageInput, ReadTogether, StartThreadInput};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, ThreadId};
@@ -22,6 +23,7 @@ use crate::auth::Authed;
 use crate::error::ApiError;
 use crate::fields::{item_in_body, parse, parse_required, record_id_text, switch, thread_in_path};
 use crate::http::AppState;
+use crate::routes::item_work::sending_key;
 use crate::views::slots::PendingOfferView;
 use crate::views::{
     DeliverableView, GrantAskView, MessageView, NoSessionAtWorkView, ThreadSummaryView, ThreadView,
@@ -39,6 +41,7 @@ pub struct StartBody {
     body: Option<String>,
     importance: Option<String>,
     ack_required: Option<bool>,
+    key: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -46,6 +49,7 @@ struct StartedAnswer {
     thread: ThreadView,
     message: MessageView,
     no_session_at_work: Vec<NoSessionAtWorkView>,
+    existing: bool,
 }
 
 /// Starts a thread with its first message, addressed either to the members `to` names by handle
@@ -53,7 +57,8 @@ struct StartedAnswer {
 /// about, `label` the session label it is signed with, `importance` and `ack_required` what the
 /// first message asks of its recipients. Answers `201` with both and `no_session_at_work`: the
 /// members it names none of whose sessions was seen within the last hour, each with whether they
-/// hold a live claim. The message is sent all the same.
+/// hold a live claim. The message is sent all the same. A `key` the caller gave an earlier
+/// conversation answers that one with `200`, and nothing is sent.
 ///
 /// # Errors
 /// `forbidden` for an integration; `not_found` for an unknown recipient or item;
@@ -78,13 +83,37 @@ pub async fn start(
         importance: importance(body.importance.as_deref())?,
         ack_required: body.ack_required.unwrap_or(false),
     };
-    let started = state.app.start_thread.execute(&actor, input).await?;
+    start_with(&state, &actor, input, body.key.as_deref()).await
+}
+
+/// Starts the thread `input` describes, under the key `key` spells when it is given, and answers as
+/// `POST /v1/threads` does.
+///
+/// # Errors
+/// `invalid_request` for a text that is no key; the answer for the use case's failure.
+pub async fn start_with(
+    state: &AppState,
+    actor: &Actor,
+    input: StartThreadInput,
+    key: Option<&str>,
+) -> Result<Response, ApiError> {
+    let start = &state.app.start_thread;
+    let started = match sending_key(key, false)? {
+        Some(key) => start.execute_sent(actor, input, &key).await?,
+        None => start.execute(actor, input).await?,
+    };
+    let status = if started.existing {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
     let answer = StartedAnswer {
         thread: ThreadView::of(started.thread),
         message: MessageView::of(started.message),
         no_session_at_work: NoSessionAtWorkView::all(started.no_session_at_work),
+        existing: started.existing,
     };
-    Ok(reply(StatusCode::CREATED, &answer))
+    Ok(reply(status, &answer))
 }
 
 /// The importance a body names; `normal` when it names none.

@@ -3,8 +3,7 @@
 //! has yw write the standing one, which says how long the claim showed no sign of work. A refusal
 //! is shown in the frame of Claims.
 //!
-//! The browser is one of the person's sessions: the take-over is made from their session labelled
-//! `web` on the host `web`, registered on first use and reused afterwards.
+//! The take-over is made from the person's [browser session](crate::ui::web_session).
 //!
 //! The form names the page to return to: a path of this service, such as the claim with the list's
 //! filter. No value, or anything else — an address of another site, one a browser would read as
@@ -18,9 +17,8 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Deserialize;
 
-use yw_app::use_cases::{RegisterSessionInput, TakeOverInput};
-use yw_domain::message::{Body, SessionLabel};
-use yw_domain::session::{AgentLabel, HostName};
+use yw_app::use_cases::TakeOverInput;
+use yw_domain::message::Body;
 
 use crate::error::ApiError;
 use crate::fields::{item_in_path, parse_unless_blank};
@@ -30,11 +28,7 @@ use crate::ui::render::see_other;
 use crate::ui::session::{PageSession, UiSession};
 use crate::ui::shell::Screen;
 use crate::ui::signed_page;
-
-/// The host, label and agent of the browser's session.
-const WEB_HOST: &str = "web";
-const WEB_LABEL: &str = "web";
-const WEB_AGENT: &str = "browser";
+use crate::ui::web_session::browser_session;
 
 /// The fields of the take-over form.
 #[derive(Deserialize)]
@@ -99,7 +93,7 @@ pub async fn take_over(
     }
 }
 
-/// Registers the browser's session and makes the take-over from it.
+/// Makes the take-over from the person's browser session.
 async fn take(
     state: &AppState,
     session: &UiSession,
@@ -107,13 +101,7 @@ async fn take(
     reason: Option<Body>,
 ) -> Result<(), ApiError> {
     let actor = session.actor();
-    let input = RegisterSessionInput {
-        host: HostName::parse(WEB_HOST).map_err(|_| ApiError::internal())?,
-        label: SessionLabel::parse(WEB_LABEL).map_err(|_| ApiError::internal())?,
-        agent: AgentLabel::parse(WEB_AGENT).map_err(|_| ApiError::internal())?,
-        push: false,
-    };
-    let browser = state.app.register_session.execute(actor, input).await?;
+    let browser = browser_session(state, actor).await?;
     state
         .app
         .take_over
@@ -121,7 +109,7 @@ async fn take(
             actor,
             TakeOverInput {
                 item,
-                session: browser.id,
+                session: browser,
                 areas: Vec::new(),
                 reason,
                 kind: None,

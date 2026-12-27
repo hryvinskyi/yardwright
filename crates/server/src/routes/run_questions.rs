@@ -89,7 +89,7 @@ pub async fn answer(
     state
         .app
         .run_questions
-        .answer(&actor, item, &question, &body.answer)
+        .answer(&actor, item, &question, body.answer.into())
         .await?;
     Ok(reply(StatusCode::OK, &Saved { ok: true }))
 }

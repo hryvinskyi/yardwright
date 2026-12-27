@@ -1,9 +1,9 @@
-//! What reading the outside tracker needs from it, for the two that read it on a schedule: the
-//! ingest, which reads a repository's issues and comments, its board's rows and who moved them,
+//! What reading the outside tracker needs from it. Two read it on a schedule: the ingest, which reads a repository's issues and comments, its board's rows and who moved them,
 //! a merged pull request's merge commit, its deployments and whether a commit reached one; and
 //! the forge, which reads a repository's pull requests, one pull request with whether it merges
 //! cleanly and the files it changed, what a branch changes against its base, a repository's
-//! default branch, the full name of a commit and its workflow runs, and writes a commit status.
+//! default branch, the full name of a commit and its workflow runs, and writes a commit status. What
+//! the reviewers of a pull request say is read while a person waits for it.
 //! Every answer says what the tracker said was left of the token's allowance, and a read the
 //! tracker can answer "unchanged" is sent with the version tag of the answer the caller holds.
 
@@ -11,12 +11,12 @@ use std::collections::BTreeSet;
 
 use async_trait::async_trait;
 use thiserror::Error;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::member::ExternalLogin;
 use yw_domain::paths::RelPath;
-use yw_domain::radar::BranchName;
+use yw_domain::radar::{BaseDistance, BranchName};
 use yw_domain::settings::Board;
 use yw_domain::tracker::{
     AllowanceLeft, CommitStatus, IssueNumber, PullEnd, STATUS_FIELD, TrackerRepo, WorkflowRun,
@@ -361,6 +361,8 @@ pub struct ForgePull {
     pub number: IssueNumber,
     /// How it ended; `None` while it is open.
     pub end: Option<PullEnd>,
+    /// Whether it is a draft: opened, and not proposed for review yet.
+    pub draft: bool,
     /// When it was merged, once it was.
     pub merged_at: Option<OffsetDateTime>,
     /// When it last changed.
@@ -409,11 +411,90 @@ pub struct BranchMeasure {
     pub base_sha: CommitSha,
     /// When that commit was committed.
     pub base_at: OffsetDateTime,
+    /// How far the branch and its base went apart.
+    pub distance: BaseDistance,
     /// The paths the branch changes, both paths of a rename, at most
     /// [`FootprintReport::MAX_PATHS`](yw_domain::radar::FootprintReport::MAX_PATHS).
     pub paths: BTreeSet<RelPath>,
     /// Whether the tracker listed fewer paths than the branch changes.
     pub truncated: bool,
+}
+
+/// The most conversations of a pull request's reviewers that are read: the ones begun last.
+pub const MOST_TALKS: u32 = 100;
+
+/// The most comments of one such conversation that are read, from its first on.
+pub const MOST_TALK_COMMENTS: u32 = 50;
+
+/// The most characters of one such comment that are read.
+pub const MOST_TALK_CHARS: usize = 8_000;
+
+/// The side of a changed line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineSide {
+    /// As the file was before the change.
+    Old,
+    /// As it is now.
+    Now,
+}
+
+/// A comment a reviewer made at a line of a pull request, or an answer to one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TalkComment {
+    /// Who wrote it; `None` when the account is gone.
+    pub author: Option<ExternalLogin>,
+    /// The first [`MOST_TALK_CHARS`] characters of its text.
+    pub body: String,
+    /// Whether its text is longer.
+    pub cut: bool,
+    /// When it was written.
+    pub at: OffsetDateTime,
+    /// Its address on the tracker.
+    pub url: String,
+}
+
+/// A conversation reviewers have at a line of a pull request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewTalk {
+    /// The file.
+    pub path: String,
+    /// The side of the line.
+    pub side: LineSide,
+    /// The line, as it stood when the conversation began if it is gone since; `None` for one about
+    /// the whole file.
+    pub line: Option<u32>,
+    /// The text of the line when the conversation began.
+    pub quote: String,
+    /// Whether somebody marked it settled.
+    pub settled: bool,
+    /// Its comments, the first one first.
+    pub comments: Vec<TalkComment>,
+}
+
+/// The conversations at the lines of a pull request.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReviewTalks {
+    /// The last of them, in the order they began.
+    pub talks: Vec<ReviewTalk>,
+    /// Whether there are others, or comments past the ones read.
+    pub more: bool,
+}
+
+/// Reads what the reviewers of a pull request say, with a member's token, while a person waits for
+/// it.
+#[async_trait]
+pub trait ReviewReader: Send + Sync {
+    /// The conversations at the lines of pull request `pull`, at most [`MOST_TALKS`] of them. The
+    /// tracker is waited for no longer than `deadline`.
+    ///
+    /// # Errors
+    /// [`TrackerError`]; [`TrackerError::Refused`] when the number names no pull request.
+    async fn review_talks(
+        &self,
+        token: &TrackerToken,
+        pull: &IssueAt,
+        deadline: Duration,
+    ) -> Result<Read<ReviewTalks>, TrackerError>;
 }
 
 /// What the forge reads from the outside tracker and writes there, with a member's token.

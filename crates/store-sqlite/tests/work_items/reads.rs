@@ -53,6 +53,7 @@ impl World {
                     text: NoteText::parse(text).unwrap(),
                     publish: false,
                     source_key: None,
+                    files: NoteFiles::default(),
                 },
             )
             .await

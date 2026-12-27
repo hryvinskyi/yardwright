@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ContractError } from '../src/events.js';
+import { ContractError } from '../src/shape.js';
 import { parseScreenConfig } from '../src/screen-config.js';
 
 const shell = {

@@ -1,0 +1,104 @@
+// @ts-check
+/**
+ * A machine that listens for its member while a case runs and answers what they ask of a run in the
+ * browser: what its programs printed, and where its work is. A case changes what it holds as it goes.
+ */
+
+import { answerAsk, hearAll } from './yw-api.js';
+
+/** How often the machine asks what is wanted of it, in milliseconds. */
+const EVERY_MS = 150;
+
+/** How large a part of an output it tells at once, in letters. */
+const PART = 256 * 1024;
+
+const CHECKOUT = '0123456789abcdef0123456789abcdef';
+
+/** The machine as it names itself, also where it reports a run. */
+export const MACHINE = Object.freeze({ id: '00000000000000000000000000000a11', host: 'alice-laptop' });
+
+/**
+ * What a program printed. The text is in letters of one byte; `isGone` when its file is not there any more.
+ * @typedef {{ number: number, program: string, stage: string, round: number, stream: string, began_at: string, ended_at: string | null, end: string | null, text: string, isGone?: boolean }} Printed
+ */
+
+/** A program that was started at 9:00, and ended five seconds later if it did. @param {number} number @param {string} text @param {Partial<Printed>} [over] @returns {Printed} */
+export function printed(number, text, over = {}) {
+  const { end = 'passed' } = over;
+  return {
+    number,
+    program: 'unit',
+    stage: 'checking',
+    round: 1,
+    stream: 'all',
+    began_at: '2026-03-02T09:00:00Z',
+    ended_at: end === null ? null : '2026-03-02T09:00:05Z',
+    end,
+    text,
+    ...over,
+  };
+}
+
+/** @param {Printed} output @param {'end' | { before: number } | { after: number }} place */
+function partOf({ number, text }, place) {
+  const to = place === 'end' ? text.length : 'before' in place ? place.before : Math.min(place.after + PART, text.length);
+  const least = Math.max(0, to - PART);
+  // A part begins at a whole line.
+  const from = place !== 'end' && 'after' in place ? place.after : least === 0 ? 0 : text.indexOf('\n', least) + 1;
+  return { number, from, to, text: text.slice(from, to) };
+}
+
+/**
+ * @typedef {object} RunMachine
+ * @property {Printed[]} outputs
+ * @property {{ own: string | null, opened: Record<string, unknown> }} trees
+ * @property {string[]} asked what was asked, in order
+ * @property {(want: string) => void} onAsk what a case does when a tree is to be opened or removed
+ * @property {() => Promise<void>} stop
+ */
+
+/**
+ * Has the machine listen until it is stopped.
+ * @param {string} baseUrl
+ * @param {string} token the member's token
+ * @param {string} run
+ * @returns {Promise<RunMachine>}
+ */
+export async function listening(baseUrl, token, run) {
+  let goesOn = true;
+  /** @type {RunMachine} */
+  const machine = {
+    outputs: [],
+    trees: { own: null, opened: { standing: 'closed', why: null } },
+    asked: [],
+    onAsk: () => {},
+    stop: async () => {
+      goesOn = false;
+      await ended;
+    },
+  };
+  const look = async () => {
+    const { asks } = await hearAll(baseUrl, token, CHECKOUT, MACHINE);
+    for (const { id, want, part } of asks) {
+      machine.asked.push(want);
+      if (want === 'outputs') {
+        const output = machine.outputs.find(({ number }) => number === part?.number);
+        await answerAsk(baseUrl, token, run, id, {
+          outputs: machine.outputs.map(({ text, isGone = false, ...one }) => ({ ...one, size: text.length, is_kept: !isGone })),
+          part: part === undefined || output === undefined || output.isGone === true ? null : partOf(output, part.place),
+        });
+      } else {
+        machine.onAsk(want);
+        await answerAsk(baseUrl, token, run, id, { trees: machine.trees });
+      }
+    }
+  };
+  await look();
+  const ended = (async () => {
+    while (goesOn) {
+      await new Promise((resolve) => setTimeout(resolve, EVERY_MS));
+      await look();
+    }
+  })();
+  return machine;
+}

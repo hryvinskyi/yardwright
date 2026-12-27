@@ -2,6 +2,9 @@
 
 #[cfg(test)]
 #[cfg(unix)]
+mod changes;
+#[cfg(test)]
+#[cfg(unix)]
 mod checks;
 #[cfg(test)]
 #[cfg(unix)]
@@ -9,6 +12,9 @@ mod forge;
 #[cfg(test)]
 #[cfg(unix)]
 mod launch;
+#[cfg(test)]
+#[cfg(unix)]
+mod opened_trees;
 #[cfg(all(test, unix))]
 mod prepared_tree;
 #[cfg(test)]

@@ -6,8 +6,8 @@ use serde::Deserialize;
 
 use yw_domain::ids::ItemId;
 
+use crate::percent::query_value;
 use crate::ui::claims::view::{Activity, ClaimView};
-use crate::ui::links::query_value;
 use crate::ui::matching::matches;
 
 /// The address of the list.

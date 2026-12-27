@@ -35,6 +35,20 @@ pub enum ItemError {
     /// The text is not a note.
     #[error("a note is 1 to 2000 characters, with no control characters but line breaks and tabs")]
     Note,
+    /// The text is not a reaction to a note.
+    #[error("a reaction is agree, done, looking or thanks")]
+    Reaction,
+    /// The text is not the name of a file.
+    #[error(
+        "a file's name is 1 to 200 bytes, not a path, with no control characters, line separators or invisible characters"
+    )]
+    FileName,
+    /// The text does not name a sending.
+    #[error("the key of a sending is 1 to 64 lowercase letters, digits or dashes")]
+    SendingKey,
+    /// The text is not a kind of file.
+    #[error("a file is png, jpeg, gif, webp, text or other")]
+    FileKind,
     /// The text is not a reason.
     #[error("a reason is one line of 1 to 300 characters")]
     Reason,
@@ -84,6 +98,9 @@ pub enum ItemError {
     /// An item cannot be linked to itself.
     #[error("an item cannot be linked to itself")]
     LinkToItself,
+    /// The link says why an item was closed.
+    #[error("a 'same' link stays: it closed one of the two items, which would not open again")]
+    LinkStays,
     /// Dropping the item would leave a claim on a dropped item.
     #[error("the item is claimed: its holder releases it before it can be dropped")]
     ClaimedItemCannotBeDropped,
@@ -141,6 +158,10 @@ impl ItemError {
             Self::ListedName => "invalid_name",
             Self::Summary => "invalid_summary",
             Self::Note => "invalid_note",
+            Self::Reaction => "invalid_reaction",
+            Self::FileName => "invalid_file_name",
+            Self::SendingKey => "invalid_sending_key",
+            Self::FileKind => "invalid_file_kind",
             Self::Reason => "invalid_reason",
             Self::Evidence | Self::EvidenceDigest => "invalid_evidence",
             Self::Environment => "invalid_environment",
@@ -153,6 +174,7 @@ impl ItemError {
             Self::RanksOutOfOrder { .. } => "ranks_out_of_order",
             Self::StageMismatch { .. } => "stage_mismatch",
             Self::LinkToItself => "link_to_itself",
+            Self::LinkStays => "link_stays",
             Self::ClaimedItemCannotBeDropped => "claimed_item_cannot_be_dropped",
             Self::ItemNotOpen { .. } => "item_not_open",
             Self::InvalidStageMove { .. } => "invalid_stage_move",

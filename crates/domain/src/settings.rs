@@ -38,7 +38,7 @@ use crate::item::{SourceStatus, SourceStatusError};
 use crate::paths::{PathGlob, PathGlobError, RelPath, RepoPath};
 use crate::pr_status::PrStatusSettings;
 use crate::protection::{ProtectedRef, ProtectedTarget, ProtectedTargetError, RefKind};
-use crate::radar::Contract;
+use crate::radar::{BranchName, Contract};
 use crate::repo::{RemoteUrl, RemoteUrlError, RepoId, RepoIdError};
 use crate::review::PrRef;
 use crate::slot::{RepoRef, SlotCatalog};
@@ -129,6 +129,14 @@ impl RepoSpec {
         self.protected_refs
             .iter()
             .any(|rule| rule.target.kind() == RefKind::Branch)
+    }
+
+    /// Whether it protects the branch of this name.
+    pub fn protects(&self, branch: &BranchName) -> bool {
+        let name = format!("refs/heads/{branch}");
+        self.protected_refs
+            .iter()
+            .any(|rule| rule.target.kind() == RefKind::Branch && rule.target.covers(&name))
     }
 
     /// Whether it protects branches and yet neither `main` nor `master`, the names a repository's

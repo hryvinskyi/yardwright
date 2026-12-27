@@ -4,26 +4,24 @@ use time::OffsetDateTime;
 use yw_domain::claim::Claim;
 use yw_domain::ids::ItemId;
 use yw_domain::message::SessionLabel;
+use yw_domain::run::RunKey;
 use yw_domain::worktree::{Holder, Silence};
 
 use crate::error::AppError;
 use crate::records::SessionRecord;
 use crate::work::Work;
 
-pub(super) fn session_run(session: &SessionRecord) -> Option<&str> {
+/// The run a session was opened for, which its label names after the machine.
+pub(super) fn session_run(session: &SessionRecord) -> Option<RunKey> {
     let (host, key) = session.label.as_str().rsplit_once('/')?;
-    let suffix = key.strip_prefix("r-")?;
-    (suffix.len() == 12
-        && suffix
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        && session
-            .host
-            .as_str()
-            .chars()
-            .take(SessionLabel::MAX_CHARS - key.len() - 1)
-            .eq(host.chars()))
-    .then_some(key)
+    let run = RunKey::parse(key).ok().filter(RunKey::is_made)?;
+    let of_this_host = session
+        .host
+        .as_str()
+        .chars()
+        .take(SessionLabel::MAX_CHARS - run.as_str().len() - 1)
+        .eq(host.chars());
+    of_this_host.then_some(run)
 }
 
 pub(super) async fn holds_item(
@@ -58,7 +56,7 @@ pub(super) async fn edit_claims(
         let owned = claims.iter().find(|claim| {
             claim.member == session.member
                 && claim.session == session.id
-                && claim.run.as_deref() == Some(run)
+                && claim.run.as_deref() == Some(run.as_str())
         });
         let item = match owned {
             Some(claim) if holds_item(work, session, claim.item, now).await? => Some(claim.item),
@@ -69,4 +67,36 @@ pub(super) async fn edit_claims(
         claims.retain(|claim| claim.member != session.member || claim.run.is_none());
     }
     Ok(claims)
+}
+
+#[cfg(test)]
+mod tests {
+    use yw_domain::session::{AgentLabel, HostName};
+
+    use super::*;
+    use crate::use_cases::testing::Env;
+    use crate::use_cases::{RegisterSession, RegisterSessionInput};
+
+    #[tokio::test]
+    async fn a_session_is_of_the_run_its_label_names_after_its_machine_and_of_none_otherwise() {
+        let env = Env::new().await;
+        let long = format!("desktop/{}", "ї".repeat(SessionLabel::MAX_CHARS - 8));
+        for (label, run) in [
+            ("desktop/r-0123456789ab", Some("r-0123456789ab")),
+            ("laptop/r-0123456789ab", None),
+            ("desktop/mcp", None),
+            (&long, None),
+        ] {
+            let input = RegisterSessionInput {
+                host: HostName::parse("desktop").unwrap(),
+                label: SessionLabel::parse(label).unwrap(),
+                agent: AgentLabel::parse("agent").unwrap(),
+                push: false,
+            };
+            let register = RegisterSession::new(&env.deps);
+            let session = register.execute(&env.bob.actor, input).await.unwrap();
+            let named = session_run(&session).map(|run| run.to_string());
+            assert_eq!(named.as_deref(), run, "{label}");
+        }
+    }
 }

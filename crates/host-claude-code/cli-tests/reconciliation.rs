@@ -81,6 +81,23 @@ fn counts(lab: &Lab) -> u64 {
 }
 
 #[test]
+fn a_run_that_a_listener_tells_of_is_waited_for() {
+    let lab = tracking_lab("delivered", true);
+    let ran = lab.yw(&["run", &lab.item(31, "Round the refund")]);
+    let key = Lab::key(&ran);
+    // As a process holds it that only settles the run: with no word of who it is.
+    let hold = fs::File::open(lab.journal(&key).with_file_name("driver")).unwrap();
+    hold.try_lock().unwrap();
+    let reconciled = std::thread::scope(|scope| {
+        let reconciling = scope.spawn(|| lab.yw(&["run", "reconcile", &key]));
+        std::thread::sleep(Duration::from_secs(2));
+        hold.unlock().unwrap();
+        reconciling.join().unwrap()
+    });
+    assert!(reconciled.status.success(), "{}", text(&reconciled.stderr));
+}
+
+#[test]
 fn a_verified_release_queues_a_label_for_each_linked_issue_once_without_a_merge() {
     let lab = tracking_lab("delivered", true);
     let first = lab.item(31, "Round the refund");

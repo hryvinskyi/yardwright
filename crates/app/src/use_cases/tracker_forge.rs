@@ -19,6 +19,15 @@
 //! is made under the reader's token, within what is left of its allowance, before the unit that
 //! stores it.
 //!
+//! An open pull request that is no draft is recorded on its author's claims on its very branch, as
+//! they would record it: nobody has to name it. That is done once for as long as it stays open, so a
+//! holder who works on again afterwards is left alone, and whichever came first, the pull request or
+//! the claim that names its branch. The first one of a claim with branches in several repositories
+//! says that more follow, so its merge does not complete the item. One from a branch the repository
+//! protects or merges into by default proposes many people's work, and is recorded on no claim; while
+//! the default branch is not known, none is recorded. A claim that changed meanwhile, so that it
+//! takes no pull request any more, leaves its pull request to the next pass.
+//!
 //! Then the pass writes, on the head of each open pull request a member opened, the commit status
 //! the server decides for the repository and its base, where the repository wants one: once per
 //! change of its state or description, under the reader's token. A status the server no longer
@@ -47,8 +56,10 @@
 //! [`MOST_STATUSES_A_PASS`]: yw_domain::tracker::MOST_STATUSES_A_PASS
 //! [`MOST_WRITES_AN_HOUR`]: yw_domain::tracker::MOST_WRITES_AN_HOUR
 
+mod default_branch;
 mod footprints;
 mod holds;
+mod proposals;
 mod pulls;
 mod record;
 mod reviews;
@@ -63,6 +74,7 @@ use yw_domain::tracker::{TrackerPass, TrackerRepo};
 
 use self::footprints::FootprintsStep;
 use self::holds::HoldsStep;
+use self::proposals::ProposalsStep;
 use self::pulls::PullsStep;
 use self::reviews::ReviewsStep;
 use self::statuses::StatusesStep;
@@ -72,7 +84,7 @@ use crate::ports::{Clock, EventNotifier, IdGen, Store, TrackerCredentials, Track
 use crate::use_cases::radar::RecordFootprint;
 use crate::use_cases::reader_pass::{PassStep, PassesReport, ReaderPasses, ReadingPass};
 use crate::use_cases::report_pr_state::ReportPrState;
-use crate::use_cases::review::ReportPr;
+use crate::use_cases::review::{ReportPr, StartReview};
 use crate::use_cases::slots::SlotRunFinished;
 
 /// Refuses an outside forge's report to a project whose tracker reads its pull requests itself.
@@ -101,6 +113,7 @@ pub(crate) struct Forge {
     reads: Arc<dyn TrackerForge>,
     credentials: Arc<dyn TrackerCredentials>,
     merges: ReportPr,
+    reviews: StartReview,
     states: ReportPrState,
     footprints: RecordFootprint,
     runs: SlotRunFinished,
@@ -117,6 +130,7 @@ impl ReadingPass for Forge {
         for tracked in tracker.repos() {
             steps.push(Box::new(PullsStep::new(self, tracked.repo.clone())));
             steps.push(Box::new(ReviewsStep::new(self, tracked.repo.clone())));
+            steps.push(Box::new(ProposalsStep::new(self, tracked.clone())));
             steps.push(Box::new(StatusesStep::new(
                 self,
                 tracked.clone(),
@@ -154,6 +168,7 @@ impl TrackerForgePass {
                 reads,
                 credentials,
                 merges: ReportPr::new(deps),
+                reviews: StartReview::new(deps),
                 states: ReportPrState::new(deps),
                 footprints: RecordFootprint::new(deps),
                 runs: SlotRunFinished::new(deps),

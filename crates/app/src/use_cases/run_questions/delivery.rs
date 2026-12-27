@@ -335,7 +335,7 @@ impl RunQuestions {
                 let Ok(turn) = RunQuestionHold::parse(&q.run, q.turn) else {
                     return Ok(reply);
                 };
-                self.record(work, member, q.item, &turn, &update.text)
+                self.record(work, member, q.item, &turn, update.text.clone().into())
                     .await?;
                 return Ok(TelegramReply::Saved);
             }

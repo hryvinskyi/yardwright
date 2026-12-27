@@ -170,13 +170,18 @@ impl Drop for Channel {
 /// The variables that opt the session into pushes.
 const OPTED_IN: &[(&str, &str)] = &[("YW_PUSH_TO_IDLE", "1")];
 
-/// Waits until the server has seen `count` requests for the event stream.
+/// Waits until the event stream was opened `count` times.
 fn streams_opened(setup: &Setup, count: usize) {
+    asked_for(setup, "/v1/events/stream", count);
+}
+
+/// Waits until the server was asked for `path` `count` times.
+fn asked_for(setup: &Setup, path: &str, count: usize) {
     let deadline = Instant::now() + WAIT;
-    while setup.server.requests_to("/v1/events/stream") < count {
+    while setup.server.requests_to(path) < count {
         assert!(
             Instant::now() < deadline,
-            "the event stream was not opened {count} times"
+            "{path} was not asked for {count} times"
         );
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -207,6 +212,16 @@ impl Setup {
     /// The pushes this session's ledger waits on, and its last showing, moved back as if their
     /// window had passed.
     fn push_window_passes(&self) {
+        let deadline = Instant::now() + WAIT;
+        while !self.pushes_move_back() {
+            assert!(Instant::now() < deadline, "no push waits in the ledger");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Moves back the pushes the ledger waits on, if there are any: one is written down just after
+    /// it went out.
+    fn pushes_move_back(&self) -> bool {
         let sessions = self.home("bob").join("state");
         let mut changed = 0;
         for ledger in files_under(&sessions) {
@@ -226,7 +241,7 @@ impl Setup {
             value["last_injection"] = json!("2000-01-01T00:00:00Z");
             std::fs::write(&ledger, serde_json::to_vec(&value).unwrap()).unwrap();
         }
-        assert!(changed > 0, "a push waits in the ledger");
+        changed > 0
     }
 }
 
@@ -323,6 +338,21 @@ fn an_urgent_message_to_a_waiting_session_is_pushed_once_and_never_asks_for_an_a
         None,
         "the channel's session claimed it first: {shown}"
     );
+}
+
+#[test]
+fn a_message_sent_before_the_event_stream_opened_is_pushed() {
+    let setup = Setup::new();
+    let api = setup.api();
+    setup.turn_ends(&api);
+    setup.server.refuse_once("GET", "/v1/events/stream");
+    let mut channel = channel_for(&setup, &api, OPTED_IN);
+    asked_for(&setup, "/v1/inbox", 1);
+    streams_opened(&setup, 1);
+
+    setup.send_urgent("alice", "bob", &api, "Hold every deploy.");
+    let pushed = channel.first_push();
+    assert_eq!(pushed["params"]["meta"]["from"], "alice", "{pushed}");
 }
 
 #[test]
@@ -556,21 +586,15 @@ fn an_unknown_host_is_refused_before_anything_is_served() {
 }
 
 #[test]
-fn the_stream_is_followed_across_a_restart_of_the_server_and_misses_nothing() {
+fn a_message_written_while_the_server_was_down_is_pushed_once_it_serves_again() {
     let setup = Setup::new();
     let api = setup.api();
     let mut channel = channel_for(&setup, &api, OPTED_IN);
     streams_opened(&setup, 1);
+    asked_for(&setup, "/v1/inbox", 1);
     setup.turn_ends(&api);
-    setup.ok(
-        "alice",
-        &api,
-        &["new", "gh:acme/api#7", "--title", "Rework the schema"],
-    );
-    std::thread::sleep(Duration::from_secs(1));
 
     setup.server.stop();
-    std::thread::sleep(Duration::from_millis(300));
     setup
         .server
         .message(
@@ -582,18 +606,6 @@ fn the_stream_is_followed_across_a_restart_of_the_server_and_misses_nothing() {
         )
         .unwrap();
     setup.server.start_again().unwrap();
-    streams_opened(&setup, 2);
-    let reopened = setup
-        .server
-        .request_log()
-        .into_iter()
-        .filter(|request| request.starts_with("GET /v1/events/stream"))
-        .nth(1)
-        .unwrap();
-    assert!(
-        reopened.to_ascii_lowercase().contains("last-event-id: "),
-        "reopened where it left off: {reopened}"
-    );
     let pushed = channel.first_push();
     assert!(
         pushed["params"]["content"]

@@ -1,0 +1,157 @@
+//! What a member asks of the machine of a run of theirs while they look at the run: what its programs
+//! printed, and the trees in which its work can be looked at. The member asks in the browser
+//! (`/ui/api/runs/{run}/asks`) and reads the answer there, which the machine gives with
+//! `PUT /v1/runs/{run}/asks/{ask}` once a listening checkout on it was given the ask.
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use yw_domain::ids::RunAskId;
+use yw_domain::run::ask::{MachineAnswer, RunWant};
+
+use crate::auth::Authed;
+use crate::error::ApiError;
+use crate::fields::{parse_required, required, run_ask_in_path, run_in_path, shaped};
+use crate::http::AppState;
+use crate::views::{Done, reply};
+
+/// What can be asked.
+const WANTS: &str = "it is 'outputs', 'trees', 'open_tree' or 'close_tree'";
+
+/// What names a part of an output.
+const WANTED: &str = "it has the 'number' of an output, from 1, and a 'place': 'end', or 'before' or 'after' a number of bytes from its beginning";
+
+/// What the outputs of a run are.
+const OUTPUTS: &str = "they are 200 at most in the order of their numbers, each with its 'number', 'program', 'stage', 'round', 'stream', 'size', 'began_at', 'ended_at' and 'end'";
+
+/// What a part of an output is.
+const PART: &str = "it has the 'number' of its output, the places 'from' and 'to' in bytes, 262144 apart at most, and the 'text' between them";
+
+/// What the trees of a run are.
+const TREES: &str = "they are the path of the run's 'own', if it has one, and the 'opened' one with its 'standing' and what belongs to that; a path is absolute, on one line and 4096 bytes at most";
+
+/// The body of `POST /ui/api/runs/{run}/asks`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AskBody {
+    want: Option<String>,
+    /// The part of an output, for `outputs`.
+    part: Option<Value>,
+}
+
+impl AskBody {
+    fn want(self) -> Result<RunWant, ApiError> {
+        let part = self.part.map(|part| shaped("part", part, WANTED));
+        let part = part.transpose()?;
+        let want = parse_required("want", self.want.as_deref(), |want| match want {
+            "outputs" => Ok(RunWant::Outputs { part }),
+            "trees" => Ok(RunWant::Trees),
+            "open_tree" => Ok(RunWant::OpenTree),
+            "close_tree" => Ok(RunWant::CloseTree),
+            _ => Err(WANTS),
+        })?;
+        if part.is_some() && !matches!(want, RunWant::Outputs { .. }) {
+            return Err(ApiError::invalid_field(
+                "part",
+                &"only an ask for 'outputs' has one",
+            ));
+        }
+        Ok(want)
+    }
+}
+
+/// The answer of `POST /ui/api/runs/{run}/asks`.
+#[derive(Serialize)]
+struct Asked {
+    /// What the answer is read under.
+    ask: RunAskId,
+}
+
+/// The body of `PUT /v1/runs/{run}/asks/{ask}`: the outputs, or the trees.
+#[derive(Deserialize)]
+pub struct AnswerBody {
+    outputs: Option<Value>,
+    part: Option<Value>,
+    trees: Option<Value>,
+}
+
+impl AnswerBody {
+    fn answer(self) -> Result<MachineAnswer, ApiError> {
+        if let Some(trees) = self.trees {
+            let trees = shaped("trees", trees, TREES)?;
+            return Ok(MachineAnswer::Trees { trees });
+        }
+        let part = self.part.map(|part| shaped("part", part, PART));
+        Ok(MachineAnswer::Outputs {
+            outputs: shaped("outputs", required("outputs", self.outputs)?, OUTPUTS)?,
+            part: part.transpose()?,
+        })
+    }
+}
+
+/// The answer of `GET /ui/api/runs/{run}/asks/{ask}`.
+#[derive(Serialize)]
+struct Read {
+    /// `None` while the machine did not answer.
+    answer: Option<MachineAnswer>,
+}
+
+/// Asks something of the machine of the viewer's run.
+///
+/// # Errors
+/// `invalid_request` for a key yw does not make and for what cannot be asked; `not_found` for a run
+/// nobody reported and for another member's; `nobody_listens` when no checkout listens on the run's
+/// machine.
+pub async fn ask(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Json<AskBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let Path(segment) = path?;
+    let run = run_in_path(&segment)?;
+    let Json(body) = body?;
+    let ask = state.app.run_asking.ask(&actor, run, body.want()?).await?;
+    Ok(reply(StatusCode::CREATED, &Asked { ask }))
+}
+
+/// What the machine answered.
+///
+/// # Errors
+/// `invalid_request` for a key yw does not make; `not_found` for an ask that is gone, was never there
+/// or is another member's.
+pub async fn read(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<(String, String)>, PathRejection>,
+) -> Result<Response, ApiError> {
+    let Path((run, ask)) = path?;
+    let (run, ask) = (run_in_path(&run)?, run_ask_in_path(&ask)?);
+    let answer = state.app.run_asking.read(&actor, &run, ask)?;
+    Ok(reply(StatusCode::OK, &Read { answer }))
+}
+
+/// Takes what the machine of the caller's run answers.
+///
+/// # Errors
+/// `forbidden` for an integration; `invalid_request` for a key yw does not make and for an answer
+/// that breaks a rule; `not_found` when nobody waits for it.
+pub async fn answer(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<(String, String)>, PathRejection>,
+    body: Result<Json<AnswerBody>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Path((run, ask)) = path?;
+    let (run, ask) = (run_in_path(&run)?, run_ask_in_path(&ask)?);
+    let Json(body) = body?;
+    let answer = body.answer()?;
+    state.app.run_asking.answer(&actor, &run, ask, answer)?;
+    Ok(reply(StatusCode::OK, &Done {}))
+}

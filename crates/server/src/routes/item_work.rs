@@ -1,5 +1,5 @@
-//! The changes a member makes to a work item — its fields, its place in the queue, its holds, notes,
-//! stage, links and evidence, and dropping it — and its history. Each route names the item by its
+//! The changes a member makes to a work item — its fields, its place in the queue, its holds, stage,
+//! links and evidence, and dropping it — and its history. Each route names the item by its
 //! local id in the path, refuses a body field it does not know, and answers what the change made.
 
 use axum::Json;
@@ -9,27 +9,29 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use time::OffsetDateTime;
 use yw_app::paging::HistoryCursor;
 use yw_app::records::SourceKey;
 use yw_app::use_cases::{
-    AddNoteInput, DependencyChange, DropItemInput, EditItemInput, EditedItem, GiveEvidenceInput,
-    HoldAsk, HoldItemInput, HoldMade, LiftHoldInput, LinkItemsInput, MoveItemInput, MoveTo,
-    PublishOutcome, RunNote, RunNoteKind, RunQuestionHold, SetStageInput,
+    DependencyChange, DropItemInput, EditItemInput, EditedItem, GiveEvidenceInput, HoldAsk,
+    HoldItemInput, HoldMade, LiftHoldInput, LinkItemsInput, MoveItemInput, MoveTo, PublishOutcome,
+    RunQuestionHold, SetStageInput, UnlinkItemsInput,
 };
 use yw_domain::commit::CommitSha;
-use yw_domain::ids::{HoldId, ItemId, NoteId};
+use yw_domain::ids::{HoldId, ItemId};
 use yw_domain::item::{
     ChangeReason, DropReason, Environment, Evidence, FieldChange, FieldEdit, HoldText, ItemState,
-    LinkKind, NoteText, Priority, Reaches, Severity, Stage, Summary, Title, UntilCommit,
+    LinkKind, Priority, Reaches, SendingKey, Severity, Stage, Summary, Title, UntilCommit,
 };
 use yw_domain::repo::RepoId;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::{hold_in_path, item_in_body, item_in_path, parse, parse_required, required};
+use crate::fields::{
+    hold_in_path, item_in_body, item_in_path, parse, parse_required, record_id_text, required,
+};
 use crate::http::AppState;
 use crate::routes::pages::{asked, fitted};
+use crate::versions::ClientReads;
 use crate::views::items::{HistoryPageView, HoldView, LIST_ANSWER_LIMIT, LinkView};
 use crate::views::tracker::IssueView;
 use crate::views::{ItemView, reply};
@@ -47,12 +49,31 @@ fn reason(text: Option<&str>) -> Result<ChangeReason, ApiError> {
 }
 
 /// The optional key of a scripted write.
-fn source_key(text: Option<&str>) -> Result<Option<SourceKey>, ApiError> {
+pub(super) fn source_key(text: Option<&str>) -> Result<Option<SourceKey>, ApiError> {
     text.map(|text| parse("source_key", text, SourceKey::parse))
         .transpose()
 }
 
-/// The body of `PATCH /v1/items/{id}`. A listed field set to `null` loses its value.
+/// The key a member gives to the sending of something new. What a script records goes under the
+/// script's own key, and takes no other.
+pub(super) fn sending_key(
+    text: Option<&str>,
+    is_scripted: bool,
+) -> Result<Option<SendingKey>, ApiError> {
+    let key = text.map(|text| parse("key", text, SendingKey::parse));
+    let key = key.transpose()?;
+    if key.is_some() && is_scripted {
+        return Err(ApiError::invalid_field(
+            "key",
+            &"what is recorded under a script's key takes no key of its sending",
+        ));
+    }
+    Ok(key)
+}
+
+/// The body of `PATCH /v1/items/{id}`. A listed field set to `null` loses its value, and a `parent`
+/// set to `null` takes the item out of what it is part of; with `only_from_parent`, `parent` changes
+/// only while the item is part of that one.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EditBody {
@@ -67,6 +88,9 @@ pub struct EditBody {
     #[serde(default, deserialize_with = "nullable")]
     work_type: Option<Option<String>>,
     summary: Option<String>,
+    #[serde(default, deserialize_with = "nullable")]
+    parent: Option<Option<u64>>,
+    only_from_parent: Option<u64>,
     reason: Option<String>,
 }
 
@@ -93,6 +117,7 @@ struct EditedView {
     environment: Option<String>,
     work_type: Option<String>,
     summary: Summary,
+    parent: Option<ItemId>,
 }
 
 impl EditedView {
@@ -107,6 +132,7 @@ impl EditedView {
             environment: state.environment.map(|name| name.as_str().to_owned()),
             work_type: state.work_type.map(|name| name.as_str().to_owned()),
             summary: state.summary,
+            parent: state.parent,
         }
     }
 }
@@ -117,7 +143,9 @@ impl EditedView {
 /// # Errors
 /// `forbidden` for an integration; `invalid_json` for a field the body does not take;
 /// `invalid_request` naming a missing reason or an invalid value; `unknown_module`,
-/// `unknown_environment` or `unknown_work_type` naming the allowed names; `not_found`.
+/// `unknown_environment` or `unknown_work_type` naming the allowed names; `own_parent` for an item
+/// made part of itself and `parent_cycle` (`409`) for one made part of its own subtask;
+/// `not_found`.
 pub async fn edit(
     State(state): State<AppState>,
     Authed(actor): Authed,
@@ -155,6 +183,19 @@ pub async fn edit(
         .summary
         .as_deref()
         .map(|text| parse("summary", text, Summary::parse))
+        .transpose()?;
+    input.parent = body
+        .parent
+        .map(|parent| {
+            parent
+                .map(|number| item_in_body("parent", Some(number)))
+                .transpose()
+                .map(|parent| parent.map_or(FieldEdit::Clear, FieldEdit::Set))
+        })
+        .transpose()?;
+    input.only_from_parent = body
+        .only_from_parent
+        .map(|number| item_in_body("only_from_parent", Some(number)))
         .transpose()?;
     let EditedItem {
         state: item,
@@ -250,6 +291,7 @@ pub struct HoldBody {
     until: Option<UntilBody>,
     text: Option<String>,
     source_key: Option<String>,
+    key: Option<String>,
 }
 
 /// What a hold waits for, tagged by `kind`.
@@ -321,8 +363,8 @@ impl DependencyView {
 }
 
 /// Holds the item until another item's work is merged or deployed, a commit is deployed, or a
-/// person lifts the hold: `201` with the hold, `200` when the key of a scripted hold names one
-/// already made. Asked to wait until another item is done, it records that the item is blocked by
+/// person lifts the hold: `201` with the hold, `200` when its `key`, or the `source_key` of a
+/// scripted hold, names one already made. Asked to wait until another item is done, it records that the item is blocked by
 /// the other and answers `200` with `recorded: "dependency"`.
 ///
 /// # Errors
@@ -337,15 +379,19 @@ pub async fn hold(
 ) -> Result<Response, ApiError> {
     let item = path_item(path)?;
     let Json(body) = body?;
+    let key = sending_key(body.key.as_deref(), body.source_key.is_some())?;
     let input = HoldItemInput {
         item,
         wait: required("until", body.until)?.wait()?,
         text: parse_required("text", body.text.as_deref(), HoldText::parse)?,
         source_key: source_key(body.source_key.as_deref())?,
     };
-    Ok(hold_reply(
-        state.app.hold_item.execute(&actor, input).await?,
-    ))
+    let hold = &state.app.hold_item;
+    let made = match key {
+        Some(key) => hold.execute_sent(&actor, input, &key).await?,
+        None => hold.execute(&actor, input).await?,
+    };
+    Ok(hold_reply(made))
 }
 
 fn hold_reply(made: HoldMade) -> Response {
@@ -466,108 +512,6 @@ pub async fn lift(
         &LiftedAnswer {
             item: lifted.item,
             hold: lifted.hold,
-        },
-    ))
-}
-
-/// The body of `POST /v1/items/{id}/notes`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NoteBody {
-    text: Option<String>,
-    publish: Option<bool>,
-    source_key: Option<String>,
-    run_note: Option<RunNoteBody>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RunNoteBody {
-    run: String,
-    turn: u32,
-    kind: String,
-}
-
-#[derive(Serialize)]
-struct NoteAnswer {
-    note: MadeNoteView,
-    existing: bool,
-}
-
-#[derive(Serialize)]
-struct MadeNoteView {
-    id: NoteId,
-    #[serde(serialize_with = "time::serde::rfc3339::serialize")]
-    at: OffsetDateTime,
-    text: String,
-    published: bool,
-}
-
-/// Adds a note to the item: `201` with it, `200` when the key of a scripted note names one
-/// already made. With `publish: true` the note is also meant for the item's issue in the tracker.
-///
-/// # Errors
-/// `forbidden` for an integration, or for a `source_key` from a member who is not an admin;
-/// `invalid_request` naming a missing or invalid field; `not_found`.
-pub async fn note(
-    State(state): State<AppState>,
-    Authed(actor): Authed,
-    path: Result<Path<String>, PathRejection>,
-    body: Result<Json<NoteBody>, JsonRejection>,
-) -> Result<Response, ApiError> {
-    let item = path_item(path)?;
-    let Json(body) = body?;
-    let input = AddNoteInput {
-        item,
-        text: parse_required("text", body.text.as_deref(), NoteText::parse)?,
-        publish: body.publish.unwrap_or(false),
-        source_key: source_key(body.source_key.as_deref())?,
-    };
-    let made = if let Some(id) = body.run_note {
-        let kind = match id.kind.as_str() {
-            "question" => RunNoteKind::Question,
-            "answer" => RunNoteKind::Answer,
-            _ => {
-                return Err(ApiError::invalid_field(
-                    "run_note.kind",
-                    &"use question or answer",
-                ));
-            }
-        };
-        let turn = RunNote::parse(&id.run, id.turn, kind)
-            .map_err(|error| ApiError::invalid_field("run_note", &error))?;
-        let requested = input.text.clone();
-        let made = state
-            .app
-            .add_note
-            .execute_run_turn(&actor, input, &turn)
-            .await?;
-        if !turn.matches_text(requested.as_str(), made.note.text.as_str()) {
-            return Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "run_note_changed",
-                "This run turn already has a different note. Retry with the original text.",
-            ));
-        }
-        made
-    } else {
-        state.app.add_note.execute(&actor, input).await?
-    };
-    let status = if made.existing {
-        StatusCode::OK
-    } else {
-        StatusCode::CREATED
-    };
-    Ok(reply(
-        status,
-        &NoteAnswer {
-            note: MadeNoteView {
-                id: made.note.id,
-                at: made.note.at,
-                text: made.note.text.as_str().to_owned(),
-                published: made.note.publish,
-            },
-            existing: made.existing,
         },
     ))
 }
@@ -796,6 +740,44 @@ pub async fn link(
     ))
 }
 
+/// The query of `DELETE /v1/items/{id}/links`: the link, and why it is taken back.
+#[derive(Deserialize)]
+pub struct UnlinkQuery {
+    to: Option<String>,
+    kind: Option<String>,
+    reason: Option<String>,
+}
+
+#[derive(Serialize)]
+struct UnlinkedAnswer {
+    /// Whether there was such a link to take back.
+    removed: bool,
+}
+
+/// Takes back how the item relates to `to`, whichever of the two the link was recorded on:
+/// `200` with `removed: false` when they are not linked so.
+///
+/// # Errors
+/// `forbidden` for an integration; `invalid_request` naming a missing or invalid field;
+/// `link_stays` (`409`) for a `same` link; `not_found`.
+pub async fn unlink(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+    query: Result<Query<UnlinkQuery>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let item = path_item(path)?;
+    let Query(query) = query?;
+    let input = UnlinkItemsInput {
+        item,
+        other: ItemId(parse_required("to", query.to.as_deref(), record_id_text)?),
+        kind: parse_required("kind", query.kind.as_deref(), LinkKind::parse)?,
+        reason: reason(query.reason.as_deref())?,
+    };
+    let removed = state.app.unlink_items.execute(&actor, input).await?;
+    Ok(reply(StatusCode::OK, &UnlinkedAnswer { removed }))
+}
+
 /// The query of `GET /v1/items/{id}/history`.
 #[derive(Deserialize)]
 pub struct HistoryQuery {
@@ -805,13 +787,15 @@ pub struct HistoryQuery {
 
 /// The item's history, newest first, page by page: `limit` events (20 unless asked, at most 100)
 /// before `cursor`, and the cursor of the page of older events. A page never holds more than 16
-/// KiB; one that would holds fewer events and says `shrunk: true`.
+/// KiB; one that would holds fewer events and says `shrunk: true`. What an older `yw` client cannot
+/// read is [left out](ClientReads::event) of the page it is served.
 ///
 /// # Errors
 /// `invalid_request` naming `limit` or `cursor`; `not_found`.
 pub async fn history(
     State(state): State<AppState>,
     Authed(actor): Authed,
+    reads: ClientReads,
     path: Result<Path<String>, PathRejection>,
     query: Result<Query<HistoryQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
@@ -828,13 +812,13 @@ pub async fn history(
         history
             .execute(actor, item, page)
             .await
-            .map(HistoryPageView::of)
+            .map(|page| HistoryPageView::of(page, reads))
     })
     .await?;
     Ok(reply(StatusCode::OK, &answer))
 }
 
-fn path_item(path: Result<Path<String>, PathRejection>) -> Result<ItemId, ApiError> {
+pub(super) fn path_item(path: Result<Path<String>, PathRejection>) -> Result<ItemId, ApiError> {
     let Path(id) = path?;
     item_in_path(&id)
 }

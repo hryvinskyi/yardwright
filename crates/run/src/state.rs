@@ -3,9 +3,10 @@
 use serde::{Deserialize, Serialize};
 
 use yw_domain::review::PrRef;
+use yw_domain::run::RunState;
+use yw_domain::run::questions::Questions;
 
 use crate::limits::Limit;
-use crate::report::Questions;
 
 /// Where a run stands. Each state before [`State::WaitingForPerson`] names the work to do next, so
 /// a run picked up after a crash does the work of its state again.
@@ -24,7 +25,8 @@ pub enum State {
     Publishing,
     /// Checks and review must run again because the prior evidence is stale.
     Rechecking,
-    /// The implementer asked these, and the run waits for the answer of the person who runs it.
+    /// The implementer asked these, or the run asks whether its answer is approved, and it waits for the
+    /// answer of the person who runs it.
     WaitingForAnswer(Questions),
     /// Its pull request is open, and the forge's checks on the published commit have not all
     /// answered. The run keeps its tree and its claim: work they refuse goes back to the agent.
@@ -35,7 +37,9 @@ pub enum State {
     Merged(PrRef),
     /// Its pull request was closed without a merge.
     Rejected(PrRef),
-    /// It ended without a pull request.
+    /// Its agent answered in words, as its pipeline asks, and there is no work to publish.
+    Answered,
+    /// It ended before it had done what it was for.
     Failed(Failure),
     /// A person stopped it.
     Stopped,
@@ -56,6 +60,7 @@ impl State {
             | Self::WaitingForPerson(_)
             | Self::Merged(_)
             | Self::Rejected(_)
+            | Self::Answered
             | Self::Failed(_)
             | Self::Stopped => false,
         }
@@ -72,23 +77,30 @@ impl State {
         matches!(self, Self::Implementing(_) | Self::Reviewing)
     }
 
+    /// The state alone, as others may know it: without what the agent asked, where the pull request
+    /// is or why the run failed.
+    pub const fn plain(&self) -> RunState {
+        match self {
+            Self::Preparing => RunState::Preparing,
+            Self::Implementing(_) => RunState::Implementing,
+            Self::Checking => RunState::Checking,
+            Self::Reviewing => RunState::Reviewing,
+            Self::Publishing => RunState::Publishing,
+            Self::Rechecking => RunState::Rechecking,
+            Self::WaitingForAnswer(_) => RunState::WaitingForAnswer,
+            Self::WaitingForCi(_) => RunState::WaitingForCi,
+            Self::WaitingForPerson(_) => RunState::WaitingForPerson,
+            Self::Merged(_) => RunState::Merged,
+            Self::Rejected(_) => RunState::Rejected,
+            Self::Answered => RunState::Answered,
+            Self::Failed(_) => RunState::Failed,
+            Self::Stopped => RunState::Stopped,
+        }
+    }
+
     /// The stable name.
     pub const fn name(&self) -> &'static str {
-        match self {
-            Self::Preparing => "preparing",
-            Self::Implementing(_) => "implementing",
-            Self::Checking => "checking",
-            Self::Reviewing => "reviewing",
-            Self::Publishing => "publishing",
-            Self::Rechecking => "rechecking",
-            Self::WaitingForAnswer(_) => "waiting_for_answer",
-            Self::WaitingForCi(_) => "waiting_for_ci",
-            Self::WaitingForPerson(_) => "waiting_for_person",
-            Self::Merged(_) => "merged",
-            Self::Rejected(_) => "rejected",
-            Self::Failed(_) => "failed",
-            Self::Stopped => "stopped",
-        }
+        self.plain().name()
     }
 }
 
@@ -96,8 +108,10 @@ impl State {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Assignment {
-    /// The work item.
+    /// The work item: the first step of the pipeline, and the first that does work.
     Item,
+    /// A later step of the pipeline, in the session that did the ones before it.
+    NextStep,
     /// Make the checks that failed pass.
     FailedChecks,
     /// Fix what the forge's checks refuse in the published commit.
@@ -106,6 +120,12 @@ pub enum Assignment {
     Findings,
     /// Go on with the answer to its questions.
     Answers,
+    /// Do what the person who runs the work says.
+    Words,
+    /// Change the answer of the step as the person who read it asks.
+    Changes,
+    /// Settle the conflicts between the work and what comes into its branch.
+    Conflicts,
 }
 
 /// Why the work of a run whose pull request is open ended before the forge's checks accepted it.

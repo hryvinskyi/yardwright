@@ -11,7 +11,6 @@ use yw_client::worktree_pool::{PoolWorktree, pool_id, write_marker};
 use yw_domain::worktree::WorktreeName;
 
 use super::*;
-use lab::write;
 
 fn json(output: &Output) -> Value {
     assert!(output.status.success(), "{}", text(&output.stderr));
@@ -44,7 +43,7 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
     let state = lab.root.path().join("fresh-state");
     settings(
         &lab,
-        "reviewer = 'codex'\n[run.implementer_profile]\nmodel = 'example-model'",
+        "reviewer = 'codex'\n[run.implementer_profile]\nmodel = 'example-model'\n[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'\n[[run.views]]\nname = 'cart'\ncommand = 'false'",
     );
     write(&lab.bin, "codex", "#!/bin/sh\ntouch launched-codex\n");
     fs::set_permissions(lab.bin.join("codex"), fs::Permissions::from_mode(0o700)).unwrap();
@@ -64,12 +63,20 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
     assert_eq!(doctor["checkout"]["signed_in"], true);
     assert_eq!(preflight["settings"]["status"], "verified");
     assert_eq!(preflight["checks"]["required"], 1);
+    assert_eq!(preflight["checks"]["views"], 1);
+    assert_eq!(
+        preflight["checks"]["stages"]["views"],
+        serde_json::json!(["cart"])
+    );
     assert_eq!(preflight["checks"]["status"], "live_only");
     assert_eq!(preflight["dependencies"]["git"]["status"], "verified");
     assert_eq!(
         preflight["profiles"]["implementer"]["model"],
         "example-model"
     );
+    let quick = &preflight["named_profiles"]["quick"];
+    assert_eq!(quick["implementer"]["model"], "example-quick");
+    assert_eq!(quick["reviewer"], preflight["profiles"]["reviewer"]);
     assert_eq!(
         preflight["profiles"]["reviewer"]["hooks"]["status"],
         "live_only"
@@ -249,14 +256,16 @@ exit 1
         .unwrap()
         .path()
         .join(&key);
-    for path in [
-        run_dir.join("run.json"),
-        run_dir
-            .join("records")
-            .join("0-implementing")
-            .join("stderr"),
-    ] {
-        assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o077, 0);
+    let printed: Vec<_> = fs::read_dir(run_dir.join("records").join("0-implementing"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_file())
+        .collect();
+    assert!(!printed.is_empty());
+    let list = run_dir.join("records").join("outputs");
+    for path in printed.into_iter().chain([run_dir.join("run.json"), list]) {
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "{}", path.display());
     }
 
     fs::remove_file(git(&working, &["rev-parse", "--git-path", "index.lock"]).trim()).unwrap();
@@ -346,7 +355,25 @@ fn stage_metrics_keep_reported_model_and_measured_work_across_wait_and_resume() 
 }
 
 pub(super) fn prepared_slot(lab: &Lab) -> std::path::PathBuf {
-    let tree = lab.root.path().join("api-worktrees/worktree1");
+    let [slot] = prepared_slots(lab, ["worktree1"]);
+    slot
+}
+
+/// The slots of a pool that holds these, all free.
+pub(super) fn prepared_slots<const N: usize>(
+    lab: &Lab,
+    names: [&str; N],
+) -> [std::path::PathBuf; N] {
+    write(
+        &lab.api,
+        ".git/yw/worktrees.toml",
+        &format!("[worktrees]\ncount = {N}\nprepare = 'false'\nreset = 'true'\nbase = 'main'\n"),
+    );
+    names.map(|name| slot(lab, name))
+}
+
+fn slot(lab: &Lab, name: &str) -> std::path::PathBuf {
+    let tree = lab.root.path().join("api-worktrees").join(name);
     git(
         &lab.api,
         &[
@@ -357,7 +384,7 @@ pub(super) fn prepared_slot(lab: &Lab) -> std::path::PathBuf {
             "HEAD",
         ],
     );
-    let name = WorktreeName::parse("worktree1").unwrap();
+    let name = WorktreeName::parse(name).unwrap();
     write_marker(
         &GitDirs::at(&tree).unwrap(),
         &PoolWorktree {
@@ -366,11 +393,6 @@ pub(super) fn prepared_slot(lab: &Lab) -> std::path::PathBuf {
         },
     )
     .unwrap();
-    write(
-        &lab.api,
-        ".git/yw/worktrees.toml",
-        "[worktrees]\ncount = 1\nprepare = 'false'\nreset = 'true'\nbase = 'main'\n",
-    );
     tree
 }
 

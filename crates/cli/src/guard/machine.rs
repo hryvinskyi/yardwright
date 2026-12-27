@@ -1,6 +1,7 @@
-//! The id of this machine for the projects' reports: 128 random bits, made once and kept in the
-//! state directory as `machine-id`, so a project counts one machine as one whatever it is called.
-//! The id travels with the reports only, and the server shows it to nobody.
+//! The id of this machine: 128 random bits, made once and kept in the state directory as
+//! `machine-id`, so that a server knows one machine as one whatever it is called. It goes to the
+//! server with the reports of the day, with the worktrees the machine lends and with its managed
+//! runs, and the server shows it to the member whose machine it is and to nobody else.
 
 use std::fs::{self, OpenOptions};
 use std::path::Path;

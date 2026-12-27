@@ -333,11 +333,28 @@ impl Transport {
         variables: Value,
         effect: Effect,
     ) -> Result<(Value, Allowance), TrackerError> {
-        let request = self
+        self.graph_within(token, query, variables, effect, None)
+            .await
+    }
+
+    /// Sends `query` as [`Transport::graph`] does, and waits for the answer no longer than
+    /// `deadline`, when there is one.
+    pub async fn graph_within(
+        &self,
+        token: &TrackerToken,
+        query: &str,
+        variables: Value,
+        effect: Effect,
+        deadline: Option<std::time::Duration>,
+    ) -> Result<(Value, Allowance), TrackerError> {
+        let mut request = self
             .http
             .post(self.graphql.clone())
             .headers(headers(token)?)
             .json(&serde_json::json!({ "query": query, "variables": variables }));
+        if let Some(deadline) = deadline {
+            request = request.timeout(deadline);
+        }
         let (status, headers, body) = self.exchange(request, effect).await?;
         let allowance = self.allowance(&headers, Interface::Graph);
         let envelope = serde_json::from_str::<Envelope>(&body).ok();

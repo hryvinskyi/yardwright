@@ -208,6 +208,7 @@ impl<'a> IssuesStep<'a> {
                 title,
                 by,
                 similar_unchecked: None,
+                parent: None,
             }),
         )
         .await?;
@@ -232,6 +233,7 @@ impl<'a> IssuesStep<'a> {
             EventKind::ItemUpdated(ItemUpdated {
                 item: record.id,
                 by: run.reader.id,
+                from_tracker: true,
             }),
         )
         .await?;

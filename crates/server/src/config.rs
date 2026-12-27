@@ -12,6 +12,7 @@ use tracing::level_filters::LevelFilter;
 
 use semver::Version;
 use yw_domain::config_names::Ignored;
+use yw_domain::item::AttachedFile;
 
 use crate::client_ip::{Cidr, ProxyTrust};
 use crate::versions::ClientVersions;
@@ -84,6 +85,9 @@ pub struct Config {
     pub token_key: Option<PathBuf>,
     /// The base address of GitHub's API, without a trailing slash (`YW_GITHUB_API_URL`).
     pub github_api: String,
+    /// The most bytes the files attached in one project hold together (`YW_FILES_LIMIT`); `0` takes
+    /// no files.
+    pub files_limit: u64,
 }
 
 /// Where snapshots of the database are written, how often, and how many are kept.
@@ -215,6 +219,10 @@ impl Config {
         let embed = embed::parse_embed(&get)?;
         let token_key = get("YW_TOKEN_KEY_FILE").map(|text| PathBuf::from(text.trim()));
         let github_api = parse_github_api(get("YW_GITHUB_API_URL"))?;
+        let files_limit = match get("YW_FILES_LIMIT") {
+            Some(text) => parse_files_limit(&text)?,
+            None => AttachedFile::MOST_IN_PROJECT,
+        };
         Ok(Self {
             database,
             listen,
@@ -226,8 +234,31 @@ impl Config {
             embed,
             token_key,
             github_api,
+            files_limit,
         })
     }
+}
+
+/// A whole number followed by `MB` or `GB`, such as `500MB` or `2GB`; or `0`.
+fn parse_files_limit(text: &str) -> Result<u64, ConfigError> {
+    let text = text.trim().to_ascii_uppercase();
+    let (number, unit) = match (text.strip_suffix("MB"), text.strip_suffix("GB")) {
+        (Some(number), _) => (number, 1024 * 1024),
+        (_, Some(number)) => (number, 1024 * 1024 * 1024),
+        _ if text == "0" => ("0", 1),
+        _ => ("", 1),
+    };
+    let number = number.trim_end();
+    let digits = number.bytes().all(|byte| byte.is_ascii_digit());
+    let bytes = number.parse::<u64>().ok().filter(|_| digits);
+    bytes
+        .and_then(|number| number.checked_mul(unit))
+        .ok_or_else(|| ConfigError::Invalid {
+            var: "YW_FILES_LIMIT",
+            reason:
+                "it is a whole number and MB or GB, such as 500MB or 2GB, or 0 to take no files"
+                    .to_owned(),
+        })
 }
 
 /// The base address of GitHub's API: `text` without the blanks around it and its trailing
@@ -404,6 +435,30 @@ mod tests {
         assert_eq!(config.log, LevelFilter::INFO);
         assert_eq!(config.snapshots, None);
         assert_eq!(config.versions, ClientVersions::default());
+        assert_eq!(config.files_limit, 1024 * 1024 * 1024);
+    }
+
+    #[test]
+    fn the_files_of_a_project_are_limited_in_megabytes_or_gigabytes() {
+        let limit = |text| {
+            let config = parse(&[("YW_DATABASE", "yw.db"), ("YW_FILES_LIMIT", text)]);
+            config.map(|config| config.files_limit)
+        };
+        assert_eq!(limit("500MB"), Ok(500 * 1024 * 1024));
+        assert_eq!(limit(" 2 gb "), Ok(2 * 1024 * 1024 * 1024));
+        assert_eq!(limit("0"), Ok(0));
+        for text in [
+            "500",
+            "1.5GB",
+            "-1GB",
+            "+1GB",
+            "MB",
+            "2TB",
+            "18446744073709551615GB",
+        ] {
+            let refused = limit(text).unwrap_err().to_string();
+            assert!(refused.contains("YW_FILES_LIMIT"), "{text}: {refused}");
+        }
     }
 
     #[test]

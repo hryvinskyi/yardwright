@@ -26,6 +26,7 @@ use crate::http::AppState;
 use crate::rate_limit::retry_after_secs;
 use crate::ui::assets::BUNDLE_HASH;
 use crate::ui::cookies;
+use crate::ui::look::Look;
 use crate::ui::notice::{Problem, notice};
 use crate::ui::render::{html, see_other};
 use crate::ui::session::{Resolved, SESSION_COOKIE, resolve, same_text};
@@ -55,15 +56,22 @@ pub enum SignInProblem {
 struct LoginPage {
     assets: &'static str,
     csrf: String,
+    look: Look,
     problem: Option<SignInProblem>,
 }
 
 /// The sign-in form, with a fresh form cookie.
-fn login_page(state: &AppState, status: StatusCode, problem: Option<SignInProblem>) -> Response {
+fn login_page(
+    state: &AppState,
+    look: Look,
+    status: StatusCode,
+    problem: Option<SignInProblem>,
+) -> Response {
     let nonce = state.tokens.generate();
     let page = LoginPage {
         assets: BUNDLE_HASH,
         csrf: nonce.expose().to_owned(),
+        look,
         problem,
     };
     let mut response = html(status, &page);
@@ -77,8 +85,8 @@ fn login_page(state: &AppState, status: StatusCode, problem: Option<SignInProble
 }
 
 /// `GET /ui/login`: the sign-in form.
-pub async fn form(State(state): State<AppState>) -> Response {
-    login_page(&state, StatusCode::OK, None)
+pub async fn form(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    login_page(&state, Look::of(&headers), StatusCode::OK, None)
 }
 
 /// The fields of the sign-in form.
@@ -96,9 +104,11 @@ pub async fn sign_in(
     headers: HeaderMap,
     form: Result<Form<SignInForm>, FormRejection>,
 ) -> Response {
+    let look = Look::of(&headers);
     let Ok(Form(form)) = form else {
         return login_page(
             &state,
+            look,
             StatusCode::BAD_REQUEST,
             Some(SignInProblem::FormExpired),
         );
@@ -111,6 +121,7 @@ pub async fn sign_in(
     if !fresh {
         return login_page(
             &state,
+            look,
             StatusCode::FORBIDDEN,
             Some(SignInProblem::FormExpired),
         );
@@ -119,6 +130,7 @@ pub async fn sign_in(
         let minutes = retry_after_secs(wait).div_ceil(60).max(1);
         return login_page(
             &state,
+            look,
             StatusCode::TOO_MANY_REQUESTS,
             Some(SignInProblem::TooManyAttempts(minutes)),
         );
@@ -141,11 +153,14 @@ pub async fn sign_in(
         }
         Err(AppError::Unauthorized) => {
             state.limiter.record_failure(client, Instant::now());
-            login_page(&state, StatusCode::OK, Some(SignInProblem::BadToken))
+            login_page(&state, look, StatusCode::OK, Some(SignInProblem::BadToken))
         }
-        Err(AppError::Forbidden) => {
-            login_page(&state, StatusCode::OK, Some(SignInProblem::Integration))
-        }
+        Err(AppError::Forbidden) => login_page(
+            &state,
+            look,
+            StatusCode::OK,
+            Some(SignInProblem::Integration),
+        ),
         Err(error) => ApiError::from(error).into_response(),
     }
 }

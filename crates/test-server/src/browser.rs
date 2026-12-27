@@ -1,0 +1,211 @@
+//! A member's browser, as far as the pages' own scripts and forms use it: signed in through the
+//! sign-in form, it keeps the session's cookie and sends the form's token with every change.
+
+use std::io::{Read as _, Write as _};
+use std::net::{SocketAddr, TcpStream};
+use std::time::Duration;
+
+use serde_json::Value;
+
+use yw_server::ui::{FORM_TOKEN_HEADER, LOGIN_COOKIE, SESSION_COOKIE};
+
+use crate::{Person, Setup, SetupError, TestServer, failed};
+
+/// How long an answer is waited for.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// A browser signed in as one member.
+pub struct Browser {
+    address: SocketAddr,
+    cookie: String,
+    form_token: String,
+}
+
+/// What the server answered.
+struct Answer {
+    status: u16,
+    head: String,
+    body: String,
+}
+
+/// What a request carries besides its path.
+#[derive(Default)]
+struct Sent<'a> {
+    cookie: Option<&'a str>,
+    form_token: Option<&'a str>,
+    /// The body and its content type.
+    body: Option<(&'a str, String)>,
+}
+
+impl TestServer {
+    /// Signs `who` in as the sign-in page does.
+    ///
+    /// # Errors
+    /// When the server does not let them in.
+    pub fn browser(&self, who: &Person) -> Setup<Browser> {
+        let address = self.address;
+        let shown = request(address, "GET", "/ui/login", &Sent::default())?;
+        let nonce = shown.set_cookie(LOGIN_COOKIE)?;
+        let cookie = format!("{LOGIN_COOKIE}={nonce}");
+        let form = form(&[("csrf", &nonce), ("token", &who.token)]);
+        let sent = Sent {
+            cookie: Some(&cookie),
+            body: Some(form),
+            ..Sent::default()
+        };
+        let secret = request(address, "POST", "/ui/login", &sent)?.set_cookie(SESSION_COOKIE)?;
+        let cookie = format!("{SESSION_COOKIE}={secret}");
+        let sent = Sent {
+            cookie: Some(&cookie),
+            ..Sent::default()
+        };
+        let form_token = request(address, "GET", "/ui/", &sent)?.form_token()?;
+        Ok(Browser {
+            address,
+            cookie,
+            form_token,
+        })
+    }
+}
+
+impl Browser {
+    /// Reads `path` of the pages' own API.
+    ///
+    /// # Errors
+    /// When the server refuses or its answer is not JSON.
+    pub fn read(&self, path: &str) -> Setup<Value> {
+        self.done(self.send("GET", path, None)?)
+    }
+
+    /// Sends `body` to `path` of the pages' own API, and answers what the server did with it.
+    ///
+    /// # Errors
+    /// When the server refuses or its answer is not JSON.
+    pub fn change(&self, path: &str, body: &Value) -> Setup<Value> {
+        let body = ("application/json", body.to_string());
+        self.done(self.send("POST", path, Some(body))?)
+    }
+
+    /// Submits the form at `path` with these fields.
+    ///
+    /// # Errors
+    /// When the server refuses.
+    pub fn submit(&self, path: &str, fields: &[(&str, &str)]) -> Setup<()> {
+        let token = ("csrf", self.form_token.as_str());
+        let fields: Vec<_> = std::iter::once(token)
+            .chain(fields.iter().copied())
+            .collect();
+        let answer = self.send("POST", path, Some(form(&fields)))?;
+        accepted(&answer)
+    }
+
+    fn send(&self, method: &str, path: &str, body: Option<(&str, String)>) -> Setup<Answer> {
+        let sent = Sent {
+            cookie: Some(&self.cookie),
+            form_token: Some(&self.form_token),
+            body,
+        };
+        request(self.address, method, path, &sent)
+    }
+
+    fn done(&self, answer: Answer) -> Setup<Value> {
+        accepted(&answer)?;
+        serde_json::from_str(&answer.body).map_err(failed("the answer is JSON"))
+    }
+}
+
+impl Answer {
+    fn set_cookie(&self, name: &str) -> Setup<String> {
+        self.head
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .filter(|(header, _)| header.eq_ignore_ascii_case("set-cookie"))
+            .filter_map(|(_, cookie)| cookie.split(';').next()?.split_once('='))
+            .find(|(cookie, _)| *cookie == name)
+            .map(|(_, value)| value.to_owned())
+            .ok_or_else(|| self.lacks(name))
+    }
+
+    fn form_token(&self) -> Setup<String> {
+        self.body
+            .split_once(r#"name="csrf" value=""#)
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(token, _)| token.to_owned())
+            .ok_or_else(|| self.lacks("the form token"))
+    }
+
+    fn lacks(&self, what: &str) -> SetupError {
+        SetupError(format!("no {what} in the answer {}", self.status))
+    }
+}
+
+fn accepted(answer: &Answer) -> Setup<()> {
+    if (200..400).contains(&answer.status) {
+        Ok(())
+    } else {
+        Err(SetupError(format!("{}: {}", answer.status, answer.body)))
+    }
+}
+
+/// The fields as a form sends them, with its content type.
+fn form(fields: &[(&str, &str)]) -> (&'static str, String) {
+    let escaped = |text: &str| -> String {
+        text.bytes()
+            .map(|byte| match byte {
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => {
+                    char::from(byte).to_string()
+                }
+                other => format!("%{other:02X}"),
+            })
+            .collect()
+    };
+    let pairs: Vec<String> = fields
+        .iter()
+        .map(|(name, value)| format!("{}={}", escaped(name), escaped(value)))
+        .collect();
+    ("application/x-www-form-urlencoded", pairs.join("&"))
+}
+
+fn request(address: SocketAddr, method: &str, path: &str, sent: &Sent<'_>) -> Setup<Answer> {
+    let mut text = format!("{method} {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n");
+    if let Some(cookie) = sent.cookie {
+        text.push_str(&format!("Cookie: {cookie}\r\n"));
+    }
+    if let Some(token) = sent.form_token {
+        text.push_str(&format!("{FORM_TOKEN_HEADER}: {token}\r\n"));
+    }
+    let body = match &sent.body {
+        Some((kind, body)) => {
+            text.push_str(&format!("Content-Type: {kind}\r\n"));
+            body.as_str()
+        }
+        None => "",
+    };
+    text.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
+
+    let mut stream = TcpStream::connect(address).map_err(failed("the server is reached"))?;
+    stream
+        .set_read_timeout(Some(PATIENCE))
+        .map_err(failed("a time limit"))?;
+    stream
+        .write_all(text.as_bytes())
+        .map_err(failed("the request is sent"))?;
+    let mut answer = Vec::new();
+    stream
+        .read_to_end(&mut answer)
+        .map_err(failed("the answer is read"))?;
+    let answer = String::from_utf8(answer).map_err(failed("the answer is text"))?;
+    let (head, body) = answer
+        .split_once("\r\n\r\n")
+        .ok_or_else(|| SetupError("the answer has no end of its headers".to_owned()))?;
+    let status = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|status| status.parse().ok())
+        .ok_or_else(|| SetupError("the answer has no status".to_owned()))?;
+    Ok(Answer {
+        status,
+        head: head.to_owned(),
+        body: body.to_owned(),
+    })
+}

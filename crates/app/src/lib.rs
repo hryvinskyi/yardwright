@@ -20,6 +20,8 @@ pub mod ports;
 pub mod public_url;
 pub mod publishing;
 pub mod records;
+pub mod run_asks;
+mod run_note_text;
 mod source_key;
 pub mod token;
 pub mod tracker_token;
@@ -32,4 +34,7 @@ pub mod fakes;
 pub use actor::Actor;
 pub use authority::{AdminAuthority, Operator};
 pub use dependencies::Dependencies;
-pub use error::{AppError, TrackerRefused, TrackerTokenRefused};
+pub use error::{
+    AppError, RunOrderRefused, RunPictureRefused, RunWordsRefused, TrackerRefused,
+    TrackerTokenRefused,
+};

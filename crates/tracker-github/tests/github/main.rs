@@ -19,3 +19,5 @@ mod reads;
 mod secrets;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod talks;

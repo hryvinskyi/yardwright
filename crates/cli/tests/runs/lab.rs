@@ -22,9 +22,9 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// it ends the run's process right after it opened one, once; `state` holds the status response.
 /// Its one check, `tests`, judges the commit asked about: it refuses one whose `refund.rs` lacks the
 /// word in the file `ci-wants`, and with a file `ci-flaky` the first run of it fails whatever the
-/// commit holds. While a file `ci-slow` is there, the check still runs. `comments` keeps what was
-/// said on the pull request, `title` and `body` its text. A file `stop-in-log` has the run's process
-/// asked to stop while it reads a job's log, once. With a file `refuse-text` it changes no text;
+/// commit holds. While a file `ci-slow` is there, the check still runs; when it says `merge`, only
+/// on a merge. `comments` keeps what was said on the pull request, `title` and `body` its text. A
+/// file `stop-in-log` has the run's process asked to stop while it reads a job's log, once. With a file `refuse-text` it changes no text;
 /// with `lose-text` it changes it and fails, as a connection lost before the answer came would. A
 /// file `ci-advisories` adds a check `advisories` that refuses every commit but one that holds the
 /// file it names, and `retargeted` holds another base the pull request was given. With a file
@@ -34,9 +34,14 @@ pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 /// its place, and with `typed-base` one that somebody finished in GitHub's editor, which signs it as
 /// its own. With a file `base-moves` the base gets one more commit once its merge is made, and
 /// `advisories` refuses every commit that is not of the base while `ci-advisories-of-work` is there.
-/// A file `crash-base` ends the run's process once the forge has taken its request, once.
+/// What a pull request was opened against, and whether as a draft, is left in `opened`. `gh` is not
+/// signed in while a file `signed-out` is there.
+/// A file `crash-base` ends the run's process once the forge has taken its request, once. The merge
+/// does not land while a file `base-waits` is there. An issue has the labels in the file
+/// `labels-<number>`, a line each, whatever repository it is of; GitHub knows none without that file.
 const GH: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
+if [ "$1 $2" = 'auth token' ]; then [ ! -f "$here/signed-out" ]; exit; fi
 [ "$1 $2" = 'api --method' ] || exit 2
 method=$3
 shift 3
@@ -52,6 +57,9 @@ while [ "$#" -gt 0 ]; do
         title=*) title=${1#title=} ;;
         body=*) [ "$method" = PATCH ] && [ -f "$here/refuse-text" ] || printf '%s' "${1#body=}" > "$here/body" ;;
       esac ;;
+    --field)
+      shift
+      [ "$1" != draft=true ] || draft=true ;;
   esac
   shift
 done
@@ -76,7 +84,7 @@ case "$method $endpoint" in
   qualified=${endpoint#*head=}
   head=$(printf '%s' "${qualified%%&*}" | sed -e 's/^acme%3A//' -e 's/%2F/\//g')
   base=${endpoint#*base=}
-  base=${base%%&*}
+  base=$(printf '%s' "${base%%&*}" | sed 's/%2F/\//g')
   file="$here/prs/$(printf '%s' "$head" | tr / _)"
   printf 'HTTP/2 200 OK\r\n\r\n'
   if [ -f "$file" ]; then
@@ -95,6 +103,7 @@ case "$method $endpoint" in
   sha=$(/usr/bin/git --git-dir="$(dirname "$here")/remote.git" rev-parse "refs/heads/$head")
   printf '%s %s\n' "$n" "$sha" > "$file"
   printf '%s' "$title" > "$here/title"
+  printf '%s %s' "$base" "${draft:-ready}" > "$here/opened"
   echo create >> "$here/creates"
   if [ -f "$here/crash-create" ]; then rm "$here/crash-create"; kill -9 $PPID; exit 1; fi
   printf 'HTTP/2 201 Created\r\n\r\n'
@@ -113,8 +122,8 @@ case "$method $endpoint" in
     fi
   done
   load_state
-  base=$(cat "$here/retargeted" 2>/dev/null)
-  if [ -f "$here/base-comes" ]; then
+  base=$(cat "$here/retargeted" 2>/dev/null || cut -d' ' -f1 "$here/opened" 2>/dev/null)
+  if [ -f "$here/base-comes" ] && [ ! -f "$here/base-waits" ]; then
     at_remote update-ref "refs/heads/$head" "$(cat "$here/base-comes")"; rm "$here/base-comes"
   fi
   printf 'HTTP/2 200 OK\r\n\r\n'
@@ -128,7 +137,7 @@ case "$method $endpoint" in
   fi
   if [ -f "$here/ci-flaky" ] && [ "$id" = 100 ]; then conclusion=$(cat "$here/ci-flaky"); fi
   if [ -f "$here/ci-breaks-with" ] && at_remote cat-file -e "$sha:$(cat "$here/ci-breaks-with")"; then conclusion=failure; fi
-  if [ -f "$here/ci-slow" ]; then
+  if [ -f "$here/ci-slow" ] && { [ ! -s "$here/ci-slow" ] || at_remote rev-parse -q --verify "$sha^2" > /dev/null; }; then
     touch "$here/ci-asked"
     answer '200 OK' '{"check_runs":[{"id":100,"name":"tests","status":"in_progress","conclusion":null}]}'
     exit 0
@@ -200,14 +209,29 @@ case "$method $endpoint" in
   printf 'HTTP/2 200 OK\r\n\r\n[{"name":"existing"},{"name":"factory"}]' ;;
 "GET repos/acme/api/issues/31"|"GET repos/acme/api/issues/32")
   printf 'HTTP/2 200 OK\r\n\r\n{"number":%s}' "${endpoint##*/}" ;;
+"GET repos/"*"/issues/"*)
+  n=${endpoint##*/}
+  if [ ! -f "$here/labels-$n" ]; then answer '404 Not Found' '{}'; exit 1; fi
+  answer '200 OK' "{\"number\":$n,\"labels\":[$(sed 's/.*/{"name":"&"}/' "$here/labels-$n" | paste -sd, -)]}" ;;
 *) exit 2 ;;
 esac
 "#;
 
 /// Gives only the lab's local bare push destination a REST identity, and says it is the version in a
 /// file `git-version` where there is one. All git operations
-/// still run with real git, including resolving every push URL before substituting the fixture.
+/// still run with real git, including resolving every push URL before substituting the fixture. The
+/// settings given before a command reach it through the environment, so every command stands at the
+/// same place.
 const GIT: &str = r#"#!/bin/sh
+if [ "$1" = -c ]; then
+  GIT_CONFIG_COUNT=0
+  while [ "$1" = -c ]; do
+    export "GIT_CONFIG_KEY_$GIT_CONFIG_COUNT=${2%%=*}" "GIT_CONFIG_VALUE_$GIT_CONFIG_COUNT=${2#*=}"
+    GIT_CONFIG_COUNT=$((GIT_CONFIG_COUNT + 1))
+    shift 2
+  done
+  export GIT_CONFIG_COUNT
+fi
 if [ "$1" = -C ] && [ "$3 $4 $5 $6" = 'remote get-url --push --all' ]; then
   here=$(cd "$(dirname "$0")" && pwd)
   target=$(/usr/bin/git "$@") || exit "$?"
@@ -349,6 +373,7 @@ impl Lab {
             &["config", "user.name", "Alice"],
             &["config", "user.email", "alice@example.com"],
             &["config", "commit.gpgsign", "false"],
+            &["config", "maintenance.auto", "false"],
             &["remote", "add", "origin", API_REMOTE],
         ] {
             git(&self.api, args);

@@ -16,6 +16,7 @@ use yw_domain::worktree::{Holder, PoolKey, WorktreeHold};
 
 use crate::error::AppError;
 use crate::use_cases::radar::Radar;
+use crate::use_cases::what_follows::reckoned_now;
 use crate::use_cases::worktrees::PoolScene;
 use crate::work::Work;
 
@@ -71,7 +72,9 @@ impl Radar<'_> {
     /// answers the claim as it stands after. A recording that replaces nothing writes nothing; one
     /// that changes the source alone stores the claim; one that changes the branch stores the
     /// claim, appends `BranchRecorded` and drops the claim's footprint of the repository, which
-    /// measured the branch before, with what it made.
+    /// measured the branch before, with what it made. Whether more pull requests follow those of a
+    /// claim in review is worked out again with it where nobody said, since the claim may have work in
+    /// one more repository now.
     ///
     /// # Errors
     /// [`AppError::Store`] when the store fails.
@@ -95,6 +98,7 @@ impl Radar<'_> {
                 claim: changed,
                 recorded,
             } => {
+                let changed = reckoned_now(work, changed, self.settings).await?;
                 work.save_claim(project, &changed).await?;
                 work.record(self.now, EventKind::BranchRecorded(recorded))
                     .await?;

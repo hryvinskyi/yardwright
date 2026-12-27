@@ -35,7 +35,7 @@ pub use notify::{NotifyInput, NotifyRequest};
 pub use tracker::{TrackerInput, TrackerRequest, TrackerTokenInput, TrackerTokenRequest};
 pub use work_items::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
-    NoteInput, PageInput, Place, StageInput, Wait,
+    NoteInput, PageInput, Place, StageInput, UnlinkInput, Wait,
 };
 
 /// A work item: its local id or its reference.
@@ -109,6 +109,8 @@ pub struct ItemsInput {
     /// true: only the items whose issue is published in the project's tracker; false: only the
     /// others.
     pub published: Option<bool>,
+    /// Only the items that are part of this one: its local id or its reference.
+    pub parent: Option<ItemKeyInput>,
     /// How many items the page holds, 1 to 100; 20 unless given.
     pub limit: Option<usize>,
     /// The `next` cursor the page before answered; leave it out for the first page.
@@ -116,7 +118,8 @@ pub struct ItemsInput {
 }
 
 impl ItemsInput {
-    /// The query, `me` being the caller's handle.
+    /// The query without the item asked by `parent`, which a key names, `me` being the caller's
+    /// handle.
     ///
     /// # Errors
     /// A [`Failure`] naming the field at fault.
@@ -149,6 +152,7 @@ impl ItemsInput {
             stage,
             holder,
             published: self.published,
+            parent: None,
             page: PageRequest {
                 limit: self.limit,
                 cursor: self.cursor,
@@ -189,6 +193,9 @@ pub struct NewInput {
     /// (`acme/api`).
     #[serde(default)]
     pub repo: Option<String>,
+    /// The item it is part of: its local id or its reference.
+    #[serde(default)]
+    pub parent: Option<ItemKeyInput>,
     /// Publish it in the tracker at once.
     #[serde(default)]
     pub publish: bool,
@@ -209,7 +216,7 @@ pub struct SimilarAnswerInput {
 }
 
 impl NewInput {
-    /// The item to create, without the answers, whose items are named by keys.
+    /// The item to create, without the answers and the item it is part of, which keys name.
     ///
     /// # Errors
     /// A [`Failure`] naming the field at fault.

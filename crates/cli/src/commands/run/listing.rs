@@ -1,0 +1,193 @@
+//! What `yw run pipelines` prints: the pipelines of a checkout with their steps, and where the run
+//! settings lead.
+
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+use serde::Serialize;
+use yw_client::git_dirs::GitDirs;
+use yw_domain::run::pipeline::PipelineName;
+use yw_run::Pipeline;
+
+use super::super::diagnostics::{pipelines, run_file};
+use super::super::work::checkout_here;
+use super::{Descriptions, Row, Rows, Unfit, name_in};
+use crate::context::Context;
+use crate::failure::Failure;
+
+/// `yw run pipelines` as fields.
+#[derive(Serialize)]
+struct Listing {
+    /// Where the files are.
+    directory: PathBuf,
+    pipelines: Vec<Listed>,
+    /// Where the run settings lead, the first row that fits an item counting.
+    rows: Vec<ListedRow>,
+    /// Why nobody can tell where they lead.
+    unusable_settings: Option<String>,
+}
+
+/// The usual pipeline, or what lies in the directory.
+#[derive(Serialize)]
+struct Listed {
+    name: Option<PipelineName>,
+    file: Option<String>,
+    title: Option<String>,
+    steps: Vec<ListedStep>,
+    unfit: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ListedStep {
+    name: PipelineName,
+    does: &'static str,
+}
+
+#[derive(Serialize)]
+struct ListedRow {
+    label: Option<String>,
+    pipeline: PipelineName,
+    unfit: Option<String>,
+}
+
+impl Listed {
+    fn fit(pipeline: &Pipeline, file: Option<String>) -> Self {
+        let steps = pipeline.steps().iter().map(|step| ListedStep {
+            name: step.name.clone(),
+            does: step.does.kind(),
+        });
+        Self {
+            name: Some(pipeline.name().clone()),
+            file,
+            title: Some(pipeline.title().to_owned()),
+            steps: steps.collect(),
+            unfit: None,
+        }
+    }
+
+    fn of(file: String, found: Result<Pipeline, Unfit>) -> Self {
+        match found {
+            Ok(pipeline) => Self::fit(&pipeline, Some(file)),
+            Err(unfit) => Self {
+                name: name_in(&file),
+                file: Some(file),
+                title: None,
+                steps: Vec::new(),
+                unfit: Some(unfit.to_string()),
+            },
+        }
+    }
+
+    fn write(&self, out: &mut String) {
+        if let (Some(file), Some(unfit)) = (&self.file, &self.unfit) {
+            let _ = writeln!(out, "  {file} cannot be used: {unfit}");
+        }
+        if let (Some(name), Some(title)) = (&self.name, &self.title) {
+            let steps = self.steps.iter().map(|step| {
+                if step.name.as_str() == step.does {
+                    step.does.to_owned()
+                } else {
+                    format!("{} ({})", step.name, step.does)
+                }
+            });
+            let steps = steps.collect::<Vec<_>>().join(", ");
+            let _ = writeln!(out, "  {name}: {title}\n    {steps}");
+        }
+    }
+}
+
+impl From<Row> for ListedRow {
+    fn from(row: Row) -> Self {
+        Self {
+            label: row.label,
+            pipeline: row.name,
+            unfit: row.found.err().map(|unfit| unfit.to_string()),
+        }
+    }
+}
+
+impl ListedRow {
+    /// Writes the row down as a line; `rest` names the items that no label leads elsewhere.
+    fn write(&self, rest: &str, out: &mut String) {
+        let items = self.label.as_ref().map_or_else(
+            || rest.to_owned(),
+            |label| format!("an issue labelled '{label}'"),
+        );
+        let unfit = self.unfit.as_ref().map_or_else(String::new, |unfit| {
+            format!(", which cannot be used: {unfit}")
+        });
+        let _ = writeln!(out, "  {items}: {}{unfit}", self.pipeline);
+    }
+}
+
+impl Listing {
+    fn of(dirs: &GitDirs) -> Result<Self, Failure> {
+        let descriptions = Descriptions::of(dirs);
+        let files = descriptions.all().map_err(|error| {
+            tracing::debug!(%error, "the pipelines could not be listed");
+            Failure::config(
+                "unreadable_run_pipelines",
+                format!("{} cannot be read.", descriptions.0.display()),
+            )
+        })?;
+        let files = files
+            .into_iter()
+            .map(|(file, found)| Listed::of(file, found));
+        let listed = std::iter::once(Listed::fit(Pipeline::feature(), None))
+            .chain(files)
+            .collect();
+        let led = run_file(dirs).and_then(|file| pipelines(dirs, &file).cloned());
+        let (rows, unusable_settings) = match led {
+            Ok(led) => {
+                let rows = Rows::of(dirs, &led);
+                let rows = rows.labelled.into_iter().chain([rows.otherwise]);
+                (rows.map(ListedRow::from).collect(), None)
+            }
+            Err(failure) => (Vec::new(), Some(failure.message)),
+        };
+        Ok(Self {
+            directory: descriptions.0,
+            pipelines: listed,
+            rows,
+            unusable_settings,
+        })
+    }
+
+    fn text(&self) -> String {
+        let mut out = format!(
+            "The pipelines of this checkout, from {}\n",
+            self.directory.display()
+        );
+        for pipeline in &self.pipelines {
+            pipeline.write(&mut out);
+        }
+        match &self.unusable_settings {
+            Some(why) => {
+                let _ = writeln!(out, "Where the run settings lead is not known. {why}");
+            }
+            None => {
+                out.push_str("Where the run settings lead, the first that fits\n");
+                let rest = if self.rows.len() > 1 {
+                    "every other item"
+                } else {
+                    "every item"
+                };
+                for row in &self.rows {
+                    row.write(rest, &mut out);
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Runs `yw run pipelines`, which asks neither the server nor the forge.
+///
+/// # Errors
+/// A [`Failure`] outside a checkout, and when the directory of the descriptions cannot be read.
+pub(in crate::commands::run) fn list(ctx: &Context) -> Result<(), Failure> {
+    let (dirs, _) = checkout_here(ctx)?;
+    let listing = Listing::of(&dirs)?;
+    ctx.printer.show(&listing, || listing.text());
+    Ok(())
+}

@@ -24,7 +24,8 @@ use crate::codec::{Fields, int, json, nanos, opt_nanos};
 macro_rules! pull_columns {
     () => {
         "repo, number, end_state, merged_at, updated_at, author, head_ref, head_repo, head_sha, \
-         base_ref, etag, reported, mergeable_told"
+         base_ref, etag, reported, mergeable_told, draft, \
+         recorded"
     };
 }
 
@@ -67,6 +68,7 @@ fn seen(row: &SqliteRow) -> StoreResult<SeenPull> {
             repo: f.parse("repo", TrackerRepo::parse)?,
             number: IssueNumber::new(number).map_err(|_| f.bad("number", number))?,
             end: end(&f, "end_state")?,
+            draft: f.flag("draft")?,
             merged_at: f.opt_time("merged_at")?,
             updated_at: f.time("updated_at")?,
             author: f.opt_parse("author", ExternalLogin::parse)?,
@@ -78,6 +80,7 @@ fn seen(row: &SqliteRow) -> StoreResult<SeenPull> {
         etag: f.opt_parse("etag", Etag::parse)?,
         reported: end(&f, "reported")?,
         mergeable_told: told,
+        recorded: f.flag("recorded")?,
     })
 }
 
@@ -109,14 +112,15 @@ impl ForgeRows for SqliteTx {
         let statement = sqlx::query(
             "INSERT INTO tracker_forge_pulls (project_id, repo, number, end_state, merged_at, \
              updated_at, author, head_ref, head_repo, head_sha, base_ref, etag, reported, \
-             mergeable_told) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
+             mergeable_told, draft, recorded) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) \
              ON CONFLICT (project_id, repo, number) DO UPDATE SET \
              end_state = excluded.end_state, merged_at = excluded.merged_at, \
              updated_at = excluded.updated_at, author = excluded.author, \
              head_ref = excluded.head_ref, head_repo = excluded.head_repo, \
              head_sha = excluded.head_sha, base_ref = excluded.base_ref, etag = excluded.etag, \
-             reported = excluded.reported, mergeable_told = excluded.mergeable_told",
+             reported = excluded.reported, mergeable_told = excluded.mergeable_told, \
+             draft = excluded.draft, recorded = excluded.recorded",
         )
         .bind(int(project.get())?)
         .bind(pull.repo.as_str().to_owned())
@@ -131,7 +135,9 @@ impl ForgeRows for SqliteTx {
         .bind(pull.base_ref.clone())
         .bind(seen.etag.as_ref().map(|etag| etag.as_str().to_owned()))
         .bind(seen.reported.map(PullEnd::key))
-        .bind(seen.mergeable_told.map(i64::from));
+        .bind(seen.mergeable_told.map(i64::from))
+        .bind(i64::from(pull.draft))
+        .bind(i64::from(seen.recorded));
         self.run(statement).await?;
         Ok(())
     }

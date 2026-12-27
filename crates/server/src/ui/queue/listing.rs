@@ -184,7 +184,11 @@ mod tests {
 
     fn status(ready: Vec<ReadyEntry>, excluded: Vec<ExcludedEntry>) -> StatusView {
         StatusView {
-            ready: ReadyView { ready, excluded },
+            ready: ReadyView {
+                ready,
+                excluded,
+                queue: Vec::new(),
+            },
             live: Vec::new(),
             stale: Vec::new(),
             holds: Vec::new(),

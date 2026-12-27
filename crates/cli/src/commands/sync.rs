@@ -580,6 +580,7 @@ fn unreachable(message: &str) -> Failure {
         kind: Kind::Unreachable,
         code: "unreachable".to_owned(),
         message: message.to_owned(),
+        told: None,
         details: None,
         answered: false,
     }

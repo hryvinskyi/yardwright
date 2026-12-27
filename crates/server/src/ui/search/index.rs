@@ -19,12 +19,12 @@ use yw_domain::repo::RepoId;
 use yw_domain::review::PrRef;
 use yw_domain::settings::ProjectSettings;
 
+use crate::percent::query_value;
 use crate::ui::areas::held_by;
 use crate::ui::claims::view::{Activity, ClaimView, Scene};
 use crate::ui::inbox::summary::ConversationSummary;
 use crate::ui::links::{
     AreaView, BranchView, LinkContext, LinkedText, PersonView, PullRequestView, TicketView,
-    query_value,
 };
 use crate::ui::matching::number;
 use crate::ui::moments::{Ago, moment};

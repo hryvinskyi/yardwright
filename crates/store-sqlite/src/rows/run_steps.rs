@@ -1,0 +1,133 @@
+//! The steps managed runs did.
+
+use async_trait::async_trait;
+use sqlx::sqlite::SqliteRow;
+
+use yw_app::ports::{RunStepRows, StepPage, StepsOf, StoreResult};
+use yw_domain::ids::ProjectId;
+use yw_domain::run::step::{RunStep, StepId, StepLine};
+use yw_domain::run::{HelperNews, HelperWord, RunKey};
+
+use crate::SqliteTx;
+use crate::codec::{Fields, from_name, int, json, nanos};
+
+const STEPS: &str = "run_steps";
+
+/// The statement that reads a page of a run's steps from one end.
+macro_rules! step_page {
+    ($order:literal) => {
+        concat!(
+            "SELECT seq, at, agent, body FROM run_steps \
+             WHERE project_id = ?1 AND run = ?2 \
+             AND CASE WHEN ?3 IS NULL THEN agent IS NULL ELSE agent = ?3 OR helper = ?3 END \
+             AND seq > ?4 AND (?5 IS NULL OR seq < ?5) \
+             ORDER BY seq ",
+            $order,
+            " LIMIT ?6"
+        )
+    };
+}
+
+fn step(row: &SqliteRow) -> StoreResult<RunStep> {
+    let f = Fields::of(row, STEPS);
+    Ok(RunStep {
+        seq: f.number("seq")?,
+        at: f.time("at")?,
+        agent: f.opt_parse("agent", StepId::parse)?,
+        body: f.json("body")?,
+    })
+}
+
+/// What a step says of a helper: how it ended, or, in one without an end, that it was started.
+fn helper_word(row: &SqliteRow) -> StoreResult<HelperWord> {
+    let f = Fields::of(row, STEPS);
+    let news = match f.opt_parse("state", from_name)? {
+        Some(end) => HelperNews::Ended(end),
+        None => HelperNews::Started {
+            role: f.parse("role", StepLine::parse)?,
+            title: f.parse("title", StepLine::parse)?,
+        },
+    };
+    Ok(HelperWord {
+        helper: f.parse("helper", StepId::parse)?,
+        news,
+    })
+}
+
+#[async_trait]
+impl RunStepRows for SqliteTx {
+    async fn add_run_steps(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        steps: &[RunStep],
+    ) -> StoreResult<()> {
+        for step in steps {
+            let statement = sqlx::query(
+                "INSERT INTO run_steps (project_id, run, seq, at, agent, helper, body) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )
+            .bind(int(project.get())?)
+            .bind(run.as_str())
+            .bind(int(step.seq)?)
+            .bind(nanos(step.at)?)
+            .bind(step.agent.as_ref().map(StepId::as_str))
+            .bind(step.body.helper().map(StepId::as_str))
+            .bind(json(&step.body)?);
+            self.run(statement).await?;
+        }
+        Ok(())
+    }
+
+    async fn run_steps(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        whose: &StepsOf,
+        page: StepPage,
+        most: u32,
+    ) -> StoreResult<Vec<RunStep>> {
+        let helper = match whose {
+            StepsOf::Agent => None,
+            StepsOf::Helper(helper) => Some(helper.as_str()),
+        };
+        let (after, before) = match page {
+            StepPage::Last => (0, None),
+            StepPage::Before(seq) => (0, Some(int(seq)?)),
+            StepPage::After(seq) => (int(seq)?, None),
+        };
+        let statement = sqlx::query(match page {
+            StepPage::After(_) => step_page!("ASC"),
+            StepPage::Last | StepPage::Before(_) => step_page!("DESC"),
+        })
+        .bind(int(project.get())?)
+        .bind(run.as_str())
+        .bind(helper)
+        .bind(after)
+        .bind(before)
+        .bind(i64::from(most));
+        let mut steps = self
+            .all(statement)
+            .await?
+            .iter()
+            .map(step)
+            .collect::<StoreResult<Vec<_>>>()?;
+        steps.sort_by_key(|step| step.seq);
+        Ok(steps)
+    }
+
+    async fn run_helper_words(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+    ) -> StoreResult<Vec<HelperWord>> {
+        let statement = sqlx::query(
+            "SELECT helper, body ->> '$.role' AS role, body ->> '$.title' AS title, \
+             body ->> '$.state' AS state FROM run_steps \
+             WHERE project_id = ?1 AND run = ?2 AND helper IS NOT NULL ORDER BY seq",
+        )
+        .bind(int(project.get())?)
+        .bind(run.as_str());
+        self.all(statement).await?.iter().map(helper_word).collect()
+    }
+}

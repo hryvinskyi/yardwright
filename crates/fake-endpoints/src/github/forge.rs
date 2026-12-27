@@ -225,6 +225,8 @@ pub(super) fn compare_branch(state: &State, repo: &str, base: &str, head: &str) 
         .collect();
     Some(json!({
         "status": "ahead",
+        "ahead_by": 1,
+        "behind_by": 0,
         "base_commit": { "sha": tip_of(state, repo, base) },
         "merge_base_commit": {
             "sha": branch.merge_base,

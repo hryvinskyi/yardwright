@@ -31,8 +31,9 @@ use yw_domain::item::{
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::{item_in_path, parse, parse_required};
+use crate::fields::{item_in_body, item_in_path, parse, parse_required, record_id_text};
 use crate::http::AppState;
+use crate::routes::item_work::sending_key;
 use crate::routes::pages::{asked, fitted};
 use crate::versions::ClientReads;
 use crate::views::items::{ITEM_ANSWER_LIMIT, ItemAnswer, ItemsPageView, LIST_ANSWER_LIMIT};
@@ -49,6 +50,7 @@ pub struct ListQuery {
     holder: Option<String>,
     held: Option<String>,
     published: Option<String>,
+    parent: Option<String>,
     #[serde(rename = "ref")]
     external_ref: Option<String>,
     limit: Option<String>,
@@ -68,6 +70,7 @@ impl ListQuery {
                 &self.severity,
                 &self.held,
                 &self.published,
+                &self.parent,
             ]
             .iter()
             .any(|given| given.is_some())
@@ -85,10 +88,11 @@ struct ItemsAnswer {
 /// `{ "items": [...] }`. Otherwise a page of the items in queue order: `limit` items (20 unless
 /// asked, at most 100) after `cursor`, each filter given matching — `stage` (one or several,
 /// comma-separated), `status` (`open`, `claimed`, `done`, `dropped`), `module`, `severity`,
-/// `holder` (a handle; one no member has matches nothing), `held` (`true` or `false`) and
-/// `published` (`true` for the items whose reference names an issue of a repository the tracker
-/// settings list, `false` for the others; in a project with no tracker no item is published). A
-/// page never holds more than 16 KiB; one that would holds fewer items and says `shrunk: true`.
+/// `holder` (a handle; one no member has matches nothing), `held` (`true` or `false`), `published`
+/// (`true` for the items whose reference names an issue of a repository the tracker settings list,
+/// `false` for the others; in a project with no tracker no item is published) and `parent` (the
+/// local id of the item they are part of). A page never holds more than 16 KiB; one that would
+/// holds fewer items and says `shrunk: true`.
 ///
 /// # Errors
 /// `invalid_query` or `invalid_request` for a malformed filter; `unknown_module` for a module
@@ -165,6 +169,11 @@ pub async fn list(
             .as_deref()
             .map(|text| parse("published", text, parse_flag))
             .transpose()?,
+        parent: query
+            .parent
+            .as_deref()
+            .map(|text| parse("parent", text, record_id_text).map(ItemId))
+            .transpose()?,
     };
     let page = asked(
         query.limit.as_deref(),
@@ -221,7 +230,9 @@ pub struct CreateBody {
     work_type: Option<String>,
     summary: Option<String>,
     import_key: Option<String>,
+    key: Option<String>,
     repo: Option<String>,
+    parent: Option<u64>,
     publish: Option<bool>,
     answers: Option<Vec<AnswerBody>>,
     check_similar: Option<bool>,
@@ -252,21 +263,23 @@ impl AnswerBody {
 struct CreatedAnswer {
     item: ItemView,
     created: bool,
-    /// `created`, `existing` (its import key or reference named it) or `same` (an open item was
+    /// `created`, `existing` (its reference or a key named it) or `same` (an open item was
     /// answered the same work).
     outcome: &'static str,
+    /// The item it is part of. One that was found keeps what it was part of, whatever was asked.
+    parent: Option<ItemId>,
     /// The issue the creation published the item in, or `pending` when its opening is left to
     /// the worker; left out when the creation publishes nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     issue: Option<IssueView>,
 }
 
-/// Creates a work item, or answers the one its reference or import key already names: `201` with
-/// `created: true` when this call created it, `200` with `created: false` when it existed. An
-/// item without `ref` is local. Its priority places it in the queue; its module, environment and
-/// work type are names the project's settings list; `repo` names the listed repository it belongs
-/// to; `publish: true` asks for it to be published in the tracker at once. Only an admin gives an
-/// `import_key`, or `check_similar: false` with a `reason`.
+/// Creates a work item, or answers the one its reference or a key already names: `201` with
+/// `created: true` when this call created it, `200` with `created: false` when it existed. An item
+/// without `ref` is local. Its priority places it in the queue; its module, environment and work
+/// type are names the project's settings list; `repo` names the listed repository it belongs to;
+/// `parent` the item it is part of; `publish: true` asks for it to be published in the tracker at
+/// once; `key` names the sending, so that one repeated after a lost answer creates nothing more. Only an admin gives an `import_key`, or `check_similar: false` with a `reason`.
 ///
 /// A member's new local item is first compared with the open items: while one similar to it has no
 /// entry in `answers` (`{item, kind}`, `kind` one of `same`, `follow_up`, `sibling`, `twin`,
@@ -282,13 +295,13 @@ struct CreatedAnswer {
 /// publishes answer `pending` too: their issues are opened in the background.
 ///
 /// # Errors
-/// `invalid_json` for a field the body does not take; `invalid_request` naming a missing or
-/// invalid field, or a skipped check without its reason; `forbidden` for an import key or a
-/// skipped check from a member who is not an admin; `similar_items_need_answers` (`409`) naming
-/// the similar open items unanswered; `unknown_module`, `unknown_environment` or
-/// `unknown_work_type`; `tracker_token_missing` (`409`) when the item is published at once and the
-/// caller has no usable GitHub token; `tracker_unavailable` (`503`) while the caller's token is
-/// paused; the answer for the use case's refusal (`unlisted_repository`,
+/// `invalid_json` for a field the body does not take; `invalid_request` naming a missing or invalid
+/// field, or a skipped check without its reason; `not_found` for a `parent` that is no item of the
+/// project; `forbidden` for an import key or a skipped check from a member who is not an admin;
+/// `similar_items_need_answers` (`409`) naming the similar open items unanswered; `unknown_module`,
+/// `unknown_environment` or `unknown_work_type`; `tracker_token_missing` (`409`) when the item is
+/// published at once and the caller has no usable GitHub token; `tracker_unavailable` (`503`) while
+/// the caller's token is paused; the answer for the use case's refusal (`unlisted_repository`,
 /// `repository_differs_from_ref`) or failure.
 pub async fn create(
     State(state): State<AppState>,
@@ -296,6 +309,7 @@ pub async fn create(
     body: Result<Json<CreateBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let Json(body) = body?;
+    let key = sending_key(body.key.as_deref(), body.import_key.is_some())?;
     let mut input = CreateItemInput::new(
         body.external_ref
             .as_deref()
@@ -326,6 +340,10 @@ pub async fn create(
         .map(|text| parse("import_key", text, SourceKey::parse))
         .transpose()?;
     input.repo = body.repo;
+    input.parent = body
+        .parent
+        .map(|number| item_in_body("parent", Some(number)))
+        .transpose()?;
     input.publish = body.publish.unwrap_or(false);
     input.answers = body
         .answers
@@ -341,7 +359,11 @@ pub async fn create(
         )?),
         Some(true) | None => SimilarityCheck::Ask,
     };
-    let created = state.app.create_item.execute(&actor, input).await?;
+    let create = &state.app.create_item;
+    let created = match key {
+        Some(key) => create.execute_sent(&actor, input, &key).await?,
+        None => create.execute(&actor, input).await?,
+    };
     let (status, outcome) = match created.outcome {
         CreateOutcome::Created => (StatusCode::CREATED, "created"),
         CreateOutcome::Existing => (StatusCode::OK, "existing"),
@@ -349,6 +371,7 @@ pub async fn create(
     };
     let answer = CreatedAnswer {
         created: created.created(),
+        parent: created.parent,
         issue: created.issue.as_ref().map(IssueView::of),
         item: ItemView::of(created.item),
         outcome,
@@ -604,7 +627,7 @@ pub async fn get(
             },
         )
         .await?;
-    let mut answer = ItemAnswer::of(view, context);
+    let mut answer = ItemAnswer::of(view, context)?;
     answer.fit(ITEM_ANSWER_LIMIT);
     Ok(reply(StatusCode::OK, &answer))
 }

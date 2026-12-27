@@ -8,16 +8,21 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use yw_domain::commit::CommitSha;
 use yw_domain::review::PrRef;
+use yw_domain::run::words::SaidToRun;
 use yw_run::{
-    Check, Checks, CiCheck, CiStanding, PublicationAttempt, PublicationPhase, PublicationTarget,
-    State, Step, judge_ci, mended_on_the_base, refused_for_a_person,
+    Check, Checks, CiCheck, CiStanding, Expect, PublicationAttempt, PublicationPhase,
+    PublicationTarget, State, Step, judge_ci, mended_on_the_base, refused_for_a_person,
 };
 use yw_run_local::{
-    CheckedPrStatus, CiJob, CiSettings, GhForge, Stage, StageEvent, StageResult, Trees,
+    CheckedPrStatus, CiJob, CiSettings, GhForge, Stage, StageEvent, StageResult, Trees, Words,
+    next_words,
 };
 
-use super::super::journal::{CiOutcome, CiRecord, Journal, Record};
-use super::{begin_stage, checkpoint, reconcile_review, settle};
+use super::super::journal::Journal;
+use super::super::journal::record::{CiOutcome, CiRecord, Record};
+use super::reviewed::reconcile_review;
+use super::saved::{begin_stage, checkpoint};
+use super::stepping::settle;
 use crate::context::Connection;
 use crate::failure::Failure;
 
@@ -28,8 +33,11 @@ pub(super) struct Watch<'a> {
     pub(super) base: &'a str,
     pub(super) settings: &'a CiSettings,
     pub(super) stop: &'a AtomicBool,
-    /// Whether the run still has the tree a fix is made in. Without it a refusal is a person's.
+    /// Whether the run still has the tree a fix is made in. Without it a refusal is a person's, and
+    /// what a person says waits.
     pub(super) fixable: bool,
+    /// What the person who runs it says meanwhile.
+    pub(super) words: &'a dyn Words,
 }
 
 /// Whether the run's pull request still has the forge's checks, or the comment that follows them,
@@ -55,7 +63,7 @@ pub(super) fn settings_of(record: &Record) -> Option<&CiSettings> {
     record.policy.as_ref()?.settings.ci.as_ref()
 }
 
-fn published(record: &Record) -> Option<(PublicationTarget, PrRef)> {
+pub(super) fn published(record: &Record) -> Option<(PublicationTarget, PrRef)> {
     match &record.publication {
         Some(PublicationAttempt {
             target,
@@ -106,6 +114,10 @@ pub(super) async fn follow(
     checkpoint(journal, record)?;
     let answer = answer(journal, record, watch, &target, &pull).await?;
     let ended = matches!(answer, Answer::Ended);
+    let told = match &answer {
+        Answer::Told(said) => Some(said.key.clone()),
+        _ => None,
+    };
     let (outcome, step, result) = match answer {
         Answer::Judged(checks) if checks.passed() => (
             Some(CiOutcome::Accepted),
@@ -119,6 +131,7 @@ pub(super) async fn follow(
         ),
         Answer::Left(outcome) => (Some(outcome), Step::Unanswered, StageResult::Pending),
         Answer::Ended => (None, Step::Unanswered, StageResult::Passed),
+        Answer::Told(said) => (None, Step::Told(said), StageResult::ChangesRequested),
         Answer::Stopped => (None, Step::Stopped, StageResult::Stopped),
     };
     if let Some(ci) = &mut record.ci {
@@ -132,6 +145,9 @@ pub(super) async fn follow(
         record.standing = record.publication.take();
     }
     checkpoint(journal, record)?;
+    if let Some(key) = told {
+        watch.words.written_down(&key);
+    }
     if ended {
         return reconcile_review(connection, journal, record, &pull).await;
     }
@@ -145,6 +161,8 @@ enum Answer {
     Left(CiOutcome),
     /// The pull request was merged or closed meanwhile.
     Ended,
+    /// The person who runs it said what else to do.
+    Told(SaidToRun),
     /// A person stopped the run.
     Stopped,
 }
@@ -170,7 +188,13 @@ async fn answer(
             return Ok(Answer::Stopped);
         }
         let target = &followed(record, target);
-        match look(watch, target, pull) {
+        let looked = look(watch, target, pull);
+        if matches!(looked, Ok(Look::Jobs(_)))
+            && let Some(said) = said_since(record, watch)
+        {
+            return Ok(Answer::Told(said));
+        }
+        match looked {
             Ok(Look::Ended) => return Ok(Answer::Ended),
             Ok(Look::Moved) => return Ok(Answer::Left(CiOutcome::OtherCommit)),
             Ok(Look::Catching) => accepted_before = false,
@@ -225,6 +249,8 @@ async fn answer(
                             journal.note("ci_refused_jobs_started_again");
                             checkpoint(journal, record)?;
                         } else if !base_is_in && mended(watch, target, &checks) {
+                            ci.base_asked = true;
+                            checkpoint(journal, record)?;
                             match watch.forge.bring_in_base(target, pull) {
                                 Ok(true) => base_comes = true,
                                 Ok(false) if turned_down => {
@@ -259,6 +285,18 @@ async fn answer(
         }
         pause(every, watch.stop).await;
     }
+}
+
+/// What the person said since, once the pull request is known to show the commit of the tree a fix is
+/// made in: with the base in, or asked for, its branch is or can be ahead of that tree.
+fn said_since(record: &Record, watch: &Watch<'_>) -> Option<SaidToRun> {
+    let ci = record.ci.as_ref();
+    if !watch.fixable || ci.is_some_and(|ci| ci.base_asked || ci.with_base.is_some()) {
+        return None;
+    }
+    next_words(watch.words, &record.progress.run)
+        // Stopped while it asked, the run leaves them where they wait.
+        .filter(|_| !watch.stop.load(Ordering::Relaxed))
 }
 
 enum Look {
@@ -406,6 +444,7 @@ fn judged(watch: &Watch<'_>, target: &PublicationTarget, jobs: &[CiJob], fixable
         .map(|job| {
             let passed = job.check.standing == CiStanding::Passed;
             Check {
+                expect: Expect::Pass,
                 name: format!("{} (on the pull request)", job.check.name),
                 passed,
                 output: if passed {
@@ -415,6 +454,7 @@ fn judged(watch: &Watch<'_>, target: &PublicationTarget, jobs: &[CiJob], fixable
                         .and_then(|id| watch.forge.ci_log(target, id))
                         .unwrap_or_else(|| "Its log could not be read.".to_owned())
                 },
+                whole: None,
             }
         })
         .collect();
@@ -487,32 +527,50 @@ pub(super) fn state(record: &Record) -> Option<Followed<'_>> {
     })
 }
 
-/// What the run's line adds about the forge's checks.
-pub(super) fn describe(record: &Record) -> &'static str {
-    let Some(ci) = record.ci.as_ref().filter(|ci| {
+/// The checks of the forge on a pull request that waits for its person.
+fn waited_for(record: &Record) -> Option<&CiRecord> {
+    record.ci.as_ref().filter(|ci| {
         published(record).is_some_and(|(target, _)| target.head == ci.head)
             && matches!(record.progress.run.state(), State::WaitingForPerson(_))
-    }) else {
+    })
+}
+
+/// Whether the settings have something said on the pull request that `ci` does not know to be there.
+fn owes_comment(record: &Record, ci: &CiRecord) -> bool {
+    !ci.commented && settings_of(record).is_some_and(|settings| settings.comment.is_some())
+}
+
+/// What there is to do, once nobody is at the run, about how the wait for the forge's checks ended. It
+/// names what it is about: other words may stand between the checks and it.
+pub(super) fn advice(record: &Record) -> Option<&'static str> {
+    let ci = waited_for(record)?;
+    match ci.outcome? {
+        CiOutcome::Accepted if owes_comment(record, ci) => Some(", resume to post the comment"),
+        CiOutcome::Interrupted => Some(", resume once the check has run"),
+        CiOutcome::TimedOut => Some(", resume to wait for its checks again"),
+        CiOutcome::Accepted | CiOutcome::Refused | CiOutcome::OtherCommit => None,
+    }
+}
+
+/// What the run's line adds about the forge's checks.
+pub(super) fn describe(record: &Record) -> &'static str {
+    let Some(ci) = waited_for(record) else {
         return "";
     };
     match ci.outcome {
         Some(CiOutcome::Accepted) if ci.commented => {
             ": its checks accepted the commit and the comment was posted"
         }
-        Some(CiOutcome::Accepted)
-            if settings_of(record).is_some_and(|settings| settings.comment.is_some()) =>
-        {
-            ": its checks accepted the commit, but the comment is not posted; resume to retry"
+        Some(CiOutcome::Accepted) if owes_comment(record, ci) => {
+            ": its checks accepted the commit, but the comment is not posted"
         }
         Some(CiOutcome::Accepted) => ": its checks accepted the commit",
         Some(CiOutcome::Refused) if ci.with_base.is_some() => {
             ": its checks refuse the commit with the base brought in"
         }
         Some(CiOutcome::Refused) => ": its checks refuse the commit",
-        Some(CiOutcome::Interrupted) => {
-            ": a check on it was cancelled or needs a person; resume once it has run"
-        }
-        Some(CiOutcome::TimedOut) => ": its checks gave no answer in time; resume to wait again",
+        Some(CiOutcome::Interrupted) => ": a check on it was cancelled or needs a person",
+        Some(CiOutcome::TimedOut) => ": its checks gave no answer in time",
         Some(CiOutcome::OtherCommit) => {
             ": somebody pushed another commit, which the run left alone"
         }

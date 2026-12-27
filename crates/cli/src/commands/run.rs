@@ -3,9 +3,13 @@
 //! `yw-run-local`; this command reads the item and the settings, tells the server what the run
 //! holds and how it ended, and keeps the run's journal.
 
+#[cfg(unix)]
+mod agents;
 pub(crate) mod binding;
 #[cfg(unix)]
 pub(super) mod diagnostics;
+#[cfg(unix)]
+mod item_files;
 #[cfg(unix)]
 mod journal;
 #[cfg(unix)]
@@ -15,7 +19,28 @@ mod lease;
 #[path = "run/lease/tests.rs"]
 mod lease_tests;
 #[cfg(unix)]
+mod listen;
+#[cfg(unix)]
+mod lock;
+#[cfg(unix)]
+mod order;
+#[cfg(unix)]
+mod patience;
+#[cfg(unix)]
+mod pipelines;
+#[cfg(unix)]
 mod reconcile;
+#[cfg(unix)]
+mod report;
+#[cfg(test)]
+#[cfg(unix)]
+mod sample;
+#[cfg(unix)]
+mod steps;
+#[cfg(unix)]
+mod wording;
+#[cfg(unix)]
+mod words;
 #[cfg(unix)]
 mod work;
 
@@ -29,6 +54,7 @@ use crate::failure::Failure;
 /// The [`Failure`] that stopped it.
 #[cfg(unix)]
 pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
+    use self::words::Telling;
     use crate::cli::RunAction;
     match args.action {
         Some(RunAction::Preflight) => {
@@ -36,13 +62,86 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
             ctx.printer.show(&report, || report.text());
             Ok(())
         }
+        Some(RunAction::Pipelines) => pipelines::list(ctx),
         Some(RunAction::Status) => work::status(ctx).await,
         Some(RunAction::Reconcile { run }) => reconcile::run(&run, ctx).await,
-        Some(RunAction::Resume { run }) => work::resume(&run, ctx).await,
-        Some(RunAction::Stop { run }) => work::stop(&run, ctx).await,
-        Some(RunAction::Log { run }) => work::log(&run, ctx),
-        Some(RunAction::Watch { run }) => work::watch(&run, ctx).await,
+        Some(RunAction::Listen { at_once }) => listen::listen(at_once, ctx).await,
+        Some(RunAction::Resume { run, order: None }) => {
+            work::resume(&run, work::Aim::GoOn, None, ctx).await
+        }
+        Some(RunAction::Resume {
+            order: Some(order), ..
+        }) => {
+            order::carry_out(&order, ctx, async |order| {
+                work::go_on_as_ordered(order, work::Aim::GoOn, ctx).await
+            })
+            .await
+        }
+        Some(RunAction::BringInBase { run, order: None }) => {
+            work::resume(&run, work::Aim::BringInBase, None, ctx).await
+        }
+        Some(RunAction::BringInBase {
+            order: Some(order), ..
+        }) => {
+            order::carry_out(&order, ctx, async |order| {
+                work::go_on_as_ordered(order, work::Aim::BringInBase, ctx).await
+            })
+            .await
+        }
+        Some(RunAction::Stop { run, order: None }) => work::stop(&run, ctx).await,
+        Some(RunAction::Stop {
+            order: Some(order), ..
+        }) => {
+            order::carry_out(&order, ctx, async |order| {
+                work::stop_as_ordered(order, ctx).await
+            })
+            .await
+        }
+        Some(RunAction::Log { run, output: None }) => work::printed::log(&run, ctx),
+        Some(RunAction::Log {
+            run,
+            output: Some(output),
+        }) => work::printed::output(&run, output, ctx),
+        Some(RunAction::Tree {
+            run,
+            close: false,
+            once_over: _,
+            in_turn,
+        }) => work::opened::open(&run, in_turn, ctx),
+        Some(RunAction::Tree {
+            run,
+            close: true,
+            once_over: false,
+            in_turn,
+        }) => work::opened::close(&run, in_turn, ctx),
+        Some(RunAction::Tree {
+            run,
+            close: true,
+            once_over: true,
+            in_turn,
+        }) => work::opened::close_once_over(&run, in_turn, ctx).await,
+        Some(RunAction::Watch { run, once }) => {
+            let patience = if once {
+                work::Patience::Once
+            } else {
+                work::Patience::Endless
+            };
+            work::watch(&run, patience, ctx).await
+        }
         Some(RunAction::Answer { run, answer }) => work::answer(&run, answer, ctx).await,
+        Some(RunAction::Tell {
+            run,
+            words,
+            instead,
+            take_back: _,
+        }) => {
+            let telling = match &words {
+                None => Telling::TakeBack,
+                Some(words) if instead => Telling::Instead(words),
+                Some(words) => Telling::Say(words),
+            };
+            words::tell(&run, &telling, ctx).await
+        }
         None => {
             let key = args.key.ok_or_else(|| {
                 Failure::config(
@@ -50,7 +149,24 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
                     "Name the work item to run: yw run <item>.",
                 )
             })?;
-            work::start(&key, args.areas, args.related, args.wait_for_answers, ctx).await
+            let start = work::Start {
+                key,
+                areas: args.areas,
+                related: args.related,
+                base: args.base,
+                profile: args.profile,
+                pipeline: args.pipeline,
+                wait_for_answers: args.wait_for_answers,
+            };
+            match args.order {
+                None => work::start(start, None, ctx).await,
+                Some(order) => {
+                    order::carry_out(&order, ctx, async |order| {
+                        work::start(start, Some(order), ctx).await
+                    })
+                    .await
+                }
+            }
         }
     }
 }

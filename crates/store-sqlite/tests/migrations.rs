@@ -5,8 +5,16 @@
 mod migrations {
     #[path = "issue_labels.rs"]
     mod issue_labels;
+    #[path = "item_followers.rs"]
+    mod item_followers;
+    #[path = "item_notes.rs"]
+    mod item_notes;
+    #[path = "item_parents.rs"]
+    mod item_parents;
     #[path = "run_claims.rs"]
     mod run_claims;
+    #[path = "run_orders.rs"]
+    mod run_orders;
     #[path = "run_question_deliveries.rs"]
     mod run_question_deliveries;
 
@@ -711,7 +719,8 @@ mod migrations {
                 "messages_by_thread",
                 "messages_by_thread_time",
                 "messages_raised",
-                "threads_by_item"
+                "threads_by_item",
+                "threads_by_source_key"
             ],
             "the rebuilt tables keep their indexes"
         );
@@ -766,6 +775,7 @@ mod migrations {
             "UPDATE claims SET review_prs = '[]', review_since = 5, review_more = 0 WHERE item_id = 52",
             "UPDATE claims SET review_prs = '[\"acme/widgets#8\"]', review_since = 5, review_more = 2 \
              WHERE item_id = 52",
+            "UPDATE claims SET review_reckoned = 1 WHERE item_id = 52",
         ] {
             assert!(
                 sqlx::query(sqlx::AssertSqlSafe(update))
@@ -2544,6 +2554,47 @@ mod migrations {
                 .as_deref(),
             Some("10")
         );
+    }
+
+    #[tokio::test]
+    async fn an_open_pull_request_nobody_named_waits_to_be_recorded_once_it_is_read_again() {
+        use yw_domain::tracker::{IssueNumber, TrackerRepo};
+
+        let pull = |number: u64| {
+            format!(
+                "INSERT INTO tracker_forge_pulls (project_id, repo, number, end_state, merged_at, \
+                 updated_at, author, head_ref, head_repo, head_sha, base_ref, etag, reported, \
+                 mergeable_told) VALUES (1, 'acme/widgets', {number}, NULL, NULL, 10, 'bob-gh', \
+                 'bob/{number}', 'acme/widgets', 'a1b2c3d4', 'main', NULL, NULL, NULL);"
+            )
+        };
+        let rows = format!(
+            "{}\n{}\n{}\n\
+             INSERT INTO events (project_id, kind, payload, at) VALUES (1, 'review_started', \
+             '{{\"item\": 51, \"member\": 11, \"prs\": [\"acme/api#7\", \"acme/widgets#8\"]}}', 5);\n\
+             INSERT INTO tracker_cursors (project_id, source, cursor, updated_at) \
+             VALUES (1, 'pulls acme/widgets', '10 W/\"2\"', 10);",
+            items_at_first_schema(&["gh:acme/widgets#1"]),
+            pull(7),
+            pull(8),
+        );
+        let (_dir, path) = database_at(42, &rows).await;
+        let store = open(&path).await.unwrap();
+        let project = ProjectId(1);
+        let widgets = TrackerRepo::parse("acme/widgets").unwrap();
+        let mut tx = store.read().await.unwrap();
+        for (number, recorded, why) in [
+            (7, false, "nobody named it"),
+            (8, true, "its holder named it once, and is left alone"),
+        ] {
+            let number = IssueNumber::new(number).unwrap();
+            let kept = tx.forge_pull(project, &widgets, number).await.unwrap();
+            let kept = kept.unwrap();
+            assert_eq!(kept.recorded, recorded, "{why}");
+            assert!(kept.pull.draft, "nobody asked whether it is one");
+        }
+        let cursor = tx.tracker_cursor(project, "pulls acme/widgets").await;
+        assert_eq!(cursor.unwrap(), None, "every open one is read again");
     }
 
     #[tokio::test]

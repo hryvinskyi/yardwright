@@ -2,7 +2,6 @@ use std::path::PathBuf;
 use std::process::Output;
 
 use super::*;
-use lab::write;
 
 #[path = "claim_recovery.rs"]
 mod claim_recovery;
@@ -240,10 +239,7 @@ fn a_remote_lookup_failure_after_making_the_run_tree_does_not_orphan_it() {
         original.replace("base = \"main\"", "base = \"origin/main\""),
     )
     .unwrap();
-    let git_script = lab.bin.join("git");
-    let original = fs::read_to_string(&git_script).unwrap();
-    let fixture = r#"#!/bin/sh
-here=$(cd "$(dirname "$0")" && pwd)
+    let fixture = r#"here=$(cd "$(dirname "$0")" && pwd)
 if [ "$3 $4" = 'worktree add' ]; then
   /usr/bin/git "$@" || exit "$?"
   touch "$here/tree-made"
@@ -254,7 +250,7 @@ if [ "$3" = remote ] && [ "$#" -eq 3 ] && [ -f "$here/tree-made" ]; then
   exit 1
 fi
 "#;
-    fs::write(&git_script, original.replacen("#!/bin/sh\n", fixture, 1)).unwrap();
+    before_git(&lab, fixture);
     let item = lab.item(79, "A worktree must remain recoverable");
     let finished = succeeded(lab.yw(&["run", &item]));
     let key = Lab::key(&finished);
@@ -277,6 +273,44 @@ fn patch_forge(lab: &Lab, needle: &str, body: &str) {
         original.replacen(needle, &format!("{needle}\n{body}"), 1),
     )
     .unwrap();
+}
+
+#[test]
+fn a_look_at_the_pull_request_keeps_nobody_from_the_run() {
+    let lab = lab(true);
+    let item = lab.item(78, "Look at slow requests");
+    let key = Lab::key(&succeeded(lab.yw(&["run", &item])));
+    patch_forge(
+        &lab,
+        "\"GET repos/acme/api/pulls/\"*)",
+        r#"
+  if rm "$here/hangs" 2>/dev/null; then
+    echo > "$here/looks"
+    until [ -f "$here/may-answer" ] || [ ! -d "$here" ]; do sleep 0.05; done
+  fi"#,
+    );
+    let closes = ["run", "tree", key.as_str(), "--close", "--once-over"];
+    for looks in [&["run", "status"][..], &closes] {
+        for file in ["looks", "may-answer"] {
+            let _ = fs::remove_file(lab.bin.join(file));
+        }
+        write(&lab.bin, "hangs", "");
+        let looking = lab
+            .process(looks)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let from = Instant::now();
+        while !lab.bin.join("looks").exists() && from.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let meanwhile = lab.yw(&["run", "resume", &key]);
+        write(&lab.bin, "may-answer", "");
+        let looked = looking.wait_with_output().unwrap();
+        succeeded(meanwhile);
+        succeeded(looked);
+    }
 }
 
 #[test]

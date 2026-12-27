@@ -119,6 +119,7 @@ fn pull_of(
         repo: repo.clone(),
         number: IssueNumber::new(wire.number).map_err(|_| unexpected("a pull request's number"))?,
         end,
+        draft: wire.draft,
         merged_at,
         updated_at: time(&wire.updated_at)?,
         author: login(wire.user.as_ref()),

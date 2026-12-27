@@ -1,0 +1,49 @@
+//! Where a run keeps what its programs read and print, a directory for each piece of its work.
+
+use std::fmt::Write as _;
+use std::io;
+use std::path::Path;
+
+use yw_run::output::OutputStage;
+use yw_run::{Run, Workplace};
+
+use crate::launch::Place;
+use crate::outputs::StageRecords;
+
+/// Each state and round keeps its records in its own directory.
+pub(super) fn records_of(root: &Path, run: &Run) -> Result<StageRecords, String> {
+    let mut name = format!("{}-{}", run.fixes(), run.state().name());
+    if run.asked() > 0 {
+        let _ = write!(name, "-after-{}-answers", run.asked());
+    }
+    let words = run.told().len() + run.heard().len();
+    if words > 0 {
+        let _ = write!(name, "-after-{words}-words");
+    }
+    let stage = OutputStage::of(run.state().plain());
+    let round = run.fixes().saturating_add(1);
+    let dir = root.join(&name);
+    StageRecords::make(root, name, stage, round)
+        .map_err(|error| format!("{} could not be made: {error}", dir.display()))
+}
+
+/// Where the commands print to that prepare the tree opened for the member of `run`.
+///
+/// # Errors
+/// The directory cannot be made.
+pub fn opening_records(records: &Path, run: &Run) -> io::Result<StageRecords> {
+    let round = run.fixes().saturating_add(1);
+    StageRecords::make(records, "opened".to_owned(), OutputStage::Opening, round)
+}
+
+pub(super) fn step_place<'p>(
+    run: &'p Run,
+    place: &'p Workplace,
+    records: &'p StageRecords,
+) -> Place<'p> {
+    Place {
+        run: run.key(),
+        tree: &place.tree,
+        records,
+    }
+}

@@ -9,9 +9,13 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::Duration;
 
+use yw_domain::run::agents::AgentWord;
+use yw_domain::run::questions::Questions;
+
 use crate::limits::Money;
 use crate::outcome::Review;
-use crate::report::{Questions, Report};
+use crate::report::Report;
+use crate::steps::{Silent, StepReader};
 
 /// A program that works as an agent with no person at it.
 pub trait AgentProgram: Send + Sync {
@@ -46,8 +50,16 @@ pub trait AgentProgram: Send + Sync {
         Ok(None)
     }
 
-    /// The command that carries out `order`.
-    fn invocation(&self, order: &Order<'_>) -> Invocation;
+    /// The options that say more of the work, and that older versions of the program do not have. A
+    /// program ends at once on an option it does not know, so each is used only when the program's
+    /// own help names it.
+    fn optional(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The command that carries out `order`. `options` are those of [`Self::optional`] the installed
+    /// program has.
+    fn invocation(&self, order: &Order<'_>, options: &[&'static str]) -> Invocation;
 
     /// What the command that carried out `order` answered.
     fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer;
@@ -55,6 +67,12 @@ pub trait AgentProgram: Send + Sync {
     /// A single model explicitly identified by the command's structured output, when available.
     fn reported_model(&self, _exit: &Exit) -> Option<String> {
         None
+    }
+
+    /// Reads the steps of an agent that works in `tree` out of what the program prints while it
+    /// works.
+    fn steps(&self, _tree: &Path) -> Box<dyn StepReader> {
+        Box::new(Silent)
     }
 
     /// What a person does so that the program runs yw's hooks, told when it worked without them.
@@ -74,7 +92,7 @@ pub struct AgentIsolation {
 }
 
 /// Why an isolated program cannot be started or its output trusted.
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, Copy, Error)]
 #[error("isolation could not be verified: {0}")]
 pub struct AgentIsolationError(pub &'static str);
 
@@ -119,12 +137,8 @@ impl AgentProfile {
     /// # Errors
     /// An override is malformed.
     pub fn validate(&self) -> Result<(), ProfileError> {
-        if self.model.as_ref().is_some_and(|model| {
-            !model.starts_with(|c: char| c.is_ascii_alphanumeric())
-                || !model
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "-._/:".contains(c))
-        }) {
+        let model = self.model.as_deref();
+        if model.is_some_and(|model| AgentWord::parse(model).is_err()) {
             return Err(ProfileError::Model);
         }
         if self.reasoning_effort.as_ref().is_some_and(|effort| {
@@ -166,6 +180,8 @@ pub struct Order<'a> {
     pub budget: Option<Money>,
     /// Options for the role carrying out the order.
     pub profile: &'a AgentProfile,
+    /// The folders outside its tree that it may read, and never change.
+    pub readable: &'a [&'a Path],
 }
 
 /// The kind of an agent's work, which says what it may do.
@@ -178,6 +194,11 @@ pub enum Work<'a> {
         /// The commands it may run, each with any arguments after it.
         commands: &'a [String],
     },
+    /// Read the tree, change nothing, and answer in words, as the one who does the work.
+    Answer {
+        /// The session to go on with; a new one without.
+        session: Option<&'a AgentSession>,
+    },
     /// Read the tree, change nothing, and answer with a review. Always a new session, so that the
     /// work is read by somebody who did not write it.
     Review,
@@ -187,7 +208,7 @@ impl Work<'_> {
     /// The session the work goes on with.
     pub const fn session(&self) -> Option<&AgentSession> {
         match self {
-            Self::Implement { session, .. } => *session,
+            Self::Implement { session, .. } | Self::Answer { session } => *session,
             Self::Review => None,
         }
     }

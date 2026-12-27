@@ -731,11 +731,13 @@ mod tests {
     }
 
     /// A repository at `<dir>/widgets` with one commit, and its linked worktree at
-    /// `<dir>/widgets-worktrees/worktree1`, as git makes them.
+    /// `<dir>/widgets-worktrees/worktree1`, as git makes them. Git starts no upkeep of its own in
+    /// it: behind a commit it clears away the record of a worktree that is still being added.
     fn repository_with_a_worktree(dir: &Path) -> (PathBuf, PathBuf) {
         let main = crate::paths::canonical(dir).unwrap().join("widgets");
         fs::create_dir_all(main.join("src")).unwrap();
         git(&main, &["init", "-q", "-b", "main"]);
+        git(&main, &["config", "maintenance.auto", "false"]);
         write(&main.join("src/lib.rs"), "\n");
         git(&main, &["add", "-A"]);
         git(

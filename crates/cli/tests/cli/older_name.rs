@@ -18,7 +18,7 @@ fn program(name: &str) -> String {
 /// The built binary, copied into `dir` as `dibs`.
 fn installed_as_dibs(dir: &Path) -> PathBuf {
     let dibs = dir.join(program("dibs"));
-    fs::copy(env!("CARGO_BIN_EXE_yw"), &dibs).unwrap();
+    yw_test_server::copy_program(Path::new(env!("CARGO_BIN_EXE_yw")), &dibs).unwrap();
     dibs
 }
 

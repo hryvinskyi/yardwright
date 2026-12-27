@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RemoteUrl;
 use yw_domain::review::PrRef;
+use yw_domain::tracker::{IssueNumber, TrackerRepo};
 use yw_run::{Forge, ForgeError, NewPullRequest, PrState};
 use yw_run_local::GhForge;
 
@@ -105,6 +106,66 @@ fn invalid_or_oversized_replies_keep_both_streams_out_of_errors() {
     }
 }
 
+/// The labels of an issue of another repository than the one the forge publishes to, where `gh` runs
+/// `script`, and what it was asked.
+fn labels(script: &str) -> (Result<Vec<String>, ForgeError>, Vec<String>) {
+    let fake = Fake::new(script);
+    let publishes_to = RemoteUrl::parse("https://github.com/acme/widgets.git").unwrap();
+    let forge =
+        GhForge::for_repository(&fake.program, fake.directory.path(), &publishes_to, "main");
+    let repo = TrackerRepo::parse("acme/gadgets").unwrap();
+    let read = forge
+        .unwrap()
+        .issue_labels(&repo, IssueNumber::new(42).unwrap());
+    (read, fake.calls())
+}
+
+#[test]
+fn the_labels_of_an_issue_are_read_once_in_its_own_repository_and_none_is_an_answer() {
+    for (named, told) in [
+        (
+            r#"{"name":"bug","color":"d73a4a"},{"name":"Size: S"}"#,
+            &["bug", "Size: S"][..],
+        ),
+        ("", &[]),
+    ] {
+        let (read, calls) = labels(&format!(
+            r#"printf 'HTTP/2.0 200 OK\r\n\r\n{{"number":42,"title":"Refunds","labels":[{named}]}}'"#
+        ));
+        assert_eq!(read.unwrap(), told);
+        let [call] = calls.as_slice() else {
+            panic!("{calls:?}");
+        };
+        assert!(call.ends_with(" repos/acme/gadgets/issues/42"), "{call}");
+    }
+}
+
+#[test]
+fn labels_that_were_not_read_are_never_told_as_none() {
+    for (script, why) in [
+        ("exit 1", "no readable HTTP status"),
+        (
+            "printf 'HTTP/2.0 404 Not Found\\r\\n\\r\\n{}'; exit 1",
+            "HTTP 404",
+        ),
+        (
+            "printf 'HTTP/2.0 403 Forbidden\\r\\n\\r\\n{}'; exit 1",
+            "HTTP 403",
+        ),
+        (
+            r#"printf 'HTTP/2.0 200 OK\r\n\r\n{"number":42}'"#,
+            "cannot be read",
+        ),
+        (
+            r#"printf 'HTTP/2.0 200 OK\r\n\r\n{"number":43,"labels":[]}'"#,
+            "another issue",
+        ),
+    ] {
+        let error = labels(script).0.unwrap_err().to_string();
+        assert!(error.contains(why), "{error}");
+    }
+}
+
 #[test]
 fn creation_reports_when_the_request_never_left_the_client() {
     let fake = Fake::new("exit 86");
@@ -118,6 +179,7 @@ fn creation_reports_when_the_request_never_left_the_client() {
         base: "main",
         title: "Work",
         body: "Checked.",
+        draft: false,
     };
     let errors = [
         (Instant::now(), false),

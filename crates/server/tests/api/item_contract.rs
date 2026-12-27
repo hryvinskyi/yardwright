@@ -2,7 +2,7 @@
 //! changes a member makes to an item (fields, order, holds, notes, stage, drop, evidence, links),
 //! its history, and the pages of the lists.
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -531,6 +531,66 @@ async fn a_note_is_kept_and_only_an_admin_may_give_it_a_source_key() {
 }
 
 #[tokio::test]
+async fn what_a_member_makes_under_a_key_of_its_sending_is_made_once() {
+    let team = Team::new().await;
+    let item = team.world.item(&team.alice, None, "Refund rounding").await;
+    let of_item = |what: &str| format!("/v1/items/{item}/{what}");
+    let note = |text| json!({"text": text, "key": "s-1"});
+    let hold = |text| json!({"text": text, "until": {"kind": "needs_person"}, "key": "s-1"});
+    let new = |title| json!({"title": title, "key": "s-1"});
+    let to = |handle, body| json!({"subject": "Refunds", "to": [handle], "label": "laptop/cli", "body": body, "key": "s-1"});
+    let sendings = [
+        (of_item("notes"), "note", note("It rounds."), note("Seen.")),
+        (of_item("holds"), "hold", hold("The rule"), hold("The rate")),
+        (
+            "/v1/items".to_owned(),
+            "item",
+            new("Export the orders"),
+            new("Late fees"),
+        ),
+        (
+            "/v1/threads".to_owned(),
+            "thread",
+            to("alice", "Half up?"),
+            to("bob", "Half even."),
+        ),
+    ];
+    for (path, made, mut his, hers) in sendings {
+        let send = async |who: &Person, body: &Value| {
+            let answer = team.world.post(who, &path, body.clone()).await;
+            (answer.status, answer.body[made]["id"].clone())
+        };
+        let (status, first) = send(&team.bob, &his).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}: {first}");
+        assert_eq!(send(&team.bob, &his).await, (StatusCode::OK, first.clone()));
+        let (status, another) = send(&team.alice, &hers).await;
+        assert_eq!(
+            status,
+            StatusCode::CREATED,
+            "{made}: a key is its sender's own"
+        );
+        assert_ne!(another, first);
+
+        his["key"] = json!("S 1");
+        let refused = team.world.post(&team.bob, &path, his).await;
+        assert_error(
+            &refused,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_request",
+        );
+        assert_eq!(refused.body["error"]["details"]["field"], "key", "{made}");
+    }
+    let both = json!({"text": "It rounds.", "key": "s-1", "source_key": "board:7"});
+    let refused = team.world.post(&team.alice, &of_item("notes"), both).await;
+    assert_error(
+        &refused,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+    );
+    assert_eq!(refused.body["error"]["details"]["field"], "key");
+}
+
+#[tokio::test]
 async fn people_can_replay_their_run_note_without_replacing_or_adopting_another_members_note() {
     let team = Team::new().await;
     let item = team
@@ -719,6 +779,165 @@ async fn a_same_link_drops_the_newer_item() {
         StatusCode::UNPROCESSABLE_ENTITY,
         "invalid_request",
     );
+}
+
+impl Team {
+    async fn make(&self, body: Value) -> Answer {
+        self.world.post(&self.bob, "/v1/items", body).await
+    }
+
+    async fn edit(&self, item: u64, body: Value) -> Answer {
+        self.world
+            .call(
+                Method::PATCH,
+                &format!("/v1/items/{item}"),
+                Some(&self.bob.token),
+                Some(body),
+            )
+            .await
+    }
+}
+
+#[tokio::test]
+async fn an_item_is_made_part_of_another_listed_under_it_and_taken_out_again() {
+    let team = Team::new().await;
+    let parent = team.world.item(&team.alice, None, "Refunds").await;
+    let made = team
+        .make(json!({"title": "Round each line", "parent": parent, "check_similar": true}))
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    assert_eq!(made.body["parent"], parent);
+    let part = made.body["item"]["id"].as_u64().unwrap();
+    let waiting = team.world.item(&team.alice, None, "Export totals").await;
+    let waits = team
+        .world
+        .post(
+            &team.alice,
+            &format!("/v1/items/{waiting}/dependencies"),
+            json!({"blocked_by": part}),
+        )
+        .await;
+    assert_eq!(waits.status, StatusCode::OK, "{}", waits.body);
+
+    let shown = team.context(part).await;
+    assert_eq!(
+        shown["parent"],
+        json!({"id": parent, "ref": null, "title": "Refunds", "status": "open", "closed": false})
+    );
+    assert_eq!(shown["holds_back"][0]["id"], waiting);
+    assert_eq!(shown["subtask_count"], Value::Null);
+    let over = team.context(parent).await;
+    assert_eq!(over["subtasks"][0]["id"], part);
+    assert_eq!(over["subtask_count"], json!({"done": 0, "of": 1}));
+    assert_eq!(team.context(waiting).await["waits_for"][0]["id"], part);
+    let listed = team
+        .world
+        .get(&team.alice, &format!("/v1/items?parent={parent}"))
+        .await;
+    assert_eq!(ids_at(&listed.body["items"], |item| &item["id"]), [part]);
+    assert_eq!(listed.body["items"][0]["parent"], parent);
+
+    let cycle = team
+        .edit(parent, json!({"parent": part, "reason": "the other way"}))
+        .await;
+    assert_error(&cycle, StatusCode::CONFLICT, "parent_cycle");
+    let itself = team
+        .edit(part, json!({"parent": part, "reason": "a slip"}))
+        .await;
+    assert_error(&itself, StatusCode::UNPROCESSABLE_ENTITY, "own_parent");
+
+    let elsewhere = json!({"parent": null, "only_from_parent": waiting, "reason": "a late press"});
+    let stays = team.edit(part, elsewhere).await;
+    assert_eq!(stays.status, StatusCode::OK, "{}", stays.body);
+    assert_eq!(stays.body["item"]["parent"], parent);
+    assert_eq!(stays.body["changes"], json!([]));
+
+    let out = team
+        .edit(part, json!({"parent": null, "reason": "work of its own"}))
+        .await;
+    assert_eq!(out.status, StatusCode::OK, "{}", out.body);
+    assert_eq!(out.body["item"]["parent"], Value::Null);
+    assert_eq!(
+        out.body["changes"],
+        json!([{"field": "parent", "before": format!("#{parent}"), "after": null}])
+    );
+    let again = team
+        .edit(part, json!({"parent": null, "reason": "work of its own"}))
+        .await;
+    assert_eq!(
+        again.body["changes"],
+        json!([]),
+        "nothing is left to change"
+    );
+    assert_eq!(team.context(parent).await["subtasks"], json!([]));
+}
+
+#[tokio::test]
+async fn a_creation_that_finds_an_item_says_what_that_item_is_part_of_and_moves_nothing() {
+    let team = Team::new().await;
+    let parent = team.world.item(&team.alice, None, "Refunds").await;
+    let other = team.world.item(&team.alice, None, "Exports").await;
+    let reference = "gh:acme/api#42";
+    let first = team
+        .make(json!({"ref": reference, "title": "Rounding", "parent": parent}))
+        .await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+    let again = team
+        .make(json!({"ref": reference, "title": "Rounding", "parent": other}))
+        .await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(again.body["created"], false);
+    assert_eq!(again.body["parent"], parent);
+    assert_eq!(team.context(other).await["subtasks"], json!([]));
+
+    let nowhere = team
+        .make(json!({"ref": "gh:acme/api#43", "title": "Lost", "parent": 9999}))
+        .await;
+    assert_error(&nowhere, StatusCode::NOT_FOUND, "not_found");
+    let found = team
+        .world
+        .get(&team.alice, "/v1/items?ref=gh:acme/api%2343")
+        .await;
+    assert_eq!(found.body["items"], json!([]), "nothing was created");
+}
+
+#[tokio::test]
+async fn a_link_is_taken_back_with_a_reason_and_a_same_link_stays() {
+    let team = Team::new().await;
+    let one = team.world.item(&team.alice, None, "Refund rounding").await;
+    let two = team.world.item(&team.alice, None, "Export totals").await;
+    for kind in ["follow_up", "same"] {
+        let linked = team
+            .world
+            .post(
+                &team.bob,
+                &format!("/v1/items/{two}/links"),
+                json!({"to": one, "kind": kind}),
+            )
+            .await;
+        assert_eq!(linked.status, StatusCode::CREATED, "{}", linked.body);
+    }
+    let path = |query: &str| format!("/v1/items/{one}/links?to={two}&{query}");
+    let unexplained = team.world.delete(&team.bob, &path("kind=follow_up")).await;
+    assert_error(
+        &unexplained,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+    );
+    let taken = team
+        .world
+        .delete(&team.bob, &path("kind=follow_up&reason=other%20work"))
+        .await;
+    assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+    assert_eq!(taken.body, json!({"removed": true}));
+    let stays = team
+        .world
+        .delete(&team.bob, &path("kind=same&reason=other%20work"))
+        .await;
+    assert_error(&stays, StatusCode::CONFLICT, "link_stays");
+    let left = team.context(one).await;
+    assert_eq!(left["links"].as_array().unwrap().len(), 1);
+    assert_eq!(left["links"][0]["kind"], "same");
 }
 
 #[tokio::test]

@@ -1,0 +1,224 @@
+// @ts-check
+/**
+ * What the agents of a run did, as the server answers it (`GET /ui/api/runs/{run}/steps`), parsed: a
+ * page of steps, the helpers of the run, and whether anything is missing or may still come.
+ */
+
+import { RUN_STATES } from './kanban-runs.js';
+import { count, flag, id, instant, list, nullable, oneOf, record, text } from './shape.js';
+
+/**
+ * A text of a step: its beginning, and when it is long how many bytes were left out and its end.
+ * @typedef {{ start: string, leftOut: number, end: string }} StepText
+ */
+
+/** @typedef {'read' | 'search' | 'edit' | 'run' | 'web' | 'other'} ToolKind */
+/** @typedef {'added' | 'changed' | 'deleted'} FileChange */
+/** @typedef {'waiting' | 'doing' | 'done'} PlanState */
+/** @typedef {'done' | 'failed' | 'stopped'} HelperEnd */
+
+/**
+ * What happened in a step.
+ * @typedef {{ kind: 'entered', state: import('./kanban-runs.js').RunState, round: number, program: string | null }
+ *   | { kind: 'said', text: StepText }
+ *   | { kind: 'thought', text: StepText | null, tookMs: number | null }
+ *   | { kind: 'planned', entries: readonly { text: string, state: PlanState }[] }
+ *   | { kind: 'called', call: string, tool: string, does: ToolKind, title: string, input: StepText | null }
+ *   | { kind: 'answered', call: string, failed: boolean, exit: number | null, output: StepText }
+ *   | { kind: 'edited', call: string | null, path: string, change: FileChange, diff: StepText | null }
+ *   | { kind: 'helper_started', helper: string, role: string, title: string, task: StepText }
+ *   | { kind: 'helper_ended', helper: string, state: HelperEnd, summary: StepText | null }
+ *   | { kind: 'checked', name: string, passed: boolean, hadToFail: boolean, output: StepText, whole: number | null }
+ *   | { kind: 'asked', text: StepText }
+ *   | { kind: 'told', text: StepText }
+ *   | { kind: 'cut_off' }
+ *   | { kind: 'lost' }} StepBody
+ */
+
+/**
+ * A step of a run.
+ * @typedef {object} Step
+ * @property {number} seq its number in the run
+ * @property {Date} at when its machine wrote it down
+ * @property {StepBody} body
+ */
+
+/**
+ * A helper the agent of a run started.
+ * @typedef {object} Helper
+ * @property {string} helper as its steps name it
+ * @property {string} role what kind of helper it is
+ * @property {string} title its task in short
+ * @property {HelperEnd | null} end how it ended; `null` when nothing said so
+ */
+
+/**
+ * What the viewer said to the agent and the run has not written down yet.
+ * @typedef {object} WaitingWords
+ * @property {string} key what a change of them or taking them back names them by
+ * @property {string} text
+ * @property {Date} saidAt
+ * @property {boolean} taken whether the run is given them now, when they can no longer be changed
+ */
+
+/**
+ * A page of steps, with the run as it stands.
+ * @typedef {object} StepPage
+ * @property {readonly Step[]} steps by their numbers
+ * @property {boolean} more whether there are others past this page, on the side it was asked for
+ * @property {readonly Helper[]} helpers of the whole run, the one started first first
+ * @property {boolean} ended whether the run is over
+ * @property {boolean} full whether the run did more than is kept of one
+ * @property {boolean} removed whether it had steps that are no longer kept
+ * @property {WaitingWords | null} words
+ * @property {number | null} changed how many times the run told what it changed, when any of that is kept
+ */
+
+/** @type {import('./shape.js').Parse<StepText>} */
+const stepText = (value, path) => {
+  const raw = record(value, path);
+  return {
+    start: text(raw.start, `${path}.start`),
+    leftOut: nullable(count)(raw.left_out, `${path}.left_out`) ?? 0,
+    end: nullable(text)(raw.end, `${path}.end`) ?? '',
+  };
+};
+
+/** @type {import('./shape.js').Parse<number>} */
+const wholeNumber = (value, path) => (typeof value === 'number' && value < 0 ? -count(-value, path) : count(value, path));
+
+/** @type {readonly ToolKind[]} */
+const TOOLS = ['read', 'search', 'edit', 'run', 'web', 'other'];
+/** @type {readonly FileChange[]} */
+const CHANGES = ['added', 'changed', 'deleted'];
+/** @type {readonly PlanState[]} */
+const PLAN_STATES = ['waiting', 'doing', 'done'];
+/** @type {readonly HelperEnd[]} */
+const HELPER_ENDS = ['done', 'failed', 'stopped'];
+
+/**
+ * How each kind of step is parsed.
+ * @type {{ [K in StepBody['kind']]: (raw: Record<string, unknown>, path: string) => Extract<StepBody, { kind: K }> }}
+ */
+const BODIES = {
+  entered: (raw, path) => ({
+    kind: 'entered',
+    state: oneOf(RUN_STATES)(raw.state, `${path}.state`),
+    round: count(raw.round, `${path}.round`),
+    program: nullable(text)(raw.program, `${path}.program`),
+  }),
+  said: (raw, path) => ({ kind: 'said', text: stepText(raw.text, `${path}.text`) }),
+  thought: (raw, path) => ({
+    kind: 'thought',
+    text: nullable(stepText)(raw.text, `${path}.text`),
+    tookMs: nullable(count)(raw.took_ms, `${path}.took_ms`),
+  }),
+  planned: (raw, path) => ({
+    kind: 'planned',
+    entries: list((value, at) => {
+      const entry = record(value, at);
+      return { text: text(entry.text, `${at}.text`), state: oneOf(PLAN_STATES)(entry.state, `${at}.state`) };
+    })(raw.entries, `${path}.entries`),
+  }),
+  called: (raw, path) => ({
+    kind: 'called',
+    call: text(raw.call, `${path}.call`),
+    tool: text(raw.tool, `${path}.tool`),
+    does: oneOf(TOOLS)(raw.does, `${path}.does`),
+    title: text(raw.title, `${path}.title`),
+    input: nullable(stepText)(raw.input, `${path}.input`),
+  }),
+  answered: (raw, path) => ({
+    kind: 'answered',
+    call: text(raw.call, `${path}.call`),
+    failed: flag(raw.failed, `${path}.failed`),
+    exit: nullable(wholeNumber)(raw.exit, `${path}.exit`),
+    output: stepText(raw.output, `${path}.output`),
+  }),
+  edited: (raw, path) => ({
+    kind: 'edited',
+    call: nullable(text)(raw.call, `${path}.call`),
+    path: text(raw.path, `${path}.path`),
+    change: oneOf(CHANGES)(raw.change, `${path}.change`),
+    diff: nullable(stepText)(raw.diff, `${path}.diff`),
+  }),
+  helper_started: (raw, path) => ({
+    kind: 'helper_started',
+    helper: text(raw.helper, `${path}.helper`),
+    role: text(raw.role, `${path}.role`),
+    title: text(raw.title, `${path}.title`),
+    task: stepText(raw.task, `${path}.task`),
+  }),
+  helper_ended: (raw, path) => ({
+    kind: 'helper_ended',
+    helper: text(raw.helper, `${path}.helper`),
+    state: oneOf(HELPER_ENDS)(raw.state, `${path}.state`),
+    summary: nullable(stepText)(raw.summary, `${path}.summary`),
+  }),
+  checked: (raw, path) => ({
+    kind: 'checked',
+    name: text(raw.name, `${path}.name`),
+    passed: flag(raw.passed, `${path}.passed`),
+    hadToFail: raw.had_to_fail === undefined ? false : flag(raw.had_to_fail, `${path}.had_to_fail`),
+    output: stepText(raw.output, `${path}.output`),
+    whole: raw.whole === undefined ? null : id(raw.whole, `${path}.whole`),
+  }),
+  asked: (raw, path) => ({ kind: 'asked', text: stepText(raw.text, `${path}.text`) }),
+  told: (raw, path) => ({ kind: 'told', text: stepText(raw.text, `${path}.text`) }),
+  cut_off: () => ({ kind: 'cut_off' }),
+  lost: () => ({ kind: 'lost' }),
+};
+
+const KINDS = /** @type {StepBody['kind'][]} */ (Object.keys(BODIES));
+
+/** @type {import('./shape.js').Parse<Step>} */
+const step = (value, path) => {
+  const raw = record(value, path);
+  return {
+    seq: id(raw.seq, `${path}.seq`),
+    at: instant(raw.at, `${path}.at`),
+    body: BODIES[oneOf(KINDS)(raw.kind, `${path}.kind`)](raw, path),
+  };
+};
+
+/** @type {import('./shape.js').Parse<Helper>} */
+const helper = (value, path) => {
+  const raw = record(value, path);
+  return {
+    helper: text(raw.helper, `${path}.helper`),
+    role: text(raw.role, `${path}.role`),
+    title: text(raw.title, `${path}.title`),
+    end: nullable(oneOf(HELPER_ENDS))(raw.end, `${path}.end`),
+  };
+};
+
+/** @type {import('./shape.js').Parse<WaitingWords>} */
+const waitingWords = (value, path) => {
+  const raw = record(value, path);
+  return {
+    key: text(raw.key, `${path}.key`),
+    text: text(raw.text, `${path}.text`),
+    saidAt: instant(raw.said_at, `${path}.said_at`),
+    taken: flag(raw.taken, `${path}.taken`),
+  };
+};
+
+/**
+ * The page of steps an answer holds.
+ * @param {unknown} body the parsed JSON
+ * @returns {StepPage}
+ * @throws {import('./shape.js').ContractError} when the answer is not of a page's shape
+ */
+export function parseSteps(body) {
+  const raw = record(body, '$');
+  return {
+    steps: list(step)(raw.steps, '$.steps'),
+    more: flag(raw.more, '$.more'),
+    helpers: list(helper)(raw.helpers, '$.helpers'),
+    ended: flag(raw.ended, '$.ended'),
+    full: flag(raw.full, '$.full'),
+    removed: flag(raw.removed, '$.removed'),
+    words: nullable(waitingWords)(raw.words, '$.words'),
+    changed: nullable(count)(raw.changed, '$.changed'),
+  };
+}

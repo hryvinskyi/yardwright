@@ -171,7 +171,7 @@ mod tests {
             &[]
         }
 
-        fn invocation(&self, order: &Order<'_>) -> Invocation {
+        fn invocation(&self, order: &Order<'_>, _options: &[&'static str]) -> Invocation {
             Invocation {
                 program: self.0.to_owned(),
                 arguments: Vec::new(),

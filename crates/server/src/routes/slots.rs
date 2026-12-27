@@ -9,8 +9,6 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 use yw_app::use_cases::{
     DeliveryAsk, ForceReleaseSlotInput, HoldMode, ReleaseSlotInput, RunFinishedInput,
@@ -25,7 +23,7 @@ use yw_domain::slot::{EndWord, Purpose, RunExit, SlotName, WorkflowName};
 use crate::auth::Authed;
 use crate::error::ApiError;
 use crate::fields::{
-    item_in_body, parse, parse_required, record_id_text, required, session_in_body,
+    item_in_body, parse, parse_required, record_id_text, required, session_in_body, time_in_body,
 };
 use crate::http::AppState;
 use crate::versions::ClientReads;
@@ -457,9 +455,7 @@ pub async fn deliver_offer(
     let slot = slot_in_path(path)?;
     let Json(body) = body?;
     let session = session_in_body("session_id", body.session_id)?;
-    let until = parse_required("until", body.until.as_deref(), |text| {
-        OffsetDateTime::parse(text, &Rfc3339).map_err(|_| "it is a time in RFC 3339")
-    })?;
+    let until = parse_required("until", body.until.as_deref(), time_in_body)?;
     let delivery = state
         .app
         .claim_delivery

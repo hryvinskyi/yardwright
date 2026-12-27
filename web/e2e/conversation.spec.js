@@ -220,6 +220,24 @@ test('a message arriving on the page of a refused reply is rendered without a GE
   await expectSameDocument(page);
 });
 
+test('Escape on a tick of the reply keeps the conversation open and what was typed', async ({ page, yw }) => {
+  const thread = await startThread(yw.url, yw.adminToken, { subject: 'Rounding rules', to: ['bob'], body: 'Half up?' });
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/inbox/${thread}`);
+  const reply = page.getByRole('textbox', { name: 'Message' });
+  await reply.fill('Half even.');
+  await page.getByRole('checkbox', { name: /acknowledge/ }).check();
+  await markDocument(page);
+  await page.keyboard.press('Escape');
+  await postMessage(yw.url, yw.adminToken, thread, 'Or half down?');
+  await expect(messages(page).getByText('Or half down?')).toBeVisible();
+  await expect(reply).toHaveValue('Half even.');
+  await page.locator('[data-inspector-heading]').focus();
+  await page.keyboard.press('Escape');
+  await expect(reply).toHaveCount(0);
+  await expectSameDocument(page);
+});
+
 test('a reference in a message that arrives live becomes a link, and a half-written reply stays', async ({
   page,
   yw,

@@ -1,0 +1,175 @@
+//! The hand-off of a run's open pull request to people: its review on every claim, its label and its
+//! text.
+
+use yw_client::api::RunReviewRequest;
+use yw_domain::radar::BranchName;
+use yw_domain::review::PrRef;
+use yw_run::{PublicationPhase, PublicationTarget};
+use yw_run_local::GhForge;
+
+use super::super::journal::Journal;
+use super::super::journal::record::{LinkedClaim, PendingCode, Record};
+use super::claims::{managed_owner, review_identity};
+use super::publication::{pending, pending_forge};
+use super::saved::checkpoint;
+use crate::context::Connection;
+use crate::failure::Failure;
+
+pub(super) fn handoffs_complete(record: &Record) -> bool {
+    record.publication.as_ref().is_some_and(|attempt| {
+        matches!(&attempt.phase, PublicationPhase::Found { .. })
+            && attempt
+                .target
+                .items
+                .iter()
+                .all(|item| record.acknowledged.contains(item))
+    })
+}
+
+pub(super) fn label_pending(record: &Record) -> bool {
+    !record.labeled
+        && label(record).is_some()
+        && record.publication.as_ref().is_some_and(|attempt| {
+            matches!(
+                &attempt.phase,
+                PublicationPhase::Found { created: true, .. }
+            )
+        })
+}
+
+fn label(record: &Record) -> Option<&str> {
+    record.policy.as_ref()?.settings.labels.pr.as_deref()
+}
+
+pub(super) fn clear_handoff_pending(record: &mut Record) -> bool {
+    if handoffs_complete(record)
+        && !label_pending(record)
+        && record.pending.as_ref().is_some_and(|pending| {
+            !matches!(
+                pending.notice().code,
+                PendingCode::MergeReportPending
+                    | PendingCode::SettlementIncomplete
+                    | PendingCode::StatusRead
+            )
+        })
+    {
+        record.pending = None;
+        return true;
+    }
+    false
+}
+
+pub(super) async fn handoff(
+    connection: &Connection,
+    journal: &Journal,
+    record: &mut Record,
+    forge: &GhForge,
+) -> Result<(), Failure> {
+    let Some(attempt) = record.publication.clone() else {
+        return Ok(());
+    };
+    let PublicationPhase::Found { pull, .. } = attempt.phase else {
+        return Ok(());
+    };
+    renew_text(journal, record, forge, &attempt.target, &pull)?;
+    if handoffs_complete(record) && !label_pending(record) {
+        if clear_handoff_pending(record) {
+            checkpoint(journal, record)?;
+        }
+        return Ok(());
+    }
+    if let Err(error) = forge.checked_state(&attempt.target, &pull) {
+        return pending_forge(journal, record, error);
+    }
+    for link in record
+        .primary
+        .clone()
+        .into_iter()
+        .chain(record.related.clone())
+    {
+        if record.acknowledged.contains(&link.item) {
+            continue;
+        }
+        let run = managed_owner(record, link.item);
+        match review_claim(connection, &link, &pull, &attempt.target.branch, run).await {
+            Ok(()) => {
+                record.acknowledged.insert(link.item);
+                clear_handoff_pending(record);
+                checkpoint(journal, record)?;
+            }
+            Err(error) => {
+                journal.note(&format!("review_handoff_refused {}", error.code));
+                pending(
+                    journal,
+                    record,
+                    format!(
+                        "the review for #{} is pending: {}",
+                        link.item, error.message
+                    ),
+                )?;
+            }
+        }
+    }
+    if label_pending(record)
+        && let Some(label) = label(record)
+    {
+        match forge.add_pr_label(&pull, label) {
+            Ok(()) => {
+                record.labeled = true;
+                clear_handoff_pending(record);
+                checkpoint(journal, record)?;
+            }
+            Err(error) => {
+                pending_forge(journal, record, error)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Gives the pull request the text of the commit it holds now, where it still has the text of an
+/// earlier one.
+fn renew_text(
+    journal: &Journal,
+    record: &mut Record,
+    forge: &GhForge,
+    target: &PublicationTarget,
+    pull: &PrRef,
+) -> Result<(), Failure> {
+    if record.text_of.is_empty() {
+        return Ok(());
+    }
+    if let Err(error) = forge.renew_text(pull, &record.text_of, target) {
+        tracing::debug!(%error, "the pull request keeps the text of an earlier commit");
+        journal.note("pull_request_text_unchanged");
+        return Ok(());
+    }
+    record.text_of.clear();
+    checkpoint(journal, record)
+}
+
+async fn review_claim(
+    connection: &Connection,
+    link: &LinkedClaim,
+    pull: &PrRef,
+    branch: &BranchName,
+    run: Option<&str>,
+) -> Result<(), Failure> {
+    let request = RunReviewRequest {
+        identity: review_identity(link, pull),
+        run: run.map(str::to_owned),
+        head: branch.clone(),
+    };
+    let answer = connection
+        .client
+        .record_run_review(link.item, &request)
+        .await
+        .map_err(|error| connection.failed(error))?;
+    if !answer.acknowledged {
+        return Err(Failure::refused(
+            "run_review_changed",
+            "The original handoff could not be confirmed.",
+        ));
+    }
+    Ok(())
+}

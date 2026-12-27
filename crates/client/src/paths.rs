@@ -77,6 +77,28 @@ pub fn own_dir(parent: &Path) -> PathBuf {
     InUse::of(new.is_dir(), old.is_dir()).pick(new, old)
 }
 
+/// Whether Windows takes a file of this name for a device in whatever directory it is, as it does
+/// `con` and `aux.txt`.
+pub fn names_a_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default();
+    let upper = stem.trim_end_matches(' ').to_ascii_uppercase();
+    if matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    ["COM", "LPT"].iter().any(|port| {
+        upper.strip_prefix(port).is_some_and(|number| {
+            let mut chars = number.chars();
+            matches!(
+                (chars.next(), chars.next()),
+                (Some('0'..='9' | '¹' | '²' | '³'), None)
+            )
+        })
+    })
+}
+
 #[cfg(windows)]
 mod windows {
     use std::ffi::OsStr;
@@ -143,32 +165,7 @@ mod windows {
         if name.is_empty() || name.contains('/') || name.ends_with(['.', ' ']) {
             return false;
         }
-        let stem = name
-            .split('.')
-            .next()
-            .unwrap_or_default()
-            .trim_end_matches(' ');
-        !is_device(stem)
-    }
-
-    /// Whether `stem` names a device wherever it stands in an ordinary path.
-    fn is_device(stem: &str) -> bool {
-        let upper = stem.to_ascii_uppercase();
-        if matches!(
-            upper.as_str(),
-            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-        ) {
-            return true;
-        }
-        ["COM", "LPT"].iter().any(|port| {
-            upper.strip_prefix(port).is_some_and(|number| {
-                let mut chars = number.chars();
-                matches!(
-                    (chars.next(), chars.next()),
-                    (Some('0'..='9' | '¹' | '²' | '³'), None)
-                )
-            })
-        })
+        !super::names_a_device(&name)
     }
 }
 

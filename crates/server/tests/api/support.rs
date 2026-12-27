@@ -659,7 +659,8 @@ impl Wiring<'_> {
                 tracker: Some(github.clone()),
                 board_catalog: Some(github.clone()),
                 tracker_ingest: Some(github.clone()),
-                tracker_forge: Some(github),
+                tracker_forge: Some(github.clone()),
+                review_reader: Some(github),
                 ..deps
             }
         } else if self.connected {
@@ -670,6 +671,7 @@ impl Wiring<'_> {
                 board_catalog: None,
                 tracker_ingest: None,
                 tracker_forge: None,
+                review_reader: None,
                 ..deps
             }
         };

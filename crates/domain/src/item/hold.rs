@@ -218,6 +218,11 @@ pub enum LiftReason {
 pub trait Lifts {
     /// Whether `fact` lifts the hold.
     fn lifted_by(&self, fact: &Fact<'_>) -> bool;
+
+    /// The item the hold waits for, when it waits for one.
+    fn waits_for(&self) -> Option<ItemId> {
+        None
+    }
 }
 
 /// A hold until another item reaches a milestone.
@@ -252,6 +257,10 @@ impl UntilItem {
 }
 
 impl Lifts for UntilItem {
+    fn waits_for(&self) -> Option<ItemId> {
+        Some(self.item)
+    }
+
     /// A merge waited for is met by a merge of the item's pull request, or by the item's
     /// completion, after which no merge of its work is still to come; a deployment waited for is
     /// met by a deployment to that environment that carries the item's work. The item's drop
@@ -337,6 +346,11 @@ impl HoldKind {
             Self::UntilCommit(kind) => kind,
             Self::NeedsPerson(kind) => kind,
         }
+    }
+
+    /// The item a hold of this kind waits for, when it waits for one.
+    pub fn waits_for(&self) -> Option<ItemId> {
+        self.rule().waits_for()
     }
 
     /// Whether `fact` lifts a hold of this kind.

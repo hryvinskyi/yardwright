@@ -8,7 +8,7 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{
     ChangeReason, ExternalRef, ItemRepository, ItemStatus, LinkKind, Listed, NameList, Priority,
-    Severity, SimilarAnswer, Stage, Summary, Title, decide_create_item,
+    SendingKey, Severity, SimilarAnswer, Stage, Summary, Title, decide_create_item,
 };
 use yw_domain::member::ExternalLogin;
 use yw_domain::ref_scheme::RefSchemeRegistry;
@@ -24,7 +24,8 @@ use crate::ports::{
     Clock, EventNotifier, IdGen, ItemScope, ItemSimilarity, SimilarTo, Store, UsableToken,
 };
 use crate::publishing::{Held, Hold, IssueState, OnTokenRefused, Plan, Publisher};
-use crate::records::{ItemRecord, SourceKey};
+use crate::records::{FollowedBy, ItemRecord, SourceKey};
+use crate::use_cases::common::existing_item;
 use crate::use_cases::link_items::record_link;
 use crate::use_cases::open_queue::OpenQueue;
 use crate::work::Work;
@@ -72,8 +73,10 @@ pub struct CreateItemInput {
     pub work_type: Option<String>,
     /// What it is about; empty for none.
     pub summary: Summary,
-    /// The key of the scripted write that creates it, which only an admin gives: the item a key
-    /// was given to is answered as it is, so a script run twice creates each item once.
+    /// The item it is part of.
+    pub parent: Option<ItemId>,
+    /// The key of the write that creates it: the item a key was given to is answered as it is, so a
+    /// script run twice creates each item once. A script's key only an admin gives.
     pub import_key: Option<SourceKey>,
     /// The repository it belongs to, by its id (`api`) or its remote's path (`acme/api`): one the
     /// project lists, and the one its reference names when that names one.
@@ -99,12 +102,19 @@ impl CreateItemInput {
             environment: None,
             work_type: None,
             summary: Summary::default(),
+            parent: None,
             import_key: None,
             repo: None,
             publish: false,
             answers: Vec::new(),
             similarity: SimilarityCheck::Ask,
         }
+    }
+
+    /// Whether a script creates it, and no member by hand.
+    fn is_scripted(&self) -> bool {
+        let key = self.import_key.as_ref();
+        key.is_some_and(|key| !key.is_of_sending())
     }
 
     /// The answer given about `item`, when one was.
@@ -135,6 +145,8 @@ pub struct CreatedItem {
     pub item: NamedItem,
     /// What the creation did.
     pub outcome: CreateOutcome,
+    /// The item it is part of: for one found rather than created, what it was part of before.
+    pub parent: Option<ItemId>,
     /// The new item's issue, when the creation published it or filed its opening; `None` when
     /// the creation does not publish it, and for an item answered as it is.
     pub issue: Option<IssueState>,
@@ -209,6 +221,9 @@ pub struct SimilarCandidate {
 /// stays, unpublished, and its opening is left to the worker. Every other creation the rule
 /// publishes — the importer's, an admin's scripted one — files its opening for the worker in the
 /// transaction that creates the item.
+///
+/// A person follows the item they create, unless they name a reference or a script creates it: such
+/// an item mirrors work that somebody else described.
 pub struct CreateItem {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -239,19 +254,54 @@ impl CreateItem {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an import key, or a skipped similarity check, from anyone but an
-    /// admin; [`AppError::SimilarItems`] naming the similar open items still unanswered;
+    /// admin, and for an import key kept for what members send; [`AppError::SimilarItems`] naming the similar open items still unanswered;
     /// [`AppError::UnlistedRepository`] for a repository the project does not list;
     /// [`AppError::Create`] for a person naming an unlisted repository by reference, or a
     /// reference naming another repository than the one asked for; [`AppError::Item`] for a
     /// listed field naming what the project's list does not hold; [`crate::TrackerRefused`] when
     /// a member's item is published at once and they have no usable token or theirs is paused;
-    /// [`AppError::Store`] when the store fails.
+    /// [`AppError::NotFound`] for a parent the project has no item of; [`AppError::Store`] when the
+    /// store fails.
     pub async fn execute(
         &self,
         actor: &Actor,
         input: CreateItemInput,
     ) -> Result<CreatedItem, AppError> {
-        if input.import_key.is_some() || matches!(input.similarity, SimilarityCheck::Skip(_)) {
+        if let Some(key) = &input.import_key {
+            actor.require_admin()?;
+            if key.is_of_sending() {
+                return Err(AppError::Forbidden);
+            }
+        }
+        self.find_or_create(actor, input).await
+    }
+
+    /// Creates the item under a key of the sending, which a member gives to each item they send: the
+    /// same key sent again, after an answer that was lost, answers the item it made.
+    ///
+    /// # Errors
+    /// As [`CreateItem::execute`]; [`AppError::Forbidden`] for an integration, and for an item that
+    /// has an import key too.
+    pub async fn execute_sent(
+        &self,
+        actor: &Actor,
+        mut input: CreateItemInput,
+        key: &SendingKey,
+    ) -> Result<CreatedItem, AppError> {
+        actor.require_person()?;
+        if input.import_key.is_some() {
+            return Err(AppError::Forbidden);
+        }
+        input.import_key = Some(SourceKey::of_new_item(actor.member, key));
+        self.find_or_create(actor, input).await
+    }
+
+    async fn find_or_create(
+        &self,
+        actor: &Actor,
+        input: CreateItemInput,
+    ) -> Result<CreatedItem, AppError> {
+        if matches!(input.similarity, SimilarityCheck::Skip(_)) {
             actor.require_admin()?;
         }
         if let Some(found) = self.found(actor, &input).await? {
@@ -301,10 +351,12 @@ impl CreateItem {
         let Some(found) = existing(&mut work, input).await? else {
             return Ok(None);
         };
+        let parent = parent_of(&mut work, actor, found.id).await?;
         let item = Names::load(&mut work).await?.item(found)?;
         Ok(Some(CreatedItem {
             item,
             outcome: CreateOutcome::Existing,
+            parent,
             issue: None,
         }))
     }
@@ -353,9 +405,11 @@ impl CreateItem {
             .item(actor.project, item)
             .await?
             .ok_or(AppError::NotFound(Missing::Item(item)))?;
+        let parent = parent_of(&mut work, actor, item).await?;
         Ok(CreatedItem {
             item: Names::load(&mut work).await?.item(record)?,
             outcome: CreateOutcome::Same,
+            parent,
             issue: None,
         })
     }
@@ -371,7 +425,7 @@ impl CreateItem {
         actor: &Actor,
         input: &CreateItemInput,
     ) -> Result<Option<Ready>, AppError> {
-        if !asks(actor, input) || input.import_key.is_some() || !self.publisher.connected() {
+        if !asks(actor, input) || input.is_scripted() || !self.publisher.connected() {
             return Ok(None);
         }
         let mut read = Work::begin_reading_for(&*self.store, actor).await?;
@@ -444,12 +498,17 @@ impl CreateItem {
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
         if let Some(found) = existing(&mut work, &input).await? {
+            let parent = parent_of(&mut work, actor, found.id).await?;
             let item = Names::load(&mut work).await?.item(found)?;
             return Ok(CreatedItem {
                 item,
                 outcome: CreateOutcome::Existing,
+                parent,
                 issue: None,
             });
+        }
+        if let Some(parent) = input.parent {
+            existing_item(&mut work, parent).await?;
         }
         let settings = work.project_settings(&self.hot_rules).await?;
         let repository = self.repository(actor, &settings, &input)?;
@@ -457,6 +516,7 @@ impl CreateItem {
         let module = listed(input.module.as_deref(), lists)?;
         let environment = listed(input.environment.as_deref(), lists)?;
         let work_type = listed(input.work_type.as_deref(), lists)?;
+        let made_by_hand = input.external_ref.is_none() && !input.is_scripted();
         let mut item = ItemRecord::new(
             ItemId(self.ids.next()),
             input.external_ref,
@@ -480,6 +540,7 @@ impl CreateItem {
         state.environment = environment;
         state.work_type = work_type;
         state.summary = input.summary;
+        state.parent = input.parent;
         work.save_item_state(actor.project, &state).await?;
         if let Some(key) = &input.import_key {
             work.set_item_import_key(actor.project, item.id, key)
@@ -496,11 +557,16 @@ impl CreateItem {
                     SimilarityCheck::Skip(reason) => Some(reason),
                     SimilarityCheck::Ask => None,
                 },
+                parent: input.parent,
             }),
         )
         .await?;
         for (to, kind) in links {
             record_link(&mut work, item.id, *to, *kind, actor.member, now).await?;
+        }
+        if made_by_hand && actor.role.is_person() {
+            work.follow(actor.project, item.id, actor.member, FollowedBy::Deed)
+                .await?;
         }
         let plan = self
             .publisher
@@ -544,6 +610,7 @@ impl CreateItem {
         Ok(CreatedItem {
             item,
             outcome: CreateOutcome::Created,
+            parent: input.parent,
             issue,
         })
     }
@@ -615,6 +682,16 @@ async fn existing(
     }
 }
 
+/// The item that `item` is part of.
+async fn parent_of(
+    work: &mut Work,
+    actor: &Actor,
+    item: ItemId,
+) -> Result<Option<ItemId>, AppError> {
+    let state = work.item_state(actor.project, item).await?;
+    Ok(state.and_then(|state| state.parent))
+}
+
 /// A name given for a listed field, as a name of its list.
 fn listed<L: NameList>(
     name: Option<&str>,
@@ -672,6 +749,7 @@ mod tests {
                 title: created.item.item.title.clone(),
                 by: env.bob.actor.member,
                 similar_unchecked: None,
+                parent: None,
             })]
         );
         let last = env.events().await.last().unwrap().id;

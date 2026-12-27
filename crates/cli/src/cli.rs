@@ -1,5 +1,6 @@
 //! The command line as clap reads it.
 
+mod manner;
 mod secret;
 
 use std::ffi::OsString;
@@ -8,13 +9,12 @@ use std::time::Duration;
 
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 
-use yw_client::ClientOptions;
 use yw_domain::commit::CommitSha;
 use yw_domain::escalation::EscalationReason;
 use yw_domain::handle::Handle;
-use yw_domain::ids::{GrantId, MessageId, ThreadId};
+use yw_domain::ids::{FileId, GrantId, MessageId, NoteId, ThreadId};
 use yw_domain::item::{
-    Environment, ExternalRef, ItemKey, ItemStatus, LinkKind, Priority, Reaches, Severity,
+    Environment, ExternalRef, ItemKey, ItemStatus, LinkKind, Priority, Reaches, Reaction, Severity,
     SimilarAnswer, Stage, Title,
 };
 use yw_domain::member::{DisplayName, ExternalLogin, Role};
@@ -24,10 +24,13 @@ use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::report::RefusalId;
 use yw_domain::review::PrRef;
+use yw_domain::run::agents::ProfileName;
+use yw_domain::run::pipeline::PipelineName;
 use yw_domain::settings::parse_duration;
 use yw_domain::slot::{Purpose, SlotName};
 use yw_domain::worktree::{AgentKey, WorktreeName};
 use yw_run::RunKey;
+use yw_run::output::OutputNumber;
 
 use crate::commands::work::branch::NamedBranch;
 
@@ -98,8 +101,19 @@ pub enum Command {
     Hold(HoldArgs),
     /// Lift one of a work item's holds, for a reason.
     Lift(LiftArgs),
-    /// Add a note to a work item: what you found, decided or did.
+    /// Add a note to a work item: what you found, decided or did; or change or delete one you wrote.
     Note(NoteArgs),
+    /// React to a note of a work item, or take your reaction back.
+    React(ReactArgs),
+    /// Attach files to a work item, read one of them, or remove one.
+    #[command(subcommand)]
+    File(FileCommand),
+    /// Follow a work item: `yw news` tells you what others do to it.
+    Follow(KeyArgs),
+    /// Follow a work item no longer, until you follow it again.
+    Unfollow(KeyArgs),
+    /// Show what others did to the work items you follow, newest first: what you have not read.
+    News(NewsArgs),
     /// Move a claimed work item's work to another stage, for a reason.
     Stage(StageArgs),
     /// Drop an open work item nobody will do, for a reason.
@@ -108,6 +122,8 @@ pub enum Command {
     Publish(KeyArgs),
     /// Link a work item to another: same, follow_up, sibling, twin, found_at or differs.
     Link(LinkArgs),
+    /// Take back a link between two work items, for a reason; a same link stays.
+    Unlink(UnlinkArgs),
     /// Show a work item's history, newest first, a page at a time.
     History(HistoryArgs),
     /// Record or remove that a work item is blocked by another.
@@ -184,46 +200,6 @@ pub enum Command {
     /// Manage the project (admins only).
     #[command(subcommand)]
     Admin(AdminCommand),
-}
-
-impl Command {
-    /// Whether the command, once done, starts the background sync that sends what the hooks
-    /// counted and no heartbeat carried yet: every command but the sync itself, the tool server,
-    /// which runs for a whole session, `self-update`, which replaces the binary such a sync would
-    /// run, and the pre-push check while the guard is switched off.
-    pub fn reports_after(&self, switched_off: bool) -> bool {
-        match self {
-            Self::Sync(_) | Self::Mcp(_) | Self::SelfUpdate(_) => false,
-            Self::Run(args)
-                if matches!(
-                    args.action,
-                    Some(RunAction::Preflight | RunAction::Log { .. })
-                ) =>
-            {
-                false
-            }
-            Self::Check(args) => !(args.push && switched_off),
-            _ => true,
-        }
-    }
-
-    /// Whether an agent host reads the command's standard streams: the tool server speaks its
-    /// protocol on them, so nothing else may be written there.
-    pub fn speaks_to_an_agent_host(&self) -> bool {
-        matches!(self, Self::Mcp(_))
-    }
-
-    /// The time limits of the command's requests. A person who runs a command and watches it
-    /// waits longer, and a repeatable request of theirs is sent once more when its connection is
-    /// lost; the background sync, the tool server an agent calls, and the checks git's hooks run
-    /// (`--push`, `--git-range`) keep the short limits the caller waiting on them allows.
-    pub fn client_options(&self) -> ClientOptions {
-        match self {
-            Self::Sync(_) | Self::Mcp(_) => ClientOptions::default(),
-            Self::Check(args) if args.push || args.git_range.is_some() => ClientOptions::default(),
-            _ => ClientOptions::for_person(),
-        }
-    }
 }
 
 /// `yw mcp`.
@@ -331,6 +307,9 @@ pub struct ItemsArgs {
     /// Only the items not published in the project's tracker.
     #[arg(long)]
     pub unpublished: bool,
+    /// Only the items that are part of this one.
+    #[arg(long, value_parser = ItemKey::parse)]
+    pub parent: Option<ItemKey>,
     /// The page.
     #[command(flatten)]
     pub page: PageArgs,
@@ -374,6 +353,9 @@ pub struct EditArgs {
     /// What the item is about; an empty text takes it away.
     #[arg(long)]
     pub summary: Option<String>,
+    /// The item it is part of; `none` takes it out of what it is part of.
+    #[arg(long, value_parser = parse_parent)]
+    pub parent: Option<OrNone<ItemKey>>,
     /// Why you change it.
     #[arg(long)]
     pub reason: String,
@@ -451,10 +433,128 @@ pub struct NoteArgs {
     #[arg(value_parser = ItemKey::parse)]
     pub key: ItemKey,
     /// What the note says.
-    pub text: String,
+    #[arg(required_unless_present = "delete")]
+    pub text: Option<String>,
     /// Mean it for the item's issue in the tracker too.
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["edit", "delete"])]
     pub publish: bool,
+    /// Make this note of yours say the text instead: its number, as `yw item` shows it.
+    #[arg(long, value_name = "NOTE", value_parser = parse_note)]
+    pub edit: Option<NoteId>,
+    /// Delete this note of yours and the reactions to it: its number, as `yw item` shows it.
+    #[arg(long, value_name = "NOTE", value_parser = parse_note, conflicts_with_all = ["edit", "text"])]
+    pub delete: Option<NoteId>,
+    /// Attach this file to the note; give it again for each file.
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["edit", "delete"])]
+    pub attach: Vec<PathBuf>,
+}
+
+fn parse_note(text: &str) -> Result<NoteId, String> {
+    parse_number(text, "note").map(NoteId)
+}
+
+fn output_number(text: &str) -> Result<OutputNumber, String> {
+    let number = text.parse::<u32>().ok();
+    number
+        .and_then(|number| OutputNumber::try_from(number).ok())
+        .ok_or_else(|| "an output is named by its number, from 1".to_owned())
+}
+
+fn parse_file(text: &str) -> Result<FileId, String> {
+    parse_number(text, "file").map(FileId)
+}
+
+/// The number of a `what`, as `yw item` shows it.
+fn parse_number(text: &str, what: &str) -> Result<u64, String> {
+    text.parse::<u64>()
+        .ok()
+        .filter(|number| *number > 0)
+        .ok_or_else(|| format!("'{text}' is not a {what}'s number; numbers are whole"))
+}
+
+/// `yw file`.
+#[derive(Debug, Subcommand)]
+pub enum FileCommand {
+    /// Attach files to a work item.
+    Add(FileAddArgs),
+    /// Show every file of a work item and of the notes on it, each with its number.
+    List(FileListArgs),
+    /// Write what a file of a work item holds to this machine; a file there already stays as it is.
+    Get(FileGetArgs),
+    /// Remove a file you attached to a work item; an admin removes any.
+    Remove(FileRemoveArgs),
+}
+
+/// `yw file add`.
+#[derive(Debug, Args)]
+pub struct FileAddArgs {
+    /// The item: its local id or its reference.
+    #[arg(value_parser = ItemKey::parse)]
+    pub key: ItemKey,
+    /// The files, each at most 10 MB.
+    #[arg(required = true, value_name = "PATH")]
+    pub paths: Vec<PathBuf>,
+}
+
+/// `yw file list`.
+#[derive(Debug, Args)]
+pub struct FileListArgs {
+    /// The item: its local id or its reference.
+    #[arg(value_parser = ItemKey::parse)]
+    pub key: ItemKey,
+}
+
+/// `yw file get`.
+#[derive(Debug, Args)]
+pub struct FileGetArgs {
+    /// The item: its local id or its reference.
+    #[arg(value_parser = ItemKey::parse)]
+    pub key: ItemKey,
+    /// The file's number, as `yw file list` shows it.
+    #[arg(value_parser = parse_file)]
+    pub file: FileId,
+    /// Where to write it: a path nothing is at yet, or a folder, where it keeps its name.
+    #[arg(long, value_name = "PATH")]
+    pub to: PathBuf,
+}
+
+/// `yw file remove`.
+#[derive(Debug, Args)]
+pub struct FileRemoveArgs {
+    /// The item: its local id or its reference.
+    #[arg(value_parser = ItemKey::parse)]
+    pub key: ItemKey,
+    /// The file's number, as `yw file list` shows it.
+    #[arg(value_parser = parse_file)]
+    pub file: FileId,
+}
+
+/// `yw react`.
+#[derive(Debug, Args)]
+pub struct ReactArgs {
+    /// The item: its local id or its reference.
+    #[arg(value_parser = ItemKey::parse)]
+    pub key: ItemKey,
+    /// The note's number, as `yw item` shows it.
+    #[arg(value_parser = parse_note)]
+    pub note: NoteId,
+    /// The reaction: `agree`, `done`, `looking` or `thanks`.
+    #[arg(value_parser = Reaction::parse)]
+    pub reaction: Reaction,
+    /// Take the reaction back instead.
+    #[arg(long)]
+    pub undo: bool,
+}
+
+/// `yw news`.
+#[derive(Debug, Args)]
+pub struct NewsArgs {
+    /// What you have read too.
+    #[arg(long)]
+    pub all: bool,
+    /// Mark what is shown as read, once it is shown.
+    #[arg(long)]
+    pub read: bool,
 }
 
 /// `yw stage`.
@@ -499,6 +599,23 @@ pub struct LinkArgs {
     /// How they relate: `same` (the newer is dropped), `follow_up`, `sibling`, `twin`, `found_at` or `differs`.
     #[arg(value_parser = LinkKind::parse)]
     pub kind: LinkKind,
+}
+
+/// `yw unlink`.
+#[derive(Debug, Args)]
+pub struct UnlinkArgs {
+    /// The item: its local id or its reference.
+    #[arg(value_parser = ItemKey::parse)]
+    pub key: ItemKey,
+    /// The other item.
+    #[arg(value_parser = ItemKey::parse)]
+    pub other: ItemKey,
+    /// How they relate: `follow_up`, `sibling`, `twin`, `found_at` or `differs`.
+    #[arg(value_parser = LinkKind::parse)]
+    pub kind: LinkKind,
+    /// Why you take it back.
+    #[arg(long)]
+    pub reason: String,
 }
 
 /// `yw history`.
@@ -557,6 +674,16 @@ fn parse_listed(text: &str) -> Result<OrNone<String>, String> {
     Ok(OrNone((text != "none").then(|| text.to_owned())))
 }
 
+/// An item, or `none` for no item.
+fn parse_parent(text: &str) -> Result<OrNone<ItemKey>, String> {
+    if text == "none" {
+        return Ok(OrNone(None));
+    }
+    ItemKey::parse(text)
+        .map(|key| OrNone(Some(key)))
+        .map_err(|error| error.to_string())
+}
+
 /// A commit of a repository, `<repo>@<sha>`.
 fn parse_repo_commit(text: &str) -> Result<(RepoId, CommitSha), String> {
     let (repo, commit) = text
@@ -602,6 +729,9 @@ pub struct NewArgs {
     /// (`acme/api`).
     #[arg(long)]
     pub repo: Option<String>,
+    /// The item it is part of.
+    #[arg(long, value_parser = ItemKey::parse)]
+    pub parent: Option<ItemKey>,
     /// Publish it in the tracker at once.
     #[arg(long)]
     pub publish: bool,
@@ -694,9 +824,24 @@ pub struct RunArgs {
     /// Another item you already hold that this pull request will deliver. Repeat for several.
     #[arg(long = "related", value_parser = ItemKey::parse)]
     pub related: Vec<ItemKey>,
+    /// The branch to work from and to propose the work to, in place of the one the run settings
+    /// name. It is a branch of the same remote.
+    #[arg(long, value_parser = BranchName::parse)]
+    pub base: Option<BranchName>,
+    /// The profile whose agents do the work, in place of those the run settings name for every run:
+    /// a name under `run.profiles` in them. `yw run preflight` lists them.
+    #[arg(long, value_parser = ProfileName::parse)]
+    pub profile: Option<ProfileName>,
+    /// The pipeline the run follows, whatever the run settings and the labels of the issue say. `yw run
+    /// pipelines` lists them.
+    #[arg(long, value_parser = PipelineName::parse)]
+    pub pipeline: Option<PipelineName>,
     /// Stay running and continue when you answer the agent in the web interface.
     #[arg(long)]
     pub wait_for_answers: bool,
+    /// The order this run carries out, as `yw run listen` wrote it down.
+    #[arg(long, hide = true, conflicts_with_all = ["related", "wait_for_answers"])]
+    pub order: Option<PathBuf>,
 }
 
 /// What `yw run` does with runs on this machine.
@@ -704,8 +849,19 @@ pub struct RunArgs {
 pub enum RunAction {
     /// Inspect local run settings and prerequisites without starting a run.
     Preflight,
+    /// List the pipelines a run in this checkout can follow, and which of them the run settings lead
+    /// to. A description that cannot be used is listed with the reason.
+    Pipelines,
     /// List the runs, and settle the ones whose pull request was merged or closed.
     Status,
+    /// Start, stop and resume runs in this checkout as you ask in the browser, until Ctrl-C. A run
+    /// goes on when you answer its question there, and when the listening ends.
+    Listen {
+        /// How many runs of this project may be at work on this machine at once, those started in a
+        /// terminal included. What is asked beyond that waits.
+        #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..=16))]
+        at_once: u32,
+    },
     /// Verify and queue opted-in issue labels for a run's recorded pull request.
     Reconcile {
         /// The run's key.
@@ -717,6 +873,19 @@ pub enum RunAction {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
+        /// The order this carries out, as `yw run listen` wrote it down.
+        #[arg(long, hide = true)]
+        order: Option<PathBuf>,
+    },
+    /// Merge what the base got meanwhile into the branch of a run whose pull request waits for you.
+    /// Its agent settles the conflicts, and the checks and the review run again.
+    BringInBase {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// The order this carries out, as `yw run listen` wrote it down.
+        #[arg(long, hide = true)]
+        order: Option<PathBuf>,
     },
     /// Stop an agent or check. Save edits before stopping if the tree is still being assigned.
     /// Only claims the run can prove it acquired are released. Check the item afterward.
@@ -724,18 +893,44 @@ pub enum RunAction {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
+        /// The order this carries out, as `yw run listen` wrote it down.
+        #[arg(long, hide = true)]
+        order: Option<PathBuf>,
     },
-    /// Show what a run did, step by step.
+    /// Show why and what a run changed, what it did, step by step, and what its programs printed.
     Log {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
+        /// Print the output of this number, as its program printed it.
+        #[arg(long, value_name = "NUMBER", value_parser = output_number)]
+        output: Option<OutputNumber>,
+    },
+    /// Print where the work of a run can be looked at and tried. When the run has no worktree of its
+    /// own now, one is opened for you at the commit of its work, and prepared as your run settings
+    /// say.
+    Tree {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// Remove the worktree that was opened for you. One with changes stays.
+        #[arg(long)]
+        close: bool,
+        /// Remove it only when nothing more happens in the run, as `yw run listen` does.
+        #[arg(long, hide = true, requires = "close")]
+        once_over: bool,
+        /// Wait for as long as another process has the worktree in hand, as `yw run listen` does.
+        #[arg(long, hide = true)]
+        in_turn: bool,
     },
     /// Wait for web answers to this run's questions and continue on this machine.
     Watch {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
+        /// Take the answer that is there and wait for no other, as `yw run listen` does.
+        #[arg(long, hide = true)]
+        once: bool,
     },
     /// Answer what a run's agent asked, and go on with the run.
     Answer {
@@ -744,6 +939,22 @@ pub enum RunAction {
         run: RunKey,
         /// The answer, in your own words; `-` reads it from standard input.
         answer: String,
+    },
+    /// Tell a run's agent something while it works. It hears it between two pieces of its work, on
+    /// whichever of your machines that is.
+    Tell {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// What to tell it; `-` reads it from standard input.
+        #[arg(required_unless_present = "take_back")]
+        words: Option<String>,
+        /// Say it in place of what you said before and the run has not heard.
+        #[arg(long)]
+        instead: bool,
+        /// Take back what you said before and the run has not heard.
+        #[arg(long, conflicts_with_all = ["words", "instead"])]
+        take_back: bool,
     },
 }
 
@@ -1565,52 +1776,6 @@ pub struct FileArgs {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn every_command_but_the_sync_the_tool_server_and_self_update_reports_after_it_ran() {
-        let reports = |line: &[&str], off: bool| {
-            let Invocation::Service(command) = Cli::try_parse_from(line).unwrap().command else {
-                panic!("{line:?} is no command of the server");
-            };
-            command.reports_after(off)
-        };
-        for line in [
-            &["yw", "status"][..],
-            &["yw", "whoami"],
-            &["yw", "ready"],
-            &["yw", "claim", "12"],
-            &["yw", "release", "12"],
-            &["yw", "inbox"],
-            &["yw", "slot", "list"],
-            &["yw", "check", "src/a.rs"],
-            &[
-                "yw",
-                "feedback",
-                "false-refusal",
-                "r-7f3a51",
-                "--reason",
-                "free",
-            ],
-            &["yw", "admin", "force-release", "12"],
-        ] {
-            assert!(reports(line, false), "{line:?}");
-            assert!(
-                reports(line, true),
-                "the switch silences hooks only: {line:?}"
-            );
-        }
-        for line in [
-            &["yw", "sync"][..],
-            &["yw", "sync", "--report"],
-            &["yw", "mcp"],
-            &["yw", "mcp", "--host", "neutral"],
-            &["yw", "self-update"],
-        ] {
-            assert!(!reports(line, false), "{line:?}");
-        }
-        assert!(reports(&["yw", "check", "--push"], false));
-        assert!(!reports(&["yw", "check", "--push"], true));
-    }
-
-    #[test]
     fn a_takeover_needs_no_reason() {
         let reason = |line: &[&str]| {
             let Invocation::Service(Command::Takeover(args)) =
@@ -1625,37 +1790,6 @@ mod tests {
             reason(&["yw", "takeover", "12", "--reason", "alice is away"]).as_deref(),
             Some("alice is away")
         );
-    }
-
-    #[test]
-    fn a_persons_commands_wait_longer_than_the_sync_the_tool_server_and_gits_hooks() {
-        let options = |line: &[&str]| {
-            let Invocation::Service(command) = Cli::try_parse_from(line).unwrap().command else {
-                panic!("{line:?} is no command of the server");
-            };
-            command.client_options()
-        };
-        for line in [
-            &["yw", "login"][..],
-            &["yw", "whoami"],
-            &["yw", "status"],
-            &["yw", "claim", "12"],
-            &["yw", "check", "src/a.rs"],
-            &["yw", "admin", "token", "rotate", "bob"],
-            &["yw", "admin", "member", "add", "carol", "--name", "Carol"],
-        ] {
-            assert_eq!(options(line), ClientOptions::for_person(), "{line:?}");
-        }
-        for line in [
-            &["yw", "sync"][..],
-            &["yw", "sync", "--report"],
-            &["yw", "mcp"],
-            &["yw", "check", "--push"],
-            &["yw", "check", "--push", "--remote", "origin"],
-            &["yw", "check", "--git-range", "origin/main..HEAD"],
-        ] {
-            assert_eq!(options(line), ClientOptions::default(), "{line:?}");
-        }
     }
 
     use clap::CommandFactory;

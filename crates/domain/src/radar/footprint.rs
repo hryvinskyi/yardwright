@@ -75,6 +75,15 @@ impl FootprintBase {
     }
 }
 
+/// How far a branch and its base went apart, in commits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BaseDistance {
+    /// How many commits the branch has and the base does not.
+    pub ahead: u64,
+    /// How many commits the base has and the branch does not.
+    pub behind: u64,
+}
+
 /// The paths a claim's branch changes against its base in one repository, as an integration last
 /// reported them, without the paths themselves: the store keeps those apart, one row each.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +96,8 @@ pub struct Footprint {
     pub branch: BranchName,
     /// What the paths are measured from.
     pub base: FootprintBase,
+    /// How far the branch and its base went apart; `None` when whoever measured it did not say.
+    pub distance: Option<BaseDistance>,
     /// Whether the integration was given fewer paths than the branch changes, its forge capping
     /// the list.
     pub truncated: bool,
@@ -116,6 +127,8 @@ pub struct FootprintReport {
     pub branch: BranchName,
     /// What it compared against.
     pub base: FootprintBase,
+    /// How far the branch and that base went apart, when it says.
+    pub distance: Option<BaseDistance>,
     /// The paths the branch changes against that base.
     pub paths: BTreeSet<RelPath>,
     /// Whether its forge gave it fewer paths than the branch changes.
@@ -154,6 +167,9 @@ pub enum FootprintOutcome {
     NotStored(NotStored),
     /// It says what the stored footprint says; nothing changes.
     Unchanged,
+    /// The branch changes what the stored footprint says, and stands at another distance from its
+    /// base: the footprint is stored with that, and there is no news in it.
+    Moved(Footprint),
     /// It replaces the stored footprint, or is the first.
     Replaced {
         /// The footprint to store, with the report's paths.
@@ -165,7 +181,8 @@ pub enum FootprintOutcome {
 
 /// Decides a footprint report against the item's claim and the footprint stored for its
 /// repository, `current` with its paths. A report is stored only for a live claim that records the
-/// reported branch for the repository; one that says what is stored changes nothing.
+/// reported branch for the repository; one that says what is stored changes nothing, and one that
+/// says only another distance from the base is no change of what the branch does.
 pub fn decide_footprint(
     claim: Option<&Claim>,
     current: Option<(&Footprint, &BTreeSet<RelPath>)>,
@@ -179,14 +196,21 @@ pub fn decide_footprint(
     if claim.branch(&report.repo) != Some(&report.branch) {
         return FootprintOutcome::NotStored(NotStored::OtherBranch);
     }
-    let same = current.is_some_and(|(footprint, paths)| {
+    let same = current.filter(|(footprint, paths)| {
         footprint.branch == report.branch
             && footprint.base == report.base
             && footprint.truncated == report.truncated
-            && *paths == report.paths
+            && **paths == report.paths
     });
-    if same {
-        return FootprintOutcome::Unchanged;
+    if let Some((footprint, _)) = same {
+        return if footprint.distance == report.distance {
+            FootprintOutcome::Unchanged
+        } else {
+            FootprintOutcome::Moved(Footprint {
+                distance: report.distance,
+                ..footprint.clone()
+            })
+        };
     }
     FootprintOutcome::Replaced {
         member: claim.member,
@@ -195,6 +219,7 @@ pub fn decide_footprint(
             repo: report.repo.clone(),
             branch: report.branch.clone(),
             base: report.base.clone(),
+            distance: report.distance,
             truncated: report.truncated,
             path_count: report.paths.len(),
             digest: FootprintDigest::of(&report.repo, &report.paths, settings),

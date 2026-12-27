@@ -130,8 +130,9 @@ impl ClientError {
     }
 
     /// The same failure, read as an answer to a route newer servers added: a `not_found` that
-    /// says the server has no such route is [`ClientError::ServerTooOld`]. Every other `404` — a
-    /// session, an item or a member the route does not know — stays the refusal it is.
+    /// says the server has no such route, or a `method_not_allowed` from one whose route does less,
+    /// is [`ClientError::ServerTooOld`]. Every other `404` — a session, an item or a member the
+    /// route does not know — stays the refusal it is.
     #[must_use]
     pub(crate) fn of_newer_route(self, server: &str) -> Self {
         match &self {
@@ -147,6 +148,23 @@ impl ClientError {
                     server: server.to_owned(),
                 }
             }
+            Self::Refused {
+                status: 405, code, ..
+            } if code == "method_not_allowed" => Self::ServerTooOld {
+                server: server.to_owned(),
+            },
+            _ => self,
+        }
+    }
+
+    /// The same failure, read as an answer to a body holding a field newer servers added: a
+    /// server that cannot read the body is [`ClientError::ServerTooOld`].
+    #[must_use]
+    pub(crate) fn of_newer_field(self, server: &str) -> Self {
+        match &self {
+            Self::Refused { code, .. } if code == "invalid_json" => Self::ServerTooOld {
+                server: server.to_owned(),
+            },
             _ => self,
         }
     }

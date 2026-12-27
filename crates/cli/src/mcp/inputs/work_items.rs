@@ -1,7 +1,7 @@
 //! What the tools of one work item take — `yw_item`, `yw_edit`, `yw_move`, `yw_hold`, `yw_lift`,
-//! `yw_note`, `yw_stage`, `yw_drop`, `yw_done`, `yw_link`, `yw_history` — and the page `yw_ready`
-//! and `yw_items` read. The checks turn the plain values into what the client sends; the item keys
-//! they name are resolved by the caller.
+//! `yw_note`, `yw_stage`, `yw_drop`, `yw_done`, `yw_link`, `yw_unlink`, `yw_history` — and the page
+//! `yw_ready` and `yw_items` read. The checks turn the plain values into what the client sends; the
+//! item keys they name are resolved by the caller.
 
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
@@ -87,12 +87,28 @@ pub struct EditInput {
     pub work_type: Option<String>,
     /// What the item is about; an empty text takes it away.
     pub summary: Option<String>,
+    /// The item it is part of, by local id or reference; `none` takes it out of what it is part of.
+    pub parent: Option<ItemKeyInput>,
     /// Why you change it, in one line.
     pub reason: String,
 }
 
 impl EditInput {
-    /// The change to send.
+    /// The item it becomes part of; `Some(None)` when it leaves what it is part of.
+    ///
+    /// # Errors
+    /// A [`Failure`] naming the field when it names no item.
+    pub fn parent(&self) -> Result<Option<Option<ItemKey>>, Failure> {
+        self.parent
+            .as_ref()
+            .map(|parent| match parent {
+                ItemKeyInput::Text(text) if text.trim() == "none" => Ok(None),
+                key => key.key("parent").map(Some),
+            })
+            .transpose()
+    }
+
+    /// The change to send, without the item it becomes part of, which a key names.
     ///
     /// # Errors
     /// A [`Failure`] naming the field at fault.
@@ -128,6 +144,7 @@ impl EditInput {
             environment: listed(self.environment.as_ref()),
             work_type: listed(self.work_type.as_ref()),
             summary: self.summary.clone(),
+            parent: None,
             reason: reason(&self.reason)?,
         })
     }
@@ -390,6 +407,32 @@ impl LinkInput {
     /// A [`Failure`] for a kind that is not one.
     pub fn kind(&self) -> Result<LinkKind, Failure> {
         LinkKind::parse(&self.kind).map_err(|error| invalid("kind", &error.to_string()))
+    }
+}
+
+/// `yw_unlink`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UnlinkInput {
+    /// The item: its local id or its reference.
+    pub key: ItemKeyInput,
+    /// The other item.
+    pub other: ItemKeyInput,
+    /// `follow_up`, `sibling`, `twin`, `found_at` or `differs`.
+    pub kind: String,
+    /// Why you take it back, in one line.
+    pub reason: String,
+}
+
+impl UnlinkInput {
+    /// How the two relate, and why that is taken back.
+    ///
+    /// # Errors
+    /// A [`Failure`] for a kind that is not one or a missing reason.
+    pub fn taken_back(&self) -> Result<(LinkKind, String), Failure> {
+        let kind =
+            LinkKind::parse(&self.kind).map_err(|error| invalid("kind", &error.to_string()))?;
+        Ok((kind, reason(&self.reason)?))
     }
 }
 

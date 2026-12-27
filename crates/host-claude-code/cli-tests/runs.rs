@@ -12,7 +12,7 @@ use yw_test_server::{START, two_repositories};
 #[path = "../../cli/tests/runs/lab.rs"]
 mod lab;
 
-use lab::{Lab, Program, git, text};
+use lab::{Lab, Program, git, text, write};
 
 #[path = "checks.rs"]
 mod checks;
@@ -20,10 +20,14 @@ mod checks;
 mod ci;
 #[path = "diagnostics.rs"]
 mod diagnostics;
+#[path = "listen.rs"]
+mod listen;
 #[path = "managed_guest.rs"]
 mod managed_guest;
 #[path = "managed_hooks.rs"]
 mod managed_hooks;
+#[path = "pipelines.rs"]
+mod pipelines;
 #[path = "profiles.rs"]
 mod profiles;
 #[path = "publication.rs"]
@@ -32,6 +36,12 @@ mod publication;
 mod reconciliation;
 #[path = "review_claim_recovery.rs"]
 mod review_claim_recovery;
+#[path = "run_files.rs"]
+mod run_files;
+#[path = "run_reports.rs"]
+mod run_reports;
+#[path = "run_views.rs"]
+mod run_views;
 #[path = "work_recovery.rs"]
 mod work_recovery;
 
@@ -39,31 +49,40 @@ mod work_recovery;
 /// is beside it, the implementer writes the fix, the reviewer approves. Each call keeps its prompt
 /// and its arguments beside it, as `<implement|review>-prompt-<n>` and `-args-<n>`. A file
 /// `crash-implement` or `crash-review` beside it ends the run's process instead, once; a file
-/// `ask-implement` has the implementer ask a question instead, once; a file `hang-implement` has
-/// the implementer write the fix and then work on until it is ended. The implementer writes the
-/// text of a file `writes-<n>` on its n-th call where there is one, and answers its reviewer with
-/// that of a file `replies-<n>`.
+/// `ask-implement` has the implementer ask a question instead, once, or what the file holds; a file
+/// `hang-implement` has the implementer write the fix and then work on until it is ended, and a file
+/// `hang-review` the reviewer. The implementer writes the text of a file `writes-<n>` on its n-th call where there is
+/// one, and answers its reviewer with that of a file `replies-<n>`. What a file `prints-implement`
+/// or `prints-review` holds is printed first, as the events of the agent's work. The files its
+/// prompt names it reads, each into `<implement|review>-read-<name>`.
 const CLAUDE: &str = r#"#!/bin/sh
+if [ "$1" = --help ]; then echo '  --forward-subagent-text  Print what helpers say too'; exit 0; fi
 here=$(cd "$(dirname "$0")" && pwd)
 case " $* " in *" --tools "*) what=review ;; *) what=implement ;; esac
+hang() { if [ -f "$here/hang-$what" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi; }
 n=$(( $(cat "$here/$what-count" 2>/dev/null || echo 0) + 1 ))
 echo $n > "$here/$what-count"
 cat > "$here/$what-prompt-$n"
 echo "$*" > "$here/$what-args-$n"
+files=$(sed -n 's/^<work-item-files folder="\(.*\)">$/\1/p' "$here/$what-prompt-$n")
+if [ -n "$files" ]; then for file in "$files"/*; do cat "$file" > "$here/$what-read-$(basename "$file")"; done; fi
 echo $what >> "$here/$(basename "$0")-calls"
+if [ -f "$here/prints-$what" ]; then cat "$here/prints-$what"; fi
 if [ -f "$here/crash-$what" ]; then rm "$here/crash-$what"; kill -9 $PPID; exit 1; fi
 [ -f "$here/no-hooks" ] || printf '{"session_id":"s-%s","transcript_path":"/home/alice/s.jsonl","cwd":"%s","permission_mode":"default","hook_event_name":"SessionStart","source":"startup"}' $what "$PWD" | "@YW@" hook claude-code session-start > /dev/null 2>&1
 if [ $what = implement ]; then
   if [ -f "$here/ask-implement" ]; then
-    rm "$here/ask-implement"
-    echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"","assumptions":[],"questions":["Is a refund of zero charged a fee?"]},"terminal_reason":"completed"}'
+    asks=$(cat "$here/ask-implement"); rm "$here/ask-implement"
+    [ -n "$asks" ] || asks='["Is a refund of zero charged a fee?"]'
+    echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"","assumptions":[],"questions":'"$asks"'},"terminal_reason":"completed"}'
     exit 0
   fi
   if [ -f "$here/writes-$n" ]; then cat "$here/writes-$n" > refund.rs; else echo 'fn refund() { skip_zero() }' > refund.rs; fi
   reply=$(cat "$here/replies-$n" 2>/dev/null || echo 'The browser tests were not run here.')
-  if [ -f "$here/hang-implement" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi
+  hang
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"","structured_output":{"summary":"Skipped refunds of zero.","assumptions":["A refund of exactly zero only."],"questions":[],"reply":"'"$reply"'"},"terminal_reason":"completed"}'
 else
+  hang
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-2","total_cost_usd":0.005,"result":"","structured_output":{"verdict":"approve","findings":[]},"terminal_reason":"completed"}'
 fi
 "#;
@@ -101,6 +120,16 @@ fn report_merge(lab: &Lab) {
     lab.server
         .report_merge(&lab.alice, "acme/api#7", "main", START)
         .unwrap();
+}
+
+/// Has `lines` run before the stand-in for git looks at its command, which is `$3` there.
+fn before_git(lab: &Lab, lines: &str) {
+    let path = lab.bin.join("git");
+    let script = fs::read_to_string(&path).unwrap();
+    let commands = "if [ \"$1\" = -C ]";
+    assert!(script.contains(commands));
+    let with_lines = script.replacen(commands, &format!("{lines}{commands}"), 1);
+    fs::write(path, with_lines).unwrap();
 }
 
 /// The tree of run `key`.
@@ -311,6 +340,10 @@ fn an_agent_that_asks_waits_on_the_item_for_the_answer_and_goes_on_with_it() {
     );
     let key = Lab::key(&asked);
     assert!(out.contains(&format!("yw run answer {key}")), "{out}");
+    let log = text(&lab.yw(&["run", "log", &key]).stdout);
+    let unsent = "has something to ask you that is not known to be on its item\n";
+    assert_eq!(log.matches(unsent).count(), 1, "{log}");
+    assert!(!log.contains("resume"), "{log}");
     let waiting = lab.item_json(&item);
     assert_ne!(waiting["claim"], Value::Null, "the run keeps its claim");
     let holds = &waiting["context"]["holds"];

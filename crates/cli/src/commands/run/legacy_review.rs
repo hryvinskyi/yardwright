@@ -1,9 +1,15 @@
 //! Recovers a waiting run only when its saved handoff and checked pull request still agree.
 
+use std::path::Path;
+
+use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_run::{Decision, PublicationAttempt, PublicationPhase, PublicationTarget};
+use yw_run_local::{GhForge, ObservedPull, Trees};
 
-use super::*;
+use super::super::journal::record::{PendingCode, PendingNotice, Record};
+use super::destination::GH;
+use super::layout::runs_root;
 
 pub(super) fn observe(
     record: &Record,
@@ -53,7 +59,9 @@ pub(super) fn observe(
             .collect(),
         issues: Vec::new(),
         checks: checks.all().len(),
+        unreviewed: false,
         account: None,
+        story: None,
     };
     let observed = forge.checked_pull(&target, pull).map_err(forge_failure)?;
     let attempt = PublicationAttempt {

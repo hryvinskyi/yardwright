@@ -138,13 +138,16 @@ impl Setup {
     }
 }
 
-/// A git repository at `dir` with `origin`, a `.yw.toml` and a first commit by `bob`.
+/// A git repository at `dir` with `origin`, a `.yw.toml` and a first commit by `bob`. Git starts no
+/// upkeep of its own in it: behind a commit it clears away the record of a worktree that is still
+/// being added.
 pub fn make_checkout(dir: &Path, server: &str, project: &str, repo: Option<&str>, origin: &str) {
     fs::create_dir_all(dir).unwrap();
     git(dir, &["init", "-q", "-b", "main"]);
     git(dir, &["config", "user.name", "Bob"]);
     git(dir, &["config", "user.email", "bob@example.com"]);
     git(dir, &["config", "commit.gpgsign", "false"]);
+    git(dir, &["config", "maintenance.auto", "false"]);
     git(dir, &["remote", "add", "origin", origin]);
     let mut config = format!("server = \"{server}\"\nproject = \"{project}\"\n");
     if let Some(repo) = repo {

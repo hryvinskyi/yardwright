@@ -1,0 +1,122 @@
+// @ts-check
+/**
+ * The managed runs of an item, in its window: where each stands, whose it is, why it stopped, the way
+ * to what its agent did, what an earlier one changed, and what the viewer's machine was asked for last.
+ */
+
+import { tending } from './kanban-control.js';
+import { orderOn } from './kanban-orders.js';
+import { pathOf } from './kanban-filter.js';
+import { OrderView } from './kanban-order-view.js';
+import { Anchor, Block, RunLine, When, plural } from './kanban-parts.js';
+import { hasAgentAtWork, isAtWork, isHeldUp, isLeftLying } from './kanban-runs.js';
+import { newestStory } from './kanban-story.js';
+import { FoldedStory } from './kanban-story-view.js';
+import { h } from './preact.js';
+
+/** @typedef {import('./kanban-item.js').Item} Item */
+/** @typedef {import('./kanban-item.js').Run} Run */
+
+/** @typedef {import('./kanban-control.js').Known} Known */
+
+/**
+ * How the viewer's run goes on that stands still. The command is for one whose machine cannot be asked
+ * from here.
+ * @param {{ run: Run, control: Known }} props
+ */
+function GoesOn({ run, control }) {
+  const tended = tending(control, run);
+  if (isHeldUp(run.standing)) {
+    return h('p', { class: 'dim' }, tended === 'unknown'
+      ? ['Settle the cause, then have it go on there: ', h('span', { class: 'mono run__command' }, `yw run resume ${run.run}`)]
+      : 'Settle the cause, then have it go on.');
+  }
+  return isLeftLying(run.standing, tended)
+    ? h('p', { class: 'dim' }, `Its work stopped on ${run.machine?.host ?? 'its machine'}, as after a restart. Have it go on, or stop it.`)
+    : null;
+}
+
+/**
+ * Why a run stopped, and how it goes on, for the member who runs it.
+ * @param {{ run: Run, control: Known }} props
+ */
+export const RunWhy = ({ run, control }) => [
+  run.reason === null ? null : h('p', { class: 'run__why' }, run.reason),
+  run.mine ? h(GoesOn, { run, control }) : null,
+];
+
+/**
+ * The way to the steps of a run, for the member who runs it.
+ * @param {{ kanban: import('./kanban-store.js').Kanban, item: number, run: Run, control: Known }} props
+ */
+function ToSteps({ kanban, item, run, control }) {
+  if (run.steps === 'removed') {
+    return h('span', { class: 'faint' }, 'Its steps are no longer kept.');
+  }
+  return !run.mine || (run.steps === 'none' && !isAtWork(run.standing))
+    ? null
+    : h(Anchor, {
+      link: { href: pathOf({ item, session: { run: run.run, helper: null } }), outside: false },
+      open: kanban.open,
+      class: 'mini',
+      children: hasAgentAtWork(run.standing, tending(control, run)) ? 'What the agent does' : 'What the agent did',
+    });
+}
+
+/**
+ * A run of the item. Its story is folded in the row, unless the window tells it above the runs.
+ * @param {{ kanban: import('./kanban-store.js').Kanban, item: Item, run: Run, control: Known, now: Date }} props
+ */
+const RunRow = ({ kanban, item: { id, runs, pullRequests }, run, control, now }) => h(
+  'li',
+  { class: 'run' },
+  h('span', { class: 'run__line' }, h(RunLine, { run: run.standing, tended: tending(control, run) }), h(ToSteps, { kanban, item: id, run, control })),
+  h(RunWhy, { run, control }),
+  h(
+    'span',
+    { class: 'faint row__more' },
+    h('span', { class: 'mono' }, run.run),
+    ` · ${run.mine ? 'yours' : run.holder.handle} · started `,
+    h(When, { at: run.started, now }),
+    run.ended === null ? null : [' · ended ', h(When, { at: run.ended, now })],
+  ),
+  run.story === null || run.story === newestStory(runs)
+    ? null
+    : h(FoldedStory, { story: run.story, pullRequests, open: kanban.open }),
+);
+
+/**
+ * The runs of the item, the latest in sight and the earlier ones folded, under what a machine of the
+ * viewer's was asked for last.
+ * @param {{
+ *   kanban: import('./kanban-store.js').Kanban,
+ *   item: Item,
+ *   card: import('./kanban-cards.js').Card | null,
+ *   control: Known,
+ *   writable: boolean,
+ *   now: Date,
+ * }} props
+ */
+export function Runs({ kanban, item, card, control, writable, now }) {
+  const [latest, ...earlier] = item.runs;
+  /** @param {Run} run */
+  const row = (run) => h(RunRow, { key: run.run, kanban, item, run, control, now });
+  const order = card === null ? null : orderOn(card, control);
+  return latest === undefined && order === null
+    ? null
+    : h(Block, {
+      title: 'Run',
+      children: [
+        card === null || order === null ? null : h(OrderView, { key: order.id, kanban, card, order, control, writable }),
+        latest === undefined ? null : h('ul', { class: 'rowlist' }, row(latest)),
+        earlier.length === 0
+          ? null
+          : h(
+            'details',
+            { class: 'more-facts' },
+            h('summary', {}, plural(earlier.length, 'earlier run')),
+            h('ul', { class: 'rowlist' }, earlier.map(row)),
+          ),
+      ],
+    });
+}

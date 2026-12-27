@@ -4,8 +4,9 @@
 //! Every answer carries `Cache-Control: no-store` unless its handler set its own, so a cache in
 //! front never keeps one. A request body is read up to [`BODY_LIMIT`]; a request is answered within
 //! the configured timeout or refused with `timeout` — for the event stream, the time until its
-//! answer starts, not the stream that follows. The request log names the method and the path only,
-//! never a header.
+//! answer starts, not the stream that follows. The routes that carry a file's content stand apart:
+//! they read as much as one file holds and have a longer time of their own ([`FileTrafficOptions`]).
+//! The request log names the method and the path only, never a header.
 
 use std::fmt;
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderValue, Request, header};
 use axum::middleware;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use tower::ServiceBuilder;
 use tower::timeout::TimeoutLayer;
 use tower::timeout::error::Elapsed;
@@ -35,6 +36,7 @@ use yw_search::SearchItems;
 use crate::adapters::{OsTokens, SystemClock};
 use crate::client_ip::ClientIpPolicy;
 use crate::error::ApiError;
+use crate::file_traffic::{FileTraffic, FileTrafficOptions};
 use crate::rate_limit::{AuthLimiter, LimitPolicy};
 use crate::routes;
 use crate::stream::EventStreams;
@@ -62,6 +64,8 @@ pub struct HttpOptions {
     pub limits: LimitPolicy,
     /// How long a request may take.
     pub timeout: Duration,
+    /// How many files may be on their way at once, and for how long each.
+    pub files: FileTrafficOptions,
     /// The time the pages show and count from.
     pub clock: Arc<dyn Clock>,
     /// Where the secrets of the sign-in form come from.
@@ -82,6 +86,7 @@ impl Default for HttpOptions {
             client_ip: ClientIpPolicy::new(None),
             limits: LimitPolicy::default(),
             timeout: REQUEST_TIMEOUT,
+            files: FileTrafficOptions::default(),
             clock: Arc::new(SystemClock),
             tokens: Arc::new(OsTokens),
             versions: ClientVersions::default(),
@@ -97,6 +102,7 @@ impl fmt::Debug for HttpOptions {
             .field("client_ip", &self.client_ip)
             .field("limits", &self.limits)
             .field("timeout", &self.timeout)
+            .field("files", &self.files)
             .field("versions", &self.versions)
             .finish_non_exhaustive()
     }
@@ -125,6 +131,8 @@ pub struct AppState {
     pub(crate) ref_schemes: Arc<RefSchemeRegistry>,
     /// The forges the pages link a repository's pages to.
     pub(crate) forges: Arc<ForgeRegistry>,
+    /// The files on their way in and out.
+    pub(crate) files: Arc<FileTraffic>,
 }
 
 /// The router over these use cases and this search, its event streams woken and ended through
@@ -147,6 +155,7 @@ pub fn router(
         versions: versions.clone(),
         ref_schemes: options.ref_schemes,
         forges: options.forges,
+        files: Arc::new(FileTraffic::new(options.files)),
     };
     let api = Router::new()
         .route("/health", get(routes::health))
@@ -203,12 +212,31 @@ pub fn router(
             "/v1/run-questions/{item}/{run}/{turn}/answer",
             post(routes::run_questions::answer),
         )
-        .route("/v1/items/{id}/notes", post(routes::item_work::note))
+        .route("/v1/items/{id}/notes", post(routes::notes::add))
+        .route(
+            "/v1/items/{id}/notes/{note}",
+            patch(routes::notes::change).delete(routes::notes::remove),
+        )
+        .route(
+            "/v1/items/{id}/notes/{note}/reactions/{reaction}",
+            put(routes::notes::react).delete(routes::notes::take_reaction_back),
+        )
+        .route("/v1/items/{id}/files", get(routes::files::list))
+        .route("/v1/items/{id}/files/{file}", delete(routes::files::remove))
+        .route(
+            "/v1/items/{id}/follow",
+            put(routes::news::follow).delete(routes::news::unfollow),
+        )
+        .route("/v1/news", get(routes::news::list))
+        .route("/v1/news/read", post(routes::news::read))
         .route("/v1/items/{id}/stage", post(routes::item_work::stage))
         .route("/v1/items/{id}/drop", post(routes::item_work::drop))
         .route("/v1/items/{id}/publish", post(routes::item_work::publish))
         .route("/v1/items/{id}/evidence", post(routes::item_work::evidence))
-        .route("/v1/items/{id}/links", post(routes::item_work::link))
+        .route(
+            "/v1/items/{id}/links",
+            post(routes::item_work::link).delete(routes::item_work::unlink),
+        )
         .route("/v1/items/{id}/history", get(routes::item_work::history))
         .route(
             "/v1/items/{id}/dependencies",
@@ -219,10 +247,34 @@ pub fn router(
             "/v1/items/{id}/claim-for-run",
             post(routes::claims::claim_for_run),
         )
+        .route("/v1/runs/capabilities", get(routes::runs::capabilities))
+        .route("/v1/runs/{run}", put(routes::runs::report))
         .route(
-            "/v1/runs/capabilities",
-            get(routes::claims::run_capabilities),
+            "/v1/runs/{run}/steps",
+            post(routes::run_steps::steps).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
+        .route(
+            "/v1/runs/{run}/words",
+            get(routes::run_words::waiting)
+                .put(routes::run_words::say)
+                .delete(routes::run_words::take_back),
+        )
+        .route(
+            "/v1/runs/{run}/changes",
+            put(routes::run_changes::tell).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
+        )
+        .route(
+            "/v1/runs/{run}/asks/{ask}",
+            put(routes::run_asks::answer).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
+        )
+        .route("/v1/runs/{run}/words/take", post(routes::run_words::take))
+        .route("/v1/runs/{run}/words/heard", post(routes::run_words::heard))
+        .route(
+            "/v1/run-listeners/{checkout}",
+            put(routes::run_listeners::listen).delete(routes::run_listeners::leave),
+        )
+        .route("/v1/run-orders/{id}/take", post(routes::run_orders::take))
+        .route("/v1/run-orders/{id}/end", post(routes::run_orders::end))
         .route("/v1/items/{id}/claim/narrow", post(routes::claims::narrow))
         .route("/v1/items/{id}/takeover", post(routes::claims::take_over))
         .route("/v1/items/{id}/release", post(routes::claims::release))
@@ -333,17 +385,22 @@ pub fn router(
             "/v1/admin/worktrees/force-release",
             post(routes::worktrees::force_release),
         )
-        .merge(ui::routes())
+        .merge(ui::routes(state.clone()))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT));
+    let files = Router::new()
+        .route("/v1/items/{id}/files", post(routes::files::attach))
+        .route("/v1/items/{id}/files/{file}", get(routes::files::open))
+        .route(
+            "/v1/runs/{run}/pictures/{sha256}",
+            put(routes::run_pictures::send),
+        )
+        .merge(ui::files::routes(state.clone()));
+    within(options.timeout, api)
+        .merge(within(options.files.timeout, files))
         .fallback(no_route)
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state)
-        .layer(middleware::from_fn_with_state(versions, versions::gate));
-    api.layer(DefaultBodyLimit::max(BODY_LIMIT))
-        .layer(
-            ServiceBuilder::new()
-                .layer(HandleErrorLayer::new(timed_out))
-                .layer(TimeoutLayer::new(options.timeout)),
-        )
+        .layer(middleware::from_fn_with_state(versions, versions::gate))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
@@ -360,6 +417,15 @@ pub fn router(
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         )
         .layer(CatchPanicLayer::custom(panicked))
+}
+
+/// The routes, each request of theirs answered within `limit`.
+fn within(limit: Duration, routes: Router<AppState>) -> Router<AppState> {
+    routes.layer(
+        ServiceBuilder::new()
+            .layer(HandleErrorLayer::new(timed_out))
+            .layer(TimeoutLayer::new(limit)),
+    )
 }
 
 async fn no_route() -> ApiError {

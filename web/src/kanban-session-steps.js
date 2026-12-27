@@ -1,0 +1,247 @@
+// @ts-check
+/**
+ * What the agent of a run or a helper of it did: what of its steps to show, the steps themselves with the
+ * newest at the end, and what it does now. New steps never move what a person reads: the view goes along
+ * with them only while its end is in sight, and says that there are more below otherwise.
+ */
+
+import { runningText } from './amount-text.js';
+import { helperStateOf } from './kanban-crew.js';
+import { doingWords } from './kanban-doing.js';
+import { doingNow, entriesOf } from './kanban-entries.js';
+import { groupSizes, isNarrowed, ownWordsOf, seenOf } from './kanban-entry-filter.js';
+import { EntryView } from './kanban-entry-view.js';
+import { pathOf } from './kanban-filter.js';
+import { Icon, plural } from './kanban-parts.js';
+import { useReadingPlace } from './kanban-reading-place.js';
+import { RunWhy } from './kanban-run-view.js';
+import { isAtWork } from './kanban-runs.js';
+import { h, useEffect, useRef, useState } from './preact.js';
+
+/** @typedef {import('./kanban-entry-filter.js').Group} Group */
+/** @typedef {import('./kanban-entries.js').Entry} Entry */
+/** @typedef {import('./kanban-feed.js').FeedState} FeedState */
+/** @typedef {import('./kanban-filter.js').Session} Session */
+/** @typedef {import('./kanban-item.js').Run} Run */
+/** @typedef {import('./kanban-store.js').Kanban} Kanban */
+
+/** How near the first step older ones are asked for, in pixels. */
+const NEAR_START = 400;
+
+/** How often the running clock is worded again, in milliseconds. */
+const TICK_MS = 1000;
+
+/** The groups to choose from, in their order. @type {readonly { group: Group, name: string }[]} */
+const GROUPS = Object.freeze([
+  { group: 'all', name: 'Everything' },
+  { group: 'messages', name: 'Messages' },
+  { group: 'commands', name: 'Commands' },
+  { group: 'files', name: 'Files' },
+  { group: 'helpers', name: 'Helpers' },
+]);
+
+/**
+ * The ways between what the person themself said to the agent.
+ * @param {{ own: readonly number[], older: boolean, at: number | null, go: (way: 'before' | 'after') => void }} props
+ */
+const OwnWords = ({ own, older, at, go }) => h(
+  'div',
+  { class: 'feedbar__own', role: 'group', 'aria-label': 'What you said' },
+  h(
+    'span',
+    { role: 'status' },
+    'You said ',
+    h('span', { class: 'k' }, `${at !== null && own.includes(at) && !older ? `${own.indexOf(at) + 1} of ` : ''}${own.length}${older ? '+' : ''}`),
+  ),
+  h('button', { type: 'button', 'aria-label': 'What you said before', title: 'What you said before', onClick: () => go('before') }, h(Icon, { name: 'up' })),
+  h('button', { type: 'button', 'aria-label': 'What you said after', title: 'What you said after', onClick: () => go('after') }, h(Icon, { name: 'down' })),
+);
+
+/**
+ * What of the steps to show, and the ways between the person's own words among them.
+ * @param {{
+ *   sizes: ReadonlyMap<Group, number>,
+ *   older: boolean,
+ *   asked: import('./kanban-entry-filter.js').Asked,
+ *   ask: (asked: import('./kanban-entry-filter.js').Asked) => void,
+ *   own: readonly number[],
+ *   at: number | null,
+ *   go: (way: 'before' | 'after') => void,
+ * }} props
+ */
+const FeedFilters = ({ sizes, older, asked, ask, own, at, go }) => h(
+  'div',
+  { class: 'feedbar' },
+  h(
+    'div',
+    { class: 'feedbar__pick', role: 'group', 'aria-label': 'Show' },
+    GROUPS.filter(({ group }) => group === 'all' || group === asked.group || sizes.has(group)).map(({ group, name }) => h(
+      'button',
+      { key: group, type: 'button', 'aria-pressed': String(asked.group === group), onClick: () => ask({ ...asked, group }) },
+      name,
+      group === 'all' ? null : h('span', { class: 'k' }, `${sizes.get(group) ?? 0}${older ? '+' : ''}`),
+    )),
+  ),
+  own.length === 0 ? null : h(OwnWords, { own, older, at, go }),
+  h('input', {
+    class: 'input feedbar__find',
+    type: 'search',
+    placeholder: 'Find in the steps',
+    'aria-label': 'Find in the steps',
+    value: asked.find,
+    onInput: (/** @type {Event} */ { currentTarget }) => {
+      if (currentTarget instanceof HTMLInputElement) {
+        ask({ ...asked, find: currentTarget.value });
+      }
+    },
+  }),
+);
+
+/**
+ * What the agent does now and for how long, on a clock of its own.
+ * @param {{ doing: NonNullable<ReturnType<typeof doingNow>>, live: boolean, clock: () => Date }} props
+ */
+function NowLine({ doing: { on, since }, live, clock }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const ticking = setInterval(() => tick((turn) => turn + 1), TICK_MS);
+    return () => clearInterval(ticking);
+  }, []);
+  const { words, literal } = doingWords(on);
+  return h(
+    'p',
+    { class: `nowline${live ? '' : ' is-off'}` },
+    h('i', { 'aria-hidden': 'true' }),
+    h('b', {}, live ? 'Now' : 'Last seen'),
+    h('span', { class: `nowline__what${literal ? ' mono' : ''}` }, words),
+    h('span', { class: 'nowline__time mono', 'aria-hidden': 'true' }, runningText(clock().getTime() - since.getTime())),
+  );
+}
+
+/** What is said in place of the steps when there are none. @param {{ kanban: Kanban, run: Run, session: Session, feed: FeedState }} props */
+function NoSteps({ kanban, run, session, feed }) {
+  if (feed.status === 'reading') {
+    return h('p', { class: 'dim', role: 'status' }, 'Reading the steps…');
+  }
+  if (feed.status === 'failed') {
+    return h('div', { class: 'acts' }, h('p', {}, 'The steps could not be read.'), h('button', { type: 'button', class: 'btn', onClick: kanban.readNewSteps }, 'Read them again'));
+  }
+  if (feed.removed) {
+    return h('p', { class: 'dim' }, 'The steps of this run are no longer on this server.');
+  }
+  if (feed.status === 'missing') {
+    return h('p', { class: 'dim' }, 'The server has no such run of yours.');
+  }
+  if (session.helper !== null) {
+    return h('p', { class: 'dim' }, 'Nothing is known of this helper.');
+  }
+  return h('p', { class: 'dim' }, isAtWork(run.standing) ? 'Nothing is written down yet. The first steps show up here by themselves.' : 'Its machine sent no steps of this run.');
+}
+
+/**
+ * The entries `steps` make, made again only when the steps are others.
+ * @param {FeedState['steps']} steps
+ * @param {string | null} helper
+ */
+function useEntries(steps, helper) {
+  const made = useRef(/** @type {{ of: FeedState['steps'], entries: readonly Entry[] } | null} */ (null));
+  if (made.current?.of !== steps) {
+    made.current = { of: steps, entries: entriesOf(steps, helper) };
+  }
+  return made.current.entries;
+}
+
+/**
+ * The steps, what of them to show, and what the agent does now.
+ * @param {{
+ *   kanban: Kanban,
+ *   item: number,
+ *   run: Run,
+ *   session: Session,
+ *   feed: FeedState,
+ *   control: import('./kanban-control.js').Known,
+ *   live: boolean,
+ *   working: boolean,
+ *   folds: Map<number, boolean>,
+ *   clock: () => Date,
+ *   now: Date,
+ * }} props
+ */
+export function Steps({ kanban, item, run, session, feed, control, live, working, folds, clock, now }) {
+  const [asked, setAsked] = useState(/** @type {import('./kanban-entry-filter.js').Asked} */ ({ group: 'all', find: '' }));
+  const entries = useEntries(feed.steps, session.helper);
+  const seen = seenOf(entries, asked);
+  const own = ownWordsOf(seen);
+  const narrowed = isNarrowed(asked);
+  const goesOn = feed.older && !feed.readingOlder && feed.status === 'shown';
+  const { box, below, onScroll, toEnd, stay, at, goAmong } = useReadingPlace(feed.steps.at(-1)?.seq ?? 0, {
+    fill: (element) => {
+      if (goesOn && !narrowed && element.clientHeight > 0 && element.scrollTop < NEAR_START) {
+        kanban.readOlderSteps();
+      }
+    },
+  });
+
+  const works = working && (session.helper === null || feed.helpers.some(({ helper, end }) => helper === session.helper && end === null));
+  const doing = works ? doingNow(entries) : null;
+  /** @type {import('./kanban-entry-view.js').Drawing} */
+  const drawing = {
+    now,
+    working: works,
+    waits: run.standing.state === 'waiting_for_answer',
+    folds,
+    onUnfold: stay,
+    helperState: (end) => helperStateOf(end, working),
+    at,
+    linkToFile: (path) => (feed.changed === null || path.startsWith('/')
+      ? null
+      : { href: pathOf({ item, session: { run: session.run, helper: null, shows: 'changes', file: path } }), outside: false }),
+    linkToOutput: (output) => ({ href: pathOf({ item, session: { run: session.run, helper: null, shows: 'output', output } }), outside: false }),
+    linkTo: (helper) => ({ href: pathOf({ item, session: { run: session.run, helper } }), outside: false }),
+    open: kanban.open,
+  };
+
+  return [
+    entries.length < 4 && !feed.older ? null : h(FeedFilters, {
+      sizes: groupSizes(entries), older: feed.older, asked, ask: setAsked, own, at, go: (way) => goAmong(own, way),
+    }),
+    h(
+      'div',
+      {
+        ref: box,
+        class: 'session__scroll',
+        tabIndex: 0,
+        role: 'region',
+        'aria-label': 'Steps',
+        onScroll,
+      },
+      h(
+        'div',
+        { class: 'session__in' },
+        feed.older
+          ? h(
+            'div',
+            { class: 'session__older' },
+            narrowed && goesOn
+              ? [`Only the last ${plural(feed.steps.length, 'step')} were looked through. `, h('button', { type: 'button', class: 'mini', onClick: kanban.readOlderSteps }, 'Look through older ones')]
+              : 'Reading older steps…',
+          )
+          : null,
+        entries.length === 0 ? h(NoSteps, { kanban, run, session, feed }) : null,
+        entries.length > 0 && seen.length === 0 ? h('p', { class: 'dim', role: 'status' }, 'No step matches.') : null,
+        seen.map(({ seq, at, what }) => h(EntryView, { key: seq, seq, at, what, drawing })),
+        feed.full ? h('p', { class: 'entry entry--note' }, 'The run did more than is kept of one run. What came after this is only on its machine.') : null,
+        session.helper === null ? h(RunWhy, { run, control }) : null,
+      ),
+    ),
+    h(
+      'div',
+      { class: 'session__foot' },
+      below ? h('button', { type: 'button', class: 'btn session__newest', onClick: toEnd }, 'New steps below') : null,
+      feed.status === 'failed' && entries.length > 0
+        ? h('p', { class: 'nowline', role: 'alert' }, h('span', { class: 'nowline__what' }, 'New steps could not be read. '), h('button', { type: 'button', class: 'mini', onClick: kanban.readNewSteps }, 'Read them again'))
+        : null,
+      doing === null ? null : h(NowLine, { doing, live, clock }),
+    ),
+  ];
+}

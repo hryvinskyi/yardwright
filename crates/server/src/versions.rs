@@ -7,155 +7,34 @@
 //! that names no such version — a browser, a probe, another tool — is not judged. `/v1/version` is
 //! never refused, so a client too old for everything else can still learn what to update to.
 //!
-//! What a client older than a feature cannot read is left out of what it is served: the settings
-//! of `GET /v1/me` (protected tags, branch patterns, the settings by which the server ends claims,
-//! takes areas from them or grants edits in them on its own, the hot rules' recipes), and the
-//! frozen refs of the slots in the answers of `GET /v1/status` and of the slot routes.
+//! What a client older than a feature cannot read is left out of what it is served: see
+//! [`ClientReads`].
 
-use std::borrow::Cow;
-use std::convert::Infallible;
+mod reads;
+
 use std::sync::Arc;
 
-use axum::extract::{FromRequestParts, Request, State};
-use axum::http::request::Parts;
+use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use semver::Version;
 
 use yw_domain::program;
-use yw_domain::settings::{ListsDocument, ProjectSettings, SettingsDocument};
-use yw_domain::slot::BranchPattern;
 
 use crate::error::ApiError;
+use crate::incoming::let_go_by;
+
+pub use reads::{
+    BRANCH_PATTERNS_SINCE, CLAIM_ENDINGS_SINCE, ClientReads, FILES_SINCE, LISTS_SINCE,
+    NOTE_CHANGES_SINCE, PAGES_SINCE, PROTECTED_TAGS_SINCE, RECIPES_SINCE, SUBTASKS_SINCE,
+};
 
 /// Where the latest release can be installed from by hand.
 pub const INSTALL_URL: &str = "https://github.com/hryvinskyi/yardwright#install";
 
 /// The route that tells clients which versions the server accepts and recommends.
 pub const VERSION_ROUTE: &str = "/v1/version";
-
-/// The first client that reads protected tags in the settings. An older one refuses settings that
-/// hold one, and then judges nothing.
-pub const PROTECTED_TAGS_SINCE: Version = Version::new(0, 1, 1);
-
-/// The first client that reads branch patterns (`refs/heads/<prefix>*`), in protected refs and in
-/// a slot's frozen refs. An older one refuses settings and slots that hold one.
-pub const BRANCH_PATTERNS_SINCE: Version = Version::new(0, 1, 2);
-
-/// The first client that reads the settings by which the server ends claims, takes areas from
-/// them, or grants edits in them on a holder's behalf on its own (`release_after`,
-/// `idle_area_after`, `free_areas_at`, `grant_after`). An older one refuses settings that hold
-/// such a field, and then judges nothing.
-pub const CLAIM_ENDINGS_SINCE: Version = Version::new(0, 1, 11);
-
-/// The first client that reads a hot rule's recipe (`recipe`), the command that regenerates the
-/// files of a `regenerate` rule. An older one refuses settings that hold one, and then judges
-/// nothing.
-pub const RECIPES_SINCE: Version = Version::new(0, 1, 11);
-
-/// The first client that reads the lists of names an item's fields take (`lists`). An older one
-/// refuses settings that hold them, and then judges nothing.
-pub const LISTS_SINCE: Version = Version::new(0, 3, 0);
-
-/// The first client that reads lists page by page (`next`, `shrunk`). A request of a list that
-/// asks for no page (no `limit`, no `cursor`) from any other caller — an older client, or one that
-/// names no client version — is answered the whole list, in the shape it had before pages.
-pub const PAGES_SINCE: Version = Version::new(0, 3, 0);
-
-/// What the caller's client can read, from the version its `User-Agent` names (see
-/// [`client_version`]): everything for a current client and for any caller that names none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ClientReads {
-    protected_tags: bool,
-    branch_patterns: bool,
-    claim_endings: bool,
-    recipes: bool,
-    lists: bool,
-    pages: bool,
-}
-
-impl ClientReads {
-    /// What a client whose `User-Agent` is `user_agent` reads: a pre-release reads what its release
-    /// does (`0.1.2-rc.1` as `0.1.2`).
-    pub fn of(user_agent: Option<&str>) -> Self {
-        let release = user_agent.and_then(client_version).map(|client| {
-            Version::new(
-                client.version.major,
-                client.version.minor,
-                client.version.patch,
-            )
-        });
-        let since = |first: &Version| release.as_ref().is_none_or(|client| client >= first);
-        Self {
-            protected_tags: since(&PROTECTED_TAGS_SINCE),
-            branch_patterns: since(&BRANCH_PATTERNS_SINCE),
-            claim_endings: since(&CLAIM_ENDINGS_SINCE),
-            recipes: since(&RECIPES_SINCE),
-            lists: since(&LISTS_SINCE),
-            pages: release
-                .as_ref()
-                .is_some_and(|client| client >= &PAGES_SINCE),
-        }
-    }
-
-    /// The settings as this client can read them: for a `yw` client older than [`LISTS_SINCE`],
-    /// without the lists of names an item's fields take; older than [`RECIPES_SINCE`], without the hot rules' recipes; older than [`CLAIM_ENDINGS_SINCE`], with
-    /// the settings by which the server ends claims, takes areas from them or grants edits in them
-    /// on its own left at their defaults, so the document leaves them out; older than
-    /// [`BRANCH_PATTERNS_SINCE`] also without branch patterns, protected or frozen, and older than
-    /// [`PROTECTED_TAGS_SINCE`] also without protected tags; whole for any other caller.
-    pub fn settings(self, settings: &ProjectSettings) -> SettingsDocument {
-        let mut readable = Cow::Borrowed(settings);
-        if !self.recipes {
-            readable = Cow::Owned(readable.without_recipes());
-        }
-        if !self.claim_endings {
-            readable = Cow::Owned(readable.without_claim_endings());
-        }
-        if !self.branch_patterns {
-            readable = Cow::Owned(readable.without_branch_patterns());
-        }
-        if !self.protected_tags {
-            readable = Cow::Owned(readable.without_protected_tags());
-        }
-        let mut document = readable.to_document();
-        if !self.lists {
-            document.lists = ListsDocument::default();
-        }
-        document
-    }
-
-    /// Whether a list asked for without a page is answered a page: only to a `yw` client at
-    /// [`PAGES_SINCE`] or later, never to a caller that names no client version.
-    pub const fn reads_pages(self) -> bool {
-        self.pages
-    }
-
-    /// A slot's frozen refs as this client can read them: the branch patterns left out when it
-    /// cannot read them.
-    pub fn freezes(self, freezes: Vec<BranchPattern>) -> Vec<BranchPattern> {
-        if self.branch_patterns {
-            return freezes;
-        }
-        freezes
-            .into_iter()
-            .filter(|frozen| frozen.prefix().is_none())
-            .collect()
-    }
-}
-
-impl<S: Send + Sync> FromRequestParts<S> for ClientReads {
-    type Rejection = Infallible;
-
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Infallible> {
-        let agent = parts
-            .headers
-            .get(header::USER_AGENT)
-            .and_then(|value| value.to_str().ok());
-        Ok(Self::of(agent))
-    }
-}
 
 /// The oldest client version served and the version clients are told to update to, each when set.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -260,6 +139,7 @@ pub async fn gate(
             .get(header::USER_AGENT)
             .and_then(|value| value.to_str().ok());
         if let Some(refusal) = versions.refusal(agent) {
+            let_go_by(request.into_body()).await;
             return refusal.into_response();
         }
     }
@@ -339,78 +219,6 @@ mod tests {
                 .is_none(),
             "without a minimum every client is served"
         );
-    }
-
-    #[test]
-    fn a_client_reads_what_its_release_reads_and_any_other_caller_everything() {
-        let reads = |agent: Option<&str>| {
-            let reads = ClientReads::of(agent);
-            (
-                reads.protected_tags,
-                reads.branch_patterns,
-                reads.claim_endings,
-                reads.recipes,
-            )
-        };
-        assert_eq!(reads(Some("yw/0.1.0")), (false, false, false, false));
-        assert_eq!(reads(Some("yw/0.1.1")), (true, false, false, false));
-        assert_eq!(reads(Some("yw/0.1.1-rc.3")), (true, false, false, false));
-        assert_eq!(reads(Some("yw/0.1.2-rc.1")), (true, true, false, false));
-        assert_eq!(reads(Some("yw/0.1.10")), (true, true, false, false));
-        assert_eq!(reads(Some("dibs/0.1.10")), (true, true, false, false));
-        assert_eq!(reads(Some("yw/0.1.11-rc.1")), (true, true, true, true));
-        for agent in [
-            Some("yw/0.1.11"),
-            Some("yw/0.2.0 (aarch64-apple-darwin)"),
-            Some("curl/8.5.0"),
-            Some("yw/"),
-            None,
-        ] {
-            assert_eq!(reads(agent), (true, true, true, true), "{agent:?}");
-        }
-
-        let document: SettingsDocument = serde_json::from_str(
-            r#"{"stale_after":"1d","release_after":"3d","idle_area_after":"2d",
-                "free_areas_at":["Ready for QA"],"grant_after":"20m",
-                "hot":[{"paths":["**/*.lock"],"kind":"regenerate","recipe":"make lock"}]}"#,
-        )
-        .unwrap();
-        let settings =
-            ProjectSettings::parse(&document, &yw_domain::hot_rule::HotRuleRegistry::standard())
-                .unwrap();
-        let endings = |agent: Option<&str>| {
-            let document = ClientReads::of(agent).settings(&settings);
-            (
-                document.release_after,
-                document.idle_area_after,
-                document.free_areas_at,
-                document.grant_after,
-                document.hot.first().and_then(|rule| rule.recipe.clone()),
-            )
-        };
-        assert_eq!(
-            endings(Some("yw/0.1.10")),
-            (None, None, Vec::new(), None, None),
-            "a client older than the claim endings and the recipes is served the settings without them"
-        );
-        for agent in [
-            Some("yw/0.1.11"),
-            Some("yw/0.1.11-rc.1"),
-            Some("curl/8.5.0"),
-            None,
-        ] {
-            assert_eq!(
-                endings(agent),
-                (
-                    Some("3d".to_owned()),
-                    Some("2d".to_owned()),
-                    vec!["Ready for QA".to_owned()],
-                    Some("20m".to_owned()),
-                    Some("make lock".to_owned())
-                ),
-                "{agent:?}"
-            );
-        }
     }
 
     #[test]

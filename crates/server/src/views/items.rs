@@ -9,25 +9,31 @@
 use serde::Serialize;
 use time::OffsetDateTime;
 
+use yw_app::AppError;
 use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::named::NamedEvent;
 use yw_app::paging::{HistoryCursor, QueueCursor};
+use yw_app::records::ItemRecord;
 use yw_app::use_cases::{
     EvidenceExcerpt, HistoryPage, ItemContext, ItemView as ItemWithClaim, ItemsPage, ListedItem,
     NamedNote, ReadyPage, SimilarCandidate,
 };
 use yw_domain::commit::CommitSha;
+use yw_domain::event::Event;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, NoteId};
 use yw_domain::item::{
-    Environment, ExternalRef, Hold, HoldKind, ItemState, ItemStatus, Link, LinkKind, Severity,
-    Stage, Summary, Title,
+    Environment, ExternalRef, Hold, HoldKind, ItemState, ItemStatus, Link, LinkKind, Reaction,
+    Severity, Stage, SubtaskCount, Summary, Title,
 };
 use yw_domain::member::ExternalLogin;
 use yw_domain::radar::{BranchName, Footprint};
 use yw_domain::repo::RepoId;
 use yw_domain::review::PrRef;
+use yw_domain::run::order::ItemDigest;
 
+use crate::versions::ClientReads;
+use crate::views::files::FileView;
 use crate::views::{ClaimView, EventView, ExcludedItemView, ItemView, NotReadyView, ReadyItemView};
 
 /// The most bytes the answer about one item holds.
@@ -49,24 +55,32 @@ pub struct ItemAnswer {
     pub item: ItemView,
     /// Its claim, live or stale.
     pub claim: Option<ClaimView>,
+    /// What its title, its summary, its areas and its own files say, in short: once one of them is
+    /// another, so is the digest.
+    pub digest: ItemDigest,
     /// What an agent reads to work on it.
     pub context: ContextView,
 }
 
 impl ItemAnswer {
     /// The answer of an item, its claim and its context.
-    pub fn of(item: ItemWithClaim, context: ItemContext) -> Self {
-        Self {
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when what the item says cannot be put into its digest.
+    pub fn of(item: ItemWithClaim, context: ItemContext) -> Result<Self, AppError> {
+        Ok(Self {
             item: ItemView::of(item.item),
             claim: item.claim.map(ClaimView::of),
+            digest: context.digest()?,
             context: ContextView::of(context),
-        }
+        })
     }
 
     /// Leaves out what matters least, one entry at a time, until the answer holds at most `limit`
-    /// bytes: the oldest notes first, then the oldest evidence, the footprints, the links, the
-    /// oldest pull requests and the last holds. Each list counts what it left out. An answer that
-    /// already fits is left whole; the item and its claim are never cut.
+    /// bytes: the oldest notes first, then the oldest evidence, the footprints, its last files,
+    /// the links, the items it holds back, its last subtasks, the items it waits for, the oldest pull
+    /// requests and the last holds. Each list counts what it left out. An answer that already fits is left
+    /// whole; the item and its claim are never cut.
     pub fn fit(&mut self, limit: usize) {
         loop {
             let size = bytes_of(self);
@@ -96,11 +110,15 @@ impl ItemAnswer {
 /// Each list of a context in the order its entries are left out; each call leaves one entry out,
 /// counts it, and answers the bytes it took with the comma before it, or `None` when the list has
 /// no entry left.
-const LEAVE_OUT: [fn(&mut ContextView) -> Option<usize>; 6] = [
+const LEAVE_OUT: [fn(&mut ContextView) -> Option<usize>; 10] = [
     |view| last_out(&mut view.notes, &mut view.notes_left_out),
     |view| first_out(&mut view.evidence, &mut view.evidence_left_out),
     |view| last_out(&mut view.footprints, &mut view.footprints_left_out),
+    |view| last_out(&mut view.files, &mut view.files_left_out),
     |view| last_out(&mut view.links, &mut view.links_left_out),
+    |view| last_out(&mut view.holds_back, &mut view.holds_back_left_out),
+    |view| last_out(&mut view.subtasks, &mut view.subtasks_left_out),
+    |view| last_out(&mut view.waits_for, &mut view.waits_for_left_out),
     |view| first_out(&mut view.pull_requests, &mut view.pull_requests_left_out),
     |view| last_out(&mut view.holds, &mut view.holds_left_out),
 ];
@@ -145,6 +163,23 @@ pub struct ContextView {
     pub pull_requests: Vec<PullRequestView>,
     /// How many of the first pull requests the answer left out.
     pub pull_requests_left_out: usize,
+    /// The item it is part of.
+    pub parent: Option<RelatedView>,
+    /// How many of its subtasks are done, of all of them, shown or not; `null` when there is none
+    /// to count.
+    pub subtask_count: Option<SubtaskCountView>,
+    /// What is part of it, in queue order.
+    pub subtasks: Vec<RelatedView>,
+    /// How many of the last subtasks the answer left out.
+    pub subtasks_left_out: usize,
+    /// What it is blocked by, finished items among them.
+    pub waits_for: Vec<RelatedView>,
+    /// How many of those the answer left out.
+    pub waits_for_left_out: usize,
+    /// What is blocked by it.
+    pub holds_back: Vec<RelatedView>,
+    /// How many of those the answer left out.
+    pub holds_back_left_out: usize,
     /// Every link from or to it, in the order they were recorded.
     pub links: Vec<LinkView>,
     /// How many links the answer left out.
@@ -153,6 +188,10 @@ pub struct ContextView {
     pub footprints: Vec<FootprintView>,
     /// How many footprints the answer left out.
     pub footprints_left_out: usize,
+    /// The files on the item itself, in the order they were attached.
+    pub files: Vec<FileView>,
+    /// How many of the last files the answer left out.
+    pub files_left_out: usize,
     /// The start of each piece of evidence given on it, oldest first.
     pub evidence: Vec<EvidenceView>,
     /// How many of the oldest pieces of evidence the answer left out.
@@ -184,6 +223,22 @@ impl ContextView {
                 .map(PullRequestView::of)
                 .collect(),
             pull_requests_left_out: 0,
+            parent: context.parent.map(RelatedView::of),
+            subtask_count: context.subtask_count.map(SubtaskCountView::of),
+            subtasks: context.subtasks.into_iter().map(RelatedView::of).collect(),
+            subtasks_left_out: 0,
+            waits_for: context
+                .waits_for
+                .into_iter()
+                .map(|blocker| RelatedView::of(blocker.item))
+                .collect(),
+            waits_for_left_out: 0,
+            holds_back: context
+                .holds_back
+                .into_iter()
+                .map(RelatedView::of)
+                .collect(),
+            holds_back_left_out: 0,
             links: context.links.into_iter().map(LinkView::of).collect(),
             links_left_out: 0,
             footprints: context
@@ -193,6 +248,8 @@ impl ContextView {
                 .map(FootprintView::of)
                 .collect(),
             footprints_left_out: 0,
+            files: FileView::of_all(context.files),
+            files_left_out: 0,
             evidence: context.evidence.into_iter().map(EvidenceView::of).collect(),
             evidence_left_out: 0,
             notes: context.notes.into_iter().map(NoteView::of).collect(),
@@ -255,6 +312,54 @@ impl PullRequestView {
             },
             merge_commit: reported.merge_commit,
             deployed_to: reported.deployed_to,
+        }
+    }
+}
+
+/// An item another one is part of, waits for or holds back, in short.
+#[derive(Debug, Serialize)]
+pub struct RelatedView {
+    /// Its local id.
+    pub id: ItemId,
+    /// Its reference in an outside tracker.
+    #[serde(rename = "ref")]
+    pub external_ref: Option<ExternalRef>,
+    /// Its title.
+    pub title: Title,
+    /// Its claim state.
+    pub status: ItemStatus,
+    /// Whether the outside tracker closed it.
+    pub closed: bool,
+}
+
+impl RelatedView {
+    /// The view of an item another one relates to.
+    pub fn of(item: ItemRecord) -> Self {
+        Self {
+            id: item.id,
+            external_ref: item.external_ref,
+            title: item.title,
+            status: item.status,
+            closed: item.closed,
+        }
+    }
+}
+
+/// How far the subtasks of an item got: the dropped ones are not counted.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct SubtaskCountView {
+    /// Those done, or closed by their tracker.
+    pub done: usize,
+    /// All of them but the dropped ones.
+    pub of: usize,
+}
+
+impl SubtaskCountView {
+    /// The view of a count.
+    pub fn of(count: SubtaskCount) -> Self {
+        Self {
+            done: count.done,
+            of: count.of,
         }
     }
 }
@@ -354,6 +459,27 @@ pub struct NoteView {
     /// then the project's tracker reader. Left out otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tracker_author: Option<ExternalLogin>,
+    /// When its author last changed it. Left out of a note nobody changed.
+    #[serde(
+        serialize_with = "time::serde::rfc3339::option::serialize",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub edited_at: Option<OffsetDateTime>,
+    /// The reactions to it. Left out of a note nobody reacted to.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<ReactionView>,
+    /// Its files, in the order they were attached. Left out of a note without one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<FileView>,
+}
+
+/// A reaction to a note, with who gave it.
+#[derive(Debug, Serialize)]
+pub struct ReactionView {
+    /// The reaction.
+    pub reaction: Reaction,
+    /// The members who gave it, in the order they did.
+    pub by: Vec<Handle>,
 }
 
 impl NoteView {
@@ -366,6 +492,11 @@ impl NoteView {
             text: named.note.text.as_str().to_owned(),
             published: named.note.publish,
             tracker_author: named.note.tracker_author,
+            edited_at: named.note.edited_at,
+            reactions: (named.reactions.into_iter())
+                .map(|(reaction, by)| ReactionView { reaction, by })
+                .collect(),
+            files: FileView::of_all(named.files),
         }
     }
 }
@@ -470,6 +601,8 @@ pub struct ListedItemView {
     pub holds: Vec<String>,
     /// The tracker's page for it.
     pub link: Option<String>,
+    /// The item it is part of.
+    pub parent: Option<ItemId>,
 }
 
 impl ListedItemView {
@@ -498,6 +631,7 @@ impl ListedItemView {
                 .map(|hold| hold.text.as_str().to_owned())
                 .collect(),
             link,
+            parent: state.parent,
             item: ItemView::of_state(state, created_by),
         }
     }
@@ -569,13 +703,18 @@ pub struct HistoryPageView {
 }
 
 impl HistoryPageView {
-    /// The view of a page of history.
-    pub fn of(page: HistoryPage) -> Self {
+    /// The view of a page of history, holding what a client that reads `reads` can read. It may
+    /// hold fewer events than its size, or none, and still be followed by another page.
+    pub fn of(page: HistoryPage, reads: ClientReads) -> Self {
         Self {
             events: page
                 .events
                 .into_iter()
-                .map(|event: NamedEvent| EventView::of(event))
+                .filter_map(|NamedEvent { event, members }| {
+                    let kind = reads.event(event.kind)?;
+                    let event = Event { kind, ..event };
+                    Some(EventView::of(NamedEvent { event, members }))
+                })
                 .collect(),
             next: page.next.as_ref().map(HistoryCursor::to_string),
             shrunk: false,

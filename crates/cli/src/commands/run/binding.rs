@@ -12,6 +12,7 @@ use crate::failure::Failure;
 #[cfg(unix)]
 use {
     super::journal::Journal,
+    super::journal::envelope::Unread,
     crate::commands::worktree::pool::Pool,
     crate::context::{host_name, label_on},
     crate::guard::remote::{Remote, checkout_of},
@@ -61,7 +62,10 @@ impl Binding {
             Locations::from_env(&|name| env.get(name).cloned()).map_err(|_| refused())?;
         let remote = Remote::new(&checkout, &locations, env);
         let journal = Journal::of(remote.state.runs(), &key, remote.principal());
-        let record = journal.read().map_err(|_| refused())?;
+        let record = journal.read().map_err(|unread| match unread {
+            Unread::Newer(newer) => newer.refusal(),
+            Unread::Broken(_) => refused(),
+        })?;
         if journal.driver().is_none() || record.progress.run.key() != &key {
             return Err(refused());
         }

@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use yw_app::use_cases::PostMessageInput;
 use yw_domain::ids::{MessageId, ThreadId};
-use yw_domain::message::{Body, Importance, SessionLabel};
+use yw_domain::message::{Body, Importance};
 
 use crate::error::ApiError;
 use crate::fields::{message_in_path, thread_in_path};
@@ -26,9 +26,7 @@ use crate::ui::render::see_other;
 use crate::ui::session::{PageSession, UiSession};
 use crate::ui::shell::Screen;
 use crate::ui::signed_page;
-
-/// The session label of what a person writes from the browser.
-const WEB_LABEL: &str = "web";
+use crate::ui::web_session::web_label;
 
 /// Where a refusal leads back to.
 const INBOX: &str = "/ui/inbox";
@@ -97,7 +95,7 @@ async fn post(
     body: Body,
     asks_ack: bool,
 ) -> Result<Response, ApiError> {
-    let label = SessionLabel::parse(WEB_LABEL).map_err(|_| ApiError::internal())?;
+    let label = web_label()?;
     let posted = state
         .app
         .post_message

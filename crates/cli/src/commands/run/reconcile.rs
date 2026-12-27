@@ -6,6 +6,7 @@ mod verifier;
 use yw_client::api::TrackerLabelRequest;
 use yw_client::private_file::Principal;
 use yw_domain::ids::ItemId;
+use yw_domain::item::ExternalRef;
 use yw_domain::tracker::{
     IssueLabel, IssueNumber, LabelEvent, LabelRun, TrackerRepo, issue_number,
 };
@@ -13,7 +14,10 @@ use yw_run::{PublicationPhase, RunKey};
 use yw_run_local::{LabelFacts, LabelVerifier};
 
 use self::receipts::{Receipt, Receipts};
-use super::journal::{Journal, Record};
+use super::journal::Journal;
+use super::journal::envelope::Unread;
+use super::journal::record::Record;
+use super::report::settle_in_turn;
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 
@@ -21,8 +25,11 @@ pub(super) async fn run(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     let connection = ctx.connect().await?;
     let principal = Principal::from_env(&|name| ctx.var(name));
     let journal = Journal::of(connection.state.runs(), key, principal.clone());
-    let _locked = journal
-        .settle()
+    if let Some(newer) = journal.newer() {
+        return Err(newer.refusal());
+    }
+    let _locked = settle_in_turn(&journal)
+        .await
         .map_err(receipts::failure)?
         .ok_or_else(|| {
             Failure::refused(
@@ -30,11 +37,12 @@ pub(super) async fn run(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
                 format!("Run {key} is locked by another process."),
             )
         })?;
-    let mut record = journal.read().map_err(|error| {
-        Failure::config(
+    let mut record = journal.read().map_err(|unread| match unread {
+        Unread::Newer(newer) => newer.refusal(),
+        Unread::Broken(error) => Failure::config(
             "unreadable_run",
             format!("Run {key} cannot be read: {error}"),
-        )
+        ),
     })?;
     let Some(policy) = &record.policy else {
         println!("Run {key} has no saved issue label policy.");
@@ -137,6 +145,11 @@ fn issue(record: &Record, item: ItemId) -> Option<(TrackerRepo, IssueNumber)> {
         .find(|link| link.item == item)?
         .issue
         .as_ref()?;
+    named_issue(reference)
+}
+
+/// The issue on GitHub that `reference` names; none for a reference to something else.
+pub(super) fn named_issue(reference: &ExternalRef) -> Option<(TrackerRepo, IssueNumber)> {
     let (repo, _) = reference.value().split_once('#')?;
     let repo = TrackerRepo::parse(repo)
         .ok()

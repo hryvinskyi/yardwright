@@ -12,8 +12,8 @@ use yw_domain::commit::CommitSha;
 use yw_domain::ids::{ItemId, ProjectId};
 use yw_domain::paths::{RelPath, RepoPath};
 use yw_domain::radar::{
-    BranchName, Footprint, FootprintBase, FootprintDigest, FootprintEntry, MergeMark, Overlap,
-    OverlapKey, OverlapKind, OverlapOrder,
+    BaseDistance, BranchName, Footprint, FootprintBase, FootprintDigest, FootprintEntry, MergeMark,
+    Overlap, OverlapKey, OverlapKind, OverlapOrder,
 };
 use yw_domain::repo::RepoId;
 use yw_domain::review::PrRef;
@@ -24,7 +24,8 @@ use crate::codec::{Fields, int, json, nanos};
 /// The columns a footprint is read from.
 macro_rules! footprint_columns {
     () => {
-        "item_id, repo, branch, base_branch, base_sha, base_at, truncated, path_count, digest"
+        "item_id, repo, branch, base_branch, base_sha, base_at, ahead, behind, truncated, \
+         path_count, digest"
     };
 }
 
@@ -49,6 +50,16 @@ impl From<&FootprintDigest> for DigestColumn {
 fn footprint(row: &SqliteRow) -> StoreResult<Footprint> {
     let f = Fields::of(row, "footprints");
     let digest: DigestColumn = f.json("digest")?;
+    let distance = match (f.opt_number("ahead")?, f.opt_number("behind")?) {
+        (Some(ahead), Some(behind)) => Some(BaseDistance { ahead, behind }),
+        (None, None) => None,
+        _ => {
+            return Err(f.bad(
+                "behind",
+                "a distance from the base says both ways or neither",
+            ));
+        }
+    };
     Ok(Footprint {
         item: ItemId(f.number("item_id")?),
         repo: f.parse("repo", RepoId::parse)?,
@@ -58,6 +69,7 @@ fn footprint(row: &SqliteRow) -> StoreResult<Footprint> {
             sha: f.parse("base_sha", CommitSha::parse)?,
             at: f.time("base_at")?,
         },
+        distance,
         truncated: f.flag("truncated")?,
         path_count: usize::try_from(f.number("path_count")?)
             .map_err(|error| f.bad("path_count", error))?,
@@ -183,12 +195,13 @@ impl RadarRows for SqliteTx {
     ) -> StoreResult<()> {
         let statement = sqlx::query(
             "INSERT INTO footprints (project_id, item_id, repo, branch, base_branch, base_sha, \
-             base_at, truncated, path_count, digest) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+             base_at, truncated, path_count, digest, ahead, behind) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
              ON CONFLICT (project_id, item_id, repo) DO UPDATE SET branch = excluded.branch, \
              base_branch = excluded.base_branch, base_sha = excluded.base_sha, \
              base_at = excluded.base_at, truncated = excluded.truncated, \
-             path_count = excluded.path_count, digest = excluded.digest",
+             path_count = excluded.path_count, digest = excluded.digest, \
+             ahead = excluded.ahead, behind = excluded.behind",
         )
         .bind(int(project.get())?)
         .bind(int(footprint.item.get())?)
@@ -199,7 +212,19 @@ impl RadarRows for SqliteTx {
         .bind(nanos(footprint.base.at)?)
         .bind(i64::from(footprint.truncated))
         .bind(int(u64::try_from(paths.len()).unwrap_or(u64::MAX))?)
-        .bind(json(&DigestColumn::from(&footprint.digest))?);
+        .bind(json(&DigestColumn::from(&footprint.digest))?)
+        .bind(
+            footprint
+                .distance
+                .map(|apart| int(apart.ahead))
+                .transpose()?,
+        )
+        .bind(
+            footprint
+                .distance
+                .map(|apart| int(apart.behind))
+                .transpose()?,
+        );
         self.run(statement).await?;
         let statement = sqlx::query(
             "DELETE FROM footprint_paths WHERE project_id = ?1 AND item_id = ?2 AND repo = ?3",

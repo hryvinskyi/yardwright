@@ -82,10 +82,11 @@ impl<'a> Publisher<'a> {
         base: &str,
         head: &CommitSha,
     ) -> Result<Option<CommitSha>, PublishError> {
-        self.prepare_for(place, base, head, None)
+        self.prepare_for(place, base, head, None, &[])
     }
 
-    /// Rechecks the recorded repository before reading a base that could move the branch.
+    /// Rechecks the recorded repository before reading a base that could move the branch. A commit
+    /// made for that refers to `issues`.
     ///
     /// # Errors
     /// The repository, checked commit or policy changed, or Git could not prepare the branch.
@@ -94,8 +95,9 @@ impl<'a> Publisher<'a> {
         place: &Workplace,
         base: &str,
         target: &PublicationTarget,
+        issues: &[u64],
     ) -> Result<Option<CommitSha>, PublishError> {
-        self.prepare_for(place, base, &target.head, Some(target))
+        self.prepare_for(place, base, &target.head, Some(target), issues)
     }
 
     fn prepare_for(
@@ -104,15 +106,19 @@ impl<'a> Publisher<'a> {
         base: &str,
         head: &CommitSha,
         target: Option<&PublicationTarget>,
+        issues: &[u64],
     ) -> Result<Option<CommitSha>, PublishError> {
         self.check_policy()?;
         self.trees.require_at(place, head)?;
         self.trees.verify_messages(place, head)?;
-        Ok(self.trees.rebase_for_push(place, head, base, target)?)
+        Ok(self
+            .trees
+            .rebase_for_push(place, head, base, target, issues)?)
     }
 
     /// Pushes the recorded object onto a branch that does not exist, or that is still at `replaces`,
-    /// the commit an earlier push of the run left there; or returns its updated base.
+    /// the commit an earlier push of the run left there; or returns its updated base, which a commit
+    /// that refers to `issues` may have brought in.
     ///
     /// # Errors
     /// Git or local policy refused to push the approved commit.
@@ -122,8 +128,9 @@ impl<'a> Publisher<'a> {
         base: &str,
         target: &PublicationTarget,
         replaces: Option<&CommitSha>,
+        issues: &[u64],
     ) -> Result<Option<CommitSha>, PublishError> {
-        if let Some(base) = self.prepare_checked(place, base, target)? {
+        if let Some(base) = self.prepare_checked(place, base, target, issues)? {
             return Ok(Some(base));
         }
         self.check_policy()?;
@@ -169,6 +176,7 @@ impl<'a> Publisher<'a> {
             base: self.trees.forge_branch(base)?,
             title,
             body,
+            draft: false,
         };
         match self.forge.open(&request) {
             Ok(opened) => Ok(Publication::Opened(opened)),

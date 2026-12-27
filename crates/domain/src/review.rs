@@ -10,8 +10,9 @@
 //! the pull requests the claim recorded, or when its holder drops it — never by reading a ticket
 //! number out of a branch or a description. A report reaches every claim that recorded the pull
 //! request, and each is settled on its own; dropping it takes it from one claim. When a claim's last
-//! one is merged the claim is complete, unless its holder said more pull requests of the same item
-//! follow; when its last one is closed unmerged the claim is worked on again.
+//! one is merged the claim is complete, unless more pull requests of the same item follow: its holder
+//! said so, or work of the claim is in none of them. When its last one is closed unmerged the claim is
+//! worked on again.
 
 use std::collections::BTreeSet;
 
@@ -21,6 +22,8 @@ use time::OffsetDateTime;
 
 use crate::claim::{Claim, HolderOnly};
 use crate::ids::{ItemId, MemberId};
+use crate::radar::BranchName;
+use crate::repo::RepoId;
 use crate::settings::ProjectSettings;
 use crate::text::string_value;
 
@@ -98,13 +101,54 @@ impl PrRef {
 
 string_value!(PrRef, PrRefError);
 
+/// Whether more pull requests of the same item follow those a review recorded. While none does, the
+/// merge of the last one completes the claim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum More {
+    /// Settled until the holder speaks of it again: as they said, or `true` since a pull request left
+    /// the review without delivering its work, which nothing recorded later is known to bring in.
+    Settled(bool),
+    /// Nobody said, so it is [`reckoned`] from where the claim has work, anew each time that changes.
+    Reckoned(bool),
+}
+
+impl More {
+    /// Whether any follows.
+    pub const fn follows(self) -> bool {
+        match self {
+            Self::Settled(follows) | Self::Reckoned(follows) => follows,
+        }
+    }
+
+    /// Whether nobody said.
+    pub const fn is_reckoned(self) -> bool {
+        matches!(self, Self::Reckoned(_))
+    }
+
+    /// The same once a pull request left the claim as `end` says.
+    const fn after(self, end: PrEnd) -> Self {
+        if end.delivers() {
+            self
+        } else {
+            Self::Settled(true)
+        }
+    }
+}
+
+/// What a holder says of it.
+impl From<bool> for More {
+    fn from(said: bool) -> Self {
+        Self::Settled(said)
+    }
+}
+
 /// A claim's review: the pull requests it recorded, never none, since when it is in review, and
 /// whether more pull requests of the same item follow once these are merged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Review {
     prs: BTreeSet<PrRef>,
     since: OffsetDateTime,
-    more: bool,
+    more: More,
 }
 
 /// Why a review cannot be made.
@@ -123,12 +167,16 @@ impl Review {
     pub fn new(
         prs: BTreeSet<PrRef>,
         since: OffsetDateTime,
-        more: bool,
+        more: impl Into<More>,
     ) -> Result<Self, ReviewError> {
         if prs.is_empty() {
             return Err(ReviewError::NoPullRequests);
         }
-        Ok(Self { prs, since, more })
+        Ok(Self {
+            prs,
+            since,
+            more: more.into(),
+        })
     }
 
     /// The pull requests recorded, in order.
@@ -142,7 +190,12 @@ impl Review {
     }
 
     /// Whether more pull requests of the same item follow these.
-    pub fn more(&self) -> bool {
+    pub const fn more(&self) -> bool {
+        self.more.follows()
+    }
+
+    /// The same, with how that is known.
+    pub const fn what_follows(&self) -> More {
         self.more
     }
 }
@@ -203,8 +256,20 @@ pub struct ReviewRequest {
     pub by: MemberId,
     /// The pull request.
     pub pr: PrRef,
-    /// Whether more pull requests of the item follow this one.
-    pub more: bool,
+    /// What is said of whether more pull requests of the item follow this one.
+    pub more: Says,
+}
+
+/// Who says whether more pull requests follow the one that is recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Says {
+    /// The holder does.
+    Holder(bool),
+    /// Nobody: yw records the pull request by itself, or a run records its own.
+    Nobody {
+        /// The pull requests whose merge delivered work of the claim before.
+        delivered: Vec<PrRef>,
+    },
 }
 
 /// What recording a pull request did.
@@ -249,7 +314,8 @@ pub enum ReviewRefused {
 /// member: the holder may record it on several of their claims, and one that another member's
 /// claim in `others` recorded is refused. The claim moves to review, keeping its areas and the time
 /// it went into review when it was in review already; whether more pull requests follow is what the
-/// latest request says. Asking is a sign of life.
+/// holder says with it. Where nobody does, what they said before stands, or else it is [`reckoned`].
+/// Asking is a sign of life.
 ///
 /// # Errors
 /// [`ReviewRefused`] naming why not.
@@ -289,22 +355,74 @@ pub fn decide_review(
         ClaimState::InReview(review) => (review.prs.clone(), review.since),
     };
     let added = prs.insert(request.pr.clone());
-    let review = Review {
-        prs,
-        since,
-        more: request.more,
+    let before = claim.state.review().map(Review::what_follows);
+    let (more, delivered) = match &request.more {
+        Says::Holder(more) => (More::Settled(*more), &[][..]),
+        Says::Nobody { delivered } => (before.unwrap_or(More::Reckoned(false)), &delivered[..]),
     };
-    let state = ClaimState::InReview(review);
-    let changed = state != claim.state;
+    let review = Review { prs, since, more };
+    let in_review = Claim {
+        state: ClaimState::InReview(review),
+        last_seen: now,
+        ..claim.clone()
+    };
+    let recorded = reckoned(in_review, delivered, settings);
     Ok(ReviewStarted {
-        claim: Claim {
-            state,
-            last_seen: now,
-            ..claim.clone()
-        },
         added,
-        changed,
+        changed: recorded.state != claim.state,
+        claim: recorded,
     })
+}
+
+/// The claims a pull request belongs to that `member` opened from their branch `branch` of `repo`
+/// and nobody recorded: those of theirs on that branch, in review of another pull request or not.
+/// None when another member's claim is on the branch as well, since nothing tells whose work is
+/// proposed. A claim a run holds is not one of them: the run records what it opens itself.
+pub fn claims_proposed_by<'a>(
+    claims: &'a [Claim],
+    member: MemberId,
+    repo: &RepoId,
+    branch: &BranchName,
+) -> Vec<&'a Claim> {
+    let on_it = || {
+        claims
+            .iter()
+            .filter(|claim| claim.branch(repo) == Some(branch))
+    };
+    if on_it().any(|claim| claim.member != member) {
+        return Vec::new();
+    }
+    on_it().filter(|claim| claim.run.is_none()).collect()
+}
+
+/// `claim` with whether more pull requests follow those of its review worked out as things stand now,
+/// where nobody said. The claim is expected to propose the work of each repository it has a branch
+/// in: more follow until each has a pull request in the review, or among those that `delivered` its
+/// work before. Any other claim is as it was.
+pub fn reckoned(claim: Claim, delivered: &[PrRef], settings: &ProjectSettings) -> Claim {
+    let Some(review) = claim
+        .state
+        .review()
+        .filter(|review| review.more.is_reckoned())
+    else {
+        return claim;
+    };
+    let proposed: BTreeSet<&RepoId> = review
+        .prs
+        .iter()
+        .chain(delivered)
+        .filter_map(|pr| settings.repo_of_pr(pr))
+        .map(|listed| &listed.id)
+        .collect();
+    let follows = claim.branches.keys().any(|repo| !proposed.contains(repo));
+    let review = Review {
+        more: More::Reckoned(follows),
+        ..review.clone()
+    };
+    Claim {
+        state: ClaimState::InReview(review),
+        ..claim
+    }
 }
 
 /// What a pull request leaving a claim did to it.
@@ -405,7 +523,7 @@ pub fn decide_pr_end(
     if !prs.remove(pr) {
         return None;
     }
-    let more = review.more || !end.delivers();
+    let more = review.more.after(end);
     if let Ok(left) = Review::new(prs, review.since, more) {
         let claim = Claim {
             state: ClaimState::InReview(left),
@@ -417,7 +535,7 @@ pub fn decide_pr_end(
             PrSettled::SetAside { claim }
         });
     }
-    if !more {
+    if !more.follows() {
         return Some(PrSettled::Completed {
             claim: claim.clone(),
         });
@@ -461,7 +579,8 @@ pub enum DropRefused {
 }
 
 /// Decides removing a pull request from the holder's claim. With others left the claim stays in
-/// review as it was; with none left it is worked on again, seen at `now`.
+/// review as it was, and where nobody said whether more follow, that is to be [`reckoned`] again; with
+/// none left it is worked on again, seen at `now`.
 ///
 /// # Errors
 /// [`DropRefused`] when the caller holds no claim on the item, or it did not record the pull
@@ -506,6 +625,7 @@ mod tests {
     use time::Duration;
 
     use super::*;
+    use crate::radar::{BranchSource, RecordedBranch};
     use crate::testing::{ALICE, BOB, at, claim, two_repo_settings};
 
     #[path = "review_run_return.rs"]
@@ -520,16 +640,127 @@ mod tests {
             item: ItemId(item),
             by,
             pr: pr(text),
-            more,
+            more: Says::Holder(more),
         }
     }
 
-    fn in_review(item: u64, member: MemberId, prs: &[&str], more: bool, minutes: i64) -> Claim {
+    fn in_review(
+        item: u64,
+        member: MemberId,
+        prs: &[&str],
+        more: impl Into<More>,
+        minutes: i64,
+    ) -> Claim {
         Claim {
             state: ClaimState::InReview(
                 Review::new(prs.iter().map(|text| pr(text)).collect(), at(minutes), more).unwrap(),
             ),
             ..claim(item, member, &["api:billing"], minutes)
+        }
+    }
+
+    #[test]
+    fn a_pull_request_proposes_the_work_of_its_author_on_its_branch_unless_another_works_there() {
+        let (repo, branch) = (
+            RepoId::parse("api").unwrap(),
+            BranchName::parse("bob/refunds").unwrap(),
+        );
+        let on = |on: &str, claim: Claim| {
+            let recorded =
+                RecordedBranch::new(BranchName::parse(on).unwrap(), BranchSource::Checkout);
+            Claim {
+                branches: [(repo.clone(), recorded)].into(),
+                ..claim
+            }
+        };
+        let works = |item, member| claim(item, member, &["api:billing"], 0);
+        let of_a_run = Claim {
+            run: Some("r-0123456789ab".to_owned()),
+            ..works(5, BOB)
+        };
+        let mut claims = vec![
+            on("bob/refunds", works(1, BOB)),
+            on("bob/refunds", works(2, BOB)),
+            on("bob/totals", works(3, BOB)),
+            on(
+                "bob/refunds",
+                in_review(4, BOB, &["acme/widgets#42"], false, 0),
+            ),
+            on("bob/refunds", of_a_run),
+        ];
+        let proposed = |claims: &[Claim]| -> Vec<u64> {
+            claims_proposed_by(claims, BOB, &repo, &branch)
+                .into_iter()
+                .map(|claim| claim.item.0)
+                .collect()
+        };
+        assert_eq!(proposed(&claims), [1, 2, 4]);
+        claims.push(on("bob/refunds", works(6, ALICE)));
+        assert!(
+            proposed(&claims).is_empty(),
+            "whose work it is, nobody knows"
+        );
+    }
+
+    #[test]
+    fn more_pull_requests_follow_until_each_repository_with_work_has_one_or_as_the_holder_said() {
+        let settings = two_repo_settings();
+        let on = |names: &[&str], claim: Claim| Claim {
+            branches: names
+                .iter()
+                .map(|name| {
+                    let branch = BranchName::parse("bob/refunds").unwrap();
+                    (
+                        RepoId::parse(name).unwrap(),
+                        RecordedBranch::new(branch, BranchSource::Checkout),
+                    )
+                })
+                .collect(),
+            ..claim
+        };
+        let works = || claim(1, BOB, &["api:billing"], 0);
+        let reviewed = |of: &str, more: More| in_review(1, BOB, &[of], more, 0);
+        let both = ["api", "web"];
+        for (claim, delivered, more) in [
+            (on(&["api"], works()), None, More::Reckoned(false)),
+            (on(&both, works()), None, More::Reckoned(true)),
+            (
+                on(&both, works()),
+                Some("acme/web#3"),
+                More::Reckoned(false),
+            ),
+            (
+                on(&both, reviewed("acme/web#3", More::Reckoned(true))),
+                None,
+                More::Reckoned(false),
+            ),
+            (
+                on(&both, reviewed("acme/api#12", More::Reckoned(false))),
+                None,
+                More::Reckoned(true),
+            ),
+            (
+                on(&both, reviewed("acme/api#12", More::Settled(false))),
+                None,
+                More::Settled(false),
+            ),
+            (
+                on(&["api"], reviewed("acme/api#12", More::Settled(true))),
+                None,
+                More::Settled(true),
+            ),
+        ] {
+            let request = ReviewRequest {
+                item: ItemId(1),
+                by: BOB,
+                pr: pr("acme/api#11"),
+                more: Says::Nobody {
+                    delivered: delivered.map(pr).into_iter().collect(),
+                },
+            };
+            let recorded = decide_review(Some(&claim), &[], &request, at(1), &settings).unwrap();
+            let review = recorded.claim.state.review().unwrap();
+            assert_eq!(review.what_follows(), more, "{claim:?} {delivered:?}");
         }
     }
 
@@ -761,15 +992,18 @@ mod tests {
 
     #[test]
     fn a_pull_request_closed_while_others_wait_means_their_merges_no_longer_complete_the_claim() {
-        for end in [PrEnd::Closed, PrEnd::MergedElsewhere] {
-            let recorded = in_review(1, ALICE, &["acme/api#12", "acme/web#3"], false, 0);
+        for (end, before) in [
+            (PrEnd::Closed, More::Reckoned(false)),
+            (PrEnd::MergedElsewhere, More::Settled(false)),
+        ] {
+            let recorded = in_review(1, ALICE, &["acme/api#12", "acme/web#3"], before, 0);
             let settled = decide_pr_end(&recorded, &pr("acme/web#3"), end, at(10)).unwrap();
             let PrSettled::SetAside { claim } = settled else {
                 panic!("{end:?}: expected the pull request set aside, got {settled:?}");
             };
             let review = claim.state.review().unwrap();
             assert_eq!(review.prs(), &BTreeSet::from([pr("acme/api#12")]));
-            assert!(review.more(), "{end:?}: more follow now");
+            assert_eq!(review.what_follows(), More::Settled(true), "{end:?}");
             let after = decide_pr_end(&claim, &pr("acme/api#12"), PrEnd::Merged, at(20)).unwrap();
             let PrSettled::Working { claim } = after else {
                 panic!("{end:?}: the merge of the other completes nothing, got {after:?}");

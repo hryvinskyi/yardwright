@@ -1,18 +1,15 @@
 use super::*;
 
 fn on_add(lab: &Lab, action: &str) {
-    let path = lab.bin.join("git");
-    let script = fs::read_to_string(&path).unwrap();
     let hook = format!(
-        r#"#!/bin/sh
-if [ "$3 $4" = 'worktree add' ]; then
+        r#"if [ "$3 $4" = 'worktree add' ]; then
   /usr/bin/git "$@" || exit "$?"
   {action}
   exit 0
 fi
 "#
     );
-    fs::write(path, script.replacen("#!/bin/sh\n", &hook, 1)).unwrap();
+    before_git(lab, &hook);
 }
 
 #[test]

@@ -1,0 +1,79 @@
+//! What a run's work is kept as between its rounds: the run itself, and what its implementer last said.
+
+use serde::{Deserialize, Serialize};
+
+use yw_run::{AgentSession, Report, Run};
+
+use super::named::{CaptionedView, known_views};
+use crate::settings::ViewCommand;
+use crate::views::Pictures;
+
+/// A run, and what its work needs that the run's rules do not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Progress {
+    /// The run.
+    pub run: Run,
+    /// The implementer's session, which every fix round goes on with.
+    pub session: Option<AgentSession>,
+    /// The line it last named the whole change by.
+    #[serde(default)]
+    pub title: String,
+    /// Why it last said the change is made; empty when that answer gave no reason.
+    #[serde(default)]
+    pub why: String,
+    /// What it last said a person who uses the project gets; empty when that answer named nothing.
+    #[serde(default)]
+    pub changes: Vec<String>,
+    /// What the implementer last said the change does.
+    pub summary: String,
+    /// The choices it said it made where the item left one open.
+    #[serde(default)]
+    pub assumptions: Vec<String>,
+    /// What it last said to those who run the work, which no reader of the repository is shown.
+    #[serde(default)]
+    pub reply: String,
+    /// How many of its closing answers were taken, each with a reply of its own. A reply can repeat the
+    /// words of the one before.
+    #[serde(default)]
+    pub replies: u32,
+    /// Whether the implementer was given the repository's template for pull requests, which it fills
+    /// with its summary; `None` in a journal from before that was written down, and until the first
+    /// round.
+    #[serde(default)]
+    pub by_template: Option<bool>,
+    /// The pictures taken of the views before the work and after it.
+    #[serde(default, skip_serializing_if = "Pictures::is_empty")]
+    pub pictures: Pictures,
+    /// The views it last said show the change, of those that the settings have: each once, in its
+    /// order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<CaptionedView>,
+    /// Why it last said there is nothing to see of the change; empty beside a view.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub no_views: String,
+}
+
+impl Progress {
+    /// Takes what `report` says to those who run the work, whatever becomes of the rest of it.
+    pub(super) fn hear(&mut self, report: &Report) {
+        self.reply.clone_from(&report.reply);
+        self.replies = self.replies.saturating_add(1);
+    }
+
+    /// Takes over how `report` tells the whole change, in place of all an earlier one told of it. Of
+    /// the views it names those count that are among `known`, and why there is nothing to see only
+    /// when none is left and there was one to name.
+    pub(super) fn tell(&mut self, report: Report, known: &[ViewCommand]) {
+        self.title = report.title;
+        self.why = report.why;
+        self.changes = report.changes;
+        self.summary = report.summary;
+        self.assumptions = report.assumptions;
+        self.views = known_views(report.views, known);
+        self.no_views = if self.views.is_empty() && !known.is_empty() {
+            report.no_views
+        } else {
+            String::new()
+        };
+    }
+}

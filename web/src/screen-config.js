@@ -5,7 +5,7 @@
  * of change the screen refreshes on. Pure, so a test reaches it without a page.
  */
 
-import { ContractError } from './events.js';
+import { ContractError } from './shape.js';
 import { isLocalPath } from './view-config.js';
 
 /**
@@ -26,6 +26,21 @@ function localPath(data, name) {
     throw new ContractError(`dataset.${name}`, 'a path of this service');
   }
   return value;
+}
+
+/**
+ * The door a screen that a script draws reads and changes the project through, from the attributes
+ * of its element: the path every address of it starts with, and the token of the page's form.
+ * @param {import('./view-config.js').DataAttributes} data
+ * @returns {{ base: string, token: string }}
+ * @throws {ContractError}
+ */
+export function doorOf(data) {
+  const token = data.formToken ?? '';
+  if (token === '') {
+    throw new ContractError('dataset.formToken', 'a value');
+  }
+  return { base: localPath(data, 'api'), token };
 }
 
 /**

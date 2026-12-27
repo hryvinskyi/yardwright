@@ -76,12 +76,10 @@ fn section<'a>(page: &'a Page, id: &str) -> &'a str {
     &page.text[start..end]
 }
 
-/// The rail's entry for Now, counting `n`, on a screen other than Now.
+/// What the rail's entry for Now says when it counts `n`.
 fn rail_now(n: usize) -> String {
     let hot = if n > 0 { " k--hot" } else { "" };
-    format!(
-        r#"<a href="/ui/">Now<span class="k{hot}">{n}</span><span class="visually-hidden">waiting</span></a>"#
-    )
+    format!(r#"Now<span class="k{hot}">{n}</span><span class="visually-hidden">waiting</span>"#)
 }
 
 #[tokio::test]
@@ -98,11 +96,7 @@ async fn with_nothing_waiting_no_card_shows_and_the_day_is_empty() {
     );
     assert_eq!(cards(&page), 0, "{}", page.text);
     assert!(!page.text.contains(r#"class="needs""#));
-    assert!(
-        page.text.contains(r#"<a href="/ui/" aria-current="page">Now<span class="k">0</span><span class="visually-hidden">waiting</span></a>"#),
-        "{}",
-        page.text
-    );
+    assert_eq!(page.entry("/ui/"), rail_now(0));
     assert!(
         page.text.contains(
             r#"<time datetime="2026-03-02">2026-03-02</time> · 0 claims by 0 people · 0 tickets ready</p>"#
@@ -605,11 +599,7 @@ async fn the_heading_counts_the_cards_and_the_rails_now_entry_shows_the_same_num
         "{}",
         now.text
     );
-    assert!(
-        now.text.contains(r#"<a href="/ui/" aria-current="page">Now<span class="k k--hot">8</span><span class="visually-hidden">waiting</span></a>"#),
-        "{}",
-        now.text
-    );
+    assert_eq!(now.entry("/ui/"), rail_now(8));
     assert!(
         now.text.contains(
             r#"<time datetime="2026-03-11">2026-03-11</time> · 6 claims by 3 people · 1 ticket ready</p>"#
@@ -618,7 +608,7 @@ async fn the_heading_counts_the_cards_and_the_rails_now_entry_shows_the_same_num
         now.text
     );
     let claims = seeded.page("/ui/claims").await;
-    assert!(claims.text.contains(&rail_now(8)), "{}", claims.text);
+    assert_eq!(claims.entry("/ui/"), rail_now(8));
 }
 
 #[tokio::test]
@@ -810,7 +800,7 @@ async fn twelve_requests_yw_decides_itself_show_no_decide_card_and_no_message() 
     assert!(!page.text.contains(r#"">Decide</span>"#), "{}", page.text);
     assert_eq!(asked.len(), 12);
     let inbox = sign_in(&world, &alice).await.get(&world, "/ui/inbox").await;
-    assert!(inbox.text.contains(&rail_now(0)), "{}", inbox.text);
+    assert_eq!(inbox.entry("/ui/"), rail_now(0));
 }
 
 #[tokio::test]

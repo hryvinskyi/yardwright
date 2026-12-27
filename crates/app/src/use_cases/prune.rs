@@ -20,6 +20,13 @@ use crate::ports::{Clock, EventNotifier, Store};
 use crate::records::NotificationState;
 use crate::work::Work;
 
+/// Of how many runs the steps are deleted in one transaction, so that no other writer waits long.
+const RUNS_AT_ONCE: u32 = 20;
+
+/// How many files sent ahead of their notes are deleted in one transaction, so that no other writer
+/// waits long.
+const DRAFTS_AT_ONCE: u32 = 10;
+
 /// How long a notification is kept once it was sent, given up or withdrawn.
 pub const NOTIFICATIONS_KEPT: Duration = Duration::days(30);
 
@@ -30,7 +37,9 @@ pub struct PruneReport {
     pub pruned: Vec<(ProjectId, PruneCounts)>,
     /// How many browser sessions past their end went, across every project.
     pub ui_sessions: u64,
-    /// The projects the pass could not apply, each with why; the others were applied all the same.
+    /// The projects the pass could not apply, or whose steps of runs, orders for runs or files of
+    /// notes never written it could not remove, each with why; everything else was applied all the
+    /// same.
     pub failed: Vec<(ProjectId, AppError)>,
 }
 
@@ -48,6 +57,14 @@ pub struct PruneReport {
 /// confirmation code expired. The writes to the tracker made before the hour each token's writes
 /// are counted over go, and so do the commit statuses the forge wrote on commits no open pull
 /// request it keeps has as its head; both count in the `pruned` event.
+/// The steps of managed runs past their date ([`yw_domain::retention::StepsPast`]) go too, with what
+/// the pictures of their stories hold, a few runs at a time and without counting in that event: only
+/// the run's own member could read the steps, and the story still says that there were pictures.
+/// So do the orders members placed for their machines and the listeners on those, past their own
+/// date ([`yw_domain::retention::RunOrdersPast`]). None of these moves with a project, so those of
+/// one that moved to another server go as well.
+/// The files members sent ahead of a note they never wrote go after a day
+/// ([`yw_domain::retention::DRAFTS_KEPT`]), without counting in that event: nobody else saw them.
 /// Browser sessions past their end go as well. The service runs it once
 /// a day; it acts for nobody.
 pub struct Prune {
@@ -74,7 +91,8 @@ impl Prune {
     pub async fn execute(&self) -> Result<PruneReport, AppError> {
         let now = self.clock.now();
         let mut tx = self.store.begin().await?;
-        let projects = tx.live_project_ids().await?;
+        let served_here = tx.live_project_ids().await?;
+        let every = tx.project_ids().await?;
         let ui_sessions = tx.delete_expired_ui_sessions(now).await?;
         tx.commit().await?;
         let mut report = PruneReport {
@@ -82,7 +100,11 @@ impl Prune {
             ..PruneReport::default()
         };
         let cutoffs = Cutoffs::at(now);
-        for project in projects {
+        for project in served_here {
+            match self.prune_drafts(project, &cutoffs).await {
+                Err(error) if !error.is_project_moved() => report.failed.push((project, error)),
+                Ok(()) | Err(_) => {}
+            }
             match self.prune(project, &cutoffs).await {
                 Ok(counts) => {
                     if !counts.is_empty() {
@@ -93,7 +115,51 @@ impl Prune {
                 Err(error) => report.failed.push((project, error)),
             }
         }
+        for project in every {
+            let steps = self.prune_run_steps(project, &cutoffs).await;
+            let orders = self.prune_run_orders(project, &cutoffs).await;
+            if let Err(error) = steps.and(orders) {
+                report.failed.push((project, error));
+            }
+        }
         Ok(report)
+    }
+
+    async fn prune_run_steps(&self, project: ProjectId, cutoffs: &Cutoffs) -> Result<(), AppError> {
+        loop {
+            let mut work = Work::begin_unattended(&*self.store, project).await?;
+            let runs = work
+                .delete_old_run_steps(project, &cutoffs.run_steps, RUNS_AT_ONCE)
+                .await?;
+            work.commit_despite_move().await?;
+            if runs < u64::from(RUNS_AT_ONCE) {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn prune_drafts(&self, project: ProjectId, cutoffs: &Cutoffs) -> Result<(), AppError> {
+        loop {
+            let mut work = Work::begin_unattended(&*self.store, project).await?;
+            let files = work
+                .delete_old_drafts(project, cutoffs.drafts, DRAFTS_AT_ONCE)
+                .await?;
+            work.commit_quietly().await?;
+            if files < u64::from(DRAFTS_AT_ONCE) {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn prune_run_orders(
+        &self,
+        project: ProjectId,
+        cutoffs: &Cutoffs,
+    ) -> Result<(), AppError> {
+        let mut work = Work::begin_unattended(&*self.store, project).await?;
+        work.delete_old_run_orders(project, &cutoffs.run_orders)
+            .await?;
+        work.commit_despite_move().await
     }
 
     async fn prune(&self, project: ProjectId, cutoffs: &Cutoffs) -> Result<PruneCounts, AppError> {
@@ -303,6 +369,7 @@ mod tests {
                 repo: widgets(),
                 number: yw_domain::tracker::IssueNumber::new(4).unwrap(),
                 end: None,
+                draft: false,
                 merged_at: None,
                 updated_at: env.now(),
                 author: None,
@@ -314,6 +381,7 @@ mod tests {
             etag: None,
             reported: None,
             mergeable_told: None,
+            recorded: false,
         };
         tx.put_forge_pull(env.project, &open).await.unwrap();
         for written in [

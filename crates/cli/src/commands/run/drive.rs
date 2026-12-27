@@ -1,0 +1,176 @@
+//! The work of a run from the state it is in to the one it waits or ends in.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use yw_run::State;
+use yw_run_local::{Programs, RunSettings, Trees};
+
+use super::super::agents::programs;
+use super::super::item_files;
+use super::super::journal::Journal;
+use super::super::journal::record::Record;
+use super::super::words::SaidOnServer;
+use super::caller::Caller;
+use super::destination::checked_work_forge;
+use super::layout::runs_root;
+use super::policy::{is_reviewed, pin_policy};
+use super::questions::{said_beside, what_is_asked};
+use super::saved::checkpoint;
+use super::telling::line;
+use super::tree::release_tree;
+use super::{ci, handoff, taken_up, tell};
+use crate::context::{Connection, Context};
+use crate::failure::Failure;
+
+#[path = "drive/checks.rs"]
+mod checks;
+#[path = "drive/pull_request.rs"]
+mod pull_request;
+#[path = "drive/ready.rs"]
+mod ready;
+#[path = "drive/rounds.rs"]
+mod rounds;
+
+use rounds::AtWork;
+
+/// Does the locked run's work from its state on and tells the server how it ended. Work that the
+/// forge's checks send back is done as any other round, on the same pull request.
+pub(super) async fn drive(
+    connection: &Connection,
+    journal: &Journal,
+    mut record: Record,
+    settings: &RunSettings,
+    mut programs: Option<Programs<'_>>,
+    ctx: &Context,
+    caller: &Caller<'_>,
+) -> Result<(), Failure> {
+    // One signal for every round: a stop between two of them ends the run too.
+    loop {
+        let work = programs.take();
+        let driven = drive_once(connection, journal, record, settings, work, caller, ctx).await?;
+        let Driven::SentBack(sent_back) = driven else {
+            return Ok(());
+        };
+        record = *sent_back;
+        let selected = self::programs(settings, is_reviewed(&record), ctx)?;
+        pin_policy(journal, &mut record, settings, Some(&selected))?;
+        programs = Some(selected);
+    }
+}
+
+enum Driven {
+    /// The run ended or waits for a person.
+    Over,
+    /// The forge's checks refused the published commit and the agent has rounds left to fix it.
+    SentBack(Box<Record>),
+}
+
+/// One stretch of a run's work, from where the run stands to where it waits or ends: who has it done,
+/// with what, and until when.
+struct Stretch<'a> {
+    connection: &'a Connection,
+    journal: &'a Journal,
+    settings: &'a RunSettings,
+    caller: &'a Caller<'a>,
+    ctx: &'a Context,
+    /// The trees of the checkout's runs, worked with until the deadline.
+    trees: Trees,
+    began: Instant,
+    /// When the time the run may work is over.
+    deadline: Instant,
+}
+
+async fn drive_once(
+    connection: &Connection,
+    journal: &Journal,
+    mut record: Record,
+    settings: &RunSettings,
+    programs: Option<Programs<'_>>,
+    caller: &Caller<'_>,
+    ctx: &Context,
+) -> Result<Driven, Failure> {
+    record.interrupt_stage();
+    let replies = record.progress.replies;
+    record.progress.run.go_on();
+    ready::end_at_a_limit(journal, &mut record)?;
+    let (began, deadline) = ready::time_for(&record)?;
+    let stop = &caller.stop;
+    let stretch = Stretch {
+        connection,
+        journal,
+        settings,
+        caller,
+        ctx,
+        trees: Trees::new(&record.checkout, &runs_root(&record.checkout))
+            .with_budget(deadline, Arc::clone(stop)),
+        began,
+        deadline,
+    };
+    let trees = &stretch.trees;
+    let working_forge = if programs.is_some() && record.progress.run.state().is_working() {
+        Some(checked_work_forge(trees, settings, &record)?.with_budget(deadline, Arc::clone(stop)))
+    } else {
+        None
+    };
+    if programs.is_some() {
+        ready::take_a_slot(&stretch, &mut record).await?;
+    }
+    let words = SaidOnServer::to(connection, record.progress.run.key());
+    let watch = ready::watch_the_slot(&stretch, &record).await?;
+    if let (Some(programs), Some(forge)) = (programs, working_forge) {
+        let agents = AtWork {
+            stretch: &stretch,
+            programs,
+            forge,
+            words: &words,
+        };
+        agents.go_on(&mut record).await?;
+    }
+    pull_request::publish(&stretch, &mut record).await?;
+    let was_heard = record.progress.replies != replies;
+    let left =
+        taken_up::leave_standing(connection, trees, journal, &mut record, was_heard, ctx).await?;
+    if record.publication.is_some() {
+        pull_request::hand_over(&stretch, &mut record).await?;
+        if handoff::handoffs_complete(&record) {
+            if !left
+                && ci::due(&record)
+                && let Some(waiting) = &settings.ci
+            {
+                checks::wait(&stretch, &mut record, waiting, &words, watch.is_some()).await?;
+                if record.progress.run.state().is_working() {
+                    return Ok(Driven::SentBack(Box::new(record)));
+                }
+            }
+            drop(watch);
+            release_tree(connection, trees, journal, &mut record, ctx).await?;
+        }
+    } else if !record.told || record.cleanup_pending {
+        drop(watch);
+        tell(connection, trees, journal, &mut record, ctx).await?;
+        checkpoint(journal, &record)?;
+        if *record.progress.run.state() == State::Answered {
+            // To hand its item over is all that a run which answered can go on with.
+            caller.begun();
+        }
+    }
+    item_files::clear(journal, &record);
+    print_where_it_stands(&record);
+    Ok(Driven::Over)
+}
+
+/// Prints where the run stands now, and what its person can do about it.
+fn print_where_it_stands(record: &Record) {
+    println!("{}", line(record));
+    let more = if *record.progress.run.state() == State::Answered {
+        said_beside(record)
+    } else {
+        what_is_asked(record)
+    };
+    print!("{}", more.unwrap_or_default());
+    if record.progress.run.held_up().is_some() {
+        let key = record.progress.run.key();
+        println!("Settle what held it up, then go on by yw run resume {key}.");
+    }
+}

@@ -7,7 +7,7 @@ use time::OffsetDateTime;
 use yw_domain::dependency::hand_over;
 use yw_domain::event::{DependencyAdded, DependencyRemoved, EventKind};
 use yw_domain::ids::{ItemId, MemberId};
-use yw_domain::item::{Item, Link, LinkKind};
+use yw_domain::item::{ChangeReason, FieldEdit, Item, ItemChanges, Link, LinkKind, after_merge};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -39,8 +39,8 @@ pub struct LinkMade {
 
 /// Links one item to another. A `same` link drops the newer of the two into the older in the same
 /// transaction, and is refused while the newer is claimed; the older then takes over what waited
-/// for the newer. A pair already related this way — a `differs` answer either way round — is
-/// answered as it is and changes nothing.
+/// for the newer and what was part of it. A pair already related this way — a `differs` answer
+/// either way round — is answered as it is and changes nothing.
 pub struct LinkItems {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -117,7 +117,8 @@ pub(crate) async fn record_link(
 }
 
 /// Links the loaded item `from` to the loaded item `to`, storing the link and both items' changes.
-/// An item a `same` link drops hands what waited for it to the item it went into.
+/// An item a `same` link drops hands what waited for it, and what is part of it, to the item it
+/// went into.
 async fn link_loaded(
     work: &mut Work,
     from: &mut Item,
@@ -144,6 +145,7 @@ async fn link_loaded(
     work.save_item(from, now, events).await?;
     if let Some((dropped, Some(into))) = dropped {
         hand_waiters_over(work, dropped, into, by, now).await?;
+        hand_subtasks_over(work, dropped, into, by, now).await?;
     }
     Ok((link, dropped.map(|(dropped, _)| dropped)))
 }
@@ -192,6 +194,30 @@ async fn hand_waiters_over(
     for held in work.items_waiting_for(project, dropped).await? {
         let mut item = work.aggregate(held).await?;
         let events = item.hand_holds_over(dropped, into, into_status, &into_merged, by);
+        work.save_item(&item, now, events).await?;
+    }
+    Ok(())
+}
+
+/// Moves everything that is part of `dropped` to where merging it into `into` puts it, each change
+/// recorded on the item that moves. `dropped` stays part of what it was.
+async fn hand_subtasks_over(
+    work: &mut Work,
+    dropped: ItemId,
+    into: ItemId,
+    by: MemberId,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    let project = work.project_id();
+    let tree = work.subtasks(project).await?;
+    for (part, parent) in after_merge(&tree, dropped, into) {
+        let changes = ItemChanges {
+            parent: Some(parent.map_or(FieldEdit::Clear, FieldEdit::Set)),
+            ..ItemChanges::default()
+        };
+        let reason = ChangeReason::parse(&format!("#{dropped} is the same work as #{into}."))?;
+        let mut item = work.aggregate(part).await?;
+        let events = item.edit(changes, by, reason, now);
         work.save_item(&item, now, events).await?;
     }
     Ok(())

@@ -1,6 +1,12 @@
-use yw_run::PublicationTarget;
+use serde::Deserialize;
+use time::OffsetDateTime;
+use yw_domain::commit::CommitSha;
+use yw_domain::review::PrRef;
+use yw_run::{ForgeError, NewPullRequest, PrState, PublicationTarget};
 
-use super::*;
+use super::pulls::Pull;
+use super::transport::{Response, query_value};
+use super::{GhForge, MAX_PAGES};
 
 /// A checked pull request's state, with the forge's timestamp if it merged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,25 +68,6 @@ impl GhForge {
             head,
             draft,
         })
-    }
-
-    /// Confirms that the number belongs to an issue in the selected repository.
-    ///
-    /// # Errors
-    /// A forge error if the number cannot be verified or names a pull request.
-    pub fn confirm_issue(&self, issue_number: u64) -> Result<(), ForgeError> {
-        #[derive(Deserialize)]
-        struct Issue {
-            number: u64,
-            pull_request: Option<serde_json::Value>,
-        }
-        let (repo, _) = self.target()?;
-        let endpoint = format!("repos/{repo}/issues/{issue_number}");
-        let (issue, _): (Issue, _) = self.get(self.budget(), &endpoint)?;
-        if issue.number != issue_number || issue.pull_request.is_some() {
-            return Err(self.refused("a commit reference does not identify a verified issue"));
-        }
-        Ok(())
     }
 
     fn require_target(&self, target: &PublicationTarget) -> Result<(), ForgeError> {
@@ -151,11 +138,16 @@ impl GhForge {
         Ok(())
     }
 
-    /// Creates a pull request and verifies the returned identity and exact checked source.
+    /// Creates a pull request, a draft when asked for one, and verifies the returned identity and
+    /// exact checked source.
     ///
     /// # Errors
     /// A forge error when creation cannot be confirmed.
-    pub fn open_checked(&self, target: &PublicationTarget) -> Result<PrRef, ForgeError> {
+    pub fn open_checked(
+        &self,
+        target: &PublicationTarget,
+        draft: bool,
+    ) -> Result<PrRef, ForgeError> {
         self.require_target(target)?;
         let (title, body) = target.text();
         let pull = self.create(&NewPullRequest {
@@ -163,6 +155,7 @@ impl GhForge {
             base: target.base.as_str(),
             title: &title,
             body: &body,
+            draft,
         })?;
         self.require_checked(&pull, target)?;
         self.reference(&target.repository, pull.number)
@@ -304,6 +297,8 @@ impl GhForge {
 
 #[cfg(test)]
 mod tests {
+    use time::format_description::well_known::Rfc3339;
+
     use super::*;
 
     #[test]

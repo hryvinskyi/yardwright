@@ -36,7 +36,7 @@ mod archive {
     const COMES: ProjectId = ProjectId(30);
 
     /// The tables a project's move leaves out. Every other table of the schema moves.
-    const LEFT_BEHIND: [&str; 15] = [
+    const LEFT_BEHIND: [&str; 21] = [
         "_sqlx_migrations",
         "item_text",
         "item_text_words",
@@ -46,9 +46,15 @@ mod archive {
         "notify_channels",
         "notify_code_clock",
         "projects",
+        "run_changes",
+        "run_listeners",
+        "run_orders",
+        "run_pictures",
         "run_question_deliveries",
         "run_question_opt_ins",
         "run_question_send_times",
+        "run_steps",
+        "run_words",
         "search_cursors",
         "store_steps",
         "ui_sessions",
@@ -263,14 +269,17 @@ mod archive {
                     (_, "project_id") => COMES.get().to_string(),
                     ("events", "id")
                     | ("event_items", "event_id")
-                    | ("events_pruned", "through") => counted_on(events),
+                    | ("events_pruned" | "news_read", "through")
+                    | ("news_opened", "event_id") => counted_on(events),
+                    ("item_followers", "since") if value != "NULL" => counted_on(events),
                     ("tracker_actions", "id") => counted_on(actions),
                     // The newest merge read, kept as the text of its event's id.
                     ("tracker_cursors", "cursor") if row["source"] == "'pulls'" => {
                         let event: i64 = value.trim_matches('\'').parse().unwrap();
                         format!("'{}'", event + events)
                     }
-                    ("tracker_passes", "leased_until") => "NULL".to_owned(),
+                    ("tracker_passes", "leased_until")
+                    | ("runs", "reason" | "spending" | "story") => "NULL".to_owned(),
                     _ => value.clone(),
                 };
                 (column.clone(), value)
@@ -654,12 +663,38 @@ mod archive {
             "ALTER TABLE projects DROP COLUMN moved_to; \
              ALTER TABLE projects DROP COLUMN moved_at; \
              ALTER TABLE claims DROP COLUMN run; \
+             DROP INDEX items_by_parent; \
+             ALTER TABLE items DROP COLUMN parent; \
+             ALTER TABLE item_notes DROP COLUMN edited_at; \
+             ALTER TABLE event_items DROP COLUMN news; \
+             ALTER TABLE event_items DROP COLUMN done_by; \
+             DROP INDEX threads_by_source_key; \
+             ALTER TABLE threads DROP COLUMN source_key; \
+             DROP TABLE file_contents; \
+             DROP TABLE item_files; \
+             DROP TABLE note_reactions; \
+             DROP TABLE item_followers; \
+             DROP TABLE news_read; \
+             DROP TABLE news_opened; \
              DROP TRIGGER run_question_member_removed; \
              DROP TRIGGER run_question_channel_changed; \
              DROP TRIGGER run_question_hold_replaced; \
              DROP TABLE run_question_deliveries; \
              DROP TABLE run_question_opt_ins; \
              DROP TABLE run_question_send_times; \
+             DROP TABLE run_pictures; \
+             DROP TABLE run_changes; \
+             DROP TABLE run_words; \
+             DROP TABLE run_steps; \
+             DROP TABLE run_orders; \
+             DROP TABLE run_listeners; \
+             DROP TABLE run_items; \
+             DROP TABLE runs; \
+             ALTER TABLE footprints DROP COLUMN behind; \
+             ALTER TABLE footprints DROP COLUMN ahead; \
+             ALTER TABLE tracker_forge_pulls DROP COLUMN draft; \
+             ALTER TABLE tracker_forge_pulls DROP COLUMN recorded; \
+             ALTER TABLE claims DROP COLUMN review_reckoned; \
              DELETE FROM _sqlx_migrations WHERE version >= 28;",
         )
         .await;

@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use yw_domain::ids::{HoldId, ItemId};
 use yw_domain::item::{
-    Hold, HoldKind, HoldText, ItemError, NeedsPerson, Reaches, UntilCommit, WaitFor, wait_for,
+    Hold, HoldKind, HoldText, ItemError, NeedsPerson, Reaches, SendingKey, UntilCommit, WaitFor,
+    wait_for,
 };
 
 use crate::actor::Actor;
@@ -93,14 +94,37 @@ impl HoldItem {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration, or for a key given by a member who is not an
-    /// admin; [`AppError::NotFound`] for an unknown item; [`AppError::Dependency`] for a
+    /// admin or kept for what members send; [`AppError::NotFound`] for an unknown item; [`AppError::Dependency`] for a
     /// dependency that would close a cycle; [`AppError::Item`] for a hold on an item that already
     /// got as far as it asks; [`AppError::Store`] when the store fails.
     pub async fn execute(&self, actor: &Actor, input: HoldItemInput) -> Result<HoldMade, AppError> {
         actor.require_person()?;
-        if input.source_key.is_some() {
+        if let Some(key) = &input.source_key {
             actor.require_admin()?;
+            if key.is_of_sending() {
+                return Err(AppError::Forbidden);
+            }
         }
+        self.record(actor, input, None).await
+    }
+
+    /// Holds the item under a key of the sending, which a member gives to each hold they ask for: the
+    /// same key sent again for the item, after an answer that was lost, answers the hold it made. A
+    /// dependency takes no key, since asking for one again changes nothing.
+    ///
+    /// # Errors
+    /// As [`HoldItem::execute`]; [`AppError::Forbidden`] for a hold that has a script's key too.
+    pub async fn execute_sent(
+        &self,
+        actor: &Actor,
+        mut input: HoldItemInput,
+        key: &SendingKey,
+    ) -> Result<HoldMade, AppError> {
+        actor.require_person()?;
+        if input.source_key.is_some() {
+            return Err(AppError::Forbidden);
+        }
+        input.source_key = Some(SourceKey::of_sending(actor.member, input.item, key));
         self.record(actor, input, None).await
     }
 

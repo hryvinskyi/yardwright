@@ -1,140 +1,28 @@
-use yw_client::api::{RunReviewEnd, RunReviewIdentity, RunReviewRequest, RunSettlementRequest};
-use yw_domain::ids::ItemId;
+//! The way of a run's checked work to the forge: the intent, the push and the pull request.
+
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
+
+use yw_domain::commit::CommitSha;
+use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_run::{
-    Account, PrState, PublicationAttempt, PublicationPhase, PublicationTarget, Step, Workplace,
+    Failure as RunFailure, Limit, PrState, PublicationAttempt, PublicationPhase, PublicationTarget,
+    Run, Spent, State, Step, Workplace,
 };
-use yw_run_local::before_publication;
+use yw_run_local::{
+    CheckedPrStatus, Checker, GhForge, Publisher, Rounds, RunSettings, Stage, StageEvent,
+    StageResult, Trees, before_publication,
+};
 
-use super::super::journal::{PendingCode, PendingNotice, PublicationPending};
-use super::*;
-use yw_client::api::{Claim, ItemDetail};
-
-pub(super) fn linked(detail: ItemDetail, claim: Claim) -> LinkedClaim {
-    LinkedClaim {
-        item: detail.item.id,
-        issue: detail.item.external_ref,
-        claimed_at: claim.claimed_at,
-    }
-}
-
-pub(super) fn issue_numbers(
-    record: &Record,
-    required: bool,
-    repository: &str,
-) -> Result<Vec<u64>, Failure> {
-    let mut numbers = BTreeSet::new();
-    for (item, reference) in record
-        .primary
-        .iter()
-        .chain(&record.related)
-        .map(|link| (link.item, link.issue.as_ref()))
-    {
-        let issue = reference
-            .filter(|reference| reference.scheme() == "gh")
-            .and_then(|reference| PrRef::parse(reference.value()).ok())
-            .filter(|reference| reference.repo_path() == repository);
-        if let Some(issue) = issue {
-            numbers.insert(issue.number());
-        } else if required {
-            return Err(Failure::refused(
-                "run_issue_required",
-                format!(
-                    "Work item #{item} needs a GitHub issue in {repository} for commit references."
-                ),
-            ));
-        }
-    }
-    if required && record.primary.is_none() {
-        return Err(Failure::refused(
-            "run_issue_required",
-            "The primary claim has no confirmed GitHub issue.",
-        ));
-    }
-    Ok(numbers.into_iter().collect())
-}
-
-pub(super) fn issues_for_run(
-    record: &Record,
-    settings: &RunSettings,
-    forge: &GhForge,
-) -> Result<Vec<u64>, Failure> {
-    let (repo, _) = forge.target().map_err(forge_failure)?;
-    let issues = issue_numbers(record, settings.refs, repo)?;
-    if settings.refs {
-        for issue in &issues {
-            forge.confirm_issue(*issue).map_err(forge_failure)?;
-        }
-    }
-    Ok(issues)
-}
-
-fn managed_owner(record: &Record, item: ItemId) -> Option<&str> {
-    (item == record.item() && pooled(record)).then(|| record.progress.run.key().as_str())
-}
-
-fn belongs_to(
-    claim: &Claim,
-    link: &LinkedClaim,
-    connection: &Connection,
-    run: Option<&str>,
-) -> bool {
-    claim.item == link.item
-        && claim.holder == connection.me.member.handle
-        && claim.claimed_at == link.claimed_at
-        && claim.run.as_deref() == run
-}
-
-pub(super) async fn verify_claims(connection: &Connection, record: &Record) -> Result<(), Failure> {
-    verify_recorded_claims(connection, record, false).await
-}
-
-pub(super) async fn verify_waiting_claims(
-    connection: &Connection,
-    record: &Record,
-) -> Result<(), Failure> {
-    // No claim is renewed while an agent waits for a person. The answer renews the run's own one;
-    // a related one that went stale has to be claimed again before the pull request can be made.
-    verify_recorded_claims(connection, record, true).await
-}
-
-async fn verify_recorded_claims(
-    connection: &Connection,
-    record: &Record,
-    allow_stale: bool,
-) -> Result<(), Failure> {
-    if record.primary.is_none() {
-        return Err(Failure::refused(
-            "run_claim_changed",
-            "The primary claim is unavailable.",
-        ));
-    }
-    let status = connection
-        .client
-        .status()
-        .await
-        .map_err(|error| connection.failed(error))?;
-    for link in record.primary.iter().chain(&record.related) {
-        let run = managed_owner(record, link.item);
-        if !status
-            .live
-            .iter()
-            .chain(status.stale.iter().filter(|held| {
-                allow_stale && record.primary.as_ref() == Some(link) && held.item.id == link.item
-            }))
-            .any(|held| belongs_to(&held.claim, link, connection, run))
-        {
-            return Err(Failure::refused(
-                "run_claim_changed",
-                format!(
-                    "The recorded claim on work item #{} is unavailable.",
-                    link.item
-                ),
-            ));
-        }
-    }
-    Ok(())
-}
+use super::super::journal::Journal;
+use super::super::journal::record::{PendingCode, PendingNotice, PublicationPending, Record};
+use super::account::told_of_the_work;
+use super::claims::verify_claims;
+use super::saved::{begin_stage, checkpoint};
+use super::stepping::{broken, limit_reached, settle, stepped};
+use crate::context::Connection;
+use crate::failure::{Failure, sentence};
 
 pub(super) fn pending(
     journal: &Journal,
@@ -189,6 +77,7 @@ pub(super) async fn intent(
     }
     let base = BranchName::parse(base)
         .map_err(|error| Failure::config("forge_target", sentence(&error.to_string())))?;
+    let (account, story) = told_of_the_work(record, rounds, place, checks);
     let target = PublicationTarget {
         run: run.key().clone(),
         repository: repository.to_owned(),
@@ -200,29 +89,18 @@ pub(super) async fn intent(
             .collect(),
         issues: issues.to_vec(),
         checks: checks.all().len(),
-        account: rounds.settings.describe.then(|| {
-            Account::new(
-                yw_run::work_title(&record.progress.title, &record.title),
-                &record.progress.summary,
-                &record.progress.assumptions,
-                checks
-                    .all()
-                    .iter()
-                    .map(|check| check.name.clone())
-                    .collect(),
-                &[
-                    &place.tree.to_string_lossy(),
-                    &record.checkout.to_string_lossy(),
-                    &std::env::home_dir().unwrap_or_default().to_string_lossy(),
-                ],
-            )
-        }),
+        unreviewed: !run.pipeline().has_review(),
+        account,
+        story,
     };
     let replaces = replaced(record);
     let prepared = clock.account(
-        rounds
-            .publisher
-            .prepare_checked(place, &rounds.settings.base, &target),
+        rounds.publisher.prepare_checked(
+            place,
+            &rounds.settings.base,
+            &target,
+            rounds.settings.referred(issues),
+        ),
         record,
     );
     match prepared {
@@ -310,13 +188,12 @@ pub(super) async fn intent(
     checkpoint(journal, record)
 }
 
-/// The commit an earlier push of this run left on its pull request's branch, which new work
-/// replaces.
-fn replaced(record: &Record) -> Option<CommitSha> {
-    record
-        .standing
-        .as_ref()
-        .map(|standing| standing.target.head.clone())
+/// The commit the run's open pull request shows, which new work replaces: what the run pushed there
+/// last, or what the forge made of it and the base.
+pub(super) fn replaced(record: &Record) -> Option<CommitSha> {
+    let standing = record.standing.as_ref()?;
+    let shown = record.shown.as_ref().unwrap_or(&standing.target.head);
+    Some(shown.clone())
 }
 
 /// The open pull request that new work updates.
@@ -325,7 +202,14 @@ fn updated(record: &Record) -> Option<(PublicationTarget, PrRef)> {
         Some(PublicationAttempt {
             target,
             phase: PublicationPhase::Found { pull, .. },
-        }) => Some((target.clone(), pull.clone())),
+        }) => {
+            let head = replaced(record).unwrap_or_else(|| target.head.clone());
+            let target = PublicationTarget {
+                head,
+                ..target.clone()
+            };
+            Some((target, pull.clone()))
+        }
         _ => None,
     }
 }
@@ -642,7 +526,13 @@ fn dispatch(
             return Ok(());
         }
         match clock.account(
-            publisher.push_checked(place, &settings.base, target, replaced(record).as_ref()),
+            publisher.push_checked(
+                place,
+                &settings.base,
+                target,
+                replaced(record).as_ref(),
+                settings.referred(&target.issues),
+            ),
             record,
         ) {
             Ok(Some(base)) => {
@@ -724,7 +614,10 @@ fn dispatch(
         attempt.phase = PublicationPhase::Create;
     }
     checkpoint(journal, record)?;
-    match clock.account(forge.open_checked(target), record) {
+    match clock.account(
+        forge.open_checked(target, settings.pull_request.draft),
+        record,
+    ) {
         Ok(pull) => found(journal, record, pull, true),
         Err(
             error @ (yw_run::ForgeError::CreateRefused { .. }
@@ -764,6 +657,7 @@ fn found(
     created: bool,
 ) -> Result<(), Failure> {
     let before = record.standing.take();
+    (record.shown, record.kept) = (None, None);
     let created = created
         || before.as_ref().is_some_and(|standing| {
             matches!(
@@ -787,278 +681,15 @@ fn found(
 
 pub(super) fn forge_failure(error: yw_run::ForgeError) -> Failure {
     Failure::refused("forge_publication", sentence(&error.to_string()))
-}
-
-pub(super) fn handoffs_complete(record: &Record) -> bool {
-    record.publication.as_ref().is_some_and(|attempt| {
-        matches!(&attempt.phase, PublicationPhase::Found { .. })
-            && attempt
-                .target
-                .items
-                .iter()
-                .all(|item| record.acknowledged.contains(item))
-    })
-}
-
-pub(super) fn label_pending(record: &Record) -> bool {
-    !record.labeled
-        && label(record).is_some()
-        && record.publication.as_ref().is_some_and(|attempt| {
-            matches!(
-                &attempt.phase,
-                PublicationPhase::Found { created: true, .. }
-            )
-        })
-}
-
-fn label(record: &Record) -> Option<&str> {
-    record.policy.as_ref()?.settings.labels.pr.as_deref()
-}
-
-pub(super) fn clear_handoff_pending(record: &mut Record) -> bool {
-    if handoffs_complete(record)
-        && !label_pending(record)
-        && record.pending.as_ref().is_some_and(|pending| {
-            !matches!(
-                pending.notice().code,
-                PendingCode::MergeReportPending
-                    | PendingCode::SettlementIncomplete
-                    | PendingCode::StatusRead
-            )
-        })
-    {
-        record.pending = None;
-        return true;
-    }
-    false
-}
-
-pub(super) async fn handoff(
-    connection: &Connection,
-    journal: &Journal,
-    record: &mut Record,
-    forge: &GhForge,
-) -> Result<(), Failure> {
-    let Some(attempt) = record.publication.clone() else {
-        return Ok(());
-    };
-    let PublicationPhase::Found { pull, .. } = attempt.phase else {
-        return Ok(());
-    };
-    renew_text(journal, record, forge, &attempt.target, &pull)?;
-    if handoffs_complete(record) && !label_pending(record) {
-        if clear_handoff_pending(record) {
-            checkpoint(journal, record)?;
-        }
-        return Ok(());
-    }
-    if let Err(error) = forge.checked_state(&attempt.target, &pull) {
-        return pending_forge(journal, record, error);
-    }
-    for link in record
-        .primary
-        .clone()
-        .into_iter()
-        .chain(record.related.clone())
-    {
-        if record.acknowledged.contains(&link.item) {
-            continue;
-        }
-        let run = managed_owner(record, link.item);
-        match review_claim(connection, &link, &pull, &attempt.target.branch, run).await {
-            Ok(()) => {
-                record.acknowledged.insert(link.item);
-                clear_handoff_pending(record);
-                checkpoint(journal, record)?;
-            }
-            Err(error) => {
-                journal.note(&format!("review_handoff_refused {}", error.code));
-                pending(
-                    journal,
-                    record,
-                    format!(
-                        "the review for #{} is pending: {}",
-                        link.item, error.message
-                    ),
-                )?;
-            }
-        }
-    }
-    if label_pending(record)
-        && let Some(label) = label(record)
-    {
-        match forge.add_pr_label(&pull, label) {
-            Ok(()) => {
-                record.labeled = true;
-                clear_handoff_pending(record);
-                checkpoint(journal, record)?;
-            }
-            Err(error) => {
-                pending_forge(journal, record, error)?;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Gives the pull request the text of the commit it holds now, where it still has the text of an
-/// earlier one.
-fn renew_text(
-    journal: &Journal,
-    record: &mut Record,
-    forge: &GhForge,
-    target: &PublicationTarget,
-    pull: &PrRef,
-) -> Result<(), Failure> {
-    if record.text_of.is_empty() {
-        return Ok(());
-    }
-    if let Err(error) = forge.renew_text(pull, &record.text_of, target) {
-        tracing::debug!(%error, "the pull request keeps the text of an earlier commit");
-        journal.note("pull_request_text_unchanged");
-        return Ok(());
-    }
-    record.text_of.clear();
-    checkpoint(journal, record)
-}
-
-async fn review_claim(
-    connection: &Connection,
-    link: &LinkedClaim,
-    pull: &PrRef,
-    branch: &BranchName,
-    run: Option<&str>,
-) -> Result<(), Failure> {
-    let request = RunReviewRequest {
-        identity: review_identity(link, pull),
-        run: run.map(str::to_owned),
-        head: branch.clone(),
-    };
-    let answer = connection
-        .client
-        .record_run_review(link.item, &request)
-        .await
-        .map_err(|error| connection.failed(error))?;
-    if !answer.acknowledged {
-        return Err(Failure::refused(
-            "run_review_changed",
-            "The original handoff could not be confirmed.",
-        ));
-    }
-    Ok(())
-}
-
-fn review_identity(link: &LinkedClaim, pull: &PrRef) -> RunReviewIdentity {
-    RunReviewIdentity {
-        pr: pull.clone(),
-        claimed_at: link.claimed_at,
-    }
-}
-
-pub(super) async fn settle_claims(
-    connection: &Connection,
-    journal: &Journal,
-    record: &mut Record,
-    pull: &PrRef,
-    observed: &ObservedPull,
-) -> Result<(), Failure> {
-    let state = observed.status;
-    let Some(attempt) = &record.publication else {
-        return Ok(());
-    };
-    let end = match state {
-        CheckedPrStatus::Merged(merged_at) => RunReviewEnd::Merged {
-            base: attempt.target.base.clone(),
-            merged_at,
-            evidence: format!(
-                "Pull request {pull} merged. Run {} checked commit {}. {} required checks passed and independent review approved it.{}",
-                attempt.target.run.as_str(),
-                attempt.target.head,
-                attempt.target.checks,
-                if observed.head == attempt.target.head {
-                    String::new()
-                } else {
-                    format!(
-                        " Commits added after it, up to {}, were not checked by the run.",
-                        observed.head
-                    )
-                },
-            ),
-        },
-        CheckedPrStatus::Closed => RunReviewEnd::Closed,
-        CheckedPrStatus::Open => return Ok(()),
-    };
-    let mut unfinished = false;
-    for link in record
-        .primary
-        .clone()
-        .into_iter()
-        .chain(record.related.clone())
-    {
-        let item = link.item;
-        if record.settled.contains(&item) {
-            continue;
-        }
-        let request = RunSettlementRequest {
-            identity: review_identity(&link, pull),
-            end: end.clone(),
-        };
-        match connection.client.settle_run_review(item, &request).await {
-            Ok(answer) => {
-                if answer.completed {
-                    journal.note(&format!("{pull} merged; #{item} done"));
-                }
-                record.settled.insert(item);
-                checkpoint(journal, record)?;
-            }
-            Err(error) => {
-                unfinished = true;
-                let failure = connection.failed(error);
-                if failure.code == "run_merge_pending" {
-                    journal.note("merge_report_pending");
-                    record.pending = Some(PublicationPending::Notice(PendingNotice::new(
-                        PendingCode::MergeReportPending,
-                    )));
-                    checkpoint(journal, record)?;
-                } else {
-                    tracing::debug!(code = failure.code, "a run's claim settlement is pending");
-                    journal.note("settlement_pending");
-                    record.pending = Some(PublicationPending::Notice(PendingNotice::new(
-                        PendingCode::SettlementIncomplete,
-                    )));
-                    checkpoint(journal, record)?;
-                }
-            }
-        }
-    }
-    if unfinished {
-        return Ok(());
-    }
-    let settlement_resolved = record.pending.as_ref().is_some_and(|pending| {
-        matches!(
-            pending.notice().code,
-            PendingCode::MergeReportPending | PendingCode::SettlementIncomplete
-        )
-    });
-    if settlement_resolved || !label_pending(record) {
-        record.pending = None;
-    }
-    record.progress.run = settle(
-        &record.progress.run,
-        if matches!(state, CheckedPrStatus::Merged(_)) {
-            Step::Merged
-        } else {
-            Step::Closed
-        },
-    );
-    checkpoint(journal, record)
+        .telling("The forge did not do what the run asked of it.")
 }
 
 #[cfg(test)]
 mod accounting {
     use super::*;
     use time::Duration;
-    use yw_run::Limits;
+    use yw_domain::ids::ItemId;
+    use yw_run::{Limits, RunKey};
 
     #[test]
     fn completed_evidence_counts_once_across_publication_checkpoints() {
@@ -1084,11 +715,12 @@ mod accounting {
 #[cfg(test)]
 mod before_push {
     use super::*;
+    use yw_domain::ids::ItemId;
 
     #[test]
     fn only_a_run_held_up_after_its_push_goes_on_with_the_same_publication() {
         let sha = CommitSha::parse("0000000000000000000000000000000000000001").unwrap();
-        let mut record = super::super::initial_journal::initial()
+        let mut record = super::super::start::initial_journal::initial()
             .persist(|_| Ok(()))
             .unwrap();
         record.publication = Some(PublicationAttempt {
@@ -1101,7 +733,9 @@ mod before_push {
                 items: vec![ItemId(1)],
                 issues: Vec::new(),
                 checks: 1,
+                unreviewed: false,
                 account: None,
+                story: None,
             },
             phase: PublicationPhase::RetryCreate,
         });

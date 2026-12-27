@@ -16,7 +16,7 @@ use yw_domain::radar::{BranchName, BranchSource, BranchSourceKind, RecordedBranc
 use yw_domain::repo::RepoId;
 use yw_domain::report::MachineId;
 use yw_domain::reservation::SharedPath;
-use yw_domain::review::{ClaimState, PrRef, Review};
+use yw_domain::review::{ClaimState, More, PrRef, Review};
 use yw_domain::session::HostName;
 use yw_domain::wide::{WideReason, WideScope};
 use yw_domain::worktree::{PoolId, WorktreeName};
@@ -78,7 +78,7 @@ macro_rules! claim_columns {
     () => {
         "item_id, member_id, session_id, host, areas, gained_areas, area_clocks, wide_areas, \
          wide_reason, claimed_at, renewed_at, last_seen, review_prs, review_since, review_more, \
-         branches, kind, run"
+         review_reckoned, branches, kind, run"
     };
 }
 
@@ -127,8 +127,13 @@ fn claim(row: &SqliteRow, pending: BTreeMap<QualifiedArea, PendingArea>) -> Stor
         (None, None, None) => ClaimState::Working,
         (Some(prs), Some(since), Some(more)) => {
             let prs = serde_json::from_str(&prs).map_err(|error| f.bad("review_prs", error))?;
+            let more = if f.flag("review_reckoned")? {
+                More::Reckoned(more != 0)
+            } else {
+                More::Settled(more != 0)
+            };
             let review =
-                Review::new(prs, since, more != 0).map_err(|error| f.bad("review_prs", error))?;
+                Review::new(prs, since, more).map_err(|error| f.bad("review_prs", error))?;
             ClaimState::InReview(review)
         }
         _ => {
@@ -262,9 +267,9 @@ impl ClaimRows for SqliteTx {
         let statement = sqlx::query(
             "INSERT INTO claims (project_id, item_id, member_id, session_id, host, areas, \
              gained_areas, wide_areas, wide_reason, claimed_at, renewed_at, last_seen, review_prs, \
-             review_since, review_more, branches, kind, area_clocks, run) \
+             review_since, review_more, branches, kind, area_clocks, run, review_reckoned) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, \
-             ?18, ?19) \
+             ?18, ?19, ?20) \
              ON CONFLICT (project_id, item_id) DO UPDATE SET member_id = excluded.member_id, \
              session_id = excluded.session_id, host = excluded.host, areas = excluded.areas, \
              gained_areas = excluded.gained_areas, area_clocks = excluded.area_clocks, \
@@ -272,7 +277,8 @@ impl ClaimRows for SqliteTx {
              claimed_at = excluded.claimed_at, renewed_at = excluded.renewed_at, \
              last_seen = excluded.last_seen, review_prs = excluded.review_prs, \
              review_since = excluded.review_since, review_more = excluded.review_more, \
-             branches = excluded.branches, kind = excluded.kind, run = excluded.run",
+             review_reckoned = excluded.review_reckoned, branches = excluded.branches, \
+             kind = excluded.kind, run = excluded.run",
         )
         .bind(int(project.get())?)
         .bind(int(record.item.get())?)
@@ -309,7 +315,10 @@ impl ClaimRows for SqliteTx {
         )?)
         .bind(record.kind.code())
         .bind(times_by(record.areas.clocks())?)
-        .bind(record.run.as_deref());
+        .bind(record.run.as_deref())
+        .bind(i64::from(
+            review.is_some_and(|review| review.what_follows().is_reckoned()),
+        ));
         self.run(statement).await?;
         self.delete_pending(project, record.item).await?;
         for (area, waits) in &record.pending {

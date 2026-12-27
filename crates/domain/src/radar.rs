@@ -17,8 +17,8 @@ mod source;
 pub use checkout::{SHARED_FOR, checkout_candidate, checkout_claim};
 pub use contract::{Consumer, ConsumerError, Contract};
 pub use footprint::{
-    Footprint, FootprintBase, FootprintDigest, FootprintEntry, FootprintOutcome, FootprintReport,
-    NotStored, decide_footprint,
+    BaseDistance, Footprint, FootprintBase, FootprintDigest, FootprintEntry, FootprintOutcome,
+    FootprintReport, NotStored, decide_footprint,
 };
 pub use names::{BranchName, BranchNameError};
 pub use order::{Contender, Landing, OrderError, OrderRule, OverlapOrder, landing_with, order};

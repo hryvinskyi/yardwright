@@ -4,6 +4,14 @@ use yw_run::{Failure, Limit, State, Step};
 
 use crate::{Stage, StageMetric, StageResult};
 
+/// An agent's answer that says `text`.
+fn explained(text: &str) -> Step {
+    Step::Explained {
+        text: text.to_owned(),
+        said: None,
+    }
+}
+
 #[test]
 fn result_codes_distinguish_current_stage_outcomes_without_child_text() {
     let codes = [
@@ -44,6 +52,8 @@ fn result_codes_distinguish_current_stage_outcomes_without_child_text() {
             StageResult::Failed,
         ),
         (Step::Stopped, StageResult::Stopped),
+        (explained("PRIVATE"), StageResult::Passed),
+        (explained(" \n"), StageResult::AgentFailed),
     ];
     for (step, reason) in codes {
         let stage = StageMetric::started(Stage::Checking, 2, None)

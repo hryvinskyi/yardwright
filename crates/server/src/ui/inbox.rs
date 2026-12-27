@@ -1,6 +1,7 @@
 //! `GET /ui/inbox` and `GET /ui/inbox/{thread}`: Inbox — the messages from people, the grant
-//! requests waiting for the viewer's decision, and yw's notices folded onto the items they are
-//! about — filtered by text, and a conversation in the inspector beside it, with its reply form.
+//! requests waiting for the viewer's decision, yw's notices folded onto the items they are about, and
+//! the news of the items the viewer follows — filtered by text, and a conversation in the inspector
+//! beside it, with its reply form.
 //!
 //! Opening a conversation marks it read. The position in the log is read before the conversation,
 //! the conversation is marked read before the frame is read, and the page follows the stream from
@@ -12,6 +13,7 @@
 //! marked read.
 
 mod list;
+mod news;
 mod query;
 pub(crate) mod summary;
 
@@ -35,7 +37,7 @@ use crate::fields::thread_in_path;
 use crate::http::AppState;
 use crate::ui::claims::view::{ClaimView, Scene};
 use crate::ui::conversation::{Conversation, Draft, ReplyProblem, item_of};
-use crate::ui::inbox::list::{Body, ItemFacts, Mailbox, TABS, Tab, TabEntry};
+use crate::ui::inbox::list::{Body, ItemFacts, Mailbox, Reads, TABS, Tab, TabEntry};
 use crate::ui::inbox::query::{ListQuery, RawQuery};
 use crate::ui::inbox::summary::{ConversationSummary, notice, waiting_grants};
 use crate::ui::links::{LinkContext, TicketView};
@@ -164,6 +166,15 @@ pub(crate) async fn refused_reply(
     .await
 }
 
+/// The address of the News tab, narrowed to the text `q`.
+pub(crate) fn news_address(q: Option<String>) -> String {
+    ListQuery::of(RawQuery {
+        tab: Some("news".to_owned()),
+        q,
+    })
+    .address(None)
+}
+
 /// The list's state from the address's query; a query that does not read is the default state.
 fn state_of(query: Result<Query<RawQuery>, QueryRejection>) -> ListQuery {
     ListQuery::of(query.map(|Query(raw)| raw).unwrap_or_default())
@@ -215,6 +226,8 @@ async fn render(
         waiting: &waiting,
         grants: &loaded.unread.every_grant_ask,
         items: &none,
+        unread_news: loaded.news,
+        news: None,
         links: &links,
         now: loaded.now,
     };
@@ -228,12 +241,18 @@ async fn render(
         .tab
         .or_else(|| open.as_ref().map(|(at, _)| Tab::of(&mail, &threads[*at])))
         .unwrap_or(&TABS[0]);
-    let items = if tab.names_items {
+    let items = if tab.reads == Reads::Items {
         notice_items(state, session, &threads, &loaded, &links).await?
     } else {
         BTreeMap::new()
     };
     mail.items = &items;
+    let news = if tab.reads == Reads::News {
+        Some(state.app.news.list(actor, false).await?)
+    } else {
+        None
+    };
+    mail.news = news.as_ref();
     let shown = query.showing(tab);
     let current = open.as_ref().map(|(at, _)| summaries[*at].id);
     let list = ListView {

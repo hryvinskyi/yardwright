@@ -31,6 +31,7 @@ use yw_app::Dependencies;
 use yw_app::ports::{Meaning, TrackerOff, TrackerTokens};
 use yw_app::use_cases::UseCases;
 use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::item::AttachedFile;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_search::{Indexer, SearchItems, StoredSimilarity};
 use yw_store_sqlite::SqliteStore;
@@ -95,31 +96,52 @@ pub enum ServeError {
 /// words alone, keeping no tracker tokens and with no connection to the tracker, so a project's
 /// tracker settings are refused.
 pub fn use_cases(store: Arc<SqliteStore>, notifier: Arc<BroadcastNotifier>) -> UseCases {
-    use_cases_with_schemes(
+    use_cases_with(
         store,
         notifier,
-        Arc::new(RefSchemeRegistry::standard()),
-        NotifyParts::default(),
-        Meaning::Off,
-        TrackerTokens::Off(TrackerOff::NoKey),
-        None,
+        Outside {
+            ref_schemes: Arc::new(RefSchemeRegistry::standard()),
+            notify: NotifyParts::default(),
+            meaning: Meaning::Off,
+            tracker: TrackerTokens::Off(TrackerOff::NoKey),
+            github: None,
+            files_limit: AttachedFile::MOST_IN_PROJECT,
+        },
     )
 }
 
-/// The use cases over a store, with the production adapters of every other port, reading
-/// references through `ref_schemes`, telling members through the channels of `notify`, which
-/// [`notify_parts`] builds, finding similar items through the index by `meaning`, keeping
-/// members' tracker tokens as `tracker` says, and writing to the tracker and reading its boards
-/// through `github`; without it, a project's tracker settings are refused.
-pub fn use_cases_with_schemes(
+/// What the use cases of a server are configured with beside its store.
+pub struct Outside {
+    /// The schemes references are read through.
+    pub ref_schemes: Arc<RefSchemeRegistry>,
+    /// The channels members are told through, which [`notify_parts`] builds.
+    pub notify: NotifyParts,
+    /// How the index finds similar items by meaning.
+    pub meaning: Meaning,
+    /// How members' tracker tokens are kept.
+    pub tracker: TrackerTokens,
+    /// Where the tracker is written to and its boards are read; without it, a project's tracker
+    /// settings are refused.
+    pub github: Option<Arc<GitHubTracker>>,
+    /// The most bytes the files of one project hold together.
+    pub files_limit: u64,
+}
+
+/// The use cases over a store, with the production adapters of every other port, configured as
+/// `outside` says.
+pub fn use_cases_with(
     store: Arc<SqliteStore>,
     notifier: Arc<BroadcastNotifier>,
-    ref_schemes: Arc<RefSchemeRegistry>,
-    notify: NotifyParts,
-    meaning: Meaning,
-    tracker: TrackerTokens,
-    github: Option<Arc<GitHubTracker>>,
+    outside: Outside,
 ) -> UseCases {
+    let Outside {
+        ref_schemes,
+        notify,
+        meaning,
+        tracker,
+        github,
+        files_limit,
+    } = outside;
     let deps = Dependencies {
         similarity: Arc::new(StoredSimilarity::new(store.clone(), meaning)),
         store,
@@ -143,8 +165,12 @@ pub fn use_cases_with_schemes(
         tracker_ingest: github
             .clone()
             .map(|github| -> Arc<dyn yw_app::ports::TrackerIngest> { github }),
-        tracker_forge: github.map(|github| -> Arc<dyn yw_app::ports::TrackerForge> { github }),
+        tracker_forge: github
+            .clone()
+            .map(|github| -> Arc<dyn yw_app::ports::TrackerForge> { github }),
+        review_reader: github.map(|github| -> Arc<dyn yw_app::ports::ReviewReader> { github }),
         pacer: Arc::new(TimerPacer),
+        files_limit,
     };
     UseCases::new(&deps)
 }
@@ -205,14 +231,17 @@ pub async fn serve(
     };
     let notifier = Arc::new(BroadcastNotifier::new(WAKEUP_BACKLOG));
     let ref_schemes = Arc::new(RefSchemeRegistry::standard());
-    let app = Arc::new(use_cases_with_schemes(
+    let app = Arc::new(use_cases_with(
         store.clone(),
         notifier.clone(),
-        ref_schemes.clone(),
-        notify,
-        meaning.clone(),
-        tracker,
-        Some(github),
+        Outside {
+            ref_schemes: ref_schemes.clone(),
+            notify,
+            meaning: meaning.clone(),
+            tracker,
+            github: Some(github),
+            files_limit: config.files_limit,
+        },
     ));
     let search = Arc::new(SearchItems::new(store.clone(), meaning.clone()));
     let stopping = Shutdown::new();

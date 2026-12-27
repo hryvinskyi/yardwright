@@ -1,0 +1,62 @@
+// @ts-check
+/**
+ * The remarks that are not sent yet, to be sent together; and once they wait for an agent that hears
+ * them only when the run goes on, the way to have it go on.
+ */
+
+import { GO_ON } from './kanban-moves.js';
+import { plural } from './kanban-parts.js';
+import { outlookOf } from './kanban-remark-sending.js';
+import { roomOfWords } from './kanban-words.js';
+import { h, useLayoutEffect } from './preact.js';
+
+/**
+ * @param {{
+ *   kanban: import('./kanban-store.js').Kanban,
+ *   item: import('./kanban-item.js').Item,
+ *   run: import('./kanban-item.js').Run,
+ *   words: import('./kanban-steps.js').WaitingWords | null,
+ *   paths: readonly string[],
+ *   writable: boolean,
+ * }} props `paths` are the changed files in their order
+ */
+export function RemarkBar({ kanban, item, run, words, paths, writable }) {
+  const { remarks: box, remarkSending } = kanban;
+  const remarks = box.of(run.run);
+  const going = box.going(run.run);
+  const { sending } = kanban.progress('remark', item.id, run.run);
+  // An answer can be lost on its way: the remarks are sent when they are among what waits.
+  const isSent = !sending && going !== null && words !== null && words.key === going.key;
+  useLayoutEffect(() => {
+    if (isSent) {
+      box.drop(run.run, remarks);
+    }
+  }, [isSent]);
+  if (remarks.length === 0 || isSent) {
+    return writable && words !== null && roomOfWords(run, words) === 'rests'
+      ? h(
+        'div',
+        { class: 'remark-bar', role: 'group', 'aria-label': 'What waits for the agent' },
+        h('p', {}, 'What you said waits for the agent. It hears it once you have the run go on.'),
+        h('button', { type: 'button', class: 'btn btn--pri', onClick: () => kanban.ask('resume', item.id, run.run) }, GO_ON.label),
+      )
+      : null;
+  }
+  const { text, insteadOf, note, why, canGo, isOver } = outlookOf({
+    run, words, remarks, paths, going, refused: sending ? '' : remarkSending.why(run.run),
+  });
+  return h(
+    'div',
+    { class: 'remark-bar', role: 'group', 'aria-label': 'Remarks' },
+    h('p', {}, h('b', {}, plural(remarks.length, 'remark')), ' not sent yet.', note === '' ? '' : ` ${note}`),
+    h('div', { role: 'alert' }, why === '' ? null : h('p', {}, why)),
+    isOver
+      ? h('button', { type: 'button', class: 'btn', onClick: () => box.drop(run.run, remarks) }, 'Put them away')
+      : h('button', {
+        type: 'button',
+        class: 'btn btn--pri',
+        disabled: sending || !canGo,
+        onClick: () => remarkSending.say({ id: item.id, label: item.ticket.label }, run.run, { text, insteadOf }),
+      }, 'Send to the agent'),
+  );
+}

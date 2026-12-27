@@ -11,7 +11,6 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 use yw_app::use_cases::{
     AfterPr, DropPrInput, PrReport, PrStatusQuery, RecordRunReview, ReportedEnd, ReviewClaim,
@@ -28,7 +27,7 @@ use yw_domain::review::PrRef;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::{item_in_path, parse, parse_required, required};
+use crate::fields::{item_in_path, parse, parse_required, required, time_in_body};
 use crate::http::AppState;
 use crate::views::{ClaimView, ItemNameView, reply};
 
@@ -331,9 +330,7 @@ pub async fn merged(
     actor.require_import()?;
     let Json(body) = body?;
     let pr = parse_required("pr", body.pr.as_deref(), PrRef::parse)?;
-    let merged_at = parse_required("merged_at", body.merged_at.as_deref(), |text| {
-        OffsetDateTime::parse(text, &Rfc3339).map_err(|_| "it is a time in RFC 3339")
-    })?;
+    let merged_at = parse_required("merged_at", body.merged_at.as_deref(), time_in_body)?;
     if body
         .files
         .as_ref()

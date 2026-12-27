@@ -194,7 +194,9 @@ impl TakeChannelLinks {
                     match error {
                         AppError::Store(StoreError::Backend(_)) => return false,
                         AppError::RunNoteChanged => ANSWERED_BEFORE,
-                        AppError::Item(ItemError::Note) => NO_ANSWER,
+                        AppError::Item(ItemError::Note) | AppError::RunAnswerIncomplete => {
+                            NO_ANSWER
+                        }
                         _ => NOT_SAVED,
                     }
                 }

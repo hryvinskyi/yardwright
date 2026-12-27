@@ -126,7 +126,13 @@ const fn row(kind: &EventKind) -> Move {
         | EventKind::HoldSet(_)
         | EventKind::HoldLifted(_)
         | EventKind::NoteAdded(_)
+        | EventKind::NoteChanged(_)
+        | EventKind::NoteRemoved(_)
+        | EventKind::NoteReacted(_)
+        | EventKind::FileAttached(_)
+        | EventKind::FileRemoved(_)
         | EventKind::Linked(_)
+        | EventKind::Unlinked(_)
         | EventKind::EvidenceGiven(_)
         | EventKind::ItemPublished(_)
         | EventKind::AreasReturned(_)
@@ -169,7 +175,8 @@ const fn row(kind: &EventKind) -> Move {
         | EventKind::FeedbackGiven(_)
         | EventKind::PrStateReported(_)
         | EventKind::WorktreeTaken(_)
-        | EventKind::WorktreeReleased(_) => Move::Stays,
+        | EventKind::WorktreeReleased(_)
+        | EventKind::RunMoved(_) => Move::Stays,
     }
 }
 

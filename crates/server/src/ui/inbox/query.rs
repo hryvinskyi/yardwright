@@ -6,8 +6,8 @@ use serde::Deserialize;
 
 use yw_domain::ids::ThreadId;
 
+use crate::percent::query_value;
 use crate::ui::inbox::list::{TABS, Tab};
-use crate::ui::links::query_value;
 
 /// The address of the list.
 const LIST: &str = "/ui/inbox";
@@ -15,8 +15,10 @@ const LIST: &str = "/ui/inbox";
 /// The query of the list's address as it arrives.
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct RawQuery {
-    tab: Option<String>,
-    q: Option<String>,
+    /// The name of the tab.
+    pub(crate) tab: Option<String>,
+    /// The text to match.
+    pub(crate) q: Option<String>,
 }
 
 /// The list's state.

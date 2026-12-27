@@ -5,12 +5,16 @@ pub mod admin;
 pub mod check;
 pub mod doctor;
 pub mod feedback;
+pub mod files;
 pub mod graph;
 pub mod hook;
 pub mod item;
 pub mod login;
 pub mod messages;
+pub mod news;
+pub mod notes;
 pub mod notify;
+mod paging;
 pub mod run;
 pub mod secret;
 mod secret_input;
@@ -41,11 +45,17 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Move(args) => item::move_item(args, ctx).await,
         Command::Hold(args) => item::hold(args, ctx).await,
         Command::Lift(args) => item::lift(args, ctx).await,
-        Command::Note(args) => item::note(args, ctx).await,
+        Command::Note(args) => notes::note(args, ctx).await,
+        Command::React(args) => notes::react(args, ctx).await,
+        Command::File(command) => files::run(command, ctx).await,
+        Command::Follow(args) => news::follow(args, ctx).await,
+        Command::Unfollow(args) => news::unfollow(args, ctx).await,
+        Command::News(args) => news::news(args, ctx).await,
         Command::Stage(args) => item::stage(args, ctx).await,
         Command::Drop(args) => item::drop(args, ctx).await,
         Command::Publish(args) => item::publish(args, ctx).await,
         Command::Link(args) => item::link(args, ctx).await,
+        Command::Unlink(args) => item::unlink(args, ctx).await,
         Command::History(args) => item::history(args, ctx).await,
         Command::Dep(command) => graph::dep(command, ctx).await,
         Command::New(args) => work::new(*args, ctx).await,

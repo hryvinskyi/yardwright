@@ -18,9 +18,11 @@ use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::ids::{ItemId, SessionId};
 use yw_domain::item::ItemKey;
 use yw_domain::message::SessionLabel;
+use yw_domain::run::listener::RunMachine;
 use yw_domain::session::{AgentLabel, HostName};
 
 use crate::failure::Failure;
+use crate::guard::machine::machine_id;
 use crate::hosts::HostSession;
 use crate::output::Printer;
 
@@ -56,6 +58,8 @@ pub struct Connection {
     pub source: TokenSource,
     /// What the client remembers for this project.
     pub state: StateDir,
+    /// The state directory of every project.
+    state_base: PathBuf,
     /// Whether [`Connection::failed`] remembers that the server could not be reached.
     remembers: bool,
 }
@@ -164,7 +168,8 @@ impl Context {
             }
         };
         let client = Client::new(key.server.clone(), token, self.options)?;
-        let state = StateDir::new(self.locations()?.state_dir(), &key);
+        let state_base = self.locations()?.state_dir().to_owned();
+        let state = StateDir::new(&state_base, &key);
         let me = match client.me().await {
             Ok(me) => me,
             Err(error) => return Err(record(&state, error)),
@@ -188,6 +193,7 @@ impl Context {
             key,
             source,
             state,
+            state_base,
             remembers: true,
         })
     }
@@ -210,6 +216,15 @@ impl Connection {
     pub fn forgetful(mut self) -> Self {
         self.remembers = false;
         self
+    }
+
+    /// This machine as its member tells it from their others; `None` when it can keep no id or has
+    /// no name to be known by.
+    pub fn machine(&self) -> Option<RunMachine> {
+        Some(RunMachine {
+            id: machine_id(&self.state_base)?,
+            host: host_name().ok()?,
+        })
     }
 
     /// The label of this machine's command-line session: `<host>/cli`.

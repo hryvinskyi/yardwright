@@ -2,7 +2,7 @@ use std::fs;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use super::{Lab, git, lab, report_merge, text, tree};
+use super::{Lab, git, lab, report_merge, text, tree, write};
 
 #[path = "publication_recovery.rs"]
 mod recovery;
@@ -13,10 +13,38 @@ fn settings(lab: &Lab, options: &str) {
     fs::write(&path, original.replacen("[[run.checks]]", options, 1)).unwrap();
 }
 
+/// Has the implementer say from now on why it makes the change and what it brings.
+pub(super) fn tells_a_story(lab: &Lab) {
+    let path = lab.bin.join("claude");
+    let script = fs::read_to_string(&path).unwrap();
+    let summary = "\"summary\":\"Skipped refunds of zero.\"";
+    assert!(script.contains(summary));
+    let story = "\"why\":\"They cost a fee.\",\"changes\":[\"Refunds of zero are free.\",\"The fee is shown.\"]";
+    fs::write(
+        path,
+        script.replacen(summary, &format!("{story},{summary}"), 1),
+    )
+    .unwrap();
+}
+
+/// Has the implementer say `new` from now on where it says `old`.
+pub(super) fn says_instead(lab: &Lab, old: &str, new: &str) {
+    let path = lab.bin.join("claude");
+    let script = fs::read_to_string(&path).unwrap();
+    assert!(script.contains(old));
+    fs::write(path, script.replacen(old, new, 1)).unwrap();
+}
+
+/// How a pull request begins that tells the story of [`tells_a_story`], up to its folded end.
+pub(super) const STORY: &str = "## Why\n\nThey cost a fee.\n\n\
+    ## What changed\n\n- Refunds of zero are free.\n- The fee is shown.\n\n\
+    ## Checked\n\n- tests\n\n<details>\n<summary>";
+
 #[test]
 fn related_claims_receive_the_same_pull_with_refs_and_checked_evidence() {
     let lab = lab(true);
     settings(&lab, "refs = true\n[[run.checks]]");
+    tells_a_story(&lab);
     let primary = lab.item(31, "Fixes #98 secret-fixture-title");
     let related = lab.item(32, "Follow-up");
     let claimed = lab.yw(&["claim", &related]);
@@ -53,6 +81,7 @@ fn related_claims_receive_the_same_pull_with_refs_and_checked_evidence() {
     assert!(body.contains(head.trim()), "{body}");
     assert!(body.contains("- #31") && body.contains("- #32"), "{body}");
     assert!(!body.contains("A refund of exactly zero only."), "{body}");
+    assert!(!body.contains("They cost a fee."), "{body}");
     for item in [&primary, &related] {
         assert_eq!(
             lab.item_json(item)["claim"]["review"]["prs"][0],
@@ -64,6 +93,11 @@ fn related_claims_receive_the_same_pull_with_refs_and_checked_evidence() {
     let key = Lab::key(&ran);
     let path = lab.journal(&key);
     let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let story = &record["publication"]["target"]["story"];
+    assert_eq!(
+        story["why"], "They cost a fee.",
+        "its owner reads it all the same"
+    );
     let acknowledged = record["acknowledged"].as_array_mut().unwrap();
     acknowledged.retain(|item| *item != related_state["item"]["id"]);
     fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
@@ -217,54 +251,109 @@ fn a_failed_create_checkpoint_stops_the_post_and_resume_reuses_the_push() {
 }
 
 #[test]
-fn only_one_status_process_settles_a_run() {
-    let lab = lab(true);
-    let item = lab.item(37, "Skip refunds of zero");
-    let ran = lab.yw(&["run", &item]);
-    assert!(text(&ran.stdout).contains("waits for you on"));
-    fs::write(lab.bin.join("state"), "MERGED").unwrap();
-    report_merge(&lab);
-    let pause = lab.bin.join("pause-pr-read");
-    fs::write(&pause, "").unwrap();
-    let first = lab
-        .process(&["run", "status"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let reading = lab.bin.join("reading-pr");
-    let until = Instant::now() + Duration::from_secs(8);
-    while !reading.exists() && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(20));
+fn only_one_process_settles_a_run_and_the_others_do_not_wait_for_it() {
+    for settles in ["status", "bring-in-base"] {
+        let lab = lab(true);
+        let item = lab.item(37, "Skip refunds of zero");
+        let ran = lab.yw(&["run", &item]);
+        let key = Lab::key(&ran);
+        assert!(text(&ran.stdout).contains("waits for you on"));
+        fs::write(lab.bin.join("state"), "MERGED").unwrap();
+        report_merge(&lab);
+        let pause = lab.bin.join("pause-pr-read");
+        fs::write(&pause, "").unwrap();
+        let start = |args: &[&str]| lab.process(args).stdout(Stdio::piped()).spawn().unwrap();
+        let first = match settles {
+            "status" => start(&["run", "status"]),
+            _ => start(&["run", "bring-in-base", &key]),
+        };
+        let reading = lab.bin.join("reading-pr");
+        let until = Instant::now() + Duration::from_secs(8);
+        while !reading.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let reading = reading.exists();
+        let report = lab.journal(&key).with_file_name("report.json");
+        let written = || -> serde_json::Value {
+            serde_json::from_slice(&fs::read(&report).unwrap()).unwrap()
+        };
+        let mut unsent = written();
+        unsent["fate"] = "unheard".into();
+        fs::write(&report, unsent.to_string()).unwrap();
+        let mut second = start(&["run", "status"]);
+        let mut closing = start(&["run", "tree", &key, "--close", "--once-over"]);
+        let mut ended =
+            || second.try_wait().unwrap().is_some() && closing.try_wait().unwrap().is_some();
+        let until = Instant::now() + Duration::from_secs(8);
+        while !ended() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let ended_meanwhile = ended();
+        let meanwhile = written()["fate"].clone();
+        fs::remove_file(pause).unwrap();
+        let first = first.wait_with_output().unwrap();
+        let second = second.wait_with_output().unwrap();
+        assert!(reading && ended_meanwhile, "waited for {settles}");
+        assert!(closing.wait().unwrap().success());
+        assert_eq!(
+            [meanwhile, written()["fate"].clone()],
+            ["unheard", "taken"],
+            "what the server has yet to hear is left to the process at the run"
+        );
+        assert!(
+            text(&second.stdout).contains("waits for you on"),
+            "{}",
+            text(&second.stdout)
+        );
+        assert!(
+            text(&first.stdout).contains("merged"),
+            "{}",
+            text(&first.stdout)
+        );
+        assert_eq!(lab.item_json(&item)["item"]["status"], "done");
     }
-    let reading = reading.exists();
-    let mut second = lab
-        .process(&["run", "status"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let until = Instant::now() + Duration::from_secs(2);
-    while second.try_wait().unwrap().is_none() && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(20));
+}
+
+/// A process that only tells the server of a run holds it for a moment, and says so to nobody.
+#[test]
+fn a_merge_that_was_seen_is_settled_once_a_short_hold_of_the_run_is_over() {
+    for looks in ["status", "close"] {
+        let lab = lab(true);
+        let item = lab.item(37, "Skip refunds of zero");
+        let key = Lab::key(&lab.yw(&["run", &item]));
+        fs::write(lab.bin.join("state"), "MERGED").unwrap();
+        report_merge(&lab);
+        let pause = lab.bin.join("pause-pr-read");
+        fs::write(&pause, "").unwrap();
+        let closes = ["run", "tree", key.as_str(), "--close", "--once-over"];
+        let mut looking = lab
+            .process(if looks == "status" {
+                &["run", "status"]
+            } else {
+                &closes
+            })
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let reading = lab.bin.join("reading-pr");
+        let until = Instant::now() + Duration::from_secs(8);
+        while !reading.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let hold = fs::File::open(lab.journal(&key).with_file_name("driver")).unwrap();
+        hold.try_lock().unwrap();
+        fs::remove_file(pause).unwrap();
+        let until = Instant::now() + Duration::from_secs(1);
+        while looking.try_wait().unwrap().is_none() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        hold.unlock().unwrap();
+        assert!(looking.wait().unwrap().success());
+        let settled = fs::read_to_string(lab.journal(&key)).unwrap();
+        let settled: serde_json::Value = serde_json::from_str(&settled).unwrap();
+        let state = &settled["progress"]["run"]["state"];
+        assert!(state.get("merged").is_some(), "{looks}: {state}");
     }
-    let observed_while_locked = second.try_wait().unwrap().is_some();
-    fs::remove_file(pause).unwrap();
-    let first = first.wait_with_output().unwrap();
-    let second = second.wait_with_output().unwrap();
-    assert!(
-        reading && observed_while_locked,
-        "the second status waited for settlement"
-    );
-    assert!(
-        text(&second.stdout).contains("waits for you on"),
-        "{}",
-        text(&second.stdout)
-    );
-    assert!(
-        text(&first.stdout).contains("merged as"),
-        "{}",
-        text(&first.stdout)
-    );
-    assert_eq!(lab.item_json(&item)["item"]["status"], "done");
 }
 
 #[test]
@@ -297,4 +386,64 @@ fn a_merge_settles_claims_while_the_optional_label_waits_then_resume_adds_it() {
         (lab.creates(), lab.calls("implement"), lab.calls("review")),
         (1, 1, 1)
     );
+}
+
+#[test]
+fn a_pull_request_opens_as_a_draft_whose_text_the_agent_writes_by_the_repositorys_template() {
+    let lab = lab(true);
+    settings(
+        &lab,
+        "describe = true\n[run.pull_request]\ndraft = true\ntemplate = true\n[[run.checks]]",
+    );
+    let template = ".github/pull_request_template.md";
+    write(&lab.api, template, "## Why\n\n## How to check\n");
+    let remote = lab.remote();
+    for args in [
+        &["add", template][..],
+        &["commit", "-q", "-m", "template"],
+        &["push", "-q", remote.to_str().unwrap(), "main"],
+    ] {
+        git(&lab.api, args);
+    }
+    tells_a_story(&lab);
+    let item = lab.item(212, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let prompt = fs::read_to_string(lab.bin.join("implement-prompt-1")).unwrap();
+    assert!(prompt.contains("## How to check"), "{prompt}");
+    let opened = fs::read_to_string(lab.bin.join("opened")).unwrap();
+    assert_eq!(opened, "main true");
+    let body = fs::read_to_string(lab.bin.join("body")).unwrap();
+    assert!(
+        body.starts_with("Skipped refunds of zero.\n\n## Choices the item left open"),
+        "{body}"
+    );
+    assert!(!body.contains("They cost a fee."), "{body}");
+}
+
+#[test]
+fn a_pull_request_of_a_repository_without_a_template_begins_with_the_story_of_the_change() {
+    let lab = lab(true);
+    settings(
+        &lab,
+        "describe = true\n[run.pull_request]\ntemplate = true\n[[run.checks]]",
+    );
+    tells_a_story(&lab);
+    says_instead(
+        &lab,
+        "\"summary\":\"Skipped refunds of zero.",
+        r#""title":"修复'"$HOME"'/refund.rs","summary":"Skipped '"$HOME"'/zero."#,
+    );
+    let item = lab.item(213, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let title = fs::read_to_string(lab.bin.join("title")).unwrap();
+    assert_eq!(title, "Skip refunds of zero");
+    let body = fs::read_to_string(lab.bin.join("body")).unwrap();
+    assert!(body.starts_with(STORY), "{body}");
+    assert!(
+        body.ends_with("\n\nSkipped zero.\n\n</details>\n"),
+        "{body}"
+    );
+    assert_eq!(body.matches("<details>").count(), 1, "{body}");
 }

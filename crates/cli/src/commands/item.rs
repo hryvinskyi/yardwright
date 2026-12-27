@@ -1,40 +1,25 @@
-//! One work item as an agent works on it: `item`, `edit`, `move`, `hold`, `lift`, `note`,
-//! `stage`, `drop`, `link` and `history`.
+//! One work item as an agent works on it: `item`, `edit`, `move`, `hold`, `lift`, `stage`, `drop`,
+//! `link`, `unlink` and `history`.
 
 use std::fmt::Write as _;
 
 use yw_client::api::{
-    EditRequest, HoldRecorded, HoldRequest, HoldUntil, Issue, ItemContext, ItemDetail, LinkRequest,
-    MoveRequest, NoteRequest, PageRequest, PublishOutcome, Published, ReasonRequest, StageRequest,
+    EditRequest, HistoryEvent, HoldRecorded, HoldRequest, HoldUntil, Issue, ItemContext,
+    ItemDetail, ItemNote, LinkRequest, MoveRequest, PublishOutcome, Published, ReasonRequest,
+    RelatedItem, StageRequest, UnlinkRequest,
 };
-use yw_domain::ids::HoldId;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{HoldId, ItemId};
 
+use super::files::file_text;
+use super::paging::{next_page_line, page_request};
 use crate::cli::{
-    EditArgs, HistoryArgs, HoldArgs, KeyArgs, LiftArgs, LinkArgs, MoveArgs, NoteArgs, PageArgs,
-    ReasonArgs, StageArgs,
+    EditArgs, HistoryArgs, HoldArgs, KeyArgs, LiftArgs, LinkArgs, MoveArgs, OrNone, ReasonArgs,
+    StageArgs, UnlinkArgs,
 };
 use crate::context::Context;
 use crate::failure::Failure;
-use crate::output::{claim_text, item_line};
-
-/// The page a command's `--limit` and `--cursor` ask for.
-pub fn page_request(page: PageArgs) -> PageRequest {
-    PageRequest {
-        limit: page.limit,
-        cursor: page.cursor,
-    }
-}
-
-/// The line that tells a person how to read the page after this one, when there is one.
-pub fn next_page_line(command: &str, next: Option<&str>, shrunk: bool) -> Option<String> {
-    let next = next?;
-    let fewer = if shrunk {
-        " (this page holds fewer than asked, to stay small)"
-    } else {
-        ""
-    };
-    Some(format!("More{fewer}: yw {command} --cursor {next}"))
-}
+use crate::output::{claim_text, item_line, status_word};
 
 /// Shows an item as an agent reads it.
 ///
@@ -59,12 +44,16 @@ fn detail_text(detail: &ItemDetail) -> String {
         let _ = write!(text, "\nClaim: {}", claim_text(claim));
     }
     if let Some(context) = &detail.context {
-        context_text(&mut text, context);
+        context_text(&mut text, detail.item.id, context);
+        if !context.files.is_empty() || context.notes.iter().any(|note| !note.files.is_empty()) {
+            let item = detail.item.id;
+            let _ = write!(text, "\nRead a file: yw file get {item} <file> --to <path>");
+        }
     }
     text
 }
 
-fn context_text(text: &mut String, context: &ItemContext) {
+fn context_text(text: &mut String, item: ItemId, context: &ItemContext) {
     let mut fields = vec![format!("stage {}", context.stage)];
     fields.extend(context.severity.map(|severity| severity.to_string()));
     fields.extend(context.module.clone());
@@ -74,6 +63,28 @@ fn context_text(text: &mut String, context: &ItemContext) {
     if !context.summary.is_empty() {
         let _ = write!(text, "\nSummary: {}", context.summary);
     }
+    if let Some(parent) = &context.parent {
+        let _ = write!(text, "\nPart of {}", related_line(parent));
+    }
+    if !context.subtasks.is_empty() || context.subtasks_left_out > 0 {
+        text.push_str("\nSubtasks");
+        if let Some(count) = context.subtask_count {
+            let _ = write!(text, ", {} of {} done", count.done, count.of);
+        }
+        text.push(':');
+    }
+    for part in &context.subtasks {
+        let _ = write!(text, "\n  {}", related_line(part));
+    }
+    left_out(text, "subtasks", context.subtasks_left_out);
+    for blocker in &context.waits_for {
+        let _ = write!(text, "\nWaits for {}", related_line(blocker));
+    }
+    left_out(text, "items it waits for", context.waits_for_left_out);
+    for waiting in &context.holds_back {
+        let _ = write!(text, "\nHolds back {}", related_line(waiting));
+    }
+    left_out(text, "items it holds back", context.holds_back_left_out);
     for hold in &context.holds {
         let _ = write!(text, "\nHold {}: {}", hold.id, hold.text);
     }
@@ -86,6 +97,16 @@ fn context_text(text: &mut String, context: &ItemContext) {
         text.push(')');
     }
     left_out(text, "pull requests", context.pull_requests_left_out);
+    for file in &context.files {
+        let _ = write!(text, "\nAttached by {}: {}", file.by, file_text(file));
+    }
+    if context.files_left_out > 0 {
+        let _ = write!(
+            text,
+            "\n({} files left out; yw file list {item} shows every one)",
+            context.files_left_out
+        );
+    }
     for link in &context.links {
         let _ = write!(text, "\nLink: #{} {} #{}", link.from, link.kind, link.to);
     }
@@ -99,16 +120,49 @@ fn context_text(text: &mut String, context: &ItemContext) {
         text.push_str("\nNotes, newest first:");
     }
     for note in &context.notes {
-        match &note.tracker_author {
-            Some(login) => {
-                let _ = write!(text, "\n  {login} on GitHub: {}", note.text);
-            }
-            None => {
-                let _ = write!(text, "\n  {}: {}", note.author, note.text);
-            }
-        }
+        note_text(text, note);
     }
     left_out(text, "older notes", context.notes_left_out);
+}
+
+/// A note with its number, which `yw note` and `yw react` name it by, the reactions to it and the
+/// files it shows.
+fn note_text(text: &mut String, note: &ItemNote) {
+    let _ = match &note.tracker_author {
+        Some(login) => write!(text, "\n  note {}, {login} on GitHub", note.id),
+        None => write!(text, "\n  note {}, {}", note.id, note.author),
+    };
+    if note.edited_at.is_some() {
+        text.push_str(", edited");
+    }
+    let _ = write!(text, ": {}", note.text);
+    let reactions: Vec<String> = (note.reactions.iter())
+        .map(|given| {
+            let by: Vec<&str> = given.by.iter().map(Handle::as_str).collect();
+            format!("{}: {}", given.reaction, by.join(", "))
+        })
+        .collect();
+    if !reactions.is_empty() {
+        let _ = write!(text, "\n    {}", reactions.join("; "));
+    }
+    for file in &note.files {
+        let _ = write!(text, "\n    with {}", file_text(file));
+    }
+}
+
+/// One line for an item another one relates to: `#12 gh:acme/api#4 Fix billing [open]`, saying so
+/// when its tracker closed it.
+fn related_line(item: &RelatedItem) -> String {
+    let mut line = format!("#{}", item.id);
+    if let Some(reference) = &item.external_ref {
+        let _ = write!(line, " {reference}");
+    }
+    let _ = write!(line, " {} [{}", item.title, status_word(item.status));
+    if item.closed {
+        line.push_str(", closed in the tracker");
+    }
+    line.push(']');
+    line
 }
 
 fn left_out(text: &mut String, what: &str, count: usize) {
@@ -135,6 +189,11 @@ pub async fn edit(args: EditArgs, ctx: &Context) -> Result<(), Failure> {
         environment: args.environment.map(|given| given.0),
         work_type: args.work_type.map(|given| given.0),
         summary: args.summary,
+        parent: match args.parent {
+            Some(OrNone(Some(parent))) => Some(Some(connection.resolve(&parent).await?)),
+            Some(OrNone(None)) => Some(None),
+            None => None,
+        },
         reason: args.reason,
     };
     let edited = connection
@@ -226,6 +285,7 @@ pub async fn hold(args: HoldArgs, ctx: &Context) -> Result<(), Failure> {
     let request = HoldRequest {
         until,
         text: args.text,
+        key: None,
     };
     let recorded = connection
         .client
@@ -269,28 +329,6 @@ pub async fn lift(args: LiftArgs, ctx: &Context) -> Result<(), Failure> {
         .map_err(|error| connection.failed(error))?;
     ctx.printer.show(&lifted, || {
         format!("Lifted hold {} of #{}.", lifted.hold, lifted.item)
-    });
-    Ok(())
-}
-
-/// Adds a note to an item.
-///
-/// # Errors
-/// The [`Failure`] of the call.
-pub async fn note(args: NoteArgs, ctx: &Context) -> Result<(), Failure> {
-    let connection = ctx.connect().await?;
-    let item = connection.resolve(&args.key).await?;
-    let request = NoteRequest {
-        text: args.text,
-        publish: args.publish,
-    };
-    let noted = connection
-        .client
-        .note(item, &request)
-        .await
-        .map_err(|error| connection.failed(error))?;
-    ctx.printer.show(&noted, || {
-        format!("Noted on #{item} (note {}).", noted.note.id)
     });
     Ok(())
 }
@@ -406,6 +444,37 @@ pub async fn link(args: LinkArgs, ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Takes back how an item relates to another, for a reason.
+///
+/// # Errors
+/// The [`Failure`] of the call.
+pub async fn unlink(args: UnlinkArgs, ctx: &Context) -> Result<(), Failure> {
+    let connection = ctx.connect().await?;
+    let item = connection.resolve(&args.key).await?;
+    let other = connection.resolve(&args.other).await?;
+    let request = UnlinkRequest {
+        to: other,
+        kind: args.kind,
+        reason: args.reason,
+    };
+    let unlinked = connection
+        .client
+        .unlink(item, &request)
+        .await
+        .map_err(|error| connection.failed(error))?;
+    ctx.printer.show(&unlinked, || {
+        if unlinked.removed {
+            format!("Took back #{item} {} #{other}.", request.kind)
+        } else {
+            format!(
+                "Nothing changed: #{item} has no {} link to #{other}.",
+                request.kind
+            )
+        }
+    });
+    Ok(())
+}
+
 /// Shows a page of an item's history, newest first.
 ///
 /// # Errors
@@ -419,17 +488,7 @@ pub async fn history(args: HistoryArgs, ctx: &Context) -> Result<(), Failure> {
         .await
         .map_err(|error| connection.failed(error))?;
     ctx.printer.show(&history, || {
-        let mut lines: Vec<String> = history
-            .events
-            .iter()
-            .map(|event| {
-                format!(
-                    "{} {}",
-                    crate::commands::slot::clock(event.at),
-                    event.kind.name()
-                )
-            })
-            .collect();
+        let mut lines: Vec<String> = history.events.iter().map(event_line).collect();
         if lines.is_empty() {
             lines.push("No more history.".to_owned());
         }
@@ -441,6 +500,17 @@ pub async fn history(args: HistoryArgs, ctx: &Context) -> Result<(), Failure> {
         lines.join("\n")
     });
     Ok(())
+}
+
+/// One line for an event of an item's history, saying so when only a newer yw reads the event.
+fn event_line(event: &HistoryEvent) -> String {
+    let when = crate::commands::slot::clock(event.at());
+    match event {
+        HistoryEvent::Known(_) => format!("{when} {}", event.name()),
+        HistoryEvent::Newer(_) => {
+            format!("{when} {} (a newer yw reads what it says)", event.name())
+        }
+    }
 }
 
 #[cfg(test)]

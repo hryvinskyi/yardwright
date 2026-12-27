@@ -1,0 +1,123 @@
+// @ts-check
+/**
+ * What is known of an item, in its window: its facts, its pull requests, the evidence that its work
+ * holds, and its history.
+ */
+
+import { Anchor, AreaTag, Block, Hidden, Linked, Reference, When, Who } from './kanban-parts.js';
+import { Parent } from './kanban-relations-view.js';
+import { h } from './preact.js';
+
+/** @typedef {import('./kanban-parts.js').Children} Children */
+/** @typedef {import('./kanban-item.js').Item} Item */
+/** @typedef {import('./kanban-cards.js').Card} Card */
+
+/** @param {{ name: string, children: Children }} props */
+const Fact = ({ name, children }) => h('div', {}, h('dt', { class: 'label' }, name), h('dd', {}, children));
+
+/** @param {{ kanban: import('./kanban-store.js').Kanban, item: Item, card: Card | null, writable: boolean, now: Date }} props */
+export function Facts({ kanban, item, card, writable, now }) {
+  const { holding } = item;
+  return h(
+    'dl',
+    { class: 'item-facts' },
+    h(Fact, { name: 'Stage', children: item.stage }),
+    item.parent === null ? null : h(Fact, { name: 'Part of', children: h(Parent, { kanban, item, writable }) }),
+    holding.kind === 'held'
+      ? h(Fact, {
+        name: 'Held by',
+        children: [
+          h(Who, { person: holding.holder }),
+          h('a', { class: 'lnk faint', href: holding.href }, 'since ', h(When, { at: holding.since, now }), ' on ', h('span', { class: 'mono' }, holding.host)),
+        ],
+      })
+      : null,
+    h(Fact, {
+      name: card?.claim === null || card === null ? 'Areas it will touch' : 'Areas',
+      children: (card?.areas ?? item.areas).length === 0
+        ? h('span', { class: 'faint' }, 'None named')
+        : (card?.areas ?? item.areas).map((area) => h(AreaTag, { key: area.full, area })),
+    }),
+    item.details
+      .filter((detail) => detail.value !== null && detail.label !== 'Priority')
+      .map((detail) => h(Fact, { key: detail.label, name: detail.label, children: detail.value })),
+    h(Fact, {
+      name: 'Created by',
+      children: [
+        item.trackerAuthor === null ? h(Who, { person: item.createdBy }) : h('b', {}, item.trackerAuthor),
+        h('span', { class: 'faint' }, h(When, { at: item.created, now })),
+      ],
+    }),
+  );
+}
+
+/**
+ * The pull requests of the item. Whoever works on it by hand records another here, and takes back one
+ * that is still open.
+ * @param {{ kanban: import('./kanban-store.js').Kanban, item: Item, records: boolean }} props
+ */
+export const Pulls = ({ kanban, item: { id, pullRequests }, records }) => (pullRequests.length === 0
+  ? null
+  : h(Block, {
+    title: 'Pull requests',
+    action: records
+      ? h('button', { type: 'button', class: 'mini', onClick: () => kanban.ask('record-pr', id) }, 'Record another…')
+      : null,
+    children: h('ul', { class: 'rowlist' }, pullRequests.map(({ pr, state, deployedTo, conflicts }) => h(
+      'li',
+      { key: pr.title },
+      h(Reference, { named: pr, open: kanban.open }),
+      h('span', { class: `tag${state === 'open' ? ' tag--review' : ''}` }, state),
+      conflicts ? h('span', { class: 'tag tag--bad' }, 'conflicts with its base') : null,
+      deployedTo.length === 0 ? null : h('span', { class: 'r' }, `on ${deployedTo.join(', ')}`),
+      records && state === 'open'
+        ? h(
+          'button',
+          { type: 'button', class: 'mini r', onClick: () => kanban.ask('drop-pr', id, pr.title) },
+          'Take back',
+          h(Hidden, { children: ` ${pr.label}` }),
+          '…',
+        )
+        : null,
+    ))),
+  }));
+
+/** @param {{ item: Item, open: (id: number) => void }} props */
+export const Evidence = ({ item, open }) => (item.evidence.length === 0
+  ? null
+  : h(Block, {
+    title: 'Evidence',
+    children: item.evidence.map(({ by, head, cut }, at) => h(
+      'div',
+      { class: 'evidence', key: at },
+      h(Who, { person: by }),
+      h('pre', { class: 'mono' }, h(Linked, { text: head, open }), cut ? '…' : ''),
+    )),
+  }));
+
+/** @param {{ item: Item, now: Date }} props */
+export const History = ({ item, now }) => (item.history.length === 0
+  ? null
+  : h(
+    'details',
+    { class: 'more-facts' },
+    h('summary', {}, 'History'),
+    h('ul', { class: 'story' }, item.history.map((entry, at) => h(
+      'li',
+      { key: `${entry.at.toISOString()} ${at}` },
+      h('span', { class: 'faint' }, h(When, { at: entry.at, now })),
+      h(
+        'div',
+        {},
+        entry.who === null ? null : h('b', {}, `${entry.who.handle} `),
+        entry.label,
+        entry.reason === null ? null : h('span', { class: 'dim' }, `: ${entry.reason}`),
+        entry.changes.map((change) => h(
+          'p',
+          { class: 'faint', key: change.field },
+          `${change.field}: ${change.before} → ${change.after}`,
+        )),
+      ),
+    ))),
+    item.historyGoesOn ? h('a', { class: 'mini', href: `/ui/items/${item.id}` }, 'The whole history') : null,
+  ));

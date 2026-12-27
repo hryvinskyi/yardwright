@@ -90,6 +90,7 @@ impl Forge {
                 Some(_) => None,
                 None => to_tell.or(told),
             },
+            recorded: pull.end.is_none() && stored.is_some_and(|stored| stored.recorded),
         };
         work.put_forge_pull(run.project, &kept).await?;
         if let Some((source, place)) = &seen.listing {
@@ -152,7 +153,7 @@ fn pr_text(pull: &ForgePull) -> String {
 }
 
 /// The pull request as a claim records it.
-fn pr_of(pull: &ForgePull) -> Result<PrRef, AppError> {
+pub(super) fn pr_of(pull: &ForgePull) -> Result<PrRef, AppError> {
     PrRef::parse(&pr_text(pull)).map_err(|_| {
         AppError::Store(StoreError::Corrupt {
             what: format!(
@@ -216,6 +217,7 @@ mod tests {
                 repo: repo.clone(),
                 number: IssueNumber::new(7).unwrap(),
                 end,
+                draft: false,
                 merged_at: None,
                 updated_at: env.now(),
                 author: None,

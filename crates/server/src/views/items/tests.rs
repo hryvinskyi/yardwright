@@ -3,8 +3,8 @@ use std::collections::BTreeSet;
 use time::macros::datetime;
 
 use yw_domain::handle::Handle;
-use yw_domain::ids::{ItemId, NoteId};
-use yw_domain::item::{ItemStatus, Priority, Stage, Summary, Title};
+use yw_domain::ids::{FileId, ItemId, NoteId};
+use yw_domain::item::{FileName, ItemStatus, Priority, Stage, Summary, Title};
 
 use super::*;
 use crate::views::{ExcludedItemView, ItemView, ReadyItemView};
@@ -43,6 +43,9 @@ fn notes(newest: u64, len: usize) -> Vec<NoteView> {
             text: "n".repeat(len),
             published: false,
             tracker_author: None,
+            edited_at: None,
+            reactions: Vec::new(),
+            files: Vec::new(),
         })
         .collect()
 }
@@ -63,6 +66,7 @@ fn answer(notes: Vec<NoteView>, evidence: Vec<EvidenceView>) -> ItemAnswer {
     ItemAnswer {
         item: item(),
         claim: None,
+        digest: ItemDigest::parse(&"a".repeat(64)).unwrap(),
         context: ContextView {
             stage: Stage::Open,
             severity: None,
@@ -75,10 +79,20 @@ fn answer(notes: Vec<NoteView>, evidence: Vec<EvidenceView>) -> ItemAnswer {
             holds_left_out: 0,
             pull_requests: Vec::new(),
             pull_requests_left_out: 0,
+            parent: None,
+            subtask_count: None,
+            subtasks: Vec::new(),
+            subtasks_left_out: 0,
+            waits_for: Vec::new(),
+            waits_for_left_out: 0,
+            holds_back: Vec::new(),
+            holds_back_left_out: 0,
             links: Vec::new(),
             links_left_out: 0,
             footprints: Vec::new(),
             footprints_left_out: 0,
+            files: Vec::new(),
+            files_left_out: 0,
             evidence,
             evidence_left_out: 0,
             notes,
@@ -129,6 +143,70 @@ fn with_no_note_left_to_leave_out_the_oldest_evidence_goes_next() {
     assert!(left_out > 0 && !kept.is_empty(), "{left_out} {kept:?}");
     let newest: Vec<String> = (left_out + 1..=12).map(|n| format!("{n:03}")).collect();
     assert_eq!(kept, newest, "the newest evidence stays");
+}
+
+#[test]
+fn the_last_files_are_left_out_after_the_evidence_and_the_first_ones_stay() {
+    let mut fitted = answer(Vec::new(), evidence(2, 1_000));
+    fitted.context.files = (1..=50)
+        .map(|n| FileView {
+            id: FileId(n),
+            note: None,
+            name: FileName::parse(&"f".repeat(200)).unwrap(),
+            kind: "text",
+            media_type: "text/plain; charset=utf-8",
+            size: 10,
+            by: handle("bob"),
+            at: datetime!(2026-03-02 09:00:00 UTC),
+        })
+        .collect();
+    fitted.fit(ITEM_ANSWER_LIMIT);
+    let context = &fitted.context;
+    assert!(size(&fitted) <= ITEM_ANSWER_LIMIT, "{}", size(&fitted));
+    assert!(context.evidence.is_empty(), "evidence goes before files");
+    let shown: Vec<u64> = context.files.iter().map(|file| file.id.get()).collect();
+    assert!(!shown.is_empty() && shown.len() < 50, "{shown:?}");
+    let first: Vec<u64> = (1..=50).take(shown.len()).collect();
+    assert_eq!(shown, first);
+    assert_eq!(context.files_left_out, 50 - shown.len());
+}
+
+/// Items `1..=count`, each with the longest title there is.
+fn related(count: u64) -> Vec<RelatedView> {
+    (1..=count)
+        .map(|n| RelatedView {
+            id: ItemId(n),
+            external_ref: None,
+            title: Title::parse(&"t".repeat(200)).unwrap(),
+            status: ItemStatus::Open,
+            closed: false,
+        })
+        .collect()
+}
+
+#[test]
+fn what_an_item_holds_back_is_left_out_before_its_subtasks_and_those_before_what_it_waits_for() {
+    let mut fitted = answer(Vec::new(), Vec::new());
+    fitted.context.waits_for = related(12);
+    fitted.context.subtasks = related(30);
+    fitted.context.holds_back = related(5);
+    fitted.context.subtask_count = Some(SubtaskCountView { done: 0, of: 30 });
+    fitted.fit(ITEM_ANSWER_LIMIT);
+    let context = &fitted.context;
+    assert!(size(&fitted) <= ITEM_ANSWER_LIMIT, "{}", size(&fitted));
+    assert_eq!(context.holds_back.len(), 0);
+    assert_eq!(context.holds_back_left_out, 5);
+    assert_eq!(context.waits_for.len(), 12);
+    let shown: Vec<u64> = context.subtasks.iter().map(|item| item.id.get()).collect();
+    assert!(!shown.is_empty() && shown.len() < 30, "{shown:?}");
+    let first: Vec<u64> = (1..=30).take(shown.len()).collect();
+    assert_eq!(shown, first, "the first in the queue stay");
+    assert_eq!(context.subtasks_left_out, 30 - shown.len());
+    assert_eq!(
+        context.subtask_count.map(|count| count.of),
+        Some(30),
+        "the count is of all of them"
+    );
 }
 
 #[test]

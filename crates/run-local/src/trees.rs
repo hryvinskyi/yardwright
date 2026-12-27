@@ -13,9 +13,17 @@ use thiserror::Error;
 use yw_domain::commit::{CommitSha, CommitShaError};
 use yw_domain::handle::Handle;
 use yw_domain::radar::{BranchName, BranchNameError};
-use yw_run::{PublicationTarget, RunKey, Workplace};
+use yw_run::{Bringing, PublicationTarget, RunKey, Workplace};
 
 use crate::supervise::{CaptureError, NEVER, capture};
+
+mod brought_back;
+mod brought_in;
+mod opened;
+mod published;
+
+pub use brought_back::{Standing, branch_at};
+pub use opened::Closed;
 
 /// How many branches one item may have from attempts before this one.
 const MOST_ATTEMPTS: u32 = 100;
@@ -29,6 +37,19 @@ pub enum TreeError {
     /// Git could not be started.
     #[error("git could not be run: {0}")]
     NotRun(#[from] io::Error),
+    /// The system does not move the tree.
+    #[error("the tree could not be moved: {0}")]
+    NotMoved(#[source] io::Error),
+    /// A tree that left its place cannot go back there: something else is there, or the system does
+    /// not let it.
+    #[error("the tree could not be moved back from {}: {error}", files.display())]
+    NotPutBack {
+        /// Where it is.
+        files: PathBuf,
+        /// What the system said.
+        #[source]
+        error: io::Error,
+    },
     /// Git refused.
     #[error("git {command} failed: {said}")]
     Refused {
@@ -52,6 +73,9 @@ pub enum TreeError {
     /// The worktree no longer matches the state required for this stage.
     #[error("{0}")]
     WorkChanged(&'static str),
+    /// Git said something in a way that is not understood here.
+    #[error("git did not say {0} in a way that can be read")]
+    Unreadable(&'static str),
     /// A remote command exhausted the run's remaining time.
     #[error("the remote git operation ran out of time")]
     RemoteOutOfTime,
@@ -65,12 +89,15 @@ impl TreeError {
     pub const fn diagnostic(&self) -> &'static str {
         match self {
             Self::NotRun(_) => "git could not be run",
+            Self::NotMoved(_) => "it cannot be moved from its place",
+            Self::NotPutBack { .. } => "it cannot be moved back to its place",
             Self::Refused { .. } => "git could not complete its work",
             Self::Commit(_) => "git did not identify a valid commit",
             Self::Branch(_) => "the branch name is invalid",
             Self::Conflict(_) => "the work conflicts with the base",
             Self::NoNameLeft(_) => "the run's branch names are already taken",
             Self::WorkChanged(reason) => reason,
+            Self::Unreadable(_) => "git's answer could not be read",
             Self::RemoteOutOfTime => "the remote git operation ran out of time",
             Self::RemoteStopped => "the remote git operation was stopped",
         }
@@ -239,8 +266,6 @@ impl Trees {
         git(
             tree,
             [
-                "-c",
-                "core.hooksPath=/dev/null",
                 "switch",
                 "--quiet",
                 "--no-track",
@@ -366,6 +391,17 @@ impl Trees {
         Ok((None, base))
     }
 
+    /// The branch `branch` where `base` is one: of the same remote, or of the checkout itself.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot list the remotes.
+    pub fn beside(&self, base: &str, branch: &BranchName) -> Result<String, TreeError> {
+        Ok(match self.split(base)?.0 {
+            Some(remote) => format!("{remote}/{branch}"),
+            None => branch.to_string(),
+        })
+    }
+
     /// The remote a branch published against `base` is pushed to: the one `base` is a branch of,
     /// else `origin`.
     ///
@@ -375,36 +411,25 @@ impl Trees {
         Ok(self.split(base)?.0.unwrap_or_else(|| "origin".to_owned()))
     }
 
-    pub(crate) fn push_urls(&self, base: &str) -> Result<String, TreeError> {
-        let remote = self.remote_of(base)?;
-        git(
-            &self.checkout,
-            ["remote", "get-url", "--push", "--all", "--", &remote],
-        )
-    }
-
-    /// Reads the exact remote ref from the effective push URL.
+    /// Whether the commit `at` does nothing but join `own` and `brought`, in this order: it holds just
+    /// what Git makes of the two in a run's tree. One whose conflicts an agent settled holds its work.
     ///
     /// # Errors
-    /// A git error if the destination or its answer cannot be read.
-    pub fn remote_head(
+    /// [`TreeError`] when git cannot say.
+    pub fn joins(
         &self,
-        base: &str,
-        branch: &BranchName,
-    ) -> Result<Option<CommitSha>, TreeError> {
-        self.remote_ref(&self.push_destination(base)?, branch)
-    }
-
-    /// Reads the proposed branch only at the destination of this publication.
-    ///
-    /// # Errors
-    /// The selected repository or base changed, or Git could not read the branch.
-    pub fn publication_head(
-        &self,
-        base: &str,
-        target: &PublicationTarget,
-    ) -> Result<Option<CommitSha>, TreeError> {
-        self.remote_ref(&self.checked_destination(base, target)?, &target.branch)
+        at: &CommitSha,
+        own: &CommitSha,
+        brought: &CommitSha,
+    ) -> Result<bool, TreeError> {
+        let commit = ["rev-list", "--parents", "--max-count=1", at.as_str()];
+        if git(&self.checkout, commit)? != format!("{at} {own} {brought}") {
+            return Ok(false);
+        }
+        let merged = merge_tree(git_command(&self.checkout), own, brought)
+            .env("GIT_ATTR_SOURCE", own.as_str())
+            .output()?;
+        self.holds(at, &merged)
     }
 
     /// Whether `merge`, at the publication's branch, holds just what Git itself makes of the
@@ -424,14 +449,21 @@ impl Trees {
         let destination = self.checked_destination(base, target)?;
         let branch = format!("refs/heads/{}", target.branch);
         self.fetch(&self.checkout, &destination, &branch)?;
-        let tree = format!("{merge}^{{tree}}");
-        let holds = git(&self.checkout, ["rev-parse", "--verify", "--quiet", &tree])?;
         let merged = self.within_budget(
             merging_as_the_forge_does(&self.checkout, &target.head, brought),
             "merge-tree",
         )?;
+        self.holds(merge, &merged)
+    }
+
+    /// Whether `merge` holds just what Git `merged` when it made that merge again.
+    fn holds(&self, merge: &CommitSha, merged: &Output) -> Result<bool, TreeError> {
         match merged.status.code() {
-            Some(0) => Ok(String::from_utf8_lossy(&merged.stdout).trim() == holds.trim()),
+            Some(0) => {
+                let tree = format!("{merge}^{{tree}}");
+                let held = git(&self.checkout, ["rev-parse", "--verify", "--quiet", &tree])?;
+                Ok(String::from_utf8_lossy(&merged.stdout).trim() == held.trim())
+            }
             // The two conflict, so whatever settled that is a person's.
             Some(1) => Ok(false),
             _ => Err(TreeError::Refused {
@@ -439,141 +471,6 @@ impl Trees {
                 said: "the merge could not be made again".to_owned(),
             }),
         }
-    }
-
-    // Git may expand an already resolved push URL again when used as a read
-    // URL. Ask Git locally in the directory that will run the read.
-    fn require_read_destination(
-        dir: &Path,
-        url: &str,
-        target: &PublicationTarget,
-    ) -> Result<(), TreeError> {
-        let read = git(dir, ["ls-remote", "--get-url", "--", url])?;
-        if !crate::gh::GhForge::push_repository(&read)
-            .is_some_and(|repo| repo.path() == target.repository)
-        {
-            return Err(TreeError::WorkChanged(
-                "the publication read destination changed",
-            ));
-        }
-        Ok(())
-    }
-
-    fn checked_destination(
-        &self,
-        base: &str,
-        target: &PublicationTarget,
-    ) -> Result<String, TreeError> {
-        let url = self.push_destination(base)?;
-        if self.forge_branch(base)? != target.base.as_str()
-            || !crate::gh::GhForge::push_repository(&url)
-                .is_some_and(|repo| repo.path() == target.repository)
-        {
-            return Err(TreeError::WorkChanged(
-                "the publication destination changed",
-            ));
-        }
-        Self::require_read_destination(&self.checkout, &url, target)?;
-        Ok(url)
-    }
-
-    /// Reads the base and proposed head from the same advertisement at the push destination.
-    ///
-    /// # Errors
-    /// The destination is ambiguous, Git failed, or its reply contains duplicate or unexpected refs.
-    pub fn publication_heads(
-        &self,
-        base: &str,
-        target: &PublicationTarget,
-    ) -> Result<(Option<CommitSha>, Option<CommitSha>), TreeError> {
-        let destination = self.checked_destination(base, target)?;
-        let base_ref = format!("refs/heads/{}", target.base);
-        let head_ref = format!("refs/heads/{}", target.branch);
-        let invalid =
-            || TreeError::WorkChanged("the remote did not return the exact publication refs");
-        if base_ref == head_ref {
-            return Err(invalid());
-        }
-        let output = self.git_remote(
-            &self.checkout,
-            "ls-remote",
-            [
-                "ls-remote",
-                "--refs",
-                "--",
-                &destination,
-                &base_ref,
-                &head_ref,
-            ],
-        )?;
-        let (mut current_base, mut current_head) = (None, None);
-        for line in output.lines() {
-            let (sha, reference) = line.split_once('\t').ok_or_else(invalid)?;
-            let slot = if reference == base_ref {
-                &mut current_base
-            } else if reference == head_ref {
-                &mut current_head
-            } else {
-                return Err(invalid());
-            };
-            if slot.is_some() || !matches!(sha.len(), 40 | 64) {
-                return Err(invalid());
-            }
-            *slot = Some(CommitSha::parse(sha)?);
-        }
-        Ok((current_base, current_head))
-    }
-
-    fn push_destination(&self, base: &str) -> Result<String, TreeError> {
-        let urls = self.push_urls(base)?;
-        let mut lines = urls.lines();
-        lines
-            .next()
-            .filter(|_| lines.next().is_none())
-            .map(str::to_owned)
-            .ok_or(TreeError::WorkChanged(
-                "the publication requires a single push destination",
-            ))
-    }
-
-    fn remote_ref(
-        &self,
-        destination: &str,
-        branch: &BranchName,
-    ) -> Result<Option<CommitSha>, TreeError> {
-        let exact = format!("refs/heads/{branch}");
-        let output = self.git_remote(
-            &self.checkout,
-            "ls-remote",
-            ["ls-remote", "--refs", "--", destination, &exact],
-        )?;
-        if output.is_empty() {
-            return Ok(None);
-        }
-        let (sha, reference) = output.split_once('\t').ok_or(TreeError::WorkChanged(
-            "the remote did not return the exact publication ref",
-        ))?;
-        if reference != exact || !matches!(sha.len(), 40 | 64) {
-            return Err(TreeError::WorkChanged(
-                "the remote did not return the exact publication ref",
-            ));
-        }
-        Ok(Some(CommitSha::parse(sha)?))
-    }
-
-    /// Checks every outgoing commit message for references that act on issues or claim authors.
-    ///
-    /// # Errors
-    /// A git error when the range cannot be read or contains a disallowed message.
-    pub fn verify_messages(&self, place: &Workplace, head: &CommitSha) -> Result<(), TreeError> {
-        let range = format!("{}..{head}", place.base);
-        let messages = git(&place.tree, ["log", "--format=%B", &range])?;
-        if yw_run::has_disallowed_commit_text(&messages) {
-            return Err(TreeError::WorkChanged(
-                "an outgoing commit uses a closing directive or an attribution trailer",
-            ));
-        }
-        Ok(())
     }
 
     /// The name of the branch `base` is on the forge.
@@ -586,7 +483,7 @@ impl Trees {
 
     /// Puts the work of `tree` on top of `base` as it is now. Answers the commit it went onto when
     /// that moved the work, and none when the work was on top of it already. On a conflict the tree
-    /// is left as it was before. The repository's hooks do not run, as for a commit.
+    /// is left as it was before.
     ///
     /// # Errors
     /// [`TreeError::Conflict`] naming the files, or [`TreeError`] when git cannot do it.
@@ -601,15 +498,21 @@ impl Trees {
             &place.tree,
             ["rev-parse", "--verify", &format!("{base}^{{commit}}")],
         )?)?;
-        self.rebase_onto(place, head, onto)
+        self.rebase_onto(place, head, onto, &[])
     }
 
+    /// Puts the work on top of `base` as the remote has it now, for a push to the `target`. A commit
+    /// made for that refers to `issues`.
+    ///
+    /// # Errors
+    /// [`TreeError::Conflict`] naming the files, or [`TreeError`] when git cannot do it.
     pub(crate) fn rebase_for_push(
         &self,
         place: &Workplace,
         head: &CommitSha,
         base: &str,
         target: Option<&PublicationTarget>,
+        issues: &[u64],
     ) -> Result<Option<CommitSha>, TreeError> {
         let branch = BranchName::parse(self.forge_branch(base)?)?;
         let destination = match target {
@@ -634,7 +537,7 @@ impl Trees {
             }
             self.fetch(&place.tree, &destination, onto.as_str())?;
         }
-        self.rebase_onto(place, head, onto)
+        self.rebase_onto(place, head, onto, issues)
     }
 
     fn rebase_onto(
@@ -642,6 +545,7 @@ impl Trees {
         place: &Workplace,
         head: &CommitSha,
         onto: CommitSha,
+        issues: &[u64],
     ) -> Result<Option<CommitSha>, TreeError> {
         self.require_at(place, head)?;
         let tree = &place.tree;
@@ -656,16 +560,27 @@ impl Trees {
         if git(tree, ["merge-base", head.as_str(), onto.as_str()])? == onto.as_str() {
             return Ok(Some(onto));
         }
-        let rebased = run(
+        // A rebase leaves a merge out, and what was settled in it with it.
+        if !git(
             tree,
             [
-                "-c",
-                "core.hooksPath=/dev/null",
-                "rebase",
-                "--quiet",
-                onto.as_str(),
+                "rev-list",
+                "--merges",
+                "--max-count=1",
+                &format!("{onto}..{head}"),
             ],
-        )?;
+        )?
+        .is_empty()
+        {
+            let conflicts = self.bring_in(place, &Bringing::of_base(onto.clone()), issues)?;
+            if conflicts.is_empty() {
+                return Ok(Some(onto));
+            }
+            self.undo_merge(place)?;
+            let files = conflicts.into_iter().map(|conflict| conflict.file);
+            return Err(TreeError::Conflict(files.collect()));
+        }
+        let rebased = run(tree, ["rebase", "--quiet", onto.as_str()])?;
         if !rebased.status.success() {
             let files = git(tree, ["diff", "--name-only", "--diff-filter=U"])?;
             git(tree, ["rebase", "--abort"])?;
@@ -674,76 +589,6 @@ impl Trees {
             ));
         }
         Ok(Some(onto))
-    }
-
-    /// Pushes the branch of `tree` to the remote of `base`, `origin` when `base` is no remote's,
-    /// replacing what an earlier push of it left there and nothing anybody else pushed.
-    ///
-    /// Only the hooks in the repository's own git directory run, where no branch can put one: a
-    /// hook among the files of the tree may be the agent's, and it would run with the person's
-    /// access to the remote.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git does not push.
-    pub(crate) fn push(
-        &self,
-        place: &Workplace,
-        head: &CommitSha,
-        base: &str,
-        expected_remote: Option<&CommitSha>,
-        target: Option<&PublicationTarget>,
-    ) -> Result<(), TreeError> {
-        let remote = self.remote_of(base)?;
-        let branch = &place.branch;
-        let tree = &place.tree;
-        if branch.as_str() == self.forge_branch(base)? {
-            return Err(TreeError::WorkChanged(
-                "the assigned branch is the base branch",
-            ));
-        }
-        let common = PathBuf::from(git(
-            tree,
-            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        )?);
-        let hooks = format!("core.hooksPath={}", common.join("hooks").display());
-        let destination = format!("refs/heads/{branch}");
-        let expected = expected_remote.map_or("", CommitSha::as_str);
-        self.require_at(place, head)?;
-
-        // Resolve the same named remote in the directory where Git will push.
-        // Passing a URL here would change the remote seen by pre-push hooks
-        // and let Git apply URL rewrites again to the resolved destination.
-        if let Some(target) = target {
-            self.checked_destination(base, target)?;
-            let local = git(
-                tree,
-                ["remote", "get-url", "--push", "--all", "--", &remote],
-            )?;
-            if local.lines().count() != 1
-                || !crate::gh::GhForge::push_repository(&local)
-                    .is_some_and(|repo| repo.path() == target.repository)
-                || target.branch != *branch
-                || target.head != *head
-            {
-                return Err(TreeError::WorkChanged(
-                    "the worktree publication destination changed",
-                ));
-            }
-        }
-        self.git_remote(
-            tree,
-            "push",
-            [
-                "-c",
-                &hooks,
-                "push",
-                "--quiet",
-                &format!("--force-with-lease={destination}:{expected}"),
-                &remote,
-                &format!("{head}:{destination}"),
-            ],
-        )?;
-        Ok(())
     }
 
     /// `wanted`, or the first of `wanted-2`, `wanted-3`, … that no branch has.
@@ -787,27 +632,19 @@ impl Trees {
     pub fn commit(&self, tree: &Path, message: &str) -> Result<CommitSha, TreeError> {
         git(tree, ["add", "--all"])?;
         if !git(tree, ["status", "--porcelain"])?.is_empty() {
-            git(
-                tree,
-                [
-                    "-c",
-                    "core.hooksPath=/dev/null",
-                    "commit",
-                    "--quiet",
-                    "--message",
-                    message,
-                ],
-            )?;
+            git(tree, ["commit", "--quiet", "--message", message])?;
         }
         Ok(CommitSha::parse(&git(tree, ["rev-parse", "HEAD"])?)?)
     }
 
-    /// Commits remaining work only while the assigned branch is still checked out.
+    /// Commits remaining work only while the assigned branch is still checked out. A merge that yw
+    /// began is undone first: half of one is no work to go on from, and its conflicts would be
+    /// committed with it.
     ///
     /// # Errors
     /// The branch changed or git could not save the work.
     pub fn rescue(&self, place: &Workplace, message: &str) -> Result<CommitSha, TreeError> {
-        self.require_branch(place)?;
+        self.undo_merge(place)?;
         self.commit(&place.tree, message)
     }
 
@@ -977,10 +814,16 @@ fn merging_as_the_forge_does(dir: &Path, own: &CommitSha, brought: &CommitSha) -
         .args(["-c", "merge.renames=true"])
         .args(["-c", "merge.renameLimit=7000"])
         .args(["-c", "merge.directoryRenames=conflict"])
-        .args(["-c", "merge.renormalize=false"])
-        .args(["merge-tree", "--write-tree", "--no-messages"])
-        .args([own.as_str(), brought.as_str()]);
-    command
+        .args(["-c", "merge.renormalize=false"]);
+    merge_tree(command, own, brought)
+}
+
+/// `git`, set up as the caller needs it, asked for the merge of the two commits as a tree.
+fn merge_tree(mut git: Command, own: &CommitSha, brought: &CommitSha) -> Command {
+    git.args(["merge-tree", "--write-tree", "--no-messages"])
+        .args([own.as_str(), brought.as_str()])
+        .stdin(Stdio::null());
+    git
 }
 
 /// Whether the Git of this machine merges two commits without a work tree and without the attributes
@@ -1000,9 +843,18 @@ pub fn remakes_merges() -> io::Result<bool> {
     Ok((numbers.next(), numbers.next()) >= (Some(2), Some(41)))
 }
 
-fn git_command(dir: &Path) -> Command {
+/// Git in `dir`, which asks nobody anything. It starts no upkeep of its own behind a fetch, a commit
+/// or a rebase: that would clear away the record of a worktree that is still being added. No hook
+/// runs unless the command names where its hooks are: a repository may keep them among the files of
+/// the tree, where an agent writes, and git runs one for as little as a look at the tree.
+pub(crate) fn git_command(dir: &Path) -> Command {
     let mut command = Command::new("git");
-    command.arg("-C").arg(dir).env("GIT_TERMINAL_PROMPT", "0");
+    command
+        .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
+        .args(["-c", "core.hooksPath=/dev/null"])
+        .arg("-C")
+        .arg(dir)
+        .env("GIT_TERMINAL_PROMPT", "0");
     command
 }
 

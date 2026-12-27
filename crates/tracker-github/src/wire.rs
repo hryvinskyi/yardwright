@@ -122,6 +122,8 @@ pub(crate) struct WireBase {
 pub(crate) struct WireForgePull {
     pub number: u64,
     pub state: String,
+    #[serde(default)]
+    pub draft: bool,
     pub merged_at: Option<String>,
     pub updated_at: String,
     pub user: Option<WireUser>,
@@ -131,10 +133,13 @@ pub(crate) struct WireForgePull {
     pub mergeable: Option<bool>,
 }
 
-/// What a branch changes against its base: where it left the base, and the files it changed,
-/// which GitHub leaves out of an answer it could not work out.
+/// What a branch changes against its base: how many commits each has that the other does not, where
+/// the branch left the base, and the files it changed, which GitHub leaves out of an answer it could
+/// not work out.
 #[derive(Debug, Deserialize)]
 pub(crate) struct WireBranchCompare {
+    pub ahead_by: u64,
+    pub behind_by: u64,
     pub merge_base_commit: WireCommit,
     pub files: Option<Vec<WireFile>>,
 }

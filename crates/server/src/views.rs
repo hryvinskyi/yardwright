@@ -40,11 +40,16 @@ use yw_domain::session::{AgentLabel, HostName};
 
 use crate::error::ApiError;
 
+pub mod files;
 pub mod items;
 pub mod notify;
 pub mod slots;
 pub mod tracker;
 pub mod worktrees;
+
+/// The answer to a change that leaves nothing to tell: an empty object.
+#[derive(Serialize)]
+pub struct Done {}
 
 /// A JSON answer of this status. A value that cannot be written answers the internal error.
 pub fn reply<T: Serialize>(status: StatusCode, value: &T) -> Response {

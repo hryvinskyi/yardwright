@@ -49,15 +49,18 @@ pub struct RemovedMember {
 /// operator of the service, in one transaction: they are marked removed first, so whatever the
 /// rest of the removal tells other members already treats them as gone; every token of theirs is
 /// revoked and every browser session ended; the token they stored for the outside tracker is
-/// deleted, so nothing is done there in their name; their outside channels go and every notification
-/// still to be sent to them is withdrawn, so nothing more reaches them there; each of their claims is released, its item open again
-/// (`force_released`); their holds on slots end and their places in queues and the offers to them
-/// go, the freed slots offered on (`slot_force_released`); every hold of their worktree pools ends
-/// (`worktree_released`); the removal is recorded (`member_removed`); and yw tells the project,
-/// in one message, what was released. The areas other claims waited for their claims to hand over
-/// move to those claims, and their own claims' waits end with them. Their messages, and every
-/// record that names them, stay. A removed member is no recipient, takes nothing and signs in
-/// nowhere.
+/// deleted, so nothing is done there in their name; the steps of their runs, what was said to those,
+/// what they changed and each story of a change that only the member could read, with its pictures, are
+/// deleted, with what they asked of their machines and the listeners on those; what they follow and
+/// what they read of its news is forgotten; their outside channels go and every notification still
+/// to be sent to them is withdrawn, so nothing more reaches them there; each of their claims is
+/// released, its item open again (`force_released`); their holds on slots end and their places in
+/// queues and the offers to them go, the freed slots offered on (`slot_force_released`); every hold
+/// of their worktree pools ends (`worktree_released`); the removal is recorded (`member_removed`);
+/// and yw tells the project, in one message, what was released. The areas other claims waited for
+/// their claims to hand over move to those claims, and their own claims' waits end with them. Their
+/// messages, and every record that names them, stay. A removed member is no recipient, takes
+/// nothing and signs in nowhere.
 pub struct RemoveMember {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -109,7 +112,10 @@ impl RemoveMember {
         }
         let ui_sessions_ended = work.delete_ui_sessions_of(project, member.id).await?;
         work.delete_channels_of(project, member.id).await?;
+        work.delete_run_steps_of(project, member.id).await?;
+        work.delete_run_orders_of(project, member.id).await?;
         work.delete_tracker_token(project, member.id).await?;
+        work.forget_news_of(project, member.id).await?;
         outbox::block_unfinished(&mut *work, project, member.id, now, MEMBER_REMOVED).await?;
         for notification in work.pending_notifications(project).await? {
             if notification.member == member.id {

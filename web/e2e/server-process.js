@@ -6,6 +6,7 @@
  */
 
 import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -99,8 +100,12 @@ export async function startServer(binary, localMail = false) {
       },
       stdio: ['ignore', 'pipe', 'ignore'],
     });
+    const gone = once(child, 'exit');
     const stop = async () => {
-      child.kill();
+      // Outright, as nothing of the database is kept; and waited for, as a server that still runs
+      // can write a file into the folder while that is being removed.
+      child.kill('SIGKILL');
+      await gone;
       await rm(scratch, { recursive: true, force: true });
     };
     try {

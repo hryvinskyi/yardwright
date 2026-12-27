@@ -1,5 +1,6 @@
 //! A run's rounds with scripts in place of the agents and of `gh`, and real git and checks.
 
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -7,26 +8,42 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
+use yw_domain::item::SendingKey;
 use yw_domain::review::PrRef;
+use yw_domain::run::words::{RunWords, SaidToRun};
 use yw_run::{
-    AgentProgram, AgentSession, Answer, Exit, Failure, Invocation, ItemBrief, Money, Order, Report,
-    Run, Said, Spent, State, Step, Work, read_report, read_review,
+    AgentProgram, AgentSession, Answer, Exit, Failure, FilesAtHand, Invocation, ItemBrief, Limits,
+    Money, Order, Pipeline, Report, Run, Said, Spent, State, Step, TakenUp, Work, read_report,
+    read_review,
 };
 use yw_run_local::{
-    Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Progress, Publisher, Rounds,
-    RunSettings,
+    Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Pictures, Progress, Publisher, Rounds,
+    RunFile, RunSettings, Words,
 };
 
 use crate::publish::{GH, fixture_forge};
 use crate::trees::{Bench, branch, git, key};
 
+#[path = "round_answers.rs"]
+mod round_answers;
+
 #[path = "round_evidence.rs"]
 mod round_evidence;
 
-/// An agent that runs a script, numbering its calls and keeping each prompt and the session it
-/// was told to go on with in `log`. It answers what the script printed: as a review when it was
-/// asked for one. Each call costs a thousandth of a dollar.
+#[path = "round_merges.rs"]
+mod round_merges;
+
+#[path = "round_steps.rs"]
+mod round_steps;
+
+#[path = "views.rs"]
+mod views;
+
+/// An agent that runs a script, numbering its calls and keeping each prompt, the session it was told
+/// to go on with, the kind of its work and the folders it may read in `log`. It answers what the
+/// script printed: as a review when it was asked for one. Each call costs a thousandth of a dollar.
 struct Scripted {
     log: PathBuf,
     script: String,
@@ -45,7 +62,7 @@ impl Scripted {
             .join(HOOKS_SEEN);
         let script = format!(
             "log='{}'\nif [ -f \"$log/hooks\" ]; then touch '{}'; fi\nn=$(( $(cat \"$log/count\" 2>/dev/null || echo 0) + 1 ))\necho $n > \"$log/count\"\n\
-             cat > \"$log/prompt-$n\"\necho \"$1\" > \"$log/session-$n\"\ncase $n in\n{cases}\nesac\n",
+             cat > \"$log/prompt-$n\"\necho \"$1\" > \"$log/session-$n\"\necho \"$2\" > \"$log/work-$n\"\necho \"$3\" > \"$log/readable-$n\"\ncase $n in\n{cases}\nesac\n",
             log.display(),
             proof.display()
         );
@@ -63,7 +80,21 @@ impl Scripted {
     }
 
     fn session(&self, call: u32) -> String {
-        fs::read_to_string(self.log.join(format!("session-{call}")))
+        self.told(&format!("session-{call}"))
+    }
+
+    /// What it was allowed to do.
+    fn work(&self, call: u32) -> String {
+        self.told(&format!("work-{call}"))
+    }
+
+    /// The folders outside its tree that it was let read, one in a line.
+    fn readable(&self, call: u32) -> String {
+        self.told(&format!("readable-{call}"))
+    }
+
+    fn told(&self, name: &str) -> String {
+        fs::read_to_string(self.log.join(name))
             .unwrap()
             .trim()
             .to_owned()
@@ -83,8 +114,15 @@ impl AgentProgram for Scripted {
         &[]
     }
 
-    fn invocation(&self, order: &Order<'_>) -> Invocation {
+    fn invocation(&self, order: &Order<'_>, _options: &[&'static str]) -> Invocation {
         let session = order.work.session().map(|session| session.id.clone());
+        let work = match order.work {
+            Work::Implement { .. } => "implement",
+            Work::Answer { .. } => "answer",
+            Work::Review => "review",
+        };
+        let readable = order.readable.iter();
+        let readable = readable.map(|folder| folder.to_string_lossy());
         Invocation {
             program: "sh".to_owned(),
             arguments: vec![
@@ -92,6 +130,8 @@ impl AgentProgram for Scripted {
                 self.script.clone().into(),
                 "agent".into(),
                 session.unwrap_or_default().into(),
+                work.into(),
+                readable.collect::<Vec<_>>().join("\n").into(),
             ],
             input: order.prompt.to_owned(),
         }
@@ -107,17 +147,16 @@ impl AgentProgram for Scripted {
                 Ok(review) => Said::Reviewed(review),
                 Err(error) => Said::Broken(error.to_string()),
             },
-            Work::Implement { .. } if exit.stdout.trim() == BROKE_OFF => {
+            Work::Implement { .. } | Work::Answer { .. } if exit.stdout.trim() == BROKE_OFF => {
                 Said::Broken(BROKE_OFF.to_owned())
             }
-            Work::Implement { .. } => read_report(exit.stdout.trim()).unwrap_or_else(|_| {
-                Said::Done(Report {
-                    summary: exit.stdout.clone(),
-                    assumptions: Vec::new(),
-                    reply: String::new(),
-                    title: String::new(),
-                })
-            }),
+            Work::Implement { .. } | Work::Answer { .. } => read_report(exit.stdout.trim())
+                .unwrap_or_else(|_| {
+                    Said::Done(Report {
+                        summary: exit.stdout.clone(),
+                        ..Report::default()
+                    })
+                }),
         };
         Answer {
             session: Some(AgentSession {
@@ -139,6 +178,59 @@ const WRONG_THEN_RIGHT: &str = "1) echo 'fn refund() { charge() }' > refund.rs; 
 const APPROVE: &str = r#"*) echo '{"verdict":"approve","findings":[]}' ;;"#;
 const REVISE: &str = r#"echo '{"verdict":"revise","findings":[{"file":"refund.rs","line":1,"problem":"name the rule"}]}' ;;"#;
 
+/// What the person who runs it says, once the run comes to a state. That the run wrote it down is
+/// lost on the way the first time, as when its process ends right after.
+#[derive(Default)]
+struct Desk {
+    says: RefCell<Option<(State, SaidToRun)>>,
+    /// How many times the run comes to that state before they say it.
+    later: Cell<u32>,
+    waits: RefCell<Option<SaidToRun>>,
+    lost: Cell<bool>,
+    /// Raised while the run asks what they said, as by a person who stops it just then.
+    stops: RefCell<Option<Arc<AtomicBool>>>,
+}
+
+impl Desk {
+    fn says_at(&self, state: State, text: &str) {
+        let said = SaidToRun {
+            key: SendingKey::parse("w-1").unwrap(),
+            text: RunWords::parse(text).unwrap(),
+        };
+        self.says.replace(Some((state, said)));
+    }
+
+    fn comes_to(&self, state: &State) {
+        let mut says = self.says.borrow_mut();
+        if says.as_ref().is_none_or(|(at, _)| at != state) {
+            return;
+        }
+        if let Some(later) = self.later.get().checked_sub(1) {
+            self.later.set(later);
+        } else {
+            self.waits.replace(says.take().map(|(_, said)| said));
+        }
+    }
+}
+
+impl Words for Desk {
+    fn waiting(&self) -> Option<SaidToRun> {
+        let waits = self.waits.borrow().clone();
+        if waits.is_some()
+            && let Some(stop) = &*self.stops.borrow()
+        {
+            stop.store(true, Ordering::Relaxed);
+        }
+        waits
+    }
+
+    fn written_down(&self, key: &SendingKey) {
+        if self.lost.replace(true) {
+            self.waits.borrow_mut().take_if(|said| said.key == *key);
+        }
+    }
+}
+
 struct Factory {
     bench: Bench,
     gh: PathBuf,
@@ -147,8 +239,16 @@ struct Factory {
     settings: RunSettings,
     /// Raised by the work itself once the run reaches this state, as a person's stop would be.
     stop_at: Option<State>,
+    /// Whether the person stops the run while it asks what they said.
+    stops_when_asked: bool,
     /// Whether yw's hooks ran for the run.
     hooks: bool,
+    desk: Desk,
+    /// The commit its work begins at, when it has a pull request already.
+    began_at: Option<CommitSha>,
+    shown: Option<CommitSha>,
+    /// The files of its item.
+    files: Option<FilesAtHand>,
 }
 
 impl Factory {
@@ -158,12 +258,12 @@ impl Factory {
         fs::create_dir(&tools).unwrap();
         let gh = tools.join("gh");
         fs::write(&gh, GH).unwrap();
-        Command::new("chmod").arg("+x").arg(&gh).status().unwrap();
+        make_executable(&gh);
         let logs = bench.dir.path().join("agents");
-        let settings = RunSettings::parse(&format!(
+        let file = RunFile::parse(&format!(
             "[run]\nrounds = {rounds}\ncommands = [\"cargo fmt\"]\n[[run.checks]]\nname = \"tests\"\ncommand = \"grep -q skip_zero refund.rs\"\n"
-        ))
-        .unwrap();
+        ));
+        let settings = file.unwrap().settings;
         Self {
             implementer: Scripted::new(logs.join("implementer"), implementer),
             reviewer: Scripted::new(logs.join("reviewer"), reviewer),
@@ -171,7 +271,12 @@ impl Factory {
             gh,
             settings,
             stop_at: None,
+            stops_when_asked: false,
             hooks: true,
+            desk: Desk::default(),
+            began_at: None,
+            shown: None,
+            files: None,
         }
     }
 
@@ -181,23 +286,21 @@ impl Factory {
     }
 
     fn work_with(&self, checkpoint: impl FnMut(&Progress)) -> Progress {
+        self.go_on(self.prepared(Pipeline::feature()), checkpoint)
+    }
+
+    /// A run that follows `pipeline`, with its tree made ready.
+    fn prepared(&self, pipeline: &Pipeline) -> Progress {
         let place = self
             .bench
             .trees
             .make(&key("r-1"), &branch(), &self.settings.base)
             .unwrap();
         let run = Run::new(key("r-1"), ItemId(42), self.settings.limits)
+            .following(pipeline.clone())
             .after(Step::Prepared(place), Spent::default())
             .unwrap();
-        let progress = Progress {
-            run,
-            session: None,
-            summary: String::new(),
-            assumptions: Vec::new(),
-            reply: String::new(),
-            title: String::new(),
-        };
-        self.go_on(progress, checkpoint)
+        not_begun(run)
     }
 
     /// The run's work from where `progress` stands to where it stops.
@@ -205,6 +308,9 @@ impl Factory {
         let own = |name: &str| std::env::var_os(name);
         let grace = Duration::from_secs(1);
         let stop = Arc::new(AtomicBool::new(false));
+        if self.stops_when_asked {
+            self.desk.stops.replace(Some(Arc::clone(&stop)));
+        }
         let agents = Agents::new(Environment::new(&own, &[]), grace, Arc::clone(&stop));
         let checker = Checker::new(Environment::new(&own, &[]), grace, Arc::clone(&stop))
             .trying_again_after(vec![Duration::from_millis(10); 2]);
@@ -226,15 +332,21 @@ impl Factory {
             settings: &self.settings,
             records: &records,
             stop: &stop,
+            words: &self.desk,
+            began_at: self.began_at.as_ref(),
+            shown: self.shown.as_ref(),
+            home: Path::new("/home/alice"),
         };
         let item = ItemBrief {
             id: ItemId(42),
             title: "Skip refunds of zero",
             text: "Refunds of zero are charged.",
+            files: self.files.as_ref(),
         };
         rounds
             .work(&item, progress, &mut |progress| {
                 checkpoint(progress);
+                self.desk.comes_to(progress.run.state());
                 if Some(progress.run.state()) == self.stop_at.as_ref() {
                     stop.store(true, Ordering::Relaxed);
                 }
@@ -249,6 +361,42 @@ impl Factory {
 
     fn tree(&self) -> PathBuf {
         self.bench.dir.path().join("runs/r-1")
+    }
+
+    /// Somebody adds a commit of their own to the work.
+    fn somebody_commits(&self) {
+        let tree = self.tree();
+        fs::write(tree.join("extra.rs"), "fn extra() {}\n").unwrap();
+        git(&tree, &["add", "extra.rs"]);
+        let no_hooks = "core.hooksPath=/dev/null";
+        git(
+            &tree,
+            &["-c", no_hooks, "commit", "-m", "Add another change"],
+        );
+    }
+}
+
+fn make_executable(file: &Path) {
+    let made = Command::new("chmod").arg("+x").arg(file).status();
+    assert!(made.unwrap().success());
+}
+
+/// `run` before any agent worked on it.
+fn not_begun(run: Run) -> Progress {
+    Progress {
+        run,
+        session: None,
+        title: String::new(),
+        why: String::new(),
+        changes: Vec::new(),
+        summary: String::new(),
+        assumptions: Vec::new(),
+        reply: String::new(),
+        replies: 0,
+        by_template: None,
+        pictures: Pictures::default(),
+        views: Vec::new(),
+        no_views: String::new(),
     }
 }
 
@@ -351,6 +499,136 @@ fn work_that_fails_its_checks_goes_back_to_the_same_session() {
     assert!(factory.implementer.prompt(2).contains("## tests"));
 }
 
+/// An agent that changes its work again when it is asked a second time.
+const RIGHT_THEN_THE_BUTTON: &str = "1) echo 'fn refund() { skip_zero() }' > refund.rs; echo 'Skipped refunds of zero.' ;;\n\
+     *) echo '// one button' >> refund.rs; echo 'Kept the button.' ;;";
+
+#[test]
+fn work_changed_as_a_person_said_during_its_review_is_reviewed_again() {
+    let factory = Factory::new(RIGHT_THEN_THE_BUTTON, APPROVE, 0);
+    factory.desk.later.set(1);
+    factory
+        .desk
+        .says_at(State::Reviewing, "Keep the old button.");
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(
+        (factory.implementer.calls(), factory.reviewer.calls()),
+        (2, 2)
+    );
+    assert!(!factory.reviewer.prompt(1).contains("+// one button"));
+    assert!(factory.reviewer.prompt(2).contains("+// one button"));
+}
+
+#[test]
+fn what_a_person_says_waits_once_no_agent_may_start_and_the_approved_work_is_published() {
+    let mut factory = Factory::new(RIGHT_THEN_THE_BUTTON, APPROVE, 0);
+    factory.settings.limits =
+        Limits::new(time::Duration::hours(1), 0, Some(Money::from_micros(2000))).unwrap();
+    factory.desk.later.set(1);
+    factory
+        .desk
+        .says_at(State::Reviewing, "Keep the old button.");
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(factory.implementer.calls(), 1);
+    assert_eq!(progress.run.told(), []);
+    assert!(factory.desk.waiting().is_some());
+}
+
+#[test]
+fn a_run_stopped_while_it_asks_leaves_what_was_said_where_it_waits() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    factory.stops_when_asked = true;
+    factory
+        .desk
+        .says_at(State::Checking, "Keep the old button.");
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), State::Stopped);
+    assert_eq!(progress.run.told(), []);
+    assert!(factory.desk.waiting().is_some());
+}
+
+#[test]
+fn a_question_on_a_published_run_is_answered_in_a_tree_made_ready_again_and_changes_nothing() {
+    let mut factory = Factory::new(
+        "1) echo 'fn refund() { skip_zero() }' > refund.rs; echo 'Skipped refunds of zero.' ;;\n\
+         *) echo '{\"summary\":\"Nothing.\",\"assumptions\":[],\"questions\":[],\"reply\":\"The button had no use.\"}' ;;",
+        APPROVE,
+        0,
+    );
+    let mut progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    let ready = factory.bench.dir.path().join("ready");
+    factory.settings.prepare = vec![CheckCommand {
+        name: "dependencies".to_owned(),
+        command: format!(
+            "grep -q skip_zero refund.rs && echo ready >> '{}'",
+            ready.display()
+        ),
+    }];
+    let head = CommitSha::parse(&git(&factory.tree(), &["rev-parse", "HEAD"])).unwrap();
+    factory.began_at = Some(head);
+    let place = progress.run.workplace().unwrap().clone();
+    let why = SaidToRun {
+        key: SendingKey::parse("w-1").unwrap(),
+        text: RunWords::parse("Why is the button gone?").unwrap(),
+    };
+    progress.run = progress
+        .run
+        .after(
+            Step::TakenUp(Box::new(TakenUp {
+                place,
+                said: Some(why.clone()),
+                brings: None,
+            })),
+            Spent::default(),
+        )
+        .unwrap();
+
+    let progress = factory.go_on(progress, |_| {});
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(progress.run.unfinished(), None);
+    assert_eq!(progress.run.heard(), [why]);
+    assert_eq!(progress.reply, "The button had no use.");
+    assert_eq!(progress.summary.trim(), "Skipped refunds of zero.");
+    assert_eq!(
+        (factory.implementer.calls(), factory.reviewer.calls()),
+        (2, 1)
+    );
+    assert_eq!(read(&ready), "ready\n");
+}
+
+#[test]
+fn what_a_person_says_is_worked_on_once_before_the_review_which_is_told_of_it() {
+    let factory = Factory::new(RIGHT_THEN_THE_BUTTON, APPROVE, 0);
+    factory
+        .desk
+        .says_at(State::Reviewing, "Keep the old button.");
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(
+        (factory.implementer.calls(), factory.reviewer.calls()),
+        (2, 1)
+    );
+    assert_eq!(factory.implementer.session(2), "s-1");
+    let told = factory.implementer.prompt(2);
+    assert_eq!(told.matches("Keep the old button.").count(), 1, "{told}");
+    let review = factory.reviewer.prompt(1);
+    assert_eq!(
+        review.matches("Keep the old button.").count(),
+        1,
+        "{review}"
+    );
+    assert!(review.contains("+// one button"), "{review}");
+    assert_eq!(factory.desk.waiting(), None);
+    let records = fs::read_dir(factory.bench.dir.path().join("records")).unwrap();
+    let of_the_agent = records
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.contains("implementing"));
+    assert_eq!(of_the_agent.count(), 2, "each round keeps its own records");
+}
+
 #[test]
 fn an_agent_that_breaks_off_goes_on_in_its_session_with_what_it_had_changed() {
     let factory = Factory::new(
@@ -391,6 +669,100 @@ fn work_the_reviewer_sends_back_is_fixed_then_reviewed_again() {
             .prompt(2)
             .contains("- `refund.rs:1`: name the rule")
     );
+}
+
+/// An agent's answer that says why the change is made and what it brings.
+const TELLS_WHY: &str = r#"echo '{"title":"Skip refunds of zero","why":"They cost a fee.","changes":["Refunds of zero are free."],"summary":"Skipped them.","assumptions":[],"questions":[],"reply":""}'"#;
+
+#[test]
+fn a_commit_bears_the_title_of_the_item_when_the_implementers_names_a_directory_of_the_machine() {
+    let said = TELLS_WHY.replace("Skip refunds of zero", "修复/home/alice/refund.rs");
+    let mut factory = Factory::new(
+        &format!("*) echo 'fn refund() {{ skip_zero() }}' > refund.rs; {said} ;;"),
+        APPROVE,
+        0,
+    );
+    factory.settings.describe = true;
+    assert_eq!(*factory.work().run.state(), published());
+    assert_eq!(
+        git(
+            &factory.bench.remote,
+            &["log", "-1", "--format=%s", "alice/42-refund"]
+        ),
+        "Skip refunds of zero"
+    );
+}
+
+#[test]
+fn an_answer_that_tells_no_why_and_no_changes_clears_what_an_earlier_one_told() {
+    let factory = Factory::new(
+        &format!(
+            "1) echo 'fn refund() {{ skip_zero() }}' > refund.rs; {TELLS_WHY} ;;\n*) echo 'Named the rule.' ;;"
+        ),
+        &format!("1) {REVISE}\n{APPROVE}"),
+        1,
+    );
+    let mut told = Vec::new();
+    let progress = factory.work_with(|progress| {
+        if *progress.run.state() == State::Reviewing {
+            told.push((progress.why.clone(), progress.changes.clone()));
+        }
+    });
+    assert_eq!(*progress.run.state(), published());
+    let first = (
+        "They cost a fee.".to_owned(),
+        vec!["Refunds of zero are free.".to_owned()],
+    );
+    assert_eq!(told.first(), Some(&first));
+    assert_eq!(progress.summary, "Named the rule.\n");
+    assert_eq!((progress.why, progress.changes), Default::default());
+}
+
+#[test]
+fn a_run_remembers_whether_its_implementer_was_given_a_template_through_later_rounds() {
+    for (asked_for, exists, given) in [
+        (true, true, true),
+        (true, false, false),
+        (false, true, false),
+    ] {
+        let mut factory = Factory::new(RIGHT, &format!("1) {REVISE}\n{APPROVE}"), 1);
+        factory.settings.pull_request.template = asked_for;
+        if exists {
+            let remote = &factory.bench.remote;
+            fs::write(remote.join("pull_request_template.md"), "## Story\n").unwrap();
+            git(remote, &["add", "."]);
+            git(remote, &["commit", "-q", "-m", "A template"]);
+        }
+        let progress = factory.work();
+        assert_eq!(factory.implementer.calls(), 2);
+        assert_eq!(factory.implementer.prompt(1).contains("## Story"), given);
+        assert_eq!(
+            progress.by_template,
+            Some(given),
+            "{asked_for} and {exists}"
+        );
+    }
+}
+
+#[test]
+fn a_journal_from_before_the_why_was_told_is_read_as_one_that_does_not_know() {
+    let limits = RunFile::parse("[[run.checks]]\nname = \"tests\"\ncommand = \"true\"\n")
+        .unwrap()
+        .settings
+        .limits;
+    let run = Run::new(key("r-1"), ItemId(42), limits);
+    let told = Progress {
+        why: "They cost a fee.".to_owned(),
+        changes: vec!["Refunds of zero are free.".to_owned()],
+        by_template: Some(true),
+        ..not_begun(run.clone())
+    };
+    let mut written = serde_json::to_value(told).unwrap();
+    for field in ["why", "changes", "by_template"] {
+        assert!(written.as_object_mut().unwrap().remove(field).is_some());
+    }
+    let read: Progress = serde_json::from_value(written).unwrap();
+    assert_eq!(read, not_begun(run));
 }
 
 #[test]
@@ -449,7 +821,10 @@ fn work_that_asks_waits_for_the_answer_with_nothing_checked() {
     let State::WaitingForAnswer(questions) = progress.run.state() else {
         panic!("{:?}", progress.run.state())
     };
-    assert_eq!(questions.all(), ["Is a refund of zero charged a fee?"]);
+    assert_eq!(
+        questions.to_string(),
+        "1. Is a refund of zero charged a fee?\n"
+    );
     assert_eq!(progress.run.checks(), None);
     assert_eq!(progress.run.fixes(), 0);
     assert_eq!(

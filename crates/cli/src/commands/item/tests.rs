@@ -28,6 +28,7 @@ fn a_pull_request_names_where_its_merge_was_deployed_and_an_outside_note_its_git
     let mut text = String::new();
     context_text(
         &mut text,
+        ItemId(12),
         &context(&["production", "staging"], Some("dave-gh")),
     );
     assert!(
@@ -40,10 +41,31 @@ fn a_pull_request_names_where_its_merge_was_deployed_and_an_outside_note_its_git
     );
 
     let mut text = String::new();
-    context_text(&mut text, &context(&[], None));
+    context_text(&mut text, ItemId(12), &context(&[], None));
     assert!(
         text.contains("Pull request acme/widgets#7 (merged)"),
         "{text}"
     );
     assert!(text.contains("alice: Seen on the export too."), "{text}");
+}
+
+#[test]
+fn a_line_of_history_says_when_only_a_newer_yw_reads_the_event() {
+    let line = |kind: &str, payload: serde_json::Value| {
+        let event = serde_json::from_value(json!({
+            "id": 12, "at": "2026-03-02T09:00:00Z", "kind": kind, "payload": payload,
+            "members": {"2": "alice"}
+        }));
+        event_line(&event.unwrap())
+    };
+    let known = line(
+        "item_moved",
+        json!({"item": 7, "by": 2, "reason": "sooner", "before": "V", "after": "F"}),
+    );
+    assert!(known.ends_with(" item_moved"), "{known}");
+    let newer = line("item_praised", json!({"item": 7}));
+    assert!(
+        newer.ends_with(" item_praised (a newer yw reads what it says)"),
+        "{newer}"
+    );
 }

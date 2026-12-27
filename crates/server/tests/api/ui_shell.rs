@@ -8,6 +8,8 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use time::Duration;
 
+use yw_server::ui::{RAIL_COOKIE, SESSION_COOKIE, THEME_COOKIE};
+
 use crate::support::{Person, World, two_repositories};
 use crate::ui_support::{Page, claim, fetch, sign_in, team};
 
@@ -67,15 +69,10 @@ async fn every_screen_answers_in_the_frame_with_its_own_entry_current() {
             assert_eq!(current, 0, "Search is no entry of the navigation");
         } else {
             assert_eq!(current, 1, "{path}");
-            assert!(
-                page.text
-                    .contains(&format!(r#"<a href="{path}" aria-current="page">"#)),
-                "{path}: {}",
-                page.text
-            );
+            assert!(page.is_at(path), "{path}: {}", page.text);
         }
         assert!(
-            page.text.contains(r#"<p class="pal__hint" data-palette-failed hidden>The search did not answer. Press Enter to search on its page.</p></div>"#),
+            page.text.contains(r#"<div data-palette-failed hidden><p class="pal__hint" role="status">The search did not answer.</p>"#),
             "the palette has words for a search that fails, hidden until it does"
         );
         assert!(page.text.contains(r#"<div class="notices">"#));
@@ -232,14 +229,20 @@ async fn the_rail_counts_the_claims_the_queue_the_held_areas_and_the_unread_conv
     let browser = sign_in(&world, &alice).await;
     let page = browser.get(&world, "/ui/").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
-    for entry in [
-        r#"<a href="/ui/" aria-current="page">Now<span class="k k--hot">2</span><span class="visually-hidden">waiting</span></a>"#,
-        r#"<a href="/ui/claims">Claims<span class="k">3</span></a>"#,
-        r#"<a href="/ui/queue">Queue<span class="k">3</span></a>"#,
-        r#"<a href="/ui/areas">Areas<span class="k">2 held</span></a>"#,
-        r#"<a href="/ui/inbox">Inbox<span class="k k--hot">2</span><span class="visually-hidden">unread</span></a>"#,
+    for (path, says) in [
+        (
+            "/ui/",
+            r#"Now<span class="k k--hot">2</span><span class="visually-hidden">waiting</span>"#,
+        ),
+        ("/ui/claims", r#"Claims<span class="k">3</span>"#),
+        ("/ui/queue", r#"Queue<span class="k">3</span>"#),
+        ("/ui/areas", r#"Areas<span class="k">2 held</span>"#),
+        (
+            "/ui/inbox",
+            r#"Inbox<span class="k k--hot">2</span><span class="visually-hidden">unread</span>"#,
+        ),
     ] {
-        assert!(page.text.contains(entry), "{entry} in {}", page.text);
+        assert_eq!(page.entry(path), says);
     }
 
     let people = section(&page, "People");
@@ -251,6 +254,52 @@ async fn the_rail_counts_the_claims_the_queue_the_held_areas_and_the_unread_conv
         .unwrap_or_else(|| panic!("{people}"));
     assert!(alices < bobs, "the viewer first: {people}");
     assert!(people.contains(r#"<a href="/ui/claims?who=bob"><span class="av pc-"#));
+}
+
+/// How a page says it is drawn: the opening tag, and the colours the browser paints with first.
+fn drawn(page: &Page) -> (&str, &str) {
+    let between = |from: &str, to: &str| {
+        let (_, rest) = page.text.split_once(from).unwrap();
+        rest.split_once(to).unwrap().0
+    };
+    (
+        between(r#"<html lang="en""#, ">"),
+        between(r#"<meta name="color-scheme" content=""#, "\""),
+    )
+}
+
+#[tokio::test]
+async fn a_page_comes_in_the_colours_and_with_the_rail_its_browser_chose_also_to_sign_in() {
+    let (world, alice, _) = team().await;
+    let browser = sign_in(&world, &alice).await;
+    let as_the_system = ("", "light dark");
+    for (chosen, look) in [
+        (String::new(), as_the_system),
+        (
+            format!("{THEME_COOKIE}=dark"),
+            (r#" data-theme="dark""#, "dark"),
+        ),
+        (
+            format!("{THEME_COOKIE}=light; {RAIL_COOKIE}=folded"),
+            (r#" data-theme="light" data-rail="folded""#, "light"),
+        ),
+        (
+            format!("{THEME_COOKIE}=\"><b>; {RAIL_COOKIE}=1"),
+            as_the_system,
+        ),
+    ] {
+        let signed_in = format!("{}; {chosen}", browser.cookie);
+        let ended = format!("{SESSION_COOKIE}=gone; {chosen}");
+        for (path, cookie, status) in [
+            ("/ui/", &signed_in, StatusCode::OK),
+            ("/ui/login", &chosen, StatusCode::OK),
+            ("/ui/", &ended, StatusCode::UNAUTHORIZED),
+        ] {
+            let page = fetch(&world, Method::GET, path, Some(cookie), None).await;
+            assert_eq!(page.status, status, "{path}: {}", page.text);
+            assert_eq!(drawn(&page), look, "{path} with {chosen}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -273,10 +322,12 @@ async fn a_grant_request_waiting_for_the_viewer_does_not_raise_the_rails_inbox_c
     let browser = sign_in(&world, &alice).await;
     let entry = |n: usize| {
         let hot = if n > 0 { " k--hot" } else { "" };
-        format!(r#"<a href="/ui/inbox">Inbox<span class="k{hot}">{n}</span>"#)
+        format!(
+            r#"Inbox<span class="k{hot}">{n}</span><span class="visually-hidden">unread</span>"#
+        )
     };
     let waiting = browser.get(&world, "/ui/").await;
-    assert!(waiting.text.contains(&entry(0)), "{}", waiting.text);
+    assert_eq!(waiting.entry("/ui/inbox"), entry(0));
     let given = world
         .post(
             &alice,
@@ -286,10 +337,10 @@ async fn a_grant_request_waiting_for_the_viewer_does_not_raise_the_rails_inbox_c
         .await;
     assert_eq!(given.status, StatusCode::CREATED, "{}", given.body);
     let decided = browser.get(&world, "/ui/").await;
-    assert!(
-        decided.text.contains(&entry(1)),
-        "once decided it is a message from a person: {}",
-        decided.text
+    assert_eq!(
+        decided.entry("/ui/inbox"),
+        entry(1),
+        "once decided it is a message from a person"
     );
 }
 
@@ -298,10 +349,9 @@ async fn the_rail_counts_no_unread_conversation_as_none_and_lists_the_viewer_wit
     let (world, alice, _) = team().await;
     let browser = sign_in(&world, &alice).await;
     let page = browser.get(&world, "/ui/inbox").await;
-    assert!(
-        page.text.contains(r#"<a href="/ui/inbox" aria-current="page">Inbox<span class="k">0</span><span class="visually-hidden">unread</span></a>"#),
-        "{}",
-        page.text
+    assert_eq!(
+        page.entry("/ui/inbox"),
+        r#"Inbox<span class="k">0</span><span class="visually-hidden">unread</span>"#
     );
     let people = section(&page, "People");
     assert!(

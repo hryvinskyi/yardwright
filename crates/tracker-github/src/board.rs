@@ -323,7 +323,7 @@ enum Written {
 }
 
 /// The variables that name a repository's issue.
-fn issue_variables(issue: &IssueAt) -> Value {
+pub(crate) fn issue_variables(issue: &IssueAt) -> Value {
     let (owner, name) = issue
         .repo
         .as_str()

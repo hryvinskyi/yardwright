@@ -8,8 +8,11 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
+use yw_run::output::{OutputEnd, OutputStage, OutputStream};
 use yw_run::{Check, RunKey};
-use yw_run_local::{CheckCommand, Checked, CheckedOutcome, Checker, Environment, Place};
+use yw_run_local::{
+    CheckCommand, Checked, CheckedOutcome, Checker, Environment, Outputs, Place, StageRecords,
+};
 
 fn check(name: &str, command: &str) -> CheckCommand {
     CheckCommand {
@@ -48,12 +51,32 @@ fn run_again_after(
     tree: TempDir,
 ) -> (Checked, TempDir) {
     let records = TempDir::new().unwrap();
+    let checked = run_keeping(&records, waits, commands, time, stop, &tree);
+    (checked, tree)
+}
+
+/// The same, with what the commands print kept in `records`.
+fn run_keeping(
+    records: &TempDir,
+    waits: Vec<Duration>,
+    commands: &[CheckCommand],
+    time: Duration,
+    stop: &Arc<AtomicBool>,
+    tree: &TempDir,
+) -> Checked {
     let own = |name: &str| match name {
         "PATH" => std::env::var_os("PATH"),
         other => Some(OsString::from(format!("the person's {other}"))),
     };
     let run = RunKey::parse("r-1").unwrap();
-    let checked = Checker::new(
+    let kept = StageRecords::make(
+        records.path(),
+        "1-checking".to_owned(),
+        OutputStage::Checking,
+        2,
+    )
+    .unwrap();
+    Checker::new(
         Environment::new(&own, &[]),
         Duration::from_millis(300),
         Arc::clone(stop),
@@ -64,11 +87,10 @@ fn run_again_after(
         Place {
             run: &run,
             tree: tree.path(),
-            records: records.path(),
+            records: &kept,
         },
         time,
-    );
-    (checked, tree)
+    )
 }
 
 fn ran((checked, _tree): (Checked, TempDir)) -> Vec<Check> {
@@ -198,11 +220,57 @@ fn a_command_that_never_judges_the_work_ends_the_checks_and_keeps_what_it_printe
         panic!("the checks judged the work: {:?}", checked.outcome);
     };
     assert!(
-        why.contains("'tests'") && why.ends_with("/check") && !why.contains("out of memory"),
+        why.contains("'tests'") && why.ends_with("/check-3") && !why.contains("out of memory"),
         "{why}"
     );
     assert_eq!(runs(&tree), 3);
     assert!(!tree.path().join("linted").exists());
+}
+
+#[test]
+fn every_run_of_a_check_keeps_all_it_printed_and_the_list_says_how_it_ended() {
+    let (records, tree) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let checked = run_keeping(
+        &records,
+        vec![Duration::from_millis(10)],
+        &[
+            check("tests", &disturbed(1, "seq 1 100; exit 1")),
+            check("lint", "echo 'line 3 is too long' >&2"),
+        ],
+        Duration::from_secs(60),
+        &Arc::default(),
+        &tree,
+    );
+    let outputs = Outputs::of(records.path());
+    let listed = outputs.told(|_| true, None).unwrap();
+    let told: Vec<_> = listed
+        .iter()
+        .map(|one| (one.number.get(), one.program.as_str(), one.end.unwrap()))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (1, "tests", OutputEnd::Disturbed),
+            (2, "tests", OutputEnd::Failed),
+            (3, "lint", OutputEnd::Passed),
+        ]
+    );
+    let first = &listed[0];
+    assert_eq!(
+        (first.stage, first.round, first.stream),
+        (OutputStage::Checking, 2, OutputStream::All)
+    );
+    let printed = |number| {
+        let file = outputs.open(number).unwrap().unwrap();
+        std::io::read_to_string(file).unwrap()
+    };
+    let numbers: Vec<_> = listed.iter().map(|one| one.number).collect();
+    assert_eq!(printed(numbers[0]), "out of memory\n");
+    assert_eq!(printed(numbers[1]).lines().count(), 100);
+    // What the agent is told of a check names the file that holds the rest.
+    let checks = ran((checked, tree));
+    let whole: Vec<_> = checks.iter().map(|check| check.whole).collect();
+    assert_eq!(whole, [Some(numbers[1]), Some(numbers[2])]);
 }
 
 #[test]

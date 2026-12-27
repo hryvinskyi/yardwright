@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { browserAlerts } from '../src/browser-alerts.js';
 import { newQuestions, questionNotifications } from '../src/question-notifications.js';
 
 test('refreshes, reordering and answers leave alerts quiet, a later turn does not', () => {
@@ -41,24 +42,25 @@ test('notifications require an explicit click, carry no issue data and stop afte
     },
   };
   const win = { Notification: Notice, Element: Button, sessionStorage: new Map() };
-  const alerts = questionNotifications(/** @type {Document} */ (/** @type {unknown} */ (doc)),
-    /** @type {Window & typeof globalThis} */ (/** @type {unknown} */ (win)));
+  const page = /** @type {Window & typeof globalThis} */ (/** @type {unknown} */ (win));
+  const alerts = browserAlerts(page);
+  const questions = questionNotifications(/** @type {Document} */ (/** @type {unknown} */ (doc)), page, alerts);
   assert.equal(alerts.active(), false);
-  alerts.update([]);
-  alerts.update(['private-1']);
+  questions.update([]);
+  questions.update(['private-1']);
   assert.equal(asked, 0);
   assert.equal(shown.length, 0);
   await click();
   assert.equal(asked, 1);
   assert.equal(alerts.active(), true);
-  alerts.update(['private-1']);
+  questions.update(['private-1']);
   assert.equal(shown.length, 0);
-  alerts.update(['private-2']);
+  questions.update(['private-2']);
   assert.equal(shown.length, 1);
   assert.doesNotMatch(shown.join(''), /private/);
   await click();
   assert.equal(closed, 1);
   assert.equal(alerts.active(), false);
-  alerts.update(['private-3']);
+  questions.update(['private-3']);
   assert.equal(shown.length, 1);
 });

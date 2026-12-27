@@ -3,32 +3,53 @@
 //! by the system's list of processes, so the crate is empty elsewhere.
 #![cfg(unix)]
 
+mod changes;
 mod checks;
+mod commands;
 mod environment;
 mod gh;
+mod item_files;
 mod launch;
 mod metrics;
 #[cfg(test)]
 mod metrics_tests;
+mod outputs;
+mod pipelines;
+#[cfg(test)]
+mod pipelines_tests;
+mod private_files;
 mod processes;
 mod programs;
 mod publish;
 mod rounds;
 mod settings;
 mod supervise;
+mod tail;
+mod template;
 mod trees;
 mod verification;
+mod views;
+mod words;
 
+pub use changes::changes;
 pub use checks::{Checked, CheckedOutcome, Checker};
 pub use environment::{Environment, RUN_VAR};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull};
+pub use item_files::ItemFiles;
 pub use launch::{Agents, Launched, Outcome, Place};
 pub use metrics::{Stage, StageEvent, StageMetric, StageResult};
+pub use outputs::{Outputs, StageRecords};
+pub use pipelines::{PipelineFileError, read_pipeline};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, on_path};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
-pub use rounds::{HOOKS_SEEN, Progress, Rounds, before_publication};
-pub use settings::{
-    CheckCommand, CiComment, CiSettings, LabelVerifier, RunSettings, SettingsError, WorktreeMode,
+pub use rounds::{
+    CaptionedView, HOOKS_SEEN, Progress, Rounds, before_publication, opening_records,
 };
-pub use trees::{TreeError, Trees, branch_for, remakes_merges};
+pub use settings::{
+    CheckCommand, CiComment, CiSettings, LabelVerifier, LabelledPipeline, PipelineChoice,
+    Pipelines, PullRequestSettings, RunFile, RunSettings, SettingsError, ViewCommand, WorktreeMode,
+};
+pub use trees::{Closed, Standing, TreeError, Trees, branch_at, branch_for, remakes_merges};
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
+pub use views::{Pictures, Side, ViewFiles};
+pub use words::{Words, next_words, unheard};

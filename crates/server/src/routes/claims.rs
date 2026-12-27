@@ -48,6 +48,20 @@ pub struct ClaimBody {
     branches: Option<Value>,
 }
 
+impl ClaimBody {
+    /// The claim on `item` as the use case takes it.
+    fn input(self, item: ItemId) -> Result<ClaimItemInput, ApiError> {
+        Ok(ClaimItemInput {
+            item,
+            session: session_in_body("session_id", self.session_id)?,
+            areas: self.areas.unwrap_or_default(),
+            wide: self.wide.map(WideBody::input).transpose()?,
+            kind: kind_in_body(self.kind.as_deref())?,
+            branches: branches_in_body(self.branches)?,
+        })
+    }
+}
+
 /// A claim request that carries a managed run's key.
 #[derive(Deserialize)]
 pub struct RunClaimBody {
@@ -234,15 +248,7 @@ pub async fn claim(
     actor.require_person()?;
     let Path(id) = path?;
     let item = item_in_path(&id)?;
-    claim_item(state, actor, item, body?.0, None).await
-}
-
-/// Negotiates managed worktree claim support before the caller reserves a worktree.
-/// # Errors
-/// `forbidden` for an integration.
-pub async fn run_capabilities(Authed(actor): Authed) -> Result<Response, ApiError> {
-    actor.require_person()?;
-    Ok(reply(StatusCode::OK, &serde_json::json!({"pool": true})))
+    claim_item(&state, &actor, body?.0.input(item)?, None).await
 }
 
 /// Claims work under the session and worktree hold of a managed run.
@@ -258,32 +264,27 @@ pub async fn claim_for_run(
     let Path(id) = path?;
     let item = item_in_path(&id)?;
     let Json(body) = body?;
-    claim_item(state, actor, item, body.claim, Some(&body.run)).await
+    claim_item(&state, &actor, body.claim.input(item)?, Some(&body.run)).await
 }
 
-async fn claim_item(
-    state: AppState,
-    actor: yw_app::Actor,
-    item: ItemId,
-    body: ClaimBody,
+/// Makes the claim, as the managed run `run` when one is named, and answers what it made.
+///
+/// # Errors
+/// The answer for the use case's refusal or failure.
+pub(crate) async fn claim_item(
+    state: &AppState,
+    actor: &yw_app::Actor,
+    input: ClaimItemInput,
     run: Option<&str>,
 ) -> Result<Response, ApiError> {
-    let input = ClaimItemInput {
-        item,
-        session: session_in_body("session_id", body.session_id)?,
-        areas: body.areas.unwrap_or_default(),
-        wide: body.wide.map(WideBody::input).transpose()?,
-        kind: kind_in_body(body.kind.as_deref())?,
-        branches: branches_in_body(body.branches)?,
-    };
     let made = if let Some(run) = run {
         state
             .app
             .claim_item
-            .execute_for_run(&actor, input, run)
+            .execute_for_run(actor, input, run)
             .await?
     } else {
-        state.app.claim_item.execute(&actor, input).await?
+        state.app.claim_item.execute(actor, input).await?
     };
     let (name, claim, dropped_areas) = match made.outcome {
         ClaimOutcome::New { claim } => ("new", claim, BTreeSet::new()),

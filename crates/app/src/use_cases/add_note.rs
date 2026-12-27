@@ -4,13 +4,15 @@ use std::sync::Arc;
 
 use thiserror::Error;
 use yw_domain::ids::{ItemId, MemberId, NoteId};
-use yw_domain::item::{Item, Note, NoteText};
+use yw_domain::item::{Item, Note, NoteFiles, NoteOrigin, NoteText, SendingKey};
+use yw_domain::run::RunKey;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
-use crate::records::{SourceKey, StoredNote};
+use crate::records::{FollowedBy, SourceKey, StoredNote};
+use crate::run_note_text::{answer_header, is_question_of};
 use crate::source_key::SourceKeyError;
 use crate::work::Work;
 
@@ -31,7 +33,7 @@ pub enum RunNoteKind {
 
 /// Identifies one note in a run's question turn.
 pub struct RunNote {
-    run: String,
+    run: RunKey,
     turn: u32,
     kind: RunNoteKind,
 }
@@ -47,19 +49,11 @@ impl RunNote {
     /// # Errors
     /// An invalid run key or a turn of zero.
     pub fn parse(run: &str, turn: u32, kind: RunNoteKind) -> Result<Self, InvalidRunNote> {
-        let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
-        if turn == 0
-            || run.len() > 32
-            || !run.starts_with(plain)
-            || !run.chars().all(|c| plain(c) || c == '-')
-        {
+        let run = RunKey::parse(run).map_err(|_| InvalidRunNote)?;
+        if turn == 0 {
             return Err(InvalidRunNote);
         }
-        Ok(Self {
-            run: run.to_owned(),
-            turn,
-            kind,
-        })
+        Ok(Self { run, turn, kind })
     }
 
     pub(super) fn source_key(
@@ -86,16 +80,7 @@ impl RunNote {
                 && requested
                     .strip_prefix(recorded)
                     .is_some_and(|suffix| suffix == format!("\n\nQuestion turn {}.", self.turn))
-                && self.matches_legacy_question(recorded))
-    }
-
-    fn matches_legacy_question(&self, text: &str) -> bool {
-        text.strip_prefix("Run ")
-            .and_then(|text| text.strip_prefix(&self.run))
-            .and_then(|text| text.strip_prefix(" asks:\n"))
-            .and_then(|body| body.rsplit_once("\nAnswer with: yw run answer "))
-            .and_then(|(_, instruction)| instruction.strip_prefix(&self.run))
-            == Some(" \"<your answer>\"")
+                && is_question_of(self.run.as_str(), recorded))
     }
 
     fn legacy_note<'a>(
@@ -105,7 +90,7 @@ impl RunNote {
         item: ItemId,
     ) -> Option<&'a Note> {
         let scope = self.source_scope(member, item);
-        let answer_header = format!("Answer to run {}:\n", self.run);
+        let answer_header = answer_header(self.run.as_str());
         let mut current = 0_u32;
         let mut answered = false;
         let mut candidate = None;
@@ -122,7 +107,7 @@ impl RunNote {
                 } else if kind == "answer" && turn == current {
                     answered = true;
                 }
-            } else if self.matches_legacy_question(text) {
+            } else if is_question_of(self.run.as_str(), text) {
                 // Older clients left the turn out of the text. Repeated questions before an
                 // answer belong to the same turn.
                 if current == 0 || answered {
@@ -163,6 +148,8 @@ pub struct AddNoteInput {
     /// The key of a scripted note, so that sending it again answers the note it made; admins
     /// only.
     pub source_key: Option<SourceKey>,
+    /// The files its author sent ahead, which stand on the note from then on.
+    pub files: NoteFiles,
 }
 
 /// The note stored.
@@ -174,8 +161,9 @@ pub struct NoteMade {
     pub existing: bool,
 }
 
-/// Writes a note on an item. A note sent with a key the project already stores answers that
-/// note and changes nothing.
+/// Writes a note on an item. A note sent with a key the project already stores answers that note as
+/// it says now and changes nothing. Its author follows the item from then on, unless a program
+/// recorded the note.
 pub struct AddNote {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -198,16 +186,36 @@ impl AddNote {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration, or for a key given by a member who is not an
-    /// admin or uses the reserved run-note prefix. [`AppError::NotFound`] for an unknown item.
-    /// [`AppError::Store`] when the store fails.
+    /// admin or is kept for a run's notes or for what members send. [`AppError::NotFound`] for an unknown item.
+    /// [`AppError::File`] for a file that is not waiting to be sent with the note, which is then not
+    /// written. [`AppError::Store`] when the store fails.
     pub async fn execute(&self, actor: &Actor, input: AddNoteInput) -> Result<NoteMade, AppError> {
         actor.require_person()?;
         if let Some(key) = &input.source_key {
             actor.require_admin()?;
-            if key.as_str().starts_with(RUN_NOTE_PREFIX) {
+            if key.as_str().starts_with(RUN_NOTE_PREFIX) || key.is_of_sending() {
                 return Err(AppError::Forbidden);
             }
         }
+        self.write(actor, input, None).await
+    }
+
+    /// Writes the note under a key of the sending, which its author gives to each note they send: the
+    /// same key sent again to the item, after an answer that was lost, answers the note it made.
+    ///
+    /// # Errors
+    /// As [`AddNote::execute`]; [`AppError::Forbidden`] for a note that has a script's key too.
+    pub async fn execute_sent(
+        &self,
+        actor: &Actor,
+        mut input: AddNoteInput,
+        key: &SendingKey,
+    ) -> Result<NoteMade, AppError> {
+        actor.require_person()?;
+        if input.source_key.is_some() {
+            return Err(AppError::Forbidden);
+        }
+        input.source_key = Some(SourceKey::of_sending(actor.member, input.item, key));
         self.write(actor, input, None).await
     }
 
@@ -284,10 +292,23 @@ impl AddNote {
         let project = work.project_id();
         let id = NoteId(self.ids.next());
         let (note, events) = item.add_note(id, input.text, input.publish, member, now);
+        let mut files = Vec::new();
+        for id in input.files.iter() {
+            files.extend(work.file(project, id).await?);
+        }
+        input.files.go_with(&note, &files)?;
         work.insert_note(project, &note, input.source_key.as_ref())
             .await?;
+        for file in files {
+            work.put_on_note(project, file.id, note.id).await?;
+        }
         for event in events {
             work.record(now, event).await?;
+        }
+        let origin = input.source_key.map(|key| key.origin());
+        if origin.is_none_or(|origin| origin == NoteOrigin::ByHand) {
+            work.follow(project, input.item, member, FollowedBy::Deed)
+                .await?;
         }
         work.commit(&*self.notifier).await?;
         Ok(NoteMade {

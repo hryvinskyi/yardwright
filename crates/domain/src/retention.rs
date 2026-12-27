@@ -1,7 +1,7 @@
 //! How long a project's records are kept: conversations a while after their last message, the
 //! event log for less, a token's writes to the tracker for the hour they are counted over, a
-//! commit status the forge wrote while its commit heads an open pull request, and what one pass of
-//! the daily job removed.
+//! commit status the forge wrote while its commit heads an open pull request, a file sent ahead of a
+//! note for a day, and what one pass of the daily job removed.
 
 use std::collections::BTreeSet;
 
@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 
 use crate::commit::CommitSha;
+use crate::run::order::RunOrder;
 use crate::tracker::{LEDGER_WINDOW, TrackerRepo};
 
 /// How long a conversation is kept after its last message (or its start, when it has none).
@@ -16,6 +17,42 @@ pub const THREADS_KEPT: Duration = Duration::days(180);
 
 /// How long an event of the log is kept.
 pub const EVENTS_KEPT: Duration = Duration::days(90);
+
+/// How long the steps of a run are kept after its end.
+pub const RUN_STEPS_KEPT: Duration = Duration::days(30);
+
+/// How long the steps of a run nobody reported over are kept after its latest report.
+pub const SILENT_RUN_STEPS_KEPT: Duration = Duration::days(90);
+
+/// The moments before which a run's steps are past their date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepsPast {
+    /// Those of a run that ended before this.
+    pub ended: OffsetDateTime,
+    /// Those of a run that never ended and was last reported before this.
+    pub silent: OffsetDateTime,
+}
+
+/// How long an order a member placed for their machine is kept once it is no longer open, and a
+/// listener once it was last heard.
+pub const RUN_ORDERS_KEPT: Duration = Duration::days(7);
+
+/// How long a file a member sent ahead waits for the note it is for.
+pub const DRAFTS_KEPT: Duration = Duration::days(1);
+
+/// The moments before which the orders for members' machines, and their listeners, are past their
+/// date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunOrdersPast {
+    /// One that waited and was placed before this: no machine took it in time.
+    pub placed: OffsetDateTime,
+    /// One taken before this: no machine said how it went.
+    pub taken: OffsetDateTime,
+    /// One refused before this.
+    pub refused: OffsetDateTime,
+    /// A listener last heard before this.
+    pub heard: OffsetDateTime,
+}
 
 /// The moments before which records are past their date, for a pass at one time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +63,12 @@ pub struct Cutoffs {
     pub events: OffsetDateTime,
     /// A write to the tracker made before this no longer counts against its token's hour.
     pub tracker_writes: OffsetDateTime,
+    /// The steps of the managed runs.
+    pub run_steps: StepsPast,
+    /// The orders for members' machines, and their listeners.
+    pub run_orders: RunOrdersPast,
+    /// A file sent ahead of its note before this is past its date: the note was never sent.
+    pub drafts: OffsetDateTime,
 }
 
 impl Cutoffs {
@@ -35,6 +78,17 @@ impl Cutoffs {
             threads: now - THREADS_KEPT,
             events: now - EVENTS_KEPT,
             tracker_writes: now - LEDGER_WINDOW,
+            run_steps: StepsPast {
+                ended: now - RUN_STEPS_KEPT,
+                silent: now - SILENT_RUN_STEPS_KEPT,
+            },
+            run_orders: RunOrdersPast {
+                placed: now - RUN_ORDERS_KEPT - RunOrder::WAITS,
+                taken: now - RUN_ORDERS_KEPT - RunOrder::ANSWERS,
+                refused: now - RUN_ORDERS_KEPT,
+                heard: now - RUN_ORDERS_KEPT,
+            },
+            drafts: now - DRAFTS_KEPT,
         }
     }
 }

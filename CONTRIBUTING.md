@@ -33,6 +33,7 @@ cargo xtask integrations --check
 npm --prefix web ci
 npm --prefix web run typecheck
 npm --prefix web test
+npm --prefix web run vendor        # rebuilds web/src/preact.js; it must not change
 cargo build -p yw -p yw-server && cargo test -p yw-e2e
 npm --prefix web exec playwright install chromium   # once
 npm --prefix web run e2e
@@ -72,7 +73,10 @@ npm --prefix web run e2e
   real SQLite file in a temporary directory, the real router driven with `tower::ServiceExt::oneshot`, a spawned binary
   for end to end. There is no mocked database. A test runs code; it does not read a source or configuration file and
   assert its text.
-- The web bundle is plain modules with typed boundaries (`tsc --noEmit` over JSDoc), tested with `node --test`.
+- The web bundle is plain modules with typed boundaries (`tsc --noEmit` over JSDoc), tested with `node --test`. The
+  views of the Kanban board use Preact without a build step: `web/src/preact.js` is generated from the pinned package by
+  `npm --prefix web run vendor` and committed, because the server's image is built without Node. CI fails when the file
+  is not what the package builds.
 
 ### Environment variables
 

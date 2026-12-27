@@ -142,7 +142,11 @@ fn mapped(field: ItemField, tracker: &TrackerSettings) -> bool {
         ItemField::Module => fields.module.is_some(),
         ItemField::Environment => fields.environment.is_some(),
         ItemField::WorkType => fields.work_type.is_some(),
-        ItemField::Title | ItemField::Priority | ItemField::Summary | ItemField::AreasHint => false,
+        ItemField::Title
+        | ItemField::Priority
+        | ItemField::Summary
+        | ItemField::AreasHint
+        | ItemField::Parent => false,
     }
 }
 

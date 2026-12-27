@@ -4,10 +4,13 @@ mod ack;
 mod acks;
 mod add_dependency;
 mod add_note;
+mod answered_items;
 mod apply_fact;
 mod apply_settings;
 mod ask_grant;
+mod attach_file;
 mod authenticate;
+mod change_note;
 mod claim_ending;
 mod claim_footprints;
 mod claim_item;
@@ -25,6 +28,7 @@ mod edit_item;
 mod escalate;
 mod export_project;
 mod follow_events;
+mod follow_item;
 mod force_release;
 mod get_item;
 mod give_evidence;
@@ -43,6 +47,7 @@ mod link_items;
 mod list_claims;
 mod list_completed;
 mod list_events;
+mod list_files;
 mod list_items;
 mod list_members;
 mod list_threads;
@@ -50,9 +55,11 @@ mod mark_read;
 mod mark_read_together;
 mod me;
 mod move_item;
+mod news;
 mod no_session;
 mod notify;
 mod on_behalf;
+mod open_file;
 mod open_queue;
 mod open_ui_session;
 mod operate_project;
@@ -60,6 +67,7 @@ mod post_message;
 mod prune;
 mod publish_item;
 mod radar;
+mod react_to_note;
 mod read_stats;
 mod read_thread;
 mod readable;
@@ -68,21 +76,34 @@ mod ready;
 mod register_session;
 mod release;
 mod remove_dependency;
+mod remove_file;
 mod remove_member;
+mod remove_note;
 mod reopen_project;
 mod report_pr_state;
+mod reported_runs;
 mod resolve_ui_session;
 mod review;
 mod revoke_grant;
 mod revoke_token;
 mod rotate_token;
+mod run_asking;
+mod run_changes;
 mod run_claim;
+mod run_listeners;
+mod run_orders;
+mod run_pictures;
 mod run_questions;
+mod run_reviewers;
+mod run_start;
+mod run_steps;
+mod run_words;
 mod sent_status;
 mod set_stage;
 mod slots;
 mod start_thread;
 mod status;
+mod subtasks;
 mod take_over;
 mod tick_claims;
 mod tick_grants;
@@ -95,13 +116,25 @@ mod tracker_label;
 mod tracker_tokens;
 mod tracker_worker;
 mod unacked;
+mod unlink_items;
 mod upsert_items;
+mod what_follows;
 mod wide_asks;
 mod worktrees;
 mod writing;
 
 #[cfg(test)]
+mod answered_items_tests;
+#[cfg(test)]
+mod files_tests;
+#[cfg(test)]
 mod moved_mid_pass_tests;
+#[cfg(test)]
+mod run_orders_tests;
+#[cfg(test)]
+mod run_pictures_tests;
+#[cfg(test)]
+mod sending_tests;
 #[cfg(test)]
 pub(crate) mod testing;
 
@@ -109,10 +142,13 @@ pub use crate::publishing::IssueState;
 pub use ack::{AckMessage, Acknowledged};
 pub use add_dependency::{AddDependency, DependencyChange, DependencyInput};
 pub use add_note::{AddNote, AddNoteInput, InvalidRunNote, NoteMade, RunNote, RunNoteKind};
+pub use answered_items::{AnsweredItem, AnsweredItems};
 pub use apply_fact::{ApplyFact, DeploymentFact, FactApplied};
 pub use apply_settings::{AppliedSettings, ApplySettings};
 pub use ask_grant::{AskGrant, AskGrantInput, AskGrantResult, GrantAsked, GrantedByDibs};
+pub use attach_file::{AttachFile, AttachFileInput, FileMade};
 pub use authenticate::Authenticate;
+pub use change_note::{ChangeNote, ChangeNoteInput, ChangedNote};
 pub use claim_item::{
     ClaimItem, ClaimItemInput, ClaimMade, MOST_SIMILAR_CLOSED, PendingNote, SimilarClosed,
     WideInput, WideNote,
@@ -133,6 +169,7 @@ pub use edit_item::{EditItem, EditItemInput, EditedItem};
 pub use escalate::{Escalate, EscalateInput, Escalation, OpenEscalation};
 pub use export_project::{ExportError, ExportProject, Exported};
 pub use follow_events::{FollowEvents, FollowPage, FollowedEvent};
+pub use follow_item::FollowItem;
 pub use force_release::ForceRelease;
 pub use get_item::{GetItem, ItemView};
 pub use give_evidence::{EvidenceTaken, GiveEvidence, GiveEvidenceInput};
@@ -153,13 +190,15 @@ pub use inbox::{
 };
 pub use init_project::{InitProject, InitProjectInput, InitializedProject};
 pub use item_context::{
-    EVIDENCE_HEAD, EvidenceExcerpt, GetItemContext, ItemContext, ItemContextInput, NamedNote,
+    Blocker, EVIDENCE_HEAD, EvidenceExcerpt, GetItemContext, ItemContext, ItemContextInput,
+    NamedNote,
 };
 pub use item_history::{HistoryPage, ItemHistory};
 pub use link_items::{LinkItems, LinkItemsInput, LinkMade};
 pub use list_claims::ListClaims;
 pub use list_completed::{CompletedItem, ListCompleted, MAX_COMPLETED};
 pub use list_events::{EventCursor, EventPage, ListEvents, MAX_PAGE};
+pub use list_files::{FilesListed, ListFiles};
 pub use list_items::{ItemListQuery, ItemQuery, ItemsPage, ListItems, ListedItem};
 pub use list_members::ListMembers;
 pub use list_threads::ListThreads;
@@ -167,12 +206,14 @@ pub use mark_read::MarkRead;
 pub use mark_read_together::{MarkReadTogether, ReadTogether};
 pub use me::{Me, MeView};
 pub use move_item::{MoveItem, MoveItemInput, MoveTo, MovedItem};
+pub use news::{MOST_COUNTED, MOST_LISTED, News, NewsEntry, NewsList, UnreadNews};
 pub use no_session::{AT_WORK_WITHIN, NoSessionAtWork};
 pub use notify::{
     CODE_RESEND_AFTER, ChannelSet, ChannelStanding, ChannelView, ConfirmedChannel, GROUPS_PER_PASS,
     LinkReport, ManageChannels, NotifySweep, SendNotifications, SendReport, TakeChannelLinks,
     TickNotifications,
 };
+pub use open_file::OpenFile;
 pub use open_ui_session::{OpenUiSession, OpenedUiSession, UI_SESSION_LIFETIME};
 pub use operate_project::OperateProject;
 pub use post_message::{PostMessage, PostMessageInput, PostedMessage};
@@ -181,6 +222,7 @@ pub use publish_item::{PublishItem, PublishOutcome, PublishedItem};
 pub use radar::{
     FootprintInput, FootprintRecorded, FromCheckout, NamedOverlap, OnBranch, RecordFootprint,
 };
+pub use react_to_note::{ReactToNote, ReactToNoteInput};
 pub use read_stats::{MAX_STATS_EVENTS, ReadStats, StatsView};
 pub use read_thread::{ReadThread, RecipientAck, ThreadView};
 pub use reader_pass::PassesReport;
@@ -188,9 +230,12 @@ pub use ready::{ExcludedEntry, NamedNotReady, Ready, ReadyEntry, ReadyPage, Read
 pub use register_session::{RegisterSession, RegisterSessionInput};
 pub use release::Release;
 pub use remove_dependency::RemoveDependency;
+pub use remove_file::RemoveFile;
 pub use remove_member::{RemoveMember, RemovedMember};
+pub use remove_note::RemoveNote;
 pub use reopen_project::{ReopenError, ReopenProject};
 pub use report_pr_state::{PrStateReport, ReportPrState};
+pub use reported_runs::{NamedRun, ReportedRuns, RunTaken};
 pub use resolve_ui_session::ResolveUiSession;
 pub use review::{
     AfterPr, DropPr, DropPrInput, PrReport, PrStatusQuery, PrStatusView, ReadPrStatus,
@@ -200,7 +245,15 @@ pub use review::{
 pub use revoke_grant::RevokeGrant;
 pub use revoke_token::RevokeToken;
 pub use rotate_token::{RotateToken, RotatedToken};
-pub use run_questions::{QuestionChannel, RunQuestion, RunQuestions};
+pub use run_asking::RunAsking;
+pub use run_changes::RunChangesKept;
+pub use run_listeners::{ListenInput, ListenerOrders, RunListeners};
+pub use run_orders::{RunControl, RunOrderAsk, RunOrders, ShownOrder};
+pub use run_pictures::{PictureAnnounced, RunPictures};
+pub use run_questions::{QuestionChannel, RunAnswer, RunQuestion, RunQuestions};
+pub use run_reviewers::{ReviewersSaid, RunReviewers};
+pub use run_steps::{RunFeed, RunSteps, StepsTaken};
+pub use run_words::RunWordsKept;
 pub use sent_status::{RecipientStatus, SentStatus, SentStatusView};
 pub use set_stage::{SetStage, SetStageInput, StageSet};
 pub use slots::{
@@ -211,6 +264,7 @@ pub use slots::{
 };
 pub use start_thread::{Addressees, StartThread, StartThreadInput, StartedThread};
 pub use status::{AreaHold, HeldItem, Status, StatusView, WideAreaStanding, WideClaimStatus};
+pub use subtasks::{SubtaskOverview, Subtasks};
 pub use take_over::{TakeOver, TakeOverInput, TakenOverClaim};
 pub use tick_claims::{ClaimSweep, TickClaims};
 pub use tick_grants::{GrantSweep, TickGrants};
@@ -229,6 +283,7 @@ pub use tracker_tokens::{
 };
 pub use tracker_worker::{TrackerWorker, WorkerReport};
 pub use unacked::{Unacked, UnackedMessage};
+pub use unlink_items::{UnlinkItems, UnlinkItemsInput};
 pub use upsert_items::{UpsertItems, UpsertReport};
 pub use wide_asks::Announced;
 pub use worktrees::{
@@ -238,7 +293,10 @@ pub use worktrees::{
     WorktreeBeatInput, WorktreeRelease, WorktreeSweepReport, Worktrees, WorktreesView,
 };
 
+use std::sync::Arc;
+
 use crate::dependencies::Dependencies;
+use crate::run_asks::RunAsks;
 
 /// Every use case a server runs, built once from the same dependencies. [`ExportProject`],
 /// [`ImportProject`] and [`ReopenProject`] are the operator's commands' own: each is built there
@@ -276,12 +334,54 @@ pub struct UseCases {
     pub hold_item: HoldItem,
     /// See [`LiftHold`].
     pub lift_hold: LiftHold,
+    /// See [`ReportedRuns`].
+    pub reported_runs: ReportedRuns,
+    /// See [`AnsweredItems`].
+    pub answered_items: AnsweredItems,
+    /// See [`Subtasks`].
+    pub subtasks: Subtasks,
+    /// See [`RunSteps`].
+    pub run_steps: RunSteps,
+    /// See [`RunChangesKept`].
+    pub run_changes: RunChangesKept,
+    /// See [`RunPictures`].
+    pub run_pictures: RunPictures,
+    /// See [`RunReviewers`].
+    pub run_reviewers: RunReviewers,
+    /// See [`RunWordsKept`].
+    pub run_words: RunWordsKept,
+    /// See [`RunListeners`].
+    pub run_listeners: RunListeners,
+    /// See [`RunOrders`].
+    pub run_orders: RunOrders,
+    /// See [`RunAsking`].
+    pub run_asking: RunAsking,
     /// See [`RunQuestions`].
     pub run_questions: RunQuestions,
     /// See [`AddNote`].
     pub add_note: AddNote,
+    /// See [`ChangeNote`].
+    pub change_note: ChangeNote,
+    /// See [`RemoveNote`].
+    pub remove_note: RemoveNote,
+    /// See [`ReactToNote`].
+    pub react_to_note: ReactToNote,
+    /// See [`AttachFile`].
+    pub attach_file: AttachFile,
+    /// See [`ListFiles`].
+    pub list_files: ListFiles,
+    /// See [`OpenFile`].
+    pub open_file: OpenFile,
+    /// See [`RemoveFile`].
+    pub remove_file: RemoveFile,
+    /// See [`FollowItem`].
+    pub follow_item: FollowItem,
+    /// See [`News`].
+    pub news: News,
     /// See [`LinkItems`].
     pub link_items: LinkItems,
+    /// See [`UnlinkItems`].
+    pub unlink_items: UnlinkItems,
     /// See [`DropItem`].
     pub drop_item: DropItem,
     /// See [`PublishItem`].
@@ -469,6 +569,7 @@ pub struct UseCases {
 impl UseCases {
     /// Builds every use case.
     pub fn new(deps: &Dependencies) -> Self {
+        let asks = Arc::new(RunAsks::default());
         Self {
             authenticate: Authenticate::new(deps),
             me: Me::new(deps),
@@ -486,9 +587,30 @@ impl UseCases {
             move_item: MoveItem::new(deps),
             hold_item: HoldItem::new(deps),
             lift_hold: LiftHold::new(deps),
+            reported_runs: ReportedRuns::new(deps),
+            answered_items: AnsweredItems::new(deps),
+            subtasks: Subtasks::new(deps),
+            run_steps: RunSteps::new(deps),
+            run_changes: RunChangesKept::new(deps),
+            run_pictures: RunPictures::new(deps),
+            run_reviewers: RunReviewers::new(deps),
+            run_words: RunWordsKept::new(deps),
+            run_listeners: RunListeners::new(deps, asks.clone()),
+            run_orders: RunOrders::new(deps),
+            run_asking: RunAsking::new(deps, asks),
             run_questions: RunQuestions::new(deps),
             add_note: AddNote::new(deps),
+            change_note: ChangeNote::new(deps),
+            remove_note: RemoveNote::new(deps),
+            react_to_note: ReactToNote::new(deps),
+            attach_file: AttachFile::new(deps),
+            list_files: ListFiles::new(deps),
+            open_file: OpenFile::new(deps),
+            remove_file: RemoveFile::new(deps),
+            follow_item: FollowItem::new(deps),
+            news: News::new(deps),
             link_items: LinkItems::new(deps),
+            unlink_items: UnlinkItems::new(deps),
             drop_item: DropItem::new(deps),
             publish_item: PublishItem::new(deps),
             set_stage: SetStage::new(deps),

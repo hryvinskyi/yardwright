@@ -2,37 +2,38 @@
 
 use std::fs;
 use std::io;
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::ops::RangeInclusive;
+use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
-use yw_run::{Check, Checks};
+use yw_run::output::OutputEnd;
+use yw_run::{Check, Checks, Expect};
 
+use crate::commands::{Commands, NOT_THE_WORK, ShellCommand, Unfinished};
 use crate::environment::Environment;
-use crate::launch::{Place, private_record};
+use crate::launch::Place;
 use crate::settings::CheckCommand;
-use crate::supervise::{Ended, follow};
 use crate::trees::TreeError;
 
 /// How much of the end of a check's output is kept: enough for an agent to see what failed.
 const KEPT_LINES: usize = 60;
 const KEPT_BYTES: usize = 8 * 1024;
 
-/// The private record of what the check run last printed.
+/// What the names of the files begin with that hold what a check printed.
 const OUTPUT: &str = "check";
 
-/// The exit status by which a command says that something other than the work made it fail:
-/// `EX_TEMPFAIL` of sysexits.h, a failure that may be gone when the command runs again.
-const NOT_THE_WORK: i32 = 75;
+/// The exit statuses by which a shell says that a command could not be started, was not found, or was
+/// ended by a signal, which it adds to 128.
+const NOT_RUN: i32 = 126;
+const NOT_FOUND: i32 = 127;
+const BY_A_SIGNAL: RangeInclusive<i32> = 129..=192;
 
 /// How long such a command is left alone before each further run of it.
 const WAITS: [Duration; 2] = [Duration::from_secs(60), Duration::from_secs(5 * 60)];
-
-/// How often a wait looks whether a person stopped the run.
-const POLL: Duration = Duration::from_millis(50);
 
 /// What became of the checks.
 #[derive(Debug)]
@@ -54,18 +55,39 @@ pub enum CheckedOutcome {
     Stopped,
     /// One could not be run; the sentence says why.
     NotRun(String),
-    /// Something other than the work kept one from judging it, each time it ran; the sentence says
-    /// which and where its output is.
+    /// Something other than the work kept one from judging it; the sentence says which and where its
+    /// output is.
     HeldUp(String),
     /// A command changed the assigned tree.
     WorkChanged(String),
 }
 
+impl CheckedOutcome {
+    /// How the work ends of which `what`, a command by its name, said nothing.
+    pub(crate) fn of(unfinished: Unfinished, what: &str) -> Self {
+        match unfinished {
+            Unfinished::OwnTimeUp(_) | Unfinished::OutOfTime => Self::OutOfTime,
+            Unfinished::Stopped => Self::Stopped,
+            Unfinished::NotRun(error) => Self::NotRun(format!("{what} could not be run: {error}")),
+            Unfinished::WorkChanged(error) => Self::WorkChanged(error.diagnostic().to_owned()),
+        }
+    }
+}
+
+/// Commands that judge the work together.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Judges<'c> {
+    /// What runs, in order.
+    pub(crate) commands: &'c [CheckCommand],
+    /// How each has to end for the work to pass.
+    pub(crate) expect: Expect,
+    /// The commit they look for evidence of, outside the tree; none for those that judge the tree.
+    pub(crate) evidence_head: Option<&'c CommitSha>,
+}
+
 /// Runs checks, in the environment an agent gets, since they run the code it wrote.
 pub struct Checker<'a> {
-    environment: Environment<'a>,
-    grace: Duration,
-    stop: Arc<AtomicBool>,
+    commands: Commands<'a>,
     waits: Vec<Duration>,
 }
 
@@ -74,9 +96,7 @@ impl<'a> Checker<'a> {
     /// to end by itself.
     pub fn new(environment: Environment<'a>, grace: Duration, stop: Arc<AtomicBool>) -> Self {
         Self {
-            environment,
-            grace,
-            stop,
+            commands: Commands::new(environment, grace, stop),
             waits: WAITS.to_vec(),
         }
     }
@@ -89,25 +109,40 @@ impl<'a> Checker<'a> {
         self
     }
 
+    /// What runs its commands.
+    pub(crate) const fn commands(&self) -> &Commands<'a> {
+        &self.commands
+    }
+
+    /// How long a command that says the work is not at fault is left alone before each further run.
+    pub(crate) fn waits(&self) -> &[Duration] {
+        &self.waits
+    }
+
     /// Runs every one of `commands` at `place`, the ones after a failed one too, so that an agent
     /// is told everything that is wrong at once; for `time` at most, all of them together.
     pub fn run(&self, commands: &[CheckCommand], place: Place<'_>, time: Duration) -> Checked {
-        self.run_stage(commands, place, time, None, || Ok(()))
+        let judges = Judges {
+            commands,
+            expect: Expect::Pass,
+            evidence_head: None,
+        };
+        self.run_stage(judges, place, time, || Ok(()))
     }
 
     pub(crate) fn run_stage(
         &self,
-        commands: &[CheckCommand],
+        judges: Judges<'_>,
         place: Place<'_>,
         time: Duration,
-        evidence_head: Option<&CommitSha>,
         verify_tree: impl Fn() -> Result<(), TreeError>,
     ) -> Checked {
         let started = Instant::now();
         let left = || time.saturating_sub(started.elapsed());
-        let judged: Result<Vec<Check>, CheckedOutcome> = commands
+        let judged: Result<Vec<Check>, CheckedOutcome> = judges
+            .commands
             .iter()
-            .map(|command| self.judged(command, place, left, evidence_head, &verify_tree))
+            .map(|command| self.judged(command, judges, place, left, &verify_tree))
             .collect();
         Checked {
             took: started.elapsed(),
@@ -124,54 +159,35 @@ impl<'a> Checker<'a> {
     fn judged(
         &self,
         command: &CheckCommand,
+        judges: Judges<'_>,
         place: Place<'_>,
         left: impl Fn() -> Duration,
-        evidence_head: Option<&CommitSha>,
         verify_tree: impl Fn() -> Result<(), TreeError>,
     ) -> Result<Check, CheckedOutcome> {
         let mut waits = self.waits.iter();
         loop {
-            if self.stop.load(Ordering::Relaxed) {
-                return Err(CheckedOutcome::Stopped);
-            }
-            if left().is_zero() {
-                return Err(CheckedOutcome::OutOfTime);
-            }
-            let said = self.one(command, place, left(), evidence_head);
-            verify_tree()
-                .map_err(|error| CheckedOutcome::WorkChanged(error.diagnostic().to_owned()))?;
-            match said {
-                Ok(Ok(Said::Judged(check))) => return Ok(check),
-                Ok(Ok(Said::NotTheWork)) => {}
-                Ok(Err(ended)) => return Err(ended),
-                Err(error) => {
-                    return Err(CheckedOutcome::NotRun(format!(
-                        "The check '{}' could not be run: {error}",
-                        command.name
+            let printed = match self.one(command, judges, place, left(), &verify_tree)? {
+                Said::Judged(check) => return Ok(check),
+                Said::NotTheWork(printed) => printed,
+                Said::Nothing(status, printed) => {
+                    return Err(CheckedOutcome::HeldUp(format!(
+                        "The command '{}' had to fail on the work, but it was not found, could not \
+                         be started or was ended by a signal ({status}), which says nothing of the \
+                         work. What it printed is in {}",
+                        command.name,
+                        printed.display()
                     )));
                 }
-            }
+            };
             let Some(wait) = waits.next() else {
                 return Err(CheckedOutcome::HeldUp(format!(
                     "The check '{}' says each time that something other than the work made it \
                      fail (exit status {NOT_THE_WORK}). What it printed is in {}",
                     command.name,
-                    place.records.join(OUTPUT).display()
+                    printed.display()
                 )));
             };
-            self.pause((*wait).min(left()));
-        }
-    }
-
-    /// Waits for `time`, or until a person stops the run.
-    fn pause(&self, time: Duration) {
-        let started = Instant::now();
-        while !self.stop.load(Ordering::Relaxed) {
-            let left = time.saturating_sub(started.elapsed());
-            if left.is_zero() {
-                break;
-            }
-            std::thread::sleep(left.min(POLL));
+            self.commands.pause((*wait).min(left()));
         }
     }
 
@@ -179,51 +195,40 @@ impl<'a> Checker<'a> {
     fn one(
         &self,
         check: &CheckCommand,
+        judges: Judges<'_>,
         place: Place<'_>,
-        time: Duration,
-        evidence_head: Option<&CommitSha>,
-    ) -> io::Result<Result<Said, CheckedOutcome>> {
-        let cwd = if evidence_head.is_some() {
-            let records = place.records.canonicalize()?;
-            if records.starts_with(place.tree.canonicalize()?) {
-                return Err(io::Error::other(
-                    "evidence commands need a directory outside the tree",
-                ));
-            }
-            records
-        } else {
-            place.tree.to_path_buf()
+        left: Duration,
+        verify_tree: impl Fn() -> Result<(), TreeError>,
+    ) -> Result<Said, CheckedOutcome> {
+        let unfinished = |why| CheckedOutcome::of(why, &format!("The check '{}'", check.name));
+        let command = ShellCommand {
+            program: &check.name,
+            kind: OUTPUT,
+            command: &check.command,
+            variables: &[],
+            evidence_head: judges.evidence_head,
+            time: None,
         };
-        let log = place.records.join(OUTPUT);
-        let output = private_record(&log)?;
-        let mut command = Command::new("sh");
-        command
-            .arg("-c")
-            .arg(&check.command)
-            .current_dir(cwd)
-            .env_clear()
-            .envs(self.environment.of_command(place.run, &[]))
-            .env_remove("YW_CHECKED_SHA")
-            .stdin(Stdio::null())
-            .stdout(output.try_clone()?)
-            .stderr(output);
-        if let Some(head) = evidence_head {
-            command.env("YW_CHECKED_SHA", head.as_str());
-        }
-        let mut child = command.spawn()?;
-        let status = match follow(&mut child, time, self.grace, &self.stop)? {
-            Ended::Exited(status) => status,
-            Ended::OutOfTime => return Ok(Err(CheckedOutcome::OutOfTime)),
-            Ended::Stopped => return Ok(Err(CheckedOutcome::Stopped)),
+        let end = |status| judged_end(verdict(status, judges.expect), judges.expect);
+        let ran = self
+            .commands
+            .run(&command, place, left, end, verify_tree)
+            .map_err(unfinished)?;
+        let passed = match verdict(ran.status, judges.expect) {
+            Verdict::Passed => true,
+            Verdict::Failed => false,
+            Verdict::NotTheWork => return Ok(Said::NotTheWork(ran.printed)),
+            Verdict::Nothing => return Ok(Said::Nothing(ran.status, ran.printed)),
         };
-        if status.code() == Some(NOT_THE_WORK) {
-            return Ok(Ok(Said::NotTheWork));
-        }
-        Ok(Ok(Said::Judged(Check {
+        let output =
+            end_of_file(&ran.printed).map_err(|error| unfinished(Unfinished::NotRun(error)))?;
+        Ok(Said::Judged(Check {
             name: check.name.clone(),
-            passed: status.success(),
-            output: end_of(&log)?,
-        })))
+            expect: judges.expect,
+            passed,
+            output,
+            whole: Some(ran.number),
+        }))
     }
 }
 
@@ -231,12 +236,52 @@ impl<'a> Checker<'a> {
 enum Said {
     /// Whether the work holds.
     Judged(Check),
-    /// Nothing about the work: something else made the command fail.
+    /// Nothing about the work: something else made the command fail, which printed to this file.
+    NotTheWork(PathBuf),
+    /// Nothing either: it had to fail and never came to judge the work. How it ended, and the file it
+    /// printed to.
+    Nothing(ExitStatus, PathBuf),
+}
+
+/// What the end of a command says of the work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    /// The command ended as it had to.
+    Passed,
+    /// It did not.
+    Failed,
+    /// The command says that something other than the work made it fail.
     NotTheWork,
+    /// The command failed as it had to, and not because of the work: it never came to judge it.
+    Nothing,
+}
+
+/// What `status` says of the work where the command had to end as `expect` says. A command that is not
+/// there or crashes fails too, and that confirms no failure that the work was to show.
+fn verdict(status: ExitStatus, expect: Expect) -> Verdict {
+    match (expect, status.code()) {
+        (_, Some(NOT_THE_WORK)) => Verdict::NotTheWork,
+        (Expect::Pass, Some(0)) => Verdict::Passed,
+        (Expect::Pass, _) | (Expect::Fail, Some(0)) => Verdict::Failed,
+        (Expect::Fail, None | Some(NOT_RUN | NOT_FOUND)) => Verdict::Nothing,
+        (Expect::Fail, Some(code)) if BY_A_SIGNAL.contains(&code) => Verdict::Nothing,
+        (Expect::Fail, Some(_)) => Verdict::Passed,
+    }
+}
+
+/// How a command ended that had to end as `expect` says, for those who read what it printed.
+const fn judged_end(verdict: Verdict, expect: Expect) -> OutputEnd {
+    match (verdict, expect) {
+        (Verdict::Passed, Expect::Pass) => OutputEnd::Passed,
+        (Verdict::Failed, Expect::Pass) => OutputEnd::Failed,
+        (Verdict::Passed, Expect::Fail) => OutputEnd::ExpectedFailure,
+        (Verdict::Failed, Expect::Fail) => OutputEnd::UnexpectedPass,
+        (Verdict::NotTheWork | Verdict::Nothing, _) => OutputEnd::Disturbed,
+    }
 }
 
 /// The last lines of what a check printed.
-fn end_of(log: &Path) -> io::Result<String> {
+fn end_of_file(log: &Path) -> io::Result<String> {
     Ok(last_lines(&fs::read(log)?))
 }
 
@@ -247,3 +292,7 @@ pub(crate) fn last_lines(bytes: &[u8]) -> String {
     let lines: Vec<&str> = text.lines().collect();
     lines[lines.len().saturating_sub(KEPT_LINES)..].join("\n")
 }
+
+#[cfg(test)]
+#[path = "checks_tests.rs"]
+mod tests;

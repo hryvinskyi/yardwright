@@ -5,8 +5,8 @@
 /// table fill every column that may be empty and move every column off its default, so that a
 /// column left behind shows.
 ///
-/// The two pieces of evidence are of one moment, and they and the links are stored in an order
-/// that no index of their tables has.
+/// The two pieces of evidence are of one moment, and so are the two reactions. They and the links
+/// are stored in an order that no index of their tables has.
 const ROWS: &str = r#"
 INSERT INTO projects (id, slug, created_at) VALUES ({p}, 'project-{p}', 1000);
 INSERT INTO settings VALUES ({p}, '{"of":{p}}');
@@ -19,21 +19,30 @@ INSERT INTO tokens (hash, project_id, prefix, member_id, created_at, revoked_at)
 INSERT INTO member_calls VALUES ({p}, ~11, 1905);
 INSERT INTO items (project_id, id, external_ref, title, status, repo, remote, created_by,
     created_at, priority, areas_hint, source_status, closed, source, severity, module,
-    environment, work_type, summary, rank, stage, import_key, tracker_author) VALUES
+    environment, work_type, summary, rank, stage, import_key, tracker_author, parent) VALUES
     ({p}, ~51, 'acme/widgets#42', 'Sort the results', 'open', 'acme/widgets', NULL, ~11, 1010, 0,
         '["search"]', 'Todo', 0, 'github', 'major', 'search', 'production', 'bug', 'By date.', 'm',
-        'claimed', 'key-51', 'carol'),
+        'claimed', 'key-51', 'carol', NULL),
     ({p}, ~52, NULL, 'Round the totals', 'done', NULL, 'example.com/acme/billing', ~12, 1011, 2,
-        '[]', NULL, 1, NULL, NULL, NULL, NULL, NULL, '', 'n', 'closed', NULL, NULL),
+        '[]', NULL, 1, NULL, NULL, NULL, NULL, NULL, '', 'n', 'closed', NULL, NULL, ~51),
     ({p}, ~53, NULL, 'Page the results', 'open', NULL, NULL, ~11, 1012, 2, '[]', NULL, 0, NULL,
-        NULL, NULL, NULL, NULL, '', 'p', 'open', NULL, NULL);
+        NULL, NULL, NULL, NULL, '', 'p', 'open', NULL, NULL, NULL);
 INSERT INTO dependencies VALUES ({p}, ~53, ~51, 'declared');
 INSERT INTO item_holds (project_id, id, item_id, kind, text, set_by, set_at, source_key) VALUES
     ({p}, ~61, ~53, '{"kind":"until_item","item":~51}', 'After the sort', ~11, 1020, 'key-61'),
     ({p}, ~63, ~53, '{"kind":"needs_person"}', 'Which order?', ~11, 1020,
         char(31) || printf('run-question:%d:%d:r-archive:1', ~11, ~53));
 INSERT INTO item_notes VALUES
-    ({p}, ~62, ~51, ~11, 1021, 'Seen on two pages', 1, 'key-62', 'carol');
+    ({p}, ~62, ~51, ~11, 1021, 'Seen on two pages', 1, 'key-62', 'carol', 1025);
+INSERT INTO note_reactions VALUES
+    ({p}, ~62, ~12, 'looking', 1026),
+    ({p}, ~62, ~11, 'agree', 1026);
+INSERT INTO item_files VALUES
+    ({p}, ~65, ~51, 'note', ~62, 'sort.png', 'png', 4, ~11, 1027, 'key-65'),
+    ({p}, ~66, ~51, 'draft', NULL, 'later.txt', 'text', 5, ~12, 1028, 'key-66');
+INSERT INTO file_contents VALUES
+    ({p}, ~65, x'89504e47'),
+    ({p}, ~66, CAST('later' AS BLOB));
 INSERT INTO item_evidence VALUES
     ({p}, ~51, ~11, 1022, 'The second page repeats the first', 'b'),
     ({p}, ~51, ~12, 1022, 'The log names no sort', 'a');
@@ -47,14 +56,14 @@ INSERT INTO session_checkouts VALUES
     ({p}, ~21, ~11, '0123456789abcdef0123456789abcdef', 1030);
 INSERT INTO claims (project_id, item_id, member_id, session_id, host, areas, claimed_at,
     renewed_at, last_seen, wide_areas, wide_reason, review_prs, review_since, review_more,
-    branches, kind, gained_areas, area_clocks, run) VALUES
+    branches, kind, gained_areas, area_clocks, run, review_reckoned) VALUES
     ({p}, ~51, ~11, ~21, 'desktop', '["search"]', 1040, 1041, 1042, '["billing"]',
         'One query', '["acme/widgets#43"]', 1043, 1, '{"acme/widgets":"sort"}', 'debt',
-        '["paging"]', '{"search":1044}', 'r-000000000001');
+        '["paging"]', '{"search":1044}', 'r-000000000001', 1);
 INSERT INTO claim_pending VALUES ({p}, 'billing', ~51, ~52, 1045, 1046, ~31);
 INSERT INTO threads VALUES
-    ({p}, ~31, 'The sort', ~51, ~11, 0, 1050),
-    ({p}, ~32, 'The week', NULL, NULL, 1, 1051);
+    ({p}, ~31, 'The sort', ~51, ~11, 0, 1050, 'key-31'),
+    ({p}, ~32, 'The week', NULL, NULL, 1, 1051, NULL);
 INSERT INTO thread_recipients VALUES ({p}, ~31, ~12);
 INSERT INTO messages VALUES
     ({p}, ~41, ~31, ~11, 'alice', 'May I take billing?', 1052, 'urgent', 1),
@@ -80,10 +89,15 @@ INSERT INTO events VALUES
     (~2, {p}, 'item_created', '{"item":~51}', 1071, 0),
     (~3, {p}, 'item_changed', '{"item":~51}', 1072, 0);
 DELETE FROM events WHERE id = ~3;
-INSERT INTO event_items VALUES ({p}, ~51, ~2);
+INSERT INTO event_items VALUES ({p}, ~51, ~2, 1, ~11);
 INSERT INTO events_pruned VALUES ({p}, ~3);
+INSERT INTO item_followers VALUES
+    ({p}, ~11, ~51, 1, ~1),
+    ({p}, ~12, ~51, 0, NULL);
+INSERT INTO news_read VALUES ({p}, ~11, ~1);
+INSERT INTO news_opened VALUES ({p}, ~11, ~2);
 INSERT INTO footprints VALUES
-    ({p}, ~51, 'acme/widgets', 'sort', 'main', 'abc1', 1080, 1, 2, '{"files":2}');
+    ({p}, ~51, 'acme/widgets', 'sort', 'main', 'abc1', 1080, 1, 2, '{"files":2}', 3, 1);
 INSERT INTO footprint_paths VALUES
     ({p}, ~51, 'acme/widgets', 'src/sort.rs'),
     ({p}, ~51, 'acme/widgets', 'src/page.rs');
@@ -104,6 +118,26 @@ INSERT INTO slot_waiters VALUES ({p}, ~81, 'staging', ~12, 'A check', 1098, 1099
 INSERT INTO worktree_holds VALUES
     ({p}, ~11, '0123456789abcdef0123456789abcdef', 'pool', 'one', ~21, 'helper', 'desktop',
         'The sort', ~51, 1100, 1101, 1);
+INSERT INTO runs VALUES
+    ({p}, 'r-0123456789ab', ~11, 4, 'failed', 1, 2, 3, 4, 'The disk is full', 1102, 1103, 1104, 1, 2,
+        1, 'fedcba9876543210fedcba9876543210', 'desktop',
+        '{"fixes":4}', '{"title":"Round the bill"}', '{"name":"bug"}');
+INSERT INTO run_listeners VALUES
+    ({p}, ~11, '0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210', 'desktop',
+        'default', 3, '["r-0123456789ab"]', 1107, '["forge_tool"]',
+        '{"usual":{"unready":"None is installed"},"profiles":{}}', '{"plan":"unfit"}');
+INSERT INTO run_orders VALUES
+    (~1, {p}, ~11, '0123456789abcdef0123456789abcdef', 'desktop', 'stop', NULL, 'r-0123456789ab',
+        '[]', NULL, 1108, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO run_steps VALUES
+    ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}');
+INSERT INTO run_words VALUES
+    ({p}, 'r-0123456789ab', 'w-1', 'Keep the old button.', 1109, NULL, NULL);
+INSERT INTO run_changes VALUES
+    ({p}, 'r-0123456789ab', 4, 1, 2, 3, '{}');
+INSERT INTO run_pictures VALUES
+    ({p}, 'r-0123456789ab', 'aa', 3, 8, 6, 1120, NULL, X'0A0B0C');
+INSERT INTO run_items VALUES ({p}, 'r-0123456789ab', 0, ~51, 1105);
 INSERT INTO tracker_tokens VALUES
     ({p}, ~11, X'0102030405060708', X'0A0B', X'0C0D{p}', 'alice-gh', 'repo', 1110, 1111, 1112,
         'refused');
@@ -135,7 +169,7 @@ INSERT INTO tracker_forge_statuses VALUES
     ({p}, 'acme/widgets', 'abc2', 'yw/claims', 'success', 'No overlap', 1132);
 INSERT INTO tracker_forge_pulls VALUES
     ({p}, 'acme/widgets', 43, 'merged', 1133, 1134, 'alice-gh', 'sort', 'acme/widgets', 'abc1',
-        'main', 'etag-5', 'merged', 1);
+        'main', 'etag-5', 'merged', 1, 0, 1);
 INSERT INTO item_text (project_id, item_id, title, summary, notes) VALUES
     ({p}, ~51, 'Sort the results', 'By date.', 'Seen on two pages');
 INSERT INTO item_vectors VALUES ({p}, ~51, 'a-model', '1', X'00000000');

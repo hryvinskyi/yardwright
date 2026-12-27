@@ -1,14 +1,20 @@
 //! A server that is not there, is too slow, refuses the token, or answers something that is not
 //! yw.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-use yw_client::api::NewItem;
+use serde_json::json;
+
+use yw_client::api::{
+    ChangeNoteRequest, EditRequest, HistoryEvent, ItemFile, ItemsQuery, NewFile, NewItem,
+    NoteRequest, PageRequest, UnlinkRequest,
+};
 use yw_client::server_url::ServerUrl;
 use yw_client::token::Token;
 use yw_client::{Client, ClientError, ClientOptions};
-use yw_domain::item::ExternalRef;
+use yw_domain::ids::{EventId, FileId, ItemId, NoteId};
+use yw_domain::item::{ExternalRef, LinkKind, Reaction, SendingKey};
 
 use crate::support::{World, client, run};
 
@@ -280,4 +286,276 @@ fn revoking_ones_own_token_answers_that_it_is_revoked() {
         matches!(after, ClientError::Unauthorized { .. }),
         "the revoked token signs in no more: {after:?}"
     );
+}
+
+#[test]
+fn a_server_before_subtasks_is_named_too_old_only_where_it_was_asked_about_one() {
+    let answer = |status: u16, body: &str| {
+        yw_test_server::fixed_answer(status, "application/json", body).unwrap()
+    };
+    let refusal = |code: &str| format!(r#"{{"error":{{"code":"{code}","message":"No."}}}}"#);
+    let unread = answer(400, &refusal("invalid_json"));
+    let parent = ItemId(40);
+    let part = NewItem {
+        parent: Some(parent),
+        ..NewItem::new(None, "Rounding".parse().unwrap())
+    };
+    let whole = NewItem::new(None, "Rounding".parse().unwrap());
+    let out_of_it = EditRequest {
+        parent: Some(None),
+        ..EditRequest::default()
+    };
+    let link = UnlinkRequest {
+        to: parent,
+        kind: LinkKind::Twin,
+        reason: "a slip".to_owned(),
+    };
+    let subtasks = ItemsQuery {
+        parent: Some(parent),
+        ..ItemsQuery::default()
+    };
+    run(async {
+        let old = client(&unread, "yw_token");
+        let made = old.create_item(&part).await.unwrap_err();
+        assert_eq!(made.code(), "server_too_old", "{made:?}");
+        let edited = old.edit_item(ItemId(42), &out_of_it).await.unwrap_err();
+        assert_eq!(edited.code(), "server_too_old", "{edited:?}");
+        let plain = old.create_item(&whole).await.unwrap_err();
+        assert_eq!(plain.code(), "invalid_json", "{plain:?}");
+
+        let no_method = answer(405, &refusal("method_not_allowed"));
+        let unlinked = client(&no_method, "yw_token")
+            .unlink(ItemId(42), &link)
+            .await;
+        assert_eq!(unlinked.unwrap_err().code(), "server_too_old");
+
+        let everything = answer(
+            200,
+            r#"{"items":[{"id":7,"ref":null,"title":"Export totals","status":"open","repo":null,
+                "unlisted_remote":null,"created_by":"alice","created_at":"2026-03-02T09:00:00Z",
+                "stage":"open","severity":null,"module":null,"environment":null,"work_type":null,
+                "holds":[],"link":null}],"next":null,"shrunk":false}"#,
+        );
+        let listing = client(&everything, "yw_token");
+        let listed = listing.items_page(&subtasks).await;
+        assert_eq!(listed.unwrap_err().code(), "server_too_old");
+        let all = listing.items_page(&ItemsQuery::default()).await.unwrap();
+        assert_eq!(all.items.len(), 1);
+    });
+}
+
+#[test]
+fn a_server_before_changed_notes_and_news_is_named_too_old_by_each_of_their_calls() {
+    let refusal = r#"{"error":{"code":"not_found","message":"There is no such route."}}"#;
+    let url = yw_test_server::fixed_answer(404, "application/json", refusal).unwrap();
+    let (item, note) = (ItemId(42), NoteId(7));
+    let change = ChangeNoteRequest {
+        text: "Half even.".to_owned(),
+        only_from: None,
+    };
+    run(async {
+        let old = client(&url, "yw_token");
+        let refused = [
+            old.change_note(item, note, &change).await.unwrap_err(),
+            old.remove_note(item, note).await.unwrap_err(),
+            old.react(item, note, Reaction::Agree, true)
+                .await
+                .unwrap_err(),
+            old.follow(item, true).await.unwrap_err(),
+            old.news(true).await.unwrap_err(),
+            old.read_news_through(EventId(9)).await.unwrap_err(),
+            old.read_news(&BTreeSet::from([EventId(9)]))
+                .await
+                .unwrap_err(),
+        ];
+        for error in refused {
+            assert_eq!(error.code(), "server_too_old", "{error:?}");
+        }
+    });
+}
+
+fn steps_file() -> NewFile {
+    NewFile {
+        name: "steps.txt".parse().unwrap(),
+        key: SendingKey::parse("a1").unwrap(),
+        draft: false,
+    }
+}
+
+#[test]
+fn a_file_whose_connection_was_reset_is_sent_again_under_its_key_and_stored_once() {
+    let world = World::new();
+    let bob = world.client(&world.bob);
+    let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
+    let sending = person_client(&resetting, &world.bob.token);
+    run(async {
+        let item = NewItem::new(None, "Rounding".parse().unwrap());
+        let item = bob.create_item(&item).await.unwrap().item.id;
+        let content = b"Open the refund.".to_vec();
+        let sent = sending
+            .attach_file(item, &steps_file(), content.clone())
+            .await
+            .unwrap();
+        assert!(!sent.existing);
+        // The answer was lost, and the same sending is made once more.
+        let again = bob
+            .attach_file(item, &steps_file(), content.clone())
+            .await
+            .unwrap();
+        assert!(again.existing);
+        assert_eq!(again.file, sent.file);
+        let listed = bob.files(item).await.unwrap();
+        assert_eq!(listed.files, std::slice::from_ref(&sent.file));
+        assert_eq!(bob.file_content(item, &sent.file).await.unwrap(), content);
+    });
+}
+
+#[test]
+fn a_note_with_a_key_is_sent_again_when_its_answer_is_lost_and_written_once() {
+    let world = World::new();
+    let bob = world.client(&world.bob);
+    let item = run(async {
+        let item = NewItem::new(None, "Rounding".parse().unwrap());
+        bob.create_item(&item).await.unwrap().item.id
+    });
+    let written = |key: Option<&str>| {
+        let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
+        let sending = person_client(&resetting, &world.bob.token);
+        let note = NoteRequest {
+            text: "Half even.".to_owned(),
+            publish: false,
+            files: Vec::new(),
+            key: key.map(|key| SendingKey::parse(key).unwrap()),
+        };
+        run(async { sending.note(item, &note).await })
+    };
+    assert!(written(None).is_err(), "it may have been written");
+    let kept = written(Some("n-1")).unwrap();
+    let again = NoteRequest {
+        text: "Half even.".to_owned(),
+        publish: false,
+        files: Vec::new(),
+        key: Some(SendingKey::parse("n-1").unwrap()),
+    };
+    let again = run(async { bob.note(item, &again).await }).unwrap();
+    assert_eq!((again.note.id, again.existing), (kept.note.id, true));
+}
+
+/// A file as a server lists it.
+fn listed_file() -> ItemFile {
+    serde_json::from_value(json!({
+        "id": 3, "name": "steps.txt", "kind": "text", "media_type": "text/plain", "size": 16,
+        "by": "alice", "at": "2026-03-02T09:00:00Z"
+    }))
+    .unwrap()
+}
+
+#[test]
+fn an_answer_that_is_not_the_file_asked_for_is_never_taken_for_it() {
+    let file = listed_file();
+    let page = yw_test_server::fixed_answer(200, "text/html", "<html>Sign in</html>").unwrap();
+    let busy = r#"{"error":{"code":"too_many_downloads","message":"Try again."}}"#;
+    let busy = yw_test_server::fixed_answer(503, "application/json", busy).unwrap();
+    run(async {
+        let read = client(&page, "yw_token")
+            .file_content(ItemId(42), &file)
+            .await;
+        assert_eq!(read.unwrap_err().code(), "unexpected");
+        let read = client(&busy, "yw_token")
+            .file_content(ItemId(42), &file)
+            .await;
+        assert_eq!(read.unwrap_err().code(), "too_many_downloads");
+    });
+}
+
+#[test]
+fn a_server_before_files_is_named_too_old_by_each_call_about_one() {
+    let refusal = |code: &str, message: &str| {
+        format!(r#"{{"error":{{"code":"{code}","message":"{message}"}}}}"#)
+    };
+    let no_route = refusal("not_found", "There is no such route.");
+    let no_route = yw_test_server::fixed_answer(404, "application/json", &no_route).unwrap();
+    let unread = refusal("invalid_json", "No.");
+    let unread = yw_test_server::fixed_answer(400, "application/json", &unread).unwrap();
+    let item = ItemId(42);
+    let note = |files, key| NoteRequest {
+        text: "Half even.".to_owned(),
+        publish: false,
+        files,
+        key,
+    };
+    run(async {
+        let old = client(&no_route, "yw_token");
+        let refused = [
+            old.attach_file(item, &steps_file(), vec![1])
+                .await
+                .unwrap_err(),
+            old.files(item).await.unwrap_err(),
+            old.file_content(item, &listed_file()).await.unwrap_err(),
+            old.remove_file(item, FileId(3)).await.unwrap_err(),
+            old.take_back_draft(item, FileId(3)).await.unwrap_err(),
+        ];
+        for error in refused {
+            assert_eq!(error.code(), "server_too_old", "{error:?}");
+        }
+        let old = client(&unread, "yw_token");
+        for newer in [
+            note(vec![FileId(3)], None),
+            note(Vec::new(), Some(steps_file().key)),
+        ] {
+            let refused = old.note(item, &newer).await.unwrap_err();
+            assert_eq!(refused.code(), "server_too_old", "{refused:?}");
+        }
+        let plain = note(Vec::new(), None);
+        let plain = old.note(item, &plain).await.unwrap_err();
+        assert_eq!(plain.code(), "invalid_json", "{plain:?}");
+    });
+}
+
+#[test]
+fn an_event_only_a_newer_client_reads_is_named_and_kept_as_it_was_sent() {
+    let sent = json!({
+        "events": [
+            {"id": 12, "at": "2026-03-02T09:03:00Z", "kind": "item_praised",
+             "payload": {"item": 7, "stars": 5}, "members": {"2": "alice"}},
+            {"id": 11, "at": "2026-03-02T09:02:00Z", "kind": "item_changed",
+             "payload": {"item": 7, "by": 2, "reason": "louder",
+                         "changes": [{"field": "volume", "before": null, "after": "11"}]},
+             "members": {"2": "alice"}},
+            {"id": 10, "at": "2026-03-02T09:01:00Z", "kind": "item_changed",
+             "payload": {"item": 7, "by": 2, "reason": "clearer",
+                         "changes": [{"field": "title", "before": "A", "after": "B"}]},
+             "members": {"2": "alice"}},
+            {"id": 9, "at": "2026-03-02T09:00:30Z", "kind": "item_changed",
+             "payload": {"item": 7, "by": 2, "reason": "clearer",
+                         "changes": [{"field": "title", "before": null, "after": "A", "words": 1}]},
+             "members": {"2": "alice"}},
+            {"id": 8, "at": "2026-03-02T09:00:00Z", "kind": "item_created",
+             "payload": {"item": 7, "external_ref": null, "title": "A", "by": 2, "estimate": null},
+             "members": {"2": "alice"}}
+        ],
+        "next": null, "shrunk": false
+    });
+    let url = yw_test_server::fixed_answer(200, "application/json", &sent.to_string()).unwrap();
+    let history = run(client(&url, "yw_token").history(ItemId(7), &PageRequest::default()));
+    let history = history.unwrap();
+    let read: Vec<(u64, &str, bool)> = history
+        .events
+        .iter()
+        .map(|event| {
+            let known = matches!(event, HistoryEvent::Known(_));
+            (event.id().get(), event.name(), known)
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (12, "item_praised", false),
+            (11, "item_changed", false),
+            (10, "item_changed", true),
+            (9, "item_changed", false),
+            (8, "item_created", false)
+        ]
+    );
+    assert_eq!(serde_json::to_value(&history).unwrap(), sent);
 }

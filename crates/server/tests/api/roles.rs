@@ -277,6 +277,14 @@ async fn an_integration_reaches_its_allow_list_and_nothing_else() {
         (Method::POST, "/v1/feedback".into(), Some(json!({}))),
         (Method::GET, "/v1/stats".into(), None),
         (Method::GET, "/v1/stats?from=x".into(), None),
+        (Method::PUT, "/v1/run-listeners/x".into(), Some(json!({}))),
+        (Method::DELETE, "/v1/run-listeners/x".into(), None),
+        (
+            Method::POST,
+            "/v1/run-orders/1/take".into(),
+            Some(json!({})),
+        ),
+        (Method::POST, "/v1/run-orders/1/end".into(), Some(json!({}))),
     ];
     for (method, path, body) in refused {
         let answer = world

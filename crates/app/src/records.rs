@@ -8,17 +8,18 @@ use time::OffsetDateTime;
 use yw_domain::area::QualifiedArea;
 use yw_domain::claim::ClaimInstance;
 use yw_domain::escalation::EscalationSubject;
+use yw_domain::event::Event;
 use yw_domain::grant::{AskedGrant, Grant, GrantDecision};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    BatchId, EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NotificationId, ProjectId,
-    SessionId, ThreadId,
+    BatchId, EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NoteId, NotificationId,
+    ProjectId, SessionId, ThreadId,
 };
 use yw_domain::import::KnownItem;
 use yw_domain::item::{
     ClaimOpening, Evidence, EvidenceDigest, ExternalRef, Hold, ItemMeta, ItemRepository, ItemShut,
-    ItemStatus, ModuleName, Note, Priority, Rank, Severity, SourceId, SourceStatus, Stage, Title,
-    claim_opening,
+    ItemStatus, ModuleName, Note, NoteOrigin, Priority, Rank, Reaction, Severity, SourceId,
+    SourceStatus, Stage, Title, claim_opening,
 };
 use yw_domain::member::Role;
 use yw_domain::message::{Author, Body, Importance, Recipients, SessionLabel, Subject};
@@ -29,6 +30,7 @@ use yw_domain::settings::TrackerSettings;
 use yw_domain::wide::WideAsk;
 
 use crate::public_url::PublicUrl;
+use crate::run_note_text;
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::member::DisplayName;
 use yw_domain::member::ExternalLogin;
@@ -38,11 +40,69 @@ use yw_domain::session::AgentLabel;
 pub use crate::source_key::{SourceKey, SourceKeyError};
 
 /// A stored note and the key of the write it belongs to, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredNote {
     /// What was written.
     pub note: Note,
     /// The note's idempotence key.
     pub source_key: Option<SourceKey>,
+}
+
+impl StoredNote {
+    /// How the note got into the project, as its key tells. A note without one was
+    /// written by hand, unless its words are those of a run's question or answer, which an older
+    /// client recorded.
+    pub fn origin(&self) -> NoteOrigin {
+        match &self.source_key {
+            Some(key) => key.origin(),
+            None if run_note_text::is_of_a_run(self.note.text.as_str()) => NoteOrigin::ByKey,
+            None => NoteOrigin::ByHand,
+        }
+    }
+}
+
+/// Why a member begins to follow an item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FollowedBy {
+    /// They asked to.
+    Hand,
+    /// They made it, took it or wrote on it. This never brings back a follow they ended.
+    Deed,
+}
+
+/// Which news of a member is read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WhichNews {
+    /// All of it.
+    All,
+    /// What they have not read.
+    Unread,
+    /// What these events are, read or not. One that is no news of theirs is left out.
+    These(BTreeSet<EventId>),
+}
+
+/// An event of an item that a member follows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredNews {
+    /// The event.
+    pub event: Event,
+    /// The item they follow; of two that the event names, the one it is about first.
+    pub item: ItemId,
+    /// Whether they read it.
+    pub read: bool,
+}
+
+/// A reaction a member gave to a note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GivenReaction {
+    /// The note.
+    pub note: NoteId,
+    /// Who gave it.
+    pub by: MemberId,
+    /// The reaction.
+    pub reaction: Reaction,
+    /// When.
+    pub at: OffsetDateTime,
 }
 
 /// A place in a project's queue: items are read by rank, then by id, so an item sharing a rank
@@ -71,6 +131,8 @@ pub struct QueueFilter {
     pub held: Option<bool>,
     /// Only items whose reference names an issue yw writes to, or only the others.
     pub published: Option<PublishedFilter>,
+    /// Only items that are part of this one.
+    pub parent: Option<ItemId>,
 }
 
 /// Items told apart by whether their reference names an issue of a repository the project

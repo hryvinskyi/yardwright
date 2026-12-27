@@ -152,10 +152,14 @@ revokes their tokens and releases everything they held at once. With the Claude 
   in the queue is its **order**, which a member changes with `yw move`. Around it:
   **holds** keep it waiting (for a person's decision, for another item to be done, merged or deployed, or for a commit
   to reach an environment) and lift when what they wait for happens; **links** say how it relates to another item (`same`,
-  `follow_up`, `sibling`, `twin`, `found_at`, `differs`); **notes** are what members wrote on it, and **evidence** is the
-  text that shows the work is done. A member drops an item nobody claimed. An item's history, every change with who
+  `follow_up`, `sibling`, `twin`, `found_at`, `differs`); **notes** are what members wrote on it, which their author can
+  change or delete and everybody can react to; **files** are attached to it or come with a note, up to 10 MB each; and
+  **evidence** is the text that shows the work is done. A member drops an item nobody claimed. An item's history, every change with who
   made it and why, is kept for good. An importer reports an item's priority, the areas the work will probably
   touch, the tracker's own state, and whether the tracker closed it.
+- **News.** What others did to the items you follow. You begin to follow an item when you create it without a reference,
+  claim it, take it over, write a note on it or attach a file to it, or when you ask to (`yw follow`), and you follow it until you say
+  otherwise (`yw unfollow`). `yw news` and the News tab of Inbox list it; what you follow and read is seen by you alone.
 - **Tracker.** When the project's settings hold a `[tracker]` table, yw writes the items to a GitHub board and reads the
   board back, with each member's own GitHub token: an item is **published** as an issue, its stage moves its row, its
   fields, notes and evidence follow, and a merged pull request completes its claim. A project without the table never
@@ -166,6 +170,8 @@ revokes their tokens and releases everything they held at once. With the Claude 
 - **Dependency.** "This item is blocked by that one", recorded by a person (`yw dep add`) or reported by the importer.
   An item is *blocked* while one of its blockers is neither done nor closed. A cycle is refused. An import replaces only
   the edges it reported, never a person's.
+- **Subtask.** An item that is part of another one (`yw new --parent`, `yw edit --parent`). It groups work and orders
+  nothing: neither of the two waits for the other. Record a dependency where one has to.
 - **Ready work.** The open items you can pick up now: nobody holds them live, nothing unfinished blocks them, and no
   other member holds an area they will probably touch. Soonest first; every other open item comes with why it waits.
 - **Area.** A named set of paths in a repository (`billing`: `packages/billing/**`), written `repo:area` when a project
@@ -604,7 +610,11 @@ budget_usd = 10.0                  # what the agents may spend, where the progra
 base = "origin/main"               # what the branch starts from and the pull request goes into (default origin/main)
 commands = ["cargo fmt"]           # commands the implementer may run beside the checks' own
 variables = ["DATABASE_URL"]       # environment variables those commands get beside the ones every run passes on
-describe = false                   # put the implementer's title and account of the work into the pull request (default false)
+describe = false                   # tell in the pull request why the change is made and what it brings (default false)
+
+[run.pull_request]
+draft = false                      # open the pull request as a draft (default false)
+template = false                   # have the implementer fill the repository's template for it; needs describe (default false)
 
 [[run.checks]]                     # one at least, run in this order by sh at the top of the tree
 name = "tests"
@@ -613,6 +623,10 @@ command = "cargo test"
 [[run.checks]]
 name = "lint"
 command = "cargo clippy --all-targets -- -D warnings"
+
+[[run.views]]                      # optional: a command that takes a picture of what people see
+name = "cart"
+command = "/opt/widgets/bin/picture /cart.html"
 ```
 
 `time` takes whole numbers followed by `d`, `h`, `m` or `s`, with no spaces (`1h30m`). To use Codex for both roles,
@@ -648,6 +662,50 @@ tokens and leaves the dollar cost unknown. See [running checks and recovering wo
 
 To have the run wait for the checks on its open pull request, fix what they refuse and comment on the commit they
 accept, add `[run.ci]`. See [Follow the checks on the pull request](docs/operations.md#follow-the-checks-on-the-pull-request).
+For a pull request that opens as a draft or follows the repository's template, see
+[Choose how the pull request opens](docs/operations.md#choose-how-the-pull-request-opens). To see on the board what a
+change looks like, before the work and after it, name views:
+[Show what a change looks like](docs/operations.md#show-what-a-change-looks-like).
+
+### Name agents to choose from
+
+A profile gives a run other agents than `[run]` names. Add up to 20 to `.git/yw/run.toml`, each under a name of your
+choice (lowercase letters, digits, `-` and `_`, 40 characters at most):
+
+```toml
+[run.profiles.thorough]
+reviewer = "codex"
+
+[run.profiles.thorough.reviewer_profile]
+reasoning_effort = "xhigh"
+```
+
+- A profile takes `implementer`, `reviewer`, `implementer_profile` and `reviewer_profile`, with the values they have
+  under `[run]`. It needs one of them at least.
+- A role the profile does not name keeps the agent `[run]` gives it, with that agent's settings.
+- A role the profile names gets only what the profile says of it: the `model`, `reasoning_effort` and `timeout` under
+  `[run]` do not carry over.
+- The checks, the limits and everything else stay those of `[run]`.
+
+`yw run preflight` lists the profiles and says which of them no run can work with. Choose one with
+`yw run 12 --profile thorough`, or on the Kanban screen under *Which agents*. A run keeps its profile when it is resumed.
+
+### Give a run another order of steps
+
+A run implements the whole item, has the checks judge it, and has it reviewed. A *pipeline* describes another order, in
+a file of your own at `.git/yw/pipelines/<name>.toml`: first a test that has to fail, then the fix; a plan that you
+approve before the work; an answer in place of a pull request; or work without a review. Choose one with
+`yw run 12 --pipeline bug`, on the Kanban screen, or have a label of the GitHub issue choose it:
+
+```toml
+[[run.pipelines]]
+label = "bug"
+use = "bug"
+```
+
+`yw run pipelines` lists those of the checkout, and says which cannot be used and why. The required checks judge the
+last work in every pipeline that has any. See
+[Give runs an order of their own](docs/operations.md#give-runs-an-order-of-their-own).
 
 ### Start a run
 
@@ -674,9 +732,14 @@ r-3f9c0a1b2d4e  #12  waits for you on acme/widgets#7  14 min, cost unknown, 0 fi
 
 `yw run` stays in the foreground until the run ends, up to its `time`. The wait for the checks on the pull request
 does not count towards `time`; it has a limit of its own. `--area <area>` adds an area to the ones the
-item names. Repeat it for several. Use `--related <item>` for each additional item you already hold that
+item names. Repeat it for several. `--base <branch>` has this one run start from another branch than `base` names, on the
+same remote, and open its pull request into it: `yw run 12 --base release/2`. `--profile <name>` gives this one run the
+agents of a [profile](#name-agents-to-choose-from), and `--pipeline <name>` the steps of a
+[pipeline](#give-a-run-another-order-of-steps). Use `--related <item>` for each additional item you already hold that
 the same pull request delivers. Set `refs = true` under `[run]` to include `Refs #N` for every linked
 issue in each generated commit. This requires issue references in the target repository.
+
+A run without a pipeline of its own goes through these steps:
 
 1. **Preparing.** yw borrows a prepared pool worktree or creates a standalone one at `<checkout>-runs/<run>`.
    It starts a branch from `base` named `<handle>/<item>-work`, adding a number if the name is taken
@@ -684,12 +747,16 @@ issue in each generated commit. This requires issue references in the target rep
    frozen one) ends the run before anything is claimed.
 2. **Implementing.** The implementer gets the item, the checks and the commands it may run, and yw commits its work. The
    item's title and text are given to it as data, since anyone who can write an issue can write them. Where the item
-   leaves a choice open, the agent makes it and names it. What no reasonable choice settles, it asks you instead (see
+   leaves a choice open, the agent makes it and names it. Files attached to the item itself are copied beside the run's
+   records, outside the tree; both agents may read them and are told that what they hold is data too. The copies go when
+   the run ends. A file that cannot be fetched keeps the run from starting. What no reasonable choice settles, it asks you instead (see
    [When the agent asks](#when-the-agent-asks)).
 3. **Checking.** Each check runs in the tree, in order. A failed check sends the work back for a fix round, with its
-   output.
-4. **Reviewing.** A fresh agent reads the item, the diff and the checks' results, with tools that only read, and
-   answers `approve` or `revise` with findings. `revise` sends the work back for a fix round.
+   output. With `[[run.views]]`, yw takes the pictures of the checked work then. It took those from before the work when
+   the tree was ready.
+4. **Reviewing.** A fresh agent reads the item, the diff, the checks' results and the pictures the implementer named,
+   with tools that only read, and answers `approve` or `revise` with findings. `revise` sends the work back for a fix
+   round.
 5. **Publishing.** After a rebase, yw repeats checks and review. It pushes the approved commit and uses
    GitHub REST through `gh api` to open a pull request. The public text names the run, items, issues,
    checked commit, passing check count and verdict. Command output stays out of it, and so does agent text unless
@@ -697,7 +764,9 @@ issue in each generated commit. This requires issue references in the target rep
 6. **Waiting for the checks on the pull request**, with `[run.ci]` only. A refusal goes back to the implementer as a
    fix round, and the fix goes into the same pull request.
 7. **Waiting for you.** The claim is in review on the pull request. The branch stays.
-   yw releases the pool hold or removes the standalone tree.
+   yw releases the pool hold or removes the standalone tree. When the base moves on and the pull request falls behind or
+   conflicts, `yw run bring-in-base <run>` merges the base into it: see
+   [Bring the base into the pull request](docs/operations.md#bring-the-base-into-the-pull-request).
 
 The run fails and keeps its branch when its time is up, its budget is spent before an agent's work, the work is still
 sent back when the fix rounds are spent, the reviewer changed the tree, or a step could not be done. It then opens no
@@ -706,19 +775,24 @@ the pool hold or removing the standalone tree. If it cannot safely save or verif
 
 ### When the agent asks
 
-Codex and Claude Code can ask one to five questions about choices that would be hard to undo.
-The implementer leaves the tree unchanged and the run waits for your answer.
+Codex and Claude Code can ask one to five questions about choices that would be hard to undo. A question can offer
+up to four answers to choose from. When the questions with their answers are too long for one note, the last ones come
+without theirs. The implementer leaves the tree unchanged and the run waits for your answer.
 
 ```text
 r-3f9c0a1b2d4e  #12  waits for your answer to its question  2 min, $0.12
 1. Is a refund of zero charged a fee?
+   a) No fee
+   b) The usual fee
 Answer with yw run answer r-3f9c0a1b2d4e "<your answer>", or stop the run with yw run stop r-3f9c0a1b2d4e.
 ```
 
 - **The item says so too.** The questions are a note on the item, and a hold that needs a person keeps it off
-  everybody's ready list; `yw item <item>` and the board show both. The run keeps its claim and its tree.
+  everybody's ready list; `yw item <item>` and the board show both. The run keeps its claim and its tree. When the
+  server did not take the note, the terminal asks you nothing yet and says that `yw run resume <run>` puts it there.
 - **No limit counts** while the run waits, and a question costs no fix round.
-- **Answer** in a checkout of the run's project, in your own words; `-` reads the answer from standard input:
+- **Answer** in a checkout of the run's project, in your own words, whether the question offers answers or not; `-` reads
+  the answer from standard input:
 
   ```sh
   yw run answer r-3f9c0a1b2d4e "No fee: skip refunds of zero."
@@ -729,13 +803,18 @@ Answer with yw run answer r-3f9c0a1b2d4e "<your answer>", or stop the run with y
   again. Each independent reviewer receives all the questions and answers for this run. Keep secrets out of both.
 - **Stop it** instead with `yw run stop <run>`: the hold is lifted. Check the item afterward to see whether a claim remains.
 
+A run can also ask you to approve what its agent answered, when its [pipeline](#give-a-run-another-order-of-steps) has
+such a step. The answer is a note on the item. `yw run answer <run> Approve` agrees to it, and any other words go to the
+agent as what to change. See
+[Have the agent answer first](docs/operations.md#have-the-agent-answer-first).
+
 ### Answer in the browser or Telegram
 
 Start a run with `yw run --wait-for-answers <item>` to let the local process pick up replies.
 Sign in to the same project as the run owner and open **Questions** at `/ui/questions`.
 The count in the navigation shows unanswered turns. Open the linked item for context, then
-answer the numbered questions together. Keep secrets out of the reply. Questions and answers
-are recorded in the item's notes.
+answer the numbered questions together. Where a question offers answers, choose one or choose *In my own words, below*
+and write yours. Keep secrets out of the reply. Questions and answers are recorded in the item's notes.
 
 Choose **Enable browser alerts** to hear about new questions while that tab stays open.
 Allow notifications when the browser asks. The alert omits the item and question text.
@@ -752,8 +831,9 @@ on the card. Email replies do not reach the agent.
 
 **Answer saved** means the server has your reply. The original machine must pick it up before
 the agent continues. If the waiting process exited, run `yw run watch <run>` in that project's
-checkout on the same machine. The first saved reply stands for that turn. A later question gets
-its own answer. You can still answer directly in the terminal.
+checkout on the same machine, or leave [`yw run listen`](#start-stop-and-resume-runs-from-the-browser) running there:
+it picks up the replies to every run of the project on that machine. The first saved reply stands for that turn. A later
+question gets its own answer. You can still answer directly in the terminal.
 
 ### Follow, stop and pick up runs
 
@@ -761,16 +841,59 @@ In a checkout of the run's project:
 
 ```sh
 yw run status                                   # one line per run of this project on this machine; settles merged and closed pull requests
-yw run log r-3f9c0a1b2d4e                       # what the run did, step by step
+yw run log r-3f9c0a1b2d4e                       # why and what it changed, what it did, and what its programs printed
+yw run log r-3f9c0a1b2d4e --output 4            # all that one of them printed, by its number in that list
+yw run tree r-3f9c0a1b2d4e                      # where its work can be looked at; --close removes what was opened
 yw run stop r-3f9c0a1b2d4e                      # end its agent or check
 yw run resume r-3f9c0a1b2d4e                    # go on with a run that stopped before it was done, where it stopped
 yw run answer r-3f9c0a1b2d4e "No fee."          # answer what its agent asked, and go on
+yw run tell r-3f9c0a1b2d4e "Keep the button."   # tell its agent something while it works, from any machine of yours
+yw run tell r-3f9c0a1b2d4e --instead "Keep it." # say this in place of what it has not heard yet; --take-back takes that back
 yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label evidence
 ```
 
 - **Before stopping**, save edits yourself if the worktree is still being assigned. A rescue commit
   requires an assignment in the journal. Stopping releases only a claim the run can prove it acquired.
   If the run renewed an existing claim or lacks proof, check the remaining claim with `yw item <key>`.
+- **Telling the agent something.** The agent hears `yw run tell` between two pieces of its work: before the next agent,
+  the checks, the review or the pull request, and while the run waits for the checks of its pull request. A round of its
+  own does what you say, in the same session and on the same pull request. It is not one of the fix rounds. Your words
+  come before the item where the two differ, and the reviewer reads them too. One thing waits at a time: until the run
+  hears it, `--instead` replaces it and `--take-back` takes it back. A run that waits for your answer hears nothing else
+  until you give it. An agent that works in a run cannot use `yw run tell`: what a run is told comes from you.
+- **More work on an open pull request.** When the pull request waits for you, tell the run what to change, then have it go
+  on: `yw run resume <run>`. The run checks its branch out again and works in the same session, on the same pull request.
+  You can also only ask something: the agent answers, and the pull request stays as it is. When the work is cut short, the
+  pull request keeps what was last published. The commits made since stay on the run's branch on your machine. When the
+  run was at something you told it, `yw run resume` has it go on with that. Otherwise, and when its fix rounds were used
+  up, the run goes on from those commits the next time you tell it something, and publishes them with the next change its
+  agent makes. Those commits may conflict with what the pull request got on the forge meanwhile. The agent then settles
+  that first, with what you said in mind, and the result is checked, reviewed and published, also when you only asked
+  something.
+- **When it cannot work on.** `yw run resume` refuses in these cases, and says which one it is:
+  - Somebody else pushed to the branch.
+  - The branch on your machine holds commits the run did not make.
+  - The time or the budget of the run is spent.
+
+  What the run has not heard yet waits until you take it back. What it had begun on stays with the run, and cannot be
+  taken back. The run still does what it owes the pull request, such as the comment after its checks.
+- **What its programs printed.** `yw run log <run>` ends with a numbered list: each agent, each check and each command
+  of `[[run.prepare]]`, `[[run.checks]]`, `[[run.views]]` and `[[run.before_push]]` that was started, with its stage,
+  its round, how it ended and its size. `yw run log <run> --output <number>` prints one of them as the program printed it.
+  Each start has an output of its own, so a check that failed in the first round can still be read after the third. The
+  outputs stay on the machine that runs the work. `yw run status` and `yw run listen` delete those of a run that is over
+  30 days after its last program ended. The steps stay, and so does the list, which then says `deleted`. A run started
+  by an earlier version of yw has no list.
+- **Looking at the work.** `yw run tree <run>` prints the path of the worktree the run works in. When the run has none
+  now, as while its pull request waits for you, it opens one for you at `<checkout>-runs/<run>-open`, at the last commit
+  of the run's branch and on no branch itself, and runs the commands of `[[run.prepare]]` there. The run goes on with
+  its branch as ever. When a command fails, the worktree stays, and the next `yw run tree <run>` prepares it again. It
+  is not moved when the run commits again: close it and open it anew.
+- **Removing that worktree.** `yw run tree <run> --close` removes it, and names what it could not delete. It stays when
+  it holds changes, or commits that no branch or tag has: commit them to a branch or undo them, and close it again.
+  Files that git ignores do not count and go with it. In a submodule, a commit counts when its remote does not have it.
+  Once the run is over, `yw run listen` removes the worktree by itself under the same rule. No worktree is opened for a
+  run that is over; its work is in its branch.
 - **Checking a merge.** `yw run status` reads each waiting run's pull request. The project’s delivery rules determine
   which merges count. Closing a PR without delivery can return its claim to work. A project that requires
   separate QA evidence still needs that evidence before its tracker closes an issue.
@@ -787,14 +910,130 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
   `Run <run> is at work in process <pid>; yw run stop <run> stops it.`
 
 A run's journal is under the state directory (see [Configuring a client](#configuring-a-client)), in `runs/`.
+While a run is at work, `yw` tells the server its state, whether the machine holds it up, its round, how many checks
+passed and why it stopped. The team sees all but the reason on the Kanban screen, and you alone see the reason. Once
+the pull request is open, the server also hears why the change is made, what it brings and which checks passed, and gets
+the pictures of the views the change shows. The team sees that with `describe = true`, and otherwise you alone do. The
+run never waits for the server to hear this: the server hears the latest state once it answers again. A run in a pool
+worktree still stops after 30 minutes without the server (see [Recover a run](docs/operations.md#recover-a-run)). A run
+that ends waits up to 10 seconds for the server, and up to 60 while pictures are on their way. The next `yw run status`
+in the project sends what it has not heard.
 
-Use `yw --json run preflight` for local findings, `yw --json run status` for summaries and
-`yw --json run log <run>` for events and stage results. Unknown costs and missing model reports
-appear as `null`. Status can update claims. Use the log to inspect one run without settling it.
-`yw run` exits 0
-once the run has ended, whatever the end: its last line says how. It exits 2 when the run cannot start (no checkout, no
-`run.toml`, an invalid one, no agent program it may start), 1 when the run is at work in another process or `yw run
-answer` names a run that asks nothing, and 3 when the server cannot be reached.
+`yw` also sends the server what the run did, step by step: what its agents and their helpers said, the commands they ran
+and what those printed, the beginning of each file they read, what their searches and other tools answered, the lines
+they changed, and what the checks answered. You read it in the browser: on the Kanban screen, open the item and choose
+*What the agent does* beside the run (*What the agent did* when no agent is at work). Nobody else sees the steps in yw,
+not even an admin of the project. The server keeps the first 20,000 steps of a run or 32 MiB of them, at most 16 KiB of
+each text, until 30 days after its pull request was merged or closed, or the run failed or was stopped. When the server
+never hears of that, they go 90 days after the run's last report. The run's directory on your machine keeps them too.
+
+After each commit of the run, `yw` sends what its branch changes against the commit the work started from: the files,
+their lines, and how many lines are new and gone. The team sees the counts on the card. You alone see the lines, under
+*Changes* beside the steps. The server keeps the latest of these until the steps go. The lines of one file are kept up to
+256 KiB, and those of all files together up to about 900 KiB. On a slow connection fewer of them are sent. Where they are
+left out, the page says so and keeps the counts.
+
+The whole of what a program printed never goes to the server by itself. While you look at *Output* on the page of a run,
+the server asks your machine for it, passes it on to you and forgets it within two minutes
+(see [Start, stop and resume runs from the browser](#start-stop-and-resume-runs-from-the-browser)).
+
+### Start, stop and resume runs from the browser
+
+Let a machine of yours listen, then ask for runs on the Kanban screen. In the checkout the runs are to start from, as
+yourself:
+
+```sh
+yw run preflight
+yw run listen
+```
+
+```text
+Listening on alice-mac for widgets, as alice. Start, stop and resume runs from the board; press Ctrl-C to stop listening.
+#12: run r-3f9c0a1b2d4e started.
+```
+
+`yw run listen` stays in the foreground and prints a line for each thing it was asked to do. It begins when a run could
+start here with the agents of `[run]` or of any profile, and otherwise says why none can. A run it starts is the one
+`yw run 12` starts: the same `run.toml`, checks, limits and rules, on the same machine, as you.
+
+- **Start.** On the Kanban screen open a card and choose *Claim it…*, then *My agents*. With several machines or
+  checkouts that listen, choose one. The form shows the description your agents will work by. *Base branch* takes
+  another branch than the machine's `run.toml` names; leave it empty for that one. *Which agents* offers the
+  [profiles](#name-agents-to-choose-from) of that machine, each with its programs, models and reasoning effort. One
+  that no run can work with is out of reach and says why. *Which pipeline* offers the [orders of
+  steps](#give-a-run-another-order-of-steps) described on that machine, by name and title. The run takes the areas the
+  item names and those you add. It starts only on an item that nobody holds, you included, and that still says what you
+  read: when somebody changed the title, the description, the areas or the item's own files since, it does not start.
+  Read the item again and ask again.
+- **A machine that cannot open pull requests** is not offered: without `gh`, or with `gh` signed out, a run would do its
+  work and end without one. The form names the command to run there, and offers the machine within seconds of it. The
+  listener prints the same.
+- **Bring the base in** with *Bring the base in…*, for a run whose pull request waits for you. *Branches* in the window of
+  the item says how many commits each branch is behind its base. The button stands at the branch of the run when its base
+  got something new, and under *Branches* while nobody measured that. It does what `yw run bring-in-base` does.
+- **Stop** with *Stop the run…*. It does what `yw run stop` does. It is not offered while the run opens its pull request.
+- **Resume** with *Have it go on…*, for a run its machine holds up and for one that nothing works on, as after a restart
+  of the machine. It does what `yw run resume` does.
+- **What a run took** stands above its steps: the time of its work, the cost, the tokens and the fix rounds, each with its
+  limit where it has one. A cost or a number of tokens reads *at least* when a program did not report all of it, and
+  *unknown* when none reported any. Only you see it. It is brought up to date when the run comes to its next stage: what
+  an agent takes is added when it is done.
+- **Tell the agent something** under its steps, in *What the agent does*; `Ctrl` or `⌘` with `Enter` sends it, or
+  `Enter` alone once you choose so in *Settings*. This works for a run in a terminal too, with nothing listening.
+  *Change it* and *Take it back* work until the run asks for your words. From then on they are among the steps. What you
+  typed and did not send stays in sight. When the pull request waits for you, *Have it go on…* gives the agent your
+  words. For this the run's machine has to listen.
+- **Remark on a line** it changed, under *Changes*: press the number of the line. From the keyboard, `Tab` goes from file
+  to file, the up and down arrows from line to line, and `Enter` opens the remark. *Send to the agent* sends all your
+  remarks as one message, each with its file, line and words; when something waits for the agent already, they are added
+  to it. Remarks you did not send stay in that browser tab, through a reload too, and stay with their line when the run
+  commits again.
+- **What reviewers say on GitHub** at the lines of the pull request stands at the same lines under *Changes*, for a
+  repository the project's `tracker` table names. It is read from GitHub each time you open *Changes*, and when you press
+  *Read again*. *Add to the remarks* adds a conversation to your remark on that line, where you can change it. When the
+  line is not in sight any more, the agent is told that the reviewer saw it in an earlier commit. The agent hears only what
+  you send. Your remarks are not posted on GitHub.
+- **Read all a program printed** under *Output*: the agents, the checks and the commands around them, by round. What
+  works now is shown first, then what failed in the last round, from its end. New lines come by themselves, and the text
+  stays where you read. *Find in the output* finds words: it begins at the last place, `Enter` goes to the one before
+  and `Shift+Enter` to the next. It looks only through what was read, and *Earlier output* reads more. A check in the
+  steps leads there with *All it printed*. While you follow the end of a long output, the page keeps the last 4 MiB of
+  it. What you read above the end stays until you go back to the end. The list has the last 200 outputs; the page names
+  `yw run log <run>`, which tells them all, when the run's machine does not listen.
+- **Open the work in your editor** with *Files on* and the name of the machine. It shows the path of the worktree the
+  run works in, or opens one for you as `yw run tree` does (*Open the work here*). Choose your editor once in
+  *Settings*: VS Code, Cursor, Windsurf, Zed, PhpStorm or IntelliJ IDEA. *Open in* and its name then opens the worktree,
+  and under *Changes* a single file at its first changed line, unless the worktree opened for you is at another commit
+  than the changes on the page. The link opens the path on the computer your browser is on, so it works only where the
+  run's machine is that computer; *Copy path* works everywhere. *Remove it* removes the worktree, once its commands have
+  ended when they still run. When it holds changes, the page says so and does not offer that.
+- **Questions.** Answers you give on **Questions** are picked up without `--wait-for-answers`. A question a run could not
+  put on its item, as when the server was away, is put there by the listener. The listener also tells the server how a run
+  ended when the server could not be told at that moment.
+- **How many at once.** `--at-once <1 to 16>` (3 when not given) limits the project's runs at work on the machine, those
+  started in a terminal included. Runs of another project are not counted: a listener in a checkout of that project has a
+  limit of its own. A run beyond the limit waits for its turn, and the card says so. A stop never waits.
+- **When a request cannot be carried out**, the card says so and the window of the item gives the reason. *Take it back*
+  removes a request the machine has not taken. A machine has 12 hours to take a request. When it took one and says
+  nothing for 10 minutes, the card says that too: look at that machine before you ask again, because the run may have
+  begun.
+- **Ending it.** Ctrl-C, `SIGTERM` or `SIGHUP` ends the listening and no run. The last line names the runs that go on.
+  Closing the browser ends neither.
+
+One checkout has one listener. Only you see your machines and your requests, and only you can ask them for anything.
+Whoever has your yw token can sign in as you and ask them too: see
+[Who can start a run on your machine](docs/operations.md#who-can-start-a-run-on-your-machine).
+
+### Read the results in a script
+
+Use `yw --json run preflight` for local findings, `yw --json run status` for summaries and `yw --json run log <run>` for
+the story of the change (`story`), events and stage results. Unknown costs and missing model reports appear as `null`.
+Status can update claims. Use the log to inspect one run without settling it. `yw run` exits 0 once the run has ended,
+whatever the end: its last line says how. It exits 2 when the run cannot start (no checkout, no `run.toml`, an invalid
+one, no agent program it may start), 1 when the run is at work in another process or `yw run answer` names a run that
+asks nothing, and 3 when the server cannot be reached. `yw run listen` exits 0 when a signal ended it, 1 when the
+checkout listens already, 2 when no run could start in the checkout or your token was revoked, and 3 when the server is
+too old for it or cannot be reached as it starts. Once it listens, it waits out a server that does not answer.
 
 ### What an agent of a run may do
 
@@ -806,7 +1045,8 @@ answer` names a run that asks nothing, and 3 when the server cannot be reached.
   `--permission-mode acceptEdits` and `--permission-prompts none`: it edits files, runs the checks' commands, those of
   `commands` and whatever your own permission settings allow, and does nothing that would ask a person. It starts none of your MCP
   servers (`--strict-mcp-config`). `git push` and `gh` are refused whatever your settings allow. A reviewer gets only
-  `Read`, `Grep` and `Glob`.
+  `Read`, `Grep` and `Glob`. When the item has files, both roles may also read the folder of their copies, and that folder
+  alone outside the tree.
 - **Environment.** Claude Code and the checks get only `HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TERM`,
   `LANG`, `LC_ALL`, `LC_CTYPE`, the `XDG_*_HOME` directories and `XDG_RUNTIME_DIR`, `YW_CONFIG_DIR`, `YW_STATE_DIR`,
   and the ones `variables` names. Claude Code also gets `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`,
@@ -817,6 +1057,9 @@ answer` names a run that asks nothing, and 3 when the server cannot be reached.
   `YW_RUN=<run>`, and a hook that runs leaves a sign for the run. When the
   implementer said it was done and none of yw's hooks ran, the run fails and says how to give the program yw's hooks:
   an agent without them is kept out of nobody's areas.
+- **The repository's own git hooks do not run** when yw commits, merges or checks out in a run's tree: they can be files of
+  the tree, which an agent may have written. Your checks judge the work instead. Only a push runs hooks, and only those in
+  the `hooks` folder of the repository's own git directory.
 
 **Known limits.** An allowed command runs as you, on your machine, with your files and network; a run has no container
 of its own. A check, a command in `run.toml` or one your Claude Code settings allow can do whatever you can, pushing
@@ -997,26 +1240,35 @@ explicitly in each role you want it to take. Automatic selection never picks you
 ## Command line
 
 Every command takes `--json` to print its answer as JSON. A command you run gives each sending of a request 5 seconds
-to connect and 20 seconds in all, so a request sent once more may take up to 40 seconds. It sends once more: a read (`GET`) whose connection timed out opening or was reset; and, only when its connection timed
-out opening so that nothing reached the server, registering a session, applying the settings, acknowledging a message,
-adding or removing a dependency, narrowing a claim, revoking a token, and creating an item named by a reference.
-Nothing else is sent again, and nothing is sent again after a reset but a read, so that an answer never reports as
-unchanged what a lost first sending changed. The hooks,
-`yw sync`, `yw mcp` and the checks git's hooks run (`yw check --push`, `yw check --git-range`) keep their
-limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in all) and send nothing again.
+to connect and 20 seconds in all, so a request sent once more may take up to 40 seconds. It sends once more a read
+(`GET`) whose connection timed out opening or was reset, and, only when its connection timed out opening so that nothing
+reached the server, the changes that *Retries* in [docs/api.md](docs/api.md#conventions) lists. Nothing else is sent
+again. The hooks, `yw sync`, `yw mcp` and the checks git's hooks run (`yw check --push`, `yw check --git-range`) keep
+their limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in all) and send nothing again.
 
 ```sh
 yw login [--server <url>] [--keychain]          # sign in; the token comes from standard input
 yw whoami                                       # who the stored token signs in as, and where
 yw status                                       # live and stale claims, the areas held, the wide claims
-yw items [--mine] [--holder bob] [--status open|claimed|done|dropped] [--stage open,claimed] [--published|--unpublished] [--limit 20] [--cursor C]
-yw item 12                                      # one item as an agent reads it: fields, summary, claim, holds, links, evidence, newest notes
+yw items [--mine] [--holder bob] [--status open|claimed|done|dropped] [--stage open,claimed] [--published|--unpublished] [--parent 40] [--limit 20] [--cursor C]
+yw item 12                                      # one item as an agent reads it: fields, summary, claim, holds, parent and subtasks, links, files, evidence, newest notes
 yw edit 12 --reason "triage" --severity S2 --module billing [--title … --priority 1 --environment production --work-type code --summary …]   # `none` takes a severity, module, environment or work type away
+yw edit 12 --reason "one piece of the refund work" --parent 40   # 12 is part of 40; --parent none takes it out again
 yw move 12 --reason "the audit needs it first" --top   # or --bottom, --before 40, --after 40
 yw hold 12 --text "Finance decides the rule" --needs-person   # or --until-item 40 [--reaches done|merged|deployed:<env>], --until-commit <repo>@<sha> --env <env>
 yw lift 12 <hold id> --reason "Finance decided"      # take a hold off
 yw note 12 "The rounding runs per line, not per order." [--publish]   # --publish posts it on the item's issue too
+yw note 12 --edit 9 "It rounds per line."       # change a note you wrote; --delete 9 takes it away
+yw note 12 "Before and after" --attach before.png --attach after.png   # a note with files, 10 at most
+yw file add 12 receipt.png log.txt              # attach files to the item itself, up to 10 MB each
+yw file list 12                                 # every file of the item and of its notes, with their numbers
+yw file get 12 21 --to ~/Downloads              # write file 21 of the item there; a file that is there already stays
+yw file remove 12 21                            # take a file you attached away; an admin takes any
+yw react 12 9 agree                             # react to note 9: agree, done, looking or thanks; --undo takes it back
+yw follow 12                                    # hear in yw news what others do to it; yw unfollow 12 ends that
+yw news [--all] [--read]                        # unread news of the items you follow; --all adds what you read, --read marks what is shown
 yw link 12 40 follow_up                         # 12 is a follow_up of 40; same, sibling, twin, found_at and differs also
+yw unlink 12 40 follow_up --reason "unrelated after all"   # take a link back; a same link stays
 yw stage 12 in_review --reason "PR is up" [--if-stage claimed]   # move a claimed item between claimed, in_review and ready_for_qa
 yw drop 12 --reason "the customer withdrew it"  # give up an item nobody claimed
 yw publish 12                                   # open its issue in the project's tracker at once
@@ -1024,7 +1276,7 @@ yw history 12 [--limit 20] [--cursor C]         # every change, who made it and 
 yw ready                                        # what you can pick up now, soonest first, and why the rest waits
 yw dep add gh:acme/widgets#42 --blocked-by gh:acme/widgets#40   # record a dependency; dep rm removes it
 yw new gh:acme/widgets#42 --title "Refund rounding"      # create an item, or show the one that exists
-yw new "Refund rounding" --summary "…" [--repo api] [--publish]   # a local item; it first lists the open items like it
+yw new "Refund rounding" --summary "…" [--repo api] [--parent 40] [--publish]   # a local item; it first lists the open items like it
 yw new "Refund rounding" --differs 40 --follow-up 41     # say how it relates to each: --same, --follow-up, --sibling, --twin, --differs
 yw search "refund rounding" [--limit 10]               # items by their words and, with a model, their meaning
 yw claim gh:acme/widgets#42 --area billing --area search # claim, or renew your claim
@@ -1069,11 +1321,19 @@ yw worktree prepare --all                       # prepare the worktrees (or one 
 yw worktree upkeep                              # send the signs of life, stop the environment of worktrees left free
 yw sync [--force] [--quiet] [--update] [--report] [--heartbeat-only]   # heartbeat and refresh what this machine remembers
 yw self-update [--version 1.2.3]                # install a newer release, checked against the release key
-yw run 12 [--area billing]                      # hand item 12 to agents, up to a pull request (see Runs)
+yw run 12 [--area billing] [--base release/2]   # hand item 12 to agents, up to a pull request (see Runs)
+yw run 12 --profile thorough                    # the same with the agents of a profile in run.toml
+yw run 12 --pipeline plan                       # the same with the steps of a pipeline; yw run pipelines lists yours
 yw run status                                   # the runs of this project on this machine; settles merged and closed pull requests
-yw run log <run>                                # what a run did; `yw run stop <run>` and `yw run resume <run>` too
+yw run log <run> [--output 4]                   # what a run did, or all that one of its programs printed
+yw run tree <run> [--close]                     # where its work can be looked at; opens a worktree, or removes it
+yw run stop <run>                               # end its agent or check; `yw run resume <run>` has it go on
 yw run answer <run> "No fee."                   # answer what a run's agent asked, and go on with the run
+yw run tell <run> "Keep the button."            # tell a run's agent something while it works; `-` reads it from standard input
+yw run tell <run> --take-back                   # take back what it has not heard yet; `--instead "…"` replaces it
+yw run bring-in-base <run>                      # merge the base into the branch of a run whose pull request waits for you
 yw run watch <run>                              # pick up browser answers on the run's machine
+yw run listen [--at-once 3]                     # start, stop and resume runs here as you ask on the Kanban screen
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
 yw hook <host> <event>                          # answer an agent host's hook
 yw doctor                                       # the agent hosts this build supports
@@ -1092,9 +1352,9 @@ yw admin slot force-release deploy:prod --reason "the release is cancelled"
 ```
 
 An item is named by its local id (`12`) or its reference (`gh:acme/widgets#42`). The same operations are the MCP tools
-`yw_item`, `yw_edit`, `yw_move`, `yw_hold`, `yw_lift`, `yw_note`, `yw_link`, `yw_stage`, `yw_drop`, `yw_publish`,
-`yw_history`, `yw_search`, `yw_new` and `yw_tracker`. Setting a GitHub token is the person's own command and has no tool:
-`yw_tracker_token` only reports and clears it.
+`yw_item`, `yw_edit`, `yw_move`, `yw_hold`, `yw_lift`, `yw_note`, `yw_link`, `yw_unlink`, `yw_stage`, `yw_drop`,
+`yw_publish`, `yw_history`, `yw_search`, `yw_new` and `yw_tracker`. Setting a GitHub token is the person's own command
+and has no tool: `yw_tracker_token` only reports and clears it.
 
 `yw slot run` passes `SIGTERM` and `SIGHUP` to the command, waits for it, and records the signal as the release's
 exit; it exits with the command's status. Ctrl-C reaches the command from the terminal: the wrapper does not send it
@@ -1143,11 +1403,12 @@ itself, so it refuses what an importer and an outside pull-request job send (`tr
 
 The server also serves pages for people at `/ui`, where you sign in with your token. Every page is drawn in one frame:
 
-- **The rail**: the project, one search (`⌘K`, `Ctrl+K` or `/`), the five screens with their counts, the people with
-  their claims and how many of them are silent, the slots and the worktrees held. Each slot is marked free, held,
-  queued, stalled (its run stopped sending heartbeats) or offered, with its holder, and opens to show the hold's
+- **The rail**: the project, one search (`⌘K`, `Ctrl+K` or `/`), the screens with their counts and *Settings*, the
+  people with their claims and how many of them are silent, the slots and the worktrees held. Each slot is marked free,
+  held, queued, stalled (its run stopped sending heartbeats) or offered, with its holder, and opens to show the hold's
   purpose, when its holder was last seen and until when it lasts, who it is offered to, who waits for it, its note and
-  how long a hold may last. Each worktree held shows its holder, the host it is held on, its purpose and its ticket.
+  how long a hold may last. Each worktree held shows its holder, the host it is held on, its purpose and its ticket. On
+  a wide screen the button beside the project's name folds the rail, on every page and until you unfold it.
 - **The list and the inspector**: the screen's list, and beside it, on four screens, an inspector for the object you
   select, with *Copy link*. A click on a row opens it in place; `Escape` closes it.
 - **Now** (`/ui/`): what waits for a person's look, as cards that show only while they have something: unread
@@ -1155,14 +1416,59 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   for an arbiter, claims that touch the same code, claims whose ticket is already finished, claims gone silent, claims
   held for more than a week, claims on a branch named after another ticket, and a silent integration. Below them,
   every claim by who holds it and for how long, and what happened today.
+- **Kanban** (`/ui/kanban`): every open item as a card, in the column of how far its work got: *Ready*, *Working*,
+  *Checks* (the checks of a managed run are at work), *Review* (a pull request in review, or a run whose work another
+  agent reviews), *Needs you* (work that waits for a person: a decision, an answer to an agent, the review of a run's
+  pull request, what a run answered, or a run its machine holds up) and *QA*. Two shelves under the columns hold what is
+  held back, with the reason, and what was completed in the last 14 days, the latest 200 at most.
+  From here you create an item, a subtask or a copy of
+  an item, and change one: claim and release it, hold it and lift a hold, change its place in the queue, record a pull
+  request on your claim, hand it to QA and take it back, edit it and drop it. You comment on it, quote and react to a
+  comment, change or delete one of your own. Drop, paste or pick files to add them to the item, to a comment or to a new
+  item: a picture opens large, a short text is shown, and anything else is saved. *Follow* the item to read in Inbox what others do to it. You can also
+  write to the member who holds it. Drag a card, or open its menu: both ask for the same thing, and a form names it before anything
+  is sent. A column shows a state yw knows, so a card goes only where a person can put it; yw says why it refuses the
+  rest, and it never merges or deploys for you. An item whose area another member holds only for clean-up can be claimed
+  all the same, unless another claim already waits for that area: the claim waits until they hand the area over. In a
+  project that writes to a tracker, claiming an item that has no issue opens one, and so does giving it a severity the
+  project publishes; the form says so before you send it. Dropping an item closes its issue as not planned. A
+  [run](#runs-a-work-item-taken-to-a-pull-request) moves its card by itself: the card says where the run stands, which
+  round it is on and how many of its checks passed. A card opens the item in a window over the board. There you also
+  change what the item is part of, its subtasks, what it waits for and its links, and you see its runs. Once a run opened
+  its pull request, the story of the change stands above them: why it is made, what it brings, what was checked and
+  where the pull request stands. The team reads it when the run may
+  [describe its work](docs/operations.md#describe-the-work-in-the-pull-request). Only you see there why a run of yours
+  stopped, and what its agent did: every step as it happens, with a filter, a search and a line
+  that says what the agent does now. The arrows beside *You said* go between your own words to the agent. A helper the
+  agent started has its own steps and its own address. *Changes* shows the files the run changed, in one column or side
+  by side, and the name of a file in a step opens it there. *Output* shows all that the run's agents and checks printed,
+  and *Files on* your machine leads to its worktree and into your editor. A comment you began and did not send stays in
+  that browser tab, through a reload too. While a machine of yours
+  [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have it go on.
+  *List* shows the same cards as rows, under their column, area, person, priority or parent, in the order you choose;
+  the address keeps both, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to card, `Enter` opens one,
+  `m` opens the places it can go to, and `n` starts a new item. *Alerts* has your browser call you when a run of yours
+  stops by itself, when its pull request is ready for you, when it answered, and when an agent asks you something;
+  *Sound* adds a sound.
+  Your choice of both lasts for that tab, also while it is hidden. A run calls you only while the tab shows the board;
+  an agent's question calls you on every page. An alert never names the item.
+- **Agents** (`/ui/agents`): the agents of the project's managed runs, in their office. Each is named after its item and
+  is in the room its work puts it in: *Working*, *Checks*, *Review* (with another agent beside it while that one reviews
+  the work), *Needs you* (it waits for its person, or its machine went silent) or *Resting* (its run was stopped, was
+  merged or answered, or its item waits for QA). When a run goes on, its agent walks to the next room;
+  when the item is completed or released, it leaves. The list beside the office says the
+  same in words: the item, how the run stands, when it started and whose it is. For your own runs it also says what the
+  agent does now and names the helpers it has at work; no other member sees that. A name leads to what the agent did,
+  and for another member's run to the item. *Pause* stops the picture, and a system set to less motion shows it still.
 - **Claims** (`/ui/claims`): the live and silent claims by holder, yours first, filtered by how they stand (working,
   in review, silent, held over a week, ticket finished, other ticket's branch), by holder and by words. The inspector
   shows the ticket, the holder, the pull request and the branch, the areas held and the tickets that will touch them,
   the overlaps with other claims, the conversations about it, and, for another member's silent claim, a form to take
   it over, with an optional reason its holder is sent.
 - **Item** (`/ui/items/{id}`): one work item, read-only: its fields and stage, its issue, the claim that holds it, its
-  summary, holds, links, pull requests, branches, evidence and notes, and its history a page at a time. The title in a
-  claim's, a ticket's or a search hit's inspector opens it.
+  summary, holds, links, what it is part of, its subtasks, what it waits for and holds back, pull requests, branches,
+  evidence, files and notes, and its history a page at a time. The title in a claim's, a ticket's or a search hit's inspector
+  opens it.
 - **Queue** (`/ui/queue`): the tickets that wait to be claimed, the ready ones in queue order (the order `yw ready`
   lists, each row with its priority), then those that are not and why (a blocker, or an area someone holds). The
   inspector shows the areas a ticket will probably touch, who holds them, and the `yw claim` command to copy, its words
@@ -1172,35 +1478,52 @@ The server also serves pages for people at `/ui`, where you sign in with your to
 - **Areas** (`/ui/areas`): the project's areas as a map by repository, the held ones first, each marked with its
   holder, and set apart when it is held for a finished ticket or for more than a week. The inspector shows an area's
   paths, the claims that hold it and the tickets that will probably touch it.
-- **Inbox** (`/ui/inbox`): the conversations. *People* lists what members wrote, *Grants* the requests waiting for your
-  agent's decision (every one of them, and a grant request is never counted as a conversation), *From yw* what yw
-  reported, one row per ticket. A row says how many of its messages wait for your acknowledgement, read or not, until
-  you give it; Now's Answer card names those conversations too. The inspector shows the conversation and a reply form;
-  opening it marks it read, and the rail's counts drop on that very page. A message that asks for acknowledgement lists who has acknowledged, updated as
-  they do, and offers you an *Acknowledge* button while it still asks (an ended wide claim's announcement no longer
-  does), and a reply can ask everyone to acknowledge it. What yw wrote itself is marked *from yw*.
+- **Inbox** (`/ui/inbox`): the conversations, and the news of the items you follow. *People* lists what members wrote,
+  *Grants* the requests waiting for your agent's decision (every one of them, and a grant request is never counted as a
+  conversation), *From yw* what yw reported, one row per ticket, and *News* what others did to the items you follow,
+  newest first: opening an item from there marks its row read, and the button above the list marks what the list shows,
+  or, once all of that is read, the older news it leaves out. A row of a conversation says how many of its messages wait
+  for your acknowledgement, read or not, until you give it; Now's Answer card names those conversations too. The
+  inspector shows the conversation and a reply form; opening it marks it read, and the rail's counts drop on that very
+  page. A message that asks for acknowledgement lists who has acknowledged, updated as they do, and offers you an
+  *Acknowledge* button while it still asks (an ended wide claim's announcement no longer does), and a reply can ask
+  everyone to acknowledge it. What yw wrote itself is marked *from yw*.
 - **Search** (`/ui/search`): finds claims, pull requests, tickets in the queue, branches, areas, people, conversations
   and slots by words from their names, in any order; a number (`42` or `#42`) brings the tickets and pull requests of
   that number first. The rail's search opens a palette: the arrow keys move between hits, Enter opens the hit here,
-  and `⌘Enter` (`Ctrl+Enter` elsewhere) opens its page outside, in a new tab.
+  and `⌘Enter` (`Ctrl+Enter` elsewhere) opens its page outside, in a new tab. The palette also does things: it goes to a
+  screen, starts a new item, and on Kanban it does what the menu of the open item, or of the card in focus, does.
+- **Settings** (`/ui/settings`): light or dark colours or those of the system, whether the rail is folded, whether
+  `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the editor that opens the files
+  of a run, the browser alerts, and what your machines that [listen](#start-stop-and-resume-runs-from-the-browser) say
+  of themselves: how many more runs each takes, and with which agents. A choice acts at once. Your browser keeps the
+  colours, the rail, the key and the editor for all its tabs, and the alerts for one tab. The settings of a machine are
+  changed in its `.git/yw/run.toml`.
+- **Keys**: `?` shows the keys of the page you are on. `g` and then a letter goes to a screen: `g` `k` to Kanban, `g` `i`
+  to Inbox. No such key acts while you write in a field. A keyboard set to another alphabet works too: a letter counts by
+  its place then.
 - **Links**: every ticket, pull request, branch and file links to the tracker or the forge (GitHub today), every area,
   person and conversation to its page here, and the references inside a title, a message or a note are linked too. A
   ticket opens its claim or its place in the queue, with an arrow beside it to the tracker. A reference whose address
   cannot be built leads to the search for its name.
 - **Addresses**: every screen, filter and object has an address, so a link reproduces the list and the selection. The
   old Board and Threads addresses lead to Claims and Inbox.
-- **What the pages do not do**: they are for watching and finding. Decisions are the agents' and the server's, and the
-  pages keep only the take-over of a silent claim, replying in a conversation, acknowledging a message and signing out.
+- **What can be changed**: work items on the Kanban screen, and your own runs through a machine of yours that listens.
+  The other screens are for watching and finding, and keep the
+  take-over of a silent claim, replying in a conversation, acknowledging a message, marking news as read, answering a
+  run's question, turning question alerts on or off, and signing out.
 - **Live**: the screens follow the event stream and read themselves again, rail included, on every event that changes
-  something they show: claims, their branches, pull requests and grants, tickets, slots, worktrees, and conversations
+  something they show: claims, their branches, pull requests and grants, tickets, slots, worktrees, where runs stand
+  (on Kanban and Agents), and conversations
   started, answered, acknowledged or deleted; a form you are writing in is kept, and a banner offers a reload
   instead. An open conversation shows new messages as they arrive, those posted while it was opening included.
 
-The pages are rendered on the server and enhanced by a few scripts of its own, so every page also works without them.
-Light and dark follow the system. The fonts, IBM Plex Sans and Mono, are served by the server itself under the SIL
-Open Font License 1.1 (`web/fonts/LICENSE.txt`). The session cookie is `Secure`, so use the pages over HTTPS (or on
-`localhost`). [`docs/design/prototype.html`](docs/design/prototype.html) is a static copy of their design over made-up
-data, to open from a checkout; the server's pages are the source of truth.
+The pages are rendered on the server and enhanced by a few scripts of its own, so every page but Kanban, Agents and
+Settings also works without them; those three are drawn by their scripts, and say so when they are off. Light and dark
+follow the system until you choose one in *Settings*. The fonts, IBM Plex Sans and Mono, are served by the server itself
+under the SIL Open Font License 1.1 (`web/fonts/LICENSE.txt`). The session cookie is `Secure`, so use the pages over
+HTTPS (or on `localhost`). [`docs/design/prototype.html`](docs/design/prototype.html) is a static copy of their design
+over made-up data, to open from a checkout; the server's pages are the source of truth.
 
 ## Security
 
@@ -1248,7 +1571,13 @@ data, to open from a checkout; the server's pages are the source of truth.
 - **Runs (`yw run`).** A run's agent works as you, on your machine, with no container: a command `run.toml` or your
   Claude Code settings allow can do whatever you can. `git push` and `gh` are refused to the agent itself, no GitHub
   token is in its environment, and a person merges every pull request. See
-  [What an agent of a run may do](#what-an-agent-of-a-run-may-do).
+  [What an agent of a run may do](#what-an-agent-of-a-run-may-do). What its agents say, what their commands and tools
+  print, the beginning of each file they read and the lines they change go to the server as the steps of the run and as
+  what it changed, as they are. No setting turns this off. yw shows them to you alone, but whoever operates the server can read them in the
+  database and in a snapshot. The whole output of a program is read from your machine only while you look at it, and the
+  server does not keep it. Keep secrets out of what a run prints and out of the files its agents can read. A machine
+  starts runs for the browser only while `yw run listen` runs on it, and then for whoever is signed in as you: see
+  [Who can start a run on your machine](docs/operations.md#who-can-start-a-run-on-your-machine).
 - **Unsigned binaries.** See [Install](#install) for what that means on macOS and Windows.
 - **Reporting a vulnerability.** Use the repository's private vulnerability reporting (the *Security* tab, then *Report
   a vulnerability*) rather than a public issue.

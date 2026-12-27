@@ -11,8 +11,6 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
 use yw_app::use_cases::{
     BeatWorktreesInput, ForceReleaseWorktreeInput, ReleaseWorktreeInput, TakeWorktreeInput,
@@ -30,7 +28,7 @@ use yw_domain::worktree::{AgentKey, HoldItem, PoolId, WorktreeName};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::{item_in_body, parse, parse_required, required, session_in_body};
+use crate::fields::{item_in_body, parse, parse_required, required, session_in_body, time_in_body};
 use crate::http::AppState;
 use crate::views::reply;
 use crate::views::worktrees::{BeatenView, BoardHoldView, KeptView, OwnHoldView, OwnPoolView};
@@ -304,9 +302,7 @@ fn beat_in_body(at: usize, beat: &BeatEntry) -> Result<WorktreeBeatInput, ApiErr
         )?,
         session: session_in_body(&field("holder_session"), beat.holder_session)?,
         agent: agent_in_body(&field("agent"), beat.agent.as_deref())?,
-        seen_at: parse_required(&field("seen_at"), beat.seen_at.as_deref(), |text| {
-            OffsetDateTime::parse(text, &Rfc3339).map_err(|_| "it is a time in RFC 3339")
-        })?,
+        seen_at: parse_required(&field("seen_at"), beat.seen_at.as_deref(), time_in_body)?,
         branch: beat
             .branch
             .as_deref()

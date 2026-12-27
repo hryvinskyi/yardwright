@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { parseBoard } from '../src/kanban-cards.js';
+import { filledWith } from '../src/kanban-filled.js';
+import { saidOf } from '../src/kanban-outcomes.js';
+import { changeOf } from '../src/kanban-requests.js';
+import { MAC, RUN } from './kanban-sample.js';
+
+const SUBJECT = { id: 7, label: 'widgets#7' };
+const LISTENER = 'a11ce000a11ce000a11ce000a11ce000';
+const SEEN = 'd16e5700'.repeat(8);
+
+/** @type {[string, import('../src/kanban-requests.js').Ask, [string, string][], import('../src/kanban-requests.js').Change | null][]} */
+const SENT = [
+  [
+    'an item given to agents is asked of the machine chosen, with the areas added and what the person read of it',
+    'claim',
+    [['who', 'agents'], ['listener', LISTENER], ['area', 'web:cart'], ['seen', SEEN], ['pipeline', '']],
+    { method: 'POST', path: '/run-orders', body: { kind: 'start', item: 7, areas: ['web:cart'], listener: LISTENER, seen: SEEN } },
+  ],
+  [
+    'a branch to work from, the profile of the agents and the pipeline are named only when the person chose them',
+    'claim',
+    [['who', 'agents'], ['listener', LISTENER], ['seen', SEEN], ['base', 'release/2'], ['profile', 'quick'], ['pipeline', 'plan']],
+    { method: 'POST', path: '/run-orders', body: { kind: 'start', item: 7, areas: [], listener: LISTENER, seen: SEEN, base: 'release/2', profile: 'quick', pipeline: 'plan' } },
+  ],
+  ['a claim that does not say who works on it sends nothing', 'claim', [['area', 'web:cart']], null],
+  ['a stop names the run, and not the item', 'stop', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'stop', run: RUN } }],
+  ['going on names the run', 'resume', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'resume', run: RUN } }],
+  ['bringing the base in names the run', 'bring-in-base', [['run', RUN]], { method: 'POST', path: '/run-orders', body: { kind: 'bring_in_base', run: RUN } }],
+  [
+    'words for an agent name its run, and those they take the place of when there are any',
+    'tell',
+    [['run', RUN], ['instead_of', 'w-1'], ['text', 'Keep the old button']],
+    { makes: true, method: 'PUT', path: `/runs/${RUN}/words`, body: { text: 'Keep the old button', instead_of: 'w-1' } },
+  ],
+  [
+    'words that take the place of none say nothing of it',
+    'tell',
+    [['run', RUN], ['instead_of', ''], ['text', 'Yes']],
+    { makes: true, method: 'PUT', path: `/runs/${RUN}/words`, body: { text: 'Yes' } },
+  ],
+  ['words are taken back by their key', 'untell', [['run', RUN], ['key', 'w&1']], { method: 'DELETE', path: `/runs/${RUN}/words?key=w%261` }],
+  ['a request is taken back by its number', 'withdraw', [['order', '6']], { method: 'DELETE', path: '/run-orders/6' }],
+];
+
+for (const [name, ask, entries, change] of SENT) {
+  test(name, () => {
+    assert.deepEqual(changeOf(ask, SUBJECT, filledWith(entries), []), change);
+  });
+}
+
+test('what a request came to is said of the machine that does it, and never that the person holds the item', () => {
+  const body = { order: { id: 6, host: 'alice-mac' } };
+  assert.equal(saidOf('claim', SUBJECT, body, filledWith([]), String), 'alice-mac starts widgets#7.');
+  assert.equal(saidOf('stop', SUBJECT, body, filledWith([]), String), 'alice-mac stops the run of widgets#7.');
+  assert.equal(saidOf('resume', SUBJECT, body, filledWith([]), String), 'alice-mac goes on with widgets#7.');
+  assert.equal(saidOf('bring-in-base', SUBJECT, body, filledWith([]), String), 'alice-mac brings the base into the branch of widgets#7.');
+});
+
+test('a card names the machine of its run to the member who runs it, and whose run it is while nobody has claimed the item', () => {
+  const holder = { handle: 'bob', initials: 'BO', colour: 3, href: '/ui/claims?who=bob' };
+  const runOf = (/** @type {Record<string, unknown>} */ over) => parseBoard({
+    me: 'alice',
+    writable: true,
+    history_days: 14,
+    history_cut: false,
+    forms: { modules: [], environments: [], work_types: [], severities: [], repositories: [], areas: [], tracker: null },
+    taken: [],
+    cards: [{
+      id: 7,
+      ticket: { label: '#7', title: '#7', main: { href: '/ui/kanban/items/7', outside: false }, out: null, out_name: '' },
+      title: 'Round the totals',
+      priority: 2,
+      place: 0,
+      created: { iso: '2026-03-01T08:00:00Z' },
+      parent: null,
+      subtasks: null,
+      areas: [],
+      column: 'ready',
+      claim: null,
+      run: { run: RUN, state: 'preparing', held_up: false, round: 1, checks: null, pipeline: null, started: { iso: '2026-03-01T09:30:00Z' }, ...over },
+      done: null,
+      reasons: [],
+      question: false,
+      closed_in_tracker: false,
+    }],
+  }).cards[0]?.run;
+
+  assert.deepEqual(runOf({ machine: null, holder, mine: false })?.runner, { holder, mine: false });
+  assert.deepEqual(runOf({ machine: MAC })?.machine, MAC);
+  assert.equal(runOf({ machine: MAC })?.runner, null, 'on a claimed card the claim says whose it is');
+});

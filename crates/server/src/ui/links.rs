@@ -1,7 +1,7 @@
 //! The link views the pages print references with: a ticket, a pull request, a branch, a file, an
 //! area, a person, a conversation, and a member's free text with the references found in it. Each
-//! view is plain data the templates print — a label, a title, an address in this service, an
-//! address outside it — and never markup.
+//! view is plain data — a label, a title, an address in this service, an address outside it — and
+//! never markup: the templates print it, and the Kanban screen's script reads it as JSON.
 //!
 //! An item has a place in this service while a live or stale claim holds it (Claims), or while the
 //! queue lists it (Queue). A ticket links there when it has a place, with the tracker's page beside
@@ -13,6 +13,8 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+
+use serde::Serialize;
 
 use yw_app::use_cases::StatusView;
 use yw_domain::area::QualifiedArea;
@@ -28,6 +30,7 @@ use yw_domain::review::PrRef;
 use yw_domain::settings::ProjectSettings;
 use yw_domain::text_refs::{RefContext, TextRef, scan};
 
+use crate::percent::query_value;
 use crate::ui::queue::listing::listed;
 
 /// How the arrow beside a ticket names the page it leads to.
@@ -48,6 +51,8 @@ pub enum Place {
     Queue,
     /// On its own page, which shows the item whatever its claim.
     Item,
+    /// On Kanban, in the window that shows the item over the board, whatever its claim.
+    Kanban,
 }
 
 impl Place {
@@ -57,6 +62,7 @@ impl Place {
             Self::Claims => format!("/ui/claims/{id}"),
             Self::Queue => format!("/ui/queue/{id}"),
             Self::Item => format!("/ui/items/{id}"),
+            Self::Kanban => format!("/ui/kanban/items/{id}"),
         }
     }
 }
@@ -154,6 +160,11 @@ impl LinkContext {
         self.schemes.repository_of(external)
     }
 
+    /// The repository of the project a pull request belongs to.
+    pub fn repo_of(&self, pull: &PrRef) -> Option<&RepoId> {
+        self.settings.repo_of_pr(pull).map(|repo| &repo.id)
+    }
+
     /// Where `#{number}` of a repository of the project leads, as it is linked in a text about that
     /// repository: the forge's page of that issue, else the search for `#{number}`.
     pub fn numbered(&self, repo: &RepoId, number: u64) -> Link {
@@ -178,7 +189,7 @@ impl LinkContext {
 }
 
 /// An address a link leads to: in this service, or outside it in a new tab.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Link {
     /// The address.
     pub href: String,
@@ -224,27 +235,13 @@ fn is_web_address(address: &str) -> bool {
     })
 }
 
-/// A query-string value with every byte outside the unreserved set percent-encoded, so an address
-/// built with it is visible ASCII.
-pub fn query_value(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
 /// The address of an area's page.
 fn area_href(area: &QualifiedArea) -> String {
     format!("/ui/areas/{area}")
 }
 
 /// A ticket: an item named by its reference, or by its id when it has none.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TicketView {
     /// How it is named: `{repository}#{number}` for a reference whose scheme names a repository and
     /// whose value ends in a number, the reference whole otherwise, `#{id}` without one.
@@ -308,7 +305,7 @@ fn short_label(external: &ExternalRef, schemes: &RefSchemeRegistry) -> Option<St
 }
 
 /// A member: their handle, the initials and colour of their avatar, and their claims' address.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PersonView {
     /// The handle.
     pub handle: String,
@@ -334,7 +331,7 @@ impl PersonView {
 }
 
 /// An area of a repository of the project.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AreaView {
     /// Its name, as a row shows it.
     pub label: String,
@@ -361,7 +358,7 @@ impl AreaView {
 }
 
 /// A page outside this service shown beside an in-app link, and what that page is called.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Beside {
     /// Where it leads.
     pub link: Link,
@@ -370,7 +367,7 @@ pub struct Beside {
 }
 
 /// A pull request of a forge repository.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PullRequestView {
     /// `{name}#{number}`: the repository's last path segment and the number.
     pub label: String,
@@ -428,7 +425,7 @@ impl PullRequestView {
 }
 
 /// A branch of a repository of the project.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BranchView {
     /// The branch's name.
     pub label: String,
@@ -559,14 +556,14 @@ fn colour(handle: &str) -> u8 {
 
 /// A member's free text, in pieces: each reference found in it linked where an address can be
 /// built, the rest as written. Joined, the pieces' texts are the text.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LinkedText {
     /// The pieces, in order; no two plain pieces are adjacent.
     pub pieces: Vec<LinkedPiece>,
 }
 
 /// A piece of a linked text.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LinkedPiece {
     /// The text, exactly as written.
     pub text: String,

@@ -107,8 +107,9 @@ notification that carries one delivery. A host without one simply gets no push.
   when the host names that session, so the push and the hooks are one session to the server; it registers again every
   minute, which is how the server knows it still runs;
 - follows `GET /v1/events/stream`, reopening it with the id of the last event it received; a message somebody else
-  posted, or a slot offered to the member, makes it read the inbox, as does a sweep every five minutes, at which a
-  stream the server refused is opened again;
+  posted, or a slot offered to the member, makes it read the inbox. So does a stream opened with no event to go on
+  from, which tells nothing of what came before, and a sweep every five minutes, at which a stream the server refused
+  is opened again;
 - pushes only while the session waits for its person. The hooks stamp each prompt and each tool as work and each end
   of a turn (and the start of a session) as waiting, on this machine, without waiting for a lock or the disk; a
   session at work hears from its hooks between tool calls as before. A stamp of work older than ten minutes counts for
@@ -472,22 +473,25 @@ in the target checkout. The live checks happen when starting the run and before 
 If the profile changes, restore the original settings and review the hooks again. A new profile or
 changed executable can require a new run. Do not approve hooks from the worktree to fix a refusal.
 
-The implementer uses a writable workspace and a structured report with questions, assumptions, a summary and a reply to those who run it.
-A fix or an answer continues its session. Every review starts separately
-with a read-only sandbox and a JSON verdict schema. A prior invocation's hook marker cannot satisfy
-the next invocation. An isolation failure leaves unverified edits for inspection. Sandbox policies
+The implementer uses a writable workspace and a structured report: a title, why the change is made, what it brings,
+a summary, its questions and assumptions, and a reply to those who run it.
+A fix or an answer to its question continues its session. In a step that
+[only answers](operations.md#have-the-agent-answer-first) it has a read-only sandbox, also in a session it wrote in.
+Every review starts separately with a read-only sandbox and a JSON verdict schema. A prior invocation's hook marker
+cannot satisfy the next invocation. An isolation failure leaves unverified edits for inspection. Sandbox policies
 limit writes and tool network use. Use a separate machine account when other files must stay unreadable.
 
 ## Running a host unattended
 
 A program can start a host with a prompt and no person at it. This is what the two hosts do then, observed on Claude
-Code 2.1.352 (`claude -p`) and Codex CLI 0.178.0 (`codex exec`), started with an environment of a few named variables.
+Code 2.1.352 (`claude -p`; the events on 2.1.358) and Codex CLI 0.178.0 (`codex exec`), started with an environment of a
+few named variables.
 What they printed is kept in `crates/host-claude-code/unattended/` and `crates/host-codex/unattended/`, each file with
 the command that made it.
 
 | | Claude Code | Codex CLI |
 |---|---|---|
-| The answer | one JSON object at the end (`--output-format json`) | one JSON event a line (`--json`); the last `agent_message` is the answer |
+| The answer | one JSON object at the end (`--output-format json`); or one JSON event a line (`--output-format stream-json --verbose`), where the last `result` event is that object | one JSON event a line (`--json`); the last `agent_message` is the answer |
 | Success | exit `0` and `is_error: false` | exit `0` and a `turn.completed` event |
 | Failure | exit `1` and `is_error: true`; `terminal_reason` says which | exit `1` and a `turn.failed` event |
 | Cost | `total_cost_usd`, also when the budget ran out | none; `turn.completed` counts tokens |
@@ -495,8 +499,14 @@ the command that made it.
 | The session's id | chosen with `--session-id`, or `session_id` of the answer | `thread_id` of the first event; it cannot be chosen |
 | Going on | `--resume <id>` | `codex exec resume <id>` |
 | An answer to a schema | `structured_output`; absent, with exit `0`, when the agent did not meet it | the text of the last `agent_message`; a schema the provider does not take fails the turn |
-| Ended by `SIGTERM` | exit `143` and no output | exit `1`; the events so far are printed, with no `turn.*` at the end |
+| Ended by `SIGTERM` | exit `143` and no answer; the events so far are printed when they were asked for | exit `1`; the events so far are printed, with no `turn.*` at the end |
 
+- **yw reads the events of both hosts while they work** and keeps them as the steps of the run. For Claude Code that takes
+  `--verbose`, without which it refuses `stream-json` with `--print`. `--forward-subagent-text` adds what its subagents
+  say; yw passes it only to a version whose `--help` names it. Claude Code tells how long its agent thought and not what,
+  and the first 30,000 characters of a longer command output. Codex tells which files changed and not how.
+- **Claude Code can print more than one `result` event**, one each time its agent stops and a subagent's answer starts it
+  again. The last one is the answer.
 - **`subtype` is no verdict.** Claude Code writes `subtype: "success"` with `is_error: true` when its provider refuses
   the request. Read `is_error`.
 - **Claude Code's cost is the whole session's, its budget one command's.** After `--resume`, `total_cost_usd` and
@@ -504,7 +514,14 @@ the command that made it.
   new command on. A caller that adds costs up takes the difference.
 - **A schema holds for an agent that works too.** Given `--json-schema`, Claude Code edits files and runs commands as
   without one, and ends with `structured_output` in the schema's form, a refused tool included (`report.json`,
-  `asked.json`, `refused.json`). yw asks its implementer for a summary, the choices it made, its questions and its reply this way.
+  `asked.json`, `refused.json`). yw asks its implementer this way for a title, why the change is made, what it brings, a
+  summary, the choices it made, its questions and its reply.
+- **The rights of a session are those of the command that goes on with it.** A session that wrote a file, resumed with
+  `--tools Read,Grep,Glob` and `--permission-mode dontAsk` (Claude Code 2.1.358) or with `-c sandbox_mode="read-only"`
+  (Codex CLI 0.179.0), wrote no more: Claude Code has no tool for it then, and Codex's sandbox refuses the command. yw
+  gives the rights anew for each step this way when a run [answers first](operations.md#have-the-agent-answer-first),
+  and compares the tree after such a step all the same. With a new version of a host, try it again: begin a session
+  that may write, go on with it under the rights to read, and ask it to create a file and to change one.
 - **A refused tool is not a failure.** Either host tells its agent and goes on, and exits `0`. Claude Code lists what it
   refused in `permission_denials`; Codex shows a command of status `failed`.
 - **A variable of the starting process reaches the hooks and the shell** of both hosts, in a resumed session too.
@@ -530,6 +547,18 @@ the command that made it.
   the host's descendants it took before.
 - **Codex reads standard input** to its end before it starts when it is not a terminal: give it none (`/dev/null`).
 
+### The rights to read
+
+In a review, and in a step that [only answers](operations.md#have-the-agent-answer-first), either host has no way to
+write. How far it can read differs:
+
+- **Claude Code** reads the tree and, when the item has files, the folder of their copies. A review also reads the
+  folder of the run's [pictures](operations.md#show-what-a-change-looks-like), when the work named a view that has one.
+  It refuses any other file (2.1.358, `--permission-mode dontAsk`), unless your own Claude Code settings allow reading
+  it.
+- **Codex** reads whatever your account can read: its sandbox stops writing only. For items that people outside your
+  team write, run it under a separate machine account, or have another program answer.
+
 ## Adding a host
 
 1. Write an adapter: a crate `crates/host-<host>` implementing `HostAdapter` from `yw-agent-host` — `id`,
@@ -553,9 +582,14 @@ the command that made it.
    reads as a value (a directory, or a refusal that fails the creation), and the conformance kit checks that the two
    come together, that the terms leave the guard time and keep the host's own worktrees inside the repository, and that
    both replies read back.
-5. Register it: one entry in `crates/cli/src/hosts.rs`. Nothing else in yw changes — not the domain, the server,
+5. If the host can work unattended, implement `AgentProgram` from `yw-run` and add it to the programs of
+   `crates/cli/src/hosts.rs`. It carries out three kinds of `Work`: `Implement` changes the tree, `Answer` reads it in
+   the implementer's session, and `Review` reads it in a session of its own. `steps` returns what reads the steps of a
+   run out of what the program prints; without it the browser shows none of the agent's. `optional` names the options
+   that older versions of the program do not have.
+6. Register it: one entry in `crates/cli/src/hosts.rs`. Nothing else in yw changes — not the domain, the server,
    the store or the client; the server stores a session's `agent` label and never interprets it.
-6. Package it under `integrations/<host>/`: the host's hook and MCP configuration, and a `workflow.toml` naming the
+7. Package it under `integrations/<host>/`: the host's hook and MCP configuration, and a `workflow.toml` naming the
    files the agents' workflow text goes into. `cargo xtask integrations` renders `docs/agent-workflow.md` into them;
    CI fails when a rendered file differs.
-7. Add a row to the table above and to the README's.
+8. Add a row to the table above and to the README's.

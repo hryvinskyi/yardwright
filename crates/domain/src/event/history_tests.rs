@@ -45,10 +45,10 @@ fn a_field_change_is_stored_with_its_author_reason_and_each_fields_old_and_new_v
     );
 }
 
-/// Every kind that is part of an item's history: its field changes, order, holds, notes, links,
+/// Every kind that is part of an item's history: its field changes, order, holds, notes, files, links,
 /// drops, stage moves, evidence and publication, its dependencies, the lifecycle of the claims on
 /// it, and every event its pull requests are read from.
-const KEPT: [&str; 29] = [
+const KEPT: [&str; 34] = [
     "item_created",
     "item_updated",
     "item_changed",
@@ -56,7 +56,12 @@ const KEPT: [&str; 29] = [
     "hold_set",
     "hold_lifted",
     "note_added",
+    "note_changed",
+    "note_removed",
+    "file_attached",
+    "file_removed",
     "linked",
+    "unlinked",
     "item_dropped",
     "stage_changed",
     "evidence_given",
@@ -93,7 +98,7 @@ fn an_items_history_is_kept_for_good_and_every_other_kind_is_pruned() {
 }
 
 /// The kinds that name no item.
-const NAME_NONE: [&str; 23] = [
+const NAME_NONE: [&str; 25] = [
     "message_posted",
     "settings_changed",
     "acked",
@@ -117,14 +122,17 @@ const NAME_NONE: [&str; 23] = [
     "pr_state_reported",
     "worktree_taken",
     "worktree_released",
+    "run_moved",
+    "note_reacted",
 ];
 
 /// The kinds that name two items: both ends of a link, a dependency, a drop into another item, a
 /// collision or an area passing between two claims.
-const NAME_TWO: [&str; 10] = [
+const NAME_TWO: [&str; 11] = [
     "dependency_added",
     "dependency_removed",
     "linked",
+    "unlinked",
     "item_dropped",
     "overlap_found",
     "overlap_ordered",

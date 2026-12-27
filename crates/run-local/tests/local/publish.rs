@@ -200,7 +200,9 @@ fn target_at(head: &str) -> yw_run::PublicationTarget {
         items: Vec::new(),
         issues: Vec::new(),
         checks: 1,
+        unreviewed: false,
         account: None,
+        story: None,
     }
 }
 

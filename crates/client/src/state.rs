@@ -41,7 +41,11 @@
 //!   while, until it is free or taken again; `<name>.stopped`, when its environment was stopped for
 //!   being left idle; `<name>.broken`, when and why its preparation, reset or rescue last failed;
 //!   and `logs/<name>.log`, private to its user, what the project's commands last printed for it
-//!   when nobody read their output.
+//!   when nobody read their output;
+//! - `runs/<scope>/<run>/` — the journal of a managed run, private to its user;
+//! - `run-orders/<scope>/<order>/` — what a member asked of this machine in the browser, private to
+//!   its user, while `yw run listen` has it carried out;
+//!   `run-orders/<scope>/<run>/`, what the process printed that last went on with a run's answer.
 //!
 //! `<scope>` is a digest of the server and the project, so one person in several projects keeps
 //! them apart; `<pool>` is the pool's id. Every file is replaced in one step (written beside it, then renamed over it), so a
@@ -74,6 +78,7 @@ pub struct StateDir {
     sessions: PathBuf,
     cache: PathBuf,
     runs: PathBuf,
+    run_orders: PathBuf,
     worktrees: PathBuf,
 }
 
@@ -326,6 +331,7 @@ impl StateDir {
             sessions: base.join("sessions").join(&scope),
             cache: base.join("cache").join(&scope),
             runs: base.join("runs").join(&scope),
+            run_orders: base.join("run-orders").join(&scope),
             worktrees: base.join("worktrees").join(&scope),
         }
     }
@@ -334,6 +340,12 @@ impl StateDir {
     /// key.
     pub fn runs(&self) -> &Path {
         &self.runs
+    }
+
+    /// The directory of what the member asked of this machine in the browser: one directory for each
+    /// order, named by its id.
+    pub fn run_orders(&self) -> &Path {
+        &self.run_orders
     }
 
     /// What this machine knows of the worktrees of `pool`.

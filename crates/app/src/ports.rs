@@ -2,39 +2,85 @@
 //! implement them and the composition roots inject them; no use case names an adapter.
 
 mod archive;
+mod claims;
+mod deliveries;
+mod dependencies;
+mod escalations;
+mod events;
+mod files;
 mod forge_rows;
+mod grants;
 mod ingest_rows;
+mod items;
+mod members;
+mod news;
+mod notes;
 mod notify;
+mod notify_rows;
 mod outbox;
+mod projects;
+mod radar;
+mod reports;
+mod run_changes;
+mod run_orders;
+mod run_pictures;
+mod run_rows;
+mod run_steps;
+mod run_words;
 mod search;
+mod sessions;
+mod slots;
 mod store;
+mod subtasks;
+mod threads;
 mod tracker;
 mod tracker_reads;
 mod tracker_writes;
+mod wide_asks;
+mod worktrees;
 
 pub use archive::{
     ArchiveError, ArrivalTx, ArrivingProject, DepartingProject, ProjectArchives, Written,
 };
+pub use claims::ClaimRows;
+pub use deliveries::DeliveryRows;
+pub use dependencies::DependencyRows;
+pub use escalations::EscalationRows;
+pub use events::EventRows;
+pub use files::FileRows;
 pub use forge_rows::{
     ComparedBranch, DefaultBranch, ForgeRows, ResolvedCommit, SeenPull, WrittenStatus,
 };
+pub use grants::{AskedGrantRows, GrantRows};
 pub use ingest_rows::{DeploymentProgress, MergedPull, SeenDeployment, TrackerIngestRows};
+pub use items::{ItemAggregateRows, ItemFacts, ItemRows};
+pub use members::{MemberRows, TokenRows, UiSessionRows};
+pub use news::NewsRows;
+pub use notes::NoteRows;
 pub use notify::{
     ChannelRegistry, ChannelSender, FailureReason, InboxUpdate, LinkInbox, LinkUpdate, Outgoing,
     SendFailure,
 };
+pub use notify_rows::NotifyRows;
 pub use outbox::{PULLS_CURSOR, PassRecord, TrackerActionRows, TrackerStateRows};
+pub use projects::{ProjectRows, SettingsRows};
+pub use radar::RadarRows;
+pub use reports::ReportRows;
+pub use run_changes::RunChangeRows;
+pub use run_orders::RunOrderRows;
+pub use run_pictures::{PictureStand, PictureStands, RunPictureRows};
+pub use run_rows::RunRows;
+pub use run_steps::{RunStepRows, StepPage, StepsOf};
+pub use run_words::RunWordRows;
 pub use search::{
     EmbedError, Embedder, IndexedText, ItemIndexRows, ItemScope, ItemSimilarity, Meaning, ModelId,
     ModelIdError, SimilarItem, SimilarTo, SimilarityError, TextRole, Vector, VectorError,
 };
-pub use store::{
-    AckRows, AskedGrantRows, ClaimRows, ClaimThreadRows, DeliveryRows, DependencyRows,
-    EscalationRows, EventRows, GrantRows, ItemAggregateRows, ItemFacts, ItemRows, MemberRows,
-    NotifyRows, ProjectRows, RadarRows, RaisedRows, ReportRows, SessionRows, SettingsRows,
-    SlotRows, Store, StoreError, StoreResult, ThreadRows, TokenRows, Tx, UiSessionRows,
-    WideAskRows, WorktreeRows,
-};
+pub use sessions::SessionRows;
+pub use slots::SlotRows;
+pub use store::{Store, StoreError, StoreResult, Tx};
+pub use subtasks::SubtaskRows;
+pub use threads::{AckRows, ClaimThreadRows, RaisedRows, ThreadRows};
 pub use tracker::{
     CredentialsError, KeyId, RefusedReason, SealError, SealedToken, StoredTrackerToken, TokenOwner,
     TokenRefusal, TokenSealer, TokenStamp, TokenTools, TokenVerifier, TrackerCredentials,
@@ -42,13 +88,16 @@ pub use tracker::{
 };
 pub use tracker_reads::{
     Allowance, BoardRow, BranchMeasure, Conditional, ConditionalRead, Deployment, DeploymentState,
-    DeploymentStatus, Etag, EtagError, ForgePull, IssueListing, IssueState, ListedState,
-    MOST_PULL_FILES, MOST_RUNS, PullRead, Read, TrackedComment, TrackedIssue, TrackerForge,
+    DeploymentStatus, Etag, EtagError, ForgePull, IssueListing, IssueState, LineSide, ListedState,
+    MOST_PULL_FILES, MOST_RUNS, MOST_TALK_CHARS, MOST_TALK_COMMENTS, MOST_TALKS, PullRead, Read,
+    ReviewReader, ReviewTalk, ReviewTalks, TalkComment, TrackedComment, TrackedIssue, TrackerForge,
     TrackerIngest,
 };
 pub use tracker_writes::{
     BoardCatalog, BoardField, BoardShape, IssueAt, NewIssue, Pacer, Tracker, TrackerError,
 };
+pub use wide_asks::WideAskRows;
+pub use worktrees::WorktreeRows;
 
 use time::OffsetDateTime;
 

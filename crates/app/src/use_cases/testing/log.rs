@@ -2,11 +2,11 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use tracing::field::{Field, Visit};
 use tracing::subscriber::DefaultGuard;
-use tracing::{Event, Level, Subscriber};
+use tracing::{Dispatch, Event, Level, Subscriber};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 
 /// One event the code logged: its level and each of its fields, as it would print.
@@ -31,15 +31,20 @@ impl Logged {
     }
 }
 
+/// A second log, which keeps nothing. While a process has one log, whether a line is logged at all
+/// is settled for every thread by the first thread to reach it, and the other tests run on threads
+/// without a log. With two, every line asks each log there is.
+static BESIDE: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(tracing_subscriber::registry()));
+
 /// Every event logged on this thread while its guard lives.
 #[derive(Clone, Default)]
 pub(crate) struct Log(Arc<Mutex<Vec<Logged>>>);
 
 impl Log {
-    /// Starts the capture. A call site another thread first reached while no subscriber listened
-    /// is cached as uninteresting for every thread; rebuilding the cache once the capture listens
-    /// makes it log here.
+    /// Starts the capture. A line another thread was reaching meanwhile may have asked no log; it
+    /// asks again once the capture listens.
     pub(crate) fn capture(&self) -> DefaultGuard {
+        LazyLock::force(&BESIDE);
         let guard =
             tracing::subscriber::set_default(tracing_subscriber::registry().with(self.clone()));
         tracing::callsite::rebuild_interest_cache();

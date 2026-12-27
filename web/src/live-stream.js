@@ -7,9 +7,10 @@
  * back to: then the page reads its state again and the stream follows on from the newest event.
  */
 
-import { ContractError, createSeen, parseEvent } from './events.js';
+import { createSeen, parseEvent } from './events.js';
 import { reconnectDelay } from './reconnect.js';
 import { sessionVerdict } from './session-check.js';
+import { ContractError } from './shape.js';
 
 /** How long the session check may take, in milliseconds. */
 const SESSION_CHECK_MS = 5000;

@@ -74,7 +74,7 @@ fn item(row: &SqliteRow) -> StoreResult<ItemRecord> {
 pub(super) const STATE: &str = concat!(
     "SELECT ",
     columns!(),
-    ", severity, module, environment, work_type, summary, rank, stage \
+    ", severity, module, environment, work_type, summary, rank, stage, parent \
      FROM items WHERE project_id = ?1 AND id = ?2"
 );
 
@@ -86,7 +86,7 @@ pub(super) const STATE: &str = concat!(
 pub(super) const QUEUE: &str = concat!(
     "SELECT ",
     columns!(),
-    ", severity, module, environment, work_type, summary, rank, stage FROM items \
+    ", severity, module, environment, work_type, summary, rank, stage, parent FROM items \
      WHERE project_id = ?1 \
      AND (?2 IS NULL OR stage IN (SELECT value FROM json_each(?2))) \
      AND (?3 IS NULL OR module = ?3) \
@@ -98,6 +98,7 @@ pub(super) const QUEUE: &str = concat!(
      AND (?7 IS NULL OR rank > ?7 OR (rank = ?7 AND id > ?8)) \
      AND (?10 IS NULL OR EXISTS (SELECT 1 FROM json_each(?10) p \
           WHERE substr(items.external_ref, 1, length(p.value)) = p.value) = ?11) \
+     AND (?12 IS NULL OR parent = ?12) \
      ORDER BY rank, id LIMIT ?9"
 );
 
@@ -128,6 +129,7 @@ pub(super) fn state(
         environment: f.opt_parse("environment", Listed::restore)?,
         work_type: f.opt_parse("work_type", Listed::restore)?,
         summary: f.parse("summary", Summary::parse)?,
+        parent: f.opt_number("parent")?.map(ItemId),
         rank: f.parse("rank", Rank::parse)?,
         holds,
         stage: f.parse("stage", Stage::parse)?,

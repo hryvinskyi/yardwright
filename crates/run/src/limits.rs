@@ -113,6 +113,16 @@ impl Limits {
         }
     }
 
+    /// How long the work may take.
+    pub const fn time(self) -> Duration {
+        self.time
+    }
+
+    /// What the agents may cost, if that is bounded.
+    pub const fn budget(self) -> Option<Money> {
+        self.budget
+    }
+
     /// How many times the work may go back to the agent.
     pub const fn fix_rounds(self) -> u32 {
         self.fix_rounds
@@ -217,6 +227,11 @@ impl Spent {
     /// Whether any command's input or output usage is unknown.
     pub const fn tokens_unknown(self) -> bool {
         self.tokens_unknown
+    }
+
+    /// The known subtotal of what the work cost.
+    pub const fn known_cost(self) -> Money {
+        self.known
     }
 
     /// What the work cost; none when any part of it has a cost nobody reported, since the sum of

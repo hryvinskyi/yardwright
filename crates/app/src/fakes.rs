@@ -28,6 +28,7 @@ use time::{Duration, OffsetDateTime};
 
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{EventId, ProjectId};
+use yw_domain::item::AttachedFile;
 use yw_domain::member::ExternalLogin;
 use yw_domain::notify::{ChannelAddress, ChannelKind, ConfirmCode};
 use yw_domain::ref_scheme::RefSchemeRegistry;
@@ -551,7 +552,9 @@ impl Fakes {
             board_catalog: Some(self.boards.clone()),
             tracker_ingest: Some(self.ingest.clone()),
             tracker_forge: Some(self.forge.clone()),
+            review_reader: Some(self.forge.clone()),
             pacer: self.pacer.clone(),
+            files_limit: AttachedFile::MOST_IN_PROJECT,
         }
     }
 }

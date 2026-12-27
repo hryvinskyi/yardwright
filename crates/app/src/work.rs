@@ -245,6 +245,19 @@ impl Work {
         ProjectSettings::parse(&document, hot_rules).map_err(AppError::StoredSettings)
     }
 
+    /// Refuses a change of a project that moved to another server, for whoever asks before they make
+    /// it. Every commit of a change asks this again.
+    ///
+    /// # Errors
+    /// [`AppError::ProjectMoved`] when it moved; [`AppError::Store`] when the store fails.
+    pub(crate) async fn require_here(&mut self) -> Result<(), AppError> {
+        let project = self.tx.project(self.project).await?;
+        match project.and_then(|project| project.moved) {
+            Some(moved) => Err(AppError::ProjectMoved { to: moved.to }),
+            None => Ok(()),
+        }
+    }
+
     /// Commits a transaction that changes nothing the event log records (members, tokens, sessions,
     /// read marks, heartbeats), so there is nobody to wake.
     ///
@@ -292,7 +305,9 @@ impl Work {
     /// of change may use it, and everything else goes through the commits that refuse:
     ///
     /// - a change of what belongs to this server and never moves: browser sessions, so members go
-    ///   on signing in to the pages and out of them, and what became of a notice that was sent;
+    ///   on signing in to the pages and out of them, what became of a notice that was sent, the
+    ///   steps of managed runs, which go at their date, and the end of what was asked of a member's
+    ///   machine or of its listening;
     /// - a member taking back what they gave this server: the token or the address they stored.
     ///
     /// The change records no event, so nobody is woken and nothing is written to the tracker.
@@ -318,14 +333,7 @@ impl Work {
     /// moved to another server. The mark is read in the transaction itself, so a change is decided
     /// before the move or refused.
     async fn store_change(mut self) -> Result<(), AppError> {
-        if let Some(moved) = self
-            .tx
-            .project(self.project)
-            .await?
-            .and_then(|project| project.moved)
-        {
-            return Err(AppError::ProjectMoved { to: moved.to });
-        }
+        self.require_here().await?;
         self.file_tracker_writes().await?;
         self.tx.commit().await?;
         Ok(())

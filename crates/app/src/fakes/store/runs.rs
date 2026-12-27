@@ -1,0 +1,303 @@
+//! The managed runs of the in-memory store.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+
+use async_trait::async_trait;
+
+use yw_domain::ids::{ItemId, MemberId, ProjectId};
+use yw_domain::retention::StepsPast;
+use yw_domain::run::changes::{ChangedSoFar, RunChanges};
+use yw_domain::run::step::{RunStep, StepId};
+use yw_domain::run::words::KeptWords;
+use yw_domain::run::{HelperWord, KeptRun, RunKey};
+
+use super::MemoryTx;
+use super::run_pictures::PicturesState;
+use crate::ports::{
+    RunChangeRows, RunRows, RunStepRows, RunWordRows, StepPage, StepsOf, StoreResult,
+};
+
+/// Every project's runs.
+#[derive(Debug, Clone, Default)]
+pub(super) struct RunsState {
+    runs: BTreeMap<(ProjectId, RunKey), KeptRun>,
+    steps: BTreeMap<(ProjectId, RunKey), Vec<RunStep>>,
+    words: BTreeMap<(ProjectId, RunKey), KeptWords>,
+    /// What each run changed, with how many times that was told.
+    changes: BTreeMap<(ProjectId, RunKey), (u64, RunChanges)>,
+    pub(super) pictures: PicturesState,
+}
+
+impl RunsState {
+    /// The run as it is read: whether its steps are gone, and how much it changed, is told by what is
+    /// kept of them.
+    fn read(&self, project: ProjectId, run: &KeptRun) -> KeptRun {
+        let mut run = run.clone();
+        let key = (project, run.run.clone());
+        run.steps.removed = run.steps.through > 0 && !self.steps.contains_key(&key);
+        run.changed = self.changes.get(&key).map(|(told, changes)| ChangedSoFar {
+            told: *told,
+            tally: changes.tally(),
+        });
+        run
+    }
+
+    /// Whether the project has a run of that key.
+    pub(super) fn has(&self, project: ProjectId, run: &RunKey) -> bool {
+        self.runs.contains_key(&(project, run.clone()))
+    }
+
+    /// Every run something was said to, every one that told what it changed, and every one with a
+    /// picture.
+    pub(super) fn with_more(&self) -> impl Iterator<Item = (ProjectId, &RunKey)> + '_ {
+        let keys = self.words.keys().chain(self.changes.keys());
+        let keys = keys.chain(self.pictures.runs());
+        keys.map(|(project, run)| (*project, run))
+    }
+
+    /// The member every run belongs to.
+    pub(super) fn members(&self) -> impl Iterator<Item = (ProjectId, MemberId)> + '_ {
+        self.runs.iter().map(|((p, _), run)| (*p, run.member))
+    }
+
+    /// Every item a run works on.
+    pub(super) fn items(&self) -> impl Iterator<Item = (ProjectId, ItemId)> + '_ {
+        self.runs
+            .iter()
+            .flat_map(|((p, _), run)| run.report.items.all().iter().map(|named| (*p, named.item)))
+    }
+}
+
+#[async_trait]
+impl RunRows for MemoryTx {
+    async fn reported_run(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+    ) -> StoreResult<Option<KeptRun>> {
+        let runs = &self.work.runs;
+        let kept = runs.runs.get(&(project, run.clone()));
+        Ok(kept.map(|kept| runs.read(project, kept)))
+    }
+
+    async fn save_reported_run(&mut self, project: ProjectId, run: &KeptRun) -> StoreResult<()> {
+        self.work
+            .runs
+            .runs
+            .insert((project, run.run.clone()), run.clone());
+        Ok(())
+    }
+
+    async fn runs_on_items(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<Vec<KeptRun>> {
+        let on_one = |run: &KeptRun| {
+            let named = run.report.items.all();
+            named.iter().any(|named| items.contains(&named.item))
+        };
+        let mut found: Vec<KeptRun> = self
+            .work
+            .runs
+            .runs
+            .iter()
+            .filter(|((p, _), run)| *p == project && on_one(run))
+            .map(|(_, run)| self.work.runs.read(project, run))
+            .collect();
+        found.sort_by_key(|run| Reverse(run.started_at));
+        Ok(found)
+    }
+
+    async fn delete_old_run_steps(
+        &mut self,
+        project: ProjectId,
+        past: &StepsPast,
+        most: u32,
+    ) -> StoreResult<u64> {
+        let RunsState {
+            runs,
+            steps,
+            words,
+            changes,
+            pictures,
+        } = &mut self.work.runs;
+        let old: Vec<_> = runs
+            .iter()
+            .filter(|(key, run)| {
+                let is_old = match run.ended_at {
+                    Some(ended) => ended < past.ended,
+                    None => run.reported_at < past.silent,
+                };
+                key.0 == project && is_old
+            })
+            .map(|(key, run)| {
+                let are_old =
+                    |words: &KeptWords| run.ended_at.is_some() || words.said_at < past.silent;
+                (key.clone(), words.get(key).is_some_and(are_old))
+            })
+            .filter(|(key, are_words_old)| {
+                steps.contains_key(key)
+                    || changes.contains_key(key)
+                    || pictures.has_bytes(key)
+                    || *are_words_old
+            })
+            .take(usize::try_from(most).unwrap_or(usize::MAX))
+            .collect();
+        for (key, are_words_old) in &old {
+            steps.remove(key);
+            changes.remove(key);
+            pictures.let_bytes_go(key);
+            if *are_words_old {
+                words.remove(key);
+            }
+        }
+        Ok(u64::try_from(old.len()).unwrap_or(u64::MAX))
+    }
+
+    async fn delete_run_steps_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<()> {
+        let RunsState {
+            runs,
+            steps,
+            words,
+            changes,
+            pictures,
+        } = &mut self.work.runs;
+        let stays = |key: &(ProjectId, RunKey)| {
+            key.0 != project || runs.get(key).is_none_or(|run| run.member != member)
+        };
+        steps.retain(|key, _| stays(key));
+        words.retain(|key, _| stays(key));
+        changes.retain(|key, _| stays(key));
+        pictures.retain(|key| {
+            let story = runs.get(key).and_then(|run| run.report.story.as_ref());
+            stays(key) || story.is_some_and(|story| story.shared)
+        });
+        for (key, run) in runs.iter_mut() {
+            if key.0 == project && run.member == member {
+                run.report.story.take_if(|story| !story.shared);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl RunStepRows for MemoryTx {
+    async fn add_run_steps(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        steps: &[RunStep],
+    ) -> StoreResult<()> {
+        if !steps.is_empty() {
+            let kept = self.work.runs.steps.entry((project, run.clone()));
+            kept.or_default().extend_from_slice(steps);
+        }
+        Ok(())
+    }
+
+    async fn run_steps(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        whose: &StepsOf,
+        page: StepPage,
+        most: u32,
+    ) -> StoreResult<Vec<RunStep>> {
+        let theirs = |step: &&RunStep| match whose {
+            StepsOf::Agent => step.agent.is_none(),
+            StepsOf::Helper(helper) => {
+                let named: [Option<&StepId>; 2] = [step.agent.as_ref(), step.body.helper()];
+                named.contains(&Some(helper))
+            }
+        };
+        let kept = self.work.runs.steps.get(&(project, run.clone()));
+        let steps: Vec<RunStep> = kept
+            .into_iter()
+            .flatten()
+            .filter(theirs)
+            .filter(|step| match page {
+                StepPage::Last => true,
+                StepPage::Before(seq) => step.seq < seq,
+                StepPage::After(seq) => step.seq > seq,
+            })
+            .cloned()
+            .collect();
+        let most = usize::try_from(most).unwrap_or(usize::MAX);
+        let passed_by = match page {
+            StepPage::After(_) => 0,
+            StepPage::Last | StepPage::Before(_) => steps.len().saturating_sub(most),
+        };
+        Ok(steps.into_iter().skip(passed_by).take(most).collect())
+    }
+
+    async fn run_helper_words(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+    ) -> StoreResult<Vec<HelperWord>> {
+        let kept = self.work.runs.steps.get(&(project, run.clone()));
+        let steps = kept.into_iter().flatten();
+        Ok(steps
+            .filter_map(|step| HelperWord::of(&step.body))
+            .collect())
+    }
+}
+
+#[async_trait]
+impl RunWordRows for MemoryTx {
+    async fn run_words(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+    ) -> StoreResult<Option<KeptWords>> {
+        Ok(self.work.runs.words.get(&(project, run.clone())).cloned())
+    }
+
+    async fn save_run_words(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        words: &KeptWords,
+    ) -> StoreResult<()> {
+        let key = (project, run.clone());
+        self.work.runs.words.insert(key, words.clone());
+        Ok(())
+    }
+
+    async fn delete_run_words(&mut self, project: ProjectId, run: &RunKey) -> StoreResult<()> {
+        self.work.runs.words.remove(&(project, run.clone()));
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl RunChangeRows for MemoryTx {
+    async fn run_changes(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+    ) -> StoreResult<Option<RunChanges>> {
+        let kept = self.work.runs.changes.get(&(project, run.clone()));
+        Ok(kept.map(|(_, changes)| changes.clone()))
+    }
+
+    async fn save_run_changes(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        changes: &RunChanges,
+    ) -> StoreResult<()> {
+        let key = (project, run.clone());
+        let kept = &mut self.work.runs.changes;
+        let told = kept.get(&key).map_or(1, |(told, _)| told + 1);
+        kept.insert(key, (told, changes.clone()));
+        Ok(())
+    }
+}

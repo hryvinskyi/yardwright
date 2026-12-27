@@ -25,7 +25,7 @@ use crate::item_facts::ReportedPr;
 use crate::named::{ItemName, Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, ItemScope, ItemSimilarity, SimilarTo, Store};
 use crate::publishing::{Held, Hold, IssueState, OnTokenRefused, Opened, Plan, Publisher};
-use crate::records::ItemRecord;
+use crate::records::{FollowedBy, ItemRecord};
 use crate::use_cases::common::{existing_item, own_session, resolve_areas};
 use crate::use_cases::grant_endings::end_orphaned_grants;
 use crate::use_cases::handover::{Handovers, save_claimed};
@@ -388,7 +388,7 @@ impl ClaimItem {
         let session = own_session(work, actor, input.session).await?;
         let item = existing_item(work, input.item).await?;
         if let Some(run) = run {
-            if session_run(&session) != Some(run) {
+            if session_run(&session).is_none_or(|own| own.as_str() != run) {
                 return Err(AppError::RunSessionMismatch);
             }
             if !holds_item(work, &session, item.id, now).await? {
@@ -493,6 +493,10 @@ impl ClaimItem {
             }),
         };
         work.record(now, event).await?;
+        if matches!(outcome, ClaimOutcome::New { .. }) {
+            work.follow(project, item.id, claim.member, FollowedBy::Deed)
+                .await?;
+        }
         if let Some(widened) = widened(current.as_ref(), claim) {
             work.record(now, widened).await?;
         }

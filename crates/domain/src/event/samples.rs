@@ -10,8 +10,8 @@ use crate::grant::GrantDecision;
 use crate::handover::WithdrawReason;
 use crate::ids::{HoldId, NoteId};
 use crate::item::{
-    ChangeReason, EvidenceDigest, FieldChange, HoldKind, HoldText, ItemField, ItemMilestone,
-    LiftReason, LinkKind, Rank, Stage, UntilItem,
+    ChangeReason, EvidenceDigest, FieldChange, FileName, HoldKind, HoldText, ItemField,
+    ItemMilestone, LiftReason, LinkKind, Rank, Reaction, Stage, UntilItem,
 };
 use crate::radar::{OrderRule, OverlapOrder};
 use crate::report::{DayCounts, Feedback, FeedbackReason, ReportDay};
@@ -66,6 +66,7 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             title: Title::parse("Rounding in invoices").unwrap(),
             by: ALICE,
             similar_unchecked: Some(ChangeReason::parse("imported from the old board").unwrap()),
+            parent: Some(OTHER),
         }),
         EventKind::Claimed(Claimed {
             item: ITEM,
@@ -160,6 +161,7 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
         EventKind::ItemUpdated(ItemUpdated {
             item: ITEM,
             by: ALICE,
+            from_tracker: true,
         }),
         EventKind::DependencyAdded(DependencyAdded {
             item: ITEM,
@@ -244,10 +246,11 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             member: ALICE,
             prs: BTreeSet::from([pr.clone()]),
         }),
-        EventKind::PrMerged(PrReported {
+        EventKind::PrMerged(PrMerged {
             item: ITEM,
             member: ALICE,
             pr: pr.clone(),
+            delivered: Some(true),
         }),
         EventKind::PrClosed(PrReported {
             item: ITEM,
@@ -262,6 +265,7 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
         EventKind::ReviewEnded(ReviewEnded {
             item: ITEM,
             member: ALICE,
+            by: Some(ALICE),
         }),
         EventKind::CompletedByMerge(CompletedByMerge {
             item: ITEM,
@@ -351,6 +355,13 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             cause: WorktreeReleaseCause::Released,
             by: None,
         }),
+        EventKind::RunMoved(RunMoved {
+            run: RunKey::parse("r-0123456789ab").unwrap(),
+            member: ALICE,
+            items: vec![ITEM, OTHER],
+            state: RunState::Checking,
+            held_up: false,
+        }),
         EventKind::ItemChanged(ItemChanged {
             item: ITEM,
             by: ALICE,
@@ -392,12 +403,49 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             note: NoteId(11),
             by: BOB,
             publish: true,
+            from_tracker: false,
+        }),
+        EventKind::NoteChanged(AuthoredNote {
+            item: ITEM,
+            note: NoteId(12),
+            by: BOB,
+        }),
+        EventKind::NoteRemoved(AuthoredNote {
+            item: ITEM,
+            note: NoteId(12),
+            by: BOB,
+        }),
+        EventKind::NoteReacted(NoteReacted {
+            item: ITEM,
+            note: NoteId(11),
+            by: ALICE,
+            reaction: Reaction::Looking,
+            given: true,
+        }),
+        EventKind::FileAttached(HandledFile {
+            item: ITEM,
+            file: FileId(21),
+            by: BOB,
+            name: FileName::parse("rates.png").unwrap(),
+        }),
+        EventKind::FileRemoved(HandledFile {
+            item: ITEM,
+            file: FileId(21),
+            by: ALICE,
+            name: FileName::parse("rates.png").unwrap(),
         }),
         EventKind::Linked(Linked {
             from: OTHER,
             to: ITEM,
             kind: LinkKind::FollowUp,
             by: ALICE,
+        }),
+        EventKind::Unlinked(Unlinked {
+            from: OTHER,
+            to: ITEM,
+            kind: LinkKind::FollowUp,
+            by: BOB,
+            reason: ChangeReason::parse("the work was split another way").unwrap(),
         }),
         EventKind::ItemDropped(ItemDropped {
             item: OTHER,
@@ -411,6 +459,7 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             reason,
             from: Stage::InReview,
             to: Stage::ReadyForQa,
+            from_tracker: false,
         }),
         EventKind::EvidenceGiven(EvidenceGiven {
             item: ITEM,

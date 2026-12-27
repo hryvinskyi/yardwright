@@ -20,7 +20,7 @@ mod tracker_worker {
     use yw_app::{Actor, Dependencies};
     use yw_domain::handle::Handle;
     use yw_domain::ids::{ItemId, ProjectId};
-    use yw_domain::item::{NoteText, Title};
+    use yw_domain::item::{NoteFiles, NoteText, Title};
     use yw_domain::member::{DisplayName, Role};
     use yw_domain::project::ProjectSlug;
     use yw_domain::settings::SettingsDocument;
@@ -179,6 +179,7 @@ mod tracker_worker {
                         text: NoteText::parse(text).unwrap(),
                         publish: true,
                         source_key: None,
+                        files: NoteFiles::default(),
                     },
                 )
                 .await

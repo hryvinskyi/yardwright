@@ -19,6 +19,10 @@ macro_rules! project_cols {
     };
 }
 
+fn id(row: &SqliteRow) -> StoreResult<ProjectId> {
+    Ok(ProjectId(Fields::of(row, "projects").number("id")?))
+}
+
 fn project(row: &SqliteRow) -> StoreResult<ProjectRecord> {
     let f = Fields::of(row, "projects");
     let moved = f
@@ -91,13 +95,14 @@ impl ProjectRows for SqliteTx {
             .transpose()
     }
 
+    async fn project_ids(&mut self) -> StoreResult<Vec<ProjectId>> {
+        let statement = sqlx::query("SELECT id FROM projects ORDER BY id");
+        self.all(statement).await?.iter().map(id).collect()
+    }
+
     async fn live_project_ids(&mut self) -> StoreResult<Vec<ProjectId>> {
         let statement = sqlx::query("SELECT id FROM projects WHERE moved_at IS NULL ORDER BY id");
-        self.all(statement)
-            .await?
-            .iter()
-            .map(|row| Ok(ProjectId(Fields::of(row, "projects").number("id")?)))
-            .collect()
+        self.all(statement).await?.iter().map(id).collect()
     }
 
     async fn set_project_moved(

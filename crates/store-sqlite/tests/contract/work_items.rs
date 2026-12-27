@@ -1,25 +1,26 @@
 //! The contract of work items as their aggregate holds them: their whole state, their place in the
-//! queue, their holds, notes and links, and the history read by the items each event names, run
-//! against both stores like every other case of the contract.
+//! queue, their holds and links, and the history read by the items each event names, run against
+//! both stores like every other case of the contract.
 
 use super::*;
 
 use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::records::{QueuedItem, SourceKey};
-use yw_domain::event::{Linked, PrReported, Renewed, ReviewStarted};
-use yw_domain::ids::{HoldId, NoteId};
+use yw_domain::event::{Linked, PrMerged, Renewed, ReviewStarted};
+use yw_domain::ids::HoldId;
 use yw_domain::item::{
     Environment, Hold, HoldKind, HoldText, ItemMilestone, ItemState, Link, LinkKind, Listed,
-    NeedsPerson, Note, NoteText, Rank, Severity, Stage, Summary, UntilCommit, UntilItem,
+    NeedsPerson, Rank, Severity, Stage, Subtask, Summary, UntilCommit, UntilItem,
 };
 
 contract!(
     an_items_whole_state_is_saved_and_read_back_and_its_reference_is_left_as_it_was,
     the_queue_is_read_by_rank_then_id_and_a_new_item_goes_last,
+    the_items_that_are_part_of_another_are_read_in_queue_order_with_their_own_state,
     holds_go_with_the_items_state_and_are_found_by_the_item_they_wait_for,
     a_hold_key_finds_its_hold_and_is_held_once_in_a_project,
-    notes_are_read_newest_first_and_a_note_key_is_held_once_in_a_project,
     a_pair_is_linked_once_per_kind_and_a_differs_link_once_either_way_round,
+    deleting_a_link_leaves_the_other_kinds_the_other_way_round_and_other_projects,
     an_items_history_is_read_newest_first_from_the_events_that_name_it,
     the_retention_keeps_the_events_of_items_and_claims_and_remembers_the_newest_it_removed,
 );
@@ -48,18 +49,6 @@ fn production() -> Environment {
 
 fn key(text: &str) -> SourceKey {
     SourceKey::parse(text).unwrap()
-}
-
-fn note(id: u64, item: ItemId, by: MemberId, written: i64, publish: bool) -> Note {
-    Note {
-        id: NoteId(id),
-        item,
-        text: NoteText::parse("Totals are off by a cent.").unwrap(),
-        by,
-        at: at(written),
-        publish,
-        tracker_author: None,
-    }
 }
 
 fn link(from: ItemId, to: ItemId, kind: LinkKind, linked: i64) -> Link {
@@ -94,6 +83,7 @@ async fn an_items_whole_state_is_saved_and_read_back_and_its_reference_is_left_a
     let fresh = state(&store, A, FIRST).await;
     assert_eq!(fresh.stage, Stage::Open, "an open item starts open");
     assert!(fresh.holds.is_empty() && fresh.summary.is_none() && fresh.severity.is_none());
+    assert_eq!(fresh.parent, None);
 
     let saved = ItemState {
         title: Title::parse("Totals round down").unwrap(),
@@ -106,6 +96,7 @@ async fn an_items_whole_state_is_saved_and_read_back_and_its_reference_is_left_a
         environment: Some(Listed::restore("production").unwrap()),
         work_type: Some(Listed::restore("bug").unwrap()),
         summary: Summary::parse("Totals are off by a cent.").unwrap(),
+        parent: Some(SECOND),
         rank: Rank::between(None, Some(&fresh.rank)).unwrap(),
         holds: vec![hold(71, needs_person(), 20)],
         ..fresh.clone()
@@ -166,6 +157,56 @@ async fn the_queue_is_read_by_rank_then_id_and_a_new_item_goes_last(store: Arc<d
     );
     let ids: Vec<ItemId> = tx.queue(B).await.unwrap().iter().map(|q| q.id).collect();
     assert_eq!(ids, [GADGET]);
+}
+
+async fn the_items_that_are_part_of_another_are_read_in_queue_order_with_their_own_state(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let fourth = ItemId(54);
+    let mut tx = store.begin().await.unwrap();
+    let closed = ItemRecord {
+        closed: true,
+        ..item(fourth, None, BOB)
+    };
+    tx.insert_item(A, &closed).await.unwrap();
+    let first = tx.item_state(A, FIRST).await.unwrap().unwrap();
+    let before_all = Rank::between(None, Some(&first.rank)).unwrap();
+    for (id, parent, rank) in [
+        (SECOND, FIRST, None),
+        (THIRD, SECOND, Some(before_all)),
+        (fourth, FIRST, None),
+    ] {
+        let mut part = tx.item_state(A, id).await.unwrap().unwrap();
+        part.parent = Some(parent);
+        part.rank = rank.unwrap_or(part.rank);
+        tx.save_item_state(A, &part).await.unwrap();
+    }
+    let above = ItemId(62);
+    tx.insert_item(B, &item(above, None, DAVE)).await.unwrap();
+    let mut elsewhere = tx.item_state(B, GADGET).await.unwrap().unwrap();
+    elsewhere.parent = Some(above);
+    tx.save_item_state(B, &elsewhere).await.unwrap();
+    let mut dropped = tx.item_state(A, THIRD).await.unwrap().unwrap();
+    (dropped.status, dropped.stage) = (ItemStatus::Dropped, Stage::Closed);
+    tx.save_item_state(A, &dropped).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let part = |item, parent, status, closed| Subtask {
+        item,
+        parent,
+        status,
+        closed,
+    };
+    let mut tx = store.begin().await.unwrap();
+    assert_eq!(
+        tx.subtasks(A).await.unwrap(),
+        [
+            part(THIRD, SECOND, ItemStatus::Dropped, false),
+            part(SECOND, FIRST, ItemStatus::Open, false),
+            part(fourth, FIRST, ItemStatus::Open, true),
+        ]
+    );
 }
 
 async fn holds_go_with_the_items_state_and_are_found_by_the_item_they_wait_for(
@@ -284,48 +325,6 @@ async fn a_hold_key_finds_its_hold_and_is_held_once_in_a_project(store: Arc<dyn 
     );
 }
 
-async fn notes_are_read_newest_first_and_a_note_key_is_held_once_in_a_project(
-    store: Arc<dyn Store>,
-) {
-    seed(&store).await;
-    let oldest = note(81, FIRST, ALICE, 30, true);
-    let earlier_id = note(82, FIRST, BOB, 40, false);
-    let later_id = note(83, FIRST, ALICE, 40, false);
-    let other = note(84, SECOND, BOB, 50, false);
-    let mut tx = store.begin().await.unwrap();
-    tx.insert_note(A, &oldest, Some(&key("mail-1")))
-        .await
-        .unwrap();
-    for written in [&earlier_id, &later_id, &other] {
-        tx.insert_note(A, written, None).await.unwrap();
-    }
-    assert!(is_duplicate(
-        tx.insert_note(A, &note(85, SECOND, BOB, 60, false), Some(&key("mail-1")))
-            .await
-    ));
-    assert!(is_duplicate(tx.insert_note(A, &oldest, None).await));
-    tx.insert_note(B, &note(86, GADGET, DAVE, 60, false), Some(&key("mail-1")))
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-
-    let mut tx = store.begin().await.unwrap();
-    assert_eq!(
-        tx.notes_of(A, FIRST).await.unwrap(),
-        [later_id, earlier_id, oldest.clone()],
-        "newest first, and of two written at once the later id first"
-    );
-    assert_eq!(tx.notes_of(A, SECOND).await.unwrap(), [other]);
-    assert_eq!(
-        tx.note_by_source_key(A, &key("mail-1")).await.unwrap(),
-        Some(oldest)
-    );
-    assert_eq!(
-        tx.note_by_source_key(A, &key("mail-2")).await.unwrap(),
-        None
-    );
-}
-
 async fn a_pair_is_linked_once_per_kind_and_a_differs_link_once_either_way_round(
     store: Arc<dyn Store>,
 ) {
@@ -365,6 +364,26 @@ async fn a_pair_is_linked_once_per_kind_and_a_differs_link_once_either_way_round
     assert!(tx.links_of(B, FIRST).await.unwrap().is_empty());
 }
 
+async fn deleting_a_link_leaves_the_other_kinds_the_other_way_round_and_other_projects(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let gone = link(FIRST, SECOND, LinkKind::FollowUp, 30);
+    let back = link(SECOND, FIRST, LinkKind::FollowUp, 31);
+    let sibling = link(FIRST, SECOND, LinkKind::Sibling, 32);
+    let mut tx = store.begin().await.unwrap();
+    for stored in [&gone, &back, &sibling] {
+        tx.insert_link(A, stored).await.unwrap();
+    }
+    tx.delete_link(B, &gone).await.unwrap();
+    assert_eq!(tx.links_of(A, FIRST).await.unwrap().len(), 3);
+    tx.delete_link(A, &gone).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = store.begin().await.unwrap();
+    assert_eq!(tx.links_of(A, FIRST).await.unwrap(), [back, sibling]);
+}
+
 async fn an_items_history_is_read_newest_first_from_the_events_that_name_it(store: Arc<dyn Store>) {
     seed(&store).await;
     let created = |item: ItemId| {
@@ -374,6 +393,7 @@ async fn an_items_history_is_read_newest_first_from_the_events_that_name_it(stor
             title: Title::parse("Fix the invoice totals").unwrap(),
             by: ALICE,
             similar_unchecked: None,
+            parent: None,
         })
     };
     let mut tx = store.begin().await.unwrap();
@@ -460,6 +480,7 @@ async fn the_retention_keeps_the_events_of_items_and_claims_and_remembers_the_ne
                 title: Title::parse("Fix the invoice totals").unwrap(),
                 by: ALICE,
                 similar_unchecked: None,
+                parent: None,
             }),
         ),
         (
@@ -487,10 +508,11 @@ async fn the_retention_keeps_the_events_of_items_and_claims_and_remembers_the_ne
         ),
         (
             22,
-            EventKind::PrMerged(PrReported {
+            EventKind::PrMerged(PrMerged {
                 item: FIRST,
                 member: ALICE,
                 pr: pr.clone(),
+                delivered: Some(true),
             }),
         ),
         (

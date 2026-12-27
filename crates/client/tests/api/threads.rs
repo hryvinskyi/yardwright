@@ -2,11 +2,12 @@
 
 use std::time::Duration;
 
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt};
 
+use yw_client::ClientError;
 use yw_client::api::{
-    InboxRequest, NewItem, NoSessionAtWork, PostMessage, ReadTogether, Recipients, StartThread,
-    UnreadConversations,
+    Followed, InboxRequest, NewItem, NoSessionAtWork, PostMessage, ReadTogether, Recipients,
+    StartThread, UnreadConversations,
 };
 use yw_domain::event::EventKind;
 use yw_domain::message::Importance;
@@ -23,6 +24,17 @@ fn start(to: Recipients, body: &str) -> StartThread {
         importance: Importance::Normal,
         ack_required: false,
     }
+}
+
+/// What the stream tells next, within ten seconds.
+async fn next(
+    stream: &mut (impl Stream<Item = Result<Followed, ClientError>> + Unpin),
+) -> Followed {
+    tokio::time::timeout(Duration::from_secs(10), stream.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
 }
 
 const UNREAD: InboxRequest = InboxRequest {
@@ -260,12 +272,10 @@ fn the_stream_delivers_a_message_as_it_is_posted() {
             .iter()
             .any(|event: &yw_client::api::Event| matches!(event.kind, EventKind::MessagePosted(_)))
         {
-            let event = tokio::time::timeout(Duration::from_secs(10), stream.next())
-                .await
-                .unwrap()
-                .unwrap()
-                .unwrap();
-            seen.push(event);
+            match next(&mut stream).await {
+                Followed::Event(event) => seen.push(*event),
+                Followed::FromHere => panic!("a stream with an event to go on from begins there"),
+            }
         }
         let posted = seen
             .iter()
@@ -275,6 +285,70 @@ fn the_stream_delivers_a_message_as_it_is_posted() {
         assert_eq!(message.thread, started.thread.id);
         assert_eq!(message.body.as_str(), "Ping");
         assert_eq!(posted.members.values().next().unwrap().as_str(), "alice");
+    });
+}
+
+#[test]
+fn a_stream_with_no_event_to_go_on_from_says_that_it_begins_here_each_time_it_opens() {
+    let world = World::new();
+    let bob = world.client(&world.bob);
+    run(async {
+        let mut stream = Box::pin(bob.events_stream(None));
+        assert_eq!(next(&mut stream).await, Followed::FromHere);
+        std::thread::scope(|restart| {
+            restart.spawn(|| {
+                world.server.stop();
+                world.server.start_again().unwrap();
+            });
+        });
+        assert_eq!(next(&mut stream).await, Followed::FromHere);
+    });
+}
+
+#[test]
+fn a_stream_whose_server_restarts_goes_on_after_the_last_event_it_gave() {
+    let world = World::new();
+    let bob = world.client(&world.bob);
+    let post = |body: &str| {
+        let to_bob = world
+            .server
+            .message(&world.alice, "bob", "Main", body, Importance::Normal);
+        to_bob.unwrap();
+    };
+    run(async {
+        let mut stream = Box::pin(bob.events_stream(None));
+        assert_eq!(next(&mut stream).await, Followed::FromHere);
+        std::thread::scope(|threads| {
+            threads.spawn(|| post("Before it stopped"));
+        });
+        let mut given = Vec::new();
+        for (body, then) in [("Before it stopped", true), ("While it was down", false)] {
+            loop {
+                let Followed::Event(event) = next(&mut stream).await else {
+                    panic!("a stream that gave an event goes on from there");
+                };
+                given.push(event.id);
+                if event
+                    .message
+                    .is_some_and(|message| message.body.as_str() == body)
+                {
+                    break;
+                }
+            }
+            if then {
+                std::thread::scope(|restart| {
+                    restart.spawn(|| {
+                        world.server.stop();
+                        post("While it was down");
+                        world.server.start_again().unwrap();
+                    });
+                });
+            }
+        }
+        assert!(
+            given.is_sorted_by(|before, after| before < after),
+            "{given:?}"
+        );
     });
 }
 
@@ -308,11 +382,9 @@ fn a_stream_resumed_after_an_event_replays_what_followed_it() {
             .await
             .unwrap();
         let mut stream = Box::pin(bob.events_stream(before));
-        let first = tokio::time::timeout(Duration::from_secs(10), stream.next())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
+        let Followed::Event(first) = next(&mut stream).await else {
+            panic!("a stream with an event to go on from begins there");
+        };
         assert!(first.id > before.unwrap());
         assert!(
             matches!(first.kind, EventKind::ThreadStarted(_)),

@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 
 use yw_app::ports::{AckRows, StoreResult, ThreadRows};
 use yw_app::records::{
-    MessageRecord, ReadMark, ThreadActivity, ThreadRecord, ThreadSummary, WrittenBy,
+    MessageRecord, ReadMark, SourceKey, ThreadActivity, ThreadRecord, ThreadSummary, WrittenBy,
 };
 use yw_domain::ids::{ItemId, MemberId, MessageId, ProjectId, ThreadId};
 use yw_domain::message::{Ack, Author, Body, Importance, Recipients, SessionLabel, Subject};
@@ -24,6 +24,19 @@ macro_rules! message_columns {
     };
 }
 pub(super) use message_columns;
+
+/// The statement that reads the threads of the project `?1` that `$which` holds of.
+macro_rules! threads_where {
+    ($which:literal) => {
+        concat!(
+            "SELECT t.id, t.subject, t.item_id, t.author_id, t.to_project, t.created_at, \
+             (SELECT json_group_array(r.member_id) FROM thread_recipients r \
+              WHERE r.project_id = t.project_id AND r.thread_id = t.id) AS recipients \
+             FROM threads t WHERE t.project_id = ?1 AND ",
+            $which
+        )
+    };
+}
 
 /// The statement that removes the rows of `$table` that refer to a message of the thread `?2` of
 /// the project `?1`.
@@ -183,19 +196,44 @@ impl ThreadRows for SqliteTx {
         project: ProjectId,
         id: ThreadId,
     ) -> StoreResult<Option<ThreadRecord>> {
-        let statement = sqlx::query(
-            "SELECT t.id, t.subject, t.item_id, t.author_id, t.to_project, t.created_at, \
-             (SELECT json_group_array(r.member_id) FROM thread_recipients r \
-              WHERE r.project_id = t.project_id AND r.thread_id = t.id) AS recipients \
-             FROM threads t WHERE t.project_id = ?1 AND t.id = ?2",
-        )
-        .bind(int(project.get())?)
-        .bind(int(id.get())?);
+        let statement = sqlx::query(threads_where!("t.id = ?2"))
+            .bind(int(project.get())?)
+            .bind(int(id.get())?);
         self.optional(statement)
             .await?
             .as_ref()
             .map(thread)
             .transpose()
+    }
+
+    async fn thread_by_source_key(
+        &mut self,
+        project: ProjectId,
+        key: &SourceKey,
+    ) -> StoreResult<Option<ThreadRecord>> {
+        let statement = sqlx::query(threads_where!("t.source_key = ?2"))
+            .bind(int(project.get())?)
+            .bind(key.as_str().to_owned());
+        self.optional(statement)
+            .await?
+            .as_ref()
+            .map(thread)
+            .transpose()
+    }
+
+    async fn set_thread_source_key(
+        &mut self,
+        project: ProjectId,
+        thread: ThreadId,
+        key: &SourceKey,
+    ) -> StoreResult<()> {
+        let statement =
+            sqlx::query("UPDATE threads SET source_key = ?3 WHERE project_id = ?1 AND id = ?2")
+                .bind(int(project.get())?)
+                .bind(int(thread.get())?)
+                .bind(key.as_str().to_owned());
+        self.run(statement).await?;
+        Ok(())
     }
 
     async fn insert_message(

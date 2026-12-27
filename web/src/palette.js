@@ -3,29 +3,26 @@
  * The search palette: a dialog over the page that searches the project as the person types and
  * opens a hit here or outside, from the keyboard. It opens on `⌘K` or `Ctrl K`, on `/` outside a
  * field, and on a click or a character typed in the rail's search box, carrying what was typed
- * there; focus alone never opens it, since closing it gives the focus back to where it was. The
- * hits are the server's: after a pause in the typing the palette asks the search for its compact
- * answer and shows a copy of its results region. The rail's search box still submits without
- * scripts, and so does the palette's when it has no hit to act on. What it lists always answers
- * the query in its box: a search that fails, or is still being asked, leaves no hit to open, and a
- * failed one says so in place of the hint, politely announced, until the next answer.
- *
- * Every word shown comes from the markup; off a Mac, the keys' labels that name the command key
- * are rewritten with their `data-kbd-other` text.
+ * there; focus alone never opens it, since closing it gives the focus back to where it was, or to
+ * what stands there when the page was refreshed meanwhile. The hits are the server's: after a pause
+ * in the typing the palette asks the search for its compact answer and shows a copy of its results
+ * region. The rail's search box still submits without scripts, and so does the palette's when it has
+ * no hit to act on. What it lists always answers the query in its box: a search that fails, or is
+ * still being asked, leaves no hit to open, and a failed one says so in place of the hint, politely
+ * announced, until the next answer, with the search's own page to choose. Above them stands what the
+ * page can do, as it was on offer when the palette opened: that needs no answer, so it is there to
+ * choose while the search is asked.
  */
 
+import { isComposing, keyName } from './key-name.js';
+import { isTyped } from './key-taken.js';
+import { matching } from './palette-commands.js';
+import { commandRows } from './palette-commands-view.js';
+import { standIn } from './region-swap.js';
 import { findRegion } from './regions.js';
-import { isMac, next } from './palette-keys.js';
-import { offerFor, offered } from './palette-offer.js';
-
-/** How long the typing must pause before the palette asks the server, in milliseconds. */
-const TYPING_PAUSE_MS = 200;
-
-/** The region the palette asks the search for. */
-const RESULTS = Object.freeze(['results']);
-
-/** What counts as a field, where `/` is something typed. */
-const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+import { next } from './palette-keys.js';
+import { offered } from './palette-offer.js';
+import { createPaletteSearch } from './palette-search.js';
 
 /** The rail's search box. */
 const RAIL_INPUT = 'form[data-search] input[name="q"]';
@@ -34,44 +31,10 @@ const RAIL_INPUT = 'form[data-search] input[name="q"]';
  * What the palette is given.
  * @typedef {object} PaletteDeps
  * @property {import('./regions.js').FetchRegions} fetchRegions
- * @property {Pick<Location, 'assign'>} location
- * @property {(url: string, target: string, features: string) => unknown} open window.open
+ * @property {() => readonly import('./palette-commands.js').Command[]} commands what can be done on the
+ *   page now
  * @property {() => void} onSignedOut called when the session turns out to have ended
  */
-
-/**
- * The address of the palette's answer for a query.
- * @param {string} query
- * @returns {string}
- */
-function answerAddress(query) {
-  return `/ui/search?q=${encodeURIComponent(query)}&palette=1`;
-}
-
-/**
- * The platform the browser names, for the keys' labels.
- * @param {Window | null} view
- * @returns {string}
- */
-function platformOf(view) {
-  /** @type {(Navigator & { userAgentData?: { platform?: string } }) | undefined} */
-  const navigator = view?.navigator;
-  return navigator?.userAgentData?.platform ?? navigator?.platform ?? '';
-}
-
-/**
- * Writes the labels for another platform than the Mac into the keys inside `scope` that have one.
- * @param {ParentNode} scope
- * @returns {void}
- */
-function relabel(scope) {
-  scope.querySelectorAll('kbd[data-kbd-other]').forEach((kbd) => {
-    const other = kbd.getAttribute('data-kbd-other');
-    if (other !== null && kbd.textContent !== other) {
-      kbd.textContent = other;
-    }
-  });
-}
 
 /** @type {WeakSet<Element>} */
 const mounted = new WeakSet();
@@ -83,13 +46,15 @@ const mounted = new WeakSet();
  * @param {PaletteDeps} deps
  * @returns {() => void} teardown
  */
-export function mountPalette(doc, app, { fetchRegions, location, open, onSignedOut }) {
+export function mountPalette(doc, app, { fetchRegions, commands, onSignedOut }) {
   const dialog = doc.querySelector('dialog[data-palette]');
   const input = dialog?.querySelector('input[data-palette-input]');
+  const done = dialog?.querySelector('[data-palette-commands]');
   const results = dialog?.querySelector('[data-palette-results]');
   if (
     !(dialog instanceof HTMLDialogElement) ||
     !(input instanceof HTMLInputElement) ||
+    !(done instanceof HTMLElement) ||
     !(results instanceof HTMLElement) ||
     mounted.has(dialog)
   ) {
@@ -105,14 +70,17 @@ export function mountPalette(doc, app, { fetchRegions, location, open, onSignedO
   let index = 0;
   /** @type {Element | null} */
   let returnTo = null;
-  /** @type {ReturnType<typeof setTimeout> | undefined} */
-  let timer;
-  /** @type {AbortController | null} */
-  let inflight = null;
 
-  /** @returns {HTMLElement[]} the hits listed */
+  /** What the page could do when the palette opened. @type {readonly import('./palette-commands.js').Command[]} */
+  let onOffer = [];
+  /** How many of those are listed. */
+  let doable = 0;
+
+  /** @returns {HTMLElement[]} what is listed to choose: the commands, then the hits */
   const hits = () =>
-    Array.from(results.querySelectorAll('[data-hit]')).filter((hit) => hit instanceof HTMLElement);
+    [done, ...(results.hidden ? [] : [results])]
+      .flatMap((list) => Array.from(list.querySelectorAll('[data-hit]')))
+      .filter((hit) => hit instanceof HTMLElement);
 
   /**
    * Selects the hit at `at`: marks it, points the input at it and scrolls it into view.
@@ -133,65 +101,41 @@ export function mountPalette(doc, app, { fetchRegions, location, open, onSignedO
     }
   };
 
+  /** Selects the first of what is listed, unless a command is selected: those stay as they are. */
+  const settle = () => select(index < doable ? index : 0);
+
   /** Shows the hint in place of any hits. */
   const showHint = () => {
     results.replaceChildren(...hint.map((node) => node.cloneNode(true)));
+    settle();
+  };
+
+  /** Lists the commands that answer what the input holds. */
+  const showCommands = () => {
+    const listed = matching(onOffer, input.value);
+    doable = listed.length;
+    done.replaceChildren(...commandRows(doc, listed, run));
     select(0);
   };
 
   /**
-   * Shows the line saying the search did not answer in place of any hits, announced politely; the
-   * hint when the markup has no such line.
+   * Shows that the search did not answer in place of any hits, with its own page to choose for what the
+   * input holds; the hint when the markup has no words for it.
    */
   const showFailure = () => {
     if (!(failure instanceof HTMLElement)) {
       showHint();
       return;
     }
-    const line = failure.cloneNode(true);
-    if (line instanceof HTMLElement) {
-      line.hidden = false;
-      line.setAttribute('role', 'status');
-      line.setAttribute('aria-live', 'polite');
-    }
-    results.replaceChildren(line);
-    select(0);
+    results.replaceChildren(failure.cloneNode(true));
+    results.querySelectorAll('[data-palette-failed]').forEach((line) => line.removeAttribute('hidden'));
+    results.querySelectorAll('a[data-palette-page]').forEach((link) => {
+      link.setAttribute('href', `/ui/search?q=${encodeURIComponent(input.value)}`);
+    });
+    settle();
   };
 
-  /** Stops the wait and the request in flight. */
-  const halt = () => {
-    clearTimeout(timer);
-    timer = undefined;
-    inflight?.abort();
-    inflight = null;
-  };
-
-  /**
-   * Asks the search for `query` and shows its hits, unless a newer query was asked meanwhile. An
-   * answer that cannot be shown takes the hits of the earlier query away.
-   * @param {string} query
-   */
-  const ask = async (query) => {
-    const mine = new AbortController();
-    inflight = mine;
-    /** @type {import('./regions.js').RegionsAnswer} */
-    let answer;
-    try {
-      answer = await fetchRegions(answerAddress(query), RESULTS, {
-        signal: AbortSignal.any([signal, mine.signal]),
-      });
-    } catch (error) {
-      if (mine.signal.aborted || signal.aborted) {
-        return;
-      }
-      console.error('yw: the search could not be read', error);
-      answer = { kind: 'failed' };
-    }
-    if (inflight !== mine || mine.signal.aborted || signal.aborted) {
-      return;
-    }
-    inflight = null;
-    const offer = offerFor(answer);
+  const search = createPaletteSearch(fetchRegions, (offer) => {
     if (offer.kind === 'signed-out') {
       onSignedOut();
       return;
@@ -201,23 +145,21 @@ export function mountPalette(doc, app, { fetchRegions, location, open, onSignedO
       return;
     }
     results.replaceChildren(...Array.from(offer.region.childNodes, (node) => doc.importNode(node, true)));
-    select(0);
-  };
+    settle();
+  });
 
-  /** Searches for what the input holds once the typing pauses; an empty query shows the hint. */
+  /**
+   * Lists the commands for what the input holds, and searches for it once the typing pauses; an empty
+   * query shows the hint.
+   */
   const schedule = () => {
-    halt();
-    const query = input.value;
-    if (query.trim() === '') {
+    search.halt();
+    showCommands();
+    if (input.value.trim() === '') {
       showHint();
-      return;
+    } else {
+      search.ask(input.value);
     }
-    timer = setTimeout(() => {
-      timer = undefined;
-      ask(query).catch((error) => {
-        console.error('yw: the search failed', error);
-      });
-    }, TYPING_PAUSE_MS);
   };
 
   /**
@@ -228,14 +170,14 @@ export function mountPalette(doc, app, { fetchRegions, location, open, onSignedO
     if (dialog.open) {
       return;
     }
-    returnTo = doc.activeElement;
+    // A closing that is not handled yet has not given the focus back, so what it goes back to stands.
+    returnTo ??= doc.activeElement;
+    onOffer = commands();
     dialog.showModal();
     input.value = text;
     showHint();
     input.focus();
-    if (text.trim() !== '') {
-      schedule();
-    }
+    schedule();
   };
 
   /**
@@ -253,6 +195,45 @@ export function mountPalette(doc, app, { fetchRegions, location, open, onSignedO
   const railInput = () => {
     const box = findRegion(app, 'rail')?.querySelector(RAIL_INPUT);
     return box instanceof HTMLInputElement ? box : null;
+  };
+
+  /** Gives the focus of a closed palette back to where it was, once. */
+  const giveBack = () => {
+    if (dialog.open || returnTo === null) {
+      return;
+    }
+    search.halt();
+    const back = standIn(app, returnTo) ?? railInput();
+    returnTo = null;
+    if (back instanceof HTMLElement) {
+      back.focus({ preventScroll: true });
+    }
+  };
+
+  /**
+   * Closes the palette and does what was chosen. The focus is back by then, so what the command opens
+   * gives it back there in its turn.
+   * @param {import('./palette-commands.js').Command} command
+   */
+  const run = (command) => {
+    dialog.close();
+    giveBack();
+    command.run();
+  };
+
+  /**
+   * Chooses the part of what is listed that `part` finds, as a click on it does.
+   * @param {number} at
+   * @param {string} part
+   * @returns {boolean} whether there is one
+   */
+  const choose = (at, part) => {
+    const chosen = hits()[at]?.querySelector(part);
+    if (!(chosen instanceof HTMLElement)) {
+      return false;
+    }
+    chosen.click();
+    return true;
   };
 
   /**
@@ -273,36 +254,22 @@ export function mountPalette(doc, app, { fetchRegions, location, open, onSignedO
       select(at);
       return true;
     },
-    here: (at) => {
-      const link = hits()[at]?.querySelector('a[data-hit-here]');
-      if (!(link instanceof HTMLAnchorElement)) {
-        return false;
-      }
-      location.assign(link.href);
-      return true;
-    },
-    out: (at) => {
-      const link = hits()[at]?.querySelector('a[data-hit-out]');
-      if (!(link instanceof HTMLAnchorElement)) {
-        return false;
-      }
-      open(link.href, '_blank', 'noopener');
-      return true;
-    },
+    here: (at) => choose(at, '[data-hit-here], [data-hit-run]'),
+    out: (at) => choose(at, '[data-hit-out], [data-hit-run]'),
   };
 
   doc.addEventListener('keydown', (event) => {
-    if (event.defaultPrevented || event.isComposing) {
+    if (event.defaultPrevented || isComposing(event)) {
       return;
     }
     const step = next(
       {
         open: dialog.open,
-        typing: event.target instanceof Element && event.target.closest(FIELD) !== null,
-        count: offered(hits().length, timer !== undefined || inflight !== null),
+        typing: isTyped(event),
+        count: doable + offered(hits().length - doable, search.isAsking()),
         index,
       },
-      event.key,
+      keyName(event),
       { meta: event.metaKey, ctrl: event.ctrlKey },
     );
     if (actions[step.action](step.index)) {
@@ -332,32 +299,14 @@ export function mountPalette(doc, app, { fetchRegions, location, open, onSignedO
     }
   }, { signal });
 
-  dialog.addEventListener('close', () => {
-    // The close event arrives after the keys already queued behind the closing key; a palette one of
-    // them opened again is left as it is.
-    if (dialog.open) {
-      return;
-    }
-    halt();
-    const back = returnTo !== null && returnTo.isConnected ? returnTo : railInput();
-    returnTo = null;
-    if (back instanceof HTMLElement) {
-      back.focus();
-    }
-  }, { signal });
-
-  /** @type {MutationObserver | null} */
-  let observer = null;
-  if (!isMac(platformOf(doc.defaultView))) {
-    relabel(doc);
-    observer = new MutationObserver(() => relabel(app));
-    observer.observe(app, { childList: true, subtree: true });
-  }
+  // The close event arrives after the keys already queued behind the closing key. A palette one of
+  // them opened again is left as it is, and one closed again by then has given the focus back at the
+  // first of its close events.
+  dialog.addEventListener('close', giveBack, { signal });
 
   return () => {
     controller.abort();
-    halt();
-    observer?.disconnect();
+    search.halt();
     if (dialog.open) {
       dialog.close();
     }

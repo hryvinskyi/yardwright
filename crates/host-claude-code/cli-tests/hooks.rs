@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::support::{
-    PROCESS_VAR, SESSION, SESSION_VAR, Setup, canonical, git, hook_input, last_line, reply, text,
-    write_of,
+    PROCESS_VAR, SESSION, SESSION_VAR, Setup, built_as_dibs, canonical, git, hook_input, last_line,
+    reply, text, write_of,
 };
 
 impl Setup {
@@ -298,14 +298,6 @@ fn a_session_starts_with_the_brief_as_context() {
     assert!(brief.contains("alice, areas api:search"), "{brief}");
 }
 
-/// The built binary, copied into `dir` as `dibs`, the program a plugin from before the rename
-/// starts.
-fn installed_as_dibs(dir: &Path) -> std::path::PathBuf {
-    let dibs = dir.join(format!("dibs{}", std::env::consts::EXE_SUFFIX));
-    fs::copy(env!("CARGO_BIN_EXE_yw"), &dibs).unwrap();
-    dibs
-}
-
 #[test]
 fn a_session_whose_plugin_starts_dibs_hears_first_to_switch_plugins_and_is_otherwise_guarded_alike()
 {
@@ -313,7 +305,7 @@ fn a_session_whose_plugin_starts_dibs_hears_first_to_switch_plugins_and_is_other
     let api = setup.api();
     setup.claim("alice", &api, "gh:acme/api#6", &["billing"]);
     let bin = tempfile::tempdir().unwrap();
-    let dibs = installed_as_dibs(bin.path());
+    let dibs = built_as_dibs(bin.path());
     let by_dibs = |event: &str, stdin: &str| {
         let mut command = assert_cmd::Command::new(&dibs);
         command.env_remove("YW_OFF").env_remove("DIBS_OFF");
@@ -754,6 +746,7 @@ fn where_no_pool_lends_a_worktree_yw_makes_claude_codes_own_and_says_why() {
     fs::create_dir_all(&plain).unwrap();
     for args in [
         &["init", "-q", "-b", "main"][..],
+        &["config", "maintenance.auto", "false"],
         &[
             "-c",
             "user.name=Bob",
