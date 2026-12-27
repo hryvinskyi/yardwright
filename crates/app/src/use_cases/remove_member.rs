@@ -379,7 +379,7 @@ mod tests {
         take(&env, &env.bob, "db:staging").await;
         take(&env, &erin_person, "db:staging").await;
         let browser = OpenUiSession::new(&env.deps)
-            .execute(token.expose())
+            .execute(token.expose(), None)
             .await
             .unwrap();
         let said = StartThread::new(&env.deps)

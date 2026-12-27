@@ -33,6 +33,13 @@ test('a range grows from the card it began at, and gets shorter on the way back'
   assert.deepEqual(marked(over), [1, 2], 'it turns round at the card it began at');
 });
 
+test('a card marked before a range came over it stays marked when the range gets shorter', () => {
+  const places = drawn(1, 2, 3, 4);
+  const over = stretched(stretched(each(3), places, '1', '3'), places, '3', '4');
+  const back = stretched(stretched(over, places, '4', '3'), places, '3', '2');
+  assert.deepEqual(marked(back), [1, 2, 3]);
+});
+
 test('a range begins anew at the card a person went to since, and the earlier marks stay', () => {
   const places = drawn(1, 2, 3, 4, 5);
   const first = stretched(NO_MARKS, places, '1', '2');
@@ -52,8 +59,8 @@ test('a range of rows counts the row, not the item, when the item stands in two 
   assert.deepEqual(marked(stretched(NO_MARKS, rows, 'web/3', 'web/1')), [1, 3]);
 });
 
-test('everything shown is marked at once, an item in two rows once', () => {
-  assert.deepEqual(marked(allOf([{ key: 'api/1', id: 1 }, { key: 'web/1', id: 1 }, { key: 'web/2', id: 2 }])), [1, 2]);
+test('everything drawn is marked at once, an item in two rows once, beside what was marked and is not drawn now', () => {
+  assert.deepEqual(marked(allOf(each(1, 9), [{ key: 'api/1', id: 1 }, { key: 'web/1', id: 1 }, { key: 'web/2', id: 2 }])), [1, 2, 9]);
 });
 
 const done = { by: bob, at: new Date('2026-03-01T10:00:00Z') };

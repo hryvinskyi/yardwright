@@ -79,7 +79,7 @@ const undone = (kanban) => (kanban.state().together?.undone ?? []).map(({ card: 
 async function asking(act, cards, answers = []) {
   /** @type {Promise<ChangeOutcome>[]} */
   const turns = answers.map((answer) => Promise.resolve(answer));
-  const all = await showing(cards, { change: () => /** @type {any} */ (turns.shift() ?? MADE) });
+  const all = await showing(cards, { change: () => turns.shift() ?? MADE });
   all.kanban.markAll(cards.map(({ id }) => ({ key: String(id), id })));
   all.kanban.startTogether(act);
   return {
@@ -119,6 +119,15 @@ test('a hold is lifted by its own number on each item, and a priority is set', a
   const ranking = await asking('priority', [card({ id: 1 })]);
   await ranking.sent_([], filledWith([['priority', '0'], ['reason', 'Not needed']]));
   assert.deepEqual(ranking.sent, [{ method: 'PATCH', path: '/items/1', body: { priority: 0, reason: 'Not needed' } }]);
+});
+
+test('an item that has the priority asked for is not asked to change, and stays marked with the reason', async () => {
+  const { kanban, sent, marked, sent_ } = await asking('priority', [card({ id: 1, priority: 1 }), card({ id: 2, priority: 3 })]);
+  await sent_([card({ id: 1, priority: 1 }), card({ id: 2, priority: 1 })], filledWith([['priority', '1'], ['reason', 'It is urgent']]));
+  assert.deepEqual(sent.map(({ path }) => path), ['/items/2']);
+  assert.deepEqual(undone(kanban), [[1, 'It is P1 already.']]);
+  assert.equal(kanban.state().together?.said, '1 item is P1 now. 1 item stays as it was.');
+  assert.deepEqual(marked(), [1]);
 });
 
 test('the form says which hold of an item is lifted, and how many others stay', () => {
@@ -232,15 +241,17 @@ test('a form left behind by going to a window ends the sending, and the board sa
   assert.match(kanban.state().said, /^1 item is dropped\. Stopped/);
 });
 
-test('a hold sent again after a lost answer goes under the same key, and another text under another', async () => {
+test('a hold sent again after a lost answer goes under the same key, also after another text, which goes under another', async () => {
   const text = (/** @type {string} */ words) => filledWith([['until', 'needs_person'], ['text', words]]);
   const { sent, sent_ } = await asking('hold', [card({ id: 1 })], [{ kind: 'unknown' }, TAKEN, { kind: 'unknown' }, { kind: 'unknown' }]);
   await sent_([card({ id: 1 })], text('Which rate?'));
   await sent_([card({ id: 1 })], text('Which rate?'));
   await sent_([card({ id: 1 })], text('Which rate?'));
   await sent_([card({ id: 1 })], text('Which tax?'));
+  await sent_([], text('Which rate?'));
   const keys = sent.map(({ body }) => body?.key);
   assert.deepEqual([keys[1], keys[2]], [keys[0], keys[0]], 'also after a refusal, as the first may have been made');
   assert.notEqual(keys[3], keys[0]);
+  assert.equal(keys[4], keys[0], 'the first text is still the one it may have been held for');
   assert.ok(keys.every((key) => typeof key === 'string'));
 });

@@ -4,8 +4,9 @@
  * one after another in the order of the board, so a refusal is about one item and stops nothing else.
  * The board is read again meanwhile, so what is sent, and what is said of each item, is of the cards as
  * they were when the form was sent. What is done loses its mark; what is not keeps it, with the reason,
- * until the form is sent again or put away. Where no answer comes the rest is not sent. A hold sent
- * again as it was goes under the key it went under, so an item is never held twice for a lost answer.
+ * until the form is sent again or put away. An item that is so already is not asked to change. Where no
+ * answer comes the rest is not sent. A hold sent again as it was goes under the key it went under, so an
+ * item is never held twice for a lost answer.
  */
 
 import { BROKEN, LOOK_FIRST, SESSION_ENDED, isUnmoved, refusalText } from './kanban-outcomes.js';
@@ -66,7 +67,7 @@ const ENDED = Object.freeze({
  * @param {() => void} deps.onSignedOut
  */
 export function createTogether({ state, set, deliver, refresh, unmark, newKey, say, onSignedOut }) {
-  /** What went for an item and is not known to be made, with its key. @type {Map<string, { told: string, key: string }>} */
+  /** The keys of what went for an item and is not known to be made, by all that was asked. @type {Map<string, string>} */
   const unmade = new Map();
   /** Which form is open: one that was opened after another is not that one. */
   let turn = 0;
@@ -80,20 +81,22 @@ export function createTogether({ state, set, deliver, refresh, unmark, newKey, s
   };
 
   /**
-   * A change as it goes to the server: what makes something new, under the key of its sending.
-   * @param {string} name of the action and its item
+   * Sends a change: what makes something new, under the key of its sending until it is made.
    * @param {import('./kanban-requests.js').Change} asked
-   * @returns {import('./kanban-gateway.js').Change}
+   * @returns {Promise<import('./kanban-gateway.js').ChangeOutcome>}
    */
-  const underKey = (name, { makes, ...change }) => {
+  const sendOf = async ({ makes, ...change }) => {
     if (makes === undefined) {
-      return change;
+      return deliver(change);
     }
     const told = JSON.stringify(change);
-    const last = unmade.get(name);
-    const key = last?.told === told ? last.key : newKey();
-    unmade.set(name, { told, key });
-    return { ...change, body: { ...change.body, key } };
+    const key = unmade.get(told) ?? newKey();
+    unmade.set(told, key);
+    const answer = await deliver({ ...change, body: { ...change.body, key } });
+    if (answer.kind === 'ok') {
+      unmade.delete(told);
+    }
+    return answer;
   };
 
   /**
@@ -105,12 +108,15 @@ export function createTogether({ state, set, deliver, refresh, unmark, newKey, s
    * @returns {Promise<{ why: string | null, end: 'lost' | 'signed-out' | null }>}
    */
   const ask = async (act, card, filled, pick) => {
+    const already = act.already?.(card, filled) ?? null;
+    if (already !== null) {
+      return { why: already, end: null };
+    }
     const change = act.change(card, filled, pick);
     if (change === null) {
       return { why: UNMOVED, end: null };
     }
-    const name = `${act.id} ${card.id}`;
-    const answer = await deliver(underKey(name, change));
+    const answer = await sendOf(change);
     if (answer.kind === 'unknown') {
       return { why: LOOK_FIRST, end: 'lost' };
     }
@@ -120,7 +126,6 @@ export function createTogether({ state, set, deliver, refresh, unmark, newKey, s
     if (answer.kind === 'refused') {
       return { why: refusalText(answer), end: null };
     }
-    unmade.delete(name);
     return { why: isUnmoved(answer.body) ? UNMOVED : null, end: null };
   };
 

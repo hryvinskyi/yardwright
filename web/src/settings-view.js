@@ -1,10 +1,12 @@
 // @ts-check
 /**
- * The page of the settings: how the pages look, which key sends what is typed, which editor files are
- * opened in, what calls the person, and what their machines are set to. Each choice acts at once, so there is nothing to save. The
- * machines only tell what they are set to: their settings are files of their own.
+ * The page of the settings: who the person is for the project, how the pages look, which key sends what
+ * is typed, which editor files are opened in, what calls the person, and what their machines are set to.
+ * Each choice acts at once, so there is nothing to save. The machines only tell what they are set to:
+ * their settings are files of their own.
  */
 
+import { accountRows, newToken } from './account.js';
 import { EDITORS } from './editors.js';
 import { ToRun } from './kanban-claim-agents.js';
 import { LISTEN } from './kanban-control.js';
@@ -73,6 +75,15 @@ const Switch = ({ label, checked, disabled = false, turn }) => h(
   { class: 'check' },
   h('input', { type: 'checkbox', checked, disabled, onChange: turn }),
   label,
+);
+
+/** @param {{ account: import('./account.js').Account }} props */
+const You = ({ account }) => h(
+  Part,
+  { id: 'settings-you', title: 'You', says: 'How this project knows you. It is not changed here.' },
+  h('dl', { class: 'settings__facts' }, accountRows(account).map(({ label, value }) => h('div', { key: label }, h('dt', {}, label), h('dd', {}, value)))),
+  h('p', {}, h(ToRun, { remedy: newToken(account) })),
+  h('p', { class: 'hint' }, 'Your old tokens stop working then: you sign in again, here and on your machines, and link your notification channels again.'),
 );
 
 /** @param {{ look: SettingsPorts['look'] }} props */
@@ -189,12 +200,13 @@ function Machines({ known: { status, machines } }) {
   );
 }
 
-/** @param {{ ports: SettingsPorts, known: Known, commandKey: string }} props */
-export const SettingsView = ({ ports, known, commandKey }) => [
+/** @param {{ ports: SettingsPorts, account: import('./account.js').Account, known: Known, commandKey: string }} props */
+export const SettingsView = ({ ports, account, known, commandKey }) => [
   h('div', { class: 'bar-top' }, h('h1', { tabIndex: -1 }, 'Settings')),
   h(
     'div',
     { class: 'settings__body' },
+    h(You, { account }),
     h(Appearance, { look: ports.look }),
     h(Keys, { sends: ports.sends, commandKey, showHelp: ports.showHelp }),
     h(Editor, { editors: ports.editors }),

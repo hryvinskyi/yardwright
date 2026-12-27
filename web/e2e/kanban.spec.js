@@ -24,7 +24,7 @@ import { holdBack } from './hold-back.js';
 import { part } from './item-window.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
-import { signIn } from './sign-in.js';
+import { pasteToken, signIn } from './sign-in.js';
 import { applySettings, askFromRun, claimFrom, completeItem, foundFor, holdItem, importItems, startRun, widgetsSettings } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -285,9 +285,32 @@ test('a refusal of the server is shown in the form, which keeps what was filled 
   await claimFrom(yw.url, yw.adminToken, export_, 'alice-laptop');
   await form.getByRole('button', { name: 'Claim', exact: true }).click();
 
-  await expect(form.getByRole('alert')).toContainText('alice claimed it a moment ago.');
+  const refusal = form.getByRole('alert').filter({ hasText: 'alice claimed it a moment ago.' });
+  await expect(refusal).toBeVisible();
   await expect(form.getByLabel('api:search')).toBeChecked();
-  await expect(form.getByRole('button', { name: 'Claim', exact: true })).toBeFocused();
+  const send = form.getByRole('button', { name: 'Claim', exact: true });
+  await expect(send).toBeFocused();
+
+  const release = await holdBack(page, `**/ui/api/items/${export_}/claim`);
+  await send.click();
+  await expect(refusal).toHaveCount(0);
+  await form.getByRole('heading').click();
+  release();
+  await expect(refusal).toBeVisible();
+  await expect(send, 'a press on the form itself takes the focus nowhere else').toBeFocused();
+});
+
+test('a form sent after the session ended leads to signing in, and back to the board', async ({ page, yw }) => {
+  await seedWidgets(yw);
+  await openBoard(page, yw.url, yw.memberToken);
+  await page.getByRole('button', { name: 'New item' }).click();
+  const form = page.getByRole('dialog', { name: 'New item' });
+  await form.getByLabel('Title').fill('Weigh a parcel');
+  await page.context().clearCookies();
+  await form.getByRole('button', { name: 'Create', exact: true }).click();
+  await form.getByRole('alert').getByRole('link', { name: 'Sign in' }).click();
+  await pasteToken(page, yw.memberToken);
+  await expect(page).toHaveURL(`${yw.url}/ui/kanban`);
 });
 
 test('an item like an open one is created once it is said how the two relate', async ({ page, yw }) => {
@@ -449,6 +472,29 @@ test('a project without items, an item nobody knows and a session that ended eac
   await claimFrom(yw.url, yw.adminToken, exported, 'alice-laptop');
   await expect(shown.getByRole('alert').filter({ hasText: 'Your session ended.' })).toBeVisible();
   await expect(shown.getByRole('link', { name: 'Sign in' })).toBeVisible();
+});
+
+test('signing in after the session ended leads back to the open window, and to the board once it is closed', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.memberToken);
+  const item = `${yw.url}/ui/kanban/items/${seeded.queued}`;
+  await page.goto(item);
+  const shown = page.getByRole('dialog').filter({ hasText: TITLES.queued });
+  await expect(shown).toBeVisible();
+  await page.context().clearCookies();
+  await claimFrom(yw.url, yw.adminToken, seeded.queued, 'alice-laptop');
+  await shown.getByRole('link', { name: 'Sign in' }).click();
+  await pasteToken(page, yw.memberToken);
+  await expect(page).toHaveURL(item);
+  await expect(shown).toBeVisible();
+
+  await page.context().clearCookies();
+  await holdItem(yw.url, yw.adminToken, seeded.queued, 'Wait for the new API');
+  await expect(shown.getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await shown.getByRole('button', { name: 'Close' }).first().click();
+  await page.getByRole('alert').filter({ hasText: 'Your session ended.' }).getByRole('link', { name: 'Sign in' }).click();
+  await pasteToken(page, yw.memberToken);
+  await expect(page).toHaveURL(`${yw.url}/ui/kanban`);
 });
 
 test('a public answer to the issue leaves the next comment in yw, and a tick outlives its closed window', async ({ page, yw }) => {

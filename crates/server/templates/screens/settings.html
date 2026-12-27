@@ -1,4 +1,4 @@
 {% extends "shell.html" %}
 {% block title %}Settings{% endblock %}
-{% block list %}<div class="settings" data-settings data-api="/ui/api" data-form-token="{{ shell.csrf }}"><div class="bar-top"><h1 tabindex="-1">Settings</h1></div>
+{% block list %}<div class="settings" data-name="{{ you.name }}" data-handle="{{ you.handle }}" data-role="{{ you.role }}" data-project="{{ you.project }}"{% if let Some(login) = you.github %} data-github="{{ login }}"{% endif %} data-since="{{ you.since }}" data-settings data-api="/ui/api" data-form-token="{{ shell.csrf }}"><div class="bar-top"><h1 tabindex="-1">Settings</h1></div>
 <noscript><p class="note">The settings are kept by your browser, and need its scripts.</p></noscript></div>{% endblock %}

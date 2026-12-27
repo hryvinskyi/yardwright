@@ -1,8 +1,8 @@
 //! The frame of the pages through the real router: every screen's address, the kinds of event
 //! every screen reads itself again on, the rail's counts, its people, slots with where they stand
 //! and worktrees held with their hosts until they are let go, the references in a member's text as
-//! links, the sign-out form, an inspector address that does not read, and a request without a
-//! session.
+//! links, the sign-out form, an inspector address that does not read, a request without a
+//! session, and what the settings say of the member.
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -556,7 +556,7 @@ async fn the_sign_out_form_carries_the_sessions_form_token_and_ends_the_session(
     let token = claims.form_token();
     assert!(
         page.text.contains(&format!(
-            r#"<form class="rail__foot" method="post" action="/ui/logout"><input type="hidden" name="csrf" value="{token}"><span>Signed in as alice</span><button class="btn btn--small" type="submit">Sign out</button></form>"#
+            r#"<form class="rail__foot" method="post" action="/ui/logout" data-sign-out="alice"><input type="hidden" name="csrf" value="{token}"><span>Signed in as alice</span><button class="btn btn--small" type="submit">Sign out</button></form>"#
         )),
         "{}",
         page.text
@@ -601,6 +601,31 @@ async fn now_without_a_session_sends_the_browser_to_the_sign_in_page() {
     let page = fetch(&world, Method::GET, "/ui/", None, None).await;
     assert_eq!(page.status, StatusCode::SEE_OTHER);
     assert_eq!(page.location(), "/ui/login");
+}
+
+#[tokio::test]
+async fn the_settings_say_who_the_member_is_for_the_project() {
+    let (world, alice, _) = team().await;
+    let added = world
+        .post(
+            &alice,
+            "/v1/admin/members",
+            json!({"handle": "carol", "display_name": "Carol <C>", "external_login": "carol-gh"}),
+        )
+        .await;
+    let carol = Person {
+        token: added.body["token"].as_str().unwrap().to_owned(),
+        ..alice.clone()
+    };
+    let browser = sign_in(&world, &carol).await;
+    let settings = browser.get(&world, "/ui/settings").await;
+    let said = r#"data-name="Carol &#60;C&#62;" data-handle="carol" data-role="member" data-project="acme" data-github="carol-gh" data-since="2026-03-02T09:00:00Z" data-settings"#;
+    assert!(settings.text.contains(said), "{}", settings.text);
+    let without_login = sign_in(&world, &alice).await;
+    let settings = without_login.get(&world, "/ui/settings").await;
+    let said =
+        r#"data-role="admin" data-project="acme" data-since="2026-03-02T09:00:00Z" data-settings"#;
+    assert!(settings.text.contains(said), "{}", settings.text);
 }
 
 #[tokio::test]

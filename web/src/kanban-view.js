@@ -10,67 +10,26 @@ import { ColumnView, Shelf } from './kanban-columns-view.js';
 import { RequestDialog, hasDialog } from './kanban-dialog.js';
 import { NO_FILTER, filtered, narrows } from './kanban-filter.js';
 import { AlertSwitch, Filters, ViewSwitch } from './kanban-filters-view.js';
-import { focusedLink, giveFocus, itemOf } from './kanban-focus.js';
+import { giveFocus } from './kanban-focus.js';
 import { shownColumns } from './kanban-hidden-columns.js';
 import { FOLDED_AT_FIRST, grouped } from './kanban-list.js';
 import { ListView } from './kanban-list-view.js';
 import { needsViewer } from './kanban-next-steps.js';
 import { deskOn, useBoardOnPage } from './kanban-on-page.js';
-import { Anchor, Hidden, plural } from './kanban-parts.js';
+import { Hidden, plural } from './kanban-parts.js';
+import { useKeptFocus, useMenuOfButton } from './kanban-redrawn.js';
+import { RefusedMove, Standing } from './kanban-standing.js';
 import { markedCards } from './kanban-together.js';
 import { TogetherBar } from './kanban-together-bar.js';
 import { TogetherForm } from './kanban-together-form.js';
 import { ItemWindow } from './kanban-window.js';
-import { h, useEffect, useLayoutEffect, useRef, useState } from './preact.js';
+import { h, useEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-cards.js').ColumnId} ColumnId */
 /** @typedef {import('./kanban-columns-view.js').Drag} Drag */
 /** @typedef {import('./kanban-card-parts.js').OpenMenu} OpenMenu */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 /** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
-
-/** A move that was refused, with the way on. @param {{ kanban: Kanban, state: KanbanState }} props */
-function RefusedMove({ kanban, state: { refused } }) {
-  const { next } = refused ?? { next: null };
-  return h('div', { role: 'alert' }, refused === null ? null : h(
-    'div',
-    { class: 'banner banner--warn refusal' },
-    h('p', { class: 'banner__text' }, refused.why),
-    next === null ? null : 'request' in next
-      ? h('button', { type: 'button', class: 'banner__action', onClick: () => kanban.ask(next.request, refused.id, next.pick) }, next.label)
-      : h(Anchor, { link: next.link, open: kanban.open, class: 'banner__action', children: next.label }),
-    h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onClick: kanban.settle }, '×'),
-  ));
-}
-
-/**
- * What could not be read again and may be old on the screen; `null` when nothing is.
- * @param {KanbanState} state
- * @returns {string | null}
- */
-function stale({ failed, opened }) {
-  if (failed) {
-    return 'The board could not be read.';
-  }
-  return opened?.status === 'failed' && opened.item !== null ? 'The item could not be read again.' : null;
-}
-
-/**
- * How the board and the open item stand with the server, when they do not simply follow it. The
- * page's frame says that the session ended; the window of an item lies over the frame, so it says it
- * again.
- * @param {{ kanban: Kanban, state: KanbanState, inWindow?: boolean }} props
- */
-function Standing({ kanban, state, inWindow = false }) {
-  const { stream } = state;
-  if (stream === 'ended') {
-    return !inWindow ? null : h('div', { class: 'banner banner--danger refusal', role: 'alert' }, h('p', { class: 'banner__text' }, 'Your session ended.'), h('a', { class: 'banner__action', href: '/ui/login' }, 'Sign in'));
-  }
-  const old = stale(state);
-  return old === null
-    ? null
-    : h('div', { class: 'banner banner--warn refusal', role: 'alert' }, h('p', { class: 'banner__text' }, `${old} What you see may be old.`), h('button', { type: 'button', class: 'banner__action', onClick: () => kanban.refresh() }, 'Read it again'));
-}
 
 /** @param {{ kanban: Kanban, writable: boolean }} props */
 const NoItems = ({ kanban, writable }) => h(
@@ -86,43 +45,6 @@ const NoItems = ({ kanban, writable }) => h(
 const historyNote = ({ historyDays, historyCut }) => (historyCut
   ? `Completed in the last ${historyDays} days, the oldest left out: there are too many to show.`
   : `Completed in the last ${historyDays} days.`);
-
-/**
- * Closes a menu whose button left the page: its card was drawn again elsewhere or is gone.
- * @param {OpenMenu | null} menu
- * @param {(menu: null) => void} setMenu
- * @returns {void}
- */
-function useMenuOfButton(menu, setMenu) {
-  useLayoutEffect(() => {
-    if (menu !== null && !menu.button.isConnected) {
-      setMenu(null);
-    }
-  });
-}
-
-/** No item has this number: the focus that goes to it goes to the heading of the board. */
-const NO_CARD = 0;
-
-/**
- * Keeps the focus with the card that had it, also in its menu, when the card is drawn again elsewhere
- * or is gone; in the open window, when what had it there is gone; and on the first card still marked, when
- * the bar of the marked ones had it, or their form, and what it goes back to there is gone.
- * @param {number | null} opened the item of the open window
- * @param {number} marked the first card that is marked
- * @param {(id: number) => void} focusCard
- * @returns {void}
- */
-function useKeptFocus(opened, marked, focusCard) {
-  const link = focusedLink();
-  const ofMarked = document.activeElement?.closest('.mark-bar, [data-of-marked]') ? marked : null;
-  const had = document.activeElement?.closest('.sheet') ? opened : link === null ? ofMarked : itemOf(link);
-  useLayoutEffect(() => {
-    if (had !== null && document.activeElement === document.body) {
-      focusCard(had);
-    }
-  });
-}
 
 /**
  * @param {{ kanban: Kanban, state: KanbanState, root: HTMLElement, page: import('./kanban-on-page.js').PagePorts, now: Date }} props
@@ -145,7 +67,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
   }, [focus.turn]);
 
   useMenuOfButton(menu, setMenu);
-  useKeptFocus(opened?.id ?? null, markedCards(state)[0]?.id ?? NO_CARD, focusCard);
+  useKeptFocus(opened?.id ?? null, markedCards(state)[0]?.id ?? null, focusCard);
 
   const actions = useBoardOnPage({ root, kanban, writable, page, menu, setMenu });
 

@@ -1,10 +1,11 @@
 // @ts-check
 /**
- * The page of the settings, put together: the choices the browser keeps, and the server's door, which
- * tells what the person's machines are set to. No event of the project tells of a machine, so they are
+ * The page of the settings, put together: who the person is, which the page says, the choices the
+ * browser keeps, and the server's door, which tells what the person's machines are set to. No event of the project tells of a machine, so they are
  * read again and again while the page is in sight.
  */
 
+import { accountOf } from './account.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { kanbanGateway } from './kanban-gateway.js';
 import { PAGE_TIMER } from './page-timer.js';
@@ -35,6 +36,7 @@ import { SettingsView } from './settings-view.js';
 export function mountSettings(root, { window, look, sends, editors, alerts, showHelp, onSignedOut }) {
   const { document } = window;
   const commandKey = commandKeyOf(window);
+  const account = accountOf(root.dataset);
   const ports = { look, sends, editors, alerts, showHelp };
   const gateway = kanbanGateway(doorOf(root.dataset));
   const machines = openControlFeed({
@@ -46,7 +48,7 @@ export function mountSettings(root, { window, look, sends, editors, alerts, show
     onChange: () => draw(),
     onSignedOut,
   });
-  const draw = () => render(h(SettingsView, { ports, known: machines.state(), commandKey }), root);
+  const draw = () => render(h(SettingsView, { ports, account, known: machines.state(), commandKey }), root);
   const read = () => {
     machines.news().catch((error) => console.error('yw: the machines could not be read', error));
   };

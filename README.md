@@ -986,8 +986,8 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
 - **Remark on a line** it changed, under *Changes*: press the number of the line. From the keyboard, `Tab` goes from file
   to file, the up and down arrows from line to line, and `Enter` opens the remark. *Send to the agent* sends all your
   remarks as one message, each with its file, line and words; when something waits for the agent already, they are added
-  to it. Remarks you did not send stay in that browser tab, through a reload too, and stay with their line when the run
-  commits again.
+  to it. Remarks you did not send stay in that browser tab until you sign out there, through a reload too, and stay with
+  their line when the run commits again.
 - **What reviewers say on GitHub** at the lines of the pull request stands at the same lines under *Changes*, for a
   repository the project's `tracker` table names. It is read from GitHub each time you open *Changes*, and when you press
   *Read again*. *Add to the remarks* adds a conversation to your remark on that line, where you can change it. When the
@@ -1401,7 +1401,9 @@ itself, so it refuses what an importer and an outside pull-request job send (`tr
 
 ## Web UI
 
-The server also serves pages for people at `/ui`, where you sign in with your token. Every page is drawn in one frame:
+The server also serves pages for people at `/ui`, where you sign in with your token. You come to the page you asked for:
+a link a teammate sent, or the page you were on when your session ended, 12 hours after you last used it. Every page is
+drawn in one frame:
 
 - **The rail**: the project, one search (`⌘K`, `Ctrl+K` or `/`), the screens with their counts and *Settings*, the
   people with their claims and how many of them are silent, the slots and the worktrees held. Each slot is marked free,
@@ -1439,8 +1441,8 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   take them back, and drop them. One form asks once, for one reason. It names the items it leaves out and why, for
   example those another member holds. What the server refuses stays marked, with the refusal beside it.
   The *+* beside *Ready* starts a new item, and *Columns* hides the columns you do not need. Your browser keeps that
-  choice for all its tabs. *List* still shows the cards of a hidden column, and *Needs me* shows the column again while
-  a card in it waits for you.
+  choice for all its tabs. *List* still shows the cards of a hidden column, and the board shows the column again while
+  *Needs me* or a search finds a card in it.
   A card opens the item in a window over the board. There you also
   change what the item is part of, its subtasks, what it waits for and its links, and you see its runs. Once a run opened
   its pull request, the story of the change stands above them: why it is made, what it brings, what was checked and
@@ -1451,7 +1453,7 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   agent started has its own steps and its own address. *Changes* shows the files the run changed, in one column or side
   by side, and the name of a file in a step opens it there. *Output* shows all that the run's agents and checks printed,
   and *Files on* your machine leads to its worktree and into your editor. A comment you began and did not send stays in
-  that browser tab, through a reload too. While a machine of yours
+  that browser tab, through a reload too, until you sign out there. While a machine of yours
   [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have it go on.
   *List* shows the same cards as rows, under their column, area, person, priority or parent, in the order you choose;
   the address keeps both, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to card, `Enter` opens one,
@@ -1503,12 +1505,13 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   that number first. The rail's search opens a palette: the arrow keys move between hits, Enter opens the hit here,
   and `⌘Enter` (`Ctrl+Enter` elsewhere) opens its page outside, in a new tab. The palette also does things: it goes to a
   screen, starts a new item, and on Kanban it does what the menu of the open item, or of the card in focus, does.
-- **Settings** (`/ui/settings`): light or dark colours or those of the system, whether the rail is folded, whether
-  `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the editor that opens the files
-  of a run, the browser alerts, and what your machines that [listen](#start-stop-and-resume-runs-from-the-browser) say
-  of themselves: how many more runs each takes, and with which agents. A choice acts at once. Your browser keeps the
-  colours, the rail, the key and the editor for all its tabs, and the alerts for one tab. The settings of a machine are
-  changed in its `.git/yw/run.toml`.
+- **Settings** (`/ui/settings`): who you are for the project (your name, handle, role and GitHub login, and since when
+  you are a member) and how you get a new token; light or dark colours or those of the system, whether the rail is
+  folded, whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the editor that
+  opens the files of a run, the browser alerts, and what your machines that
+  [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many more runs each takes, and with
+  which agents. A choice acts at once. Your browser keeps the colours, the rail, the key and the editor for all its
+  tabs, and the alerts for one tab. The settings of a machine are changed in its `.git/yw/run.toml`.
 - **Keys**: `?` shows the keys of the page you are on. `g` and then a letter goes to a screen: `g` `k` to Kanban, `g` `i`
   to Inbox. No such key acts while you write in a field. A keyboard set to another alphabet works too: a letter counts by
   its place then.
@@ -1517,7 +1520,9 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   ticket opens its claim or its place in the queue, with an arrow beside it to the tracker. A reference whose address
   cannot be built leads to the search for its name.
 - **Addresses**: every screen, filter and object has an address, so a link reproduces the list and the selection. The
-  old Board and Threads addresses lead to Claims and Inbox.
+  old Board and Threads addresses lead to Claims and Inbox. A yw link pressed on another site, such as a mail or a chat
+  in the browser, asks you to sign in even while your session lasts: the browser does not send the session along.
+  Signing in with the same token keeps that session, so the pages you have open go on working.
 - **What can be changed**: work items on the Kanban screen, and your own runs through a machine of yours that listens.
   The other screens are for watching and finding, and keep the
   take-over of a silent claim, replying in a conversation, acknowledging a message, marking news as read, answering a

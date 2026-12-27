@@ -41,7 +41,7 @@ export function tab() {
  * A board over a server whose answers the test gives, one read at a time, and an address bar.
  * @param {{
  *   href?: string,
- *   change?: ChangeOutcome | Promise<ChangeOutcome> | (() => ChangeOutcome),
+ *   change?: ChangeOutcome | Promise<ChangeOutcome> | (() => ChangeOutcome | Promise<ChangeOutcome>),
  *   upload?: (to: Upload) => ChangeOutcome | Promise<ChangeOutcome>,
  *   storage?: () => import('../src/tab-keep.js').Texts,
  *   keysAfter?: number,

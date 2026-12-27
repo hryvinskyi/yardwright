@@ -452,6 +452,8 @@ a.sq:hover { transform: scale(1.2); }
 .board .mini:hover { text-decoration: underline; text-underline-offset: 2px; }
 .board [role="alert"]:empty { position: absolute; }
 .form-error { font-size: 13px; font-weight: 500; color: var(--danger); overflow-wrap: anywhere; }
+.form-error a { font-weight: 600; color: var(--accent); }
+.form-error a:hover { text-decoration: underline; text-underline-offset: 2px; }
 .seg button { padding: 3px 9px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--text-2); }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .filters { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -1038,10 +1040,15 @@ button.ln:focus-visible { outline-offset: -2px; }
 .settings__machine dl > div { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 2px 12px; }
 .settings__machine dt { font-weight: 500; }
 .settings__machine dd { color: var(--text-2); }
+.settings__part .run__command { white-space: normal; overflow-wrap: anywhere; }
+.settings__facts { display: grid; gap: 6px; width: 100%; font-size: 13px; overflow-wrap: anywhere; }
+.settings__facts > div { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 2px 12px; }
+.settings__facts dt { color: var(--text-2); }
 @media (max-width: 760px) {
   .settings { overflow: visible; }
   .settings__body { padding: 16px 16px 40px; }
   .settings__machine dl > div { grid-template-columns: minmax(0, 1fr); }
+  .settings__facts > div { grid-template-columns: 112px minmax(0, 1fr); }
 }
 /* End of screen: settings */
 

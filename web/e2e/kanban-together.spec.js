@@ -74,8 +74,10 @@ test('cards marked with the keys are dropped for one reason, and what somebody h
   await page.keyboard.press('Shift+K');
   await expect(told(page, '2 cards marked')).toBeVisible();
   await link(page, TITLES.review).focus();
-  await page.keyboard.press('x');
-  await expect(bar(page).getByRole('button')).toHaveText(['Priority…', 'Hold… for 2 of 3', 'Release… for 1 of 3', 'Hand to QA… for 1 of 3', 'Drop… for 2 of 3']);
+  await page.keyboard.down('x');
+  await page.keyboard.down('x');
+  await page.keyboard.up('x');
+  await expect(bar(page).getByRole('button'), 'a key that is held marks the card once').toHaveText(['Priority…', 'Hold… for 2 of 3', 'Release… for 1 of 3', 'Hand to QA… for 1 of 3', 'Drop… for 2 of 3']);
 
   await page.getByRole('article').filter({ hasText: TITLES.review }).getByRole('button', { name: 'Actions for widgets#2' }).click();
   await expect(page.getByRole('menuitem', { name: 'Move…' }), 'the key goes to the bar now').toHaveText('Move…');
@@ -232,7 +234,7 @@ test('in a project that can only be read no card is marked, and no key is said t
   await page.keyboard.press('?');
   const keys = page.getByRole('dialog', { name: 'Keys' });
   await expect(keys).toContainText('Go from card to card');
-  await expect(keys).not.toContainText('Mark');
+  await expect(keys).not.toContainText(/mark/i);
 });
 
 test.describe('on a phone', () => {
@@ -275,6 +277,8 @@ test('a hidden column stays away after a reload, keeps its cards in the list, an
   await page.getByRole('checkbox', { name: 'Needs you' }).uncheck();
   await page.getByRole('checkbox', { name: 'Checks' }).uncheck();
   await expect(column).toHaveCount(0);
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('checkbox', { name: 'Checks' }), 'the keys of the board wait until the list is closed').toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Columns · 2 hidden' })).toBeFocused();
   await page.reload();

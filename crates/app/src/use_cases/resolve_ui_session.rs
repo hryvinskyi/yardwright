@@ -121,7 +121,7 @@ mod tests {
             .await
             .unwrap();
         let opened = OpenUiSession::new(&env.deps)
-            .execute(created.token.expose())
+            .execute(created.token.expose(), None)
             .await
             .unwrap();
         (opened, created.token.prefix())

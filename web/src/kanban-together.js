@@ -28,6 +28,8 @@ import { changeOf } from './kanban-requests.js';
  * @property {(card: Card) => string} [picks] what of a card it is about: settled as its form opens, so
  *   that it is done to what the person read; `''` when there is none
  * @property {(card: Card, pick: string) => string | null} leaves why a card is left out; `null` when it is not
+ * @property {(card: Card, filled: Filled) => string | null} [already] what is said of a card that is as the
+ *   form asks for before it is sent; `null` of one that is not
  * @property {(card: Card, pick: string) => string} [tells] what its form says of a card it is done with
  * @property {(card: Card, filled: Filled, pick: string) => Change | null} change what it asks of the server for a card
  * @property {(count: number, filled: Filled) => string} said what the board says once it is done
@@ -130,6 +132,7 @@ const ACTS = Object.freeze([
     title: (them) => `Change the priority of ${them}`,
     send: 'Change',
     leaves: () => null,
+    already: ({ priority }, filled) => (String(priority) === filled.text('priority') ? `It is P${priority} already.` : null),
     change: ({ id }, filled) => ({
       method: 'PATCH',
       path: `/items/${id}`,

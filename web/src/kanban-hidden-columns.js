@@ -1,7 +1,8 @@
 // @ts-check
 /**
  * The columns a person keeps off the board in this browser. It is how the board looks to them and no
- * rule of the project: a list still has every card, and what waits for the viewer still shows.
+ * rule of the project: a list still has every card, and what waits for the viewer, or is searched for,
+ * still shows.
  */
 
 import { COLUMNS } from './kanban-columns.js';
@@ -39,8 +40,8 @@ export function hiddenColumns(win) {
 }
 
 /**
- * The columns the board shows. While it shows only what needs the viewer, a hidden one shows as long as
- * one of its cards does: whoever follows the count of those finds them.
+ * The columns the board shows. While it shows only what needs the viewer, or what a search finds, a hidden
+ * one shows as long as one of its cards does: whoever looks for those finds them.
  * @param {{
  *   board: Pick<import('./kanban-cards.js').Board, 'cards'>,
  *   filter: import('./kanban-filter.js').Filter,
@@ -49,6 +50,7 @@ export function hiddenColumns(win) {
  * @returns {readonly import('./kanban-columns.js').Column[]}
  */
 export function shownColumns({ board, filter, hidden }) {
-  const calling = new Set(filter.who === 'needs' ? filtered(board.cards, filter).map(({ column }) => column) : []);
-  return COLUMNS.filter(({ id }) => !hidden.has(id) || calling.has(id));
+  const isLookedFor = filter.who === 'needs' || filter.q.trim() !== '';
+  const found = new Set(isLookedFor ? filtered(board.cards, filter).map(({ column }) => column) : []);
+  return COLUMNS.filter(({ id }) => !hidden.has(id) || found.has(id));
 }

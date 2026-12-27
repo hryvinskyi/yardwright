@@ -402,7 +402,10 @@ async fn the_palette_answers_a_browser_without_a_session_as_a_page_does() {
     )
     .await;
     assert_eq!(anonymous.status, StatusCode::SEE_OTHER);
-    assert_eq!(anonymous.location(), "/ui/login");
+    assert_eq!(
+        anonymous.location(),
+        "/ui/login?next=%2Fui%2Fsearch%3Fq%3Dchore%26palette%3D1"
+    );
 }
 
 #[tokio::test]

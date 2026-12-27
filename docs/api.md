@@ -3096,8 +3096,13 @@ The pages under `/ui` are for people in a browser. They are rendered on the serv
 board, the office of the agents and the settings, which their scripts draw. They are not part of the API, and carry a
 content security policy that allows only the server's own scripts, styles, images, fonts and connections. A page needs
 the session cookie (`dibs_ui`, `HttpOnly`, `Secure`, `SameSite=Strict`, scoped to `/ui`). Without one a page answers `303` to `/ui/login`; with one whose session
-ended it answers `401` with a page that says so and removes the cookie. A session ends 12 hours after the page last used
-it.
+ended it answers `401` with a page that says so and removes the cookie. Both name the page asked for in `next`, the query
+of the sign-in page (`/ui/login?next=%2Fui%2Fclaims%3Fwho%3Dbob`), so that signing in leads back to it; a `POST` names
+none, and neither does `/ui/`. A session ends 12 hours after the page last used it.
+
+An address to come back to, `next` here and `back` in the take-over form, is followed only when it is one of the pages:
+its path begins with `/ui/`, is not `/ui/login`, and holds no `\` and no `.` or `..` segment, written as `%2e` or not; the
+whole address is visible ASCII, at most 2000 bytes. For anything else a sign-in leads to `/ui/`.
 
 Every page of a signed-in browser is drawn in one frame: a rail (the project, the search box, the screens with their
 counts, the people with their claims, the slots and the worktrees held, and the sign-out form) and a main area holding
@@ -3130,11 +3135,11 @@ there is refused.
 | `GET /ui/areas/{repo}:{area}` | Areas, with that area, written as yw writes it (`api:billing`), in the inspector. |
 | `GET /ui/inbox` | Inbox: the conversations. People lists those from people: holding a message a member wrote, or one waiting for your acknowledgement; Grants, the grant requests waiting for your decision; From yw, every other one, one row per item with how many messages yw wrote and how many are unread; News, what others did to the items you follow, which holds no conversation. People's count is the conversations with unread messages from people, and the rail's adds the unread news to it. |
 | `GET /ui/inbox/{thread}` | Inbox, with that conversation and its reply form in the inspector; reading it marks it read. |
-| `GET /ui/settings` | Settings: how the pages look, which key sends what is typed, which editor opens the files of a run and what calls the viewer, all of it kept by their browser, and what `GET /ui/api/run-control` says of the viewer's machines. |
+| `GET /ui/settings` | Settings: who the viewer is for the project; how the pages look, which key sends what is typed, which editor opens the files of a run and what calls the viewer, all of it kept by their browser; and what `GET /ui/api/run-control` says of the viewer's machines. |
 | `GET /ui/questions` | Questions: what the viewer's runs ask, with the form that answers each turn, and which channels tell the viewer of a question. |
 | `GET /ui/search` | Search: claims, pull requests, tickets in the queue, branches, areas, people, conversations and slots. |
-| `POST /ui/login` | Opens a session for a pasted token and answers `303` to `/ui/`; a refused token shows the form again. |
-| `POST /ui/logout` | Ends the session and answers `303` to `/ui/login`. |
+| `POST /ui/login` | Opens a session for a pasted token, or keeps the browser's live one when the same token opened it, and answers `303` to the page `next` names in its query, or to `/ui/`; a refused token shows the form again, at the same address. |
+| `POST /ui/logout` | Ends the session and answers `303` to `/ui/login?signed_out=1`, whose script drops what the tab kept for the person: the words they typed and did not send. |
 | `POST /ui/items/{item}/takeover` | Takes over a silent claim of another member. |
 | `POST /ui/news/read` | Marks news as read: the pieces whose event ids `events` names, 100 at most with commas between them, or everything up to `through`. Answers `303` to Inbox's News tab. |
 | `POST /ui/threads/{thread}/messages` | Posts a reply to a conversation. |
@@ -3184,12 +3189,12 @@ session's, is answered `403` with a page that says the form expired. The sign-in
 
 | Form | Fields besides `csrf` | Answers |
 |---|---|---|
-| Take over (Claims, on another member's silent claim) | `reason` (optional: empty, yw writes the standing reason), `back` | `303` to `back`, a path of this service, and to `/ui/claims` for anything else. |
+| Take over (Claims, on another member's silent claim) | `reason` (optional: empty, yw writes the standing reason), `back` | `303` to `back`, one of the pages, and to `/ui/claims` for anything else. |
 | Reply (Inbox) | `body`, `require_ack` (`1` asks every recipient to acknowledge) | `303` to the message in its conversation (`/ui/inbox/{thread}#m-{message}`). A text the rules refuse, an empty one, one over 16 KiB or one holding a NUL, answers `422` with the conversation and the reply kept in its form. |
 | Send answer (Questions) | `choice-<n>` for each question that offers answers: the number of the one taken, or empty for the viewer's own words; `answer`: those words, left out only when every question has an answer taken | `303` to `/ui/questions`. |
 | Save alerts (Questions) | `enabled` (`true`, or left out to turn them off) | `303` to `/ui/questions`. |
 | Acknowledge (Inbox, on a message that asks for it) | none | `303` to the message in its conversation; one given already changes nothing. |
-| Sign out (the rail) | none | `303` to `/ui/login`. |
+| Sign out (the rail) | none | `303` to `/ui/login?signed_out=1`. |
 
 Any other refusal of the service, such as a claim that went live again before its take-over, is shown in the frame of the
 screen the form came from, with the service's reason and a way back, under the refusal's status.

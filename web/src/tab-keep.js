@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * What a tab keeps for its person until it is closed. Where a browser refuses to keep anything, nothing
- * is found there again and nothing fails.
+ * What a tab keeps for its person until it is closed or they sign out in it. Where a browser refuses to
+ * keep anything, nothing is found there again and nothing fails.
  */
 
 /** Where a browser keeps texts by name. @typedef {Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>} Store */
@@ -27,6 +27,23 @@ export function ofPerson(store, person) {
       .filter((name) => name.endsWith(mark))
       .map((name) => name.slice(0, -mark.length)),
   };
+}
+
+/**
+ * The people for whom something is kept by a name.
+ * @param {() => Store} store throws where the browser refuses the page to keep anything
+ * @param {string} name
+ * @returns {readonly string[]}
+ */
+export function peopleWith(store, name) {
+  try {
+    const kept = store();
+    return Array.from({ length: kept.length }, (_, at) => kept.key(at) ?? '')
+      .filter((key) => key.startsWith(`${name} `))
+      .map((key) => key.slice(name.length + 1));
+  } catch {
+    return [];
+  }
 }
 
 /**

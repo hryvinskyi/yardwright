@@ -10,7 +10,8 @@
  * moves through its own addresses in place of the inspector. Each region swapped in is localized, its
  * copy buttons shown, the rail's menu state applied, and the conversation in it mounted, while the one
  * of the region it replaced is torn down. Whatever finds the session ended shows the page's
- * session-ended notice.
+ * session-ended notice, whose link has the person come back once they signed in. The form to sign out
+ * notes who asked for it, so that what they typed and did not send goes once they are signed out.
  */
 
 import { browserAlerts } from './browser-alerts.js';
@@ -26,6 +27,7 @@ import { createOffers } from './offers.js';
 import { mountOwnWords } from './own-words.js';
 import { pageCommands } from './page-commands.js';
 import { mountPageKeys } from './page-keys.js';
+import { pageNotices } from './page-notices.js';
 import { mountPalette } from './palette.js';
 import { commandKeyOf } from './platform.js';
 import { questionNotifications } from './question-notifications.js';
@@ -35,6 +37,8 @@ import { fetchRegions } from './regions.js';
 import { pageAddress } from './readable-address.js';
 import { mountScreen } from './screen-view.js';
 import { sendKey } from './send-key.js';
+import { mountSignInLinks } from './sign-in-link.js';
+import { mountSignOut } from './sign-out.js';
 import { catchingUp } from './stream-catch-up.js';
 import { mount as mountThread } from './thread-view.js';
 import { isLocalPath } from './view-config.js';
@@ -45,29 +49,16 @@ import { isLocalPath } from './view-config.js';
  * @param {string | undefined} loginPath
  * @returns {import('./regions.js').FetchRegions}
  */
-function regionsOfPages(loginPath) {
-  const login = loginPath !== undefined && isLocalPath(loginPath) ? loginPath : undefined;
-  return (url, names, options = {}) => fetchRegions(url, names, { ...options, loginPath: login });
-}
+const regionsOfPages = (loginPath) => (url, names, options = {}) => fetchRegions(url, names, { ...options, loginPath });
+
+/** The path of the sign-in page the frame names. @param {string | undefined} named */
+const loginPathOf = (named) => (named !== undefined && isLocalPath(named) ? named : undefined);
 
 /** How many of the stream's newest events a conversation mounted later can catch up on. */
 const CATCH_UP_EVENTS = 512;
 
 /** The system's clock, given to the modules that write times against the current one. */
 const clock = Object.freeze({ now: () => new Date() });
-
-/**
- * Shows every session-ended notice of the page.
- * @param {Document} doc
- * @returns {void}
- */
-function showSignedOut(doc) {
-  doc.querySelectorAll('[data-session-ended]').forEach((element) => {
-    if (element instanceof HTMLElement) {
-      element.hidden = false;
-    }
-  });
-}
 
 /**
  * Draws the board of the page that has one. Its modules are loaded once a page needs them.
@@ -123,9 +114,14 @@ function startSettings(settings, deps) {
  */
 function startScreen(app, look) {
   const doc = app.ownerDocument;
-  const pages = regionsOfPages(app.dataset.loginUrl);
-  const signedOut = () => showSignedOut(doc);
+  const login = loginPathOf(app.dataset.loginUrl);
+  const pages = regionsOfPages(login);
+  const signedOut = pageNotices(doc).showEnded;
   const address = pageAddress(app, window.location);
+  if (login !== undefined) {
+    mountSignInLinks(doc, { login, address });
+  }
+  mountSignOut(doc, () => window.sessionStorage);
   const railMenu = mountRailMenu(app);
   mountRailFold(app, look);
   const sends = sendKey(window);

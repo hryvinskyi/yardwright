@@ -17,17 +17,17 @@ import { focusOn } from './kanban-place.js';
 
 /**
  * The last range: the place it began at and the key of the one it reaches to, `null` when none was begun,
- * and the items it marked.
- * @typedef {{ from: Place | null, to: string | null, along: ReadonlySet<number> }} Range
+ * the items on it, and those of them that had no mark before.
+ * @typedef {{ from: Place | null, to: string | null, along: ReadonlySet<number>, fresh: ReadonlySet<number> }} Range
  */
 
 /** The items marked, with the last range of them. @typedef {Range & { ids: ReadonlySet<number> }} Marks */
 
 /** @type {Range} */
-const NO_RANGE = Object.freeze({ from: null, to: null, along: new Set() });
+const NO_RANGE = Object.freeze({ from: null, to: null, along: new Set(), fresh: new Set() });
 
 /** A range of the card alone that it begins at. @param {Place} place @returns {Range} */
-const beginning = (place) => ({ from: place, to: place.key, along: new Set([place.id]) });
+const beginning = (place) => ({ from: place, to: place.key, along: new Set([place.id]), fresh: new Set([place.id]) });
 
 /** @type {Marks} */
 export const NO_MARKS = Object.freeze({ ids: new Set(), ...NO_RANGE });
@@ -47,15 +47,16 @@ export function toggled({ ids }, place) {
 
 /**
  * The marks once a range goes on from `here` to `to`. It grows from the place it began at, and gets
- * shorter on the way back there. It begins anew where a person went elsewhere meanwhile: at `here`, or
- * at `to` alone when `here` is none of the places.
+ * shorter on the way back there, where it leaves the cards marked that were so before it came. It begins
+ * anew where a person went elsewhere meanwhile: at `here`, or at `to` alone when `here` is none of the
+ * places.
  * @param {Marks} marks
  * @param {readonly Place[]} places those drawn one after another
  * @param {string | null} here
  * @param {string} to
  * @returns {Marks}
  */
-export function stretched({ ids, from: began, to: reached, along: before }, places, here, to) {
+export function stretched({ ids, from: began, to: reached, fresh }, places, here, to) {
   const at = (/** @type {string | null} */ key) => places.findIndex((place) => place.key === key);
   const origin = at(began?.key ?? null);
   const goesOn = here === reached && origin >= 0 && at(here) >= 0;
@@ -64,17 +65,19 @@ export function stretched({ ids, from: began, to: reached, along: before }, plac
     places.slice(Math.min(one, other), Math.max(one, other) + 1).map(({ id }) => id);
   const along = between(start, at(to));
   // A card of the range that is drawn elsewhere by now keeps its mark.
-  const passed = new Set(goesOn ? between(start, at(here)).filter((id) => before.has(id)) : []);
+  const passed = new Set(goesOn ? between(start, at(here)).filter((id) => fresh.has(id)) : []);
+  const others = new Set([...ids].filter((id) => !passed.has(id)));
   return {
-    ids: new Set([...[...ids].filter((id) => !passed.has(id)), ...along]),
+    ids: new Set([...others, ...along]),
     from: places[start] ?? null,
     to,
     along: new Set(along),
+    fresh: new Set(along.filter((id) => !others.has(id))),
   };
 }
 
-/** The marks of everything drawn. @param {readonly Place[]} places @returns {Marks} */
-export const allOf = (places) => ({ ids: new Set(places.map(({ id }) => id)), ...NO_RANGE });
+/** The marks once everything drawn is marked too. @param {Marks} marks @param {readonly Place[]} places @returns {Marks} */
+export const allOf = ({ ids }, places) => ({ ids: new Set([...ids, ...places.map(({ id }) => id)]), ...NO_RANGE });
 
 /** Whether a card can be marked: with a finished one there is nothing to do. @param {import('./kanban-cards.js').Card} card */
 export const canBeMarked = (card) => card.done === null;
@@ -139,7 +142,7 @@ export function createMarks({ state, set }) {
     markTo: (places, last, here = state().marks.to) => to(stretched(state().marks, places, here, last)),
 
     /** @param {readonly Place[]} places */
-    markAll: (places) => to(allOf(places)),
+    markAll: (places) => to(allOf(state().marks, places)),
 
     /** Takes the marks of some items away. @param {readonly number[]} items */
     unmark: (items) => {

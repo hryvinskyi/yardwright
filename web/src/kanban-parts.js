@@ -88,6 +88,9 @@ export function Anchor({ link, open, children, ...rest }) {
   }, children);
 }
 
+/** The way to sign in, which leads back to the page it is pressed on. @param {{ class?: string }} props */
+export const SignIn = (props) => h('a', { ...props, href: '/ui/login', 'data-sign-in': '' }, 'Sign in');
+
 /**
  * A ticket, a pull request or a branch by its short name, with the arrow to its page outside.
  * @param {{ named: import('./kanban-references.js').Named, open: Open | null }} props

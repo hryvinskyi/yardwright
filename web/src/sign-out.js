@@ -1,0 +1,43 @@
+// @ts-check
+/**
+ * What a tab forgets when its person signs out: the words they typed and did not send. It forgets them
+ * once they are signed out, not when they ask for it: a sign-out that is refused, or gets no answer,
+ * takes nothing away. Neither does a session that ends by itself, since the person signs in again and
+ * goes on.
+ */
+
+import { ofPerson, peopleWith, tabKeep } from './tab-keep.js';
+
+/** The name under which the tab keeps that its person asked to sign out. */
+const ASKED = 'yw.sign-out';
+
+/**
+ * Has the form that signs a person out (`form[data-sign-out]`, which names them) note in the tab who
+ * asked for it, also a form drawn later.
+ * @param {Document} doc
+ * @param {() => import('./tab-keep.js').Store} store throws where the browser refuses the page to keep
+ *   anything
+ * @returns {void}
+ */
+export function mountSignOut(doc, store) {
+  doc.addEventListener('submit', ({ target }) => {
+    const person = target instanceof HTMLFormElement ? target.dataset.signOut : undefined;
+    if (person !== undefined) {
+      tabKeep(() => ofPerson(store(), person)).write(ASKED, '1');
+    }
+  });
+}
+
+/**
+ * Forgets all that the tab keeps for whoever asked to sign out in it, their asking too. For the page
+ * that answers once they are signed out.
+ * @param {() => import('./tab-keep.js').Store} store throws where the browser refuses the page to keep
+ *   anything
+ * @returns {void}
+ */
+export function forgetSignedOut(store) {
+  peopleWith(store, ASKED).forEach((person) => {
+    const kept = tabKeep(() => ofPerson(store(), person));
+    kept.named('').forEach((name) => kept.write(name, null));
+  });
+}

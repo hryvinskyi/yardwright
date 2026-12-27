@@ -5,6 +5,8 @@
  */
 
 import { filledWith } from './kanban-filled.js';
+import { SESSION_ENDED } from './kanban-outcomes.js';
+import { SignIn } from './kanban-parts.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
@@ -23,8 +25,15 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 /** @type {readonly import('./kanban-requests.js').Similar[]} */
 const NONE = [];
 
-/** @param {HTMLFormElement | null} form */
-const holdsFocus = (form) => document.activeElement === document.body || form?.contains(document.activeElement) === true;
+/**
+ * Whether the focus is in a form, or only on what the form stands in: its dialog, which takes a press on
+ * no field, or the page.
+ * @param {HTMLFormElement | null} form
+ */
+function holdsFocus(form) {
+  const { activeElement: at, body } = document;
+  return at === body || (at !== null && form !== null && (form.contains(at) || at.contains(form)));
+}
 
 /**
  * Sending a form: whether its request is on its way, why it was refused, and what it was asked to
@@ -144,7 +153,13 @@ export const entriesOf = (form) => Array.from(new FormData(form).entries()).flat
 export const Left = ({ words }) => (words === '' ? null : h('p', { class: 'hint' }, words));
 
 /**
- * Why a form was refused.
+ * Why a form was refused. Where the session ended the way to sign in is there too: a form that lies over
+ * the page keeps a person from the page's own.
  * @param {{ why: string }} props
  */
-export const Refusal = ({ why }) => h('div', { role: 'alert' }, why === '' ? null : h('p', { class: 'form-error' }, why));
+export const Refusal = ({ why }) => h('div', { role: 'alert' }, why === '' ? null : h(
+  'p',
+  { class: 'form-error' },
+  why,
+  why === SESSION_ENDED ? [' ', h(SignIn, { key: 'sign-in' })] : null,
+));

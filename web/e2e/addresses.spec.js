@@ -6,13 +6,14 @@
  * the whole page, its inspector saying so; and a page answering a form, whose address only a POST
  * answers, never asks for that address with a GET, not even when the stream says the page may have
  * missed events, its Reload keeps leading to the screen's own address, and the browser's Back from a
- * row opened in place there shows the screen rather than asking for the posted address.
+ * row opened in place there shows the screen rather than asking for the posted address. An address
+ * opened without a session, and a page whose session ended, are come back to by signing in.
  */
 
-import { startThread } from './yw-api.js';
+import { postMessage, startThread } from './yw-api.js';
 import { expect, test } from './fixtures.js';
 import { TITLES, seedWidgets } from './seed.js';
-import { signIn } from './sign-in.js';
+import { pasteToken, signIn } from './sign-in.js';
 
 /**
  * The inspector of the page shown.
@@ -211,4 +212,55 @@ test("Back from a row opened in place on a page answering a form shows the scree
   await expect(page.locator('[data-inspector-heading]')).toHaveText('Rounding rules');
   await expect(page.locator('[data-region="list"] [data-row][aria-current="true"]')).toContainText('Rounding rules');
   expect(fetchedWithGet).toEqual([]);
+});
+
+test('a link to a message leads to it once the person signed in', async ({ page, yw }) => {
+  const thread = await startThread(yw.url, yw.adminToken, {
+    subject: 'Rounding rules',
+    to: ['bob'],
+    body: 'May I touch round.rs?',
+  });
+  const message = await postMessage(yw.url, yw.adminToken, thread, 'It rounds down today.');
+  const link = `${yw.url}/ui/inbox/${thread}#m-${message}`;
+  await page.goto(link);
+  await pasteToken(page, yw.memberToken);
+  await expect(page).toHaveURL(link);
+  await expect(page.locator(`#m-${message}`)).toBeInViewport();
+});
+
+test('a link to a message opened after the session ended leads to it once the person signed in again', async ({ page, yw }) => {
+  const thread = await startThread(yw.url, yw.adminToken, { subject: 'Rounding rules', to: ['bob'], body: 'May I touch round.rs?' });
+  const message = await postMessage(yw.url, yw.adminToken, thread, 'It rounds down today.');
+  const link = `${yw.url}/ui/inbox/${thread}#m-${message}`;
+  await page.context().addCookies([{ name: 'dibs_ui', value: `yw_${'u'.repeat(43)}`, url: `${yw.url}/ui` }]);
+  await page.goto(link);
+  await page.getByRole('alert').getByRole('link', { name: 'Sign in' }).click();
+  await pasteToken(page, yw.memberToken);
+  await expect(page).toHaveURL(link);
+});
+
+test('signing in from a page that answers a form leads to its screen, not to the address posted to', async ({
+  page,
+  yw,
+}) => {
+  const thread = await startThread(yw.url, yw.adminToken, {
+    subject: 'Rounding rules',
+    to: ['bob'],
+    body: 'May I touch round.rs?',
+  });
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/inbox/${thread}`);
+  await page.getByRole('textbox', { name: 'Message' }).fill('x'.repeat(LONGEST_REPLY + 1));
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page).toHaveURL(`${yw.url}/ui/threads/${thread}/messages`);
+
+  await page.context().clearCookies();
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.locator('input[data-palette-input]').fill('rounding');
+  const ended = page.getByRole('alert').filter({ hasText: 'Your session ended.' });
+  await expect(ended).toBeVisible();
+  await page.keyboard.press('Escape');
+  await ended.getByRole('link', { name: 'Sign in' }).click();
+  await pasteToken(page, yw.memberToken);
+  await expect(page).toHaveURL(`${yw.url}/ui/inbox/${thread}`);
 });

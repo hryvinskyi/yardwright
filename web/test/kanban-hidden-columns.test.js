@@ -21,15 +21,17 @@ test('a column that is none of the board is not hidden, and all of them hidden a
   assert.deepEqual(hiddenIn(COLUMNS.map(({ id }) => id).join(' ')), []);
 });
 
-test('a hidden column shows while the board shows what needs the viewer and one of its cards does', () => {
+test('a hidden column shows while one of its cards is among those that need the viewer, or that a search finds', () => {
   const answer = shown([card({ id: 1, column: 'needs_you', question: true }), card({ id: 2, column: 'checks' })]);
   const board = answer.kind === 'ok' ? answer.value : null;
   assert.ok(board);
-  const names = (/** @type {string} */ who) => shownColumns({
+  const names = (/** @type {Partial<import('../src/kanban-filter.js').Filter>} */ filter) => shownColumns({
     board,
-    filter: { ...NO_FILTER, who },
+    filter: { ...NO_FILTER, ...filter },
     hidden: new Set(['needs_you', 'checks']),
   }).map(({ id }) => id);
-  assert.deepEqual(names(''), ['ready', 'working', 'review', 'qa', 'waiting', 'history']);
-  assert.deepEqual(names('needs'), ['ready', 'working', 'review', 'needs_you', 'qa', 'waiting', 'history']);
+  const others = ['ready', 'working', 'review', 'qa', 'waiting', 'history'];
+  assert.deepEqual(names({ pri: '0,1,2,3,4' }), others);
+  assert.deepEqual(names({ who: 'needs' }), ['ready', 'working', 'review', 'needs_you', 'qa', 'waiting', 'history']);
+  assert.deepEqual(names({ q: '#2' }), ['ready', 'working', 'checks', 'review', 'qa', 'waiting', 'history']);
 });

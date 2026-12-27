@@ -10,7 +10,8 @@
 
 import { createDrafts } from './kanban-drafts.js';
 import { alsoFilledWith } from './kanban-filled.js';
-import { BROKEN, FILE_GONE, SESSION_ENDED, askedAbout, createdItem, goneIn, leftText, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
+import { leftText } from './kanban-left-text.js';
+import { BROKEN, FILE_GONE, SESSION_ENDED, askedAbout, createdItem, goneIn, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
 import { changeOf } from './kanban-requests.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */

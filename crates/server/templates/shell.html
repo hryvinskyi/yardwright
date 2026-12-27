@@ -28,7 +28,7 @@
     {% else %}<li class="faint">None right now</li>
     {% endfor %}</ul></section>
   <a class="rail__settings" href="{{ crate::ui::shell::Screen::Settings.path() }}"{% if let Some(letter) = crate::ui::shell::Screen::Settings.letter() %} data-go="{{ letter }}" data-go-name="{{ crate::ui::shell::Screen::Settings.label() }}"{% endif %}{% if shell.screen.name() == crate::ui::shell::Screen::Settings.name() %} aria-current="page"{% endif %}>{{ crate::ui::shell::Screen::Settings.label() }}</a>
-  <form class="rail__foot" method="post" action="/ui/logout"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><span>Signed in as {{ shell.handle }}</span><button class="btn btn--small" type="submit">Sign out</button></form>
+  <form class="rail__foot" method="post" action="/ui/logout" data-sign-out="{{ shell.handle }}"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><span>Signed in as {{ shell.handle }}</span><button class="btn btn--small" type="submit">Sign out</button></form>
 </aside>
 <main id="main" class="main{% if shell.screen.has_inspector() %} split{% endif %}">
 <div class="pane{% if shell.screen.draws_itself() %} pane--board{% endif %}" data-region="list"{% if shell.screen.draws_itself() %} data-live="own"{% endif %}>{% if let Some(moved) = shell.moved %}<div class="banner banner--warn banner--standing" role="note"><span class="banner__icon" aria-hidden="true">→</span>{% if let Some(to) = moved.to %}<p class="banner__text">This project moved to {{ to }}. Here it can only be read.</p><a class="banner__action" href="{{ to }}" rel="noopener noreferrer">Open it there</a>{% else %}<p class="banner__text">This project moved to another server. Here it can only be read.</p>{% endif %}</div>{% endif %}{% block list %}{% endblock %}</div>
@@ -42,7 +42,7 @@
 </div></dialog>
 <div class="notices">
   <div class="banner banner--warn" role="status" data-changed hidden><span class="banner__icon" aria-hidden="true">↻</span><p class="banner__text">Something changed.</p><a class="banner__action" href="{{ shell.address }}">Reload</a></div>
-  <div class="banner banner--danger" role="alert" data-session-ended hidden><span class="banner__icon" aria-hidden="true">▲</span><p class="banner__text">Your session ended.</p><a class="banner__action" href="/ui/login">Sign in</a></div>
+  <div class="banner banner--danger" role="alert" data-session-ended hidden><span class="banner__icon" aria-hidden="true">▲</span><p class="banner__text">Your session ended.</p><a class="banner__action" href="/ui/login" data-sign-in>Sign in</a></div>
 </div>
 <div class="toast-region" data-toast role="status" aria-live="polite" data-copied="Copied" data-copy-failed="Copy failed"></div>
 </body>

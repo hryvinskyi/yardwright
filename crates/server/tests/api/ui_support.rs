@@ -188,14 +188,19 @@ impl Browser {
 
 /// Renders the sign-in form and posts `token` with the form's cookie; answers the post's answer.
 pub(crate) async fn post_sign_in(world: &World, token: &str) -> Page {
-    let shown = fetch(world, Method::GET, "/ui/login", None, None).await;
+    post_sign_in_at(world, "/ui/login", token).await
+}
+
+/// As [`post_sign_in`], with the form at `address`: it names no other place to post to.
+pub(crate) async fn post_sign_in_at(world: &World, address: &str, token: &str) -> Page {
+    let shown = fetch(world, Method::GET, address, None, None).await;
     assert_eq!(shown.status, StatusCode::OK);
     let nonce = shown.set_cookie(LOGIN_COOKIE).unwrap();
     assert_eq!(shown.form_token(), nonce);
     fetch(
         world,
         Method::POST,
-        "/ui/login",
+        address,
         Some(&format!("{LOGIN_COOKIE}={nonce}")),
         Some(form(&[("csrf", &nonce), ("token", token)])),
     )

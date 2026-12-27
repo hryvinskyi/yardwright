@@ -11,7 +11,7 @@ const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="
 const TICK = 'input[type="checkbox"], input[type="radio"]';
 
 /** What lies over the page and has keys of its own. */
-const OVER = 'dialog[open], .menu';
+const OVER = 'dialog[open], .menu, .columns-choice__list';
 
 /** Whether a key goes to a field, one to tick included. @param {Pick<Event, 'target'>} event @returns {boolean} */
 export const isInField = ({ target }) => target instanceof Element && target.closest(FIELD) !== null;

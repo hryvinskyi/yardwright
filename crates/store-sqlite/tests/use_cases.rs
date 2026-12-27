@@ -820,7 +820,7 @@ mod use_cases {
             .token;
         let browser = app
             .open_ui_session
-            .execute(bob_token.expose())
+            .execute(bob_token.expose(), None)
             .await
             .unwrap();
         let signed_in = app

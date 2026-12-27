@@ -4,7 +4,8 @@
  * `j` and `k` mark the cards on the way while Shift is held; `x` marks one and the command key with `a`
  * all of them. `m` opens the places the card can go to, or goes to what can be done with the marked ones,
  * `n` starts a new item, and `Escape` takes a refusal away, and then the marks. They do nothing while
- * something is typed or lies over the board.
+ * something is typed or lies over the board. A key that is held goes on along the cards; any other one
+ * acts once.
  */
 
 import { RUNS, drawnAt, drawnLinks, focusedLink, itemOf, placesIn, rowOf } from './kanban-focus.js';
@@ -68,13 +69,19 @@ const reach = (key) => (board) => {
 };
 
 /**
- * Keys that do one thing, with what the list of the keys says of it.
- * @typedef {{ keys: readonly string[], words: string, changes?: boolean, act: (key: string) => KeyAction }} BoardKey
+ * Keys that do one thing.
+ * @typedef {object} BoardKey
+ * @property {readonly string[]} keys
+ * @property {string} words what the list of the keys says of it
+ * @property {string} [reading] what it says where nothing can be changed, when that is something else
+ * @property {boolean} [changes] whether it is of use only where something can be changed
+ * @property {boolean} [goesOn] whether it goes on for as long as it is held
+ * @property {(key: string) => KeyAction} act
  */
 
 /** @type {readonly BoardKey[]} */
 const BOARD_KEYS = Object.freeze([
-  { keys: WALK_KEYS, words: 'Go from card to card', act: walk },
+  { keys: WALK_KEYS, words: 'Go from card to card', goesOn: true, act: walk },
   {
     keys: ['x'],
     words: 'Mark the card, to do one thing with several',
@@ -87,7 +94,7 @@ const BOARD_KEYS = Object.freeze([
       return link !== null;
     },
   },
-  { keys: ALONG.map((key) => `${SHIFT}${key}`), words: 'Mark the cards on the way', changes: true, act: reach },
+  { keys: ALONG.map((key) => `${SHIFT}${key}`), words: 'Mark the cards on the way', changes: true, goesOn: true, act: reach },
   {
     keys: [`${COMMAND}a`],
     words: 'Mark every card shown, once a card has the focus',
@@ -131,6 +138,7 @@ const BOARD_KEYS = Object.freeze([
   {
     keys: ['Escape'],
     words: 'Close what is open over the board, then take the marks away',
+    reading: 'Close what is open over the board',
     act: () => ({ kanban }) => {
       const { refused, marks } = kanban.state();
       if (refused === null && marks.ids.size > 0) {
@@ -166,7 +174,10 @@ function shownAs(name, commandKey) {
  */
 export const boardKeyGroup = (writable, commandKey) => ({
   title: 'On the board',
-  rows: working(writable).map(({ keys, words }) => ({ keys: keys.map((name) => shownAs(name, commandKey)), words })),
+  rows: working(writable).map(({ keys, words, reading = words }) => ({
+    keys: keys.map((name) => shownAs(name, commandKey)),
+    words: writable ? words : reading,
+  })),
 });
 
 /**
@@ -191,7 +202,8 @@ export const boardKeys = (board) => (event) => {
   const pressed = pressedKey(event);
   // An arrow goes from card to card with Shift too, where it marks nothing on the way.
   const names = [pressed, pressed.replace(`${SHIFT}Arrow`, 'Arrow')];
-  const [meant] = names.flatMap((name) => working(board.writable).filter(({ keys }) => keys.includes(name)).map(({ act }) => act(name)));
+  const [meant] = names.flatMap((name) => working(board.writable).filter(({ keys }) => keys.includes(name))
+    .map(({ goesOn = false, act }) => (event.repeat && !goesOn ? () => true : act(name))));
   if (meant?.(board) === true) {
     event.preventDefault();
   }
