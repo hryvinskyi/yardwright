@@ -98,6 +98,7 @@ test('labels are picked in the window of an item from the keyboard, each as it i
   await expect(sheet.getByRole('button', { name: 'Change labels' })).toBeFocused();
   await expect(own).toHaveText(['bug', 'needs design', 'ui']);
   await page.keyboard.press('Enter');
+  await expect(box(sheet, 'ui'), 'the last press is answered').not.toHaveAttribute('aria-disabled');
   await box(sheet, 'ui').press('Space');
   await expect(box(sheet, 'ui')).not.toBeChecked();
   await expect(box(sheet, 'ui')).toBeFocused();
@@ -109,6 +110,12 @@ test('labels are picked in the window of an item from the keyboard, each as it i
 
 /** The field that finds a label or names a new one. @param {import('@playwright/test').Locator} place */
 const finder = (place) => place.getByRole('textbox', { name: 'Find or name a label' });
+
+/** Answers a request for a new label as a project does that has all it can have. @param {import('@playwright/test').Route} route */
+const noRoom = (route) => route.fulfill({
+  status: 409,
+  json: { error: { code: 'labels_full', message: 'The project cannot have more labels.', details: {} } },
+});
 
 test('a label that is not made is said where its name was typed, and on the board once that is gone', async ({ page, yw }) => {
   const seeded = await seedWidgets(yw);
@@ -183,27 +190,34 @@ test('a new item is created with the label that was named for it last', async ({
   await expect(page.getByRole('link', { name: 'Export orders' })).toHaveAccessibleDescription(/Labels: ?needs design/);
 });
 
-test('a new item goes without a label that was refused while its form was closed', async ({ page, yw }) => {
+test('a label that was refused while the form was closed is not chosen once somebody else made it', async ({ page, yw }) => {
   await seedWidgets(yw);
   await signIn(page, yw.url, yw.memberToken);
   await page.goto(`${yw.url}/ui/kanban`);
   await page.getByRole('button', { name: 'New item' }).click();
   const form = page.getByRole('dialog', { name: 'New item', exact: true });
   await form.getByLabel('Title').fill('Export orders');
-  const answer = await holdBack(page, '**/ui/api/labels');
-  await finder(form).fill('how?');
+  const answer = await holdBack(page, '**/ui/api/labels', noRoom);
+  await finder(form).fill('later');
   await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
   await expect(form).toBeHidden();
   answer();
-  await expect(page.getByRole('status').filter({ hasText: '“how?”' })).toContainText('The field');
+  await expect(page.getByRole('status').filter({ hasText: '“later”' })).toContainText('cannot have more');
+  const read = page.waitForResponse(async (told) => /\/ui\/api\/kanban(\?|$)/.test(told.url()) && (await told.text()).includes('"later"'));
+  await saveLabel(yw.url, yw.adminToken, 'later', 'teal');
+  await read;
+  await page.getByRole('button', { name: 'New item' }).click();
+  await expect(form.getByLabel('Title')).toHaveValue('Export orders');
+  await expect(box(form, 'later')).toBeVisible();
+  await expect(box(form, 'later'), 'nobody pressed it').not.toBeChecked();
   await page.reload();
   await page.getByRole('button', { name: 'New item' }).click();
   await expect(form.getByLabel('Title')).toHaveValue('Export orders');
-  await expect(box(form, 'how?'), 'a page that knows nothing of the refusal').toHaveCount(0);
+  await expect(box(form, 'later'), 'a page that knows nothing of the refusal').not.toBeChecked();
   await form.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(form).toBeHidden();
-  await expect(page.getByRole('link', { name: 'Export orders' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Export orders' })).not.toHaveAccessibleDescription(/later/);
 });
 
 test('a form says why a label it waits for was not made, and does not choose it once somebody else made it', async ({ page, yw }) => {
@@ -214,10 +228,7 @@ test('a form says why a label it waits for was not made, and does not choose it 
   const form = page.getByRole('dialog', { name: 'New item', exact: true });
   const create = form.getByRole('button', { name: 'Create', exact: true });
   const refusal = form.getByRole('alert').filter({ hasText: 'cannot have more' });
-  const answer = await holdBack(page, '**/ui/api/labels', (route) => route.fulfill({
-    status: 409,
-    json: { error: { code: 'labels_full', message: 'The project cannot have more labels.', details: {} } },
-  }));
+  const answer = await holdBack(page, '**/ui/api/labels', noRoom);
   await open.click();
   await finder(form).fill('later');
   await page.keyboard.press('Enter');

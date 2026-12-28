@@ -5,10 +5,11 @@
  */
 
 import { ChosenFiles, PickFiles } from './kanban-attach-view.js';
+import { awaitsLabel, withoutAwaited } from './kanban-awaited-labels.js';
 import { filledWith } from './kanban-filled.js';
 import { nameIn, offered } from './kanban-find-item.js';
 import { Choice, Field, FilesStay, Publish, Sorting, Stops } from './kanban-form-parts.js';
-import { LabelsField, awaitsLabel } from './kanban-label-picker.js';
+import { LabelsField } from './kanban-label-picker.js';
 import { copyOf, copyPicked, parentPicked } from './kanban-new-item.js';
 import { opensIssue } from './kanban-publishing.js';
 import { ANSWER } from './kanban-requests.js';
@@ -166,7 +167,12 @@ function NewItem({ kanban, board: { choices }, board, pick, draft, similar, atta
       value: (name) => kept.text(name) || (name === 'priority' ? '2' : ''),
       onSeverity: setSeverity,
     }),
-    h(LabelsField, { kanban, labels: choices.labels, kept }),
+    h(LabelsField, {
+      kanban,
+      labels: choices.labels,
+      kept,
+      onNotMade: (name) => kanban.keep('new', null, withoutAwaited(kanban.draft('new', null, pick), name), pick),
+    }),
     choices.repositories.length > 1
       ? h(Choice, {
         id: 'kb-repo',

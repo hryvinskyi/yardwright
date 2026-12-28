@@ -207,7 +207,7 @@ fn a_run_goes_on_by_the_pipeline_it_began_with_whatever_became_of_its_file_and_t
     append(&lab, "[[run.pipelines]]\nlabel = 'BUG'\nuse = 'gone'\n");
     let refused = lab.yw(&["run", &item]);
     assert!(
-        text(&refused.stderr).contains("another row has the label 'BUG'"),
+        text(&refused.stderr).contains("another row has a label that reads the same as 'BUG'"),
         "{}",
         text(&refused.stderr)
     );

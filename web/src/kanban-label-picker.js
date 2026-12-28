@@ -5,6 +5,7 @@
  * of a form go with it.
  */
 
+import { madeMeanwhile, notMade, useAwaitedLabels } from './kanban-awaited-labels.js';
 import { DropList } from './kanban-drop-list.js';
 import { filledWith } from './kanban-filled.js';
 import { Refusal, isOnItsWay, sendAtOnce } from './kanban-form-sending.js';
@@ -16,9 +17,6 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 /** @typedef {import('./kanban-labels.js').Label} ProjectLabel */
-
-/** Why a label was not made, where its name does not stand beside it. @param {string} name @param {string} why */
-const notMade = (name, why) => `Label “${name}”: ${why}`;
 
 /**
  * `Enter` in the field presses the label that is meant, or makes the one that is named when nothing is
@@ -32,11 +30,13 @@ const notMade = (name, why) => `Label “${name}”: ${why}`;
  *   isBusy?: (name: string) => boolean,
  *   turn: (name: string, on: boolean) => void,
  *   onMaking?: (name: string) => void,
+ *   onNotMade?: (name: string) => void,
  *   say?: (words: string) => void,
  * }} props `labels` are the project's; `isBusy` says of a label that its last press is not answered yet;
- *   `onMaking` is told of a new one as it goes on its way; `say` is the board's unless it is given
+ *   `onMaking` is told of a new one as it goes on its way, and `onNotMade` when it was refused; `say` is the
+ *   board's unless it is given
  */
-function LabelPicker({ kanban, labels, chosen, isBusy = () => false, turn, onMaking = () => {}, say = kanban.say }) {
+function LabelPicker({ kanban, labels, chosen, isBusy = () => false, turn, onMaking = () => {}, onNotMade = () => {}, say = kanban.say }) {
   const [typed, setTyped] = useState('');
   const [asked, setAsked] = useState('');
   const field = useRef(/** @type {HTMLInputElement | null} */ (null));
@@ -68,7 +68,10 @@ function LabelPicker({ kanban, labels, chosen, isBusy = () => false, turn, onMak
         if (answer.kind === 'done') {
           turn(name, true);
           setTyped((now) => (labelNamed(now) === name ? '' : now));
-        } else if (answer.kind === 'refused' && stands.current !== name) {
+          return;
+        }
+        onNotMade(name);
+        if (stands.current !== name) {
           say(notMade(name, answer.why));
         }
       },
@@ -154,66 +157,25 @@ export function ItemLabels({ kanban, item: { id, ticket, labels: own }, labels, 
 }
 
 /**
- * The request that makes a label of this name.
- * @param {Kanban} kanban
- * @param {string} name
- */
-const making = (kanban, name) => /** @type {const} */ ({ kanban, ask: 'make-label', subject: null, pick: name });
-
-/** The field of a form that names a label it waits for, which the project was asked to keep. */
-const AWAITED = 'new-label';
-
-/**
- * Whether a form waits for a label that is being made.
- * @param {Kanban} kanban
- * @param {import('./kanban-filled.js').Entries} entries what the form holds
- */
-export const awaitsLabel = (kanban, entries) => entries.some(([field, name]) => field === AWAITED && isOnItsWay(making(kanban, name)));
-
-/**
- * The labels of a form, in its fields `label`. One that is made here is chosen once the project has it.
- * Until then the form waits for it, also when it is closed and opened again meanwhile, and one that was not
- * made is never chosen by itself. Of a form that is opened after the answer came, the project's labels
- * tell what that was.
+ * The labels of a form, in its fields `label`. One that is made here is chosen once the project has it, and
+ * until then the form waits for it.
  * A press changes the fields only once they are drawn again, so the form is told of it then.
- * @param {{ kanban: Kanban, labels: readonly ProjectLabel[], kept: import('./kanban-filled.js').Filled }} props
- *   `labels` are the project's, and `kept` is what the form held when it was opened
+ * @param {{
+ *   kanban: Kanban,
+ *   labels: readonly ProjectLabel[],
+ *   kept: import('./kanban-filled.js').Filled,
+ *   onNotMade: (name: string) => void,
+ * }} props `labels` are the project's, and `kept` is what the form held when it was opened; `onNotMade` is
+ *   told of one that was asked for here and not made, also when the form is gone by then
  */
-export function LabelsField({ kanban, labels, kept }) {
-  const isBeingMade = (/** @type {string} */ name) => isOnItsWay(making(kanban, name));
-  const [awaited, setAwaited] = useState(() => kept.all(AWAITED).filter(isBeingMade));
-  const [picked, setPicked] = useState(() => {
-    const made = (/** @type {string} */ name) => !isBeingMade(name) && labels.some((label) => label.name === name);
-    return [...kept.all('label'), ...kept.all(AWAITED).filter(made)];
-  });
-  // Of these no field says any more how they end: the form that asked for them is gone.
-  const [inherited] = useState(awaited);
-  const [missed, setMissed] = useState(/** @type {readonly string[]} */ ([]));
-  const written = JSON.stringify([picked, awaited]);
-  const told = useRef(written);
-  const stands = useRef(true);
-  const box = useRef(/** @type {HTMLDivElement | null} */ (null));
-  const answered = awaited.filter((name) => !isBeingMade(name));
+export function LabelsField({ kanban, labels, kept, onNotMade }) {
+  const [picked, setPicked] = useState(() => [...kept.all('label'), ...madeMeanwhile(kanban, kept, labels)]);
   const turn = (/** @type {string} */ name, /** @type {boolean} */ on) =>
     setPicked((now) => [...now.filter((one) => one !== name), ...(on ? [name] : [])]);
-  const miss = (/** @type {string} */ words) => setMissed((now) => [...now, words]);
-  useLayoutEffect(() => () => {
-    stands.current = false;
-  }, []);
-  useLayoutEffect(() => {
-    if (answered.length === 0) {
-      return;
-    }
-    setAwaited((now) => now.filter((name) => !answered.includes(name)));
-    for (const name of answered) {
-      const { refusal } = kanban.progress('make-label', null, name);
-      if (refusal === null) {
-        turn(name, true);
-      } else if (inherited.includes(name)) {
-        miss(notMade(name, refusal.why));
-      }
-    }
-  });
+  const { awaited, fields, why, isBusy, follow, say } = useAwaitedLabels({ kanban, kept, onMade: (name) => turn(name, true) });
+  const written = JSON.stringify([picked, awaited]);
+  const told = useRef(written);
+  const box = useRef(/** @type {HTMLDivElement | null} */ (null));
   useLayoutEffect(() => {
     if (told.current !== written) {
       told.current = written;
@@ -225,19 +187,8 @@ export function LabelsField({ kanban, labels, kept }) {
     { class: 'field', role: 'group', 'aria-labelledby': 'kb-labels', ref: box },
     h('span', { class: 'field__name', id: 'kb-labels' }, 'Labels'),
     picked.map((name) => h('input', { key: `picked ${name}`, type: 'hidden', name: 'label', value: name })),
-    awaited.map((name) => h('input', { key: `awaited ${name}`, type: 'hidden', name: AWAITED, value: name })),
-    h(LabelPicker, {
-      kanban,
-      labels,
-      chosen: [...picked, ...awaited],
-      isBusy: isBeingMade,
-      onMaking: (name) => {
-        setMissed([]);
-        setAwaited((now) => [...now, name]);
-      },
-      say: (words) => (stands.current ? miss(words) : kanban.say(words)),
-      turn,
-    }),
-    h(Refusal, { why: missed.join(' ') }),
+    fields,
+    h(LabelPicker, { kanban, labels, chosen: [...picked, ...awaited], isBusy, onMaking: follow, onNotMade, say, turn }),
+    h(Refusal, { why }),
   );
 }
