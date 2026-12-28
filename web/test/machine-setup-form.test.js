@@ -299,17 +299,20 @@ test('an agent that a profile leaves and names again has the limit the file sets
   assert.equal(fileSays(again).size, 0);
 });
 
-test('a new profile is told apart from one of its name in the file by the limit it is to get, that of the usual agent', () => {
-  for (const [usual, there, said] of /** @type {const} */ ([
-    [true, true, undefined],
-    [false, true, 'nothing named, with a time limit, which only the file changes'],
-    [true, false, 'nothing named, without a time limit, which only the file changes'],
+test('a new profile is told apart from one of its name in the file by the limits it is to work by, those of the usual agents', () => {
+  for (const [usual, there, limit] of /** @type {const} */ ([
+    [true, true, ''],
+    [false, true, ', with a time limit, which only the file changes'],
+    [true, false, ', without a time limit, which only the file changes'],
   ])) {
-    const now = { implementer: agent({ is_timed: usual }), profiles: { careful: { implementer: agent({ is_timed: there }), reviewer: null } } };
+    const both = (/** @type {boolean} */ is_timed) => ({ implementer: agent({ is_timed }), reviewer: agent({ is_timed }) });
+    const now = { ...both(usual), profiles: { careful: both(there) } };
     const moved = movedTo(formOf(standing(now)), standing({ ...now, branch_prefix: 'agents' }));
     const anew = typing(moved, (typed) => withNewProfile(withoutProfile(typed, named(typed, 'careful').key), moved.standing.setup));
     const { key } = named(anew.typed, '');
-    assert.equal(fileSays(typing(anew, (typed) => withProfile(typed, key, { name: 'careful' }))).get(`${key}.implementer`), said);
+    const said = fileSays(typing(anew, (typed) => withProfile(typed, key, { name: 'careful' })));
+    assert.equal(said.get(`${key}.implementer`), limit === '' ? undefined : `nothing named${limit}`);
+    assert.equal(said.get(`${key}.reviewer`), `nothing named${limit}`, 'a role it leaves');
   }
 });
 

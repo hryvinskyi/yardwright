@@ -27,8 +27,8 @@ export const agentSaid = (agent, programs) => {
   return said.length === 0 ? 'nothing named' : said.join(' · ');
 };
 
-/** What the file says of the time limit of an agent, where that is another than the person saw. @param {FileAgent | null} mine @param {FileAgent | null} its */
-const limitSaid = (mine, its) => (mine === null || its === null || mine.isTimed === its.isTimed
+/** What the file says of the time limit of an agent, where the one that works by the form has another. @param {FileAgent} works @param {FileAgent | null} its */
+const limitSaid = (works, its) => (its === null || works.isTimed === its.isTimed
   ? ''
   : `, ${its.isTimed ? 'with' : 'without'} a time limit, which only the file changes`);
 
@@ -51,14 +51,14 @@ function baseSaid(mine, its) {
  * @returns {ReadonlyMap<string, string>}
  */
 export function fileSays({ standing: { setup, programs, pipelines }, typed, hasMoved }) {
-  /** @param {string} place @param {FileAgent | null} mine @param {FileAgent | null} its @returns {Beside} */
-  const agentBeside = (place, mine, its) => [place, mine, its, `${agentSaid(its, programs)}${limitSaid(mine, its)}`];
+  /** @param {string} place @param {import('./machine-setup-form.js').Role} role @param {FileAgent | null} mine @param {FileAgent | null} its @returns {Beside} */
+  const agentBeside = (place, role, mine, its) => [place, mine, its, `${agentSaid(its, programs)}${limitSaid(mine ?? setup[role], its)}`];
   /** @type {Beside[]} */
   const places = [
-    ...ROLES.map((role) => agentBeside(role, typed[role], setup[role])),
+    ...ROLES.map((role) => agentBeside(role, role, typed[role], setup[role])),
     ...typed.profiles.flatMap((profile) => {
       const its = profileOf(profile.was ?? profile.name, setup);
-      return its === null ? [] : ROLES.map((role) => agentBeside(`${profile.key}.${role}`, profile[role], its[role]));
+      return its === null ? [] : ROLES.map((role) => agentBeside(`${profile.key}.${role}`, role, profile[role], its[role]));
     }),
     ['pipeline', typed.pipeline, setup.pipeline, pipelines.find(({ name }) => name === setup.pipeline)?.title ?? setup.pipeline ?? 'nothing yw can use'],
     ['base', typed.base, setup.base, baseSaid(typed.base, setup.base)],
