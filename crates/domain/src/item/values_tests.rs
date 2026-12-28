@@ -2,7 +2,7 @@
 
 use crate::item::{
     ChangeReason, DropReason, Environment, EnvironmentName, Evidence, EvidenceDigest, ItemError,
-    ModuleName, Severity, Summary, WorkType,
+    ModuleName, QaSummary, Severity, Summary, WorkType,
 };
 use crate::settings::{ItemLists, ListKind};
 use crate::testing::settings;
@@ -167,6 +167,18 @@ fn a_reason_for_a_change_or_a_drop_is_one_line_of_1_to_300_characters() {
         ChangeReason::parse("").unwrap_err().code(),
         "invalid_reason"
     );
+}
+
+#[test]
+fn the_summary_of_a_check_is_one_line_of_1_to_280_characters() {
+    for (text, ok) in [
+        ("ї".repeat(280), true),
+        ("s".repeat(281), false),
+        (" ".to_owned(), false),
+        ("two\nlines".to_owned(), false),
+    ] {
+        assert_eq!(QaSummary::parse(&text).is_ok(), ok, "{text:?}");
+    }
 }
 
 #[test]

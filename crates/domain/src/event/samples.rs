@@ -11,7 +11,7 @@ use crate::handover::WithdrawReason;
 use crate::ids::{HoldId, NoteId};
 use crate::item::{
     ChangeReason, EvidenceDigest, FieldChange, FileName, HoldKind, HoldText, ItemField,
-    ItemMilestone, LiftReason, LinkKind, Rank, Reaction, Stage, UntilItem,
+    ItemMilestone, LiftReason, LinkKind, QaResult, QaSummary, Rank, Reaction, Stage, UntilItem,
 };
 use crate::radar::{OrderRule, OverlapOrder};
 use crate::report::{DayCounts, Feedback, FeedbackReason, ReportDay};
@@ -339,6 +339,10 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             pr: pr.clone(),
             mergeable: true,
         }),
+        EventKind::PrHeadChanged(PrHeadChanged {
+            pr: pr.clone(),
+            head: CommitSha::parse("3f2a91c").unwrap(),
+        }),
         EventKind::WorktreeTaken(WorktreeTaken {
             member: ALICE,
             host: host.clone(),
@@ -466,6 +470,16 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             by: BOB,
             digest: EvidenceDigest::parse(&"e".repeat(64)).unwrap(),
             run_checks: false,
+        }),
+        EventKind::QaTold(QaTold {
+            item: ITEM,
+            by: BOB,
+            result: QaResult::Blocked,
+            commit: Some(CommitSha::parse("3f2a91c").unwrap()),
+            summary: QaSummary::parse("The invoice shows two addresses").unwrap(),
+            needs_person: Some(HoldText::parse("Which address should it show?").unwrap()),
+            hold: Some(HoldId(10)),
+            lifted: Some(HoldId(9)),
         }),
         EventKind::ItemPublished(ItemPublished {
             item: ITEM,

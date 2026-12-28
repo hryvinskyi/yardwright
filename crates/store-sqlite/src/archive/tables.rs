@@ -71,6 +71,7 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("item_holds", AS_IT_IS),
     ("item_links", AS_IT_IS),
     ("item_notes", AS_IT_IS),
+    ("item_qa", AS_IT_IS),
     ("item_text", LeftBehind),
     ("item_text_words", LeftBehind),
     ("item_vectors", LeftBehind),

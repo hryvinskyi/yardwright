@@ -1,4 +1,4 @@
-//! The items completed since a moment.
+//! The completed items: those completed since a moment, and those whose last check waits for a person.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -13,9 +13,10 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{ItemName, NamedItem, Names};
 use crate::ports::{Store, StoreError};
+use crate::records::CompletionRecord;
 use crate::work::Work;
 
-/// The most completions one call answers.
+/// The most completions [`ListCompleted::execute`] answers.
 pub const MAX_COMPLETED: usize = 200;
 
 /// An item completed, with the handle of the member whose claim completed it.
@@ -31,8 +32,9 @@ pub struct CompletedItem {
     pub link: Option<String>,
 }
 
-/// Lists the items of the caller's project completed at or after a moment, newest first, at most
-/// [`MAX_COMPLETED`] of them. Items and handles are read in the same transaction as the log.
+/// Lists the completed items of the caller's project, newest first: those completed at or after a
+/// moment, at most [`MAX_COMPLETED`] of them, or every one whose last check waits for a person. Items
+/// and handles are read in the same transaction as the log.
 pub struct ListCompleted {
     store: Arc<dyn Store>,
     ref_schemes: Arc<RefSchemeRegistry>,
@@ -47,7 +49,7 @@ impl ListCompleted {
         }
     }
 
-    /// The items completed since `since`.
+    /// The items completed since `since`, the newest [`MAX_COMPLETED`] of them.
     ///
     /// # Errors
     /// [`AppError::Store`] when the store fails, or when the log names an item or a member the
@@ -57,12 +59,32 @@ impl ListCompleted {
         actor: &Actor,
         since: OffsetDateTime,
     ) -> Result<Vec<CompletedItem>, AppError> {
-        let project = actor.project;
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
         let completions = work
-            .completions_since(project, since, MAX_COMPLETED)
+            .completions_since(actor.project, since, MAX_COMPLETED)
             .await?;
-        let names = Names::load(&mut work).await?;
+        self.named(&mut work, completions).await
+    }
+
+    /// The items completed at any time whose last check left something that a person has yet to
+    /// decide, newest first. All of them, as each waits until somebody decides.
+    ///
+    /// # Errors
+    /// As [`execute`](Self::execute).
+    pub async fn left_to_a_person(&self, actor: &Actor) -> Result<Vec<CompletedItem>, AppError> {
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        let completions = work.completions_left_to_a_person(actor.project).await?;
+        self.named(&mut work, completions).await
+    }
+
+    /// The completions with their items and the handles they name, in their order.
+    async fn named(
+        &self,
+        work: &mut Work,
+        completions: Vec<CompletionRecord>,
+    ) -> Result<Vec<CompletedItem>, AppError> {
+        let project = work.project_id();
+        let names = Names::load(work).await?;
         let ids = completions.iter().map(|done| done.item).collect();
         let items: BTreeMap<_, _> = (work.items_of(project, &ids).await?)
             .into_iter()

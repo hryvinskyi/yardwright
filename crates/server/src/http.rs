@@ -235,6 +235,7 @@ pub fn router(
             put(routes::texts::save).delete(routes::texts::forget),
         )
         .route("/v1/items/{id}/stage", post(routes::item_work::stage))
+        .route("/v1/items/{id}/qa", post(routes::item_qa::tell))
         .route("/v1/items/{id}/drop", post(routes::item_work::drop))
         .route("/v1/items/{id}/publish", post(routes::item_work::publish))
         .route("/v1/items/{id}/evidence", post(routes::item_work::evidence))

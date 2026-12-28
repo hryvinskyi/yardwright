@@ -50,22 +50,23 @@ const PROJECT_CHANGES: &str = "item_created item_updated dependency_added depend
      claim_narrowed item_reopened worktree_taken worktree_released released_stale \
      areas_returned areas_handed_on item_changed item_moved hold_set hold_lifted note_added \
      note_changed note_removed file_attached file_removed linked unlinked item_dropped stage_changed evidence_given \
-     item_published";
+     qa_told item_published";
 
 /// The kinds of event that change the conversations: one started, written in, acknowledged,
 /// deleted by an admin, or removed by the daily retention.
 const MESSAGE_CHANGES: &str = "thread_started message_posted acked thread_deleted pruned";
 
 /// The kinds of event the board reads itself again on, beyond those of every screen: where the
-/// managed runs stand, and the reactions to the notes of an item its window shows.
-const BOARD_CHANGES: &str = "run_moved note_reacted";
+/// managed runs stand, the last commits of the pull requests, which say whether a check speaks of
+/// the work, and the reactions to the notes of an item its window shows.
+const BOARD_CHANGES: &str = "run_moved pr_head_changed note_reacted";
 
 /// The kinds of event the agents' office reads itself again on, beyond those of every screen: where
-/// the managed runs stand.
-const OFFICE_CHANGES: &str = "run_moved";
+/// the managed runs stand, and whether a check speaks of the work.
+const OFFICE_CHANGES: &str = "run_moved pr_head_changed";
 
-/// The kinds of event an item's page alone reads itself again on.
-const ITEM_PAGE_CHANGES: &str = "note_reacted";
+/// The kinds of event an item's page reads itself again on, beyond those of every screen.
+const ITEM_PAGE_CHANGES: &str = "pr_head_changed note_reacted";
 
 /// A screen of the pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -740,7 +741,7 @@ mod tests {
             let expected: &[&str] = match screen {
                 Screen::Item => &["run_moved"],
                 Screen::Agents => &["note_reacted"],
-                _ => &["run_moved", "note_reacted"],
+                _ => &["run_moved", "pr_head_changed", "note_reacted"],
             };
             assert_eq!(missing, expected, "{}", screen.name());
         }

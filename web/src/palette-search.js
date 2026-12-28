@@ -20,7 +20,7 @@ const RESULTS = Object.freeze(['results']);
 const answerAddress = (query) => `/ui/search?q=${encodeURIComponent(query)}&palette=1`;
 
 /**
- * @param {import('./regions.js').FetchRegions} fetchRegions
+ * @param {import('./region-answer.js').FetchRegions} fetchRegions
  * @param {(offer: import('./palette-offer.js').Offer) => void} onOffer told what to do with the answer to
  *   the newest query
  */
@@ -36,7 +36,7 @@ export function createPaletteSearch(fetchRegions, onOffer) {
   /**
    * @param {string} query
    * @param {AbortSignal} signal
-   * @returns {Promise<import('./regions.js').RegionsAnswer>}
+   * @returns {Promise<import('./region-answer.js').RegionsAnswer>}
    */
   const answerOf = async (query, signal) => {
     try {

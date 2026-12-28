@@ -12,7 +12,9 @@ use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, MemberId, NoteId, SessionId};
 use yw_domain::member::Role;
 use yw_domain::program;
+use yw_domain::review::PrRef;
 use yw_domain::settings::ProjectSettings;
+use yw_domain::tracker::{IssueNumber, TrackerRepo};
 
 use crate::actor::Actor;
 use crate::error::{AppError, Duplicate, Missing};
@@ -28,6 +30,13 @@ use yw_domain::member::ExternalLogin;
 /// less than anybody could take to claim an item twice.
 pub(crate) fn opened_claim(at: OffsetDateTime, claimed_at: OffsetDateTime) -> bool {
     (at - claimed_at).abs() < Duration::milliseconds(1)
+}
+
+/// Where the tracker has the pull request; `None` for one that no repository it reads can hold.
+pub(crate) fn tracked_pull(pr: &PrRef) -> Option<(TrackerRepo, IssueNumber)> {
+    let repo = TrackerRepo::parse(pr.repo_path()).ok()?;
+    let number = IssueNumber::new(pr.number()).ok()?;
+    Some((repo, number))
 }
 
 /// The caller's session of this id. A session of another member, or of another project, is reported

@@ -5,13 +5,13 @@
  * the reason.
  */
 
-import { ownRun } from './kanban-cards.js';
 import { COLUMNS } from './kanban-columns.js';
 import { pathOf } from './kanban-filter.js';
 import { DROP_IT, planMove } from './kanban-moves.js';
 import { copyPick, partOfPick } from './kanban-new-item.js';
 import { nextSteps } from './kanban-next-steps.js';
 import { Icon } from './kanban-parts.js';
+import { ownRun } from './kanban-whose.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
 
 /** How far a menu stays from the edges of the window and from its button, in pixels. */

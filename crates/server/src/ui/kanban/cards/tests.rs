@@ -13,8 +13,8 @@ use yw_domain::handover::{ClaimKind, PendingArea};
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{HoldId, MemberId, SessionId};
 use yw_domain::item::{
-    HoldKind, HoldText, ItemMilestone, ItemRepository, ItemStatus, NeedsPerson, Priority, Rank,
-    Summary, Title, UntilItem,
+    HoldKind, HoldText, ItemMilestone, ItemRepository, ItemStatus, NeedsPerson, Priority,
+    QaOutcome, QaReport, QaResult, QaStanding, QaSummary, Rank, Summary, Title, UntilItem,
 };
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::review::{PrRef, Review};
@@ -141,6 +141,7 @@ fn state(id: u64, stage: Stage, holds: Vec<Hold>) -> ItemState {
         holds,
         stage,
         evidence: BTreeSet::new(),
+        qa: None,
     }
 }
 
@@ -165,7 +166,7 @@ fn completed(id: u64, member: &str, ago: Duration) -> CompletedItem {
 fn run(holder: &str, state: RunState, started: i64, heard: i64) -> NamedRun {
     let of_item = RunItem {
         item: ItemId(1),
-        claimed_at: None,
+        claimed_at: Some(NOW - Duration::minutes(started)),
     };
     NamedRun {
         run: KeptRun {
@@ -205,6 +206,7 @@ struct World {
     runs: Vec<NamedRun>,
     answered: BTreeMap<ItemId, AnsweredItem>,
     completed: Vec<CompletedItem>,
+    qa: BTreeMap<ItemId, NamedQaOutcome>,
 }
 
 impl World {
@@ -227,6 +229,7 @@ impl World {
             runs: Vec::new(),
             answered: BTreeMap::new(),
             completed: Vec::new(),
+            qa: BTreeMap::new(),
         }
     }
 
@@ -244,6 +247,7 @@ impl World {
             status: &self.status,
             held: &self.held,
             questions: &[],
+            qa: &self.qa,
             runs: &self.runs,
             answered: &self.answered,
             asking: &self.asking,
@@ -667,4 +671,68 @@ fn an_answer_gives_way_to_a_run_being_made_ready_to_a_claim_and_to_a_hold_the_ca
         holds: vec![until_merged(9)],
     }];
     assert_eq!(first(&unnamed.cards()), (Column::Waiting, None));
+}
+
+/// What bob's check of an item came to: blocked, with a hold that `waits` for a person or not any more.
+fn checked(waits: bool) -> NamedQaOutcome {
+    let hold = for_a_person();
+    NamedQaOutcome {
+        outcome: QaOutcome {
+            report: QaReport {
+                result: QaResult::Blocked,
+                commit: None,
+                summary: QaSummary::parse("The invoice shows two addresses").unwrap(),
+                needs_person: Some(hold.text.clone()),
+            },
+            hold: Some(hold.id),
+            by: MemberId(1),
+            at: NOW,
+            went_back: false,
+        },
+        by: handle("bob"),
+        standing: QaStanding::Current,
+        waits: waits.then_some(hold),
+    }
+}
+
+#[test]
+fn an_item_nobody_holds_names_what_its_check_left_for_a_person_and_the_run_started_last() {
+    let ended = |holder, started| run(holder, RunState::Merged, started, started - 1);
+    let mut done = World::new();
+    done.completed = vec![completed(1, "alice", Duration::hours(1))];
+    let mut released = World::new();
+    released.status.ready.excluded = vec![ExcludedEntry {
+        item: named(1, 2),
+        link: None,
+        reasons: vec![NamedNotReady::Held {
+            holds: vec![for_a_person()],
+        }],
+    }];
+    for (mut world, column) in [(done, Column::History), (released, Column::Waiting)] {
+        let mut unclaimed = run("dave", RunState::Stopped, 35, 31);
+        unclaimed.run.report.items = RunItems::new(vec![RunItem {
+            item: ItemId(1),
+            claimed_at: None,
+        }])
+        .unwrap();
+        world.runs = vec![ended("bob", 40), ended("alice", 60), unclaimed];
+        world.qa = BTreeMap::from([(ItemId(1), checked(true))]);
+        let cards = world.cards();
+        assert_eq!(first(&cards), (column, Some("bob-40".to_owned())));
+        let holds = cards[0].reasons.iter().map(|reason| match reason {
+            Reason::Hold { hold, .. } => hold.id.get(),
+            other => panic!("{other:?}"),
+        });
+        assert_eq!(Vec::from_iter(holds), [1], "{column:?}");
+
+        world.qa = BTreeMap::from([(ItemId(1), checked(false))]);
+        assert_eq!(first(&world.cards()), (column, None), "somebody decided");
+
+        if column == Column::Waiting {
+            world.qa = BTreeMap::from([(ItemId(1), checked(true))]);
+            world.runs.push(run("carol", RunState::Preparing, 30, 1));
+            let shown = first(&world.cards());
+            assert_eq!(shown, (column, Some("carol-30".to_owned())));
+        }
+    }
 }

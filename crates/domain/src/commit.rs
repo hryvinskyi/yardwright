@@ -34,6 +34,12 @@ impl CommitSha {
             Err(CommitShaError::Malformed)
         }
     }
+
+    /// Whether both can be names of one commit: one of them begins with the other, as a name does
+    /// with its abbreviation.
+    pub fn names_same(&self, other: &Self) -> bool {
+        self.0.starts_with(&other.0) || other.0.starts_with(&self.0)
+    }
 }
 
 string_value!(CommitSha, CommitShaError);

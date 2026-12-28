@@ -36,7 +36,8 @@ impl EventKind {
             | Self::Linked(_)
             | Self::Unlinked(_)
             | Self::ItemDropped(_)
-            | Self::StageChanged(_) => true,
+            | Self::StageChanged(_)
+            | Self::QaTold(_) => true,
             Self::ItemCreated(_)
             | Self::Renewed(_)
             | Self::AreasReturned(_)
@@ -81,6 +82,7 @@ impl EventKind {
             | Self::HookReported(_)
             | Self::FeedbackGiven(_)
             | Self::PrStateReported(_)
+            | Self::PrHeadChanged(_)
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
@@ -137,6 +139,7 @@ impl EventKind {
             Self::Unlinked(e) => Some(e.by),
             Self::ItemDropped(e) => Some(e.by),
             Self::EvidenceGiven(e) => Some(e.by),
+            Self::QaTold(e) => Some(e.by),
             Self::ForceReleased(e) => e.by,
             Self::GrantRevoked(e) => e.by,
             Self::SlotForceReleased(e) => e.by,
@@ -180,6 +183,7 @@ impl EventKind {
             | Self::WaitWithdrawn(_)
             | Self::YieldUnescalated(_)
             | Self::PrStateReported(_)
+            | Self::PrHeadChanged(_)
             | Self::ItemPublished(_) => None,
         }
     }

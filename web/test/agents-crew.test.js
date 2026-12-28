@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { crewOf, labelOf, nameOn, namesOf, talliesOf } from '../src/agents-crew.js';
-import { MAC, bob, card, claim, held, run, ticket } from './kanban-sample.js';
+import { crewOf, labelOf, nameOn, namesOf, talliesOf, whyOf } from '../src/agents-crew.js';
+import { MAC, bob, card, checked, claim, held, run, ticket } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-cards.js').Card} Card */
 
@@ -130,6 +130,41 @@ test('where the card went further than its run told, the words of the agent foll
     const agent = agentOf(over);
     assert.deepEqual([agent.place, agent.wants, labelOf(agent).words], stand, JSON.stringify(over));
   }
+});
+
+test('one whose check left something for a person is with them until they decided, wherever its card is', () => {
+  const left = { qa: checked('QA blocked', { hold: 3 }), reasons: [held(true)] };
+  const open = run({ state: 'waiting_for_person' });
+  const merged = run({ state: 'merged' }, { runner: { holder: bob, mine: true } });
+  const next = run({ state: 'preparing' }, { runner: { holder: bob, mine: true } });
+  const unfinished = run({}, { runner: { holder: bob, mine: true } });
+  const published = run({ state: 'waiting_for_person' }, { runner: { holder: bob, mine: true } });
+  const done = { by: bob, at: new Date('2026-03-01T12:00:00Z') };
+  const why = 'It waits for a decision: which rate counts';
+  /** @type {readonly (readonly [Partial<Card>, readonly unknown[]])[]} */
+  const stands = [
+    [{ column: 'qa', run: open, ...left }, ['needs_you', 'help', false, 'QA blocked', why]],
+    [{ column: 'qa', run: run(), claim: claim({ silent: true }), ...left }, ['needs_you', 'help', false, 'QA blocked', why]],
+    [{ column: 'qa', run: open, ...left, reasons: [held(true, { id: 2 })] }, ['resting', null, false, 'QA blocked', null]],
+    [{ column: 'qa', run: run({ state: 'merged' }), qa: checked('QA passed') }, ['resting', null, false, 'QA passed', null]],
+    [{ column: 'qa', run: open, qa: checked('QA passed another commit', { standing: 'other_commit' }) }, ['resting', null, false, 'Waits for QA', null]],
+    [{ column: 'qa', run: open, ...left, qa: checked('Earlier QA: blocked', { standing: 'went_back', hold: 3 }) }, ['needs_you', 'help', false, 'Earlier QA: blocked', why]],
+    [{ column: 'history', claim: null, run: merged, ...left }, ['needs_you', 'help', false, 'QA blocked', why]],
+    [{ column: 'history', claim: null, done, run: published, ...left }, ['needs_you', 'help', false, 'QA blocked', why]],
+    [{ column: 'history', claim: null, done, run: next, ...left }, ['needs_you', 'help', false, 'QA blocked', why]],
+    [{ column: 'waiting', claim: null, run: unfinished, ...left }, ['needs_you', 'help', false, 'QA blocked', why]],
+    [{ column: 'waiting', claim: null, run: published, ...left }, ['needs_you', 'help', false, 'QA blocked', why]],
+    [{ column: 'needs_you', run: run({ state: 'stopped' }), ...left }, ['needs_you', 'help', false, 'QA blocked', why]],
+    [{ column: 'needs_you', run: run(), ...left }, ['needs_you', 'help', false, 'Waits for a decision', why]],
+    [{ column: 'waiting', claim: null, run: next, ...left }, ['working', null, false, 'Preparing', null]],
+  ];
+  for (const [over, stand] of stands) {
+    const agent = agentOf(over);
+    assert.deepEqual([agent.place, agent.wants, agent.silent, labelOf(agent).words, whyOf(agent)], stand, JSON.stringify([over.column, over.run?.standing.state]));
+  }
+  const theirs = agentOf({ column: 'qa', run: open, claim: claim({ holder: bob, mine: false }), ...left });
+  assert.deepEqual([theirs.place, theirs.calls, whyOf(theirs)], ['needs_you', false, why]);
+  assert.equal(agentOf({ column: 'history', claim: null, run: merged, ...left }).calls, true);
 });
 
 test('a run that is made ready for an item which waits for a decision is at work, as nothing keeps it from that', () => {

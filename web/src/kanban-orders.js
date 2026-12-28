@@ -4,9 +4,9 @@
  * words, and whether it can be taken back. Pure: nothing here reads or draws.
  */
 
-import { ownRun } from './kanban-cards.js';
 import { LISTEN, isOpen } from './kanban-control.js';
 import { isAtWork, isHeldUp } from './kanban-runs.js';
+import { ownRun } from './kanban-whose.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-control.js').Control} Control */

@@ -25,11 +25,11 @@ fn stage_of(status: ItemStatus) -> Stage {
 }
 
 /// An item created `id` minutes after the fixed instant, in this claim state.
-fn item(id: u64, status: ItemStatus) -> Item {
+pub(super) fn item(id: u64, status: ItemStatus) -> Item {
     item_at(id, status, stage_of(status))
 }
 
-fn item_at(id: u64, status: ItemStatus, stage: Stage) -> Item {
+pub(super) fn item_at(id: u64, status: ItemStatus, stage: Stage) -> Item {
     Item::restore(ItemState {
         id: ItemId(id),
         external_ref: None,
@@ -54,6 +54,7 @@ fn item_at(id: u64, status: ItemStatus, stage: Stage) -> Item {
         holds: Vec::new(),
         stage,
         evidence: BTreeSet::new(),
+        qa: None,
     })
     .unwrap()
 }

@@ -46,6 +46,12 @@ pub trait EventRows: Send {
         since: OffsetDateTime,
         limit: usize,
     ) -> StoreResult<Vec<CompletionRecord>>;
+    /// The last completion of each done item whose last check left a hold that still stands, newest
+    /// first (by time, then by position in the log).
+    async fn completions_left_to_a_person(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<CompletionRecord>>;
     /// Up to `limit` events of the kinds named (by [`EventKind::name`]) appended at or after
     /// `from` and before `to`, after the event `after` when one is given, in log order: read page
     /// by page, the last event of a page being the next page's `after`. The cost follows how many

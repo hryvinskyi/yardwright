@@ -18,8 +18,8 @@ use yw_domain::ids::{
 use yw_domain::import::KnownItem;
 use yw_domain::item::{
     ClaimOpening, Evidence, EvidenceDigest, ExternalRef, Hold, ItemMeta, ItemRepository, ItemShut,
-    ItemStatus, ModuleName, Note, NoteOrigin, Priority, Rank, Reaction, Severity, SourceId,
-    SourceStatus, Stage, Title, claim_opening,
+    ItemStatus, ModuleName, Note, NoteOrigin, Priority, QaOutcome, Rank, Reaction, Severity,
+    SourceId, SourceStatus, Stage, Title, claim_opening,
 };
 use yw_domain::member::Role;
 use yw_domain::message::{Author, Body, Importance, Recipients, SessionLabel, Subject};
@@ -145,6 +145,15 @@ pub struct PublishedFilter {
     /// The text every reference to an issue of a tracked repository starts with
     /// (`gh:acme/widgets#`).
     pub prefixes: BTreeSet<String>,
+}
+
+/// What the last check of an item came to, as it is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptQa {
+    /// The outcome.
+    pub outcome: QaOutcome,
+    /// The hold it put on the item for a person, while it stands.
+    pub waits: Option<Hold>,
 }
 
 /// Evidence given on an item, as it is kept.

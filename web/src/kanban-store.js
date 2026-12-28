@@ -10,7 +10,7 @@
 import { ASKS_MACHINE, OF_STEPS } from './kanban-asked.js';
 import { UNREAD, createBrief } from './kanban-brief.js';
 import { NOTHING_READ } from './kanban-changes-feed.js';
-import { hasOwnRunAtWork } from './kanban-cards.js';
+import { hasOwnRunAtWork } from './kanban-whose.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { nameIn } from './kanban-find-item.js';

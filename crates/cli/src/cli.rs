@@ -14,8 +14,8 @@ use yw_domain::escalation::EscalationReason;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{FileId, GrantId, MessageId, NoteId, ThreadId};
 use yw_domain::item::{
-    Environment, ExternalRef, ItemKey, ItemStatus, LinkKind, Priority, Reaches, Reaction, Severity,
-    SimilarAnswer, Stage, Title,
+    Environment, ExternalRef, ItemKey, ItemStatus, LinkKind, Priority, QaResult, Reaches, Reaction,
+    Severity, SimilarAnswer, Stage, Title,
 };
 use yw_domain::member::{DisplayName, ExternalLogin, Role};
 use yw_domain::message::{Importance, Subject};
@@ -116,6 +116,8 @@ pub enum Command {
     News(NewsArgs),
     /// Move a claimed work item's work to another stage, for a reason.
     Stage(StageArgs),
+    /// Record what the QA check of a work item came to: passed, failed or blocked.
+    Qa(QaArgs),
     /// Drop an open work item nobody will do, for a reason.
     Drop(ReasonArgs),
     /// Publish a work item in the project's tracker: open its issue now, under your own token.
@@ -574,6 +576,28 @@ pub struct StageArgs {
     /// otherwise.
     #[arg(long, value_parser = Stage::parse, value_delimiter = ',')]
     pub if_stage: Vec<Stage>,
+}
+
+/// `yw qa`.
+#[derive(Debug, Args)]
+pub struct QaArgs {
+    /// The item: its local id or its reference.
+    #[arg(value_parser = ItemKey::parse)]
+    pub key: ItemKey,
+    /// What the check came to: `passed`, `failed` or `blocked`.
+    #[arg(value_parser = QaResult::parse)]
+    pub result: QaResult,
+    /// What the check found, in one line.
+    #[arg(long)]
+    pub summary: String,
+    /// The commit that was checked: the pull request's own, not the one a build merged it into. Without
+    /// it, the same outcome told again is not taken for a new check.
+    #[arg(long, value_parser = CommitSha::parse)]
+    pub commit: Option<CommitSha>,
+    /// A person has to decide something: what, in one line. The item is held until somebody lifts the
+    /// hold or a newer outcome is recorded: say it again with each one while the question is open.
+    #[arg(long, value_name = "WHY")]
+    pub needs_person: Option<String>,
 }
 
 /// A work item and the reason of a change that takes nothing else.

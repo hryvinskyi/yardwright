@@ -982,7 +982,8 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   `Enter` alone once you choose so in *Settings*. This works for a run in a terminal too, with nothing listening.
   *Change it* and *Take it back* work until the run asks for your words. From then on they are among the steps. What you
   typed and did not send stays in sight. When the pull request waits for you, *Have it go on…* gives the agent your
-  words. For this the run's machine has to listen.
+  words. For this the run's machine has to listen. Once you complete or release the item, such an agent hears nothing
+  more, and *Put it away* removes what still waits for it.
 - **Remark on a line** it changed, under *Changes*: press the number of the line. From the keyboard, `Tab` goes from file
   to file, the up and down arrows from line to line, and `Enter` opens the remark. *Send to the agent* sends all your
   remarks as one message, each with its file, line and words; when something waits for the agent already, they are added
@@ -1269,7 +1270,8 @@ yw follow 12                                    # hear in yw news what others do
 yw news [--all] [--read]                        # unread news of the items you follow; --all adds what you read, --read marks what is shown
 yw link 12 40 follow_up                         # 12 is a follow_up of 40; same, sibling, twin, found_at and differs also
 yw unlink 12 40 follow_up --reason "unrelated after all"   # take a link back; a same link stays
-yw stage 12 in_review --reason "PR is up" [--if-stage claimed]   # move a claimed item between claimed, in_review and ready_for_qa
+yw stage 12 ready_for_qa --reason "ready to be checked" [--if-stage claimed]   # or back to claimed; in_review comes from yw claim review
+yw qa 12 passed --summary "Totals match" [--commit 3f2a91c] [--needs-person "<why>"]   # record a check: passed, failed or blocked
 yw drop 12 --reason "the customer withdrew it"  # give up an item nobody claimed
 yw publish 12                                   # open its issue in the project's tracker at once
 yw history 12 [--limit 20] [--cursor C]         # every change, who made it and why, newest first
@@ -1352,9 +1354,9 @@ yw admin slot force-release deploy:prod --reason "the release is cancelled"
 ```
 
 An item is named by its local id (`12`) or its reference (`gh:acme/widgets#42`). The same operations are the MCP tools
-`yw_item`, `yw_edit`, `yw_move`, `yw_hold`, `yw_lift`, `yw_note`, `yw_link`, `yw_unlink`, `yw_stage`, `yw_drop`,
-`yw_publish`, `yw_history`, `yw_search`, `yw_new` and `yw_tracker`. Setting a GitHub token is the person's own command
-and has no tool: `yw_tracker_token` only reports and clears it.
+`yw_item`, `yw_edit`, `yw_move`, `yw_hold`, `yw_lift`, `yw_note`, `yw_link`, `yw_unlink`, `yw_stage`, `yw_qa`,
+`yw_drop`, `yw_publish`, `yw_history`, `yw_search`, `yw_new` and `yw_tracker`. Setting a GitHub token is the person's own
+command and has no tool: `yw_tracker_token` only reports and clears it.
 
 `yw slot run` passes `SIGTERM` and `SIGHUP` to the command, waits for it, and records the signal as the release's
 exit; it exits with the command's status. Ctrl-C reaches the command from the terminal: the wrapper does not send it
@@ -1422,7 +1424,11 @@ drawn in one frame:
   *Checks* (the checks of a managed run are at work), *Review* (a pull request in review, or a run whose work another
   agent reviews), *Needs you* (work that waits for a person: a decision, an answer to an agent, the review of a run's
   pull request, what a run answered, or a run its machine holds up) and *QA*. Two shelves under the columns hold what is
-  held back, with the reason, and what was completed in the last 14 days, the latest 200 at most.
+  held back, with the reason, and what was completed in the last 14 days, the latest 200 at most, with older work whose
+  check still waits for a person.
+  Once a check is recorded (`yw qa`), the card says what it came to, in *QA* and wherever it goes from there. When that
+  check left something for a person to decide, the card says what, and offers first to lift that hold, unless another
+  member holds the item.
   From here you create an item, a subtask or a copy of
   an item, and change one: claim and release it, hold it and lift a hold, change its place in the queue, record a pull
   request on your claim, hand it to QA and take it back, edit it and drop it. You comment on it, quote and react to a
@@ -1444,7 +1450,8 @@ drawn in one frame:
   choice for all its tabs. *List* still shows the cards of a hidden column, and the board shows the column again while
   *Needs me* or a search finds a card in it.
   A card opens the item in a window over the board. There you also
-  change what the item is part of, its subtasks, what it waits for and its links, and you see its runs. Once a run opened
+  change what the item is part of, its subtasks, what it waits for and its links, and you see its runs and the last
+  check of its work: what it came to and what it found, who recorded it and when, and whether the work changed since. Once a run opened
   its pull request, the story of the change stands above them: why it is made, what it brings, what was checked and
   where the pull request stands. The team reads it when the run may
   [describe its work](docs/operations.md#describe-the-work-in-the-pull-request). Only you see there why a run of yours
@@ -1467,8 +1474,8 @@ drawn in one frame:
   an agent's question calls you on every page. An alert never names the item.
 - **Agents** (`/ui/agents`): the agents of the project's managed runs, in their office. Each is named after its item and
   is in the room its work puts it in: *Working*, *Checks*, *Review* (with another agent beside it while that one reviews
-  the work), *Needs you* (it waits for its person, or its machine went silent) or *Resting* (its run was stopped, was
-  merged or answered, or its item waits for QA). When a run goes on, its agent walks to the next room;
+  the work), *Needs you* (it waits for its person, its machine went silent, or a check of its work left something for a
+  person to decide) or *Resting* (its run was stopped, was merged or answered, or its item waits for QA or was checked). When a run goes on, its agent walks to the next room;
   when the item is completed or released, it leaves. The list beside the office says the
   same in words: the item, how the run stands, when it started and whose it is. For your own runs it also says what the
   agent does now and names the helpers it has at work; no other member sees that. A name leads to what the agent did,

@@ -77,6 +77,7 @@ fn answer(notes: Vec<NoteView>, evidence: Vec<EvidenceView>) -> ItemAnswer {
             link: None,
             holds: Vec::new(),
             holds_left_out: 0,
+            qa: None,
             pull_requests: Vec::new(),
             pull_requests_left_out: 0,
             parent: None,

@@ -65,6 +65,8 @@ function HoldStep({ kanban, card, hold }) {
  */
 export function Waits({ kanban, item, card, writable, now }) {
   const areas = card?.reasons.filter((reason) => reason.kind === 'area') ?? [];
+  // Nothing keeps finished work back but what its check left for a person.
+  const canStep = (/** @type {import('./kanban-references.js').Hold} */ hold) => card?.done === null || hold.id === item.qa?.hold;
   if (item.holds.length + item.waitsFor.length + areas.length === 0) {
     return null;
   }
@@ -91,7 +93,7 @@ export function Waits({ kanban, item, card, writable, now }) {
             h(When, { at: hold.set, now }),
           ),
         ),
-        writable && card !== null && card.done === null ? h(HoldStep, { kanban, card, hold }) : null,
+        writable && card !== null && canStep(hold) ? h(HoldStep, { kanban, card, hold }) : null,
       )),
       item.waitsFor.map((blocker) => h(RelatedRow, {
         key: `item-${blocker.id}`,

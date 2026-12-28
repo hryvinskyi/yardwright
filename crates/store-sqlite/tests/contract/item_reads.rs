@@ -7,7 +7,7 @@ use super::*;
 
 use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::records::{GivenEvidence, PublishedFilter, QueueFilter, QueuePosition, SourceKey};
-use yw_domain::event::{PrMerged, ReviewStarted};
+use yw_domain::event::{PrMerged, PrReported, ReviewStarted};
 use yw_domain::ids::HoldId;
 use yw_domain::item::{
     Evidence, EvidenceDigest, Hold, HoldKind, HoldText, ItemState, Listed, NeedsPerson, Severity,
@@ -356,6 +356,16 @@ async fn an_items_computed_links_are_the_pull_requests_reported_for_it_and_its_f
             pr: pr("acme/widgets#7"),
             delivered: Some(true),
         }),
+        EventKind::ReviewStarted(ReviewStarted {
+            item: SECOND,
+            member: BOB,
+            prs: BTreeSet::from([pr("acme/widgets#9"), pr("acme/widgets#10")]),
+        }),
+        EventKind::PrDropped(PrReported {
+            item: SECOND,
+            member: BOB,
+            pr: pr("acme/widgets#10"),
+        }),
     ] {
         tx.append_event(A, at(20), &kind).await.unwrap();
     }
@@ -367,14 +377,33 @@ async fn an_items_computed_links_are_the_pull_requests_reported_for_it_and_its_f
     tx.commit().await.unwrap();
 
     let mut tx = store.begin().await.unwrap();
-    let links = tx.computed_links(A, FIRST).await.unwrap();
+    let of_first = [
+        ReportedPr::new(pr("acme/widgets#7"), PrState::Merged),
+        ReportedPr::new(pr("acme/widgets#8"), PrState::Open),
+    ];
+    let of_second = [ReportedPr::new(pr("acme/widgets#9"), PrState::Open)];
+    let asked = BTreeSet::from([FIRST, SECOND, THIRD]);
     assert_eq!(
-        links.pull_requests,
-        [
-            ReportedPr::new(pr("acme/widgets#7"), PrState::Merged),
-            ReportedPr::new(pr("acme/widgets#8"), PrState::Open),
-        ]
+        tx.pull_requests_of(A, &asked).await.unwrap(),
+        BTreeMap::from([(FIRST, of_first.to_vec()), (SECOND, of_second.to_vec())]),
+        "each item has its own, and one with none is left out"
     );
+    assert_eq!(
+        tx.pull_requests_of(B, &asked).await.unwrap(),
+        BTreeMap::new()
+    );
+    for (project, asked, is_one) in [
+        (A, "acme/widgets#7", true),
+        (A, "acme/widgets#9", true),
+        (A, "acme/widgets#1", false),
+        (A, "acme/widgets#10", false),
+        (B, "acme/widgets#7", false),
+    ] {
+        let found = tx.is_an_items_pull(project, &pr(asked)).await.unwrap();
+        assert_eq!(found, is_one, "{asked} in {project:?}");
+    }
+    let links = tx.computed_links(A, FIRST).await.unwrap();
+    assert_eq!(links.pull_requests, of_first);
     assert_eq!(links.footprints, [api]);
     let none = tx.computed_links(A, THIRD).await.unwrap();
     assert!(none.pull_requests.is_empty() && none.footprints.is_empty());

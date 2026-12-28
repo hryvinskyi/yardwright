@@ -20,6 +20,7 @@ use crate::ui::files::file_href;
 use crate::ui::item::history::HistoryView;
 use crate::ui::item::holds::{HoldRow, short};
 use crate::ui::item::links::LinkRow;
+use crate::ui::item::qa::QaRow;
 use crate::ui::item::relations::{BlockerRow, RelatedRow};
 use crate::ui::links::{
     AreaView, BranchView, LinkContext, LinkedText, PersonView, PullRequestView, TicketView,
@@ -46,6 +47,8 @@ pub(in crate::ui) struct ItemPageView {
     pub title_text: String,
     /// The stage, in words.
     pub stage: &'static str,
+    /// What the last check of its work came to, when it was checked.
+    pub qa: Option<QaRow>,
     /// The item as a ticket.
     pub ticket: TicketView,
     /// Who holds it, or where it stands when nobody does.
@@ -297,6 +300,7 @@ impl ItemPageView {
             title_text: state.title.as_str().to_owned(),
             title,
             stage: stage_words(state.stage),
+            qa: (context.qa.as_ref()).map(|outcome| QaRow::of(outcome, links, now)),
             ticket: TicketView::of(state.id, state.external_ref.as_ref(), links),
             claim: claim_line(state.status, claim, state.id, now),
             published: context

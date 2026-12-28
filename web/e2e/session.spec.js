@@ -13,7 +13,7 @@ import { expect, test } from './fixtures.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { heardWords, runOn, sayToRun, sendSteps, startRun, takeWords, tellChanges } from './yw-api.js';
+import { completeItem, heardWords, runOn, sayToRun, sendSteps, startRun, takeWords, tellChanges } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
 
@@ -199,7 +199,15 @@ test('the agent is told something, which is changed until it hears it, and is th
   await field.press('ControlOrMeta+Enter');
   await expect(tell).toContainText('The agent hears it once you have the run go on.');
   await tell.getByRole('button', { name: 'Have it go on…' }).click();
-  await expect(page.getByRole('dialog', { name: /go on$/ })).toContainText('what you told it, in the same pull request');
+  const form = page.getByRole('dialog', { name: /go on$/ });
+  await expect(form).toContainText('what you told it, in the same pull request');
+
+  await completeItem(yw.url, yw.adminToken, seeded.queued);
+  await expect(form).toContainText('The item is completed, so its run is asked for nothing more.');
+  await page.keyboard.press('Escape');
+  await expect(tell).toContainText('The run has no claim on the item any more, so its agent does not hear this.');
+  await tell.getByRole('button', { name: 'Put it away' }).click();
+  await expect(tell).toHaveCount(0);
 });
 
 test('what is being typed when other words come from elsewhere stays in sight, and goes with them', async ({ page, yw }) => {

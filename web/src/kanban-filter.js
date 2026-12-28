@@ -4,9 +4,9 @@
  * query, so a filtered board can be reloaded, shared and gone back to.
  */
 
-import { personOf } from './kanban-cards.js';
 import { COLUMNS_VIEW, layoutOf } from './kanban-list.js';
 import { needsViewer } from './kanban-next-steps.js';
+import { personOf } from './kanban-whose.js';
 
 /**
  * What narrows the board; an empty text narrows nothing.

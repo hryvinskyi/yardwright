@@ -5,7 +5,7 @@
  * list is arranged, or which columns there are.
  */
 
-import { personOf } from './kanban-cards.js';
+import { personOf } from './kanban-whose.js';
 import { ColumnsChoice } from './kanban-columns-choice.js';
 import { PRIORITIES, addressOf, isAmong, narrows, pressed } from './kanban-filter.js';
 import { COLUMNS_VIEW, GROUPS, SORTS, groupWords, sortWords } from './kanban-list.js';

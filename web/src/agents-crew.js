@@ -6,8 +6,10 @@
  */
 
 import { nameOf, numberOf } from './agent-names.js';
-import { hasRun, isMine, isSilent, isStuck, waitOn, workLabel } from './kanban-card-work.js';
-import { SILENT, isAtWork } from './kanban-runs.js';
+import {
+  decision, hasRun, isLeftToPerson, isMine, isSilent, isStuck, reasonText, waitOn, workLabel,
+} from './kanban-card-work.js';
+import { SILENT, UNDECIDED, isAtWork } from './kanban-runs.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').RunTag} RunTag */
@@ -27,7 +29,7 @@ import { SILENT, isAtWork } from './kanban-runs.js';
  * @property {Want | null} wants `null` for one at work, and for one whose question is answered until its
  *   run reads the answer
  * @property {boolean} silent whether it stands still because its machine is gone: nothing was heard of
- *   its work for long
+ *   its work for long, and the work is not finished
  * @property {boolean} calls whether it waits for the viewer
  * @property {boolean} reviewed whether another agent reviews its work now
  * @property {boolean} mine whether the viewer runs it
@@ -61,10 +63,26 @@ const OF_COLUMN = Object.freeze({
 /** The ends of a run after which its person decides what comes next. @type {ReadonlySet<import('./kanban-runs.js').RunState>} */
 const LEFT_OPEN = new Set(/** @type {const} */ (['failed', 'rejected']));
 
+/** Whether the work on a card is finished as far as its agent goes: it is checked, or done. @param {Card} card */
+const isFinished = ({ column }) => OF_COLUMN[column] === 'resting';
+
+/** Whether nothing more happens in the run on a card. @param {Card} card */
+const isOver = ({ run }) => run !== null && !isAtWork(run.standing);
+
+/**
+ * Whether what the last check left to a person is all there is to say of an agent: its work is finished,
+ * nobody holds its item any more, or its run is over.
+ * @param {Card} card
+ */
+const waitsAfterCheck = (card) => isLeftToPerson(card) && (card.claim === null || isFinished(card) || isOver(card));
+
 /** @param {Card} card @returns {Place} */
 function placeOf(card) {
   const { column, run } = card;
-  if (column === 'qa' || column === 'history') {
+  if (isLeftToPerson(card)) {
+    return 'needs_you';
+  }
+  if (isFinished(card)) {
     return 'resting';
   }
   if (run !== null && !isAtWork(run.standing)) {
@@ -77,24 +95,48 @@ function placeOf(card) {
 const ASKS = Object.freeze({ waiting_for_answer: 'answer', waiting_for_person: 'look', decision: 'help' });
 
 /**
- * What an agent that is with its person wants of them; one that neither asks nor shows its work needs
- * a way out. Whether a question is answered is told of the viewer's own runs alone.
+ * What an agent that is with its person wants of them; one that neither asks nor shows its work, or that
+ * waits with what the check of its work left to decide, needs a way out. Whether a question is answered
+ * is told of the viewer's own runs alone.
  * @param {Card} card
  * @returns {Want | null}
  */
 function wantOf(card) {
-  const wait = isStuck(card) ? null : waitOn(card);
+  const wait = isFinished(card) || isStuck(card) || waitsAfterCheck(card) ? null : waitOn(card);
   const want = wait === null ? 'help' : ASKS[wait];
   return want === 'answer' && isMine(card) && !card.question ? null : want;
 }
 
 /**
  * How the work of an agent stands, in the words of its card. In place of what a silent one was at,
- * which the card says too, it is that nothing is heard of it.
+ * which the card says too, it is that nothing is heard of it. Once the agent has nothing more to do, it is
+ * what the check of its work came to, while that is so or somebody has to decide about it.
  * @param {Agent} agent
  * @returns {import('./kanban-runs.js').Label}
  */
-export const labelOf = ({ silent, card }) => (silent ? SILENT : workLabel(card));
+export function labelOf({ silent, card }) {
+  if (silent) {
+    return SILENT;
+  }
+  const { qa } = card;
+  const isChecked = isFinished(card) && qa?.standing === 'current';
+  return qa !== null && (isChecked || waitsAfterCheck(card)) ? qa.label : workLabel(card);
+}
+
+/**
+ * What a person has to decide before the work of an agent goes on, in the words of its card; `null` when
+ * nothing waits for a decision.
+ * @param {Agent} agent
+ * @returns {string | null}
+ */
+export function whyOf(agent) {
+  if (agent.place !== 'needs_you') {
+    return null;
+  }
+  const { card } = agent;
+  const hold = isLeftToPerson(card) || labelOf(agent) === UNDECIDED ? decision(card) : null;
+  return hold === null ? null : `It ${reasonText({ kind: 'hold', hold, question: false })}`;
+}
 
 /**
  * The colours the agents wear: each keeps the one it had, and a new one takes the colour fewest of
@@ -172,7 +214,7 @@ export function crewOf(cards, before) {
         colour: colours.get(id) ?? 1,
         place,
         wants,
-        silent: place === 'needs_you' && isSilent(card),
+        silent: place === 'needs_you' && !isFinished(card) && isSilent(card),
         calls: mine && wants !== null,
         reviewed: place === 'review' && run?.standing.state === 'reviewing',
         mine,

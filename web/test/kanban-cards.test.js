@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { opensIssue, parseBoard } from '../src/kanban-cards.js';
+import { parseBoard } from '../src/kanban-cards.js';
 import { ContractError } from '../src/shape.js';
 
 const FORMS = {
@@ -50,18 +50,10 @@ test('an answer of another shape is refused, naming where it differs', () => {
     [{ created: { iso: 'long ago' } }, '$.cards[0].created.iso'],
     [{ parent: { id: 40, title: 'Refunds' } }, '$.cards[0].parent.ticket'],
     [{ subtasks: { done: 2 } }, '$.cards[0].subtasks.of'],
+    [{ qa: { words: 'QA passed', tone: 'merry' } }, '$.cards[0].qa.tone'],
     [{ done: { by: { handle: 'bob', initials: 'BO', colour: 2, href: '/ui/claims' }, at: { iso: 'yesterday' } } }, '$.cards[0].done.at.iso'],
   ];
   for (const [over, path] of broken) {
     assert.throws(() => parseBoard(body(over)), (error) => error instanceof ContractError && error.message.includes(path), path);
   }
-});
-
-test('an issue opens by itself for the severities the project publishes, or for every item', () => {
-  const severe = { always: false, severities: ['S1', 'S2'] };
-  assert.equal(opensIssue(severe, 'S2'), true);
-  assert.equal(opensIssue(severe, 'S3'), false);
-  assert.equal(opensIssue(severe, ''), false);
-  assert.equal(opensIssue({ always: true, severities: [] }, ''), true);
-  assert.equal(opensIssue(null, 'S1'), false, 'the project writes to no tracker');
 });

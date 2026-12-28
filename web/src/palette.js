@@ -19,7 +19,7 @@ import { isTyped } from './key-taken.js';
 import { matching } from './palette-commands.js';
 import { commandRows } from './palette-commands-view.js';
 import { standIn } from './region-swap.js';
-import { findRegion } from './regions.js';
+import { findRegion } from './region-on-page.js';
 import { next } from './palette-keys.js';
 import { offered } from './palette-offer.js';
 import { createPaletteSearch } from './palette-search.js';
@@ -30,7 +30,7 @@ const RAIL_INPUT = 'form[data-search] input[name="q"]';
 /**
  * What the palette is given.
  * @typedef {object} PaletteDeps
- * @property {import('./regions.js').FetchRegions} fetchRegions
+ * @property {import('./region-answer.js').FetchRegions} fetchRegions
  * @property {() => readonly import('./palette-commands.js').Command[]} commands what can be done on the
  *   page now
  * @property {() => void} onSignedOut called when the session turns out to have ended

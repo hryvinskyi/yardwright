@@ -11,8 +11,8 @@ use crate::api::{
     AddDependency, CreatedItem, DependencyChange, Dropped, EditRequest, Edited, History,
     HoldRecorded, HoldRequest, Item, ItemDetail, ItemFilter, Items, ItemsPage, ItemsQuery, Lifted,
     LinkRequest, Linked, ListedItem, MoveRequest, Moved, NewItem, NoteRequest, Noted, PageRequest,
-    Published, ReadyList, ReasonRequest, SearchFound, SearchRequest, StageRequest, Staged,
-    UnlinkRequest, Unlinked,
+    Published, QaRecorded, QaRequest, ReadyList, ReasonRequest, SearchFound, SearchRequest,
+    StageRequest, Staged, UnlinkRequest, Unlinked,
 };
 use crate::error::ClientError;
 
@@ -183,6 +183,21 @@ impl Client {
                 .json(stage),
         )
         .await
+    }
+
+    /// `POST /v1/items/{id}/qa`: records what a check of the item's work came to.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that records no checks; `qa_not_accepted` for an
+    /// open or dropped item; [`ClientError`].
+    pub async fn tell_qa(&self, id: ItemId, qa: &QaRequest) -> Result<QaRecorded, ClientError> {
+        let answer = self
+            .send_repeatable(
+                self.request(Method::POST, &format!("/v1/items/{id}/qa"))
+                    .json(qa),
+            )
+            .await;
+        self.newer_route(answer)
     }
 
     /// `POST /v1/items/{id}/drop`: drops an open item, for a reason.

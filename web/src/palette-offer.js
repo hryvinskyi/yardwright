@@ -13,7 +13,7 @@
 /**
  * What to do with the answer to the current query: end the session, show the results region, or
  * clear what is listed, since an answer that is not the region cannot stand in for its hits.
- * @param {import('./regions.js').RegionsAnswer} answer
+ * @param {import('./region-answer.js').RegionsAnswer} answer
  * @returns {Offer}
  */
 export function offerFor(answer) {

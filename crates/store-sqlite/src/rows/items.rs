@@ -7,10 +7,12 @@ use sqlx::sqlite::SqliteRow;
 
 use yw_app::ports::{ItemRows, StoreResult};
 use yw_app::records::{ItemFilter, ItemRecord};
-use yw_domain::ids::{ItemId, MemberId, ProjectId};
+use yw_domain::commit::CommitSha;
+use yw_domain::ids::{HoldId, ItemId, MemberId, ProjectId};
 use yw_domain::item::{
-    EvidenceDigest, ExternalRef, Hold, ItemRepository, ItemState, ItemStatus, Listed, Priority,
-    Rank, Severity, SourceId, SourceStatus, Stage, Summary, Title,
+    EvidenceDigest, ExternalRef, Hold, HoldText, ItemRepository, ItemState, ItemStatus, Listed,
+    Priority, QaOutcome, QaReport, QaResult, QaSummary, Rank, Severity, SourceId, SourceStatus,
+    Stage, Summary, Title,
 };
 use yw_domain::member::ExternalLogin;
 use yw_domain::repo::{RemoteUrl, RepoId};
@@ -24,6 +26,24 @@ macro_rules! columns {
     () => {
         "id, external_ref, title, status, repo, remote, areas_hint, priority, source_status, \
          closed, source, created_by, tracker_author, created_at"
+    };
+}
+
+/// The columns an outcome of a check is read from. Each has a name no column of `items` has, so that
+/// they are read beside an item's.
+macro_rules! qa_columns {
+    () => {
+        "qa_result, qa_commit, qa_summary, qa_needs_person, qa_hold, qa_told_by, qa_told_at, \
+         qa_went_back"
+    };
+}
+pub(super) use qa_columns;
+
+/// The items, each beside what the last check of its work came to, when it had one.
+macro_rules! items_checked {
+    () => {
+        " FROM items LEFT JOIN item_qa \
+         ON item_qa.project_id = items.project_id AND item_qa.item_id = items.id"
     };
 }
 
@@ -74,8 +94,10 @@ fn item(row: &SqliteRow) -> StoreResult<ItemRecord> {
 pub(super) const STATE: &str = concat!(
     "SELECT ",
     columns!(),
-    ", severity, module, environment, work_type, summary, rank, stage, parent \
-     FROM items WHERE project_id = ?1 AND id = ?2"
+    ", severity, module, environment, work_type, summary, rank, stage, parent, ",
+    qa_columns!(),
+    items_checked!(),
+    " WHERE items.project_id = ?1 AND id = ?2"
 );
 
 /// The statement that reads a project's items (`?1`) as their aggregate holds them, in queue
@@ -86,8 +108,10 @@ pub(super) const STATE: &str = concat!(
 pub(super) const QUEUE: &str = concat!(
     "SELECT ",
     columns!(),
-    ", severity, module, environment, work_type, summary, rank, stage, parent FROM items \
-     WHERE project_id = ?1 \
+    ", severity, module, environment, work_type, summary, rank, stage, parent, ",
+    qa_columns!(),
+    items_checked!(),
+    " WHERE items.project_id = ?1 \
      AND (?2 IS NULL OR stage IN (SELECT value FROM json_each(?2))) \
      AND (?3 IS NULL OR module = ?3) \
      AND (?4 IS NULL OR severity = ?4) \
@@ -101,6 +125,26 @@ pub(super) const QUEUE: &str = concat!(
      AND (?12 IS NULL OR parent = ?12) \
      ORDER BY rank, id LIMIT ?9"
 );
+
+/// What the last check came to, read from [`qa_columns`]; `None` beside an item that had none.
+pub(super) fn qa_outcome(row: &SqliteRow) -> StoreResult<Option<QaOutcome>> {
+    let f = Fields::of(row, "item_qa");
+    let Some(result) = f.opt_parse("qa_result", QaResult::parse)? else {
+        return Ok(None);
+    };
+    Ok(Some(QaOutcome {
+        report: QaReport {
+            result,
+            commit: f.opt_parse("qa_commit", CommitSha::parse)?,
+            summary: f.parse("qa_summary", QaSummary::parse)?,
+            needs_person: f.opt_parse("qa_needs_person", HoldText::parse)?,
+        },
+        hold: f.opt_number("qa_hold")?.map(HoldId),
+        by: MemberId(f.number("qa_told_by")?),
+        at: f.time("qa_told_at")?,
+        went_back: f.flag("qa_went_back")?,
+    }))
+}
 
 /// An item read with [`STATE`], with the holds and evidence digests read beside it.
 pub(super) fn state(
@@ -134,6 +178,7 @@ pub(super) fn state(
         holds,
         stage: f.parse("stage", Stage::parse)?,
         evidence,
+        qa: qa_outcome(row)?,
     })
 }
 

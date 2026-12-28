@@ -15,6 +15,7 @@ pub(super) fn item_status(refused: &ItemError) -> StatusCode {
         | ItemError::ItemNotOpen { .. }
         | ItemError::InvalidStageMove { .. }
         | ItemError::EvidenceNotAccepted { .. }
+        | ItemError::QaNotAccepted { .. }
         | ItemError::HoldAlreadyMet { .. }
         | ItemError::LinkStays => StatusCode::CONFLICT,
         ItemError::StageMismatch { .. } => StatusCode::INTERNAL_SERVER_ERROR,
@@ -32,6 +33,8 @@ pub(super) fn item_status(refused: &ItemError) -> StatusCode {
         | ItemError::EvidenceDigest
         | ItemError::Environment
         | ItemError::HoldText
+        | ItemError::QaResult
+        | ItemError::QaSummary
         | ItemError::Milestone
         | ItemError::LinkKind
         | ItemError::SimilarAnswer

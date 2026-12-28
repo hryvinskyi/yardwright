@@ -33,15 +33,16 @@ members `alice` and `bob`.
   environment and work type take, so `GET /v1/me` serves it the settings without them. Every
   other caller gets them whole. A client older than 0.8.0 (a pre-release of 0.8.0 reads them) cannot read that an
   item's parent changed, that a link was taken back, that a note was changed or deleted or that a file was attached or
-  removed, so `GET /v1/items/{id}/history` serves it a page without these events and without the change of a parent in the others.
+  removed, or what a check of an item's work came to, so `GET /v1/items/{id}/history` serves it a page without these events
+  and without the change of a parent in the others.
 - **Retries.** The `yw` command line, run by a person, gives each sending of a request 5 seconds to connect and 20
   seconds in all, so a request sent once more may take up to 40 seconds. Two kinds of request are sent once more. A read
   (`GET`) is, when its connection timed out opening or was reset. The changes in the list below are, only when the
   connection timed out opening, so that nothing reached the server:
   - registering a session, applying the settings, and revoking a token;
   - acknowledging a message, following an item or ending that, and marking news as read;
-  - creating an item named by a reference, narrowing a claim, moving an item's stage, giving evidence, adding or removing
-    a dependency, and adding or taking back a link;
+  - creating an item named by a reference, narrowing a claim, moving an item's stage, recording what a check came to,
+    giving evidence, adding or removing a dependency, and adding or taking back a link;
   - what a run asks and hands over (its question, its review), and what the machine that listens for runs says (that it
     listens or stops, that it took or ended a start asked for);
   - filing a comment or a label for the tracker, removing your tracker token or a notification channel, removing a file,
@@ -125,7 +126,7 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_asks`, `run_words_wait`, `run_words_heard`, `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `project_moved` (`moved_to` when the address is known) |
+| `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_asks`, `run_words_wait`, `run_words_heard`, `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `project_moved` (`moved_to` when the address is known) |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large`, `file_too_large` (`limit`, in bytes) |
 | `415` | `unsupported_media_type` |
@@ -187,6 +188,7 @@ cause of an internal failure and answers `internal`.
 | `GET /v1/run-questions` | people | The questions of your runs that hold their items, with the answers given. |
 | `POST /v1/run-questions/{item}/{run}/{turn}/answer` | people | Answer a question of your run. |
 | `POST /v1/items/{id}/stage` | people | Move a claimed item's work to another stage, for a reason. |
+| `POST /v1/items/{id}/qa` | people | Record what a check of an item's work came to. |
 | `POST /v1/items/{id}/drop` | people | Drop an open item nobody will do, for a reason. |
 | `POST /v1/items/{id}/publish` | people | Open the item's issue in the project's tracker now, under your own token. |
 | `POST /v1/items/{id}/evidence` | people | Give evidence to a completed item. |
@@ -742,6 +744,8 @@ that would be larger than 16 KiB holds fewer items and says `"shrunk": true`.
     "summary": "Refunds round half-cents down.", "link": "https://github.com/acme/widgets/issues/42",
     "holds": [{ "id": 3, "kind": "needs_person", "text": "Finance decides the rule", "set_at": "…" }],
     "holds_left_out": 0,
+    "qa": { "result": "blocked", "commit": "3f2a91c", "summary": "The invoice shows two addresses",
+            "needs_person": "Finance decides the rule", "hold": 3, "by": "bob", "at": "…", "standing": "current" },
     "pull_requests": [{ "pr": "acme/widgets#7", "state": "merged", "merge_commit": "2222…", "deployed_to": ["staging"] },
                       { "pr": "acme/widgets#8", "state": "open" }],
     "pull_requests_left_out": 0,
@@ -772,7 +776,9 @@ that would be larger than 16 KiB holds fewer items and says `"shrunk": true`.
 
 `item` and `claim` keep every key they have always had. `digest`, 64 hexadecimal digits, changes with the title, the
 summary, the areas and the files of the item itself, and with nothing else. A hold's `kind` is `until_item` (with `item` and `reaches`,
-`merged` or `deployed:<environment>`), `until_commit` (`repo`, `commit`, `environment`) or `needs_person`. A pull
+`merged` or `deployed:<environment>`), `until_commit` (`repo`, `commit`, `environment`) or `needs_person`. `qa` is what the
+last check of the item's work came to, in the shape of `outcome` in the answer of `POST /v1/items/{id}/qa`, or `null`
+when none was recorded; it is never left out to fit the size of the answer. A pull
 request is `open` until it is reported merged or closed. In a project that reads its tracker, a merged one gains
 `merge_commit` once the ingest has read it from GitHub, and `deployed_to` names the environments a successful deployment
 of a commit containing it reached; both are worked out when the item is read, and left out while there is none. `parent`
@@ -967,7 +973,8 @@ other item the event names, as in a link. `more` says that there is older news t
 an event of one of these kinds, and no other event of the item's history is: `claimed`, `taken_over`, `released`,
 `force_released`, `released_stale`, `completed`, `completed_by_merge`, `completed_by_close`, `item_reopened`,
 `item_updated`, `item_changed`, `item_dropped`, `stage_changed`, `review_started`, `review_ended`, `hold_set`,
-`hold_lifted`, `note_added`, `file_attached`, `linked`, `unlinked`, `dependency_added` and `dependency_removed`.
+`hold_lifted`, `qa_told`, `note_added`, `file_attached`, `linked`, `unlinked`, `dependency_added` and
+`dependency_removed`.
 
 `POST /v1/news/read`, body `{ "through": 815 }` or `{ "events": [812] }`, marks news as read and answers `{}`: all of it
 up to that event, or those events alone, 100 at most. Send the `through` a list answered, so that nothing that came
@@ -979,6 +986,48 @@ work to `ready_for_qa` or back to `claimed`; another stage, `in_review` included
 item reaches `in_review` only when a pull request is recorded for review. The claim's own state stays as it is. With
 `"only_from": ["in_review"]` the move is made only from one of those stages: an item at another stays where it is, and
 the answer says so with `from` equal to `to`. It answers `{ "item": 42, "from": "claimed", "to": "ready_for_qa" }`.
+
+`POST /v1/items/{id}/qa` records what a check of an item's work came to:
+
+```json
+{ "result": "blocked", "commit": "3f2a91c", "summary": "The invoice shows two addresses",
+  "needs_person": "Which address should the invoice show?" }
+```
+
+`result` is `passed`, `failed` or `blocked`. `summary` says what the check found, in one line of 1 to 280 characters.
+`commit`, optional, names what was checked by 4 to 64 hexadecimal digits: give the head commit of the pull request, not
+the commit a build merged it into, which counts as another commit. `needs_person`, optional with any result, says what
+a person has to decide, in one line of 1 to 200 characters. A claimed item takes an outcome at any stage, and so does a
+done one; an open or dropped item is `qa_not_accepted` (`409`). A field that is missing or against its rule is
+`invalid_request` with `details.field`; an unknown field is `invalid_json`.
+
+It answers `201`:
+
+```json
+{ "item": 42, "existing": false,
+  "outcome": { "result": "blocked", "commit": "3f2a91c", "summary": "The invoice shows two addresses",
+               "needs_person": "Which address should the invoice show?", "hold": 71, "by": "bob",
+               "at": "2026-03-02T09:00:00Z", "standing": "current" } }
+```
+
+- An outcome moves no stage, completes no claim and closes nothing. Move the stage or complete the item with their own
+  routes.
+- With `needs_person`, the item gets a `needs_person` hold with that text. `hold` is its id while it stands and `null`
+  once it is lifted; a person answers it by lifting it (`DELETE /v1/items/{id}/holds/{hold}`).
+- The item shows the newest outcome, and its history keeps every one. A newer outcome also lifts the hold the one before
+  put on the item, if that still stands. Other holds stay.
+- The same outcome told again by the same member (`result`, `commit`, `summary` and `needs_person`) records nothing and
+  answers `200` with `"existing": true`. After the work went back, or after the hold it put was lifted, it is another
+  check and answers `201`. Naming the commit keeps a later check apart from a repeat.
+- `standing` says whether the outcome still speaks of the work. `went_back`: after it was told, the work went back to
+  `claimed`, because the item was claimed or reopened, its review ended or its stage was moved there; a takeover or a
+  renewal does not count. `other_commit`: yw knows the head commit of a pull request of the item that is open, or was
+  merged after the outcome was told, and `commit` is the head of none of its open and merged ones; an abbreviated name
+  matches the full one. It holds for completed work too. `current`: neither. An outcome told once every pull request was
+  merged is taken at its word: the commit that was deployed and checked holds them. A hold stays whatever the standing,
+  until it is lifted.
+- It is one news, `qa_told`, to each follower of the item but its author (`GET /v1/news`). yw sends it to no outside
+  channel.
 
 `POST /v1/items/{id}/drop`, body `{ "reason": "nobody needs it" }`, drops an open item and answers `{ "item": 42 }`.
 An item somebody holds is `claimed_item_cannot_be_dropped` (`409`); a closed one is `item_not_open`.
@@ -2674,6 +2723,7 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `item_dropped` | `item`, `by`, `into` (the older item a `same` link dropped it into; else `null`), `reason` (a member's own drop; else `null`) |
 | `stage_changed` | `item`, `by`, `reason`, `from`, `to`, `from_tracker` (`true` when yw took the stage from the tracker's board with the token of `by`, who did not move it here; absent otherwise, and from an event stored before 0.8.0) |
 | `evidence_given` | `item`, `by`, `digest` |
+| `qa_told` | `item`, `by`, `result`, `commit` (`null` when none was named), `summary`, `needs_person` (`null` when nobody has to decide anything), `hold` (the hold put on the item for it; else `null`), `lifted` (the hold of the outcome before, lifted with it; else `null`). No `hold_set` or `hold_lifted` is appended for either hold |
 | `item_published` | `item`, `reference` (the issue the item got) |
 | `dependency_added`, `dependency_removed` | `item`, `blocked_by`, `by` |
 | `acked` | `thread`, `message`, `by` |
@@ -2701,6 +2751,7 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `hook_reported` | `member`, `host`, `day`, `counts`, `durations` (the day's report as its machine sent it) |
 | `feedback_given` | `member`, `about` (`{"kind": "false_refusal", "refusal", "tally"}` or `{"kind": "conflict", "repo", "area"}`), `reason` |
 | `pr_state_reported` | `pr`, `mergeable` |
+| `pr_head_changed` | `pr`, `head`: the commit an open or merged pull request of an item is at, when the tracker answers another one than yw knew. It is told after the item is completed too |
 | `worktree_taken` | `member` (whose pool), `host`, `worktree`, `holder` (`session`, `agent`), `purpose` |
 | `worktree_released` | as `worktree_taken`, and `cause` (`released`, `silent`, `session_ended`, `member_removed`), `by` (the admin who ended another member's hold or removed the member; else `null`) |
 | `run_moved` | `run`, `member` (who runs it), `items` (the one it was started for first), `state`, `held_up` |
@@ -3246,8 +3297,8 @@ with the same browser since, it is answered `401`, and the page says that its se
 
 | Route | Answers |
 |---|---|
-| `GET /ui/api/kanban` | The board: the open items and those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), each with its column, its claim, the run that works or last worked under that claim (`run`: its key, `state`, `held_up`, `round`, `checks`, `pipeline`, `machine`, when it `started`, and how much it `changed`: `files`, `added` and `removed`, `null` when its machine did not say; or `null`), what holds it back, its `place` in the queue (a number, whoever holds it: the smaller is sooner), when it was `created`, the item it is part of (`parent`) and how many of its subtasks are done (`subtasks`: `done` and `of`, or `null`), and what a form needs (`forms`: areas, repositories, modules, environments, work types and severities). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. The `machine` of a run is its `id` and `host`; it is `null` for a run of another member and for one whose machine did not say which it is. The `pipeline` of a run is where it stands in its pipeline, as `PUT /v1/runs/{run}` takes it; every member sees it, and it is `null` for a run that follows the usual order. On an item nobody claimed, `run` is a run that is being made ready, with its `runner`: the `holder` and whether it is the viewer (`mine`). |
-| `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them, whether the viewer follows it (`following`), all the files of it and of each note, each with its address (`href`) and whether the viewer may remove it (`may_remove`), the `digest` of its title, description, areas and own files, which a request to start a run names, and all its `runs`, the one started last first: each as on a card, `pipeline` and `machine` included, with its `holder`, `started_at` and `ended_at`, the `story` of its change (as `PUT /v1/runs/{run}` takes it, with `more_checks` and `shared` always there, `why` `null` when none was told, and `pull` with its links; `null` when there is none or the viewer may not read it. A picture in its `views` has `width`, `height`, `commit` and either its `address` or why the server does not have it, `missing`: `awaited` (its machine did not send it yet), `no_room` or `old` (it was deleted at its date). `before` is `null` when there is none, and `after` without a picture is `{ "reason": "…" }`), and, when the viewer runs it (`mine`), `reason`, `spending` (as `PUT /v1/runs/{run}` takes it, `null` when its machine did not say) and `steps`: `none` when its machine sent none, `kept`, or `removed` once they were deleted, or when the project moved here without them. |
+| `GET /ui/api/kanban` | The board: the open items, those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), and those completed earlier whose last check left a hold that still waits for a person, each with its column, its claim, the run that works or last worked under that claim (`run`: its key, `state`, `held_up`, `round`, `checks`, `pipeline`, `machine`, when it `started`, and how much it `changed`: `files`, `added` and `removed`, `null` when its machine did not say; or `null`), what holds it back, what the last check of its work came to (`qa`, or `null` when nobody recorded one: the `words` a page shows and their `tone`, `standing` as in the answer of `POST /v1/items/{id}/qa` and the `note` that says why it may not be so any more, the `commit` shortened to 7 characters, the `summary` as pieces of text, each with its `link` or `null`, who told it (`by`) and when (`at`), and the `hold` that waits for a person), its `place` in the queue (a number, whoever holds it: the smaller is sooner), when it was `created`, the item it is part of (`parent`) and how many of its subtasks are done (`subtasks`: `done` and `of`, or `null`), and what a form needs (`forms`: areas, repositories, modules, environments, work types and severities). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. The `machine` of a run is its `id` and `host`; it is `null` for a run of another member and for one whose machine did not say which it is. The `pipeline` of a run is where it stands in its pipeline, as `PUT /v1/runs/{run}` takes it; every member sees it, and it is `null` for a run that follows the usual order. On an item nobody holds, `run` comes with its `runner`: the `holder` and whether it is the viewer (`mine`). It is a run that is being made ready, one whose answer waits to be read, or, while the hold of the last check waits for a person, the run that worked on the item last. |
+| `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them, whether the viewer follows it (`following`), what the last check of its work came to (`qa`, as on a card), all the files of it and of each note, each with its address (`href`) and whether the viewer may remove it (`may_remove`), the `digest` of its title, description, areas and own files, which a request to start a run names, and all its `runs`, the one started last first: each as on a card, `pipeline` and `machine` included, with its `holder`, `started_at` and `ended_at`, the `story` of its change (as `PUT /v1/runs/{run}` takes it, with `more_checks` and `shared` always there, `why` `null` when none was told, and `pull` with its links; `null` when there is none or the viewer may not read it. A picture in its `views` has `width`, `height`, `commit` and either its `address` or why the server does not have it, `missing`: `awaited` (its machine did not send it yet), `no_room` or `old` (it was deleted at its date). `before` is `null` when there is none, and `after` without a picture is `{ "reason": "…" }`), and, when the viewer runs it (`mine`), `reason`, `spending` (as `PUT /v1/runs/{run}` takes it, `null` when its machine did not say) and `steps`: `none` when its machine sent none, `kept`, or `removed` once they were deleted, or when the project moved here without them. |
 | `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title` and how it ended (`end`, `null` until then), `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone, `words` what the viewer said to the agent and the run has not written down (`key`, `text`, `said_at`, and `taken` while it can no longer be changed), or `null`, and `changed` how many times the run told what it changed, or `null` when nothing is kept of it: another number means that `GET /ui/api/runs/{run}/changes` has something new. Another member's run is `not_found`. |
 | `GET /ui/api/runs/{run}/changes` | What a run of the viewer changed, as its machine sent it (`changes`), or `null` when nothing is kept of it. Another member's run is `not_found`. |
 | `GET /ui/api/runs/{run}/reviewers` | What reviewers said at the lines of the open pull request of a run of the viewer, read from GitHub at each call with the token of the project's `reader`. `status` is `said`; `no_pull` when the run has none open; `not_read` when the project's `tracker` table does not name the repository, or the reader has no token yw can use; or `unanswered`: GitHub did not answer in 8 seconds, it told the token to wait, or fewer than 1,000 requests are left to the `reader`, which are for the server's own passes. `pr` names the pull request, or is `null`. `talks`: the conversations, the oldest first, each with `path`, `side` (`old` or `now`), `line` (where it stood when the conversation began, once the line is gone; `null` for one about the whole file), the `quote` of the line as it was then, whether it is `settled`, and its `comments`: `author` (`null` for an account that is gone), `text`, whether it was `cut`, `at` and `url`. `more` says whether GitHub has others. Another member's run is `not_found`. |

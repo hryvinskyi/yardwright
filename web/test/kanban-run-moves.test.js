@@ -5,7 +5,7 @@ import { planMove } from '../src/kanban-moves.js';
 import { cardActions } from '../src/kanban-menu.js';
 import { mayAsk, needsViewer, nextSteps } from '../src/kanban-next-steps.js';
 import { RUN_STATES, runLabel } from '../src/kanban-runs.js';
-import { alice, bob, card, claim, held, run, standing } from './kanban-sample.js';
+import { alice, bob, card, checked, claim, held, run, standing } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-cards.js').Card} Card */
 
@@ -100,6 +100,23 @@ test('a request that came to nothing can be made again only where it can work', 
   assert.equal(mayAsk(published, 'bring_in_base'), true);
   assert.equal(mayAsk(heldUp, 'bring_in_base'), false);
   assert.equal(mayAsk({ ...atWork, claim: claim({ holder: bob, mine: false }) }, 'stop'), false);
+});
+
+test('nothing is asked of the run of a completed item, and what its check left is still lifted', () => {
+  const done = { by: alice, at: new Date('2026-03-01T12:00:00Z') };
+  for (const state of /** @type {const} */ (['waiting_for_person', 'waiting_for_ci'])) {
+    const completed = card({
+      column: 'history',
+      done,
+      run: run({ state }, { tended: 'resting', runner: { holder: alice, mine: true } }),
+      qa: checked('QA blocked', { hold: 3 }),
+      reasons: [held(true)],
+    });
+    const asked = /** @type {const} */ (['start', 'stop', 'resume', 'bring_in_base']).filter((kind) => mayAsk(completed, kind));
+    assert.deepEqual(asked, [], state);
+    assert.deepEqual(nextSteps(completed), [{ label: 'Lift the hold…', request: 'lift' }], state);
+  }
+  assert.equal(mayAsk(card({ column: 'history', done }), 'start'), false);
 });
 
 test('a run nothing works on says so in place of its state, unless it did its part, is over or the machine held it up', () => {

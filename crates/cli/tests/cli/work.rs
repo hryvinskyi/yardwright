@@ -1148,3 +1148,55 @@ fn a_hold_until_a_commit_names_its_repository_commit_and_environment() {
         "{hold}"
     );
 }
+
+#[test]
+fn a_qa_outcome_is_recorded_from_the_command_line_and_the_same_one_again_changes_nothing() {
+    let setup = Setup::new();
+    let api = setup.checkout("api", Some("api"), API_REMOTE);
+    let alice = |args: &[&str]| setup.yw(&setup.alice, &api).args(args).output().unwrap();
+    let made = alice(&["new", "gh:acme/api#7", "--title", "Fix rounding", "--json"]);
+    let item = json(&made)["item"]["id"].to_string();
+    assert_eq!(status(&alice(&["claim", &item, "--area", "billing"])), 0);
+
+    let blocked = [
+        "qa",
+        "gh:acme/api#7",
+        "blocked",
+        "--commit",
+        "3f2a91c",
+        "--summary",
+        "The invoice shows two addresses",
+        "--needs-person",
+        "Which address should it show?",
+    ];
+    let told = alice(&blocked);
+    assert_eq!(status(&told), 0, "{}", text(&told.stderr));
+    let context = json(&alice(&["item", &item, "--json"]))["context"].clone();
+    let hold = &context["qa"]["hold"];
+    assert_eq!(
+        text(&told.stdout).trim(),
+        format!("Recorded for #{item}: QA blocked. It waits for a person under hold {hold}.")
+    );
+    let shown = text(&alice(&["item", &item]).stdout);
+    assert!(
+        shown.contains(&format!(
+            "\nQA blocked at 3f2a91c, by alice: The invoice shows two addresses\n\
+             Hold {hold}: Which address should it show?"
+        )),
+        "{shown}"
+    );
+
+    let again = alice(&blocked);
+    assert_eq!(status(&again), 0, "{}", text(&again.stderr));
+    assert_eq!(
+        text(&again.stdout).trim(),
+        format!("Nothing changed: this outcome of #{item} is recorded already.")
+    );
+
+    let passed = alice(&["qa", &item, "passed", "--summary", "One address now"]);
+    assert_eq!(status(&passed), 0, "{}", text(&passed.stderr));
+    assert_eq!(
+        text(&passed.stdout).trim(),
+        format!("Recorded for #{item}: QA passed.")
+    );
+}

@@ -11,7 +11,7 @@ import { filledWith } from './kanban-filled.js';
 import { Left, Lock, Refusal, entriesOf, sendAtOnce, useSending } from './kanban-form-sending.js';
 import { When } from './kanban-parts.js';
 import { GO_ON } from './kanban-moves.js';
-import { LONGEST, isChangeOf, roomOfWords, roomToSay, startOf, typedBeside } from './kanban-words.js';
+import { LONGEST, isChangeOf, isTooLate, roomOfWords, roomToSay, startOf, typedBeside } from './kanban-words.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-item.js').Run} Run */
@@ -27,6 +27,7 @@ const BECOMES = Object.freeze({
   rests: 'The agent hears it once you have the run go on.',
   taken: 'The agent is given it now.',
   unheard: 'The run ended before its agent heard this.',
+  gone: 'The run has no claim on the item any more, so its agent does not hear this.',
 });
 
 /** Why what was typed is not sent, and how it goes. @type {Readonly<Record<Exclude<Room, 'write'>, string>>} */
@@ -37,6 +38,7 @@ const UNSENT = Object.freeze({
   taken: 'This is not sent. It is back in the form once the agent has the words above.',
   asks: 'This is not sent. It is back in the form once the agent has its answer.',
   unheard: 'The run ended before this was sent.',
+  gone: 'This is not sent. The run has no claim on the item any more, so its agent would not hear it.',
   over: 'The run ended before this was sent.',
 });
 
@@ -71,23 +73,21 @@ function Waiting({ words, room, change, now, ...props }) {
       'div',
       { class: 'acts' },
       room === 'rests' ? h('button', { type: 'button', class: 'btn btn--pri', disabled: sending, onClick: goOn }, GO_ON.label) : null,
-      room === 'unheard' || room === 'held' ? null : h('button', { type: 'button', class: 'btn', disabled: sending, onClick: change }, 'Change it'),
-      h('button', { type: 'button', class: 'btn', disabled: sending, onClick: undo }, room === 'unheard' ? 'Put it away' : 'Take it back'),
+      isTooLate(room) || room === 'held' ? null : h('button', { type: 'button', class: 'btn', disabled: sending, onClick: change }, 'Change it'),
+      h('button', { type: 'button', class: 'btn', disabled: sending, onClick: undo }, isTooLate(room) ? 'Put it away' : 'Take it back'),
     ),
   ];
 }
 
 /**
- * What was typed and is not sent. Once the run is over it goes when the person puts it away.
- * @param {{ text: string, room: Exclude<Room, 'write'>, putAway: () => void }} props
+ * What was typed and is not sent. Once its agent will never hear it, it goes when the person puts it away.
+ * @param {{ text: string, room: Exclude<Room, 'write'>, putAway: (() => void) | null }} props
  */
 const Unsent = ({ text, room, putAway }) => [
   h('p', { class: 'tell__head' }, h('b', {}, 'You typed')),
   h('p', { class: 'tell__words' }, text),
   h('p', { class: 'hint', role: 'status' }, UNSENT[room]),
-  room === 'over'
-    ? h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn', onClick: putAway }, 'Put it away'))
-    : null,
+  putAway === null ? null : h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn', onClick: putAway }, 'Put it away')),
 ];
 
 /**
@@ -168,9 +168,10 @@ function Write({ instead, close, ...props }) {
 
 /**
  * What the viewer can say to the agent of their run. The focus of a form that went stays here.
- * @param {TellProps & { words: WaitingWords | null, now: Date }} props
+ * @param {TellProps & { words: WaitingWords | null, isHeld: boolean, now: Date }} props `isHeld` is whether
+ *   the viewer holds the item
  */
-export function Tell({ words, now, ...props }) {
+export function Tell({ words, isHeld, now, ...props }) {
   const { kanban, item, run } = props;
   const { done, sending } = kanban.progress('tell', item.id, run.run);
   const undone = kanban.progress('untell', item.id, run.run).done;
@@ -180,9 +181,9 @@ export function Tell({ words, now, ...props }) {
   // Words that came from another place are not the ones the person has read and changes.
   const isOutrun = changing !== null && words !== null && words.key !== changing.words.key;
   const isChanging = changing !== null && changing.turn === done && !isOutrun;
-  const waiting = words === null ? null : { words, room: roomOfWords(run, words) };
-  const room = waiting?.room ?? roomToSay(run);
-  const writes = room === 'write' || (waiting !== null && room !== 'unheard' && room !== 'held' && isChanging);
+  const waiting = words === null ? null : { words, room: roomOfWords(run, words, isHeld) };
+  const room = waiting?.room ?? roomToSay(run, isHeld);
+  const writes = room === 'write' || (waiting !== null && !isTooLate(room) && room !== 'held' && isChanging);
   const typed = filledWith(kanban.draft('tell', item.id, run.run));
   const change = isChanging && !writes && typed.text('text') !== words?.text ? typed.text('text') : '';
   const text = change || typedBeside(typed, words);
@@ -220,10 +221,10 @@ export function Tell({ words, now, ...props }) {
     return null;
   }
   const close = () => setChanging(null);
-  const putAway = () => {
+  const putAway = waiting === null && isTooLate(room) ? () => {
     kanban.forget('tell', item.id, run.run);
     setForgotten((times) => times + 1);
-  };
+  } : null;
   return h(
     'div',
     { class: 'tell', ref: box, tabIndex: -1, role: 'group', 'aria-label': 'Tell the agent' },

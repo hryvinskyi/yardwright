@@ -335,3 +335,22 @@ impl HoldText {
 }
 
 string_value!(HoldText, ItemError);
+
+/// What a check of an item's work found: one line of 1 to 280 characters after trimming.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct QaSummary(String);
+
+impl QaSummary {
+    /// Parses a summary, trimming whitespace at both ends.
+    ///
+    /// # Errors
+    /// [`ItemError::QaSummary`] when the text breaks the rules above.
+    pub fn parse(text: &str) -> Result<Self, ItemError> {
+        one_line(text, 280)
+            .map(|text| Self(text.to_owned()))
+            .ok_or(ItemError::QaSummary)
+    }
+}
+
+string_value!(QaSummary, ItemError);

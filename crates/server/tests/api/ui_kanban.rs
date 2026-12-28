@@ -604,6 +604,99 @@ async fn an_item_a_run_answered_stands_before_its_person_until_they_lift_the_run
 }
 
 #[tokio::test]
+async fn a_card_and_a_window_say_what_the_last_check_came_to_and_the_history_keeps_each() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let item = world.item(&desk.alice, None, "Refund rounding").await;
+    let session = world.session(&desk.alice, "laptop").await;
+    claim(world, &desk.alice, session, item, json!([])).await;
+    assert_eq!(desk.card(item).await["qa"], Value::Null);
+    let window = format!("{BOARD}/items/{item}");
+    let stage = format!("/ui/api/items/{item}/stage");
+    let to_qa = json!({"stage": "ready_for_qa", "reason": "on staging"});
+    desk.change(Method::POST, &stage, Some(to_qa)).await;
+
+    let path = format!("/v1/items/{item}/qa");
+    for told in [
+        json!({"result": "failed", "summary": "The total is a cent short"}),
+        json!({"result": "passed", "summary": "The total agrees", "commit": "3f2a91c04be7d18f"}),
+    ] {
+        let made = world.post(&desk.bob, &path, told).await;
+        assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    }
+    let shown = desk.card(item).await;
+    assert_eq!(shown["column"], "qa");
+    let read = desk.browser.script(world, Method::GET, &window, None).await;
+    let page = &read.body["page"];
+    for qa in [&shown["qa"], &page["qa"]] {
+        assert_eq!(qa["words"], "QA passed", "{qa}");
+        assert_eq!(qa["by"]["handle"], "bob");
+        assert_eq!(qa["commit"], "3f2a91c");
+        assert_eq!(qa["note"], Value::Null);
+    }
+    let labels: Vec<_> = page["history"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["label"].as_str().unwrap())
+        .filter(|label| label.contains("QA "))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "recorded that QA passed: The total agrees",
+            "recorded that QA failed: The total is a cent short",
+        ]
+    );
+    let address = format!("/ui/items/{item}");
+    let printed = desk.browser.get(world, &address).await.text;
+    assert!(printed.contains("QA passed") && printed.contains("The total agrees"));
+
+    let back = json!({"stage": "claimed", "reason": "one more case"});
+    desk.change(Method::POST, &stage, Some(back)).await;
+    let qa = &desk.card(item).await["qa"];
+    assert_eq!(qa["words"], "Earlier QA: passed");
+    assert!(qa["note"].is_string(), "{qa}");
+}
+
+#[tokio::test]
+async fn work_completed_long_ago_is_on_the_board_while_its_check_waits_for_a_person() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let mut items = Vec::new();
+    for title in ["Refund rounding", "Search is slow"] {
+        let item = world.item(&desk.alice, None, title).await;
+        let session = world.session(&desk.alice, "laptop").await;
+        claim(world, &desk.alice, session, item, json!([])).await;
+        let done = format!("/v1/items/{item}/done");
+        let done = world.post(&desk.alice, &done, json!({})).await;
+        assert_eq!(done.status, StatusCode::OK, "{}", done.body);
+        items.push(item);
+    }
+    world.fakes.clock.advance(time::Duration::days(20));
+    let shown = async || {
+        let browser = sign_in(world, &desk.alice).await;
+        let board = browser.script(world, Method::GET, BOARD, None).await.body;
+        assert_eq!(board["history_cut"], false);
+        board["cards"].as_array().unwrap().clone()
+    };
+    assert_eq!(shown().await, Vec::<Value>::new());
+
+    let told =
+        json!({"result": "blocked", "summary": "Two addresses", "needs_person": "Which one?"});
+    let path = format!("/v1/items/{}/qa", items[0]);
+    let made = world.post(&desk.bob, &path, told).await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let cards = shown().await;
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    assert_eq!(cards[0]["id"], items[0]);
+    assert_eq!(cards[0]["column"], "history");
+    assert_eq!(cards[0]["done"]["by"]["handle"], "alice");
+    let hold = &cards[0]["reasons"][0]["hold"];
+    assert_eq!(hold["text"]["pieces"][0]["text"], "Which one?", "{hold}");
+}
+
+#[tokio::test]
 async fn a_question_of_the_viewers_run_marks_the_card_until_they_answer_it() {
     let desk = Desk::new().await;
     let world = &desk.world;

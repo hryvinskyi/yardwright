@@ -43,7 +43,7 @@ function Steps({ kanban, card, actions, menu, setMenu }) {
       ? h('button', {
         key: step.label,
         type: 'button',
-        class: `btn${at === 0 && card.column !== 'qa' && step.request !== 'stop' ? ' btn--pri' : ''}`,
+        class: `btn${at === 0 && step.request !== 'from-qa' && step.request !== 'stop' ? ' btn--pri' : ''}`,
         onClick: () => kanban.ask(step.request, card.id, step.pick),
       }, step.label)
       : h(Anchor, { key: step.label, link: step.link, open: kanban.open, class: `btn${card.question ? ' btn--pri' : ''}`, children: step.label }))),

@@ -35,7 +35,7 @@ pub use notify::{NotifyInput, NotifyRequest};
 pub use tracker::{TrackerInput, TrackerRequest, TrackerTokenInput, TrackerTokenRequest};
 pub use work_items::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
-    NoteInput, PageInput, Place, StageInput, UnlinkInput, Wait,
+    NoteInput, PageInput, Place, QaInput, StageInput, UnlinkInput, Wait,
 };
 
 /// A work item: its local id or its reference.

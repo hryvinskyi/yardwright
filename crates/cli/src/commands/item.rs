@@ -1,21 +1,22 @@
-//! One work item as an agent works on it: `item`, `edit`, `move`, `hold`, `lift`, `stage`, `drop`,
-//! `link`, `unlink` and `history`.
+//! One work item as an agent works on it: `item`, `edit`, `move`, `hold`, `lift`, `stage`, `qa`,
+//! `drop`, `link`, `unlink` and `history`.
 
 use std::fmt::Write as _;
 
 use yw_client::api::{
     EditRequest, HistoryEvent, HoldRecorded, HoldRequest, HoldUntil, Issue, ItemContext,
-    ItemDetail, ItemNote, LinkRequest, MoveRequest, PublishOutcome, Published, ReasonRequest,
-    RelatedItem, StageRequest, UnlinkRequest,
+    ItemDetail, ItemNote, ItemQa, LinkRequest, MoveRequest, PublishOutcome, Published, QaRecorded,
+    QaRequest, ReasonRequest, RelatedItem, StageRequest, UnlinkRequest,
 };
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId};
+use yw_domain::item::QaStanding;
 
 use super::files::file_text;
 use super::paging::{next_page_line, page_request};
 use crate::cli::{
-    EditArgs, HistoryArgs, HoldArgs, KeyArgs, LiftArgs, LinkArgs, MoveArgs, OrNone, ReasonArgs,
-    StageArgs, UnlinkArgs,
+    EditArgs, HistoryArgs, HoldArgs, KeyArgs, LiftArgs, LinkArgs, MoveArgs, OrNone, QaArgs,
+    ReasonArgs, StageArgs, UnlinkArgs,
 };
 use crate::context::Context;
 use crate::failure::Failure;
@@ -85,6 +86,9 @@ fn context_text(text: &mut String, item: ItemId, context: &ItemContext) {
         let _ = write!(text, "\nHolds back {}", related_line(waiting));
     }
     left_out(text, "items it holds back", context.holds_back_left_out);
+    if let Some(qa) = &context.qa {
+        let _ = write!(text, "\n{}", qa_line(qa));
+    }
     for hold in &context.holds {
         let _ = write!(text, "\nHold {}: {}", hold.id, hold.text);
     }
@@ -123,6 +127,23 @@ fn context_text(text: &mut String, item: ItemId, context: &ItemContext) {
         note_text(text, note);
     }
     left_out(text, "older notes", context.notes_left_out);
+}
+
+/// What the last check of an item's work came to, saying so when it no longer speaks of the work
+/// as it stands: `QA passed at 3f2a91c, by alice: Totals match`.
+fn qa_line(qa: &ItemQa) -> String {
+    let mut line = format!("QA {}", qa.result);
+    if let Some(commit) = &qa.commit {
+        let short: String = commit.as_str().chars().take(7).collect();
+        let _ = write!(line, " at {short}");
+    }
+    let _ = write!(line, ", by {}: {}", qa.by, qa.summary);
+    line.push_str(match qa.standing {
+        QaStanding::Current => "",
+        QaStanding::OtherCommit => " (the pull request is at another commit)",
+        QaStanding::WentBack => " (the work went back since)",
+    });
+    line
 }
 
 /// A note with its number, which `yw note` and `yw react` name it by, the reactions to it and the
@@ -361,6 +382,45 @@ pub async fn stage(args: StageArgs, ctx: &Context) -> Result<(), Failure> {
         }
     });
     Ok(())
+}
+
+/// Records what a check of an item's work came to, beside its stage.
+///
+/// # Errors
+/// The [`Failure`] of the call.
+pub async fn qa(args: QaArgs, ctx: &Context) -> Result<(), Failure> {
+    let connection = ctx.connect().await?;
+    let item = connection.resolve(&args.key).await?;
+    let request = QaRequest {
+        result: args.result,
+        commit: args.commit,
+        summary: args.summary,
+        needs_person: args.needs_person,
+    };
+    let recorded = connection
+        .client
+        .tell_qa(item, &request)
+        .await
+        .map_err(|error| connection.failed(error))?;
+    ctx.printer.show(&recorded, || qa_recorded_text(&recorded));
+    Ok(())
+}
+
+/// What recording a check did, as a sentence.
+fn qa_recorded_text(recorded: &QaRecorded) -> String {
+    let item = recorded.item;
+    if recorded.existing {
+        let mut text = format!("Nothing changed: this outcome of #{item} is recorded already.");
+        if recorded.outcome.commit.is_none() {
+            text.push_str(" If the work was checked again, name the commit with --commit.");
+        }
+        return text;
+    }
+    let mut text = format!("Recorded for #{item}: QA {}.", recorded.outcome.result);
+    if let Some(hold) = recorded.outcome.hold {
+        let _ = write!(text, " It waits for a person under hold {hold}.");
+    }
+    text
 }
 
 /// Drops an open item, for a reason.

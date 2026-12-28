@@ -33,7 +33,7 @@ use crate::mcp::inputs::{
 };
 use crate::mcp::inputs::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
-    NoteInput, PageInput, StageInput, UnlinkInput,
+    NoteInput, PageInput, QaInput, StageInput, UnlinkInput,
 };
 use crate::mcp::link::{Link, Registration};
 use crate::mcp::push::{self, Pusher};
@@ -268,6 +268,14 @@ impl Tools {
     )]
     async fn yw_stage(&self, Parameters(input): Parameters<StageInput>) -> CallToolResult {
         self.perform(|link| async move { link.stage(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Record what the QA check of a work item came to: result passed, failed or blocked, with a summary in one line and the commit that was checked. When a person has to decide something, say what in needs_person: the item is held until somebody lifts the hold or a newer outcome is recorded, so say it again with each one while the question is open. The stage does not move: use yw_stage. A newer outcome takes the place of the one before. The same outcome sent again records nothing (existing: true): name the commit to tell a later check apart."
+    )]
+    async fn yw_qa(&self, Parameters(input): Parameters<QaInput>) -> CallToolResult {
+        self.perform(|link| async move { link.qa(input).await })
             .await
     }
 
@@ -860,6 +868,7 @@ mod tests {
                 "yw_note",
                 "yw_notify",
                 "yw_publish",
+                "yw_qa",
                 "yw_read",
                 "yw_ready",
                 "yw_release",

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::event::samples::{ITEM, one_of_each};
 use crate::event::{EventKind, StageChanged};
-use crate::item::{ChangeReason, ItemStatus, Stage, stage_after};
+use crate::item::{ChangeReason, ItemStatus, Stage, returns_work, stage_after};
 use crate::testing::ALICE;
 
 const STAGES: [Stage; 5] = [
@@ -180,6 +180,23 @@ fn each_claim_event_moves_the_stage_to_one_that_agrees_with_the_claim_state_it_l
             "{} leaves {after:?} with {status:?}",
             event.name()
         );
+    }
+}
+
+#[test]
+fn work_goes_back_when_it_is_claimed_again_reopened_or_handed_back_and_not_with_a_takeover() {
+    for (event, goes_back) in [
+        (sample("claimed"), true),
+        (sample("item_reopened"), true),
+        (sample("review_ended"), true),
+        (moved_by_a_member(Stage::Claimed), true),
+        (moved_by_a_member(Stage::ReadyForQa), false),
+        (sample("taken_over"), false),
+        (sample("review_started"), false),
+        (sample("completed"), false),
+        (sample("qa_told"), false),
+    ] {
+        assert_eq!(returns_work(&event), goes_back, "{event:?}");
     }
 }
 

@@ -6,9 +6,10 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use super::error::ItemError;
-use super::hold::{Fact, Hold, HoldKind, LiftReason, UntilItem};
+use super::hold::{Fact, Hold, HoldKind, LiftReason, NeedsPerson, UntilItem};
 use super::link::LinkKind;
 use super::note::{Note, NoteText};
+use super::qa::{QaOutcome, QaReport};
 use super::rank::Rank;
 use super::stage::Stage;
 use super::values::{
@@ -19,7 +20,7 @@ use super::{ExternalRef, ItemRepository, ItemStatus, Priority, SourceId, SourceS
 use crate::area::QualifiedArea;
 use crate::event::{
     EventKind, EvidenceGiven, HoldLifted, HoldSet, ItemChanged, ItemDropped, ItemMoved, Linked,
-    StageChanged,
+    QaTold, StageChanged,
 };
 use crate::ids::{HoldId, ItemId, MemberId, NoteId};
 use crate::member::ExternalLogin;
@@ -76,6 +77,8 @@ pub struct ItemState {
     pub stage: Stage,
     /// The digests of the evidence given on it.
     pub evidence: BTreeSet<EvidenceDigest>,
+    /// What the last check of its work came to.
+    pub qa: Option<QaOutcome>,
 }
 
 /// A field of an item a member may change.
@@ -734,6 +737,71 @@ impl Item {
             digest,
             run_checks,
         })])
+    }
+
+    /// Keeps what a check of the item's work came to, in place of what the one before it did. When a
+    /// person has to decide something, the item is held for them under `hold`. A hold the outcome
+    /// before put on the item goes with that outcome; no other hold is touched, and no stage moves.
+    ///
+    /// The outcome the item keeps, told again by the same member, changes nothing: that is one check
+    /// told twice. Once the work went back, or the hold was lifted, it is another check.
+    ///
+    /// # Errors
+    /// [`ItemError::QaNotAccepted`] for an open or dropped item.
+    pub fn tell_qa(
+        &mut self,
+        report: QaReport,
+        hold: HoldId,
+        by: MemberId,
+        now: OffsetDateTime,
+    ) -> Result<Vec<EventKind>, ItemError> {
+        let state = &mut self.state;
+        match state.status {
+            ItemStatus::Claimed | ItemStatus::Done => {}
+            status @ (ItemStatus::Open | ItemStatus::Dropped) => {
+                return Err(ItemError::QaNotAccepted { status });
+            }
+        }
+        if state
+            .qa
+            .as_ref()
+            .is_some_and(|last| last.is_told_again(&report, by, &state.holds))
+        {
+            return Ok(Vec::new());
+        }
+        let last_hold = state.qa.take().and_then(|last| last.hold);
+        let lifted = state
+            .holds
+            .iter()
+            .position(|held| Some(held.id) == last_hold)
+            .map(|at| state.holds.remove(at).id);
+        let set = report.needs_person.as_ref().map(|text| Hold {
+            id: hold,
+            kind: HoldKind::NeedsPerson(NeedsPerson {}),
+            text: text.clone(),
+            set_by: by,
+            set_at: now,
+        });
+        let hold = set.as_ref().map(|set| set.id);
+        state.holds.extend(set);
+        let told = QaTold {
+            item: state.id,
+            by,
+            result: report.result,
+            commit: report.commit.clone(),
+            summary: report.summary.clone(),
+            needs_person: report.needs_person.clone(),
+            hold,
+            lifted,
+        };
+        state.qa = Some(QaOutcome {
+            report,
+            hold,
+            by,
+            at: now,
+            went_back: false,
+        });
+        Ok(vec![EventKind::QaTold(told)])
     }
 
     fn is_newer_than(&self, other: &Self) -> bool {

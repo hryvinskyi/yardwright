@@ -14,8 +14,8 @@ use yw_client::api::{
 use yw_client::api::{
     Dropped, Edited, EvidenceRequest, Finished, History, HoldRecorded, HoldRequest, HoldUntil,
     ItemDetail, ItemsPage, Lifted, LinkRequest, Linked, MoveRequest, Moved, NoteRequest, Noted,
-    PageRequest, Published, ReasonRequest, SearchFound, SearchRequest, SimilarAnswerRequest,
-    StageRequest, Staged, UnlinkRequest, Unlinked,
+    PageRequest, Published, QaRecorded, ReasonRequest, SearchFound, SearchRequest,
+    SimilarAnswerRequest, StageRequest, Staged, UnlinkRequest, Unlinked,
 };
 use yw_client::api::{
     Escalated, EscalationRequest, FeedbackGiven, HoldMode, NotifyChannels, ReleaseSlotRequest,
@@ -42,7 +42,7 @@ use crate::mcp::inputs::{
 };
 use crate::mcp::inputs::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
-    NoteInput, PageInput, Place, StageInput, UnlinkInput, Wait,
+    NoteInput, PageInput, Place, QaInput, StageInput, UnlinkInput, Wait,
 };
 use crate::mcp::inputs::{TrackerInput, TrackerRequest, TrackerTokenInput, TrackerTokenRequest};
 
@@ -334,6 +334,17 @@ impl Link {
             only_from,
         };
         self.call(self.connection.client.set_stage(item, &request))
+            .await
+    }
+
+    /// Records what a check of an item's work came to.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, a refusal, or of the call.
+    pub async fn qa(&self, input: QaInput) -> Result<QaRecorded, Failure> {
+        let request = input.checked()?;
+        let item = self.resolve(&input.key.key("key")?).await?;
+        self.call(self.connection.client.tell_qa(item, &request))
             .await
     }
 

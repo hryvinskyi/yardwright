@@ -8,6 +8,7 @@ import { area, branch, hold, linkedText, localPath, moment, person, pullRequest,
 import { runMachine, standing } from './kanban-runs.js';
 import { spending } from './kanban-spending.js';
 import { story } from './kanban-story.js';
+import { qa } from './kanban-qa.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
 /**
@@ -143,6 +144,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {import('./kanban-references.js').Named} ticket
  * @property {import('./kanban-references.js').LinkedText} title
  * @property {string} stage how far it got, in words
+ * @property {import('./kanban-qa.js').Qa | null} qa what the last check of its work came to; `null` when
+ *   it was not checked
  * @property {Holding} holding
  * @property {import('./kanban-references.js').Named | null} published its issue in the tracker
  * @property {readonly { label: string, value: string | null }[]} details
@@ -331,6 +334,7 @@ export function parseItem(body) {
     ticket: ticket(page.ticket, '$.page.ticket'),
     title: linkedText(page.title, '$.page.title'),
     stage: text(page.stage, '$.page.stage'),
+    qa: nullable(qa)(page.qa, '$.page.qa'),
     holding: holding(page.claim, '$.page.claim'),
     published: nullable(ticket)(page.published, '$.page.published'),
     details: list((value, path) => {

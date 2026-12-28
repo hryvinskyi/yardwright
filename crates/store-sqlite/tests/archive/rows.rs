@@ -32,6 +32,9 @@ INSERT INTO item_holds (project_id, id, item_id, kind, text, set_by, set_at, sou
     ({p}, ~61, ~53, '{"kind":"until_item","item":~51}', 'After the sort', ~11, 1020, 'key-61'),
     ({p}, ~63, ~53, '{"kind":"needs_person"}', 'Which order?', ~11, 1020,
         char(31) || printf('run-question:%d:%d:r-archive:1', ~11, ~53));
+INSERT INTO item_qa VALUES
+    ({p}, ~51, 'blocked', '3f2a91c', 'Two pages, one order', 'Which order?', ~63, ~12, 1021, 1),
+    ({p}, ~52, 'passed', NULL, 'The totals agree', NULL, NULL, ~11, 1022, 0);
 INSERT INTO item_notes VALUES
     ({p}, ~62, ~51, ~11, 1021, 'Seen on two pages', 1, 'key-62', 'carol', 1025);
 INSERT INTO note_reactions VALUES

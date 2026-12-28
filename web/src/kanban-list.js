@@ -4,8 +4,8 @@
  * order. Pure: the groups and orders there are, and the rows of each group.
  */
 
-import { personOf } from './kanban-cards.js';
 import { COLUMNS, columnName } from './kanban-columns.js';
+import { personOf } from './kanban-whose.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {'column' | 'area' | 'person' | 'priority' | 'parent'} GroupBy */

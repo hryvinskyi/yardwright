@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use super::EventKind;
 use crate::handle::Handle;
 use crate::ids::MemberId;
+use crate::item::QaResult;
 
 impl EventKind {
     /// What was done, to be read after the name of who did it: `claimed it`. `names` holds the
@@ -51,6 +52,11 @@ impl EventKind {
             }
             Self::StageChanged(_) => "moved its stage",
             Self::EvidenceGiven(_) => "gave evidence",
+            Self::QaTold(told) => match told.result {
+                QaResult::Passed => "recorded that QA passed",
+                QaResult::Failed => "recorded that QA failed",
+                QaResult::Blocked => "recorded that QA is blocked",
+            },
             Self::ItemPublished(_) => "published it",
             Self::DependencyAdded(_) => "added a dependency",
             Self::DependencyRemoved(_) => "removed a dependency",

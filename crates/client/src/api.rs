@@ -66,12 +66,12 @@ pub use grants::{
 pub use history::{HistoryEvent, NewerEvent};
 pub use item_changes::{
     Dropped, EditRequest, Edited, EditedFields, History, HoldRecorded, HoldRequest, HoldUntil,
-    Lifted, LinkRequest, Linked, MadeNote, MoveRequest, Moved, NoteRequest, Noted, ReasonRequest,
-    StageRequest, Staged, UnlinkRequest, Unlinked,
+    Lifted, LinkRequest, Linked, MadeNote, MoveRequest, Moved, NoteRequest, Noted, QaRecorded,
+    QaRequest, ReasonRequest, StageRequest, Staged, UnlinkRequest, Unlinked,
 };
 pub use item_context::{
     ItemContext, ItemDetail, ItemEvidence, ItemFootprint, ItemHold, ItemLink, ItemNote,
-    ItemPullRequest, RelatedItem, SubtaskCount,
+    ItemPullRequest, ItemQa, RelatedItem, SubtaskCount,
 };
 pub use items::{
     AddDependency, CreateOutcome, CreatedItem, DependencyChange, ExcludedItem, FoundItem, Issue,

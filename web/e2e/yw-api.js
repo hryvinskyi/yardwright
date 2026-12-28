@@ -256,6 +256,18 @@ export async function handToQa(baseUrl, token, itemId, reason) {
 }
 
 /**
+ * Says what the QA check of an item came to.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {number} itemId
+ * @param {{ result: 'passed' | 'failed' | 'blocked', summary: string, commit?: string, needs_person?: string }} outcome
+ * @returns {Promise<void>}
+ */
+export async function tellQa(baseUrl, token, itemId, outcome) {
+  await send(baseUrl, token, 'POST', `/v1/items/${itemId}/qa`, outcome, 201);
+}
+
+/**
  * Gives areas of the caller's claim up.
  * @param {string} baseUrl
  * @param {string} token the holder's token

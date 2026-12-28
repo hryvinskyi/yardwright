@@ -66,6 +66,7 @@ mod operate_project;
 mod post_message;
 mod prune;
 mod publish_item;
+mod qa_outcomes;
 mod radar;
 mod react_to_note;
 mod read_stats;
@@ -106,6 +107,7 @@ mod start_thread;
 mod status;
 mod subtasks;
 mod take_over;
+mod tell_qa;
 mod tick_claims;
 mod tick_grants;
 mod tick_overlaps;
@@ -136,6 +138,8 @@ mod run_orders_tests;
 mod run_pictures_tests;
 #[cfg(test)]
 mod sending_tests;
+#[cfg(test)]
+mod tell_qa_tests;
 #[cfg(test)]
 pub(crate) mod testing;
 
@@ -220,6 +224,7 @@ pub use operate_project::OperateProject;
 pub use post_message::{PostMessage, PostMessageInput, PostedMessage};
 pub use prune::{NOTIFICATIONS_KEPT, Prune, PruneReport};
 pub use publish_item::{PublishItem, PublishOutcome, PublishedItem};
+pub use qa_outcomes::{NamedQaOutcome, QaOutcomes};
 pub use radar::{
     FootprintInput, FootprintRecorded, FromCheckout, NamedOverlap, OnBranch, RecordFootprint,
 };
@@ -268,6 +273,7 @@ pub use start_thread::{Addressees, StartThread, StartThreadInput, StartedThread}
 pub use status::{AreaHold, HeldItem, Status, StatusView, WideAreaStanding, WideClaimStatus};
 pub use subtasks::{SubtaskOverview, Subtasks};
 pub use take_over::{TakeOver, TakeOverInput, TakenOverClaim};
+pub use tell_qa::{QaRecorded, TellQa, TellQaInput};
 pub use tick_claims::{ClaimSweep, TickClaims};
 pub use tick_grants::{GrantSweep, TickGrants};
 pub use tick_overlaps::{OverlapSweep, TickOverlaps};
@@ -392,6 +398,10 @@ pub struct UseCases {
     pub publish_item: PublishItem,
     /// See [`SetStage`].
     pub set_stage: SetStage,
+    /// See [`TellQa`].
+    pub tell_qa: TellQa,
+    /// See [`QaOutcomes`].
+    pub qa_outcomes: QaOutcomes,
     /// See [`ApplyFact`].
     pub apply_fact: ApplyFact,
     /// See [`Ready`].
@@ -619,6 +629,8 @@ impl UseCases {
             drop_item: DropItem::new(deps),
             publish_item: PublishItem::new(deps),
             set_stage: SetStage::new(deps),
+            tell_qa: TellQa::new(deps),
+            qa_outcomes: QaOutcomes::new(deps),
             apply_fact: ApplyFact::new(deps),
             ready: Ready::new(deps),
             add_dependency: AddDependency::new(deps),

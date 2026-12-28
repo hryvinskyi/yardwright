@@ -9,6 +9,7 @@
 mod history;
 pub(in crate::ui) mod holds;
 mod links;
+pub(in crate::ui) mod qa;
 mod relations;
 pub(in crate::ui) mod view;
 

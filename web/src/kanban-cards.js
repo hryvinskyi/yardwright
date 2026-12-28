@@ -7,7 +7,8 @@
 
 import { area, hold, moment, person, subtaskCount, ticket } from './kanban-references.js';
 import { tally } from './kanban-changes.js';
-import { isAtWork, runMachine, standing, waitsForPerson } from './kanban-runs.js';
+import { qa } from './kanban-qa.js';
+import { runMachine, standing } from './kanban-runs.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
 /** @typedef {'ready' | 'waiting' | 'working' | 'checks' | 'review' | 'needs_you' | 'qa' | 'history'} ColumnId */
@@ -79,6 +80,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {readonly Reason[]} reasons
  * @property {boolean} question whether a run of the viewer's waits for their answer on it
  * @property {boolean} closedInTracker whether the tracker closed it while a claim still holds it
+ * @property {import('./kanban-qa.js').Qa | null} qa what the last check of its work came to; `null` when
+ *   it was not checked
  */
 
 /**
@@ -211,6 +214,7 @@ const card = (value, path) => {
     reasons: list(reason)(raw.reasons, `${path}.reasons`),
     question: flag(raw.question, `${path}.question`),
     closedInTracker: flag(raw.closed_in_tracker, `${path}.closed_in_tracker`),
+    qa: nullable(qa)(raw.qa, `${path}.qa`),
   };
 };
 
@@ -270,35 +274,3 @@ export function parseBoard(body) {
     cards: list(card)(raw.cards, '$.cards'),
   };
 }
-
-/**
- * Whose a card is: who holds the item, or who completed it; `null` when nobody does.
- * @param {Card} card
- * @returns {import('./kanban-references.js').Person | null}
- */
-export const personOf = ({ claim: held, done }) => held?.holder ?? done?.by ?? null;
-
-/**
- * The run on a card, when the viewer runs it.
- * @param {Card} card
- * @returns {RunTag | null}
- */
-export const ownRun = ({ claim: held, run }) => ((held?.mine ?? run?.runner?.mine) === true ? run : null);
-
-/**
- * Whether the viewer runs a run on the card that goes on only as long as a process does its work.
- * @param {Card} card
- * @returns {boolean}
- */
-export function hasOwnRunAtWork(card) {
-  const run = ownRun(card);
-  return run !== null && isAtWork(run.standing) && !waitsForPerson(run.standing);
-}
-
-/**
- * Whether an issue opens for an item of this severity, `''` for none, without anyone asking.
- * @param {Tracker | null} tracker
- * @param {string} severity
- * @returns {boolean}
- */
-export const opensIssue = (tracker, severity) => tracker !== null && (tracker.always || tracker.severities.includes(severity));

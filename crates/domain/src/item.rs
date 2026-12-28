@@ -9,6 +9,7 @@ mod hold;
 mod link;
 mod note;
 mod parent;
+mod qa;
 mod rank;
 mod reaction;
 mod sending_key;
@@ -43,13 +44,15 @@ pub use hold::{
 pub use link::{Link, LinkKind, SimilarAnswer};
 pub use note::{Note, NoteOrigin, NoteRefused, NoteText, StaysBecause};
 pub use parent::{ParentRefused, Subtask, SubtaskCount, after_merge, may_be_part};
+pub use qa::{PullHead, QaOutcome, QaReport, QaResult, QaStanding};
 pub use rank::Rank;
 pub use reaction::Reaction;
 pub use sending_key::SendingKey;
-pub use stage::{Stage, moves_stage, stage_after};
+pub use stage::{Stage, moves_stage, returns_work, stage_after};
 pub use values::{
     ChangeReason, DropReason, Environment, EnvironmentName, Environments, Evidence, EvidenceDigest,
-    HoldText, Listed, ModuleName, Modules, NameList, Severity, Summary, WorkType, WorkTypes,
+    HoldText, Listed, ModuleName, Modules, NameList, QaSummary, Severity, Summary, WorkType,
+    WorkTypes,
 };
 
 /// A reference to a work item in an outside tracker, `scheme:value` (`gh:acme/web#12`).

@@ -42,7 +42,22 @@ fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_
         to: Stage::ReadyForQa,
         from_tracker: true,
     });
+    let checked = |result| {
+        EventKind::QaTold(QaTold {
+            item,
+            by: member,
+            result,
+            commit: None,
+            summary: QaSummary::parse("The totals were compared.").unwrap(),
+            needs_person: None,
+            hold: None,
+            lifted: None,
+        })
+    };
     for (event, words) in [
+        (checked(QaResult::Passed), "recorded that QA passed"),
+        (checked(QaResult::Failed), "recorded that QA failed"),
+        (checked(QaResult::Blocked), "recorded that QA is blocked"),
         (on_the_board, "took its stage from the tracker's board"),
         (stale, "released the claim of bob, which had gone silent"),
         (forced, "released the claim of bob by force"),

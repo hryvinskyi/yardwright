@@ -6,7 +6,8 @@
 //! API ([`crate::ui::api`]).
 //!
 //! The board shows what the other screens show: the claims, the queue with its order, and what was
-//! completed lately. The columns are the server's answer to how far each item got.
+//! completed lately, or longer ago while its check waits for a person. The columns are the server's
+//! answer to how far each item got.
 
 mod areas;
 mod cards;
@@ -39,7 +40,7 @@ use crate::http::AppState;
 use crate::ui::item::view::ItemPageView;
 use crate::ui::item::{self, Around};
 use crate::ui::kanban::areas::{TakenArea, taken};
-use crate::ui::kanban::cards::{Card, Reading, askers, cards, cut, places_of};
+use crate::ui::kanban::cards::{Card, Reading, askers, cards, cut, places_of, waiting_after_qa};
 use crate::ui::kanban::forms::Forms;
 use crate::ui::kanban::runs::RunView;
 use crate::ui::links::{LinkContext, Place, places};
@@ -192,11 +193,10 @@ pub async fn board(
     let status = state.app.status.execute(&actor).await?;
     let held = held(&state, &actor).await?;
     let now = state.clock.now();
-    let completed = state
-        .app
-        .list_completed
-        .execute(&actor, now - HISTORY)
-        .await?;
+    let list_completed = &state.app.list_completed;
+    let mut completed = list_completed.execute(&actor, now - HISTORY).await?;
+    let history_cut = cut(&completed);
+    completed.extend(list_completed.left_to_a_person(&actor).await?);
     let questions = state.app.run_questions.list(&actor).await?;
     let asking = state
         .app
@@ -207,9 +207,12 @@ pub async fn board(
         .map(|held| held.claim.claim.item)
         .chain(listed(&status).map(|entry| entry.item.id))
         .collect();
-    let runs = state.app.reported_runs.on_items(&actor, &shown).await?;
-    let answered = state.app.answered_items.among(&actor, &runs).await?;
+    let mut with_runs = shown.clone();
     shown.extend(completed.iter().map(|completed| completed.item.item.id));
+    let qa = state.app.qa_outcomes.on_items(&actor, &shown).await?;
+    with_runs.extend(waiting_after_qa(&qa));
+    let runs = state.app.reported_runs.on_items(&actor, &with_runs).await?;
+    let answered = state.app.answered_items.among(&actor, &runs).await?;
     let subtasks = state.app.subtasks.execute(&actor, &shown).await?;
     let links = LinkContext::new(
         me.settings.clone(),
@@ -227,6 +230,7 @@ pub async fn board(
         status: &status,
         held: &held,
         questions: &questions,
+        qa: &qa,
         runs: &runs,
         answered: &answered,
         asking: &asking,
@@ -239,7 +243,7 @@ pub async fn board(
     let board = Board {
         writable: me.project.moved.is_none(),
         history_days: HISTORY.whole_days(),
-        history_cut: cut(&completed),
+        history_cut,
         forms: Forms::of(&me.settings),
         taken: taken(&status, &me.member.handle, &links),
         cards,

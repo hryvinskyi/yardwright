@@ -1,14 +1,16 @@
 //! What the tools of one work item take — `yw_item`, `yw_edit`, `yw_move`, `yw_hold`, `yw_lift`,
-//! `yw_note`, `yw_stage`, `yw_drop`, `yw_done`, `yw_link`, `yw_unlink`, `yw_history` — and the page
+//! `yw_note`, `yw_stage`, `yw_qa`, `yw_drop`, `yw_done`, `yw_link`, `yw_unlink`, `yw_history` — and the page
 //! `yw_ready` and `yw_items` read. The checks turn the plain values into what the client sends; the
 //! item keys they name are resolved by the caller.
 
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 
-use yw_client::api::{EditRequest, PageRequest};
+use yw_client::api::{EditRequest, PageRequest, QaRequest};
 use yw_domain::commit::CommitSha;
-use yw_domain::item::{Environment, ItemKey, LinkKind, Priority, Reaches, Severity, Stage, Title};
+use yw_domain::item::{
+    Environment, ItemKey, LinkKind, Priority, QaResult, Reaches, Severity, Stage, Title,
+};
 use yw_domain::repo::RepoId;
 
 use super::{ItemKeyInput, invalid};
@@ -354,6 +356,48 @@ impl StageInput {
             .map(|names| stages("if_stage", names))
             .transpose()?;
         Ok((stage, reason(&self.reason)?, only_from))
+    }
+}
+
+/// `yw_qa`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QaInput {
+    /// The item: its local id or its reference.
+    pub key: ItemKeyInput,
+    /// What the check came to: `passed`, `failed` or `blocked`.
+    pub result: String,
+    /// What the check found, in one line.
+    pub summary: String,
+    /// The commit that was checked: the pull request's own, not the one a build merged it into. Without
+    /// it, the same outcome told again is not taken for a new check.
+    pub commit: Option<String>,
+    /// What a person has to decide, in one line, when somebody does: the item is held until somebody
+    /// lifts the hold or a newer outcome is recorded. Say it again with each one while the question
+    /// is open.
+    pub needs_person: Option<String>,
+}
+
+impl QaInput {
+    /// The outcome to record.
+    ///
+    /// # Errors
+    /// A [`Failure`] naming the field at fault.
+    pub fn checked(&self) -> Result<QaRequest, Failure> {
+        let result = QaResult::parse(self.result.trim())
+            .map_err(|error| invalid("result", &error.to_string()))?;
+        let commit = self
+            .commit
+            .as_deref()
+            .map(CommitSha::parse)
+            .transpose()
+            .map_err(|error| invalid("commit", &error.to_string()))?;
+        Ok(QaRequest {
+            result,
+            commit,
+            summary: self.summary.clone(),
+            needs_person: self.needs_person.clone(),
+        })
     }
 }
 

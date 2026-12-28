@@ -41,10 +41,11 @@ const NoItems = ({ kanban, writable }) => h(
   h('p', { class: 'faint' }, 'In a terminal: ', h('span', { class: 'mono' }, 'yw new "Export orders as CSV"')),
 );
 
-/** How far back the completed items go. @param {import('./kanban-cards.js').Board} board */
-const historyNote = ({ historyDays, historyCut }) => (historyCut
-  ? `Completed in the last ${historyDays} days, the oldest left out: there are too many to show.`
-  : `Completed in the last ${historyDays} days.`);
+/** Which completed items are shown. @param {import('./kanban-cards.js').Board} board */
+const historyNote = ({ historyDays, historyCut }) => {
+  const cut = historyCut ? ', the oldest left out: there are too many to show' : '';
+  return `Completed in the last ${historyDays} days${cut}. Older work whose check waits for a person is here too.`;
+};
 
 /**
  * @param {{ kanban: Kanban, state: KanbanState, root: HTMLElement, page: import('./kanban-on-page.js').PagePorts, now: Date }} props

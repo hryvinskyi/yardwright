@@ -20,7 +20,9 @@ use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::import::BatchRefused;
-use yw_domain::item::{AttachedFile, CreateRefused, FileRefused, NoteRefused, ParentRefused};
+use yw_domain::item::{
+    AttachedFile, CreateRefused, FileRefused, ItemError, NoteRefused, ParentRefused,
+};
 use yw_domain::message::{AckRefused, RecipientsError};
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::saved_text::MOST_TEXTS;
@@ -350,7 +352,9 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         | AppError::Grant(GrantRefused::NotHolder { area } | GrantRefused::UnknownArea { area }) => {
             details.put("area", area);
         }
-        AppError::ItemClosed { status } => details.put("status", status),
+        AppError::ItemClosed { status } | AppError::Item(ItemError::QaNotAccepted { status }) => {
+            details.put("status", status)
+        }
         AppError::File(FileRefused::TooLarge) => details.put("limit", AttachedFile::MOST_BYTES),
         AppError::File(FileRefused::TooMany { limit }) => details.put("limit", limit),
         AppError::File(FileRefused::TooManyOnNote) => {

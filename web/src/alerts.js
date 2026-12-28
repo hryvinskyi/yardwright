@@ -6,8 +6,8 @@
  * to whoever sees the screen. What agents ask is told on every page, so the board leaves it out.
  */
 
-import { ownRun } from './kanban-cards.js';
 import { isHeldUp, isWithPeople } from './kanban-runs.js';
+import { ownRun } from './kanban-whose.js';
 
 /** @typedef {import('./kanban-cards.js').Board} Board */
 /** @typedef {'stopped' | 'ready' | 'answered'} Reason */

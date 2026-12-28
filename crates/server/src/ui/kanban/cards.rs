@@ -1,6 +1,6 @@
 //! The cards of the board: one for each item somebody holds, one for each that waits to be claimed,
-//! and one for each completed lately. A card stands in one column, and the column says how far the
-//! work got as yw knows it — never what a person dragged.
+//! and one for each completed lately, or longer ago while its check waits for a person. A card stands in
+//! one column, and the column says how far the work got as yw knows it — never what a person dragged.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,8 +9,8 @@ use time::OffsetDateTime;
 
 use yw_app::records::ItemRecord;
 use yw_app::use_cases::{
-    AnsweredItem, CompletedItem, HeldItem, MAX_COMPLETED, NamedNotReady, NamedRun, RunQuestion,
-    StatusView, SubtaskOverview,
+    AnsweredItem, CompletedItem, HeldItem, MAX_COMPLETED, NamedNotReady, NamedQaOutcome, NamedRun,
+    RunQuestion, StatusView, SubtaskOverview,
 };
 use yw_domain::claim::Claim;
 use yw_domain::handle::Handle;
@@ -24,6 +24,7 @@ use yw_domain::run::{KeptRun, RunKey, RunStanding, RunState, run_of_claim};
 
 use crate::ui::claims::classify::finished;
 use crate::ui::item::holds::{HoldRow, needs_person};
+use crate::ui::item::qa::QaRow;
 use crate::ui::kanban::areas::{Way, way};
 use crate::ui::links::{AreaView, LinkContext, PersonView, TicketView};
 use crate::ui::moments::{Moment, moment};
@@ -115,7 +116,8 @@ pub(super) struct Card {
     /// Who holds it.
     pub claim: Option<ClaimTag>,
     /// The managed run that works under the claim, or worked under it last; on an item nobody holds,
-    /// one that is being made ready, or the one whose answer it waits with.
+    /// one that is being made ready, the one whose answer it waits with, or the last one while a
+    /// person has to decide what its check left.
     pub run: Option<RunTag>,
     /// Who completed it, and when.
     pub done: Option<DoneTag>,
@@ -125,6 +127,8 @@ pub(super) struct Card {
     pub question: bool,
     /// Whether the tracker closed it while a claim still holds it.
     pub closed_in_tracker: bool,
+    /// What the last check of its work came to, when it was checked.
+    pub qa: Option<QaRow>,
 }
 
 /// The item another one is part of.
@@ -259,13 +263,17 @@ pub(super) struct Reading<'a> {
     pub held: &'a BTreeMap<ItemId, ItemState>,
     /// The questions of the viewer's runs.
     pub questions: &'a [RunQuestion],
-    /// The runs that work or worked on the items somebody holds and on those that wait to be claimed.
+    /// What the checks of the items came to.
+    pub qa: &'a BTreeMap<ItemId, NamedQaOutcome>,
+    /// The runs that work or worked on the items somebody holds, on those that wait to be claimed and
+    /// on the completed ones whose last check left a hold.
     pub runs: &'a [NamedRun],
     /// The items that wait for their person with the answer of their last run.
     pub answered: &'a BTreeMap<ItemId, AnsweredItem>,
     /// The holds with which any member's run waits for an answer.
     pub asking: &'a BTreeSet<HoldId>,
-    /// The items completed lately, newest first.
+    /// The items completed lately, newest first, and after them older ones whose last check waits for a
+    /// person. An item can be among both.
     pub completed: &'a [CompletedItem],
     /// How the items of the board belong together.
     pub subtasks: &'a SubtaskOverview,
@@ -291,6 +299,15 @@ pub(super) fn askers(held: &BTreeMap<ItemId, ItemState>) -> BTreeSet<MemberId> {
 pub(super) fn places_of(status: &StatusView) -> BTreeMap<ItemId, usize> {
     let queue = status.ready.queue.iter().enumerate();
     queue.map(|(place, item)| (*item, place)).collect()
+}
+
+/// The items whose last check left a hold that still waits for a person.
+pub(super) fn waiting_after_qa(
+    qa: &BTreeMap<ItemId, NamedQaOutcome>,
+) -> impl Iterator<Item = ItemId> {
+    qa.iter()
+        .filter(|(_, outcome)| outcome.waits.is_some())
+        .map(|(item, _)| *item)
 }
 
 /// Whether more may have been completed than one reading answers, so the oldest are left out.
@@ -325,7 +342,8 @@ pub(super) fn cards(reading: &Reading<'_>) -> Vec<Card> {
         } else if let Some(answered) = answered(item, &reasons, reading) {
             (Column::NeedsYou, Some(answered))
         } else {
-            (column, None)
+            let waits = left_for_a_person(item, reading).is_some();
+            (column, waits.then(|| last_run(item, reading)).flatten())
         };
         Card {
             reasons,
@@ -333,12 +351,24 @@ pub(super) fn cards(reading: &Reading<'_>) -> Vec<Card> {
             ..open_card(entry.item, column, reading)
         }
     });
-    let completed = reading.completed.iter().map(|completed| Card {
-        done: Some(DoneTag {
-            by: PersonView::of(&completed.member),
-            at: moment(completed.at, reading.now),
-        }),
-        ..open_card(&completed.item.item, Column::History, reading)
+    let completed = reading.completed.iter().map(|completed| {
+        let item = &completed.item.item;
+        let left = left_for_a_person(item.id, reading);
+        Card {
+            done: Some(DoneTag {
+                by: PersonView::of(&completed.member),
+                at: moment(completed.at, reading.now),
+            }),
+            run: left.and_then(|_| last_run(item.id, reading)),
+            reasons: left
+                .map(|hold| Reason::Hold {
+                    hold: HoldRow::of(hold, reading.links, reading.now),
+                    question: false,
+                })
+                .into_iter()
+                .collect(),
+            ..open_card(item, Column::History, reading)
+        }
     });
     let mut seen = BTreeSet::new();
     claimed
@@ -379,6 +409,26 @@ fn answered(item: ItemId, reasons: &[Reason], reading: &Reading<'_>) -> Option<R
         .iter()
         .find(|named| named.run.run == waits.run)?;
     Some(unclaimed_run(named, reading))
+}
+
+/// The hold the last check of an item left for a person, while it stands.
+fn left_for_a_person<'a>(item: ItemId, reading: &Reading<'a>) -> Option<&'a Hold> {
+    reading.qa.get(&item)?.waits.as_ref()
+}
+
+/// The run that worked on an item nobody holds any more: the one started last of those that claimed
+/// it, which a run that ended while it was made ready never did. It stands before a person with what its
+/// work's check left.
+fn last_run(item: ItemId, reading: &Reading<'_>) -> Option<RunTag> {
+    reading
+        .runs
+        .iter()
+        .filter(|named| {
+            let mut items = named.run.report.items.all().iter();
+            items.any(|of| of.item == item && of.claimed_at.is_some())
+        })
+        .max_by_key(|named| named.run.started_at)
+        .map(|named| unclaimed_run(named, reading))
 }
 
 /// The row of a run on an item nobody holds, which says whose it is.
@@ -422,6 +472,8 @@ fn open_card(item: &ItemRecord, column: Column, reading: &Reading<'_>) -> Card {
         reasons: Vec::new(),
         question: false,
         closed_in_tracker: false,
+        qa: (reading.qa.get(&item.id))
+            .map(|outcome| QaRow::of(outcome, reading.links, reading.now)),
     }
 }
 

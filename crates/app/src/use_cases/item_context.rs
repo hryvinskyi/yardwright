@@ -15,7 +15,6 @@ use yw_domain::item::{
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::run::order::ItemDigest;
 use yw_domain::settings::TrackerSettings;
-use yw_domain::tracker::{IssueNumber, TrackerRepo};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -25,6 +24,8 @@ use crate::item_facts::{ComputedLinks, PrState};
 use crate::named::{NamedFile, Names};
 use crate::ports::Store;
 use crate::records::{GivenReaction, ItemRecord, StoredNote};
+use crate::use_cases::common::tracked_pull;
+use crate::use_cases::qa_outcomes::{NamedQaOutcome, outcomes_on};
 use crate::work::Work;
 
 /// The most bytes of one piece of evidence the context shows.
@@ -77,6 +78,8 @@ pub struct ItemContext {
     pub computed: ComputedLinks,
     /// Whether the reader follows it.
     pub following: bool,
+    /// What the last check of its work came to, when it was checked.
+    pub qa: Option<NamedQaOutcome>,
 }
 
 impl ItemContext {
@@ -211,9 +214,7 @@ impl GetItemContext {
             if reported.state == PrState::Open {
                 reported.merges_cleanly = work.pr_mergeable(project, &reported.pr).await?;
             }
-            let repo = TrackerRepo::parse(reported.pr.repo_path()).ok();
-            let number = IssueNumber::new(reported.pr.number()).ok();
-            let (Some(repo), Some(number)) = (repo, number) else {
+            let Some((repo, number)) = tracked_pull(&reported.pr) else {
                 continue;
             };
             let Some(commit) = work
@@ -227,6 +228,9 @@ impl GetItemContext {
             reported.deployed_to = work.tracker_reached(project, &repo, &commit).await?;
             reported.merge_commit = Some(commit);
         }
+        let qa = outcomes_on(&mut work, &BTreeSet::from([id]))
+            .await?
+            .remove(&id);
         let document = work.settings(project).await?.unwrap_or_default();
         let published = TrackerSettings::from_document(&document)
             .map_err(AppError::StoredSettings)?
@@ -299,6 +303,7 @@ impl GetItemContext {
             notes_left_out,
             computed,
             following,
+            qa,
         })
     }
 }

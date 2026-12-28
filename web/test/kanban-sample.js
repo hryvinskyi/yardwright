@@ -32,6 +32,7 @@ export const card = (over = {}) => ({
   reasons: [],
   question: false,
   closedInTracker: false,
+  qa: null,
   ...over,
 });
 
@@ -108,6 +109,24 @@ export const held = (needsPerson, { id = 3, question = false } = {}) => ({
   },
 });
 
+/**
+ * What bob's check came to: `words`, and a hold of this id that waits for a person.
+ * @param {string} words
+ * @param {Partial<import('../src/kanban-qa.js').Qa>} [over]
+ * @returns {import('../src/kanban-qa.js').Qa}
+ */
+export const checked = (words, over = {}) => ({
+  label: { words, drawn: 'tag', tone: 'plain' },
+  standing: 'current',
+  note: null,
+  commit: null,
+  summary: [{ text: 'The invoice shows two addresses', link: null }],
+  by: bob,
+  at: new Date('2026-03-01T11:00:00Z'),
+  hold: null,
+  ...over,
+});
+
 /** @type {Extract<import('../src/kanban-cards.js').Reason, { kind: 'area' }>} */
 export const areaTaken = { kind: 'area', area: billing, holder: bob, ticket: ticket(5), handsOver: false };
 
@@ -132,6 +151,7 @@ export const item = (over = {}) => ({
   ticket: ticket(over.id ?? 7),
   title: [{ text: 'Round the totals', link: null }],
   stage: 'Ready',
+  qa: null,
   holding: { kind: 'words', words: 'Nobody' },
   published: null,
   details: [],

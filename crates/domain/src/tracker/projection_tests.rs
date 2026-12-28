@@ -283,6 +283,7 @@ fn state(stage: Stage, status: ItemStatus) -> ItemState {
         holds: Vec::new(),
         stage,
         evidence: BTreeSet::new(),
+        qa: None,
     }
 }
 

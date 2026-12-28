@@ -5,10 +5,10 @@
  */
 
 import { ChosenFiles, PickFiles, useDropZone } from './kanban-attach-view.js';
-import { opensIssue } from './kanban-cards.js';
 import { filledWith, formValues, touched } from './kanban-filled.js';
 import { Field, FilesStay, Publish, Sorting, Why } from './kanban-form-parts.js';
 import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
+import { opensIssue } from './kanban-publishing.js';
 import { isReferenced } from './kanban-references.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 

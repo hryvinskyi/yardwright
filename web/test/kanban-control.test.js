@@ -176,10 +176,17 @@ test('while it is not known which machines listen, nothing is asked of one', () 
   assert.notEqual(runAsk('stop', atWork, RUN, known([], [], 'reading')).stops, null);
 });
 
+const completed = card({
+  column: 'history',
+  done: { by: bob, at: new Date('2026-03-01T10:00:00Z') },
+  run: run({ state: 'waiting_for_person' }, { runner: { holder: bob, mine: true } }),
+});
+
 /** @type {[string, 'stop' | 'resume' | 'bring_in_base', import('../src/kanban-cards.js').Card | null, readonly Order[], RegExp][]} */
 const IDLE = [
   ['a run that is over is not stopped', 'stop', over, [], /over already/],
   ['a form about a run that left the card stays about that run', 'stop', card({ ...atWork, run: run({}, { run: 'r-ba9876543210' }) }), [], /over already/],
+  ['a run whose item is completed while the form is open is asked nothing', 'bring_in_base', completed, [], /The item is completed/],
   ['a run that opens its pull request is not stopped', 'stop', card({ ...atWork, run: run({ state: 'publishing' }) }), [], /cannot be stopped/],
   ['a run that left its pull request to people has nothing to stop', 'stop', card({ ...atWork, run: run({ state: 'waiting_for_person' }) }), [], /waits for you/],
   ['a run at work goes on without being told', 'resume', carried, [], /at work already/],

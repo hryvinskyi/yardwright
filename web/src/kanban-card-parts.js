@@ -11,6 +11,7 @@ import { CardMenu } from './kanban-menu.js';
 import { RUNS, placesIn } from './kanban-focus.js';
 import { canBeMarked } from './kanban-marks.js';
 import { decision, hasRun, reasonText, workLabel } from './kanban-card-work.js';
+import { qaHold } from './kanban-qa.js';
 import { orderLine, orderOn } from './kanban-orders.js';
 import { Amount, Anchor, Avatar, Icon, RunFacts, StateLabel, plural } from './kanban-parts.js';
 import { SILENT, UNDECIDED, stateLabel } from './kanban-runs.js';
@@ -44,16 +45,17 @@ export const PAGE = 20;
 
 /**
  * What a card says of itself, by what matters most where it stands. What one line says already is not
- * said again: that it is silent, that the viewer has to answer, or what a person has to decide.
+ * said again: that it is silent, that the viewer has to answer, what a person has to decide, or what the
+ * last check came to.
  * @param {{ card: Card, control: import('./kanban-control.js').Known, now: Date }} props
  */
 export function Meta({ card, control, now }) {
-  const { claim, done, run } = card;
+  const { claim, done, run, qa } = card;
   const order = orderOn(card, control);
   const holder = claim?.holder ?? run?.runner?.holder ?? null;
   const work = hasRun(card) ? workLabel(card) : null;
   const asked = work === stateLabel('waiting_for_answer');
-  const decided = work === UNDECIDED ? decision(card) : null;
+  const decided = work === UNDECIDED || qaHold(card) !== null ? decision(card) : null;
   const first = card.reasons.find((reason) => (decided === null
     ? !(asked && reason.kind === 'hold' && reason.question)
     : reason.kind === 'hold' && reason.hold === decided));
@@ -62,6 +64,7 @@ export function Meta({ card, control, now }) {
     card.question ? h('span', { class: 'tag tag--warn' }, 'Waits for your answer') : null,
     claim?.silent === true ? h(StateLabel, { label: SILENT }) : null,
     work === null || work === SILENT || work === UNDECIDED || answers ? null : h(StateLabel, { label: work }),
+    qa === null || qa.label === work ? null : h(StateLabel, { label: qa.label }),
     run === null || answers ? null : h(RunFacts, { run: run.standing }),
     run === null || run.changed === null || run.changed.files === 0 || answers ? null : h('span', {}, plural(run.changed.files, 'file'), ' ', h(Amount, run.changed)),
     order === null ? null : h(StateLabel, { label: orderLine(order, control).label }),

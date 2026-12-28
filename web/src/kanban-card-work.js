@@ -5,11 +5,12 @@
  * and the words for that. Pure.
  */
 
-import { ownRun } from './kanban-cards.js';
+import { qaHold } from './kanban-qa.js';
 import { plain } from './kanban-references.js';
 import {
   IN_QA, SILENT, UNDECIDED, UNTOLD, canGoOn, canStop, isAtWork, isWithPeople, runLabel, stateLabel, waitsForPerson,
 } from './kanban-runs.js';
+import { ownRun } from './kanban-whose.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 
@@ -22,19 +23,30 @@ export const liftable = (card) =>
   card.reasons.flatMap((reason) => (reason.kind === 'hold' && !reason.question ? [reason.hold] : []));
 
 /**
- * The first hold of a card that a person has to decide about.
+ * The hold of a card that a person has to decide about: the one its last check left, or the first.
  * @param {Card} card
  * @returns {import('./kanban-references.js').Hold | null}
  */
-export const decision = (card) => liftable(card).find((hold) => hold.needsPerson) ?? null;
+export const decision = (card) => qaHold(card) ?? liftable(card).find((hold) => hold.needsPerson) ?? null;
 
 /**
  * The hold that keeps a card where it is, which is the one lifting means when nobody picked another:
- * in Needs you the one a person decides about, elsewhere the first.
+ * in Needs you the one a person decides about, elsewhere the one its last check left, or the first.
  * @param {Card} card
  * @returns {import('./kanban-references.js').Hold | null}
  */
-export const holdToLift = (card) => (card.column === 'needs_you' ? decision(card) : liftable(card)[0]) ?? null;
+export const holdToLift = (card) => (card.column === 'needs_you' ? decision(card) : qaHold(card) ?? liftable(card)[0]) ?? null;
+
+/** Whether a run is being made ready for the item of a card, which it claims by itself. @param {Card} card */
+const isMadeReady = ({ claim, done, run }) => claim === null && done === null && run?.standing.state === 'preparing';
+
+/**
+ * Whether the last check of the work on a card left it to a person: the hold it left still stands, and
+ * no run is being made ready for the item, which such a hold does not keep from its work.
+ * @param {Card} card
+ * @returns {boolean}
+ */
+export const isLeftToPerson = (card) => qaHold(card) !== null && !isMadeReady(card);
 
 /**
  * Whether a card waits under the question of a run, answered or not: the run takes its question back
@@ -127,15 +139,16 @@ export const isStuck = (card) => isSilent(card) || (card.run !== null && canGoOn
 /**
  * How the work of the run on a card stands, in words that agree with where the card is. Its machine
  * told where the run stands; the item may have gone further since, to QA or under a hold that a person
- * decides about, and then the card says that. A run that is over says how it ended.
+ * decides about, and then the card says that: in QA what the check came to, once there is one of the
+ * work as it stands. A run that is over says how it ended.
  * @param {Card} card one with a run
  * @returns {import('./kanban-runs.js').Label}
  */
 export function workLabel(card) {
-  const { column, run } = card;
+  const { column, run, qa } = card;
   const over = run !== null && !isAtWork(run.standing);
   if (column === 'qa' && !over) {
-    return IN_QA;
+    return qa?.standing === 'current' ? qa.label : IN_QA;
   }
   const told = run === null ? null : runLabel(run.standing, run.tended);
   if (over || isStuck(card)) {
@@ -149,12 +162,19 @@ export function workLabel(card) {
 }
 
 /**
+ * The run on a card that the viewer may ask something of: their own, until the item is completed.
+ * @param {Card} card
+ * @returns {import('./kanban-cards.js').RunTag | null}
+ */
+export const runToAsk = (card) => (card.done === null ? ownRun(card) : null);
+
+/**
  * Whether a run of the viewer's on a card stands still until they have it go on.
  * @param {Card} card
  * @returns {boolean}
  */
 export function standsStill(card) {
-  const run = ownRun(card);
+  const run = runToAsk(card);
   return run !== null && canGoOn(run, card.claim?.silent === true);
 }
 
@@ -163,7 +183,7 @@ export function standsStill(card) {
  * @param {Card} card
  * @returns {boolean}
  */
-export const stoppable = (card) => canStop(ownRun(card)?.standing ?? OVER);
+export const stoppable = (card) => canStop(runToAsk(card)?.standing ?? OVER);
 
 /** Where a run stands that nothing more happens in. @type {import('./kanban-runs.js').Standing} */
 export const OVER = { state: 'stopped', heldUp: false, round: 1, checks: null, place: null };

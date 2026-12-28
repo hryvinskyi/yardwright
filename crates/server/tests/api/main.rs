@@ -28,6 +28,8 @@ mod handover;
 #[cfg(test)]
 mod item_contract;
 #[cfg(test)]
+mod item_qa;
+#[cfg(test)]
 mod items;
 #[cfg(test)]
 mod moved_projects;

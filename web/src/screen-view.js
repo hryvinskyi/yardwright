@@ -22,8 +22,8 @@ import { follow } from './live-stream.js';
 import { pageNotices } from './page-notices.js';
 import { scheduleRefreshes } from './refresh-scheduler.js';
 import { regionApplier } from './region-apply.js';
+import { findRegion } from './region-on-page.js';
 import { swapKeepingPlace } from './region-swap.js';
-import { findRegion } from './regions.js';
 import { parseScreenConfig } from './screen-config.js';
 import { streamListeners } from './stream-listeners.js';
 
@@ -40,7 +40,7 @@ const SCREEN_REGIONS = Object.freeze(['rail', 'list', 'inspector']);
 /**
  * What a live screen is given.
  * @typedef {object} ScreenDeps
- * @property {import('./regions.js').FetchRegions} fetchRegions
+ * @property {import('./region-answer.js').FetchRegions} fetchRegions
  * @property {Pick<Location, 'href'>} location
  * @property {() => boolean} backgroundAlerts whether a hidden tab needs new questions
  * @property {(region: Element) => void} onSwap called with each region swapped in
@@ -134,7 +134,7 @@ export function mountScreen(app, deps) {
 
   /**
    * What an answer without regions leads to.
-   * @type {{ [K in Exclude<import('./regions.js').RegionsAnswer['kind'], 'ok'>]: () => void }}
+   * @type {{ [K in Exclude<import('./region-answer.js').RegionsAnswer['kind'], 'ok'>]: () => void }}
    */
   const unanswered = {
     'signed-out': end,
@@ -149,7 +149,7 @@ export function mountScreen(app, deps) {
     const fetchedFor = location.href;
     const mine = new AbortController();
     inflight = mine;
-    /** @type {import('./regions.js').RegionsAnswer} */
+    /** @type {import('./region-answer.js').RegionsAnswer} */
     let answer;
     try {
       answer = await fetchRegions(fetchedFor, names, { signal: AbortSignal.any([signal, mine.signal]) });

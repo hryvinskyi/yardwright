@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 
 use yw_app::named::NamedEvent;
 use yw_app::use_cases::HistoryPage;
+use yw_domain::event::EventKind;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{FieldChange, ItemField, Stage};
 
@@ -102,10 +103,19 @@ impl HistoryRow {
             who: (named.event.kind.done_by())
                 .and_then(|member| named.members.get(&member))
                 .map(PersonView::of),
-            label: named.event.kind.words(&named.members),
+            label: label_of(named),
             reason: reason_of(payload),
             changes,
         }
+    }
+}
+
+/// What an event did, in words. What a check found is part of it: the words alone say only how it ended.
+fn label_of(named: &NamedEvent) -> String {
+    let words = named.event.kind.words(&named.members);
+    match &named.event.kind {
+        EventKind::QaTold(told) => format!("{words}: {}", told.summary),
+        _ => words,
     }
 }
 

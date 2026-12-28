@@ -5,11 +5,11 @@
  */
 
 import { ChosenFiles, PickFiles } from './kanban-attach-view.js';
-import { opensIssue } from './kanban-cards.js';
 import { filledWith } from './kanban-filled.js';
 import { nameIn, offered } from './kanban-find-item.js';
 import { Choice, Field, FilesStay, Publish, Sorting, Stops } from './kanban-form-parts.js';
 import { copyOf, copyPicked, parentPicked } from './kanban-new-item.js';
+import { opensIssue } from './kanban-publishing.js';
 import { ANSWER } from './kanban-requests.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 

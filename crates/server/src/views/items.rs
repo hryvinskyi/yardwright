@@ -16,15 +16,15 @@ use yw_app::paging::{HistoryCursor, QueueCursor};
 use yw_app::records::ItemRecord;
 use yw_app::use_cases::{
     EvidenceExcerpt, HistoryPage, ItemContext, ItemView as ItemWithClaim, ItemsPage, ListedItem,
-    NamedNote, ReadyPage, SimilarCandidate,
+    NamedNote, NamedQaOutcome, ReadyPage, SimilarCandidate,
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::event::Event;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, NoteId};
 use yw_domain::item::{
-    Environment, ExternalRef, Hold, HoldKind, ItemState, ItemStatus, Link, LinkKind, Reaction,
-    Severity, Stage, SubtaskCount, Summary, Title,
+    Environment, ExternalRef, Hold, HoldKind, HoldText, ItemState, ItemStatus, Link, LinkKind,
+    QaResult, QaStanding, QaSummary, Reaction, Severity, Stage, SubtaskCount, Summary, Title,
 };
 use yw_domain::member::ExternalLogin;
 use yw_domain::radar::{BranchName, Footprint};
@@ -159,6 +159,9 @@ pub struct ContextView {
     pub holds: Vec<HoldView>,
     /// How many holds the answer left out.
     pub holds_left_out: usize,
+    /// What the last check of its work came to; `null` when it was not checked. Never left out: it is
+    /// short, and without it nobody can tell that the work was checked.
+    pub qa: Option<QaOutcomeView>,
     /// Its pull requests, in the order each was first recorded, with the state last reported.
     pub pull_requests: Vec<PullRequestView>,
     /// How many of the first pull requests the answer left out.
@@ -216,6 +219,7 @@ impl ContextView {
             link: context.link,
             holds: state.holds.into_iter().map(HoldView::of).collect(),
             holds_left_out: 0,
+            qa: context.qa.map(QaOutcomeView::of),
             pull_requests: context
                 .computed
                 .pull_requests
@@ -281,6 +285,45 @@ impl HoldView {
             kind: hold.kind,
             text: hold.text.as_str().to_owned(),
             set_at: hold.set_at,
+        }
+    }
+}
+
+/// What the last check of an item's work came to.
+#[derive(Debug, Serialize)]
+pub struct QaOutcomeView {
+    /// The result: `passed`, `failed` or `blocked`.
+    pub result: QaResult,
+    /// The commit that was checked, when it was said.
+    pub commit: Option<CommitSha>,
+    /// What the check found.
+    pub summary: QaSummary,
+    /// What a person had to decide, when somebody had to.
+    pub needs_person: Option<HoldText>,
+    /// The hold that waits for them, while it stands.
+    pub hold: Option<HoldId>,
+    /// The handle of who told it.
+    pub by: Handle,
+    /// When.
+    #[serde(serialize_with = "time::serde::rfc3339::serialize")]
+    pub at: OffsetDateTime,
+    /// Whether it speaks of the work as it stands: `current`, `other_commit` or `went_back`.
+    pub standing: QaStanding,
+}
+
+impl QaOutcomeView {
+    /// The view of an outcome.
+    pub fn of(named: NamedQaOutcome) -> Self {
+        let report = named.outcome.report;
+        Self {
+            result: report.result,
+            commit: report.commit,
+            summary: report.summary,
+            needs_person: report.needs_person,
+            hold: named.waits.map(|hold| hold.id),
+            by: named.by,
+            at: named.outcome.at,
+            standing: named.standing,
         }
     }
 }

@@ -235,6 +235,7 @@ kbd { margin-left: auto; padding: 0 5px; border: 1px solid var(--line-2); border
 .insp h2 { font-size: 19px; font-weight: 600; letter-spacing: -.015em; line-height: 1.3; text-wrap: balance; }
 .kv { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px 12px; font-size: 13px; }
 .kv dt { color: var(--text-3); } .kv dd { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; min-width: 0; }
+.checked { flex-basis: 100%; overflow-wrap: anywhere; }
 .blk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .rowlist li { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; min-width: 0; }
 .rowlist li:first-child { border-top: 0; }
@@ -631,6 +632,7 @@ a.sq:hover { transform: scale(1.2); }
 .item-facts { display: flex; flex-wrap: wrap; gap: 14px 28px; font-size: 13px; }
 .item-facts > div { display: grid; align-content: start; gap: 5px; min-width: 0; }
 .item-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 22px; }
+.item-facts > :has(.checked) { flex-basis: 100%; }
 .sheet .sec__head .mini, .sec__head .attach { margin-left: auto; }
 .sheet .sec__head .faint { font-size: 12px; }
 .sheet .rowlist .mini { color: var(--accent); white-space: nowrap; }
@@ -1110,6 +1112,7 @@ button.ln:focus-visible { outline-offset: -2px; }
 .agent:has(.agent__name:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
 .agent__in :is(.ref, .who, .agent__helpers) a, .agent__facts .who { position: relative; z-index: 1; }
 .agent__item { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; overflow-wrap: anywhere; }
+.agent__why { font-size: 13px; overflow-wrap: anywhere; }
 .agent__now { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
 .agent__now.mono { font-size: 12px; }
 .agent__now span { font: 13px var(--sans); color: var(--text-3); }

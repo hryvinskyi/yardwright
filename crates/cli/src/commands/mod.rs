@@ -52,6 +52,7 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Unfollow(args) => news::unfollow(args, ctx).await,
         Command::News(args) => news::news(args, ctx).await,
         Command::Stage(args) => item::stage(args, ctx).await,
+        Command::Qa(args) => item::qa(args, ctx).await,
         Command::Drop(args) => item::drop(args, ctx).await,
         Command::Publish(args) => item::publish(args, ctx).await,
         Command::Link(args) => item::link(args, ctx).await,

@@ -16,7 +16,7 @@ use crate::support::{API_REMOTE, Setup, make_checkout, status, text};
 const WAIT: Duration = Duration::from_secs(30);
 
 /// The tools the server offers, by name.
-const TOOLS: [&str; 44] = [
+const TOOLS: [&str; 45] = [
     "yw_ack",
     "yw_ask_grant",
     "yw_check",
@@ -40,6 +40,7 @@ const TOOLS: [&str; 44] = [
     "yw_note",
     "yw_notify",
     "yw_publish",
+    "yw_qa",
     "yw_read",
     "yw_ready",
     "yw_release",
@@ -528,6 +529,44 @@ fn an_item_is_noted_held_and_read_through_the_tools_and_the_ready_list_pages() {
     assert_eq!(page["ready"][0]["item"]["ref"], "gh:acme/api#2");
     assert_eq!(page["excluded"][0]["item"]["ref"], "gh:acme/api#3");
     assert_eq!(page["next"], Value::Null);
+}
+
+#[test]
+fn a_qa_outcome_is_recorded_through_a_tool_and_read_with_the_item() {
+    let setup = Setup::new();
+    let api = setup.checkout("api", Some("api"), API_REMOTE);
+    let mut alice = Mcp::start(&setup, "alice", &api);
+    let key = "gh:acme/api#1";
+    alice.tool("yw_new", json!({"ref": key, "title": "Fix rounding"}));
+    alice.tool("yw_claim", json!({"key": key, "areas": ["billing"]}));
+
+    let told = alice.tool(
+        "yw_qa",
+        json!({
+            "key": key, "result": "blocked", "commit": "3f2a91c",
+            "summary": "The invoice shows two addresses",
+            "needs_person": "Which address should it show?",
+        }),
+    );
+    let outcome = &told.ok()["outcome"];
+    assert_eq!(told.ok()["existing"], false);
+    assert_eq!(outcome["result"], "blocked");
+    assert_eq!(outcome["commit"], "3f2a91c");
+    assert_eq!(outcome["needs_person"], "Which address should it show?");
+    let item = alice.tool("yw_item", json!({"key": key}));
+    assert_eq!(&item.ok()["context"]["qa"], outcome);
+
+    let unknown = alice.tool(
+        "yw_qa",
+        json!({"key": key, "result": "green", "summary": "Looks right"}),
+    );
+    assert!(
+        unknown
+            .error()
+            .starts_with("`result`: a QA result is passed, failed or blocked"),
+        "{}",
+        unknown.text
+    );
 }
 
 #[test]

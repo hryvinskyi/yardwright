@@ -5,12 +5,13 @@
 use super::*;
 
 use yw_app::item_facts::{PrState, ReportedPr};
-use yw_app::records::{QueuedItem, SourceKey};
-use yw_domain::event::{Linked, PrMerged, Renewed, ReviewStarted};
+use yw_app::records::{KeptQa, QueueFilter, QueuedItem, SourceKey};
+use yw_domain::event::{CompletedByMerge, Linked, PrMerged, Renewed, ReviewStarted};
 use yw_domain::ids::HoldId;
 use yw_domain::item::{
     Environment, Hold, HoldKind, HoldText, ItemMilestone, ItemState, Link, LinkKind, Listed,
-    NeedsPerson, Rank, Severity, Stage, Subtask, Summary, UntilCommit, UntilItem,
+    NeedsPerson, QaOutcome, QaReport, QaResult, QaSummary, Rank, Severity, Stage, Subtask, Summary,
+    UntilCommit, UntilItem,
 };
 
 contract!(
@@ -18,6 +19,8 @@ contract!(
     the_queue_is_read_by_rank_then_id_and_a_new_item_goes_last,
     the_items_that_are_part_of_another_are_read_in_queue_order_with_their_own_state,
     holds_go_with_the_items_state_and_are_found_by_the_item_they_wait_for,
+    what_the_last_check_came_to_is_kept_with_the_item_and_read_for_many_at_once,
+    completed_work_whose_check_waits_for_a_person_is_read_whenever_it_was_completed,
     a_hold_key_finds_its_hold_and_is_held_once_in_a_project,
     a_pair_is_linked_once_per_kind_and_a_differs_link_once_either_way_round,
     deleting_a_link_leaves_the_other_kinds_the_other_way_round_and_other_projects,
@@ -61,6 +64,22 @@ fn link(from: ItemId, to: ItemId, kind: LinkKind, linked: i64) -> Link {
     }
 }
 
+/// A check that a person has to go on from, with everything it may say.
+fn blocked() -> QaOutcome {
+    QaOutcome {
+        report: QaReport {
+            result: QaResult::Blocked,
+            commit: Some(CommitSha::parse("3f2a91c").unwrap()),
+            summary: QaSummary::parse("The invoice shows two addresses").unwrap(),
+            needs_person: Some(HoldText::parse("Which address should it show?").unwrap()),
+        },
+        hold: Some(HoldId(71)),
+        by: BOB,
+        at: at(21),
+        went_back: false,
+    }
+}
+
 /// The item's state, read in a transaction of its own.
 async fn state(store: &Arc<dyn Store>, project: ProjectId, id: ItemId) -> ItemState {
     let mut tx = store.begin().await.unwrap();
@@ -99,6 +118,7 @@ async fn an_items_whole_state_is_saved_and_read_back_and_its_reference_is_left_a
         parent: Some(SECOND),
         rank: Rank::between(None, Some(&fresh.rank)).unwrap(),
         holds: vec![hold(71, needs_person(), 20)],
+        qa: Some(blocked()),
         ..fresh.clone()
     };
     let sent = ItemState {
@@ -125,6 +145,146 @@ async fn an_items_whole_state_is_saved_and_read_back_and_its_reference_is_left_a
     );
     assert_eq!(tx.item_state(A, GADGET).await.unwrap(), None);
     assert_eq!(tx.item_stage(A, GADGET).await.unwrap(), None);
+}
+
+async fn what_the_last_check_came_to_is_kept_with_the_item_and_read_for_many_at_once(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let passed = QaOutcome {
+        report: QaReport {
+            result: QaResult::Passed,
+            commit: None,
+            summary: QaSummary::parse("The totals agree").unwrap(),
+            needs_person: None,
+        },
+        hold: None,
+        by: ALICE,
+        at: at(30),
+        went_back: false,
+    };
+    let failed = QaOutcome {
+        report: QaReport {
+            result: QaResult::Failed,
+            ..passed.report.clone()
+        },
+        ..passed.clone()
+    };
+    let elsewhere = QaOutcome {
+        by: DAVE,
+        ..passed.clone()
+    };
+    let left = hold(71, needs_person(), 21);
+    let other = hold(72, needs_person(), 22);
+    for (project, item, outcome, holds) in [
+        (A, FIRST, &failed, vec![]),
+        (A, FIRST, &passed, vec![other.clone()]),
+        (A, SECOND, &blocked(), vec![left.clone()]),
+        (B, GADGET, &elsewhere, vec![]),
+    ] {
+        let mut told = state(&store, project, item).await;
+        told.qa = Some(outcome.clone());
+        told.holds = holds.clone();
+        let mut tx = store.begin().await.unwrap();
+        tx.save_item_state(project, &told).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    let mut tx = store.begin().await.unwrap();
+    tx.mark_qa_went_back(A, SECOND).await.unwrap();
+    tx.mark_qa_went_back(A, THIRD).await.unwrap();
+    let asked = BTreeSet::from([SECOND, THIRD, FIRST, GADGET]);
+    let back = QaOutcome {
+        went_back: true,
+        ..blocked()
+    };
+    let kept = |outcome: &QaOutcome, waits| KeptQa {
+        outcome: outcome.clone(),
+        waits,
+    };
+    assert_eq!(
+        tx.qa_outcomes_of(A, &asked).await.unwrap(),
+        BTreeMap::from([
+            (FIRST, kept(&passed, None)),
+            (SECOND, kept(&back, Some(left)))
+        ]),
+        "the last one told of each item of the project that was checked, with the hold it left"
+    );
+    let queued = tx
+        .items_in_queue(A, &QueueFilter::default(), None, 10)
+        .await;
+    let read: Vec<Option<QaOutcome>> = queued.unwrap().into_iter().map(|item| item.qa).collect();
+    assert_eq!(read, [Some(passed), Some(back.clone()), None]);
+
+    let mut lifted = tx.item_state(A, SECOND).await.unwrap().unwrap();
+    lifted.holds = vec![other];
+    tx.save_item_state(A, &lifted).await.unwrap();
+    assert_eq!(
+        tx.qa_outcomes_of(A, &BTreeSet::from([SECOND]))
+            .await
+            .unwrap(),
+        BTreeMap::from([(SECOND, kept(&back, None))]),
+        "a hold that was lifted is not read, and another hold is not taken for it"
+    );
+}
+
+async fn completed_work_whose_check_waits_for_a_person_is_read_whenever_it_was_completed(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let completed = |item| {
+        EventKind::Completed(Completed {
+            item,
+            member: ALICE,
+        })
+    };
+    let merged = EventKind::CompletedByMerge(CompletedByMerge {
+        item: FIRST,
+        member: BOB,
+    });
+    let mut tx = store.begin().await.unwrap();
+    for (project, seconds, kind) in [
+        (A, 10, completed(FIRST)),
+        (A, 11, completed(SECOND)),
+        (A, 12, completed(THIRD)),
+        (B, 13, completed(GADGET)),
+        (A, 14, merged),
+    ] {
+        tx.append_event(project, at(seconds), &kind).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let save = async |project, item, status, left: u64, stands: u64| {
+        let by = if project == A { ALICE } else { DAVE };
+        let mut told = state(&store, project, item).await;
+        told.status = status;
+        told.qa = Some(QaOutcome {
+            hold: Some(HoldId(left)),
+            by,
+            ..blocked()
+        });
+        told.holds = vec![Hold {
+            set_by: by,
+            ..hold(stands, needs_person(), 21)
+        }];
+        let mut tx = store.begin().await.unwrap();
+        tx.save_item_state(project, &told).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    save(A, FIRST, ItemStatus::Done, 71, 71).await;
+    save(A, SECOND, ItemStatus::Open, 73, 73).await;
+    save(A, THIRD, ItemStatus::Done, 74, 72).await;
+    save(B, GADGET, ItemStatus::Done, 75, 75).await;
+    let first = CompletionRecord {
+        item: FIRST,
+        member: BOB,
+        at: at(14),
+    };
+    let mut tx = store.read().await.unwrap();
+    assert_eq!(
+        tx.completions_left_to_a_person(A).await.unwrap(),
+        [first],
+        "its last completion, and only while it is done and the hold its check left stands"
+    );
 }
 
 async fn the_queue_is_read_by_rank_then_id_and_a_new_item_goes_last(store: Arc<dyn Store>) {

@@ -69,3 +69,60 @@ fn a_line_of_history_says_when_only_a_newer_yw_reads_the_event() {
         "{newer}"
     );
 }
+
+#[test]
+fn a_check_that_was_recorded_already_says_how_a_later_one_is_told_apart() {
+    let answer = |commit: Option<&str>| {
+        let recorded = json!({
+            "item": 12, "existing": true,
+            "outcome": {
+                "result": "passed", "commit": commit, "summary": "The totals agree",
+                "needs_person": null, "hold": null, "by": "bob", "at": "2026-03-02T09:00:00Z",
+                "standing": "current",
+            },
+        });
+        qa_recorded_text(&serde_json::from_value(recorded).unwrap())
+    };
+    let same = "Nothing changed: this outcome of #12 is recorded already.";
+    assert_eq!(answer(Some("3f2a91c")), same);
+    assert_eq!(
+        answer(None),
+        format!("{same} If the work was checked again, name the commit with --commit.")
+    );
+}
+
+#[test]
+fn the_last_qa_outcome_is_a_line_that_says_when_it_is_about_other_work() {
+    let line = |commit: Option<&str>, standing: &str| {
+        let mut answer = serde_json::to_value(context(&[], None)).unwrap();
+        answer["qa"] = json!({
+            "result": "blocked", "commit": commit, "summary": "The invoice shows two addresses",
+            "needs_person": null, "hold": null, "by": "bob", "at": "2026-03-02T09:00:00Z",
+            "standing": standing,
+        });
+        let mut text = String::new();
+        context_text(
+            &mut text,
+            ItemId(12),
+            &serde_json::from_value(answer).unwrap(),
+        );
+        text.lines()
+            .find(|line| line.starts_with("QA "))
+            .map(str::to_owned)
+    };
+    let full = Some("3f2a91c04b5d6e7f8091a2b3c4d5e6f708192a3b");
+    let said = "QA blocked at 3f2a91c, by bob: The invoice shows two addresses";
+    assert_eq!(line(full, "current").as_deref(), Some(said));
+    assert_eq!(
+        line(full, "other_commit"),
+        Some(format!("{said} (the pull request is at another commit)"))
+    );
+    assert_eq!(
+        line(full, "went_back"),
+        Some(format!("{said} (the work went back since)"))
+    );
+    assert_eq!(
+        line(None, "current").as_deref(),
+        Some("QA blocked, by bob: The invoice shows two addresses")
+    );
+}

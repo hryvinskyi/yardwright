@@ -140,6 +140,7 @@ async fn every_screen_reads_itself_again_on_every_event_that_changes_it_or_the_r
             "hook_reported",
             "feedback_given",
             "pr_state_reported",
+            "pr_head_changed",
         ] {
             assert!(
                 !kinds.contains(&kind),

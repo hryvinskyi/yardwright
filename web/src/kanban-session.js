@@ -97,7 +97,9 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
   const tended = tending(control, run);
   const working = hasAgentAtWork(run.standing, tended) && run.ended === null;
   const helper = session.helper === null ? null : feed?.helpers.find((one) => one.helper === session.helper) ?? null;
-  const onCard = kanban.card(item.id)?.run ?? null;
+  const card = kanban.card(item.id);
+  const onCard = card?.run ?? null;
+  const isHeld = card?.claim?.mine === true;
   // What was read is the latest only while the run told nothing since.
   const { value: read, told } = state.changes;
   const host = run.machine?.host ?? null;
@@ -124,7 +126,7 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
         now,
       }),
       session.helper === null && feed?.isRead === true && state.board?.writable === true
-        ? h(Tell, { key: `tell ${session.run}`, kanban, item, run, words: feed.words, now })
+        ? h(Tell, { key: `tell ${session.run}`, kanban, item, run, words: feed.words, isHeld, now })
         : null,
     ],
     changes: () => h(ChangesView, {
@@ -134,6 +136,7 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
       feed: feed ?? NOT_READ,
       changes: state.changes,
       reviewers: state.reviewers,
+      isHeld,
       writable: state.board?.writable === true,
       view,
       at: session.file ?? null,

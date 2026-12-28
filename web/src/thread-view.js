@@ -29,7 +29,7 @@ import { countLabel, parseThreadConfig } from './view-config.js';
  * @property {{ now(): Date }} clock the time the conversation's times are written against
  * @property {import('./stream-catch-up.js').SubscribeAfter} [subscribe] the screen's stream, from a
  *   cursor on; without it, the conversation follows the stream itself
- * @property {import('./regions.js').FetchRegions} [fetchRegions] reads the conversation's page
+ * @property {import('./region-answer.js').FetchRegions} [fetchRegions] reads the conversation's page
  *   again for the rendered form of the messages appended live; without it, they stay as appended
  * @property {import('./readable-address.js').PageAddress} [address] the address the page is read from
  *   again; without it, the page reloads the address it shows

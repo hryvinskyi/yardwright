@@ -20,7 +20,6 @@ use yw_domain::review::{
     decide_review, merge_counts,
 };
 use yw_domain::settings::ProjectSettings;
-use yw_domain::tracker::{IssueNumber, TrackerRepo};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -28,7 +27,7 @@ use crate::error::{AppError, Missing};
 use crate::named::{ItemName, NamedClaim, Names, refuse};
 use crate::ports::{Clock, EventNotifier, ForgePull, IdGen, Store};
 use crate::use_cases::claim_ending::{Ending, close_claim, tell_holder};
-use crate::use_cases::common::existing_item;
+use crate::use_cases::common::{existing_item, tracked_pull};
 use crate::use_cases::grant_endings::end_orphaned_grants;
 use crate::use_cases::handover::Handovers;
 use crate::use_cases::radar::{MergedInto, Radar};
@@ -229,10 +228,7 @@ impl StartReview {
 
 /// `pr` as the project's tracker was last read with it; `None` for one it never was.
 async fn pull_seen(work: &mut Work, pr: &PrRef) -> Result<Option<ForgePull>, AppError> {
-    let (Ok(repo), Ok(number)) = (
-        TrackerRepo::parse(pr.repo_path()),
-        IssueNumber::new(pr.number()),
-    ) else {
+    let Some((repo, number)) = tracked_pull(pr) else {
         return Ok(None);
     };
     let project = work.project_id();

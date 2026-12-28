@@ -34,8 +34,8 @@ import { commandKeyOf } from './platform.js';
 import { questionNotifications } from './question-notifications.js';
 import { mountRailFold } from './rail-fold.js';
 import { mountRailMenu } from './rail-menu.js';
-import { fetchRegions } from './regions.js';
 import { pageAddress } from './readable-address.js';
+import { fetchRegions } from './region-answer.js';
 import { savedTexts } from './saved-texts.js';
 import { doorOf } from './screen-config.js';
 import { mountScreen } from './screen-view.js';
@@ -51,7 +51,7 @@ import { isLocalPath } from './view-config.js';
  * Fetching the regions of a page of this service, telling an answer that lands on the sign-in page
  * at `loginPath`, or that was drawn for another than `member`, as an ended session.
  * @param {{ loginPath: string | undefined, member: string | undefined }} shown
- * @returns {import('./regions.js').FetchRegions}
+ * @returns {import('./region-answer.js').FetchRegions}
  */
 const regionsOfPages = (shown) => (url, names, options = {}) => fetchRegions(url, names, { ...options, ...shown });
 

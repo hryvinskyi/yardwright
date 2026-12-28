@@ -25,7 +25,7 @@ use yw_domain::ids::{
 };
 use yw_domain::item::{
     EnvironmentName, EvidenceDigest, ExternalRef, FilePlace, Hold, HoldKind, ItemState, ItemStatus,
-    Link, ModuleName, Rank, Severity, Stage, Summary, WorkType,
+    Link, ModuleName, QaOutcome, Rank, Severity, Stage, Summary, WorkType,
 };
 use yw_domain::member::ExternalLogin;
 use yw_domain::message::{Ack, Importance, Recipients, SessionLabel, speaks_for};
@@ -69,7 +69,7 @@ use runs::RunsState;
 use saved_texts::SavedTextState;
 use tracker_tokens::TrackerTokenState;
 
-use crate::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, pull_requests};
+use crate::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, ReportedPr, pull_requests};
 use crate::ports::{
     AckRows, AskedGrantRows, ClaimRows, ClaimThreadRows, DeliveryRows, DependencyRows,
     EscalationRows, EventRows, GrantRows, ItemAggregateRows, ItemFacts, ItemRows, MemberRows,
@@ -80,7 +80,7 @@ use crate::ports::{
 use crate::records::{
     AskedGrantRecord, BotMessage, ChannelRecord, ChannelState, ClaimThread, CompletionRecord,
     DueSend, EscalationRecord, GivenEvidence, GivenReaction, GrantRecord, InProject, ItemFilter,
-    ItemRecord, MemberRecord, MessageRecord, Moved, NotificationRecord, NotificationState,
+    ItemRecord, KeptQa, MemberRecord, MessageRecord, Moved, NotificationRecord, NotificationState,
     ProjectRecord, PrunedEvents, QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark,
     RunQuestionDelivery, SendGroup, SendRecord, SendState, SessionRecord, SourceKey, StoredNote,
     ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord,
@@ -174,7 +174,8 @@ struct State {
 }
 
 /// What an item holds beyond the facts of its record: the fields members set, its place in the
-/// queue, its stage, its holds and the digests of the evidence given on it.
+/// queue, its stage, its holds, the digests of the evidence given on it and what its last check came
+/// to.
 #[derive(Debug, Clone)]
 struct ItemParts {
     severity: Option<Severity>,
@@ -187,6 +188,7 @@ struct ItemParts {
     holds: Vec<Hold>,
     stage: Stage,
     evidence: BTreeSet<EvidenceDigest>,
+    qa: Option<QaOutcome>,
 }
 
 impl ItemParts {
@@ -206,7 +208,14 @@ impl ItemParts {
             holds: Vec::new(),
             stage: first_stage(status),
             evidence: BTreeSet::new(),
+            qa: None,
         })
+    }
+
+    /// The hold the last check left for a person, while it stands.
+    fn qa_hold(&self) -> Option<&Hold> {
+        let left = self.qa.as_ref()?.hold?;
+        self.holds.iter().find(|hold| hold.id == left)
     }
 }
 
@@ -720,6 +729,7 @@ impl State {
                     item(*p, *i)
                         && parts.parent.is_none_or(|parent| item(*p, parent))
                         && parts.holds.iter().all(|hold| member(*p, hold.set_by))
+                        && parts.qa.iter().all(|outcome| member(*p, outcome.by))
                 }),
             ),
         ];
@@ -1260,6 +1270,7 @@ impl ItemAggregateRows for MemoryTx {
             holds: parts.holds,
             stage: parts.stage,
             evidence: parts.evidence,
+            qa: parts.qa,
         }))
     }
 
@@ -1281,6 +1292,9 @@ impl ItemAggregateRows for MemoryTx {
             parts.rank = state.rank.clone();
             parts.holds = state.holds.clone();
             parts.stage = state.stage;
+            if state.qa.is_some() {
+                parts.qa = state.qa.clone();
+            }
         }
         let kept: BTreeSet<HoldId> = self
             .work
@@ -1316,6 +1330,33 @@ impl ItemAggregateRows for MemoryTx {
             parts.stage = stage;
         }
         Ok(())
+    }
+
+    async fn mark_qa_went_back(&mut self, project: ProjectId, id: ItemId) -> StoreResult<()> {
+        let parts = self.work.item_parts.get_mut(&(project, id));
+        if let Some(outcome) = parts.and_then(|parts| parts.qa.as_mut()) {
+            outcome.went_back = true;
+        }
+        Ok(())
+    }
+
+    async fn qa_outcomes_of(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, KeptQa>> {
+        let kept = |id: &ItemId| {
+            let parts = self.work.item_parts.get(&(project, *id))?;
+            let outcome = parts.qa.clone()?;
+            Some(KeptQa {
+                waits: parts.qa_hold().cloned(),
+                outcome,
+            })
+        };
+        Ok(items
+            .iter()
+            .filter_map(|id| kept(id).map(|kept| (*id, kept)))
+            .collect())
     }
 
     async fn queue(&mut self, project: ProjectId) -> StoreResult<Vec<QueuedItem>> {
@@ -1685,19 +1726,46 @@ impl ItemAggregateRows for MemoryTx {
 
 #[async_trait]
 impl ItemFacts for MemoryTx {
+    async fn pull_requests_of(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, Vec<ReportedPr>>> {
+        let reported = |item: &ItemId| {
+            let kinds: Vec<EventKind> = self
+                .work
+                .events
+                .iter()
+                .filter(|e| e.project == project && e.kind.items().contains(item))
+                .filter(|e| PULL_REQUEST_EVENTS.contains(&e.kind.name()))
+                .map(|e| e.kind.clone())
+                .collect();
+            pull_requests(&kinds)
+        };
+        Ok(items
+            .iter()
+            .map(|item| (*item, reported(item)))
+            .filter(|(_, reported)| !reported.is_empty())
+            .collect())
+    }
+
+    async fn is_an_items_pull(&mut self, project: ProjectId, pr: &PrRef) -> StoreResult<bool> {
+        let events = self.work.events.iter().filter(|e| e.project == project);
+        let items = events.flat_map(|e| e.kind.items()).collect();
+        let reported = self.pull_requests_of(project, &items).await?;
+        Ok(reported.values().flatten().any(|pull| pull.pr == *pr))
+    }
+
     async fn computed_links(
         &mut self,
         project: ProjectId,
         item: ItemId,
     ) -> StoreResult<ComputedLinks> {
-        let kinds: Vec<EventKind> = self
-            .work
-            .events
-            .iter()
-            .filter(|e| e.project == project && e.kind.items().contains(&item))
-            .filter(|e| PULL_REQUEST_EVENTS.contains(&e.kind.name()))
-            .map(|e| e.kind.clone())
-            .collect();
+        let pull_requests = self
+            .pull_requests_of(project, &BTreeSet::from([item]))
+            .await?
+            .remove(&item)
+            .unwrap_or_default();
         let footprints = self
             .work
             .footprints
@@ -1706,7 +1774,7 @@ impl ItemFacts for MemoryTx {
             .map(|(_, (footprint, _))| footprint.clone())
             .collect();
         Ok(ComputedLinks {
-            pull_requests: pull_requests(&kinds),
+            pull_requests,
             footprints,
         })
     }
@@ -3726,6 +3794,24 @@ impl EventRows for MemoryTx {
         found.sort_by(|(a_id, a), (b_id, b)| (b.at, b_id).cmp(&(a.at, a_id)));
         found.truncate(limit);
         Ok(found.into_iter().map(|(_, record)| record).collect())
+    }
+
+    async fn completions_left_to_a_person(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<CompletionRecord>> {
+        let mut found = self
+            .completions_since(project, OffsetDateTime::UNIX_EPOCH, usize::MAX)
+            .await?;
+        let mut seen = BTreeSet::new();
+        found.retain(|completion| {
+            let key = (project, completion.item);
+            let done = (self.work.items.get(&key)).is_some_and(|i| i.status == ItemStatus::Done);
+            let parts = self.work.item_parts.get(&key);
+            let waits = parts.is_some_and(|parts| parts.qa_hold().is_some());
+            done && waits && seen.insert(completion.item)
+        });
+        Ok(found)
     }
 
     async fn events_of_kinds(
