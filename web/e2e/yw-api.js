@@ -501,6 +501,17 @@ export async function putUnder(baseUrl, token, itemId, parent) {
 }
 
 /**
+ * Releases the caller's claim of an item.
+ * @param {string} baseUrl
+ * @param {string} token the holder's token
+ * @param {number} itemId
+ * @returns {Promise<void>}
+ */
+export async function releaseItem(baseUrl, token, itemId) {
+  await send(baseUrl, token, 'POST', `/v1/items/${itemId}/release`, {}, 200);
+}
+
+/**
  * Completes the caller's claim of an item.
  * @param {string} baseUrl
  * @param {string} token the holder's token

@@ -19,6 +19,7 @@ import { spendingWords } from './kanban-spending.js';
 import { Tell } from './kanban-tell.js';
 import { treeAt } from './kanban-tree-feed.js';
 import { FilesOn } from './kanban-tree-view.js';
+import { claimOfRun } from './kanban-whose.js';
 import { h, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
@@ -99,7 +100,7 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
   const helper = session.helper === null ? null : feed?.helpers.find((one) => one.helper === session.helper) ?? null;
   const card = kanban.card(item.id);
   const onCard = card?.run ?? null;
-  const isHeld = card?.claim?.mine === true;
+  const claim = claimOfRun(card, run.run);
   // What was read is the latest only while the run told nothing since.
   const { value: read, told } = state.changes;
   const host = run.machine?.host ?? null;
@@ -126,7 +127,7 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
         now,
       }),
       session.helper === null && feed?.isRead === true && state.board?.writable === true
-        ? h(Tell, { key: `tell ${session.run}`, kanban, item, run, words: feed.words, isHeld, now })
+        ? h(Tell, { key: `tell ${session.run}`, kanban, item, run, words: feed.words, claim, now })
         : null,
     ],
     changes: () => h(ChangesView, {
@@ -136,7 +137,7 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
       feed: feed ?? NOT_READ,
       changes: state.changes,
       reviewers: state.reviewers,
-      isHeld,
+      claim,
       writable: state.board?.writable === true,
       view,
       at: session.file ?? null,

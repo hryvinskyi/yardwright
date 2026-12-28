@@ -13,7 +13,7 @@ import { expect, test } from './fixtures.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { completeItem, heardWords, runOn, sayToRun, sendSteps, startRun, takeWords, tellChanges } from './yw-api.js';
+import { claimFrom, heardWords, releaseItem, runOn, sayToRun, sendSteps, startRun, takeWords, tellChanges } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
 
@@ -202,8 +202,9 @@ test('the agent is told something, which is changed until it hears it, and is th
   const form = page.getByRole('dialog', { name: /go on$/ });
   await expect(form).toContainText('what you told it, in the same pull request');
 
-  await completeItem(yw.url, yw.adminToken, seeded.queued);
-  await expect(form).toContainText('The item is completed, so its run is asked for nothing more.');
+  await releaseItem(yw.url, yw.adminToken, seeded.queued);
+  await claimFrom(yw.url, yw.adminToken, seeded.queued, 'alice-laptop');
+  await expect(form).toContainText('That run is over, or it has no claim on the item any more.');
   await page.keyboard.press('Escape');
   await expect(tell).toContainText('The run has no claim on the item any more, so its agent does not hear this.');
   await tell.getByRole('button', { name: 'Put it away' }).click();

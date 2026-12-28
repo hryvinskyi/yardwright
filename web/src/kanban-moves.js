@@ -7,11 +7,10 @@
  */
 
 import {
-  claimPage, claimable, decision, handedOver, holdToLift, reasonText, standsStill, stoppable, underRun, waitsWithAnswer,
+  claimPage, claimable, decision, handedOver, holdToLift, reasonText, runToAsk, standsStill, stoppable, underRun, waitsWithAnswer,
 } from './kanban-card-work.js';
 import { columnName } from './kanban-columns.js';
 import { isWithPeople } from './kanban-runs.js';
-import { ownRun } from './kanban-whose.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').ColumnId} ColumnId */
@@ -72,7 +71,7 @@ const RECORD_PR = { label: 'Record a pull request…', request: 'record-pr' };
  * @returns {WayOn | null}
  */
 function wayIn(card) {
-  if (ownRun(card) !== null) {
+  if (runToAsk(card) !== null) {
     return stoppable(card) ? STOP_IT : null;
   }
   return claimable(card) ? CLAIM_IT : null;
@@ -114,7 +113,7 @@ const OPEN = {
   ready: (card) => (card.reasons[0]?.kind === 'hold' ? allow(LIFT_IT.request, LIFT_IT.label) : notYet(card)),
   waiting: () => allow('hold', 'Hold it…'),
   working: (card) => {
-    if (ownRun(card) !== null) {
+    if (runToAsk(card) !== null) {
       return refuse('A run of yours is being prepared for this item, and claims it by itself.', wayIn(card));
     }
     return claimable(card) ? allow(CLAIM_IT.request, CLAIM_IT.label) : notYet(card);

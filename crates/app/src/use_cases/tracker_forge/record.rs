@@ -2,7 +2,8 @@
 //! report records it, once and again only while a claim in review waits for it, with the files a
 //! merge changed read first; whether it merges cleanly recorded when that changed, and forgotten
 //! once the pull request ended; its new last commit told while it is a pull request of an item, held or
-//! done, and was not closed; and the pull request kept as it was read, all in one unit.
+//! done, and is not closed, and told again once a closed one is open; and the pull request kept as it was
+//! read, all in one unit.
 
 use std::collections::BTreeSet;
 
@@ -50,10 +51,9 @@ impl Forge {
                 .await?;
             let claims = read.claims(run.project).await?;
             let waited_for = claims.iter().any(|claim| claim.state.records(&pr));
-            let known_head = stored.as_ref().map(|stored| &stored.pull.head_sha);
-            let is_at_another =
-                pull.end != Some(PullEnd::Closed) && known_head != Some(&pull.head_sha);
-            let head_changed = is_at_another && read.is_an_items_pull(run.project, &pr).await?;
+            let known = stored.as_ref().map(|stored| &stored.pull);
+            let head_changed =
+                counts_anew(pull, known) && read.is_an_items_pull(run.project, &pr).await?;
             (stored, waited_for, head_changed)
         };
         let reported = stored.as_ref().and_then(|stored| stored.reported);
@@ -146,6 +146,15 @@ impl Forge {
             }
         }
     }
+}
+
+/// Whether the last commit of `pull` is one that an outcome of a check was not held against before,
+/// when `known` is the pull request as it was read last: it is another commit, or the pull request was
+/// closed, as the commit of a closed one counts for nothing.
+fn counts_anew(pull: &ForgePull, known: Option<&ForgePull>) -> bool {
+    let counted = known.filter(|known| known.end != Some(PullEnd::Closed));
+    pull.end != Some(PullEnd::Closed)
+        && counted.map(|known| &known.head_sha) != Some(&pull.head_sha)
 }
 
 /// How a report names `end`, the end of `pull`.
@@ -313,7 +322,8 @@ mod tests {
         for (head, end, expected) in [
             ("c1c1c1c1", None, 2),
             ("d1d1d1d1", Some(PullEnd::Closed), 2),
-            ("e1e1e1e1", Some(PullEnd::Merged), 3),
+            ("d1d1d1d1", None, 3),
+            ("e1e1e1e1", Some(PullEnd::Merged), 4),
         ] {
             read_with_head(&env, head, end).await;
             assert_eq!(told().await, expected, "{head} {end:?}, of work done");

@@ -38,7 +38,7 @@ const HELD = Object.freeze({
 /**
  * @param {object} given
  * @param {Pick<import('./kanban-item.js').Run, 'standing' | 'ended'>} given.run
- * @param {boolean} given.isHeld whether the viewer holds the item
+ * @param {import('./kanban-whose.js').RunClaim} given.claim
  * @param {Pick<import('./kanban-steps.js').WaitingWords, 'key' | 'text' | 'taken'> | null} given.words what waits for the agent
  * @param {readonly Remark[]} given.remarks
  * @param {readonly string[]} given.paths the changed files in their order
@@ -46,8 +46,8 @@ const HELD = Object.freeze({
  * @param {string} given.refused why they were not sent the last time
  * @returns {Outlook}
  */
-export function outlookOf({ run, isHeld, words, remarks, paths, going, refused }) {
-  const room = words === null ? roomToSay(run, isHeld) : roomOfWords(run, words, isHeld);
+export function outlookOf({ run, claim, words, remarks, paths, going, refused }) {
+  const room = words === null ? roomToSay(run, claim) : roomOfWords(run, words, claim);
   const held = HELD[room];
   const own = messageOf(remarks, paths);
   const anew = words === null ? { text: own, insteadOf: '' } : { text: `${words.text}\n\n${own}`, insteadOf: words.key };

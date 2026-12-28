@@ -185,7 +185,7 @@ pub enum EventKind {
     FeedbackGiven(FeedbackGiven),
     /// An integration reported that a pull request stopped, or started again, merging cleanly.
     PrStateReported(PrStateReported),
-    /// The last commit yw knows of an open pull request that a claim records is another one now.
+    /// A pull request of an item, open or merged, is at another commit than yw knew, or is open again.
     PrHeadChanged(PrHeadChanged),
     /// A session or one of its agents took a worktree of its member's pool. Seen by every member,
     /// as every member's board shows the hold.
@@ -1567,8 +1567,9 @@ pub struct PrStateReported {
     pub mergeable: bool,
 }
 
-/// The tracker answered a last commit of a pull request that is not the one known before. It is told of
-/// the pull requests of the items, held or done, that are open or merged.
+/// The tracker answered a last commit of a pull request that is not the one known before, or that a
+/// pull request known as closed is not closed any more. It is told of the pull requests of the items,
+/// held or done, that are open or merged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrHeadChanged {
     /// The pull request.

@@ -119,6 +119,22 @@ test('nothing is asked of the run of a completed item, and what its check left i
   assert.equal(mayAsk(card({ column: 'history', done }), 'start'), false);
 });
 
+test('nothing is asked of a run whose claim was released, which is no run that is being made ready either', () => {
+  for (const state of /** @type {const} */ (['waiting_for_person', 'waiting_for_answer'])) {
+    const released = card({
+      column: 'waiting',
+      run: run({ state }, { tended: 'resting', runner: { holder: alice, mine: true } }),
+      qa: checked('QA blocked', { hold: 3 }),
+      reasons: [held(true)],
+    });
+    const asked = /** @type {const} */ (['start', 'stop', 'resume', 'bring_in_base']).filter((kind) => mayAsk(released, kind));
+    assert.deepEqual(asked, [], state);
+    const plan = planMove(released, 'working');
+    assert.ok(!plan.ok);
+    assert.match(plan.why, /waits for a decision/);
+  }
+});
+
 test('a run nothing works on says so in place of its state, unless it did its part, is over or the machine held it up', () => {
   const words = (/** @type {Parameters<typeof standing>[0]} */ over) => runLabel(standing(over), 'resting').words;
   assert.equal(words({}), 'Nothing works on it now');

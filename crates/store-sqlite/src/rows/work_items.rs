@@ -670,19 +670,18 @@ impl ItemFacts for SqliteTx {
 
     async fn is_an_items_pull(&mut self, project: ProjectId, pr: &PrRef) -> StoreResult<bool> {
         let statement = sqlx::query(
-            "SELECT DISTINCT x.item_id FROM events e JOIN event_items x ON x.event_id = e.id \
-             WHERE e.project_id = ?1 AND e.kind IN (SELECT value FROM json_each(?2)) \
-             AND instr(e.payload, ?3) > 0",
+            "SELECT id, project_id, kind, payload, at FROM events \
+             WHERE project_id = ?1 AND kind IN (SELECT value FROM json_each(?2)) \
+             AND instr(payload, ?3) > 0",
         )
         .bind(int(project.get())?)
         .bind(json(&PULL_REQUEST_EVENTS)?)
         .bind(json(pr)?);
-        let rows = self.all(statement).await?;
-        let naming = rows
-            .iter()
-            .map(|row| Ok(ItemId(Fields::of(row, "event_items").number("item_id")?)))
-            .collect::<StoreResult<BTreeSet<ItemId>>>()?;
-        let reported = self.pull_requests_of(project, &naming).await?;
+        let mut named = BTreeSet::new();
+        for row in &self.all(statement).await? {
+            named.extend(event(row)?.kind.items());
+        }
+        let reported = self.pull_requests_of(project, &named).await?;
         Ok(reported.values().flatten().any(|pull| pull.pr == *pr))
     }
 

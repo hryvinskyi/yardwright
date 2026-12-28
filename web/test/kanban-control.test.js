@@ -182,10 +182,17 @@ const completed = card({
   run: run({ state: 'waiting_for_person' }, { runner: { holder: bob, mine: true } }),
 });
 
+const released = card({
+  column: 'waiting',
+  run: run({ state: 'waiting_for_person' }, { runner: { holder: bob, mine: true } }),
+});
+
 /** @type {[string, 'stop' | 'resume' | 'bring_in_base', import('../src/kanban-cards.js').Card | null, readonly Order[], RegExp][]} */
 const IDLE = [
   ['a run that is over is not stopped', 'stop', over, [], /over already/],
-  ['a form about a run that left the card stays about that run', 'stop', card({ ...atWork, run: run({}, { run: 'r-ba9876543210' }) }), [], /over already/],
+  ['a form about a run that left the card stays about that run', 'stop', card({ ...atWork, run: run({}, { run: 'r-ba9876543210' }) }), [], /no claim on the item any more/],
+  ['a run whose claim was released is asked nothing, though its item still names it', 'bring_in_base', released, [], /no claim on the item any more/],
+  ['a run whose item is on the board no more is asked nothing', 'resume', null, [], /no claim on the item any more/],
   ['a run whose item is completed while the form is open is asked nothing', 'bring_in_base', completed, [], /The item is completed/],
   ['a run that opens its pull request is not stopped', 'stop', card({ ...atWork, run: run({ state: 'publishing' }) }), [], /cannot be stopped/],
   ['a run that left its pull request to people has nothing to stop', 'stop', card({ ...atWork, run: run({ state: 'waiting_for_person' }) }), [], /waits for you/],

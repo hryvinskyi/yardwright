@@ -4,6 +4,8 @@
  * Pure: nothing here reads or draws.
  */
 
+/** @typedef {import('./kanban-whose.js').RunClaim} RunClaim */
+
 /** The most characters that are said at once. */
 export const LONGEST = 8000;
 
@@ -11,7 +13,7 @@ export const LONGEST = 8000;
  * What a person can do about saying something: write it, change or take back what waits, only take it
  * back while the agent asks, have a run that rests go on with it, wait until it is heard, put away what a
  * run that is over never heard, or nothing, while the agent asks, once the run is over, and once it is
- * gone: it waits for its person, who holds the item no longer, and it goes on only under their claim.
+ * gone: it waits for its person and goes on only under its claim, which stands no longer.
  * @typedef {'write' | 'waits' | 'held' | 'rests' | 'taken' | 'unheard' | 'gone' | 'asks' | 'over'} Room
  */
 
@@ -23,42 +25,53 @@ export const LONGEST = 8000;
 export const isTooLate = (room) => room === 'unheard' || room === 'gone' || room === 'over';
 
 /**
+ * Whether a run waits for its person and cannot go on any more. One that left its pull request to them
+ * needs the claim it worked under; one that asks something claims the item again with its answer, unless
+ * the item is closed.
+ * @param {import('./kanban-runs.js').Standing} standing
+ * @param {RunClaim} claim
+ * @returns {boolean}
+ */
+const isGone = ({ state }, claim) => (state === 'waiting_for_person' && claim !== 'stands')
+  || (state === 'waiting_for_answer' && claim === 'closed');
+
+/**
  * What there is to do while nothing waits. An agent that waits for an answer hears that and nothing else.
  * @param {Pick<import('./kanban-item.js').Run, 'standing' | 'ended'>} run
- * @param {boolean} isHeld whether the viewer holds the item
+ * @param {RunClaim} claim
  * @returns {RoomToSay}
  */
-export function roomToSay({ standing, ended }, isHeld) {
+export function roomToSay({ standing, ended }, claim) {
   if (ended !== null) {
     return 'over';
   }
-  if (standing.state === 'waiting_for_answer') {
-    return 'asks';
+  if (isGone(standing, claim)) {
+    return 'gone';
   }
-  return standing.state === 'waiting_for_person' && !isHeld ? 'gone' : 'write';
+  return standing.state === 'waiting_for_answer' ? 'asks' : 'write';
 }
 
 /**
  * What there is to do about words that wait to be heard.
  * @param {Pick<import('./kanban-item.js').Run, 'standing' | 'ended'>} run
  * @param {Pick<import('./kanban-steps.js').WaitingWords, 'taken'>} words
- * @param {boolean} isHeld whether the viewer holds the item
+ * @param {RunClaim} claim
  * @returns {RoomOfWords}
  */
-export function roomOfWords({ standing, ended }, { taken }, isHeld) {
+export function roomOfWords({ standing, ended }, { taken }, claim) {
   if (ended !== null) {
     return 'unheard';
   }
   if (taken) {
     return 'taken';
   }
+  if (isGone(standing, claim)) {
+    return 'gone';
+  }
   if (standing.state === 'waiting_for_answer') {
     return 'held';
   }
-  if (standing.state !== 'waiting_for_person') {
-    return 'waits';
-  }
-  return isHeld ? 'rests' : 'gone';
+  return standing.state === 'waiting_for_person' ? 'rests' : 'waits';
 }
 
 /**

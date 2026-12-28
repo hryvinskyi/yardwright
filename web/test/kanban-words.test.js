@@ -10,11 +10,11 @@ import { standing } from './kanban-sample.js';
 /**
  * @param {RunState} state
  * @param {boolean | null} taken what waits: nothing, or words that are taken or not
- * @param {{ ended?: boolean, isHeld?: boolean }} [about] whether the run is over, and whether the viewer holds its item
+ * @param {{ ended?: boolean, claim?: import('../src/kanban-whose.js').RunClaim }} [about] whether the run is over, and how its claim stands
  */
-const room = (state, taken, { ended = false, isHeld = true } = {}) => {
+const room = (state, taken, { ended = false, claim = 'stands' } = {}) => {
   const run = { standing: standing({ state }), ended: ended ? new Date(0) : null };
-  return taken === null ? roomToSay(run, isHeld) : roomOfWords(run, { taken }, isHeld);
+  return taken === null ? roomToSay(run, claim) : roomOfWords(run, { taken }, claim);
 };
 
 test('an agent is told something until its run is over, but for while it waits for an answer', () => {
@@ -33,11 +33,15 @@ test('what was said is changed until the run is given it, and put away when the 
   assert.equal(room('merged', null, { ended: true }), 'over');
 });
 
-test('an agent that rests hears nothing more once its person holds the item no longer', () => {
-  const left = { isHeld: false };
-  assert.deepEqual([room('waiting_for_person', null, left), room('waiting_for_person', false, left)], ['gone', 'gone']);
-  assert.deepEqual([room('checking', null, left), room('checking', false, left)], ['write', 'waits'], 'one at work hears until it stops');
-  assert.equal(room('waiting_for_person', false, { ended: true, isHeld: false }), 'unheard');
+test('an agent that waits hears nothing more once its run cannot go on', () => {
+  /** @param {RunState} state @param {import('../src/kanban-whose.js').RunClaim} claim */
+  const rooms = (state, claim) => [room(state, null, { claim }), room(state, false, { claim })];
+  assert.deepEqual(rooms('waiting_for_person', 'lost'), ['gone', 'gone']);
+  assert.deepEqual(rooms('waiting_for_person', 'closed'), ['gone', 'gone']);
+  assert.deepEqual(rooms('waiting_for_answer', 'lost'), ['asks', 'held'], 'with its answer the run claims the item again');
+  assert.deepEqual(rooms('waiting_for_answer', 'closed'), ['gone', 'gone']);
+  assert.deepEqual(rooms('checking', 'lost'), ['write', 'waits'], 'one at work hears until it stops');
+  assert.equal(room('waiting_for_person', false, { ended: true, claim: 'lost' }), 'unheard');
 });
 
 /** @param {string} text @param {string} [insteadOf] what was typed, and the words it was to replace */

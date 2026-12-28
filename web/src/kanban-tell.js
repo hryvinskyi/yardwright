@@ -168,10 +168,9 @@ function Write({ instead, close, ...props }) {
 
 /**
  * What the viewer can say to the agent of their run. The focus of a form that went stays here.
- * @param {TellProps & { words: WaitingWords | null, isHeld: boolean, now: Date }} props `isHeld` is whether
- *   the viewer holds the item
+ * @param {TellProps & { words: WaitingWords | null, claim: import('./kanban-whose.js').RunClaim, now: Date }} props
  */
-export function Tell({ words, isHeld, now, ...props }) {
+export function Tell({ words, claim, now, ...props }) {
   const { kanban, item, run } = props;
   const { done, sending } = kanban.progress('tell', item.id, run.run);
   const undone = kanban.progress('untell', item.id, run.run).done;
@@ -181,8 +180,8 @@ export function Tell({ words, isHeld, now, ...props }) {
   // Words that came from another place are not the ones the person has read and changes.
   const isOutrun = changing !== null && words !== null && words.key !== changing.words.key;
   const isChanging = changing !== null && changing.turn === done && !isOutrun;
-  const waiting = words === null ? null : { words, room: roomOfWords(run, words, isHeld) };
-  const room = waiting?.room ?? roomToSay(run, isHeld);
+  const waiting = words === null ? null : { words, room: roomOfWords(run, words, claim) };
+  const room = waiting?.room ?? roomToSay(run, claim);
   const writes = room === 'write' || (waiting !== null && !isTooLate(room) && room !== 'held' && isChanging);
   const typed = filledWith(kanban.draft('tell', item.id, run.run));
   const change = isChanging && !writes && typed.text('text') !== words?.text ? typed.text('text') : '';

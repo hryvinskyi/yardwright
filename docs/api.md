@@ -2751,7 +2751,7 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `hook_reported` | `member`, `host`, `day`, `counts`, `durations` (the day's report as its machine sent it) |
 | `feedback_given` | `member`, `about` (`{"kind": "false_refusal", "refusal", "tally"}` or `{"kind": "conflict", "repo", "area"}`), `reason` |
 | `pr_state_reported` | `pr`, `mergeable` |
-| `pr_head_changed` | `pr`, `head`: the commit an open or merged pull request of an item is at, when the tracker answers another one than yw knew. It is told after the item is completed too |
+| `pr_head_changed` | `pr`, `head`: the commit an open or merged pull request of an item is at, when the tracker answers another one than yw knew, or when the pull request was closed before. It is told after the item is completed too |
 | `worktree_taken` | `member` (whose pool), `host`, `worktree`, `holder` (`session`, `agent`), `purpose` |
 | `worktree_released` | as `worktree_taken`, and `cause` (`released`, `silent`, `session_ended`, `member_removed`), `by` (the admin who ended another member's hold or removed the member; else `null`) |
 | `run_moved` | `run`, `member` (who runs it), `items` (the one it was started for first), `state`, `held_up` |

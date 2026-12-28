@@ -17,11 +17,11 @@ import { h, useLayoutEffect } from './preact.js';
  *   run: import('./kanban-item.js').Run,
  *   words: import('./kanban-steps.js').WaitingWords | null,
  *   paths: readonly string[],
- *   isHeld: boolean,
+ *   claim: import('./kanban-whose.js').RunClaim,
  *   writable: boolean,
- * }} props `paths` are the changed files in their order, and `isHeld` is whether the viewer holds the item
+ * }} props `paths` are the changed files in their order
  */
-export function RemarkBar({ kanban, item, run, words, paths, isHeld, writable }) {
+export function RemarkBar({ kanban, item, run, words, paths, claim, writable }) {
   const { remarks: box, remarkSending } = kanban;
   const remarks = box.of(run.run);
   const going = box.going(run.run);
@@ -34,7 +34,7 @@ export function RemarkBar({ kanban, item, run, words, paths, isHeld, writable })
     }
   }, [isSent]);
   if (remarks.length === 0 || isSent) {
-    return writable && words !== null && roomOfWords(run, words, isHeld) === 'rests'
+    return writable && words !== null && roomOfWords(run, words, claim) === 'rests'
       ? h(
         'div',
         { class: 'remark-bar', role: 'group', 'aria-label': 'What waits for the agent' },
@@ -44,7 +44,7 @@ export function RemarkBar({ kanban, item, run, words, paths, isHeld, writable })
       : null;
   }
   const { text, insteadOf, note, why, canGo, isOver } = outlookOf({
-    run, isHeld, words, remarks, paths, going, refused: sending ? '' : remarkSending.why(run.run),
+    run, claim, words, remarks, paths, going, refused: sending ? '' : remarkSending.why(run.run),
   });
   return h(
     'div',

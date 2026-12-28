@@ -162,11 +162,13 @@ export function workLabel(card) {
 }
 
 /**
- * The run on a card that the viewer may ask something of: their own, until the item is completed.
+ * The run on a card that the viewer may ask something of: their own, while the claim it works under
+ * stands, or while it is made ready to claim the item. The card of an item that nobody holds still names
+ * the run that worked on it last, when a person has something of it to decide.
  * @param {Card} card
  * @returns {import('./kanban-cards.js').RunTag | null}
  */
-export const runToAsk = (card) => (card.done === null ? ownRun(card) : null);
+export const runToAsk = (card) => (card.claim !== null || isMadeReady(card) ? ownRun(card) : null);
 
 /**
  * Whether a run of the viewer's on a card stands still until they have it go on.
