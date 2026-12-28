@@ -144,6 +144,9 @@ test('after a change nobody answered the machine is asked what became of it', as
   for (const [silence, then, came] of /** @type {const} */ ([
     [SILENT, answers({ stands: stands(typed, { digest: 'b'.repeat(64) }) }), 'saved'],
     [{ made: { kind: 'unknown' } }, answers({ stands: stands() }), 'lost'],
+    // It was made, and somebody put the file back.
+    [SILENT, answers({ stands: stands({}, { made: ['key-1'] }) }), 'saved'],
+    [SILENT, answers({ stands: stands({ base: 'in_file' }, { digest: 'c'.repeat(64) }) }), 'moved'],
     [SILENT, answers({ stands: stands(other, { digest: 'c'.repeat(64) }) }), 'moved'],
     [SILENT, answers({ stands: stands(other, { digest: 'c'.repeat(64), made: ['key-1'] }) }), 'saved'],
     [SILENT, SILENT, 'unknown'],
@@ -158,7 +161,8 @@ test('after a change nobody answered the machine is asked what became of it', as
     if (came === 'saved') {
       assert.equal(at.one.isSaved(LISTENER), true);
     } else {
-      assert.deepEqual([at.form().unsaved?.is, at.form().form.typed.base], [came, 'next']);
+      const { form, unsaved } = at.form();
+      assert.deepEqual([unsaved?.is, form.typed.base], [came, form.standing.setup.base.kind === 'branch' ? 'next' : null]);
     }
   }
 });
@@ -175,7 +179,7 @@ test('while nobody knows whether a form was saved, nothing is typed into it, and
   assert.equal(at.one.isSaved(LISTENER), true);
 });
 
-test('a change is told as made by its key alone, whatever the file says of the profiles that changed places', async () => {
+test('profiles that changed places are told as saved by the key of the change, or where the file has them so', async () => {
   const { careful, other } = setup().profiles;
   const later = (/** @type {readonly string[]} */ made) => ({ digest: 'b'.repeat(64), made });
   const alike = { careful, slow: careful };
@@ -189,8 +193,8 @@ test('a change is told as made by its key alone, whatever the file says of the p
     [alike, stands({ profiles: alike }, later(['key-0'])), 'moved'],
     [unlike, stands({ profiles: { careful, slow: careful }, base: { local: 'next' } }, later(['key-1', 'key-9'])), 'saved'],
     [unlike, stands({ profiles: { careful, slow: careful } }, later([])), 'moved'],
-    // Somebody else gave them the same names, and which of them has which time limit is not told.
-    [unlike, stands({ profiles: swapped }, later([])), 'moved'],
+    // Somebody else gave them the same names.
+    [unlike, stands({ profiles: swapped }, later([])), 'saved'],
   ])) {
     for (const turns of [refusedFor(now), silentThen(now)]) {
       const at = desk(answers({ stands: stands({ profiles: before }) }), ...turns);

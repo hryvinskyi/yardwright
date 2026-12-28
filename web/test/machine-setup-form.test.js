@@ -192,6 +192,53 @@ test('a profile the file got meanwhile stands beside one of its name, and is the
   assert.deepEqual(wantedOf(made).profiles.map(({ name, was, reviewer }) => [name, was, reviewer]), [['quick', 'quick', 'kept'], ['other', 'other', 'left']]);
 });
 
+test('names that somebody else gave the same profiles are not given once more, and what else changed there is taken over', () => {
+  const [one, two, three] = ['model-1', 'model-2', 'model-3'].map((model) => ({ implementer: agent({ model }), reviewer: null }));
+  /** @param {Record<string, string>} names the new name of each profile that keeps one */
+  const naming = (names) => (/** @type {Typed} */ typed) => typedWith(typed, {
+    profiles: typed.profiles.flatMap((profile) => (names[profile.name] === undefined ? [] : [{ ...profile, name: names[profile.name] ?? '' }])),
+  });
+  for (const [names, now, moved] of /** @type {const} */ ([
+    // They change places, and one is changed besides.
+    [{ a: 'b', b: 'a' }, { a: two, b: three }, [['b', 'b', 'model-3'], ['a', 'a', 'model-2']]],
+    // One takes the name of the next, and the last a new one.
+    [{ a: 'b', b: 'c' }, { b: one, c: three }, [['b', 'b', 'model-1'], ['c', 'c', 'model-3']]],
+    // One takes the name of a deleted one.
+    [{ a: 'b' }, { b: one }, [['b', 'b', 'model-1']]],
+    // The same, and what stands there by now is no word of either: the person's own is asked for.
+    [{ a: 'b' }, { b: three }, [['b', 'b', 'model-1']]],
+    // Only one of them was changed, so that the other still has its name.
+    [{ a: 'b', b: 'a' }, { a: two, b: two }, [['b', 'a', 'model-2'], ['a', 'b', 'model-2']]],
+    [{ a: 'b', b: 'a' }, { a: three, b: two }, [['b', 'a', 'model-3'], ['a', 'b', 'model-2']]],
+    // The first is gone, and nothing says that the other is made of it.
+    [{ a: 'b' }, { b: two }, [['b', null, 'model-1']]],
+  ])) {
+    const form = typing(formOf(standing({ profiles: { a: one, b: two } })), naming(names));
+    const { profiles } = movedTo(form, standing({ profiles: now })).typed;
+    assert.deepEqual(profiles.map(({ name, was, implementer }) => [name, was, implementer?.model]), moved);
+  }
+});
+
+test('a name is asked for where its profile said the same before, as nothing tells that it is another one now', () => {
+  const profile = { implementer: agent({ model: 'model-1' }), reviewer: null };
+  const form = typing(formOf(standing({ profiles: { a: profile, b: profile } })), (typed) => {
+    const copied = withCopyOf(withoutProfile(typed, named(typed, 'a').key), named(typed, 'b').key);
+    const copy = copied.profiles.at(-1);
+    assert.ok(copy !== undefined);
+    return withProfile(copied, copy.key, { name: 'a' });
+  });
+  const { profiles } = movedTo(form, standing({ profiles: { a: profile, b: profile }, base: { local: 'next' } })).typed;
+  assert.deepEqual(profiles.map(({ name, was }) => [name, was]), [['b', 'b'], ['a', 'b']]);
+});
+
+test('a template that begins with a mark no reader sees is not taken for one that was typed', () => {
+  const look = { describe: true, draft: false, template: 'own', own_template: { text: '\uFEFFSummary' } };
+  const form = typing(formOf(standing({ pull_request: look })), (typed) => typedWith(typed, { base: 'next' }));
+  assert.equal(wantedOf(form).pull_request.own_template, null);
+  const moved = movedTo(form, standing({ pull_request: { ...look, own_template: { text: 'Theirs' } } }));
+  assert.equal(moved.typed.own, 'Theirs');
+});
+
 test('a base that only the file can change now is not asked for', () => {
   const form = typing(formOf(standing()), (typed) => typedWith(typed, { base: 'release/2' }));
   const moved = movedTo(form, standing({ base: 'in_file' }));
@@ -245,6 +292,7 @@ test('an agent put to another program keeps no model, and its reasoning only whe
 test('a file that begins to say what an older yw does not know is told', () => {
   const form = formOf(standing());
   assert.equal(isNewToOlder(form), false);
+  assert.equal(isNewToOlder(typing(form, (typed) => typedWith(typed, { prefix: ' ' }))), false);
   assert.equal(isNewToOlder(typing(form, (typed) => typedWith(typed, { prefix: 'agents' }))), true);
   assert.equal(isNewToOlder(typing(form, (typed) => typedWith(typed, { template: 'own' }))), true);
   const already = formOf(standing({ branch_prefix: 'agents' }));

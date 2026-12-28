@@ -14,6 +14,9 @@ const FILE: &str = "run.toml.changes";
 /// How many are kept. The server gives a machine no more asks of one member at a time.
 const MOST: usize = 16;
 
+/// The longest file with so many keys, in bytes: each has 64 at most, and ends its line.
+const MOST_BYTES: u64 = 65 * MOST as u64;
+
 /// The last of them, the newest at the end.
 pub(super) struct Made {
     path: PathBuf,
@@ -21,21 +24,17 @@ pub(super) struct Made {
 }
 
 impl Made {
-    /// Those of the file `settings`.
+    /// Those of the file `settings`; none where their own file cannot be read, or is not what yw writes.
     pub(super) fn beside(settings: &Path) -> Self {
         let path = settings.with_file_name(FILE);
-        // A file that cannot be read is not replaced either, and nothing is changed without it.
-        let text = fs::read_to_string(&path).unwrap_or_else(|error| {
-            if error.kind() != io::ErrorKind::NotFound {
-                tracing::debug!(%error, "the changes made from the browser could not be read");
-            }
+        let text = read(&path).unwrap_or_else(|error| {
+            tracing::debug!(%error, "the changes made from the browser could not be read");
             String::new()
         });
         let keys = text.lines().filter_map(|key| SendingKey::parse(key).ok());
-        Self {
-            keys: keys.collect(),
-            path,
-        }
+        let mut keys: Vec<_> = keys.collect();
+        keys.drain(..keys.len().saturating_sub(MOST));
+        Self { path, keys }
     }
 
     /// The same with the change `key` made after them.
@@ -66,6 +65,17 @@ impl Made {
     }
 }
 
+/// The text of the file at `path`; an empty one when nothing is there.
+fn read(path: &Path) -> io::Result<String> {
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        // The browser is told what it holds, and that is nothing of another file.
+        Ok(about) if !about.is_file() => Err(io::Error::other("it is a link or no file")),
+        Ok(about) if about.len() > MOST_BYTES => Err(io::Error::other("it is too long")),
+        Ok(_) | Err(_) => fs::read_to_string(path),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,5 +86,21 @@ mod tests {
         let none = Made::beside(Path::new("/nowhere/run.toml"));
         let made = (0..=MOST).fold(none, |made, number| made.and(&key(number)));
         assert_eq!(made.into_keys(), (1..=MOST).map(key).collect::<Vec<_>>());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_page_is_told_nothing_of_a_file_that_yw_does_not_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let [settings, other] = ["run.toml", "other"].map(|name| dir.path().join(name));
+        fs::write(&other, "a-word\n").unwrap();
+        let keys = || Made::beside(&settings).into_keys();
+        fs::copy(&other, dir.path().join(FILE)).unwrap();
+        assert_eq!(keys(), [SendingKey::parse("a-word").unwrap()]);
+        fs::write(dir.path().join(FILE), "a-word\n".repeat(200)).unwrap();
+        assert_eq!(keys(), []);
+        fs::remove_file(dir.path().join(FILE)).unwrap();
+        std::os::unix::fs::symlink(&other, dir.path().join(FILE)).unwrap();
+        assert_eq!(keys(), []);
     }
 }

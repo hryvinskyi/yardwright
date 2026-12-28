@@ -153,7 +153,7 @@ impl Setups {
         let _turn = Turn::to_change(&self.settings).map_err(not_written)?;
         let found = self.found()?;
         let file = &found.file;
-        if found.made.has(key) && file.digest() != seen {
+        if found.made.has(key) {
             return Ok(stands(found, runs).into());
         }
         if wanted.pull_request.own_template.is_some() && is_link(&self.template) {
@@ -261,9 +261,8 @@ impl Setups {
         Err(FieldRefused::new(SetupPlace::base(), &why).into())
     }
 
-    /// Writes what differs. The template comes first: settings that name one before it is there would
-    /// stop every run in between. The settings come last: a change that was made and is not among those
-    /// `made` would be asked for again.
+    /// Writes what differs, and then that it was `made`: a change that is told as made has to be. The
+    /// template comes first: settings that name one before it is there would stop every run in between.
     fn write(&self, before: &SetupFile, after: &SetupFile, made: &Made) -> Result<(), Unchanged> {
         let own = |file: &SetupFile| match &file.setup().pull_request.own_template {
             OwnTemplate::Text(text) => Some(text.clone()),
@@ -273,8 +272,8 @@ impl Setups {
         let template = template.map(|text| (self.template.as_path(), format!("{text}\n")));
         let changes = before.text() != after.text();
         let settings = changes.then(|| (self.settings.as_path(), after.text().to_owned()));
-        let files = template.into_iter().chain([(made.path(), made.text())]);
-        let files: Vec<(&Path, String)> = files.chain(settings).collect();
+        let files = template.into_iter().chain(settings);
+        let files: Vec<(&Path, String)> = files.chain([(made.path(), made.text())]).collect();
         if files.iter().any(|(path, _)| is_link(path)) {
             return Err(SetupRefusal::Linked.into());
         }

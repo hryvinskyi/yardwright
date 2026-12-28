@@ -266,18 +266,15 @@ fn an_agent_that_a_profile_begins_to_name_has_the_limit_the_role_had_without_it(
     );
 }
 
-/// Two profiles, `fast` and `slow`, that differ in nothing but their limits, which no page is told.
-fn alike() -> String {
-    let profile = |name: &str, limit: &str| {
+/// Two profiles, `fast` and `slow`, that differ in nothing a page is told: in what each says of its
+/// implementer beside the model, as `fast` and `slow` say it.
+fn alike(fast: &str, slow: &str) -> String {
+    let profile = |name: &str, says: &str| {
         format!(
-            "[run.profiles.{name}.implementer_profile]\nmodel = \"example-1\"\ntimeout = \"{limit}\"\n"
+            "[run.profiles.{name}]\n{says}\n[run.profiles.{name}.reviewer_profile]\nmodel = \"example-1\"\n"
         )
     };
-    format!(
-        "{}{}{CHECK}",
-        profile("fast", "10m"),
-        profile("slow", "60m")
-    )
+    format!("{}{}{CHECK}", profile("fast", fast), profile("slow", slow))
 }
 
 fn swap(draft: &mut SetupDraft) {
@@ -286,12 +283,16 @@ fn swap(draft: &mut SetupDraft) {
 }
 
 #[test]
-fn profiles_that_swapped_their_limits_are_another_setup() {
-    let file = read(&alike());
-    let swapped = ask(&file, swap).unwrap();
-    assert_eq!(swapped.setup(), file.setup());
-    assert_ne!(swapped.digest(), file.digest());
-    assert!(!swapped.has_profiles_of(&file));
+fn profiles_that_swapped_what_no_page_is_told_are_another_setup() {
+    let limits = ["10m", "60m"].map(|limit| format!("implementer_profile.timeout = \"{limit}\""));
+    let unknown = ["one", "two"].map(|program| format!("implementer = \"/opt/{program}\""));
+    for [fast, slow] in [limits, unknown] {
+        let file = read(&alike(&fast, &slow));
+        let swapped = ask(&file, swap).unwrap();
+        assert_eq!(swapped.setup(), file.setup());
+        assert_ne!(swapped.digest(), file.digest(), "{fast}");
+        assert!(!swapped.has_profiles_of(&file), "{fast}");
+    }
 }
 
 #[test]

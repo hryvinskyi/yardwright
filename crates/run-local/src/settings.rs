@@ -25,6 +25,7 @@ pub use choice::{LabelledPipeline, PipelineChoice, Pipelines};
 use ci::CiTable;
 pub use ci::{CiComment, CiSettings};
 pub use labels::{LabelVerifier, RunLabels};
+pub(crate) use profiles::Roles;
 use profiles::RolesTable;
 pub use profiles::RunFile;
 pub use views::ViewCommand;

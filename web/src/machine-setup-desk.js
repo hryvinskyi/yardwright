@@ -12,7 +12,7 @@
 import { SESSION_ENDED } from './kanban-outcomes.js';
 import { askMachine } from './machine-ask.js';
 import { asksNothing, formOf, placeOf, stopOf, wantedOf } from './machine-setup-form.js';
-import { movedTo } from './machine-setup-moved.js';
+import { losesBase, movedTo } from './machine-setup-moved.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./machine-setup.js').SetupAnswer} SetupAnswer */
@@ -86,7 +86,7 @@ function cameTo({ form, key }, standing) {
     return 'saved';
   }
   const moved = movedTo(form, standing);
-  return asksNothing(moved) ? 'saved' : { form: moved, unsaved: { is: 'moved' } };
+  return asksNothing(moved) && !losesBase(form, standing) ? 'saved' : { form: moved, unsaved: { is: 'moved' } };
 }
 
 /** @param {Sent} sent @param {SetupAnswer} answer @returns {Came} */
@@ -224,10 +224,8 @@ export function setupDesk({ send, setup, timer, newKey, onChange, onSaved, onSig
     if (now.kind !== 'stands') {
       return { form, unsaved: { is: 'unknown', key, why: now.why } };
     }
-    if (now.standing.digest === form.standing.digest) {
-      return { form, unsaved: { is: 'lost' } };
-    }
-    return cameTo(sent, now.standing);
+    const { digest, made } = now.standing;
+    return digest === form.standing.digest && !made.includes(key) ? { form, unsaved: { is: 'lost' } } : cameTo(sent, now.standing);
   };
 
   /**

@@ -1152,11 +1152,11 @@ the run alone: the machine finds the file and the path itself. The item's title 
 
 A change of the settings carries no command and no path either. A program is one that yw knows how to run, by its name
 in `run.toml`. A model and a reasoning effort are words of letters, digits, `-`, `.`, `_`, `/` and `:`. The base stays
-on its remote, so work goes to no other repository. The two files that are written are always `run.toml` and
-`pull_request.md` in `.git/yw`. The text of the template reaches the implementer of every later run that fills it. The
-agent is told that a template says how to describe the work and never what to do, but no program holds it to that. A
-change can turn `describe` on, and the title of the item and the agent's account of the work
-then go into pull requests; in a public repository everybody reads them.
+on its remote, so work goes to no other repository. The files that are written are always `run.toml`, `pull_request.md`
+and `run.toml.changes` in `.git/yw`; the last holds only the random names of the last 16 changes. The text of the
+template reaches the implementer of every later run that fills it. The agent is told that a template says how to describe
+the work and never what to do, but no program holds it to that. A change can turn `describe` on, and the title of the
+item and the agent's account of the work then go into pull requests; in a public repository everybody reads them.
 
 Where your `run.toml` leads labels to [pipelines](#give-runs-an-order-of-their-own), a label of the item in yw or of its
 issue chooses among those you described. Every member of the yw project, and whoever may set labels in the repository,

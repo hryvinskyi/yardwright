@@ -80,6 +80,13 @@ export const withOne = (profiles, profile) => [...profiles, { key: nextKey(profi
 /** A profile of which nothing was typed. @param {FileProfile} profile @returns {Omit<TypedProfile, 'key'>} */
 export const asInFile = ({ name, implementer, reviewer }) => ({ was: name, name, implementer: wordsOf(implementer), reviewer: wordsOf(reviewer) });
 
+/**
+ * A text of several lines as it is compared and sent. The machine leaves a byte order mark at its
+ * beginning, and `trim` takes it away: both sides of a comparison have to be brought to this form.
+ * @param {string | null} text
+ */
+const textOf = (text) => text?.replaceAll('\r\n', '\n').trim() ?? null;
+
 /** What a form says that nothing was typed into. @param {Setup} setup @returns {Typed} */
 export const untouched = (setup) => ({
   implementer: words(setup.implementer),
@@ -91,7 +98,7 @@ export const untouched = (setup) => ({
   describes: setup.describes,
   drafts: setup.drafts,
   template: setup.template,
-  own: setup.own,
+  own: textOf(setup.own),
 });
 
 /** @param {Standing} standing @returns {SetupForm} */
@@ -176,7 +183,7 @@ export const trimmed = (typed) => ({
   })),
   base: typed.base?.trim() ?? null,
   prefix: typed.prefix.trim(),
-  own: typed.own?.replaceAll('\r\n', '\n').trim() ?? null,
+  own: textOf(typed.own),
 });
 
 /** An empty word is none. @param {string} word */
@@ -210,7 +217,7 @@ export function wantedOf({ standing: { setup }, typed }) {
     pipeline: pipeline === setup.pipeline ? null : pipeline,
     base: base === branchOf(setup.base) ? null : base,
     branch_prefix: given(prefix),
-    pull_request: { describe: describes, draft: drafts, template, own_template: template !== 'own' || own === setup.own ? null : own },
+    pull_request: { describe: describes, draft: drafts, template, own_template: template !== 'own' || own === textOf(setup.own) ? null : own },
   };
 }
 
@@ -284,7 +291,7 @@ export const inProgram = ({ effort }, program, programs, usual) => ({
  * What the file starts to say that no older yw can read: such a yw refuses the whole file.
  * @param {SetupForm} form
  */
-export const isNewToOlder = ({ standing: { setup }, typed }) => (typed.prefix !== '' && setup.prefix === '') || (typed.template === 'own' && setup.template !== 'own');
+export const isNewToOlder = ({ standing: { setup }, typed }) => (typed.prefix.trim() !== '' && setup.prefix === '') || (typed.template === 'own' && setup.template !== 'own');
 
 /** The runs that would not go on, as their pull requests are described and the file is to describe none. @param {SetupForm} form */
 export const leftWithout = ({ standing: { setup, described }, typed }) => (setup.describes && !typed.describes ? described : []);

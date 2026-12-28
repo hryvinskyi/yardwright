@@ -9,17 +9,19 @@ mod rest;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
+
 use thiserror::Error;
 
 use yw_domain::radar::BranchName;
+use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::MachinePipelines;
 use yw_domain::run::setup::{
     FieldRefused, OfferedProgram, OwnTemplate, RunRole, RunSetup, SetAgent, SetBase, SetProgram,
     SetupDigest, WantedAgent, WantedRole, WantedSetup,
 };
 
-use self::reading::Limits;
-use crate::settings::{RunFile, SettingsError};
+use crate::settings::{Roles, RunFile, SettingsError};
 use crate::trees::Remotes;
 
 /// The key that says how long an agent may take for a command, among the options of its role.
@@ -50,7 +52,7 @@ pub struct SetupFile {
     text: String,
     base: String,
     setup: RunSetup,
-    limits: Limits,
+    roles: BTreeMap<ProfileName, Roles>,
     digest: SetupDigest,
 }
 
@@ -85,13 +87,12 @@ impl SetupFile {
     ) -> Result<Self, SettingsError> {
         let file = RunFile::parse(&text)?;
         let setup = reading::setup(&file, own_template, catalogue);
-        let limits = reading::limits(&file);
-        let digest = reading::digest(&file, &setup, &limits)?;
+        let digest = reading::digest(&file, &setup)?;
         Ok(Self {
             text,
-            base: file.settings.base,
+            base: file.settings.base.clone(),
             setup,
-            limits,
+            roles: file.roles().clone(),
             digest,
         })
     }
@@ -111,9 +112,9 @@ impl SetupFile {
         &self.setup
     }
 
-    /// Whether its profiles are those of `other`, with how long their agents may take.
+    /// Whether its profiles are those of `other`, also in what no page is told of them.
     pub fn has_profiles_of(&self, other: &Self) -> bool {
-        self.setup.profiles == other.setup.profiles && self.limits == other.limits
+        self.roles == other.roles
     }
 
     /// What tells whether it is still this one.

@@ -1736,9 +1736,10 @@ minute after that, and never writes them to the database.
 
 `setup_asks` lists what the member asks of how runs work in the checkout, the oldest first, until each is answered with
 `PUT /v1/run-listeners/{checkout}/asks/{ask}`. `want` is `read`, or `change` with three more fields. `key` is the name
-the page gives to the change, 1 to 64 lowercase letters, digits or dashes: write it down with the change, and when a
-change with that `key` was made already, answer `stands` and make it no second time. `seen` is the `digest` of the setup
-the member was shown: change nothing when another one stands. `wanted` is what they want of it:
+the page gives to the change, 1 to 64 lowercase letters, digits or dashes: write it down once the change is made, and
+when one with that `key` was made already, answer `stands` and make it no second time, whatever the setup says by then.
+`seen` is the `digest` of the setup the member was shown: change nothing when another one stands. `wanted` is what they
+want of it:
 
 ```json
 { "id": 53, "want": "change", "key": "5f0c2a9e7b1d4c36",
@@ -1786,12 +1787,12 @@ A `program` is `"any"` (none is named), `{ "named": … }` or `"unknown"` (the f
 runs). `is_timed` says that a time limit is set for the agent. `pipeline` is `null` when what the file says of pipelines
 cannot be used. `base` is `{ "remote": … }`, `{ "local": "main" }` for a branch of the checkout itself, or `"in_file"` for
 anything else. `own_template` is `"absent"`, `{ "text": … }` or `"in_file"` (a file is there that is not read). `digest` is
-a SHA-256 of the setup and of the time limits of its agents, 64 lowercase hexadecimal digits: it changes when any of
-these does. `is_explicit` of a program is `true` when a run works in it only where it is named, and `false` when
-the machine can choose it for an agent that names none. `described` names the runs that wait with an open pull request
-which has a description. They do not go on while `describe` is off. `made` lists the `key` of each of the last 16 changes
-that the machine made, the newest at the end. A page that got no answer to its change learns from it whether that one was
-made: the setup does not tell, as it does not show what a profile was made of.
+a SHA-256 of the setup and of what the file says of its agents, 64 lowercase hexadecimal digits: it also changes with
+their time limits and with a program told as `"unknown"`. `is_explicit` of a program is `true` when a run works in it
+only where it is named, and `false` when the machine can choose it for an agent that names none. `described` names the
+runs that wait with an open pull request which has a description. They do not go on while `describe` is off. `made` lists
+the `key` of each of the last 16 changes that the machine made, the newest at the end. A page that got no answer to its
+change learns from it whether that one was made: the setup does not tell, as it does not show what a profile was made of.
 
 `closed` says that there is nothing to show or change: `"no_file"`, or `"unusable"` when `run.toml` cannot be used.
 `refused` says why nothing was changed, and answers a `change` alone:

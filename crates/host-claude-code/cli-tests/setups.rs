@@ -2,6 +2,7 @@
 
 use std::fs::Permissions;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::super::ci::{key_of_the_run, waiting, watched};
 use super::super::pipelines::{QUICK, describe};
@@ -52,9 +53,11 @@ fn wish(browser: &Browser, key: &str, other: impl FnOnce(&mut Value)) -> Value {
     json!({"want": "change", "key": key, "seen": seen, "wanted": wanted})
 }
 
-/// The answer to such a wish.
+/// The answer to such a wish, which no earlier one is.
 fn change(browser: &Browser, other: impl FnOnce(&mut Value)) -> Value {
-    answer(browser, &wish(browser, "a-change", other))
+    static CHANGES: AtomicU32 = AtomicU32::new(0);
+    let key = format!("change-{}", CHANGES.fetch_add(1, Ordering::Relaxed));
+    answer(browser, &wish(browser, &key, other))
 }
 
 fn agent(program: &str, model: &str) -> Value {
@@ -202,7 +205,7 @@ fn a_run_asked_for_after_a_change_works_by_it_and_the_terminal_says_what_was_cha
             "\n[run.profiles.{name}.implementer_profile]\nmodel = 'example-1'\ntimeout = '{limit}'\n"
         ));
     }
-    fs::write(settings(&lab), usual).unwrap();
+    fs::write(settings(&lab), &usual).unwrap();
     let mut listener = Listener::start(&lab, &[]);
     let browser = browser(&lab);
     let wish = wish(&browser, "swap-1", |wanted| {
@@ -225,11 +228,18 @@ fn a_run_asked_for_after_a_change_works_by_it_and_the_terminal_says_what_was_cha
     let made = fs::read_to_string(settings(&lab)).unwrap();
     assert_eq!(answer(&browser, &wish), changed);
     assert_eq!(changed["stands"]["made"], json!(["swap-1"]), "{changed}");
-    let mut other = wish;
+    let mut other = wish.clone();
     other["key"] = json!("swap-2");
     let refused = &answer(&browser, &other)["refused"]["changed"];
     assert_eq!(refused, &changed["stands"]);
     assert_eq!(fs::read_to_string(settings(&lab)).unwrap(), made);
+    // The person can have put their file back by then, and it stays so.
+    fs::write(settings(&lab), &usual).unwrap();
+    let again = &answer(&browser, &wish)["stands"];
+    assert_eq!(again["digest"], wish["seen"], "{again}");
+    assert_eq!(again["made"], json!(["swap-1"]), "{again}");
+    assert_eq!(fs::read_to_string(settings(&lab)).unwrap(), usual);
+    fs::write(settings(&lab), made).unwrap();
 
     ask_to_start(&browser, item, &[]);
     let key = listener.started(item);

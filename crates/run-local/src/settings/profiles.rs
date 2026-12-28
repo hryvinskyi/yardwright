@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use yw_domain::run::agents::{ProfileName, Profiles};
 use yw_domain::run::setup::TemplateUse;
@@ -24,14 +24,14 @@ pub struct RunFile {
 }
 
 /// The agents of a profile; `None` for a role it leaves as it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Roles {
     pub(crate) implementer: Option<Role>,
     pub(crate) reviewer: Option<Role>,
 }
 
 /// The agent a profile gives a role.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Role {
     /// The program; `None` for the one the role has without the profile.
     pub(crate) program: Option<String>,

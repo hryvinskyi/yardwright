@@ -1,14 +1,12 @@
 //! The setup that a file of run settings says.
 
-use std::collections::BTreeMap;
 use std::fmt::Display;
 
 use sha2::{Digest as _, Sha256};
-use time::Duration;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
-use yw_domain::run::agents::{AgentWord, ProfileName};
+use yw_domain::run::agents::AgentWord;
 use yw_domain::run::setup::{
     OwnTemplate, RunSetup, SetAgent, SetBase, SetProfile, SetProgram, SetPullRequest, SetupDigest,
 };
@@ -17,9 +15,6 @@ use yw_run::AgentProfile;
 use super::Catalogue;
 use crate::settings::{RunFile, SettingsError};
 use crate::trees::{Remotes, is_no_branch};
-
-/// How long the agents of each profile may take; `None` for one without a limit.
-pub(super) type Limits = BTreeMap<ProfileName, [Option<Duration>; 2]>;
 
 /// What `file` says, with the template the person keeps beside it.
 pub(super) fn setup(file: &RunFile, own_template: OwnTemplate, catalogue: &Catalogue) -> RunSetup {
@@ -50,28 +45,15 @@ pub(super) fn setup(file: &RunFile, own_template: OwnTemplate, catalogue: &Catal
     }
 }
 
-/// How long the implementer and the reviewer of each profile may take.
-pub(super) fn limits(file: &RunFile) -> Limits {
-    let limits = file.roles().iter().map(|(name, roles)| {
-        let roles = [&roles.implementer, &roles.reviewer];
-        let limits = roles.map(|role| role.as_ref().and_then(|role| role.options.timeout));
-        (name.clone(), limits)
-    });
-    limits.collect()
-}
-
 /// The digest of the `setup` that `file` says. It tells apart what a person is not shown and a change of
-/// their profiles moves: how long each agent may take.
-pub(super) fn digest(
-    file: &RunFile,
-    setup: &RunSetup,
-    limits: &Limits,
-) -> Result<SetupDigest, SettingsError> {
+/// their profiles moves: how long each agent may take, and a program that yw does not know.
+pub(super) fn digest(file: &RunFile, setup: &RunSetup) -> Result<SetupDigest, SettingsError> {
     let form = |error: &dyn Display| SettingsError::Form(error.to_string());
     let settings = &file.settings;
-    let usual = [&settings.implementer_profile, &settings.reviewer_profile];
-    let usual = usual.map(|options| options.timeout);
-    let text = serde_json::to_vec(&(setup, usual, limits)).map_err(|error| form(&error))?;
+    let implementer = (&settings.implementer, &settings.implementer_profile);
+    let reviewer = (&settings.reviewer, &settings.reviewer_profile);
+    let agents = (implementer, reviewer, file.roles());
+    let text = serde_json::to_vec(&(setup, agents)).map_err(|error| form(&error))?;
     let digest: String = Sha256::digest(text)
         .iter()
         .map(|byte| format!("{byte:02x}"))
