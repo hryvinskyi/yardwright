@@ -17,6 +17,23 @@ current stable one (`rust-toolchain.toml`).
 needs Apple's command line tools (`xcode-select --install`), since a library of `secret-macos` is built with Swift. Where
 that build does not find the system's headers, set `SDKROOT="$(xcrun --show-sdk-path)"`, as CI does.
 
+## While you work
+
+Build and test the crates you change, and run the gates below once, when the change is finished:
+
+```sh
+cargo check -p yw-app                       # after an edit
+cargo test -p yw-app --lib claims::         # the tests of a change, by crate, target and name
+cargo check --workspace --all-targets       # after a change to a crate's public interface: finds its callers
+```
+
+A test build of the whole workspace links more than sixty executables and writes gigabytes; one crate's links a few. Leave
+`--workspace` out of a narrow run: beside it cargo ignores `-p`. The two builds share nearly everything, so a narrow run
+leaves no second copy behind.
+
+Cargo never deletes the output of earlier builds, and each version of the workspace adds a set of its own. Run
+`cargo clean` after a version bump, or when builds slow down, rather than building into a second directory.
+
 ## The gates
 
 Every one of these passes before a pull request is merged; CI runs them on every push.
