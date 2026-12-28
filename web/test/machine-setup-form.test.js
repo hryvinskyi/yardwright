@@ -212,6 +212,8 @@ test('names that somebody else gave the same profiles are not given once more, a
     [{ a: 'b' }, { b: three }, [['b', 'b', 'model-1']]],
     // Of two that were to change places one is there no more, and what it said is not taken from the other.
     [{ a: 'b', b: 'a' }, { b: one }, [['b', 'b', 'model-1'], ['a', null, 'model-2']]],
+    // The first is gone, and what has its new name is still the second.
+    [{ a: 'b', b: 'c' }, { b: three }, [['b', null, 'model-1'], ['c', 'b', 'model-3']]],
     // The first now says what the second is to say under its name.
     [{ a: 'b', b: 'a' }, { a: two, b: two }, [['b', null, 'model-1'], ['a', 'a', 'model-2']]],
     // Only the first was changed, so both still have their names.

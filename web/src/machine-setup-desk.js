@@ -26,13 +26,14 @@ import { movedTo, saysAllOf } from './machine-setup-moved.js';
  */
 
 /**
- * Why a form was not saved: the field at a place cannot be so; the file changed meanwhile; runs would
- * not go on; a file is a link or could not be written; the file is as it was, although it was sent;
+ * Why a form was not saved: the field at a place cannot be so; the file changed meanwhile; it changed, and
+ * what it does not say of the form can be changed only there; runs would not go on; a file is a link or
+ * could not be written; the file is as it was, although it was sent;
  * whether the change with a key was made is not known, and why; the machine was not reached; the file is
  * of no use by now; or in the server's own words.
  * @typedef {{ is: 'field', place: string, why: string }
  *   | Extract<import('./machine-setup.js').Refusal, { is: 'runs_at_work' | 'linked' | 'not_written' }>
- *   | { is: 'moved' | 'lost' }
+ *   | { is: 'moved' | 'rest_in_file' | 'lost' }
  *   | { is: 'unknown', key: string, why: Unheard | import('./machine-setup.js').Closed }
  *   | { is: 'unheard', why: Unheard }
  *   | { is: 'closed', why: import('./machine-setup.js').Closed }
@@ -86,7 +87,10 @@ function cameTo({ form, key }, standing) {
     return 'saved';
   }
   const moved = movedTo(form, standing);
-  return asksNothing(moved) && saysAllOf(form, standing) ? 'saved' : { form: moved, unsaved: { is: 'moved' } };
+  if (!asksNothing(moved)) {
+    return { form: moved, unsaved: { is: 'moved' } };
+  }
+  return saysAllOf(form, standing) ? 'saved' : { form: moved, unsaved: { is: 'rest_in_file' } };
 }
 
 /** @param {Sent} sent @param {SetupAnswer} answer @returns {Came} */

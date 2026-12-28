@@ -76,6 +76,8 @@ const NotSaved = ({ unsaved, isShown }) => {
       return h(Refusal, { why: isShown ? 'Not saved. One field cannot be so, and says why.' : `Not saved: ${unsaved.why}.` });
     case 'moved':
       return h(Refusal, { why: 'Not saved. The file changed after you opened it. What it says now stands beside what you typed: look it over, then save again.' });
+    case 'rest_in_file':
+      return h(Refusal, { why: 'Not saved. The file changed after you opened it. It says what you typed, except for what only the file can change: the time limit of an agent, or the base. Look it over there, then close this form.' });
     case 'lost':
       return h(Refusal, { why: 'Not saved. The machine did not get the change. Save again.' });
     case 'runs_at_work': {

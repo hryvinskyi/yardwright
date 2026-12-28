@@ -146,7 +146,7 @@ test('after a change nobody answered the machine is asked what became of it', as
     [{ made: { kind: 'unknown' } }, answers({ stands: stands() }), 'lost'],
     // It was made, and somebody put the file back.
     [SILENT, answers({ stands: stands({}, { made: ['key-1'] }) }), 'saved'],
-    [SILENT, answers({ stands: stands({ base: 'in_file' }, { digest: 'c'.repeat(64) }) }), 'moved'],
+    [SILENT, answers({ stands: stands({ base: 'in_file' }, { digest: 'c'.repeat(64) }) }), 'rest_in_file'],
     [SILENT, answers({ stands: stands(other, { digest: 'c'.repeat(64) }) }), 'moved'],
     [SILENT, answers({ stands: stands(other, { digest: 'c'.repeat(64), made: ['key-1'] }) }), 'saved'],
     [SILENT, SILENT, 'unknown'],
@@ -217,15 +217,22 @@ test('profiles that changed places are told as saved by the key of the change, o
   }
 });
 
-test('a change that somebody else made too is told as saved, whatever else they changed in the same profile', async () => {
-  const mine = agent({ model: 'model-1' });
+test('a change that somebody else made too is told as saved, unless they took a time limit away with it', async () => {
   const { careful } = setup().profiles;
-  const now = stands({ profiles: { careful: { ...careful, implementer: mine, reviewer: agent({ model: 'model-9' }) } } }, { digest: 'b'.repeat(64) });
-  const at = desk(answers({ stands: stands({ profiles: { careful } }) }), answers({ refused: { changed: now } }));
-  await at.one.open(MACHINE);
-  at.one.type(LISTENER, (typed) => withProfile(typed, 'p1', { implementer: { program: '', model: 'model-1', effort: '' } }));
-  await at.one.save(LISTENER);
-  assert.equal(at.one.isSaved(LISTENER), true);
+  const reviewed = (/** @type {object} */ over) => ({ ...careful, reviewer: agent({ ...careful.reviewer, ...over }) });
+  const changed = { reviewer: { program: 'beta', model: 'model-1', effort: 'high' } };
+  for (const [typed, profiles, came] of /** @type {const} */ ([
+    [changed, { careful: { ...reviewed({ model: 'model-1' }), implementer: agent({ model: 'model-9' }) } }, 'saved'],
+    [changed, { careful: reviewed({ model: 'model-1', is_timed: false }) }, 'rest_in_file'],
+    [{ name: 'quick' }, { quick: reviewed({ is_timed: false }) }, 'rest_in_file'],
+  ])) {
+    const now = stands({ profiles }, { digest: 'b'.repeat(64) });
+    const at = desk(answers({ stands: stands({ profiles: { careful } }) }), answers({ refused: { changed: now } }));
+    await at.one.open(MACHINE);
+    at.one.type(LISTENER, (all) => withProfile(all, 'p1', typed));
+    await at.one.save(LISTENER);
+    assert.equal(at.one.isSaved(LISTENER) ? 'saved' : at.form().unsaved?.is, came);
+  }
 });
 
 test('an agent whose program is not known is not sent to be changed', async () => {
