@@ -13,8 +13,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use yw_run::{
-    AgentProfile, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
-    Order, ProfileError, REVIEW_SCHEMA, Said, StepReader, Work, read_report, read_review,
+    AgentKind, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
+    Order, REVIEW_SCHEMA, Said, StepReader, Work, read_report, read_review,
 };
 
 use crate::Codex;
@@ -105,7 +105,7 @@ impl Told {
     }
 }
 
-impl AgentProgram for Codex {
+impl AgentKind for Codex {
     fn name(&self) -> &'static str {
         "Codex"
     }
@@ -114,6 +114,12 @@ impl AgentProgram for Codex {
         "codex"
     }
 
+    fn efforts(&self) -> &'static [&'static str] {
+        &["none", "minimal", "low", "medium", "high", "xhigh"]
+    }
+}
+
+impl AgentProgram for Codex {
     fn variables(&self) -> &'static [&'static str] {
         &[]
     }
@@ -126,10 +132,6 @@ impl AgentProgram for Codex {
         timeout: std::time::Duration,
     ) -> Result<Option<yw_run::AgentIsolation>, yw_run::AgentIsolationError> {
         crate::isolation::verified(directory, lookup, timeout).map(Some)
-    }
-
-    fn validate_profile(&self, profile: &AgentProfile) -> Result<(), ProfileError> {
-        profile.validate_effort(&["none", "minimal", "low", "medium", "high", "xhigh"])
     }
 
     fn invocation(&self, order: &Order<'_>, _options: &[&'static str]) -> Invocation {
@@ -279,6 +281,7 @@ mod tests {
     use yw_run::Decision;
 
     use super::*;
+    use yw_run::AgentProfile;
 
     #[path = "profile_tests.rs"]
     mod profile_tests;

@@ -1,4 +1,4 @@
-//! What a run asks of an agent's program and what it hears back. A program is a pure translation:
+//! What a run asks of an agent's program and what it hears back. Such a program is a pure translation:
 //! an order into a command line, and what that command printed into an answer. Starting the command,
 //! holding it to its time and ending it are the same for every program and live elsewhere.
 
@@ -17,25 +17,33 @@ use crate::outcome::Review;
 use crate::report::Report;
 use crate::steps::{Silent, StepReader};
 
-/// A program that works as an agent with no person at it.
-pub trait AgentProgram: Send + Sync {
+/// A program that agents are made of, by what a person reads of it and what it can be told.
+pub trait AgentKind: Send + Sync {
     /// The program's name, as a person reads it.
     fn name(&self) -> &'static str;
 
     /// The command that starts it, as it is looked for on the path.
     fn command(&self) -> &'static str;
 
-    /// The environment variables it needs beside the ones every command gets: where it keeps its
-    /// settings and how it signs in to its provider.
-    fn variables(&self) -> &'static [&'static str];
+    /// How much it can be told to reason, from the least; empty for one that cannot be told.
+    fn efforts(&self) -> &'static [&'static str] {
+        &[]
+    }
 
     /// Validates a profile for this program before any work is started.
     ///
     /// # Errors
     /// A profile option is invalid or unsupported by the program.
     fn validate_profile(&self, profile: &AgentProfile) -> Result<(), ProfileError> {
-        profile.validate_effort(&[])
+        profile.validate_effort(self.efforts())
     }
+}
+
+/// How such a program works with no person at it.
+pub trait AgentProgram: AgentKind {
+    /// The environment variables it needs beside the ones every command gets: where it keeps its
+    /// settings and how it signs in to its provider.
+    fn variables(&self) -> &'static [&'static str];
 
     /// Checks the isolated environment required by this program, if it requires one.
     ///

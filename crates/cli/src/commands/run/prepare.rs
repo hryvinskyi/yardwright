@@ -2,7 +2,7 @@
 
 use yw_client::api::ClaimOutcome;
 use yw_run::{Failure as RunFailure, Step};
-use yw_run_local::{RunSettings, Trees, branch_for};
+use yw_run_local::{RunSettings, TreeError, Trees, branch_for};
 
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
@@ -42,9 +42,11 @@ pub(super) async fn prepare(
         }
         let made = branch_for(
             &connection.me.member.handle,
+            settings.branch_prefix.as_ref(),
             &run.item().to_string(),
             "work",
         )
+        .map_err(TreeError::from)
         .and_then(|branch| match &record.lease {
             Some(lease) => trees.use_prepared(&lease.path, &branch, &settings.base),
             None => trees.reserve(run.key(), &branch, &settings.base),

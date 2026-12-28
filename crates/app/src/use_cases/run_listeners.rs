@@ -12,17 +12,19 @@ use yw_domain::run::ask::RunAsk;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunListener, RunMachine};
 use yw_domain::run::order::{OrderState, RunOrder, Wanted};
 use yw_domain::run::pipeline::MachinePipelines;
+use yw_domain::run::setup::SetupAsk;
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
 use crate::actor::Actor;
+use crate::asks::{RunAsks, SetupAsks};
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, RunOrderRefused};
 use crate::ports::{Clock, Store, StoreError};
-use crate::run_asks::RunAsks;
 use crate::use_cases::RunQuestions;
 use crate::use_cases::run_asking::asker;
 use crate::use_cases::run_orders::own_order;
+use crate::use_cases::run_setups::still_meant;
 use crate::use_cases::run_start::StartScene;
 use crate::work::Work;
 
@@ -45,6 +47,8 @@ pub struct ListenInput {
     pub agents: Option<MachineAgents>,
     /// The pipelines its runs can follow; `None` when it does not say.
     pub pipelines: Option<MachinePipelines>,
+    /// Whether it shows and changes how its runs work when its member asks.
+    pub shows_setup: bool,
 }
 
 /// What a listening checkout is told.
@@ -58,6 +62,8 @@ pub struct ListenerOrders {
     pub answered: BTreeSet<RunKey>,
     /// What is asked of the runs on its machine, the one asked first first.
     pub asks: Vec<RunAsk>,
+    /// What is asked of how its runs work, the one asked first first.
+    pub setup_asks: Vec<SetupAsk>,
 }
 
 /// Serves the checkouts of a member that listen.
@@ -66,16 +72,18 @@ pub struct RunListeners {
     clock: Arc<dyn Clock>,
     hot_rules: Arc<HotRuleRegistry>,
     asks: Arc<RunAsks>,
+    setup_asks: Arc<SetupAsks>,
 }
 
 impl RunListeners {
-    /// Builds the use case. `asks` are those members place.
-    pub fn new(deps: &Dependencies, asks: Arc<RunAsks>) -> Self {
+    /// Builds the use case. `asks` and `setup_asks` are those members place.
+    pub fn new(deps: &Dependencies, asks: Arc<RunAsks>, setup_asks: Arc<SetupAsks>) -> Self {
         Self {
             store: deps.store.clone(),
             clock: deps.clock.clone(),
             hot_rules: deps.hot_rules.clone(),
             asks,
+            setup_asks,
         }
     }
 
@@ -107,15 +115,20 @@ impl RunListeners {
             lacks: input.lacks,
             agents: input.agents,
             pipelines: input.pipelines,
+            shows_setup: input.shows_setup,
             seen_at: now,
         };
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
         let kept = work.run_listeners_of(project, member).await?;
+        let setup_asks = self
+            .setup_asks
+            .waiting_for(asker(actor), &said.checkout, now);
         let mut told = ListenerOrders {
             waiting: Vec::new(),
             taken: Vec::new(),
             answered: answered(&mut work, actor).await?,
             asks: self.asks.waiting_for(asker(actor), &said.checkout, now),
+            setup_asks: still_meant(&mut work, actor, setup_asks).await?,
         };
         let orders = work.run_orders_of(project, member).await?;
         let passes = !passed_on(&mut work, &kept, &orders, &said)

@@ -20,7 +20,7 @@ use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
     ActionId, EventId, FileId, GrantId, ItemId, MessageId, NoteId, RunAskId, RunOrderId, SessionId,
-    ThreadId,
+    SetupAskId, ThreadId,
 };
 use yw_domain::import::BatchRefused;
 use yw_domain::item::{
@@ -91,6 +91,11 @@ pub enum Missing {
         "nothing is asked under {0} of the machine of a run of yours; an ask is kept for a minute"
     )]
     RunAsk(RunAskId),
+    /// Nothing of that id the caller asked of a checkout of theirs, or no longer.
+    #[error(
+        "nothing is asked under {0} of the setup of a machine of yours; an ask is kept for a minute"
+    )]
+    SetupAsk(SetupAskId),
     /// No such thread, or one the caller may not read.
     #[error("there is no thread {0}")]
     Thread(ThreadId),

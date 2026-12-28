@@ -1,0 +1,154 @@
+//! What a person can want of the setup of a machine.
+
+use super::setup::*;
+
+fn agent(program: &str, model: Option<&str>) -> AgentDraft {
+    AgentDraft {
+        program: Some(program.to_owned()),
+        model: model.map(str::to_owned),
+        effort: None,
+    }
+}
+
+fn profile(name: &str) -> ProfileDraft {
+    ProfileDraft {
+        name: name.to_owned(),
+        was: Some(name.to_owned()),
+        implementer: RoleDraft::Kept,
+        reviewer: RoleDraft::Left,
+    }
+}
+
+/// One that holds together.
+fn draft() -> SetupDraft {
+    SetupDraft {
+        implementer: Some(agent("some-agent", Some("opus"))),
+        reviewer: None,
+        profiles: vec![profile("careful"), profile("quick")],
+        pipeline: Some("feature".to_owned()),
+        base: Some("release/2".to_owned()),
+        branch_prefix: Some("team/agents".to_owned()),
+        pull_request: PullRequestDraft {
+            describe: true,
+            draft: false,
+            template: TemplateUse::Own,
+            own_template: Some("## Why\r\n\r\n## What\r\n".to_owned()),
+        },
+    }
+}
+
+#[test]
+fn a_field_that_cannot_be_so_on_any_machine_is_named() {
+    let blank = || Some(String::new());
+    let refused = |change: &dyn Fn(&mut SetupDraft)| {
+        let mut draft = draft();
+        change(&mut draft);
+        draft.parse().unwrap_err().field.to_string()
+    };
+    type Break<'a> = &'a dyn Fn(&mut SetupDraft);
+    let cases: [(Break, &str); 14] = [
+        (
+            &|it| it.implementer = Some(agent("/bin/sh", None)),
+            "implementer.program",
+        ),
+        (
+            &|it| it.reviewer = Some(agent("other-agent", Some(""))),
+            "reviewer.model",
+        ),
+        (
+            &|it| {
+                it.profiles[1].reviewer = RoleDraft::Agent(AgentDraft {
+                    effort: Some("very high".to_owned()),
+                    ..AgentDraft::default()
+                });
+            },
+            "profiles.1.reviewer.effort",
+        ),
+        (
+            &|it| it.profiles[1].implementer = RoleDraft::Left,
+            "profiles.1",
+        ),
+        (&|it| it.profiles[0].was = None, "profiles.0.implementer"),
+        (
+            &|it| it.profiles[0].name = "Careful!".to_owned(),
+            "profiles.0.name",
+        ),
+        (
+            &|it| it.profiles[1].name = "careful".to_owned(),
+            "profiles.1.name",
+        ),
+        (
+            &|it| it.profiles = (0..21).map(|at| profile(&format!("p{at}"))).collect(),
+            "profiles",
+        ),
+        (&|it| it.pipeline = Some("no name".to_owned()), "pipeline"),
+        (&|it| it.base = Some("--upload-pack=x".to_owned()), "base"),
+        (
+            &|it| it.branch_prefix = Some("agents/".to_owned()),
+            "branch_prefix",
+        ),
+        (&|it| it.branch_prefix = blank(), "branch_prefix"),
+        (
+            &|it| it.pull_request.describe = false,
+            "pull_request.template",
+        ),
+        (
+            &|it| it.pull_request.own_template = blank(),
+            "pull_request.own_template",
+        ),
+    ];
+    for (change, field) in cases {
+        assert_eq!(refused(change), field);
+    }
+}
+
+#[test]
+fn a_wanted_setup_reaches_the_machine_as_it_was_read() {
+    let wanted = draft().parse().unwrap();
+    let own = wanted.pull_request.own_template.as_ref();
+    assert_eq!(own.map(TemplateText::as_str), Some("## Why\n\n## What"));
+    let sent = serde_json::to_string(&wanted).unwrap();
+    assert_eq!(serde_json::from_str::<WantedSetup>(&sent).unwrap(), wanted);
+}
+
+/// `null` leaves a thing as it is or names nothing, which a page that forgot the field did not say.
+#[test]
+fn a_draft_without_one_of_its_fields_is_none() {
+    let mut draft = draft();
+    draft.profiles[0].implementer = RoleDraft::Agent(agent("some-agent", None));
+    let whole = serde_json::to_value(&draft).unwrap();
+    for (object, names) in [
+        (
+            "",
+            &["implementer", "reviewer", "profiles", "pipeline", "base"][..],
+        ),
+        ("", &["branch_prefix", "pull_request"]),
+        ("/implementer", &["program", "model", "effort"]),
+        ("/profiles/0", &["name", "was", "implementer", "reviewer"]),
+        ("/profiles/0/implementer/agent", &["program", "model"]),
+        ("/pull_request", &["describe", "draft", "template"]),
+        ("/pull_request", &["own_template"]),
+    ] {
+        for name in names {
+            let mut lacking = whole.clone();
+            let fields = lacking.pointer_mut(object).unwrap().as_object_mut();
+            assert!(fields.unwrap().remove(*name).is_some(), "{object}/{name}");
+            let read = serde_json::from_value::<SetupDraft>(lacking);
+            assert!(read.is_err(), "{object}/{name}");
+        }
+    }
+    assert_eq!(serde_json::from_value::<SetupDraft>(whole).unwrap(), draft);
+}
+
+#[test]
+fn a_prefix_takes_the_place_of_the_branches_it_goes_through() {
+    let stems = |prefix: &str| {
+        let prefix = BranchPrefix::parse(prefix).unwrap();
+        prefix.stems().map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(stems("agents"), ["agents"]);
+    assert_eq!(
+        stems("team/agents/night"),
+        ["team", "team/agents", "team/agents/night"]
+    );
+}

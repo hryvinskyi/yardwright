@@ -12,13 +12,13 @@ use yw_domain::run::agents::{
     RunAgents,
 };
 use yw_domain::run::pipeline::{MachinePipelines, PipelineName};
-use yw_run::{AgentProfile, AgentProgram};
+use yw_run::{AgentKind, AgentProfile};
 use yw_run_local::{Programs, RunFile, RunSettings};
 
 use super::super::agents::{Unusable, isolation, selected};
-use super::super::diagnostics::{NO_SETTINGS, able_git, needs_merges, pipelines, run_file};
 use super::super::order::SAID_THERE;
 use super::super::pipelines::Offer;
+use super::super::settings::{NO_SETTINGS, able_git, needs_merges, pipelines, run_file};
 use crate::context::Context;
 use crate::failure::Failure;
 
@@ -245,7 +245,7 @@ fn unready(why: &str) -> Option<AgentChoice> {
     RunReason::of(why).map(AgentChoice::Unready)
 }
 
-fn agent(program: &dyn AgentProgram, profile: &AgentProfile) -> Option<RunAgent> {
+fn agent(program: &dyn AgentKind, profile: &AgentProfile) -> Option<RunAgent> {
     let word = |word: Option<&String>| word.map(|word| AgentWord::parse(word)).transpose();
     Some(RunAgent {
         program: AgentProgramName::parse(program.name()).ok()?,

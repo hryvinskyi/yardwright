@@ -22,8 +22,9 @@ use super::testing::{Env, Person, checkout};
 use super::*;
 use crate::AppError;
 use crate::actor::Actor;
+use crate::asks::{RunAsks, SetupAsks};
 use crate::evidence::digest_of_item;
-use crate::run_asks::RunAsks;
+use yw_domain::run::setup::SetupWant;
 
 const KEY: &str = "r-0123456789ab";
 const OTHER_KEY: &str = "r-ba9876543210";
@@ -51,6 +52,7 @@ fn says(digit: char, host: &str) -> ListenInput {
         lacks: std::collections::BTreeSet::new(),
         agents: None,
         pipelines: None,
+        shows_setup: true,
     }
 }
 
@@ -59,6 +61,7 @@ struct Scene {
     listeners: RunListeners,
     orders: RunOrders,
     asking: RunAsking,
+    setups: RunSetups,
 }
 
 impl Scene {
@@ -66,10 +69,12 @@ impl Scene {
     async fn new() -> Self {
         let env = Env::new().await;
         let asks = Arc::new(RunAsks::default());
+        let setup_asks = Arc::new(SetupAsks::default());
         let scene = Self {
-            listeners: RunListeners::new(&env.deps, asks.clone()),
+            listeners: RunListeners::new(&env.deps, asks.clone(), setup_asks.clone()),
             orders: RunOrders::new(&env.deps),
             asking: RunAsking::new(&env.deps, asks),
+            setups: RunSetups::new(&env.deps, setup_asks),
             env,
         };
         scene.hears(&scene.env.alice, 'a', "alice-mac").await;
@@ -752,6 +757,12 @@ async fn what_was_asked_with_a_token_taken_out_of_use_is_given_to_nobody() {
         let asked = scene.start_in(item, 'b').await;
         scene.place(bob, asked).await.unwrap();
         scene.asked_to_start(item).await;
+        for (who, digit) in [(bob, 'b'), (alice, 'a')] {
+            let read = scene
+                .setups
+                .ask(&who.actor, checkout(digit), SetupWant::Read);
+            read.await.unwrap();
+        }
         if rotated {
             let handle = Handle::parse("bob").unwrap();
             let rotate = RotateToken::new(&env.deps);
@@ -766,6 +777,11 @@ async fn what_was_asked_with_a_token_taken_out_of_use_is_given_to_nobody() {
         }
         assert_eq!(kept(env, bob).await, (0, 0), "rotated: {rotated}");
         assert_eq!(kept(env, alice).await, (1, 1), "rotated: {rotated}");
+        // The machine signs in anew, and the ask is not gone yet.
+        for (who, digit, host, given) in [(bob, 'b', "bob-mac", 0), (alice, 'a', "alice-mac", 1)] {
+            let told = scene.hears(who, digit, host).await;
+            assert_eq!(told.setup_asks.len(), given, "rotated: {rotated}, {host}");
+        }
     }
 }
 
@@ -791,3 +807,6 @@ async fn orders_and_listeners_are_kept_7_days_past_their_end_wherever_the_projec
 
 #[path = "run_asking_tests.rs"]
 mod asking;
+
+#[path = "run_setups_tests.rs"]
+mod setups;

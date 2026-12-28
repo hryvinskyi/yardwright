@@ -1,0 +1,56 @@
+// @ts-check
+/**
+ * What the form that changes how the runs of a machine work calls things, and what it says of the file
+ * beside what a person typed. Pure.
+ */
+
+import { UNKNOWN_PROGRAM } from './machine-setup.js';
+import { ROLES, branchOf, profileOf, wordsOf } from './machine-setup-form.js';
+
+/** @typedef {import('./machine-setup.js').SetAgent} SetAgent */
+/** @typedef {import('./machine-setup.js').Program} Program */
+
+/** What each template is called. @type {Readonly<Record<import('./machine-setup.js').Template, string>>} */
+export const TEMPLATES = Object.freeze({ none: 'None', repository: 'The repository’s own', own: 'Mine' });
+
+/** What a program is called that the file names and yw does not know there. */
+export const UNKNOWN = 'A program yw does not know there';
+
+/** @param {string} id @param {readonly Program[]} programs */
+const programNamed = (id, programs) => (id === UNKNOWN_PROGRAM ? UNKNOWN : programs.find((one) => one.id === id)?.name ?? id);
+
+/** An agent in the words of a person. @param {SetAgent | null} agent @param {readonly Program[]} programs @returns {string} */
+export const agentSaid = (agent, programs) => {
+  const said = agent === null ? [] : [agent.program === '' ? '' : programNamed(agent.program, programs), agent.model, agent.effort].filter((word) => word !== '');
+  return said.length === 0 ? 'nothing named' : said.join(' · ');
+};
+
+/** A place of the form: what is typed there, what the file says there, and that in the words of a person. @typedef {[place: string, mine: unknown, its: unknown, said: string]} Beside */
+
+/**
+ * What the file says now where the person typed something else, by the place it is said at; nothing
+ * while the file is the one they began with.
+ * @param {import('./machine-setup-form.js').SetupForm} form
+ * @returns {ReadonlyMap<string, string>}
+ */
+export function fileSays({ standing: { setup, programs, pipelines }, typed, hasMoved }) {
+  /** @param {string} place @param {SetAgent | null} mine @param {SetAgent | null} its @returns {Beside} */
+  const agentBeside = (place, mine, its) => [place, mine, wordsOf(its), agentSaid(its, programs)];
+  const base = branchOf(setup.base);
+  /** @type {Beside[]} */
+  const places = [
+    ...ROLES.map((role) => agentBeside(role, typed[role], setup[role])),
+    ...typed.profiles.flatMap((profile) => {
+      const its = profileOf(profile.was ?? profile.name, setup);
+      return its === null ? [] : ROLES.map((role) => agentBeside(`${profile.key}.${role}`, profile[role], its[role]));
+    }),
+    ['pipeline', typed.pipeline, setup.pipeline, pipelines.find(({ name }) => name === setup.pipeline)?.title ?? setup.pipeline ?? 'nothing yw can use'],
+    ['base', typed.base, base, base ?? ''],
+    ['branch_prefix', typed.prefix, setup.prefix, setup.prefix === '' ? 'nothing, so your handle' : setup.prefix],
+    ['pull_request.describe', typed.describes, setup.describes, setup.describes ? 'on' : 'off'],
+    ['pull_request.draft', typed.drafts, setup.drafts, setup.drafts ? 'on' : 'off'],
+    ['pull_request.template', typed.template, setup.template, TEMPLATES[setup.template]],
+    ['pull_request.own_template', typed.own, setup.own, setup.own ?? 'something yw cannot read'],
+  ];
+  return new Map(places.flatMap(([place, mine, its, said]) => (hasMoved && JSON.stringify(mine) !== JSON.stringify(its) ? [[place, said]] : [])));
+}

@@ -192,7 +192,8 @@ fn name_in(file: &str) -> Option<PipelineName> {
     PipelineName::parse(file.strip_suffix(SUFFIX)?).ok()
 }
 
-fn is_link(path: &Path) -> bool {
+/// Whether the file at `path` is a link to another.
+pub(super) fn is_link(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|entry| entry.is_symlink())
 }
 

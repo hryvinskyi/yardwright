@@ -1,0 +1,137 @@
+// @ts-check
+/**
+ * The fields of the form that changes how the runs of a machine work. Each says beside itself what the
+ * file says now, where that is something else since the person began, and why it cannot be so.
+ */
+
+import { Field } from './kanban-form-parts.js';
+import { h } from './preact.js';
+
+/** @typedef {import('./preact.js').ComponentChildren} Children */
+/** @typedef {import('./machine-setup-form.js').Typed} Typed */
+
+/**
+ * The form as it is filled.
+ * @typedef {object} Filling
+ * @property {string} id what the ids of its elements begin with
+ * @property {import('./machine-setup-form.js').SetupForm} form
+ * @property {ReadonlyMap<string, string>} says what the file says now, by place
+ * @property {{ place: string, why: string } | null} refused
+ * @property {(change: (typed: Typed) => Typed) => void} type
+ */
+
+/** The id of what stands at a place. @param {Pick<Filling, 'id'>} filling @param {string} place */
+export const idAt = ({ id }, place) => `${id}-${place.replaceAll('.', '-')}`;
+
+/**
+ * What is said beside a place, for a field or for a group of them.
+ * @param {{ filling: Filling, place: string }} props
+ */
+export const Notes = ({ filling, place }) => {
+  const id = idAt(filling, place);
+  const says = filling.says.get(place);
+  const why = filling.refused?.place === place ? filling.refused.why : null;
+  return [
+    says === undefined ? null : h('p', { key: 'file', class: 'setup__says', id: `${id}-file` }, `The file says now: ${says}`),
+    why === null ? null : h('p', { key: 'why', class: 'field-error', id: `${id}-why` }, why),
+  ];
+};
+
+/**
+ * What names the notes of a place for whoever does not see them beside it.
+ * @param {Filling} filling
+ * @param {string} place
+ * @param {boolean} [hinted] whether it has a hint too
+ */
+export const told = (filling, place, hinted = false) => {
+  const id = idAt(filling, place);
+  const isRefused = filling.refused?.place === place;
+  const notes = [hinted ? `${id}-hint` : '', filling.says.has(place) ? `${id}-file` : '', isRefused ? `${id}-why` : ''];
+  return { id, 'aria-invalid': isRefused ? /** @type {const} */ ('true') : undefined, 'aria-describedby': notes.filter((note) => note !== '').join(' ') || undefined };
+};
+
+/** @typedef {{ filling: Filling, place: string, label: string, hint?: string }} Spot */
+
+/** A line of text. @param {Spot & { value: string, placeholder?: string, type: (value: string) => void }} props */
+export const TextSpot = ({ filling, place, label, hint, value, placeholder, type }) => h(Field, {
+  id: idAt(filling, place),
+  label,
+  hint,
+  children: [
+    h('input', {
+      ...told(filling, place, hint !== undefined),
+      class: 'input',
+      autocomplete: 'off',
+      autocapitalize: 'none',
+      spellcheck: false,
+      value,
+      placeholder,
+      onInput: (/** @type {Event} */ { currentTarget }) => {
+        if (currentTarget instanceof HTMLInputElement) {
+          type(currentTarget.value);
+        }
+      },
+    }),
+    h(Notes, { filling, place }),
+  ],
+});
+
+/**
+ * One of a few; a value that is not offered any more is there too, in the words of `lost`.
+ * @param {Spot & {
+ *   value: string,
+ *   options: readonly { value: string, label: string, disabled?: boolean }[],
+ *   lost?: (value: string) => string,
+ *   disabled?: boolean,
+ *   pick: (value: string) => void,
+ * }} props
+ */
+export const PickSpot = ({ filling, place, label, hint, value, options, lost = String, disabled = false, pick }) => h(Field, {
+  id: idAt(filling, place),
+  label,
+  hint,
+  children: [
+    h(
+      'select',
+      {
+        ...told(filling, place, hint !== undefined),
+        class: 'input',
+        disabled,
+        onInput: (/** @type {Event} */ { currentTarget }) => {
+          if (currentTarget instanceof HTMLSelectElement) {
+            pick(currentTarget.value);
+          }
+        },
+      },
+      (options.some((one) => one.value === value) ? options : [...options, { value, label: lost(value) }])
+        .map((one) => h('option', { key: one.value, value: one.value, selected: one.value === value, disabled: one.disabled }, one.label)),
+    ),
+    h(Notes, { filling, place }),
+  ],
+});
+
+/** A box to tick. @param {Spot & { ticked: boolean, tick: (ticked: boolean) => void }} props */
+export const TickSpot = ({ filling, place, label, hint, ticked, tick }) => h(
+  'div',
+  { class: 'field' },
+  h(
+    'label',
+    { class: 'check' },
+    h('input', {
+      ...told(filling, place, hint !== undefined),
+      type: 'checkbox',
+      checked: ticked,
+      onInput: (/** @type {Event} */ { currentTarget }) => {
+        if (currentTarget instanceof HTMLInputElement) {
+          tick(currentTarget.checked);
+        }
+      },
+    }),
+    label,
+  ),
+  hint === undefined ? null : h('p', { class: 'hint', id: `${idAt(filling, place)}-hint` }, hint),
+  h(Notes, { filling, place }),
+);
+
+/** Fields that belong together. @param {{ title: string, children?: Children }} props */
+export const Group = ({ title, children }) => h('section', { class: 'setup__group' }, h('h4', {}, title), children);

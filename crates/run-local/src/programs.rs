@@ -152,13 +152,13 @@ pub fn on_path(path: Option<&OsStr>, command: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use yw_run::{Answer, Exit, Invocation, Order, Said};
+    use yw_run::{AgentKind, Answer, Exit, Invocation, Order, Said};
 
     use super::*;
 
     struct Named(&'static str);
 
-    impl AgentProgram for Named {
+    impl AgentKind for Named {
         fn name(&self) -> &'static str {
             self.0
         }
@@ -166,7 +166,9 @@ mod tests {
         fn command(&self) -> &'static str {
             self.0
         }
+    }
 
+    impl AgentProgram for Named {
         fn variables(&self) -> &'static [&'static str] {
             &[]
         }

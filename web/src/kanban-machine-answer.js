@@ -133,11 +133,3 @@ export function parseAnswer(body) {
       : /** @type {const} */ ({ kind: 'trees', trees: trees(raw.trees, `${path}.trees`) });
   })(record(body, '$').answer, '$.answer');
 }
-
-/**
- * What an ask that was made is read under.
- * @param {unknown} body the parsed JSON
- * @returns {number}
- * @throws {import('./shape.js').ContractError}
- */
-export const parseAsk = (body) => id(record(body, '$').ask, '$.ask');

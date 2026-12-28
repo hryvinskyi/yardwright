@@ -204,6 +204,7 @@ fn listener(digit: &str, id: u128) -> RunListener {
         lacks: std::collections::BTreeSet::new(),
         agents: None,
         pipelines: None,
+        shows_setup: false,
         seen_at: PLACED,
     }
 }

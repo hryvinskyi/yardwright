@@ -14,9 +14,9 @@ use yw_domain::item::SendingKey;
 use yw_domain::review::PrRef;
 use yw_domain::run::words::{RunWords, SaidToRun};
 use yw_run::{
-    AgentProgram, AgentSession, Answer, Exit, Failure, FilesAtHand, Invocation, ItemBrief, Limits,
-    Money, Order, Pipeline, Report, Run, Said, Spent, State, Step, TakenUp, Work, read_report,
-    read_review,
+    AgentKind, AgentProgram, AgentSession, Answer, Exit, Failure, FilesAtHand, Invocation,
+    ItemBrief, Limits, Money, Order, Pipeline, Report, Run, Said, Spent, State, Step, TakenUp,
+    Work, read_report, read_review,
 };
 use yw_run_local::{
     Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Pictures, Progress, Publisher, Rounds,
@@ -101,7 +101,7 @@ impl Scripted {
     }
 }
 
-impl AgentProgram for Scripted {
+impl AgentKind for Scripted {
     fn name(&self) -> &'static str {
         "The scripted agent"
     }
@@ -109,7 +109,9 @@ impl AgentProgram for Scripted {
     fn command(&self) -> &'static str {
         "sh"
     }
+}
 
+impl AgentProgram for Scripted {
     fn variables(&self) -> &'static [&'static str] {
         &[]
     }

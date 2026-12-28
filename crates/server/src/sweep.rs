@@ -47,7 +47,7 @@ pub async fn run_sweeper(app: Arc<UseCases>, every: Duration, mut stop: StopSign
         sweep_grants(&app).await;
         sweep_overlaps(&app).await;
         sweep_notifications(&app).await;
-        let forgotten = app.run_asking.forget();
+        let forgotten = app.run_asking.forget() + app.run_setups.forget();
         if forgotten > 0 {
             tracing::debug!(asks = forgotten, "what machines were asked was forgotten");
         }

@@ -22,6 +22,7 @@ import { parseItem } from './kanban-item.js';
 import { parseLabels } from './kanban-labels.js';
 import { parseAnswer } from './kanban-machine-answer.js';
 import { parseSteps } from './kanban-steps.js';
+import { parseSetupAnswer } from './machine-setup.js';
 import { listPath, parseRunList } from './run-list.js';
 import { parseTexts } from './saved-texts.js';
 
@@ -71,6 +72,8 @@ const MEMBER_HEADER = 'x-page-member';
  *   viewer's machines, and what was asked of them
  * @property {(run: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-machine-answer.js').MachineAnswer | null>>} answer
  *   what the machine of a run answered to an ask; `null` while it did not
+ * @property {(listener: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./machine-setup.js').SetupAnswer | null>>} setup
+ *   what a checkout that listens answered of how its runs work; `null` while it did not
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<readonly import('./saved-texts.js').SavedText[]>>} savedTexts
  *   the texts the viewer saved for themself
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<readonly import('./kanban-labels.js').ProjectLabel[]>>} labels
@@ -211,6 +214,7 @@ export function kanbanGateway({ base, token, member, fetchImpl = fetch, timeoutM
     reviewers: (run, signal) => read(`/runs/${encodeURIComponent(run)}/reviewers`, parseReviewers, signal),
     control: (signal) => read('/run-control', parseControl, signal),
     answer: (run, ask, signal) => read(`/runs/${encodeURIComponent(run)}/asks/${ask}`, parseAnswer, signal),
+    setup: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseSetupAnswer, signal),
     savedTexts: (signal) => read('/texts', parseTexts, signal),
     labels: (signal) => read('/labels', parseLabels, signal),
     runs: (asked, signal) => read(listPath(asked), parseRunList, signal),

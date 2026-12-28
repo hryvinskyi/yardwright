@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use yw_app::use_cases::{ListenInput, ListenerOrders};
 use yw_domain::area::QualifiedArea;
-use yw_domain::ids::{ItemId, RunAskId, RunOrderId};
+use yw_domain::ids::{ItemId, RunAskId, RunOrderId, SetupAskId};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::run::RunKey;
@@ -22,6 +22,7 @@ use yw_domain::run::ask::{RunAsk, RunWant};
 use yw_domain::run::listener::{MachineLack, RestingRuns};
 use yw_domain::run::order::{ItemDigest, OrderState, RunOrder, Wanted};
 use yw_domain::run::pipeline::PipelineName;
+use yw_domain::run::setup::{SetupAsk, SetupWant};
 use yw_domain::session::CheckoutToken;
 
 use crate::auth::Authed;
@@ -48,6 +49,8 @@ pub struct ListenBody {
     lacks: Option<Vec<String>>,
     agents: Option<Value>,
     pipelines: Option<Value>,
+    #[serde(default)]
+    shows_setup: bool,
 }
 
 impl ListenBody {
@@ -80,6 +83,7 @@ impl ListenBody {
             lacks,
             agents,
             pipelines,
+            shows_setup: self.shows_setup,
         })
     }
 }
@@ -95,6 +99,8 @@ struct ListenerAnswer {
     answered: BTreeSet<RunKey>,
     /// What the member asks of their runs there while they look at them, the one asked first first.
     asks: Vec<GivenAsk>,
+    /// What the member asks of how its runs work, the one asked first first.
+    setup_asks: Vec<GivenSetupAsk>,
 }
 
 /// Something asked of the machine of a run.
@@ -104,6 +110,20 @@ struct GivenAsk {
     run: RunKey,
     #[serde(flatten)]
     want: RunWant,
+}
+
+/// Something asked of the checkout about its setup.
+#[derive(Serialize)]
+struct GivenSetupAsk {
+    id: SetupAskId,
+    #[serde(flatten)]
+    want: SetupWant,
+}
+
+impl From<SetupAsk> for GivenSetupAsk {
+    fn from(SetupAsk { id, want, .. }: SetupAsk) -> Self {
+        Self { id, want }
+    }
 }
 
 impl From<RunAsk> for GivenAsk {
@@ -196,6 +216,11 @@ impl ListenerAnswer {
             taken: given(orders.taken),
             answered: orders.answered,
             asks: orders.asks.into_iter().map(GivenAsk::from).collect(),
+            setup_asks: orders
+                .setup_asks
+                .into_iter()
+                .map(GivenSetupAsk::from)
+                .collect(),
         }
     }
 }

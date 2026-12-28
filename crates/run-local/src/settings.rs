@@ -16,6 +16,7 @@ use thiserror::Error;
 use time::Duration;
 
 use yw_domain::run::agents::{ProfileName, Profiles};
+use yw_domain::run::setup::{BranchPrefix, BranchPrefixError, TemplateText, TemplateUse};
 use yw_domain::run::view::{ViewName, ViewNameError};
 use yw_domain::settings::parse_duration;
 use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError, StepCommand};
@@ -77,6 +78,13 @@ pub struct RunSettings {
     /// How the run's pull request is opened.
     #[serde(default)]
     pub pull_request: PullRequestSettings,
+    /// The person's own template, which the implementer's account of the work fills in place of the
+    /// repository's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_template: Option<TemplateText>,
+    /// What a run's branch begins with, in place of the handle of its member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_prefix: Option<BranchPrefix>,
     /// How the run waits for the forge's checks on its open pull request; it does not when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ci: Option<CiSettings>,
@@ -89,10 +97,39 @@ pub struct PullRequestSettings {
     /// Whether it opens as a draft, which a person marks ready for review.
     #[serde(default)]
     pub draft: bool,
-    /// Whether the implementer's account of the work fills the template the repository has for pull
-    /// requests.
+    /// Whether the implementer's account of the work fills a template for pull requests: the
+    /// person's own where the run has one, else the repository's.
     #[serde(default)]
     pub template: bool,
+}
+
+/// The table of how a run opens its pull request.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PullRequestTable {
+    #[serde(default)]
+    draft: bool,
+    template: Option<TemplateValue>,
+}
+
+/// Which template the file names.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum TemplateValue {
+    Fills(bool),
+    Whose(String),
+}
+
+impl PullRequestTable {
+    /// Which template the text of a pull request fills.
+    fn template(&self) -> Result<TemplateUse, SettingsError> {
+        match &self.template {
+            None | Some(TemplateValue::Fills(false)) => Ok(TemplateUse::None),
+            Some(TemplateValue::Fills(true)) => Ok(TemplateUse::Repository),
+            Some(TemplateValue::Whose(own)) if own == "own" => Ok(TemplateUse::Own),
+            Some(TemplateValue::Whose(other)) => Err(SettingsError::WhichTemplate(other.clone())),
+        }
+    }
 }
 
 /// Which kind of worktree a run requires.
@@ -164,6 +201,17 @@ pub enum SettingsError {
         "run.pull_request: template is filled by the account of the work, so it needs describe = true"
     )]
     Template,
+    /// The template is none that yw knows.
+    #[error("run.pull_request: template is true, false or \"own\", not '{0}'")]
+    WhichTemplate(String),
+    /// No branch can begin with the prefix.
+    #[error("run: branch_prefix '{prefix}' cannot be used: {why}")]
+    BranchPrefix {
+        /// The prefix.
+        prefix: String,
+        /// The rule for one.
+        why: BranchPrefixError,
+    },
     /// The wait for the forge's checks is set in a way it cannot follow.
     #[error("run.ci: {0}")]
     Ci(&'static str),
@@ -244,6 +292,7 @@ struct Table {
     budget_usd: Option<f64>,
     tokens: Option<u64>,
     base: Option<String>,
+    branch_prefix: Option<String>,
     #[serde(default)]
     commands: Vec<String>,
     #[serde(default)]
@@ -263,7 +312,7 @@ struct Table {
     #[serde(default)]
     describe: bool,
     #[serde(default)]
-    pull_request: PullRequestSettings,
+    pull_request: PullRequestTable,
     ci: Option<CiTable>,
 }
 
@@ -337,9 +386,13 @@ impl RunSettings {
         {
             verifier.deadline()?;
         }
-        if table.pull_request.template && !table.describe {
+        let template = table.pull_request.template()?;
+        if template != TemplateUse::None && !table.describe {
             return Err(SettingsError::Template);
         }
+        let branch_prefix = table.branch_prefix.map(|prefix| {
+            BranchPrefix::parse(&prefix).map_err(|why| SettingsError::BranchPrefix { prefix, why })
+        });
         Ok(Self {
             implementer: table.implementer,
             reviewer: table.reviewer,
@@ -363,7 +416,12 @@ impl RunSettings {
             refs: table.refs,
             labels: table.labels,
             describe: table.describe,
-            pull_request: table.pull_request,
+            pull_request: PullRequestSettings {
+                draft: table.pull_request.draft,
+                template: template != TemplateUse::None,
+            },
+            own_template: None,
+            branch_prefix: branch_prefix.transpose()?,
             ci: table.ci.map(CiTable::parse).transpose()?,
         })
     }
@@ -439,6 +497,14 @@ mod tests {
             SettingsError::Template
         );
         assert_eq!(
+            refused(&format!("{CHECK}[run.pull_request]\ntemplate = \"own\"\n")),
+            SettingsError::Template
+        );
+        assert_eq!(
+            refused(&format!("{CHECK}[run.pull_request]\ntemplate = \"mine\"\n")),
+            SettingsError::WhichTemplate("mine".to_owned())
+        );
+        assert_eq!(
             refused(&format!("{CHECK}{CHECK}")),
             SettingsError::SameName("tests".to_owned())
         );
@@ -459,6 +525,10 @@ mod tests {
             with("base = \"--force\""),
             SettingsError::Base("--force".to_owned())
         );
+        assert!(matches!(
+            with("branch_prefix = \"agents/\""),
+            SettingsError::BranchPrefix { .. }
+        ));
         assert!(matches!(with("budget = 3"), SettingsError::Form(_)));
     }
 }

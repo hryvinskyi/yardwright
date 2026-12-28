@@ -141,7 +141,7 @@ fn done(answer: &Answer) {
 async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_comes_back() {
     let desk = Desk::new().await;
     let item = desk.world.item(&desk.alice, None, "Round the bill").await;
-    let nothing = json!({"waiting": [], "taken": [], "answered": [], "asks": []});
+    let nothing = json!({"waiting": [], "taken": [], "answered": [], "asks": [], "setup_asks": []});
     assert_eq!(desk.listens().await, nothing);
 
     let mut ask = desk.start(item).await;
@@ -166,7 +166,7 @@ async fn a_start_asked_in_the_browser_reaches_its_checkout_and_why_it_failed_com
     assert_eq!(placed.body, json!({ "order": waits }));
     let listener = json!({
         "listener": CHECKOUT, "machine": MACHINE, "host": "alice-mac", "repository": "web",
-        "room": 2, "resting": [RESTING], "lacks": ["forge_sign_in"],
+        "room": 2, "resting": [RESTING], "lacks": ["forge_sign_in"], "shows_setup": false,
         "agents": [
             {
                 "profile": null, "implementer": agent("example-1"),

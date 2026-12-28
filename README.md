@@ -612,13 +612,14 @@ time = "60m"                       # how long the whole run may work (default 60
 rounds = 2                         # how many times the work may be sent back for a fix (default 2)
 budget_usd = 10.0                  # what the agents may spend, where the program reports a cost (default 10.0)
 base = "origin/main"               # what the branch starts from and the pull request goes into (default origin/main)
+branch_prefix = "agents"           # what the names of the branches begin with (default: your handle)
 commands = ["cargo fmt"]           # commands the implementer may run beside the checks' own
 variables = ["DATABASE_URL"]       # environment variables those commands get beside the ones every run passes on
 describe = false                   # tell in the pull request why the change is made and what it brings (default false)
 
 [run.pull_request]
 draft = false                      # open the pull request as a draft (default false)
-template = false                   # have the implementer fill the repository's template for it; needs describe (default false)
+template = false                   # true: the implementer fills the repository's template; "own": yours; needs describe (default false)
 
 [[run.checks]]                     # one at least, run in this order by sh at the top of the tree
 name = "tests"
@@ -666,10 +667,12 @@ tokens and leaves the dollar cost unknown. See [running checks and recovering wo
 
 To have the run wait for the checks on its open pull request, fix what they refuse and comment on the commit they
 accept, add `[run.ci]`. See [Follow the checks on the pull request](docs/operations.md#follow-the-checks-on-the-pull-request).
-For a pull request that opens as a draft or follows the repository's template, see
+For a pull request that opens as a draft or follows the repository's template or your own, see
 [Choose how the pull request opens](docs/operations.md#choose-how-the-pull-request-opens). To see on the board what a
 change looks like, before the work and after it, name views:
-[Show what a change looks like](docs/operations.md#show-what-a-change-looks-like).
+[Show what a change looks like](docs/operations.md#show-what-a-change-looks-like). Once the file is there, you can change
+the agents, the profiles, the pipeline, the base branch and how pull requests look
+[in the browser](docs/operations.md#change-how-runs-work-from-the-browser) too.
 
 ### Name agents to choose from
 
@@ -692,7 +695,8 @@ reasoning_effort = "xhigh"
 - The checks, the limits and everything else stay those of `[run]`.
 
 `yw run preflight` lists the profiles and says which of them no run can work with. Choose one with
-`yw run 12 --profile thorough`, or on the Kanban screen under *Which agents*. A run keeps its profile when it is resumed.
+`yw run 12 --profile thorough`, or on the Kanban screen under *Which agents*. A run keeps its agents when it is resumed,
+also when you changed or deleted the profile meanwhile.
 
 ### Give a run another order of steps
 
@@ -746,8 +750,8 @@ issue in each generated commit. This requires issue references in the target rep
 A run without a pipeline of its own goes through these steps:
 
 1. **Preparing.** yw borrows a prepared pool worktree or creates a standalone one at `<checkout>-runs/<run>`.
-   It starts a branch from `base` named `<handle>/<item>-work`, adding a number if the name is taken
-   locally or at the push destination. It claims the item with its areas and the branch. A branch yw's push check refuses (a protected branch, a
+   It starts a branch from `base` named `<handle>/<item>-work`, or with your `branch_prefix` in place of the handle,
+   adding a number if the name is taken locally or at the push destination. It claims the item with its areas and the branch. A branch yw's push check refuses (a protected branch, a
    frozen one) ends the run before anything is claimed.
 2. **Implementing.** The implementer gets the item, the checks and the commands it may run, and yw commits its work. The
    item's title and text are given to it as data, since anyone who can write an issue can write them. Where the item
@@ -976,6 +980,9 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   the item says how many commits each branch is behind its base. The button stands at the branch of the run when its base
   got something new, and under *Branches* while nobody measured that. It does what `yw run bring-in-base` does.
 - **Stop** with *Stop the run…*. It does what `yw run stop` does. It is not offered while the run opens its pull request.
+- **Change how runs work there** in *Settings*, under *My machines*: the agents, the profiles, the pipeline, the base
+  branch, the names of branches and how pull requests look. See
+  [Change how runs work from the browser](docs/operations.md#change-how-runs-work-from-the-browser).
 - **Resume** with *Have it go on…*, for a run its machine holds up and for one that nothing works on, as after a restart
   of the machine. It does what `yw run resume` does.
 - **What a run took** stands above its steps: the time of its work, the cost, the tokens and the fix rounds, each with its
@@ -1551,8 +1558,8 @@ drawn in one frame:
   [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many more runs each takes, and with
   which agents. A choice acts at once; a text and a label are kept on the server once you press *Save*,
   and a label changes for the whole project. Your browser keeps the
-  colours, the rail, the key and the editor for all its tabs, and the alerts for one tab. The settings of a machine are
-  changed in its `.git/yw/run.toml`.
+  colours, the rail, the key and the editor for all its tabs, and the alerts for one tab. *Change…* at a machine
+  [changes how runs work there](docs/operations.md#change-how-runs-work-from-the-browser), in its `.git/yw/run.toml`.
 - **Keys**: `?` shows the keys of the page you are on. `g` and then a letter goes to a screen: `g` `k` to Kanban, `g` `i`
   to Inbox. No such key acts while you write in a field. A keyboard set to another alphabet works too: a letter counts by
   its place then.

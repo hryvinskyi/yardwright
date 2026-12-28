@@ -72,6 +72,7 @@ fn told(waiting: &[GivenRunOrder], taken: &[GivenRunOrder], answered: &[&str]) -
         taken: taken.to_vec(),
         answered: answered.iter().map(|run| key(run)).collect(),
         asks: Vec::new(),
+        setup_asks: Vec::new(),
     }
 }
 

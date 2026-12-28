@@ -24,8 +24,8 @@ mod state;
 mod steps;
 
 pub use agent::{
-    AgentIsolation, AgentIsolationError, AgentProfile, AgentProgram, AgentSession, Answer,
-    Argument, Exit, Invocation, Order, ProfileError, Said, Work,
+    AgentIsolation, AgentIsolationError, AgentKind, AgentProfile, AgentProgram, AgentSession,
+    Answer, Argument, Exit, Invocation, Order, ProfileError, Said, Work,
 };
 pub use answer::{REVIEW_SCHEMA, ReviewUnreadable, read_review};
 pub use ci::{CiCheck, CiStanding, judge_ci, mended_on_the_base, refused_for_a_person};
@@ -34,7 +34,7 @@ pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
 pub use pipeline::{Does, Expect, Judges, Pipeline, PipelineError, PipelineStep, StepCommand};
 pub use prompts::{
-    AskedFor, FilesAtHand, Given, ItemBrief, PicturesAtHand, ViewAtHand, after_a_cut,
+    AskedFor, FilesAtHand, Given, ItemBrief, PicturesAtHand, Template, ViewAtHand, after_a_cut,
     after_a_cut_in_words, implementer_prompt, reviewer_prompt,
 };
 pub use publication::{

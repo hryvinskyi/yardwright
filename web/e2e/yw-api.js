@@ -580,6 +580,8 @@ export async function askFromRun(baseUrl, token, item, run, text) {
 
 /** What a member asks of a run's machine while they look at the run. @typedef {{ id: number, run: string, want: string, part?: { number: number, place: 'end' | { before: number } | { after: number } } }} RunAsk */
 
+/** What a member asks of how the runs of a checkout work: to be told, or to have it changed. @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', seen: string, wanted: Record<string, any> }} SetupAsk */
+
 /**
  * Says that a checkout of `api` on a machine listens for what its member asks on the board, as the
  * machine does every other second.
@@ -587,17 +589,17 @@ export async function askFromRun(baseUrl, token, item, run, text) {
  * @param {string} token the member's token
  * @param {string} checkout
  * @param {Machine} machine
- * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown> }} [over]
- * @returns {Promise<{ waiting: Order[], asks: RunAsk[] }>} what waits for that checkout, and what is asked of the
- *   runs of that machine
+ * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown>, shows_setup?: boolean }} [over]
+ * @returns {Promise<{ waiting: Order[], asks: RunAsk[], setupAsks: SetupAsk[] }>} what waits for that checkout, what
+ *   is asked of the runs of that machine, and what of how its runs work
  */
 export async function hearAll(baseUrl, token, checkout, machine, over = {}) {
   const says = { machine, repository: 'api', room: 2, resting: [], ...over };
   const body = await send(baseUrl, token, 'PUT', `/v1/run-listeners/${checkout}`, says, 200);
-  if (!isRecord(body) || !Array.isArray(body.waiting) || !Array.isArray(body.asks)) {
+  if (!isRecord(body) || !Array.isArray(body.waiting) || !Array.isArray(body.asks) || !Array.isArray(body.setup_asks)) {
     throw new Error('the answer says nothing of what waits');
   }
-  return { waiting: body.waiting, asks: body.asks };
+  return { waiting: body.waiting, asks: body.asks, setupAsks: body.setup_asks };
 }
 
 /**
@@ -618,6 +620,19 @@ export const listenForRuns = async (...says) => (await hearAll(...says)).waiting
  */
 export async function answerAsk(baseUrl, token, run, ask, answer) {
   await send(baseUrl, token, 'PUT', `/v1/runs/${run}/asks/${ask}`, answer, 200);
+}
+
+/**
+ * Answers what a member asked of how the runs of a checkout work, as its machine does.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {string} checkout
+ * @param {number} ask
+ * @param {unknown} answer
+ * @returns {Promise<void>}
+ */
+export async function answerSetupAsk(baseUrl, token, checkout, ask, answer) {
+  await send(baseUrl, token, 'PUT', `/v1/run-listeners/${checkout}/asks/${ask}`, { answer }, 200);
 }
 
 /**

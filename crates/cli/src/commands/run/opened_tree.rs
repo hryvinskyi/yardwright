@@ -1,24 +1,21 @@
 //! What a run's directory keeps of the tree that is opened for the run's member: `opened.json`, and the
 //! hold of the one process that makes, prepares or removes it.
 
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, File};
 use std::io;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use yw_client::private_file;
 use yw_domain::commit::CommitSha;
 
-use super::super::lock::release;
+use super::super::lock::{release, take_within};
 use super::Journal;
 
 const OPENED: &str = "opened.json";
 const LOCK: &str = "opened.lock";
-
-/// How long after a look at who has the tree the next one is.
-const AGAIN: Duration = Duration::from_millis(20);
 
 /// The tree opened for a run's member, as it is written down.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,18 +105,8 @@ impl Journal {
     /// # Errors
     /// The hold's file cannot be opened.
     pub fn hold_opened(&self, patience: Duration) -> io::Result<Option<OpenedHold>> {
-        let from = Instant::now();
         let file = self.lock_file(LOCK)?;
-        loop {
-            match file.try_lock() {
-                Ok(()) => return Ok(Some(OpenedHold(file))),
-                Err(TryLockError::WouldBlock) if from.elapsed() < patience => {
-                    std::thread::sleep(AGAIN);
-                }
-                Err(TryLockError::WouldBlock) => return Ok(None),
-                Err(TryLockError::Error(error)) => return Err(error),
-            }
-        }
+        Ok(take_within(&file, patience)?.then(|| OpenedHold(file)))
     }
 
     /// The hold on that tree, once no other process has it.

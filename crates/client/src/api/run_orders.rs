@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use yw_domain::area::QualifiedArea;
-use yw_domain::ids::{ItemId, RunAskId, RunOrderId};
+use yw_domain::ids::{ItemId, RunAskId, RunOrderId, SetupAskId};
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::run::agents::{MachineAgents, ProfileName};
@@ -16,6 +16,7 @@ use yw_domain::run::ask::RunWant;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
 use yw_domain::run::order::ItemDigest;
 use yw_domain::run::pipeline::{MachinePipelines, PipelineName};
+use yw_domain::run::setup::SetupWant;
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
@@ -38,6 +39,8 @@ pub struct ListenRequest {
     /// The pipelines its runs can follow; `None` when they cannot be told.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pipelines: Option<MachinePipelines>,
+    /// Whether it shows and changes how its runs work when its member asks.
+    pub shows_setup: bool,
 }
 
 /// What a listening checkout is told. An order or an ask this client cannot read is left out of it,
@@ -55,6 +58,9 @@ pub struct RunOrdersGiven {
     /// What the member asks of their runs here while they look at them, the one asked first first.
     #[serde(default, deserialize_with = "readable")]
     pub asks: Vec<GivenRunAsk>,
+    /// What the member asks of how its runs work, the one asked first first.
+    #[serde(default, deserialize_with = "readable")]
+    pub setup_asks: Vec<GivenSetupAsk>,
 }
 
 /// Something asked of the machine of a run.
@@ -68,6 +74,16 @@ pub struct GivenRunAsk {
     /// What is asked.
     #[serde(flatten)]
     pub want: RunWant,
+}
+
+/// Something asked of the checkout about its setup.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct GivenSetupAsk {
+    /// Its id.
+    pub id: SetupAskId,
+    /// What is asked.
+    #[serde(flatten)]
+    pub want: SetupWant,
 }
 
 /// An order.

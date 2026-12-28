@@ -92,6 +92,7 @@ fn listener(member: MemberId, digit: &str, seen: i64) -> RunListener {
         lacks: BTreeSet::from([MachineLack::ForgeTool]),
         agents: Some(agents()),
         pipelines: Some(pipelines()),
+        shows_setup: true,
         seen_at: at(seen),
     }
 }
@@ -225,6 +226,7 @@ async fn a_listener_is_one_per_checkout_of_a_member_and_is_replaced_whole(store:
         lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
         agents: None,
         pipelines: None,
+        shows_setup: false,
         seen_at: at(30),
         ..first.clone()
     };

@@ -20,8 +20,10 @@ use futures_util::future::{Either, select};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::watch;
 
+use yw_client::ClientError;
 use yw_client::api::{
-    EndRunOrder, GivenRunAsk, GivenRunOrder, ListenRequest, RunOrderWork, TakeRunOrder,
+    EndRunOrder, GivenRunAsk, GivenRunOrder, GivenSetupAsk, ListenRequest, RunOrderWork,
+    TakeRunOrder,
 };
 use yw_client::private_file::Principal;
 use yw_domain::ids::RunOrderId;
@@ -207,6 +209,7 @@ impl Listener<'_> {
             lacks,
             agents: told.agents,
             pipelines: told.pipelines,
+            shows_setup: true,
         };
         self.asked = true;
         let asked = self
@@ -253,6 +256,15 @@ impl Listener<'_> {
                 undecided.get_or_insert(failure);
             }
         }
+        for ask in given.setup_asks {
+            if *self.stop.borrow() {
+                break;
+            }
+            if let Err(failure) = self.set_up(ask, &here).await {
+                passing(failure.clone())?;
+                undecided.get_or_insert(failure);
+            }
+        }
         undecided.map_or(Ok(()), Err)
     }
 
@@ -272,7 +284,29 @@ impl Listener<'_> {
             }
         };
         let client = &self.connection.client;
-        let telling = client.answer_run_ask(&ask.run, ask.id, &answer);
+        self.answered(client.answer_run_ask(&ask.run, ask.id, &answer))
+            .await
+    }
+
+    /// Answers what the member asks of how runs work here, and has them work in another way when that is
+    /// what is asked. Asked for again as the answer was lost, a change is made once.
+    async fn set_up(&mut self, ask: GivenSetupAsk, here: &Here) -> Result<(), Failure> {
+        let Some(told) = self.desk.setup(ask.want, here, self.ctx).await else {
+            return Ok(());
+        };
+        if let Some(news) = told.news {
+            println!("{news}");
+        }
+        let client = &self.connection.client;
+        self.answered(client.answer_setup_ask(self.desk.token(), ask.id, &told.answer))
+            .await
+    }
+
+    /// Waits until the server has the answer to something that was asked, or wants it no more.
+    async fn answered(
+        &self,
+        telling: impl Future<Output = Result<(), ClientError>>,
+    ) -> Result<(), Failure> {
         let Some(told) = within_grace(&self.stop, telling).await else {
             return Ok(());
         };

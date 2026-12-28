@@ -102,6 +102,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
         return answer ?? { kind: 'failed' };
       },
       answer: () => new Promise(() => {}),
+      setup: () => new Promise(() => {}),
       send: async (one) => {
         sent.push(one);
         return typeof change === 'function' ? change() : change;

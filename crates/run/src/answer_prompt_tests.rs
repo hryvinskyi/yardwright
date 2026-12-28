@@ -14,7 +14,7 @@ fn told_to_work(run: &Run) -> String {
         panic!("{:?}", run.state());
     };
     let given = Given {
-        template: Some(TEMPLATE),
+        template: Some(Template::OfRepository(TEMPLATE)),
         ..run.given()
     };
     implementer_prompt(&item(), assignment, &[COMMAND.to_owned()], given)

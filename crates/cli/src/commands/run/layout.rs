@@ -21,7 +21,7 @@ pub(super) fn checkout_of(record: &Record) -> Result<GitDirs, Failure> {
 }
 
 /// Where the trees of a checkout's runs lie: beside it, as `<checkout>-runs`.
-pub(super) fn runs_root(checkout: &Path) -> PathBuf {
+pub(in crate::commands::run) fn runs_root(checkout: &Path) -> PathBuf {
     let mut name = checkout
         .file_name()
         .map(std::ffi::OsStr::to_os_string)

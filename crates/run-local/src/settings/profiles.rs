@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use yw_domain::run::agents::{ProfileName, Profiles};
+use yw_domain::run::setup::TemplateUse;
 use yw_run::AgentProfile;
 
 use super::choice::Pipelines;
@@ -14,25 +15,27 @@ use super::{File, ProfileTable, RunSettings, SettingsError};
 /// What the file says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunFile {
-    /// How a run works that names no profile.
+    /// How a run works that names no profile. A template of the person's own is not in it, as that
+    /// is no part of the file: see [`Self::template`].
     pub settings: RunSettings,
+    template: TemplateUse,
     profiles: BTreeMap<ProfileName, Roles>,
     pipelines: Result<Pipelines, SettingsError>,
 }
 
 /// The agents of a profile; `None` for a role it leaves as it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Roles {
-    implementer: Option<Role>,
-    reviewer: Option<Role>,
+pub(crate) struct Roles {
+    pub(crate) implementer: Option<Role>,
+    pub(crate) reviewer: Option<Role>,
 }
 
 /// The agent a profile gives a role.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Role {
+pub(crate) struct Role {
     /// The program; `None` for the one the role has without the profile.
-    program: Option<String>,
-    options: AgentProfile,
+    pub(crate) program: Option<String>,
+    pub(crate) options: AgentProfile,
 }
 
 impl Role {
@@ -84,6 +87,9 @@ impl RunFile {
     /// The name of the file, in yw's own directory of the repository's git directory.
     pub const NAME: &'static str = "run.toml";
 
+    /// The name of the file beside it that holds the person's own template for pull requests.
+    pub const OWN_TEMPLATE: &'static str = "pull_request.md";
+
     /// Parses the file's text.
     ///
     /// # Errors
@@ -103,6 +109,7 @@ impl RunFile {
         });
         let pipelines = Pipelines::read(table.pipeline.take(), table.pipelines.take());
         Ok(Self {
+            template: table.pull_request.template()?,
             pipelines,
             profiles: profiles.collect::<Result<_, SettingsError>>()?,
             settings: RunSettings::of(table)?,
@@ -118,9 +125,19 @@ impl RunFile {
         self.pipelines.as_ref()
     }
 
+    /// Which template the text of a pull request fills.
+    pub const fn template(&self) -> TemplateUse {
+        self.template
+    }
+
     /// The names of the profiles, in their order.
     pub fn profiles(&self) -> impl Iterator<Item = &ProfileName> {
         self.profiles.keys()
+    }
+
+    /// The agents of every profile, as the file gives them.
+    pub(crate) const fn roles(&self) -> &BTreeMap<ProfileName, Roles> {
+        &self.profiles
     }
 
     /// How a run works with the agents of the profile `name`; nothing when the file names none so.

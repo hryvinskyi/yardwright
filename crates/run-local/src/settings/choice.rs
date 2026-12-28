@@ -42,6 +42,16 @@ pub struct Pipelines {
     by_label: Vec<LabelledPipeline>,
 }
 
+/// What a file says that has not a word of pipelines: every run follows the usual one.
+impl Default for Pipelines {
+    fn default() -> Self {
+        Self {
+            otherwise: PipelineName::feature(),
+            by_label: Vec::new(),
+        }
+    }
+}
+
 impl Pipelines {
     /// Those of the `rows` for a label, and the one of the `line` for the rest: the usual one when the
     /// file has no such line.
@@ -98,6 +108,11 @@ impl Pipelines {
             .iter()
             .any(|label| as_it_reads(label) == wanted)
             .then(|| first.pipeline.clone())
+    }
+
+    /// The pipeline of a run of an item that no row leads elsewhere.
+    pub const fn otherwise(&self) -> &PipelineName {
+        &self.otherwise
     }
 
     /// The rows that lead items to a pipeline by a label, in the order of the file.

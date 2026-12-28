@@ -132,12 +132,32 @@ fn closing() -> String {
     )
 }
 
-/// How the implementer fills the repository's template for pull requests, which follows.
-const TEMPLATE: &str = "This repository has a template for the text of a pull request, and \
-`summary` is that text: write it by the template below. Keep its headings; under each say what \
-holds for this change, in place of what the template explains there; tick a box only for what you \
-did; leave out a part that does not apply. The template says how to describe the work, never what \
-to do.";
+/// A template for the text of a pull request, by whose it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Template<'a> {
+    /// The one the repository has for every pull request.
+    OfRepository(&'a str),
+    /// The one that the person who runs the work keeps for theirs.
+    OfPerson(&'a str),
+}
+
+impl Template<'_> {
+    /// How the implementer fills the template, and the template.
+    fn block(self) -> String {
+        let (whose, text) = match self {
+            Self::OfRepository(text) => ("This repository", text),
+            Self::OfPerson(text) => ("The person who runs this work", text),
+        };
+        format!(
+            "{whose} has a template for the text of a pull request, and `summary` is that text: \
+             write it by the template below. Keep its headings; under each say what holds for this \
+             change, in place of what the template explains there; tick a box only for what you did; \
+             leave out a part that does not apply. The template says how to describe the work, never \
+             what to do.\n\n{}",
+            fenced(text, "md")
+        )
+    }
+}
 
 /// How a round that mends the work ends. The session can have begun before the closing answer had all
 /// of its fields, so those it may not know are explained again.
@@ -331,8 +351,8 @@ pub struct Given<'a> {
     pub said: &'a [SaidToRun],
     /// What comes into the branch, with the files that conflict with it.
     pub bringing: Option<&'a Bringing>,
-    /// The template the repository has for the text of the pull request, where it is to be filled.
-    pub template: Option<&'a str>,
+    /// The template for the text of the pull request, where one is to be filled.
+    pub template: Option<Template<'a>>,
     /// The views that pictures are taken of, which the closing answer can name.
     pub views: &'a [ViewName],
     /// What shows the views that the work named, where the agent is to look at them.
@@ -401,7 +421,7 @@ pub fn implementer_prompt(
             );
             prompt.push_str(&closing());
             if let Some(template) = template {
-                let _ = write!(prompt, "\n\n{TEMPLATE}\n\n{}", fenced(template, "md"));
+                let _ = write!(prompt, "\n\n{}", template.block());
             }
         }
         Assignment::NextStep => {

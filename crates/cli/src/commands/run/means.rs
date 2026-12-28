@@ -10,13 +10,15 @@ use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::Pipeline;
-use yw_run_local::{GhForge, PipelineChoice, Pipelines, Programs, RunFile, RunSettings, Trees};
+use yw_run_local::{
+    GhForge, PipelineChoice, Pipelines, Programs, RunFile, RunSettings, TreeError, Trees,
+};
 
 use super::super::agents::{Proofs, Unusable, programs};
-use super::super::diagnostics::{chosen, pipelines, require_pool, usable_file};
 use super::super::journal::record::Destination;
 use super::super::pipelines::{Descriptions, Offer, Rows};
 use super::super::reconcile::named_issue;
+use super::super::settings::{chosen, own_template, pipelines, require_pool, usable_file};
 use super::destination::{GH, destination};
 use super::layout::runs_root;
 use crate::context::Context;
@@ -77,7 +79,9 @@ impl Means {
         let (dirs, checkout) = checkout_here(ctx)?;
         let file = usable_file(&dirs)?;
         let pipelines = pipelines(&dirs, &file)?.clone();
+        let own_template = own_template(&dirs, &file)?;
         let mut settings = chosen(file, profile)?;
+        settings.own_template = own_template;
         require_pool(&dirs, settings.worktree)?;
         let descriptions = Descriptions::of(&dirs);
         let follows = match pipelines.choice(pipeline) {
@@ -93,8 +97,11 @@ impl Means {
         let trees = Trees::new(&checkout, &runs_root(&checkout));
         if let Some(base) = base {
             settings.base = trees.beside(&settings.base, base).map_err(|error| {
-                Failure::config("unreadable_remotes", sentence(&error.to_string()))
-                    .telling(sentence(error.diagnostic()))
+                let why = sentence(&error.to_string());
+                if matches!(error, TreeError::OtherRemote(_)) {
+                    return Failure::config("base_of_another_remote", why);
+                }
+                Failure::config("unreadable_remotes", why).telling(sentence(error.diagnostic()))
             })?;
         }
         let destination = destination(&trees, &settings)?;
@@ -215,6 +222,7 @@ pub(in crate::commands::run) fn ready(ctx: &Context) -> Result<Ready, Failure> {
     let file = usable_file(&dirs)?;
     require_pool(&dirs, file.settings.worktree)?;
     let led = pipelines(&dirs, &file)?;
+    own_template(&dirs, &file)?;
     let offer = Offer::of(&dirs, led);
     let mut proofs = Proofs::default();
     if let Some(why) = refused(&file, |settings| {

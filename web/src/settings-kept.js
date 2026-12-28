@@ -5,6 +5,7 @@
  * person cancels, also when what it changes is gone by then.
  */
 
+import { isFocusLost } from './focus-lost.js';
 import { filledWith } from './kanban-filled.js';
 import { Lock, Refusal, entriesOf } from './kanban-form-sending.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
@@ -40,9 +41,6 @@ import { Part } from './settings-part.js';
  * @property {(filled: import('./kanban-filled.js').Filled) => F} filled what the form says
  * @property {(name: string) => string} named the name it is kept by
  */
-
-/** Whether nothing of the page has the focus. */
-const isFocusLost = () => (document.activeElement ?? document.body) === document.body;
 
 /**
  * A change on its way, and why the last one was not made. What had the focus is locked meanwhile and

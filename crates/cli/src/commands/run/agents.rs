@@ -247,7 +247,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use yw_client::ClientOptions;
-    use yw_run::{Answer, Exit, Invocation, Order};
+    use yw_run::{AgentKind, Answer, Exit, Invocation, Order};
     use yw_run_local::RunFile;
 
     use super::*;
@@ -257,7 +257,7 @@ mod tests {
     #[derive(Default)]
     struct NeverApart(AtomicUsize);
 
-    impl AgentProgram for NeverApart {
+    impl AgentKind for NeverApart {
         fn name(&self) -> &'static str {
             "never-apart"
         }
@@ -265,7 +265,9 @@ mod tests {
         fn command(&self) -> &'static str {
             "never-apart"
         }
+    }
 
+    impl AgentProgram for NeverApart {
         fn variables(&self) -> &'static [&'static str] {
             &[]
         }

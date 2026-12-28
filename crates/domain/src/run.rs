@@ -25,6 +25,7 @@ pub mod order;
 pub mod output;
 pub mod pipeline;
 pub mod questions;
+pub mod setup;
 pub mod spending;
 pub mod step;
 pub mod story;
@@ -55,6 +56,8 @@ mod order_tests;
 mod pipeline_tests;
 #[cfg(test)]
 mod questions_tests;
+#[cfg(test)]
+mod setup_tests;
 #[cfg(test)]
 mod story_tests;
 #[cfg(test)]

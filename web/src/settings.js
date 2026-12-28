@@ -12,6 +12,7 @@ import { isRelevant } from './change-following.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { kanbanGateway } from './kanban-gateway.js';
 import { labelDesk } from './label-desk.js';
+import { setupDesk } from './machine-setup-desk.js';
 import { PAGE_TIMER } from './page-timer.js';
 import { commandKeyOf } from './platform.js';
 import { h, render } from './preact.js';
@@ -55,7 +56,6 @@ export function mountSettings(root, app, { window, subscribe, look, sends, edito
   const kept = { send: gateway.send, onChange: () => draw(), onSignedOut };
   const texts = textDesk({ ask: gateway.savedTexts, ...kept });
   const labels = labelDesk({ ask: gateway.labels, ...kept });
-  const ports = { look, sends, editors, alerts, texts, labels, showHelp };
   let stands = true;
   const machines = openControlFeed({
     read: gateway.control,
@@ -66,6 +66,11 @@ export function mountSettings(root, app, { window, subscribe, look, sends, edito
     onChange: () => draw(),
     onSignedOut,
   });
+  const readMachines = () => {
+    machines.news().catch((error) => console.error('yw: the machines could not be read', error));
+  };
+  const setups = setupDesk({ setup: gateway.setup, timer: PAGE_TIMER, onSaved: readMachines, ...kept });
+  const ports = { look, sends, editors, alerts, texts, labels, setups, showHelp };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {
@@ -82,7 +87,7 @@ export function mountSettings(root, app, { window, subscribe, look, sends, edito
   });
   const read = () => {
     labels.read().catch(labelsUnread);
-    machines.news().catch((error) => console.error('yw: the machines could not be read', error));
+    readMachines();
     texts.read().catch((error) => console.error('yw: the saved texts could not be read', error));
   };
   const seen = () => {
@@ -120,6 +125,7 @@ export function mountSettings(root, app, { window, subscribe, look, sends, edito
     leaveEditors();
     leaveAlerts();
     machines.stop();
+    setups.stop();
     render(null, root);
   };
 }

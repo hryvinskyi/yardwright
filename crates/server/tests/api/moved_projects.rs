@@ -246,6 +246,12 @@ async fn the_runs_of_a_moved_project_are_listed_there_and_what_is_kept_of_them_i
     for (method, path, body) in [
         (Method::PATCH, run.to_owned(), json!({"name": "The last"})),
         (Method::PUT, format!("{run}/seen"), json!({"turned": 1})),
+        // Its machines listen to where it moved.
+        (
+            Method::POST,
+            format!("/ui/api/run-listeners/{}/asks", "a".repeat(32)),
+            json!({"want": "read"}),
+        ),
     ] {
         let refused = browser.script(world, method, &path, Some(body)).await;
         assert_error(&refused, StatusCode::CONFLICT, "project_moved");

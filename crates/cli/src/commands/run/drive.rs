@@ -45,6 +45,10 @@ pub(super) async fn drive(
     ctx: &Context,
     caller: &Caller<'_>,
 ) -> Result<(), Failure> {
+    if !record.keeps_its_own {
+        record.keeps_its_own = true;
+        checkpoint(journal, &record)?;
+    }
     // One signal for every round: a stop between two of them ends the run too.
     loop {
         let work = programs.take();

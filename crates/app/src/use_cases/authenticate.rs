@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use yw_domain::ids::MemberId;
 use yw_domain::integration::{CallKind, call_due, signals_integration};
 
 use crate::actor::Actor;
@@ -9,7 +10,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, Store, TokenHasher, Tx};
 use crate::records::MemberRecord;
-use crate::token::SecretToken;
+use crate::token::{SecretToken, TokenHash};
 use crate::work::Work;
 
 /// Finds the member a token authenticates. A malformed, unknown or revoked token, and a token whose
@@ -62,6 +63,20 @@ impl Authenticate {
         }
         Ok(actor)
     }
+}
+
+/// Whether the token of this hash is still a token of `member` in their project.
+pub(crate) async fn is_in_use(
+    work: &mut Work,
+    member: MemberId,
+    token: &TokenHash,
+) -> Result<bool, AppError> {
+    let found = work.token_by_hash(token).await?;
+    Ok(found.is_some_and(|found| {
+        found.project == work.project_id()
+            && found.record.member == member
+            && found.record.is_active()
+    }))
 }
 
 /// Authenticates a token inside an open transaction.

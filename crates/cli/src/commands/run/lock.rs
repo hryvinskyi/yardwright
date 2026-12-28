@@ -1,6 +1,29 @@
-//! Letting go of the locks a process holds by a file.
+//! The locks a process holds by a file: waiting for one, and letting it go.
 
-use std::fs::File;
+use std::fs::{File, TryLockError};
+use std::io;
+use std::time::{Duration, Instant};
+
+/// How long after a look at whether a lock is free the next one is.
+const AGAIN: Duration = Duration::from_millis(20);
+
+/// Takes the lock of `file` once no other process has it. Whether that was before `patience` was over.
+///
+/// # Errors
+/// The file cannot be locked.
+pub(super) fn take_within(file: &File, patience: Duration) -> io::Result<bool> {
+    let from = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(true),
+            Err(TryLockError::WouldBlock) if from.elapsed() < patience => {
+                std::thread::sleep(AGAIN);
+            }
+            Err(TryLockError::WouldBlock) => return Ok(false),
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+    }
+}
 
 /// Lets a lock go. Closing its file is not enough: a program that is being started has it open until
 /// it begins.

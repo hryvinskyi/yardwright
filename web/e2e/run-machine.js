@@ -12,7 +12,8 @@ const EVERY_MS = 150;
 /** How large a part of an output it tells at once, in letters. */
 const PART = 256 * 1024;
 
-const CHECKOUT = '0123456789abcdef0123456789abcdef';
+/** The checkout that listens there. */
+export const CHECKOUT = '0123456789abcdef0123456789abcdef';
 
 /** The machine as it names itself, also where it reports a run. */
 export const MACHINE = Object.freeze({ id: '00000000000000000000000000000a11', host: 'alice-laptop' });
@@ -58,6 +59,26 @@ function partOf({ number, text }, place) {
  */
 
 /**
+ * Has a machine ask what is wanted of it again and again, the first time at once.
+ * @param {() => Promise<void>} look
+ * @returns {Promise<() => Promise<void>>} what ends it
+ */
+export async function keepsAsking(look) {
+  let goesOn = true;
+  await look();
+  const ended = (async () => {
+    while (goesOn) {
+      await new Promise((resolve) => setTimeout(resolve, EVERY_MS));
+      await look();
+    }
+  })();
+  return async () => {
+    goesOn = false;
+    await ended;
+  };
+}
+
+/**
  * Has the machine listen until it is stopped.
  * @param {string} baseUrl
  * @param {string} token the member's token
@@ -65,17 +86,13 @@ function partOf({ number, text }, place) {
  * @returns {Promise<RunMachine>}
  */
 export async function listening(baseUrl, token, run) {
-  let goesOn = true;
   /** @type {RunMachine} */
   const machine = {
     outputs: [],
     trees: { own: null, opened: { standing: 'closed', why: null } },
     asked: [],
     onAsk: () => {},
-    stop: async () => {
-      goesOn = false;
-      await ended;
-    },
+    stop: async () => stop(),
   };
   const look = async () => {
     const { asks } = await hearAll(baseUrl, token, CHECKOUT, MACHINE);
@@ -93,12 +110,6 @@ export async function listening(baseUrl, token, run) {
       }
     }
   };
-  await look();
-  const ended = (async () => {
-    while (goesOn) {
-      await new Promise((resolve) => setTimeout(resolve, EVERY_MS));
-      await look();
-    }
-  })();
+  const stop = await keepsAsking(look);
   return machine;
 }

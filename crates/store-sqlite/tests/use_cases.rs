@@ -765,6 +765,7 @@ mod use_cases {
             lacks: std::collections::BTreeSet::new(),
             agents: None,
             pipelines: None,
+            shows_setup: false,
         };
         app.run_listeners.listen(admin, said).await.unwrap();
         let ask = RunOrderAsk::Start {

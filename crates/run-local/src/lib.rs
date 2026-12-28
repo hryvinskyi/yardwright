@@ -3,6 +3,7 @@
 //! by the system's list of processes, so the crate is empty elsewhere.
 #![cfg(unix)]
 
+mod branch_name;
 mod changes;
 mod checks;
 mod commands;
@@ -23,6 +24,7 @@ mod programs;
 mod publish;
 mod rounds;
 mod settings;
+mod setup;
 mod supervise;
 mod tail;
 mod template;
@@ -31,6 +33,7 @@ mod verification;
 mod views;
 mod words;
 
+pub use branch_name::branch_for;
 pub use changes::changes;
 pub use checks::{Checked, CheckedOutcome, Checker};
 pub use environment::{Environment, RUN_VAR};
@@ -49,7 +52,10 @@ pub use settings::{
     CheckCommand, CiComment, CiSettings, LabelVerifier, LabelledPipeline, PipelineChoice,
     Pipelines, PullRequestSettings, RunFile, RunSettings, SettingsError, ViewCommand, WorktreeMode,
 };
-pub use trees::{Closed, Standing, TreeError, Trees, branch_at, branch_for, remakes_merges};
+pub use setup::{Catalogue, ChangeRefused, SetupFile};
+pub use trees::{
+    Closed, OtherRemote, Remotes, Standing, TreeError, Trees, branch_at, remakes_merges,
+};
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
 pub use views::{Pictures, Side, ViewFiles};
 pub use words::{Words, next_words, unheard};

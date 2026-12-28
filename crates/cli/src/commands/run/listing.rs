@@ -9,7 +9,7 @@ use yw_client::git_dirs::GitDirs;
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::Pipeline;
 
-use super::super::diagnostics::{pipelines, run_file};
+use super::super::settings::{pipelines, run_file};
 use super::super::work::checkout_here;
 use super::{Descriptions, Row, Rows, Unfit, name_in};
 use crate::context::Context;

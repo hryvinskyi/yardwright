@@ -49,7 +49,8 @@ impl RunStanding {
         RunStands::of(self.state, self.held_up)
     }
 
-    /// Whether a report of a run that stands so always has a reason.
+    /// Whether a report of a run that stands so always has a reason. That of a run whose pull request
+    /// waits can have one, for further work that failed.
     const fn has_a_reason(&self) -> bool {
         self.held_up || matches!(self.state, RunState::Failed)
     }
@@ -57,8 +58,10 @@ impl RunStanding {
 
 impl RunReport {
     /// Whether the run waits for what it waited for as `earlier` came, or is over in the same way. How its
-    /// checks go says nothing of that, and neither does an earlier report that had a reason which is not kept,
-    /// as after its project moved to another server.
+    /// checks go says nothing of that, and neither does an earlier report that always has a reason and has
+    /// none here, as after its project moved to another server. Where a run can have one or none, nobody can
+    /// tell a lost reason from none, so a pull request whose further work failed may call its person once
+    /// more after such a move.
     fn stands_as(&self, earlier: &Self) -> bool {
         let (now, before) = (&self.standing, &earlier.standing);
         let is_reason_lost = before.has_a_reason() && earlier.reason.is_none();

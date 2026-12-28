@@ -127,11 +127,11 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_asks`, `run_words_wait`, `run_words_heard`, `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known) |
+| `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_asks`, `run_words_wait`, `run_words_heard`, `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known) |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large`, `file_too_large` (`limit`, in bytes) |
 | `415` | `unsupported_media_type` |
-| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `own_parent`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `unknown_label` (`label`, `labels`), `link_to_itself`, `repository_differs_from_ref` (`repo`), `run_answer_incomplete`, `invalid_severity`, `invalid_name`, `invalid_summary`, `invalid_note`, `invalid_reason`, `invalid_evidence`, `invalid_environment`, `invalid_hold_text`, `invalid_milestone`, `invalid_link_kind`, `invalid_answer`, `invalid_stage`, `invalid_rank`, `ranks_out_of_order`, `picture_mismatch`, `not_a_picture`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value), `repo_unreadable` (`repo`) |
+| `422` | `invalid_request` (details: `field`; `why` too for a field of a wanted setup), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `own_parent`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `unknown_label` (`label`, `labels`), `link_to_itself`, `repository_differs_from_ref` (`repo`), `run_answer_incomplete`, `invalid_severity`, `invalid_name`, `invalid_summary`, `invalid_note`, `invalid_reason`, `invalid_evidence`, `invalid_environment`, `invalid_hold_text`, `invalid_milestone`, `invalid_link_kind`, `invalid_answer`, `invalid_stage`, `invalid_rank`, `ranks_out_of_order`, `picture_mismatch`, `not_a_picture`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value), `repo_unreadable` (`repo`) |
 | `426` | `client_too_old` (details: `min_client`) |
 | `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`) |
 | `500` | `internal`, `stage_mismatch` (an item whose stage and status disagree in the store) |
@@ -216,6 +216,7 @@ cause of an internal failure and answers `internal`.
 | `PUT /v1/runs/{run}/asks/{ask}` | people | Answer what you asked in the browser of the machine a run of yours works on. |
 | `PUT /v1/run-listeners/{checkout}` | people | Say that a checkout of yours listens, and read what you asked of it in the browser. |
 | `DELETE /v1/run-listeners/{checkout}` | people | Say that it listens no more. |
+| `PUT /v1/run-listeners/{checkout}/asks/{ask}` | people | Answer what you asked in the browser of how runs work in that checkout. |
 | `POST /v1/run-orders/{id}/take` | people | Take a request of yours, before anything is begun for it. |
 | `POST /v1/run-orders/{id}/end` | people | Say how a request you took went. |
 | `POST /v1/items/{id}/claim-for-run` | people | Claim an item under a managed run's session and worktree hold. |
@@ -1639,10 +1640,11 @@ No route under `/v1` places such a request. `yw run listen` on the machine reads
     "usual": { "ready": { "implementer": { "program": "Some Agent" },
                           "reviewer": { "ready": { "program": "Other Agent", "effort": "high" } } } },
     "profiles": { "thorough": { "unready": "Other Agent is not installed." } } },
-  "pipelines": { "plan": { "fit": "A plan first" }, "bug": "unfit" } }
+  "pipelines": { "plan": { "fit": "A plan first" }, "bug": "unfit" },
+  "shows_setup": true }
 ```
 
-All fields but `lacks`, `agents` and `pipelines` are required. `room` is how many more runs may begin there. `resting`
+All fields but `lacks`, `agents`, `pipelines` and `shows_setup` are required. `room` is how many more runs may begin there. `resting`
 names at most 50 runs of that machine that should be at work while no process is. `lacks` names what the machine misses
 to open a pull request: `forge_tool` when `gh` is not installed, `forge_sign_in` when it is not signed in; left out,
 nothing. `agents` says who does the work of a run there: `usual` for a run that names no profile, and `profiles`, 20 at
@@ -1653,7 +1655,8 @@ there, though one without can. The reason of an `unready` is one line of 1 to 50
 not say, and no run can be asked for with a profile. `pipelines` names at most 20 orders of steps a run there can
 follow. Each is `{ "fit": … }` with its title, one line of 1 to 80 characters, or `"unfit"` when its description breaks
 a rule: which one is told on the machine alone, by `yw run pipelines`. Left out, the machine does not say, and no run
-can be asked for with a pipeline. A checkout that sends nothing for 45 seconds does not count as listening. Answers
+can be asked for with a pipeline. `shows_setup` is `true` when the checkout answers `setup_asks`; left out, it does not,
+and none is placed. A checkout that sends nothing for 45 seconds does not count as listening. Answers
 
 ```json
 { "waiting": [{ "id": 7, "kind": "start", "item": 42, "areas": ["web:orders"], "seen": "9f2c…",
@@ -1661,7 +1664,8 @@ can be asked for with a pipeline. A checkout that sends nothing for 45 seconds d
               { "id": 8, "kind": "stop", "run": "r-000000000001" }],
   "taken": [{ "id": 6, "kind": "resume", "run": "r-000000000002" }],
   "answered": ["r-000000000003"],
-  "asks": [{ "id": 41, "run": "r-000000000001", "want": "trees" }] }
+  "asks": [{ "id": 41, "run": "r-000000000001", "want": "trees" }],
+  "setup_asks": [{ "id": 52, "want": "read" }] }
 ```
 
 `waiting` lists the requests to this checkout that nobody took, the oldest first, and `taken` those it took without
@@ -1729,6 +1733,75 @@ Both kinds answer `{}`, also when sent again. Refusals: `not_found` when nobody 
 other kind; `invalid_request` for an answer that breaks a rule. An ask can be answered, and its answer read, for one
 minute. The server keeps both in memory, 16 of one member at most, the oldest giving way, forgets them within half a
 minute after that, and never writes them to the database.
+
+`setup_asks` lists what the member asks of how runs work in the checkout, the oldest first, until each is answered with
+`PUT /v1/run-listeners/{checkout}/asks/{ask}`. `want` is `read`, or `change` with two more fields. `seen` is the `digest`
+of the setup the member was shown: change nothing when another one stands. Answer `stands` all the same when that one
+says what is wanted already and the `was` of every profile is its own name: the setup does not show what a profile was
+made of. `wanted` is what they want of it:
+
+```json
+{ "id": 53, "want": "change", "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "wanted": {
+    "implementer": { "program": "some-agent", "model": null, "effort": "high" },
+    "reviewer": null,
+    "profiles": [{ "name": "thorough", "was": "careful", "implementer": "left", "reviewer": "kept" }],
+    "pipeline": null, "base": "release/2", "branch_prefix": "agents",
+    "pull_request": { "describe": true, "draft": false, "template": "own", "own_template": "## Why" } } }
+```
+
+Every field of `wanted` is required. `null` for `implementer`, `reviewer`, `pipeline`, `base` and `own_template` leaves it
+as it is; for `branch_prefix` it means the member's handle. In an agent, `null` names no `program`, `model` or `effort`.
+`profiles` is every profile there is to be, 20 at most: one that is not in it is deleted. `was` names the profile it is
+made of, or is `null` for a new one. Each role is `"kept"` (the agent that profile has), `"left"` (the profile says
+nothing of the role) or `{ "agent": … }`; not both are `"left"`. `base` is a branch, on the remote the setup names: its
+name alone, without the remote, and not `HEAD`, a name that begins with `refs/` or a commit.
+`branch_prefix` has 100 bytes at most, and `own_template` 16 KiB. `template` is `none`, `repository` or `own`, and only
+`none` without `describe`.
+
+The answer is `{ "answer": … }` with one of three. `stands` says how runs work there now, after a `read` and after a
+change that was made:
+
+```json
+{ "answer": { "stands": {
+    "setup": {
+      "implementer": { "program": { "named": "some-agent" }, "effort": "high", "is_timed": false },
+      "reviewer": { "program": "any", "is_timed": true },
+      "profiles": { "thorough": { "implementer": null,
+                                  "reviewer": { "program": "unknown", "model": "large", "is_timed": false } } },
+      "pipeline": "implement",
+      "base": { "remote": { "remote": "origin", "branch": "release/2" } },
+      "branch_prefix": "agents",
+      "pull_request": { "describe": true, "draft": false, "template": "own", "own_template": { "text": "## Why" } } },
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "programs": [{ "id": "some-agent", "name": "Some Agent", "efforts": ["low", "high"], "is_explicit": false }],
+    "pipelines": { "implement": { "fit": "Implement and review" }, "bug": "unfit" },
+    "described": ["r-000000000001"] } } }
+```
+
+A `program` is `"any"` (none is named), `{ "named": … }` or `"unknown"` (the file names something that is no program yw
+runs). `is_timed` says that a time limit is set for the agent. `pipeline` is `null` when what the file says of pipelines
+cannot be used. `base` is `{ "remote": … }`, `{ "local": "main" }` for a branch of the checkout itself, or `"in_file"` for
+anything else. `own_template` is `"absent"`, `{ "text": … }` or `"in_file"` (a file is there that is not read). `digest` is
+a SHA-256 of the setup and of the time limits of its agents, 64 lowercase hexadecimal digits: it changes when any of
+these does. `is_explicit` of a program is `true` when a run works in it only where it is named, and `false` when
+the machine can choose it for an agent that names none. `described` names the runs that wait with an open pull request
+which has a description. They do not go on while `describe` is off.
+
+`closed` says that there is nothing to show or change: `"no_file"`, or `"unusable"` when `run.toml` cannot be used.
+`refused` says why nothing was changed, and answers a `change` alone:
+
+| `refused` | Means |
+|---|---|
+| `{ "changed": … }` | It is not the setup in `seen` any more. Holds what `stands` holds. |
+| `{ "field": { "field": "profiles.0.reviewer.model", "why": "…" } }` | This field of `wanted` cannot be so on the machine. |
+| `{ "runs_at_work": { "runs": ["r-000000000001"], "why": "described" } }` | These runs would not go on. `why` is `described` (they began with a description, which the change turns off, and are to publish work still) or `led_by_an_older_yw`. |
+| `"linked"` | A file to write is a link. |
+| `"not_written"` | The file could not be written. |
+
+Answers `{}`. Refusals: `not_found` when nobody waits for the answer, or for a `refused` to a `read`; `invalid_request` for
+an answer of another shape. These asks live as long as those about a run and are kept the same way, and 16 of one member
+at most beside them. One placed with a token that was rotated or revoked since is given to no checkout.
 
 A request can be taken for 12 hours. One that was taken and not ended within 10 minutes is shown to the member as
 unanswered. It can still be ended, but not taken again. `DELETE /v1/run-listeners/{checkout}` ends the listening and
@@ -3365,7 +3438,9 @@ with the same browser since, it is answered `401`, and the page says that its se
 | `PUT /ui/api/runs/{run}/words`, `DELETE /ui/api/runs/{run}/words` | What the same route under `/v1` answers. |
 | `POST /ui/api/runs/{run}/asks` | Asks the machine of a run of the viewer's: `{ "want": "outputs", "part": { "number": 4, "place": "end" } }`, or `want` alone with `outputs`, `trees`, `open_tree` or `close_tree`; what each means is under *Runs asked for in the browser*. Answers `201` with `ask`, the id its answer is read under. Refusals: `nobody_listens` when no checkout listens on the run's machine, `not_found` for another member's run, `invalid_request`. |
 | `GET /ui/api/runs/{run}/asks/{ask}` | `answer`: what the machine said, or `null` while it said nothing. `not_found` once the ask is a minute old. |
-| `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room`, `resting`, `lacks`, `agents` and `pipelines`. `agents`: the agents a run can be started with, first those of a run that names no profile, each with its `profile` (`null` for those), the `implementer` and the `reviewer` (`program`, `model`, `effort`), `unreviewed` and `why`, the reason when no run can work with them. It is empty when the machine does not say. With a `why`, `implementer`, `reviewer` and `unreviewed` are `null`. Without one, a `reviewer` that is `null` means that nobody reviews: `unreviewed` then says why a run that has a review cannot start, or is `null` when no run there has one. With a `reviewer`, `unreviewed` is `null`. `pipelines`, by name: each with its `name`, and with the `title` of one a run can follow, or with `why` none can; the other of the two is `null`. It is empty when the machine does not say. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`, `bring_in_base`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
+| `POST /ui/api/run-listeners/{checkout}/asks` | Asks a checkout of the viewer's that listens how its runs work: `{ "want": "read" }`; or to have them work otherwise: `{ "want": "change", "seen": "…", "wanted": { … } }`, as under *Runs asked for in the browser*. Answers `201` with `ask`, the id its answer is read under. Refusals: `nobody_listens`, `run_setup_unsupported`, and `invalid_request` with the `field`. For a field of `wanted` that is `wanted.` and the way to it, such as `wanted.profiles.0.name`, and `why` says the reason alone. |
+| `GET /ui/api/run-listeners/{checkout}/asks/{ask}` | `answer`: what the checkout said, or `null` while it said nothing. `not_found` once the ask is a minute old, and for another member's. |
+| `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room`, `resting`, `lacks`, `agents`, `pipelines` and `shows_setup`, whether it can be asked how its runs work. `agents`: the agents a run can be started with, first those of a run that names no profile, each with its `profile` (`null` for those), the `implementer` and the `reviewer` (`program`, `model`, `effort`), `unreviewed` and `why`, the reason when no run can work with them. It is empty when the machine does not say. With a `why`, `implementer`, `reviewer` and `unreviewed` are `null`. Without one, a `reviewer` that is `null` means that nobody reviews: `unreviewed` then says why a run that has a review cannot start, or is `null` when no run there has one. With a `reviewer`, `unreviewed` is `null`. `pipelines`, by name: each with its `name`, and with the `title` of one a run can follow, or with `why` none can; the other of the two is `null`. It is empty when the machine does not say. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`, `bring_in_base`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
 | `POST /ui/api/run-orders` | Asks a machine of the viewer's: `{ "kind": "start", "item": 42, "areas": ["web:orders"], "listener": "…", "seen": "…" }` with the `digest` of the item as the member read it in `seen` and, when it is not to start from the branch the machine's settings name, a `base`, for the agents of a profile its name in `profile`, and for a run that follows a pipeline of your choice its name in `pipeline`; or `{ "kind": "stop", "run": "r-…" }`, or the same with `resume` or `bring_in_base`. A field it does not know is refused. Answers `201` with `order`, as above. Refusals: `nobody_listens`, `run_profile_unknown` (the machine names no such profile), `run_pipeline_unknown` (the machine offers no such pipeline, or its description does not fit), `run_order_open` (the same is asked already, or the run is asked to stop), `run_over`, `run_item_held`, `run_at_work`, `run_item_changed` (the item says something else than what `seen` names), `item_closed`, `unknown_area`, `ambiguous_area`, `not_found`. |
 | `DELETE /ui/api/run-orders/{id}` | Takes a request back, or puts away one that came to nothing. `run_order_taken` while its machine carries it out. |
 | `GET /ui/api/texts`, `PUT` and `DELETE /ui/api/texts/{name}` | What the same route under `/v1` answers (see [Saved texts](#saved-texts)). A page asks for the texts when the viewer types `@` in a field of several lines, unless it read them in the last 30 seconds and its tab was in sight since. Settings reads them when it opens, when its tab is shown again and after each change. |
@@ -3392,7 +3467,8 @@ that came to nothing it asks again 10 seconds later. No event tells of the viewe
 `GET /ui/api/run-control` whenever it reads itself, and so does the Agents screen, in both of its views. It asks again every 3 to 10 seconds
 while a request waits or is carried out, while a form is open that starts, stops or resumes a run, and after a read that
 failed. While a run of the viewer is at work and none of these holds, it asks every 10 seconds, to learn that the run
-lost its process. The settings ask every 3 to 10 seconds. None of them asks while the tab is hidden.
+lost its process. The settings ask every 3 to 10 seconds. None of them asks while the tab is hidden. While the settings
+wait for a machine to say how its runs work, or to change it, they look for the answer as a window does.
 
 **The scripts.** The scripts enhance pages that work without them; only the Kanban board, the agents' page and the
 settings are drawn by their own. The first two read the board again after each change and each burst of events; the

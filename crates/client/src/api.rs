@@ -76,8 +76,8 @@ pub use notify::{
 };
 pub use project::{Me, ProjectRef, RepoRef, SettingsApplied, Versions};
 pub use run_orders::{
-    EndRunOrder, GivenRunAsk, GivenRunOrder, ListenRequest, RunOrderWork, RunOrdersGiven,
-    TakeRunOrder,
+    EndRunOrder, GivenRunAsk, GivenRunOrder, GivenSetupAsk, ListenRequest, RunOrderWork,
+    RunOrdersGiven, TakeRunOrder,
 };
 pub use runs::{
     RunNoteKind, RunQuestion, RunQuestions, RunReportTaken, RunReviewAcknowledged, RunReviewEnd,

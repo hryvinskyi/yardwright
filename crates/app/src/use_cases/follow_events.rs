@@ -10,6 +10,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{NamedEvent, NamedMessage, Names};
 use crate::ports::Store;
+use crate::use_cases::authenticate::is_in_use;
 use crate::use_cases::list_events::{EventCursor, visible_page};
 use crate::work::Work;
 
@@ -92,13 +93,7 @@ impl FollowEvents {
 
 /// Refuses an actor whose token no longer authenticates them in their project.
 async fn still_signed_in(work: &mut Work, actor: &Actor) -> Result<(), AppError> {
-    let found = work.token_by_hash(&actor.token).await?;
-    let current = found.is_some_and(|found| {
-        found.project == actor.project
-            && found.record.member == actor.member
-            && found.record.is_active()
-    });
-    if current {
+    if is_in_use(work, actor.member, &actor.token).await? {
         Ok(())
     } else {
         Err(AppError::Unauthorized)

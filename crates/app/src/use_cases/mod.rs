@@ -100,6 +100,7 @@ mod run_orders;
 mod run_pictures;
 mod run_questions;
 mod run_reviewers;
+mod run_setups;
 mod run_start;
 mod run_steps;
 mod run_words;
@@ -266,6 +267,7 @@ pub use run_orders::{RunControl, RunOrderAsk, RunOrders, ShownOrder};
 pub use run_pictures::{PictureAnnounced, RunPictures};
 pub use run_questions::{QuestionChannel, RunAnswer, RunQuestion, RunQuestions};
 pub use run_reviewers::{ReviewersSaid, RunReviewers};
+pub use run_setups::RunSetups;
 pub use run_steps::{RunFeed, RunSteps, StepsTaken};
 pub use run_words::RunWordsKept;
 pub use saved_texts::SavedTexts;
@@ -311,8 +313,8 @@ pub use worktrees::{
 
 use std::sync::Arc;
 
+use crate::asks::{RunAsks, SetupAsks};
 use crate::dependencies::Dependencies;
-use crate::run_asks::RunAsks;
 
 /// Every use case a server runs, built once from the same dependencies. [`ExportProject`],
 /// [`ImportProject`] and [`ReopenProject`] are the operator's commands' own: each is built there
@@ -382,6 +384,8 @@ pub struct UseCases {
     pub run_orders: RunOrders,
     /// See [`RunAsking`].
     pub run_asking: RunAsking,
+    /// See [`RunSetups`].
+    pub run_setups: RunSetups,
     /// See [`RunQuestions`].
     pub run_questions: RunQuestions,
     /// See [`AddNote`].
@@ -600,6 +604,7 @@ impl UseCases {
     /// Builds every use case.
     pub fn new(deps: &Dependencies) -> Self {
         let asks = Arc::new(RunAsks::default());
+        let setup_asks = Arc::new(SetupAsks::default());
         Self {
             authenticate: Authenticate::new(deps),
             me: Me::new(deps),
@@ -630,9 +635,10 @@ impl UseCases {
             run_marking: RunMarking::new(deps),
             list_runs: ListRuns::new(deps),
             run_words: RunWordsKept::new(deps),
-            run_listeners: RunListeners::new(deps, asks.clone()),
+            run_listeners: RunListeners::new(deps, asks.clone(), setup_asks.clone()),
             run_orders: RunOrders::new(deps),
             run_asking: RunAsking::new(deps, asks),
+            run_setups: RunSetups::new(deps, setup_asks),
             run_questions: RunQuestions::new(deps),
             add_note: AddNote::new(deps),
             change_note: ChangeNote::new(deps),

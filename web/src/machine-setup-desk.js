@@ -1,0 +1,322 @@
+// @ts-check
+/**
+ * Where a person reads and changes how the runs of their machines work. What stands in a card is kept
+ * here, not in the page's elements: a machine can stop listening while its form is open, and what was
+ * typed stays all the same.
+ *
+ * A change that got no answer may have been made: the file of the machine is read again then, and what
+ * it says is what is told. A change is asked for once more only by the person; the machine makes one
+ * that it made already no second time.
+ */
+
+import { SESSION_ENDED } from './kanban-outcomes.js';
+import { askMachine } from './machine-ask.js';
+import { asksNothing, formOf, isSo, placeOf, stopOf, wantedOf } from './machine-setup-form.js';
+import { movedTo } from './machine-setup-moved.js';
+
+/** @typedef {import('./kanban-control.js').Machine} Machine */
+/** @typedef {import('./machine-setup.js').SetupAnswer} SetupAnswer */
+/** @typedef {import('./machine-setup-form.js').SetupForm} SetupForm */
+/** @typedef {import('./machine-setup-form.js').Typed} Typed */
+
+/**
+ * Why a machine tells nothing: nobody listens there; the yw there is too old to be asked this; it did
+ * not answer in time; or the server could not be reached.
+ * @typedef {'nobody' | 'old' | 'silent' | 'failed'} Unheard
+ */
+
+/**
+ * Why a form was not saved: the field at a place cannot be so; the file changed meanwhile; runs would
+ * not go on; a file is a link or could not be written; the file is as it was, although it was sent;
+ * the file changed and says what was typed, as it did before; whether it was saved is not known, and why;
+ * the machine was not reached; the file is of no use by now; or in the server's own words.
+ * @typedef {{ is: 'field', place: string, why: string }
+ *   | Extract<import('./machine-setup.js').Refusal, { is: 'runs_at_work' | 'linked' | 'not_written' }>
+ *   | { is: 'moved' | 'lost' | 'alike' }
+ *   | { is: 'unknown' | 'unheard', why: Unheard }
+ *   | { is: 'closed', why: import('./machine-setup.js').Closed }
+ *   | { is: 'said', why: string }} Unsaved
+ */
+
+/**
+ * What a card is at: its setup is read; it could not be, or there is none; or its form is open, which
+ * is being saved, or looked after once no answer came, or waits for the person.
+ * @typedef {{ kind: 'reading' }
+ *   | { kind: 'unheard', why: Unheard }
+ *   | { kind: 'closed', why: import('./machine-setup.js').Closed }
+ *   | { kind: 'form', form: SetupForm, busy: 'saving' | 'looking' | null, unsaved: Unsaved | null }} Card
+ */
+
+/** What is open for a machine, named as it was when it was opened. @typedef {{ machine: Machine, card: Card }} Opened */
+
+/** What the server refuses an ask with. @type {Readonly<Record<string, Unheard>>} */
+const UNHEARD = Object.freeze({ nobody_listens: 'nobody', run_setup_unsupported: 'old' });
+
+/** What a field of the request begins with, in a refusal of the server. */
+const WANTED = 'wanted.';
+
+/** What a change came to: it is saved, or the form as it goes on and why it is not. @typedef {'saved' | { form: SetupForm, unsaved: Unsaved }} Came */
+
+/**
+ * Why the server passed a change on to no machine.
+ * @param {SetupForm} form
+ * @param {{ code: string, message: string, details: Readonly<Record<string, unknown>> }} refusal
+ * @returns {Unsaved}
+ */
+function unasked({ typed }, { code, message, details: { field, why } }) {
+  if (typeof field === 'string' && field.startsWith(WANTED) && typeof why === 'string') {
+    return { is: 'field', place: placeOf(typed, field.slice(WANTED.length)), why };
+  }
+  const unheard = UNHEARD[code];
+  return unheard === undefined ? { is: 'said', why: message } : { is: 'unheard', why: unheard };
+}
+
+/**
+ * What a change came to by how the file stands once it is another than the person saw. Where it says what
+ * they typed and said so before, it does not tell whether the change was made: the form begins anew.
+ * @param {SetupForm} form as it was sent
+ * @param {import('./machine-setup.js').Standing} standing
+ * @returns {Came}
+ */
+function cameTo(form, standing) {
+  if (!isSo(standing, form.typed)) {
+    return { form: movedTo(form, standing), unsaved: { is: 'moved' } };
+  }
+  return isSo(form.standing, form.typed) ? { form: formOf(standing), unsaved: { is: 'alike' } } : 'saved';
+}
+
+/** @param {SetupForm} form as it was sent @param {SetupAnswer} answer @returns {Came} */
+function cameOf(form, answer) {
+  if (answer.kind === 'stands') {
+    return 'saved';
+  }
+  if (answer.kind === 'closed') {
+    return { form, unsaved: { is: 'closed', why: answer.why } };
+  }
+  const { refusal } = answer;
+  switch (refusal.is) {
+    case 'changed':
+      return cameTo(form, refusal.standing);
+    case 'field':
+      return { form, unsaved: { is: 'field', place: placeOf(form.typed, refusal.field), why: refusal.why } };
+    default:
+      return { form, unsaved: refusal };
+  }
+}
+
+/**
+ * @template H
+ * @typedef {object} SetupDeskDeps
+ * @property {import('./kanban-gateway.js').KanbanGateway['send']} send
+ * @property {import('./kanban-gateway.js').KanbanGateway['setup']} setup
+ * @property {import('./coalesce.js').Timer<H>} timer
+ * @property {() => void} onChange
+ * @property {() => void} onSaved
+ * @property {() => void} onSignedOut
+ */
+
+/** @typedef {ReturnType<typeof setupDesk>} SetupDesk */
+
+/**
+ * @template H
+ * @param {SetupDeskDeps<H>} deps
+ */
+export function setupDesk({ send, setup, timer, onChange, onSaved, onSignedOut }) {
+  /** What is open, by the checkout. @type {Map<string, Opened & { asking: AbortController }>} */
+  const opened = new Map();
+  /** The machines whose form was saved last, until it is opened again. @type {Set<string>} */
+  const saved = new Set();
+
+  /** @param {string} listener @param {Card} card */
+  const set = (listener, card) => {
+    const open = opened.get(listener);
+    if (open !== undefined) {
+      opened.set(listener, { ...open, card });
+      onChange();
+    }
+  };
+
+  /**
+   * @param {string} listener
+   * @param {Readonly<Record<string, unknown>>} body
+   * @param {AbortSignal} signal
+   */
+  const ask = (listener, body, signal) => {
+    const path = `/run-listeners/${listener}/asks`;
+    return askMachine({
+      make: () => send({ method: 'POST', path, body }),
+      read: (number) => setup(listener, number, signal),
+      timer,
+      // The machine may be at the change by now, whoever sees the page.
+      leaves: () => false,
+    }, signal);
+  };
+
+  /**
+   * What a machine says of how its runs work; `null` when nobody waits for it any more.
+   * @param {string} listener
+   * @param {AbortSignal} signal
+   * @returns {Promise<Extract<SetupAnswer, { kind: 'stands' | 'closed' }> | { kind: 'unheard', why: Unheard } | null>}
+   */
+  const look = async (listener, signal) => {
+    const heard = await ask(listener, { want: 'read' }, signal);
+    switch (heard.kind) {
+      case 'given-up':
+        return null;
+      case 'answered':
+        return heard.answer.kind === 'refused' ? { kind: 'unheard', why: 'failed' } : heard.answer;
+      case 'refused':
+        return { kind: 'unheard', why: UNHEARD[heard.code] ?? 'failed' };
+      case 'silent':
+        return { kind: 'unheard', why: 'silent' };
+      case 'signed-out':
+        onSignedOut();
+        return { kind: 'unheard', why: 'failed' };
+      default:
+        return { kind: 'unheard', why: 'failed' };
+    }
+  };
+
+  /** @param {string} listener @param {AbortSignal} signal */
+  const read = async (listener, signal) => {
+    set(listener, { kind: 'reading' });
+    const now = await look(listener, signal);
+    if (now !== null && !signal.aborted) {
+      set(listener, now.kind === 'stands' ? { kind: 'form', form: formOf(now.standing), busy: null, unsaved: null } : now);
+    }
+  };
+
+  /** @param {string} listener */
+  const close = (listener) => {
+    opened.get(listener)?.asking.abort();
+    opened.delete(listener);
+    onChange();
+  };
+
+  /**
+   * What the file came to after a change of which nothing was heard; `null` when nobody waits for it any
+   * more.
+   * @param {string} listener
+   * @param {SetupForm} form as it was sent
+   * @param {AbortSignal} signal
+   * @returns {Promise<Came | null>}
+   */
+  const lookAfter = async (listener, form, signal) => {
+    set(listener, { kind: 'form', form, busy: 'looking', unsaved: null });
+    const now = await look(listener, signal);
+    if (now === null) {
+      return null;
+    }
+    if (now.kind !== 'stands') {
+      return { form, unsaved: now.kind === 'unheard' ? { is: 'unknown', why: now.why } : { is: 'closed', why: now.why } };
+    }
+    if (now.standing.digest === form.standing.digest) {
+      return { form, unsaved: { is: 'lost' } };
+    }
+    return cameTo(form, now.standing);
+  };
+
+  /**
+   * Has the machine change its file; `null` when nobody waits for what comes of it any more.
+   * @param {string} listener
+   * @param {SetupForm} form
+   * @param {AbortSignal} signal
+   * @returns {Promise<Came | null>}
+   */
+  const change = async (listener, form, signal) => {
+    const heard = await ask(listener, { want: 'change', seen: form.standing.digest, wanted: wantedOf(form) }, signal);
+    switch (heard.kind) {
+      case 'given-up':
+        return null;
+      case 'answered':
+        return cameOf(form, heard.answer);
+      case 'refused':
+        return { form, unsaved: unasked(form, heard) };
+      case 'signed-out':
+        onSignedOut();
+        return { form, unsaved: { is: 'said', why: SESSION_ENDED } };
+      default:
+        return lookAfter(listener, form, signal);
+    }
+  };
+
+  return {
+    /** What is open, in the order it was opened. @returns {readonly Opened[]} */
+    opened: () => [...opened.values()],
+
+    /** Whether what was typed for a machine was saved, and nothing is open for it since. @param {string} listener */
+    isSaved: (listener) => saved.has(listener),
+
+    /** Opens the form of a machine once the machine told how its runs work. @param {Machine} machine */
+    async open(machine) {
+      const { listener } = machine;
+      if (!opened.has(listener)) {
+        const asking = new AbortController();
+        saved.delete(listener);
+        opened.set(listener, { machine, card: { kind: 'reading' }, asking });
+        await read(listener, asking.signal);
+      }
+    },
+
+    /** Asks a machine once more that told nothing to change. @param {string} listener */
+    async again(listener) {
+      const open = opened.get(listener);
+      if (open?.card.kind === 'unheard' || open?.card.kind === 'closed') {
+        await read(listener, open.asking.signal);
+      }
+    },
+
+    close,
+
+    /**
+     * Takes what the person typed; why the form was not saved stays until it is sent again.
+     * @param {string} listener
+     * @param {(typed: Typed) => Typed} change
+     */
+    type(listener, change) {
+      const card = opened.get(listener)?.card;
+      if (card?.kind === 'form' && card.busy === null) {
+        set(listener, { ...card, form: { ...card.form, typed: change(card.form.typed) } });
+      }
+    },
+
+    /** Saves what was typed. A form that asks for nothing is closed. @param {string} listener */
+    async save(listener) {
+      const open = opened.get(listener);
+      if (open?.card.kind !== 'form' || open.card.busy !== null) {
+        return;
+      }
+      const { form } = open.card;
+      if (asksNothing(form)) {
+        close(listener);
+        return;
+      }
+      const stop = stopOf(form);
+      if (stop !== null) {
+        set(listener, { kind: 'form', form, busy: null, unsaved: { is: 'field', ...stop } });
+        return;
+      }
+      set(listener, { kind: 'form', form, busy: 'saving', unsaved: null });
+      const { signal } = open.asking;
+      const came = await change(listener, form, signal);
+      if (came === null || signal.aborted) {
+        return;
+      }
+      if (came === 'saved') {
+        saved.add(listener);
+        close(listener);
+        onSaved();
+        return;
+      }
+      set(listener, { kind: 'form', busy: null, ...came });
+    },
+
+    /** Asks nothing more. */
+    stop() {
+      for (const { asking } of opened.values()) {
+        asking.abort();
+      }
+      opened.clear();
+    },
+  };
+}

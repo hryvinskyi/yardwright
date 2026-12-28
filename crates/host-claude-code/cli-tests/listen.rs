@@ -23,6 +23,8 @@ mod opened_trees;
 mod outputs;
 #[path = "pipeline_orders.rs"]
 mod pipeline_orders;
+#[path = "setups.rs"]
+mod setups;
 
 /// How long anything a test waits for may take.
 const PATIENCE: Duration = Duration::from_secs(90);

@@ -115,6 +115,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         | AppError::RunWorktreeRequired
         | AppError::RunOrder(
             RunOrderRefused::NobodyListens { .. }
+            | RunOrderRefused::SetupUnsupported { .. }
             | RunOrderRefused::ProfileUnknown { .. }
             | RunOrderRefused::PipelineUnknown { .. }
             | RunOrderRefused::Open { .. }

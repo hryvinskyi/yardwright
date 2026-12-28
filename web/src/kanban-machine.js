@@ -1,12 +1,10 @@
 // @ts-check
 /**
- * Asking the machine of a run something while its owner looks at the run. The server only passes it on:
- * the machine hears of it when it next asks the server for something to do, so an ask is made first and
- * its answer read again and again until it is there or nobody sees the page any more. Nothing asked here
- * changes the run, so what came to nothing is asked anew.
+ * Asking the machine of a run something while its owner looks at the run, until nobody sees the page any
+ * more. Nothing asked here changes the run, so what came to nothing is asked anew.
  */
 
-import { parseAsk } from './kanban-machine-answer.js';
+import { askMachine } from './machine-ask.js';
 
 /** @typedef {import('./kanban-machine-answer.js').MachineAnswer} MachineAnswer */
 
@@ -28,9 +26,6 @@ import { parseAsk } from './kanban-machine-answer.js';
 
 /** @typedef {(run: string, want: Want, signal: AbortSignal) => Promise<Heard>} Ask */
 
-/** How long after an ask was made, and after each look, its answer is looked for, in milliseconds. */
-const LOOK_MS = 500;
-
 /** How long after a problem the machine is asked again, in milliseconds. */
 const AGAIN_MS = 10_000;
 
@@ -39,21 +34,6 @@ const SEEN_MS = 1000;
 
 /** What the server refuses an ask with. @type {Readonly<Record<string, Problem>>} */
 const REFUSED = Object.freeze({ nobody_listens: 'nobody', not_found: 'missing' });
-
-/**
- * @template H
- * @param {import('./coalesce.js').Timer<H>} timer
- * @param {number} ms
- * @param {AbortSignal} signal ends the wait
- * @returns {Promise<void>}
- */
-const pause = (timer, ms, signal) => new Promise((resolve) => {
-  const handle = timer.set(resolve, ms);
-  signal.addEventListener('abort', () => {
-    timer.clear(handle);
-    resolve();
-  }, { once: true });
-});
 
 /**
  * The way to ask the machines through the board's door.
@@ -66,32 +46,13 @@ const pause = (timer, ms, signal) => new Promise((resolve) => {
  * @returns {Ask}
  */
 export const machineAsker = ({ gateway, timer, hidden }) => async (run, want, signal) => {
-  try {
-    const made = await gateway.send({ method: 'POST', path: `/runs/${encodeURIComponent(run)}/asks`, body: want });
-    if (made.kind !== 'ok') {
-      return { kind: made.kind === 'signed-out' ? 'signed-out' : (made.kind === 'refused' && REFUSED[made.code]) || 'failed' };
-    }
-    const ask = parseAsk(made.body);
-    while (!signal.aborted) {
-      await pause(timer, LOOK_MS, signal);
-      if (hidden()) {
-        break;
-      }
-      const read = signal.aborted ? null : await gateway.answer(run, ask, signal);
-      if (read !== null && read.kind !== 'ok') {
-        return { kind: read.kind === 'missing' ? 'silent' : read.kind };
-      }
-      if (read !== null && read.value !== null) {
-        return { kind: 'answered', answer: read.value };
-      }
-    }
-  } catch (error) {
-    if (!signal.aborted) {
-      console.error('yw: the machine of a run could not be asked', error);
-      return { kind: 'failed' };
-    }
-  }
-  return { kind: 'given-up' };
+  const heard = await askMachine({
+    make: () => gateway.send({ method: 'POST', path: `/runs/${encodeURIComponent(run)}/asks`, body: want }),
+    read: (ask) => gateway.answer(run, ask, signal),
+    timer,
+    leaves: hidden,
+  }, signal);
+  return heard.kind === 'refused' ? { kind: REFUSED[heard.code] ?? 'failed' } : heard;
 };
 
 /**
