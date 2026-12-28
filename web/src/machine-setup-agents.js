@@ -196,7 +196,7 @@ function Profile({ filling, profile, isNew, copy, drop }) {
 
 /** @param {{ filling: Filling }} props */
 function ProfileList({ filling }) {
-  const { typed } = filling.form;
+  const { typed, standing: { setup } } = filling.form;
   const { profiles } = typed;
   const [begun, setBegun] = useState(/** @type {readonly string[]} */ ([]));
   const add = useRef(/** @type {HTMLButtonElement | null} */ (null));
@@ -240,7 +240,7 @@ function ProfileList({ filling }) {
       },
     }))),
     h(Notes, { filling, place: 'profiles' }),
-    h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn btn--small', ref: add, disabled: isFull, onClick: () => begin(withNewProfile(typed)) }, 'Add a profile')),
+    h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn btn--small', ref: add, disabled: isFull, onClick: () => begin(withNewProfile(typed, setup)) }, 'Add a profile')),
     isFull ? h('p', { class: 'hint' }, `A machine names ${MOST} at most.`) : null,
   );
 }
