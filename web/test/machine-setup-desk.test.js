@@ -228,7 +228,7 @@ test('a change that somebody else made too is told as saved, unless what only th
   /** Has the profile name an agent anew. @param {import('../src/machine-setup-form.js').Role} role */
   const naming = (role) => (/** @type {Typed} */ typed) => withProfile(typed, 'p1', { [role]: { ...begunAgent({ was: 'careful' }, role, standing(before).setup), model: 'model-1' } });
   const fromNext = (/** @type {Typed} */ typed) => withBranch(typed, 'next');
-  const untimed = 'without a time limit, which only the file changes';
+  const untimed = 'without a time limit, which only the file sets';
   for (const [type, now, came, said] of /** @type {const} */ ([
     // They changed another agent of the same profile besides.
     [reviewedInModel, { profiles: { careful: { ...reviewed({ model: 'model-1' }), implementer: agent({ model: 'model-9' }) } } }, 'saved'],

@@ -27,10 +27,14 @@ export const agentSaid = (agent, programs) => {
   return said.length === 0 ? 'nothing named' : said.join(' · ');
 };
 
-/** What the file says of the time limit of an agent, where the one that works by the form has another. @param {FileAgent} works @param {FileAgent | null} its */
-const limitSaid = (works, its) => (its === null || works.isTimed === its.isTimed
+/**
+ * Whether the file sets a time limit for an agent of its own, where it is otherwise for the one beside it.
+ * @param {FileAgent} beside the agent as the person saw it, or the usual one where a profile leaves the role
+ * @param {FileAgent | null} its
+ */
+const limitSaid = (beside, its) => (its === null || beside.isTimed === its.isTimed
   ? ''
-  : `, ${its.isTimed ? 'with' : 'without'} a time limit, which only the file changes`);
+  : `, ${its.isTimed ? 'with' : 'without'} a time limit, which only the file sets`);
 
 /** What the file says of the base, and where that lies if the person saw it elsewhere. @param {Base} mine @param {Base} its */
 function baseSaid(mine, its) {

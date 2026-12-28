@@ -302,8 +302,8 @@ test('an agent that a profile leaves and names again has the limit the file sets
 test('a new profile is told apart from one of its name in the file by the limits it is to work by, those of the usual agents', () => {
   for (const [usual, there, limit] of /** @type {const} */ ([
     [true, true, ''],
-    [false, true, ', with a time limit, which only the file changes'],
-    [true, false, ', without a time limit, which only the file changes'],
+    [false, true, ', with a time limit, which only the file sets'],
+    [true, false, ', without a time limit, which only the file sets'],
   ])) {
     const both = (/** @type {boolean} */ is_timed) => ({ implementer: agent({ is_timed }), reviewer: agent({ is_timed }) });
     const now = { ...both(usual), profiles: { careful: both(there) } };

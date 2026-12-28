@@ -146,7 +146,7 @@ test('what only the file can change is named beside what was typed, and nothing 
   await expect(form.getByRole('alert')).toContainText('only the file can change it. Look it over, then press Cancel.');
   await expect(form.getByText('You typed next as the branch that the work begins from.')).toBeVisible();
   await expect(form.getByText('The file says now: something that only the file can change')).toBeVisible();
-  await expect(review.getByText('The file says now: Beta · beta-2 · high, with a time limit, which only the file changes')).toBeVisible();
+  await expect(review.getByText('The file says now: Beta · beta-2 · high, with a time limit, which only the file sets')).toBeVisible();
 
   await form.getByRole('button', { name: 'Cancel' }).click();
   await expect(change(page)).toBeFocused();
