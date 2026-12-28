@@ -88,6 +88,16 @@ mod tests {
         assert_eq!(made.into_keys(), (1..=MOST).map(key).collect::<Vec<_>>());
     }
 
+    #[test]
+    fn a_page_is_told_the_newest_of_a_file_with_more_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let written: Vec<_> = (0..=MOST).map(|number| format!("k-{number}")).collect();
+        fs::write(dir.path().join(FILE), written.join("\n")).unwrap();
+        let made = Made::beside(&dir.path().join("run.toml"));
+        let told: Vec<_> = made.into_keys().iter().map(ToString::to_string).collect();
+        assert_eq!(told, written[1..]);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_page_is_told_nothing_of_a_file_that_yw_does_not_write() {

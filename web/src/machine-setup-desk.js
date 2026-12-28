@@ -12,7 +12,7 @@
 import { SESSION_ENDED } from './kanban-outcomes.js';
 import { askMachine } from './machine-ask.js';
 import { asksNothing, formOf, placeOf, stopOf, wantedOf } from './machine-setup-form.js';
-import { losesBase, movedTo } from './machine-setup-moved.js';
+import { movedTo, saysAllOf } from './machine-setup-moved.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./machine-setup.js').SetupAnswer} SetupAnswer */
@@ -86,7 +86,7 @@ function cameTo({ form, key }, standing) {
     return 'saved';
   }
   const moved = movedTo(form, standing);
-  return asksNothing(moved) && !losesBase(form, standing) ? 'saved' : { form: moved, unsaved: { is: 'moved' } };
+  return asksNothing(moved) && saysAllOf(form, standing) ? 'saved' : { form: moved, unsaved: { is: 'moved' } };
 }
 
 /** @param {Sent} sent @param {SetupAnswer} answer @returns {Came} */

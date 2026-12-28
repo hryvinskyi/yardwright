@@ -186,13 +186,16 @@ test('a profile the file has no more is a new one when it was changed, and gone 
 test('a profile the file got meanwhile stands beside one of its name, and is the same one where both say the same', () => {
   const form = typing(formOf(standing()), (typed) => withProfile(typed, named(typed, 'careful').key, { name: 'quick' }));
   const { careful, other } = setup().profiles;
-  const unlike = movedTo(form, standing({ profiles: { careful, other, quick: other } }));
-  assert.deepEqual(wantedOf(unlike).profiles.map(({ name, was }) => [name, was]), [['quick', 'careful'], ['other', 'other'], ['quick', 'quick']]);
+  const untimed = { ...careful, reviewer: { ...careful.reviewer, is_timed: false } };
+  for (const quick of [other, untimed]) {
+    const unlike = movedTo(form, standing({ profiles: { careful, other, quick } }));
+    assert.deepEqual(wantedOf(unlike).profiles.map(({ name, was }) => [name, was]), [['quick', 'careful'], ['other', 'other'], ['quick', 'quick']]);
+  }
   const made = movedTo(form, standing({ profiles: { other, quick: careful }, base: { local: 'next' } }));
   assert.deepEqual(wantedOf(made).profiles.map(({ name, was, reviewer }) => [name, was, reviewer]), [['quick', 'quick', 'kept'], ['other', 'other', 'left']]);
 });
 
-test('names that somebody else gave the same profiles are not given once more, and what else changed there is taken over', () => {
+test('names that somebody else gave the same profiles are not given once more, and what was typed of them stays', () => {
   const [one, two, three] = ['model-1', 'model-2', 'model-3'].map((model) => ({ implementer: agent({ model }), reviewer: null }));
   /** @param {Record<string, string>} names the new name of each profile that keeps one */
   const naming = (names) => (/** @type {Typed} */ typed) => typedWith(typed, {
@@ -200,15 +203,18 @@ test('names that somebody else gave the same profiles are not given once more, a
   });
   for (const [names, now, moved] of /** @type {const} */ ([
     // They change places, and one is changed besides.
-    [{ a: 'b', b: 'a' }, { a: two, b: three }, [['b', 'b', 'model-3'], ['a', 'a', 'model-2']]],
+    [{ a: 'b', b: 'a' }, { a: two, b: three }, [['b', 'b', 'model-1'], ['a', 'a', 'model-2']]],
     // One takes the name of the next, and the last a new one.
-    [{ a: 'b', b: 'c' }, { b: one, c: three }, [['b', 'b', 'model-1'], ['c', 'c', 'model-3']]],
+    [{ a: 'b', b: 'c' }, { b: one, c: three }, [['b', 'b', 'model-1'], ['c', 'c', 'model-2']]],
     // One takes the name of a deleted one.
     [{ a: 'b' }, { b: one }, [['b', 'b', 'model-1']]],
     // The same, and what stands there by now is no word of either: the person's own is asked for.
     [{ a: 'b' }, { b: three }, [['b', 'b', 'model-1']]],
-    // Only one of them was changed, so that the other still has its name.
-    [{ a: 'b', b: 'a' }, { a: two, b: two }, [['b', 'a', 'model-2'], ['a', 'b', 'model-2']]],
+    // Of two that were to change places one is there no more, and what it said is not taken from the other.
+    [{ a: 'b', b: 'a' }, { b: one }, [['b', 'b', 'model-1'], ['a', null, 'model-2']]],
+    // The first now says what the second is to say under its name.
+    [{ a: 'b', b: 'a' }, { a: two, b: two }, [['b', null, 'model-1'], ['a', 'a', 'model-2']]],
+    // Only the first was changed, so both still have their names.
     [{ a: 'b', b: 'a' }, { a: three, b: two }, [['b', 'a', 'model-3'], ['a', 'b', 'model-2']]],
     // The first is gone, and nothing says that the other is made of it.
     [{ a: 'b' }, { b: two }, [['b', null, 'model-1']]],
@@ -219,16 +225,26 @@ test('names that somebody else gave the same profiles are not given once more, a
   }
 });
 
-test('a name is asked for where its profile said the same before, as nothing tells that it is another one now', () => {
-  const profile = { implementer: agent({ model: 'model-1' }), reviewer: null };
-  const form = typing(formOf(standing({ profiles: { a: profile, b: profile } })), (typed) => {
-    const copied = withCopyOf(withoutProfile(typed, named(typed, 'a').key), named(typed, 'b').key);
-    const copy = copied.profiles.at(-1);
+test('a name is asked for where its profile says what it said before, though another one was given meanwhile', () => {
+  const says = (/** @type {boolean} */ is_timed) => ({ implementer: agent({ model: 'model-1', is_timed }), reviewer: null });
+  /** @param {Typed} typed @param {string} name */
+  const withCopyNamed = (typed, name) => {
+    const copied = withCopyOf(typed, named(typed, 'b').key);
+    const copy = copied.profiles.find((one) => !typed.profiles.some(({ key }) => key === one.key));
     assert.ok(copy !== undefined);
-    return withProfile(copied, copy.key, { name: 'a' });
-  });
-  const { profiles } = movedTo(form, standing({ profiles: { a: profile, b: profile }, base: { local: 'next' } })).typed;
-  assert.deepEqual(profiles.map(({ name, was }) => [name, was]), [['b', 'b'], ['a', 'b']]);
+    return withProfile(copied, copy.key, { name });
+  };
+  /** @param {object} a @param {object} b */
+  const copiedTwice = (a, b) => typing(formOf(standing({ profiles: { a, b } })), (typed) => withCopyNamed(withCopyNamed(withoutProfile(typed, named(typed, 'a').key), 'a'), 'c'));
+  const b = says(false);
+  for (const a of [says(false), says(true)]) {
+    const { profiles } = movedTo(copiedTwice(a, b), standing({ profiles: { a, b, c: b } })).typed;
+    assert.deepEqual(new Map(profiles.map(({ name, was }) => [name, was])), new Map([['a', 'b'], ['b', 'b'], ['c', 'c']]));
+  }
+  // The profile that was to have two copies has one of their names, and the other name has another agent.
+  const late = { implementer: agent({ model: 'model-2' }), reviewer: null };
+  const { profiles } = movedTo(copiedTwice(says(true), b), standing({ profiles: { a: late, c: b } })).typed;
+  assert.deepEqual(new Map(profiles.map(({ name, was, implementer }) => [name, [was, implementer?.model]])), new Map([['a', ['a', 'model-1']], ['c', ['c', 'model-1']]]));
 });
 
 test('a template that begins with a mark no reader sees is not taken for one that was typed', () => {
@@ -237,6 +253,7 @@ test('a template that begins with a mark no reader sees is not taken for one tha
   assert.equal(wantedOf(form).pull_request.own_template, null);
   const moved = movedTo(form, standing({ pull_request: { ...look, own_template: { text: 'Theirs' } } }));
   assert.equal(moved.typed.own, 'Theirs');
+  assert.equal(fileSays(movedTo(form, standing({ pull_request: look, branch_prefix: 'agents' }))).size, 1);
 });
 
 test('a base that only the file can change now is not asked for', () => {

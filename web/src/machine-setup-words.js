@@ -5,7 +5,7 @@
  */
 
 import { UNKNOWN_PROGRAM } from './machine-setup.js';
-import { ROLES, branchOf, profileOf, wordsOf } from './machine-setup-form.js';
+import { ROLES, branchOf, profileOf, textOf, wordsOf } from './machine-setup-form.js';
 
 /** @typedef {import('./machine-setup.js').SetAgent} SetAgent */
 /** @typedef {import('./machine-setup.js').Program} Program */
@@ -50,7 +50,7 @@ export function fileSays({ standing: { setup, programs, pipelines }, typed, hasM
     ['pull_request.describe', typed.describes, setup.describes, setup.describes ? 'on' : 'off'],
     ['pull_request.draft', typed.drafts, setup.drafts, setup.drafts ? 'on' : 'off'],
     ['pull_request.template', typed.template, setup.template, TEMPLATES[setup.template]],
-    ['pull_request.own_template', typed.own, setup.own, setup.own ?? 'something yw cannot read'],
+    ['pull_request.own_template', typed.own, textOf(setup.own), setup.own ?? 'something yw cannot read'],
   ];
   return new Map(places.flatMap(([place, mine, its, said]) => (hasMoved && JSON.stringify(mine) !== JSON.stringify(its) ? [[place, said]] : [])));
 }

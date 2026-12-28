@@ -85,7 +85,7 @@ export const asInFile = ({ name, implementer, reviewer }) => ({ was: name, name,
  * beginning, and `trim` takes it away: both sides of a comparison have to be brought to this form.
  * @param {string | null} text
  */
-const textOf = (text) => text?.replaceAll('\r\n', '\n').trim() ?? null;
+export const textOf = (text) => text?.replaceAll('\r\n', '\n').trim() ?? null;
 
 /** What a form says that nothing was typed into. @param {Setup} setup @returns {Typed} */
 export const untouched = (setup) => ({

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { setupDesk } from '../src/machine-setup-desk.js';
 import { typedWith, withProfile } from '../src/machine-setup-form.js';
 import { machine } from './kanban-sample.js';
-import { LISTENER, parsed, setup, standing, stands } from './machine-setup-sample.js';
+import { LISTENER, agent, parsed, setup, standing, stands } from './machine-setup-sample.js';
 
 /** @typedef {import('../src/kanban-gateway.js').ChangeOutcome} Made */
 /** @typedef {import('../src/kanban-gateway.js').ReadOutcome<import('../src/machine-setup.js').SetupAnswer | null>} Read */
@@ -184,17 +184,23 @@ test('profiles that changed places are told as saved by the key of the change, o
   const later = (/** @type {readonly string[]} */ made) => ({ digest: 'b'.repeat(64), made });
   const alike = { careful, slow: careful };
   const unlike = { careful, slow: other };
+  const says = (/** @type {string} */ model, /** @type {boolean} */ is_timed) => ({ implementer: agent({ model, is_timed }), reviewer: null });
+  const timed = { careful: says('model-1', true), slow: says('model-2', false) };
   const swapped = { careful: other, slow: careful };
   const refusedFor = (/** @type {object} */ now) => [answers({ refused: { changed: now } })];
   const silentThen = (/** @type {object} */ now) => [SILENT, answers({ stands: now })];
 
-  for (const [before, now, came] of /** @type {const} */ ([
+  const asTyped = [['slow', 'careful'], ['careful', 'slow']];
+  for (const [before, now, came, names] of /** @type {const} */ ([
     [alike, stands({ profiles: alike }, later(['key-1'])), 'saved'],
-    [alike, stands({ profiles: alike }, later(['key-0'])), 'moved'],
+    [alike, stands({ profiles: alike }, later(['key-0'])), 'moved', asTyped],
     [unlike, stands({ profiles: { careful, slow: careful }, base: { local: 'next' } }, later(['key-1', 'key-9'])), 'saved'],
-    [unlike, stands({ profiles: { careful, slow: careful } }, later([])), 'moved'],
+    // One of them is there under its new name, and the other is there no more.
+    [unlike, stands({ profiles: { careful, slow: careful } }, later([])), 'moved', [['slow', 'slow'], ['careful', null]]],
     // Somebody else gave them the same names.
     [unlike, stands({ profiles: swapped }, later([])), 'saved'],
+    // Their models changed places, and the time limit stayed where it was.
+    [timed, stands({ profiles: { careful: says('model-2', true), slow: says('model-1', false) } }, later([])), 'moved', asTyped],
   ])) {
     for (const turns of [refusedFor(now), silentThen(now)]) {
       const at = desk(answers({ stands: stands({ profiles: before }) }), ...turns);
@@ -205,10 +211,21 @@ test('profiles that changed places are told as saved by the key of the change, o
         assert.equal(at.one.isSaved(LISTENER), true);
       } else {
         const { form, unsaved } = at.form();
-        assert.deepEqual([unsaved?.is, form.typed.profiles.map(({ name, was }) => [name, was])], [came, [['slow', 'careful'], ['careful', 'slow']]]);
+        assert.deepEqual([unsaved?.is, form.typed.profiles.map(({ name, was }) => [name, was])], [came, names]);
       }
     }
   }
+});
+
+test('a change that somebody else made too is told as saved, whatever else they changed in the same profile', async () => {
+  const mine = agent({ model: 'model-1' });
+  const { careful } = setup().profiles;
+  const now = stands({ profiles: { careful: { ...careful, implementer: mine, reviewer: agent({ model: 'model-9' }) } } }, { digest: 'b'.repeat(64) });
+  const at = desk(answers({ stands: stands({ profiles: { careful } }) }), answers({ refused: { changed: now } }));
+  await at.one.open(MACHINE);
+  at.one.type(LISTENER, (typed) => withProfile(typed, 'p1', { implementer: { program: '', model: 'model-1', effort: '' } }));
+  await at.one.save(LISTENER);
+  assert.equal(at.one.isSaved(LISTENER), true);
 });
 
 test('an agent whose program is not known is not sent to be changed', async () => {
