@@ -209,7 +209,10 @@ pub enum SettingsError {
     #[error("run.views: the timeout of the view '{0}' is a duration above zero like '5m'")]
     ViewTimeout(ViewName),
     /// One label leads to two pipelines.
-    #[error("run.pipelines: another row has the label '{0}'; case does not tell labels apart")]
+    #[error(
+        "run.pipelines: another row has a label that reads the same as '{0}'; neither case nor the \
+         number of spaces tells labels apart"
+    )]
     SameLabel(String),
 }
 

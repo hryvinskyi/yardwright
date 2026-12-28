@@ -197,12 +197,45 @@ test('a new item goes without a label that was refused while its form was closed
   await expect(form).toBeHidden();
   answer();
   await expect(page.getByRole('status').filter({ hasText: '“how?”' })).toContainText('The field');
+  await page.reload();
   await page.getByRole('button', { name: 'New item' }).click();
   await expect(form.getByLabel('Title')).toHaveValue('Export orders');
-  await expect(box(form, 'how?')).toHaveCount(0);
+  await expect(box(form, 'how?'), 'a page that knows nothing of the refusal').toHaveCount(0);
   await form.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(form).toBeHidden();
   await expect(page.getByRole('link', { name: 'Export orders' })).toBeVisible();
+});
+
+test('a form says why a label it waits for was not made, and does not choose it once somebody else made it', async ({ page, yw }) => {
+  await seedWidgets(yw);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/kanban`);
+  const open = page.getByRole('button', { name: 'New item' });
+  const form = page.getByRole('dialog', { name: 'New item', exact: true });
+  const create = form.getByRole('button', { name: 'Create', exact: true });
+  const refusal = form.getByRole('alert').filter({ hasText: 'cannot have more' });
+  const answer = await holdBack(page, '**/ui/api/labels', (route) => route.fulfill({
+    status: 409,
+    json: { error: { code: 'labels_full', message: 'The project cannot have more labels.', details: {} } },
+  }));
+  await open.click();
+  await finder(form).fill('later');
+  await page.keyboard.press('Enter');
+  await finder(form).fill('needs design');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(form).toBeHidden();
+  await open.click();
+  await expect(create).toHaveAccessibleDescription('A label is being made…');
+  answer();
+  await expect(refusal).toContainText('“needs design”');
+  await expect(refusal).toContainText('“later”');
+  await expect(create).not.toHaveAccessibleDescription('A label is being made…');
+  await expect(box(form, 'needs design')).toHaveCount(0);
+
+  await saveLabel(yw.url, yw.adminToken, 'needs design', 'teal');
+  await expect(box(form, 'needs design')).toBeVisible();
+  await expect(box(form, 'needs design'), 'nobody pressed it').not.toBeChecked();
 });
 
 test('the form of a new item keeps the labels picked in it, and a copy starts with those of its item', async ({ page, yw }) => {

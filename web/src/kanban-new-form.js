@@ -166,7 +166,7 @@ function NewItem({ kanban, board: { choices }, board, pick, draft, similar, atta
       value: (name) => kept.text(name) || (name === 'priority' ? '2' : ''),
       onSeverity: setSeverity,
     }),
-    h(LabelsField, { kanban, labels: choices.labels, value: kept.all('label') }),
+    h(LabelsField, { kanban, labels: choices.labels, kept }),
     choices.repositories.length > 1
       ? h(Choice, {
         id: 'kb-repo',
