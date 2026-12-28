@@ -131,6 +131,29 @@ test('what was typed stays when the file changed meanwhile and when a field is r
   await expect(change(page)).toBeFocused();
 });
 
+test('what only the file can change is named beside what was typed, and nothing is left to save', async ({ page, yw }) => {
+  const machine = await setUp(yw.url, yw.adminToken);
+  const careful = { implementer: null, reviewer: agent('beta', { model: 'beta-2', effort: 'high', is_timed: true }) };
+  machine.change = () => ({ refused: { changed: stands(setup({ base: 'in_file', profiles: { careful } }), { digest: 'b'.repeat(64) }) } });
+
+  const form = await openForm(page, yw);
+  await form.getByRole('textbox', { name: 'Work begins from' }).fill('next');
+  await profile(form, 'careful').locator('summary').click();
+  const review = role(profile(form, 'careful'), 'Review');
+  await review.getByRole('textbox', { name: 'Model' }).fill('beta-2');
+  await profile(form, 'careful').locator('summary').click();
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(form.getByRole('alert')).toContainText('only the file can change it. Look it over, then press Cancel.');
+  await expect(form.getByText('You typed next as the branch that the work begins from.')).toBeVisible();
+  await expect(form.getByText('The file says now: something that only the file can change')).toBeVisible();
+  await expect(review.getByText('The file says now: Beta · beta-2 · high, with a time limit, which only the file changes')).toBeVisible();
+
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(change(page)).toBeFocused();
+  expect(machine.asked).toHaveLength(1);
+  await machine.stop();
+});
+
 test('a refused field of a folded profile is unfolded with its reason, and a profile stays open while it is typed in', async ({ page, yw }) => {
   const machine = await setUp(yw.url, yw.adminToken);
   const careful = { implementer: null, reviewer: agent('beta', { model: 'beta-2', effort: 'high' }) };

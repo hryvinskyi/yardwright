@@ -4,7 +4,7 @@
  * file says now. Pure.
  */
 
-import { ROLES, asInFile, isAlike, limitOf, profileOf, trimmed, typedWith, untouched, withOne, wordsOf } from './machine-setup-form.js';
+import { ROLES, asInFile, profileOf, trimmed, typedWith, untouched, withOne } from './machine-setup-form.js';
 
 /** @typedef {import('./machine-setup.js').Setup} Setup */
 /** @typedef {import('./machine-setup.js').FileProfile} FileProfile */
@@ -12,39 +12,24 @@ import { ROLES, asInFile, isAlike, limitOf, profileOf, trimmed, typedWith, untou
 /** @typedef {import('./machine-setup-form.js').SetupForm} SetupForm */
 /** @typedef {import('./machine-setup-form.js').TypedProfile} TypedProfile */
 
-/** What a person typed, or, where that is what the file said, what it says now. @template T @param {T} mine @param {T} old @param {T} next @returns {T} */
-const pick = (mine, old, next) => (JSON.stringify(mine) === JSON.stringify(old) ? next : mine);
+/** Whether two things say the same, also of what only the file can change. @template T @param {T} one @param {T} other */
+const isSame = (one, other) => JSON.stringify(one) === JSON.stringify(other);
 
-/** @param {FileProfile | null} profile @param {Role} role */
-const isTimed = (profile, role) => profile?.[role]?.isTimed ?? false;
+/** What a person typed, or, where that is what the file said, what it says now. @template T @param {T} mine @param {T} old @param {T} next @returns {T} */
+const pick = (mine, old, next) => (isSame(mine, old) ? next : mine);
 
 /**
- * Whether two profiles of files are there and say the same, also of which agents have a time limit.
- * @param {FileProfile | null} one
- * @param {FileProfile | null} other
+ * Whether two profiles are there and name the same agents.
+ * @param {Pick<FileProfile, Role> | null} one
+ * @param {Pick<FileProfile, Role> | null} other
  */
-const saysSame = (one, other) => one !== null && other !== null
-  && ROLES.every((role) => isAlike(one[role], other[role]) && isTimed(one, role) === isTimed(other, role));
+const saysSame = (one, other) => one !== null && other !== null && ROLES.every((role) => isSame(one[role], other[role]));
 
 /** The profile of a file that this one is made of. @param {TypedProfile} profile @param {Setup} setup */
 const originOf = ({ was }, setup) => (was === null ? null : profileOf(was, setup));
 
-/**
- * Whether a profile of a file has the agent that the typed one makes of the file `before`.
- * @param {FileProfile} there
- * @param {TypedProfile} typed
- * @param {Role} role
- * @param {Setup} before
- */
-const hasAgentOf = (there, typed, role, before) => isAlike(typed[role], there[role])
-  && (limitOf(typed, role, before) !== null) === isTimed(there, role);
-
-/** Whether a profile that has its name still names the agent it named. @param {TypedProfile} profile @param {Role} role @param {Setup} before */
-const isKept = (profile, role, before) => profile.name === profile.was
-  && isAlike(profile[role], originOf(profile, before)?.[role] ?? null);
-
 /** Whether nothing was typed of a profile. @param {TypedProfile} profile @param {Setup} before */
-const isUntouched = (profile, before) => ROLES.every((role) => isKept(profile, role, before));
+const isUntouched = (profile, before) => profile.name === profile.was && saysSame(profile, originOf(profile, before));
 
 /**
  * The profiles as the person has them once the file changed. One that only the file had stays as the file
@@ -64,7 +49,7 @@ function profilesMoved(typed, before, now) {
   const isGiven = (profile) => {
     const there = profileOf(profile.name, now);
     return there !== null && profile.name !== profile.was && isNews(profile.name)
-      && (saysSame(there, originOf(profile, before)) || ROLES.every((role) => hasAgentOf(there, profile, role, before)));
+      && (saysSame(there, originOf(profile, before)) || saysSame(there, profile));
   };
   /** Whether what it is made of is under its old name no more. @param {TypedProfile} profile */
   const isGone = ({ was }) => was !== null && (profileOf(was, now) === null || typed.some((one) => one.name === was && isGiven(one)));
@@ -82,7 +67,7 @@ function profilesMoved(typed, before, now) {
       return isUntouched(profile, before) ? [] : [{ ...profile, was: null }];
     }
     /** @param {Role} role */
-    const roleNow = (role) => pick(profile[role], wordsOf(originOf(profile, before)?.[role] ?? null), wordsOf(next[role]));
+    const roleNow = (role) => pick(profile[role], originOf(profile, before)?.[role] ?? null, next[role]);
     return [{ ...profile, implementer: roleNow('implementer'), reviewer: roleNow('reviewer') }];
   };
   /** @type {readonly TypedProfile[]} */
@@ -116,7 +101,7 @@ export function movedTo(form, standing) {
       reviewer: pick(typed.reviewer, was.reviewer, is.reviewer),
       profiles: profilesMoved(typed.profiles, before, now),
       pipeline: pick(typed.pipeline, was.pipeline, is.pipeline),
-      base: is.base === null ? null : pick(typed.base, was.base, is.base),
+      base: pick(typed.base, was.base, is.base),
       prefix: pick(typed.prefix, was.prefix, is.prefix),
       describes: fills || pick(typed.describes, was.describes, is.describes),
       drafts: pick(typed.drafts, was.drafts, is.drafts),
@@ -124,29 +109,4 @@ export function movedTo(form, standing) {
       own: pick(typed.own, was.own, is.own),
     }, {}),
   };
-}
-
-/**
- * Whether a file says all that a person typed, whoever wrote it there. A form that asks for nothing more does
- * not tell it: a base that was typed is not asked for where only the file can change it by now.
- * @param {SetupForm} form
- * @param {import('./machine-setup.js').Standing} standing how the file stands now
- */
-export function saysAllOf(form, standing) {
-  const { setup: before } = form.standing;
-  const { setup: now } = standing;
-  const typed = trimmed(form.typed);
-  const { profiles, own, ...mine } = typed;
-  const [was, is] = [untouched(before), untouched(now)];
-  /** @param {keyof typeof mine | 'own'} place */
-  const isSaid = (place) => [was, is].some((said) => JSON.stringify(typed[place]) === JSON.stringify(said[place]));
-  /** @param {TypedProfile} profile */
-  const isThere = (profile) => {
-    const there = profileOf(profile.name, now);
-    return there !== null && ROLES.every((role) => isKept(profile, role, before) || hasAgentOf(there, profile, role, before));
-  };
-  const places = /** @type {(keyof typeof mine)[]} */ (Object.keys(mine));
-  return places.every(isSaid)
-    && (typed.template !== 'own' || isSaid('own'))
-    && profiles.every((profile) => isUntouched(profile, before) || isThere(profile));
 }

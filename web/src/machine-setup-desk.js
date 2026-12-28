@@ -12,7 +12,8 @@
 import { SESSION_ENDED } from './kanban-outcomes.js';
 import { askMachine } from './machine-ask.js';
 import { asksNothing, formOf, placeOf, stopOf, wantedOf } from './machine-setup-form.js';
-import { movedTo, saysAllOf } from './machine-setup-moved.js';
+import { movedTo } from './machine-setup-moved.js';
+import { fileSays } from './machine-setup-words.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./machine-setup.js').SetupAnswer} SetupAnswer */
@@ -90,7 +91,7 @@ function cameTo({ form, key }, standing) {
   if (!asksNothing(moved)) {
     return { form: moved, unsaved: { is: 'moved' } };
   }
-  return saysAllOf(form, standing) ? 'saved' : { form: moved, unsaved: { is: 'rest_in_file' } };
+  return fileSays(moved).size === 0 ? 'saved' : { form: moved, unsaved: { is: 'rest_in_file' } };
 }
 
 /** @param {Sent} sent @param {SetupAnswer} answer @returns {Came} */

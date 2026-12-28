@@ -2,7 +2,7 @@
 /** What the runs of a machine publish: what a pull request looks like, the branches, and the steps to it. */
 
 import { Group, Notes, PickSpot, TextSpot, TickSpot, idAt, told } from './machine-setup-fields.js';
-import { leftWithout, typedWith } from './machine-setup-form.js';
+import { leftWithout, typedWith, withBranch } from './machine-setup-form.js';
 import { TEMPLATES } from './machine-setup-words.js';
 import { h } from './preact.js';
 
@@ -96,22 +96,30 @@ const where = (remote) => (remote === null
   ? 'A branch of the checkout itself, on no remote.'
   : `On the remote ${remote}, which only the file changes.`);
 
+/** The base that only the file can change, beside the branch that was typed before it was so. @param {{ filling: Filling }} props */
+const FixedBase = ({ filling }) => {
+  const { base } = filling.form.typed;
+  return base.kind === 'branch'
+    ? [h('p', { class: 'hint', key: 'typed' }, `You typed ${base.branch} as the branch that the work begins from.`), h(Notes, { filling, place: 'base', key: 'notes' })]
+    : h('p', { class: 'hint' }, 'What the work begins from is written in the file in a way that only the file can change.');
+};
+
 /** The branches of the runs. @param {{ filling: Filling }} props */
 export const Branches = ({ filling }) => {
   const { form: { typed, standing: { setup: { base } } }, type } = filling;
   return h(
     Group,
     { title: 'Branches' },
-    typed.base === null || base.kind !== 'branch'
-      ? h('p', { class: 'hint' }, 'What the work begins from is written in the file in a way that only the file can change.')
-      : h(TextSpot, {
+    typed.base.kind === 'branch' && base.kind === 'branch'
+      ? h(TextSpot, {
         filling,
         place: 'base',
         label: 'Work begins from',
         hint: `${where(base.remote)} Pull requests go into it.`,
-        value: typed.base,
-        type: (next) => type((now) => typedWith(now, { base: next })),
-      }),
+        value: typed.base.branch,
+        type: (next) => type((now) => withBranch(now, next)),
+      })
+      : h(FixedBase, { filling }),
     h(TextSpot, {
       filling,
       place: 'branch_prefix',

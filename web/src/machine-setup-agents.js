@@ -4,7 +4,7 @@
 import { UNKNOWN_PROGRAM } from './machine-setup.js';
 import { Group, Notes, PickSpot, TextSpot, idAt, told } from './machine-setup-fields.js';
 import {
-  ROLES, effortsOf, inProgram, limitOf, roleNamed, typedWith, withCopyOf, withNewProfile, withProfile, withoutProfile,
+  ROLES, begunAgent, effortsOf, inProgram, limitOf, typedWith, withCopyOf, withNewProfile, withProfile, withoutProfile,
 } from './machine-setup-form.js';
 import { UNKNOWN, agentSaid } from './machine-setup-words.js';
 import { isFocusLost } from './focus-lost.js';
@@ -13,7 +13,7 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 /** @typedef {import('./machine-setup-fields.js').Filling} Filling */
 /** @typedef {import('./machine-setup-form.js').Role} Role */
 /** @typedef {import('./machine-setup-form.js').TypedProfile} TypedProfile */
-/** @typedef {import('./machine-setup.js').SetAgent} SetAgent */
+/** @typedef {import('./machine-setup.js').FileAgent} FileAgent */
 
 /** The most profiles a machine names. */
 const MOST = 20;
@@ -38,11 +38,11 @@ const LIMITS = Object.freeze({
  * @param {{
  *   filling: Filling,
  *   place: string,
- *   agent: SetAgent,
+ *   agent: FileAgent,
  *   none: string,
  *   usual?: string,
  *   limit: keyof typeof LIMITS | null,
- *   type: (agent: SetAgent) => void,
+ *   type: (agent: FileAgent) => void,
  * }} props `none` words an agent that names no program, `usual` is the program it has then, and `limit`
  *   is whose time limit it works by
  */
@@ -112,7 +112,7 @@ const ProfileRole = ({ filling, profile, role }) => {
         onInput: (/** @type {Event} */ { currentTarget }) => {
           if (currentTarget instanceof HTMLInputElement) {
             const { checked } = currentTarget;
-            type((now) => withProfile(now, profile.key, { [role]: roleNamed(checked) }));
+            type((now) => withProfile(now, profile.key, { [role]: checked ? begunAgent(profile, role, setup) : null }));
           }
         },
       }),
@@ -196,7 +196,7 @@ function Profile({ filling, profile, isNew, copy, drop }) {
 
 /** @param {{ filling: Filling }} props */
 function ProfileList({ filling }) {
-  const { typed } = filling.form;
+  const { typed, standing: { setup } } = filling.form;
   const { profiles } = typed;
   const [begun, setBegun] = useState(/** @type {readonly string[]} */ ([]));
   const add = useRef(/** @type {HTMLButtonElement | null} */ (null));
@@ -240,7 +240,7 @@ function ProfileList({ filling }) {
       },
     }))),
     h(Notes, { filling, place: 'profiles' }),
-    h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn btn--small', ref: add, disabled: isFull, onClick: () => begin(withNewProfile(typed)) }, 'Add a profile')),
+    h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn btn--small', ref: add, disabled: isFull, onClick: () => begin(withNewProfile(typed, setup)) }, 'Add a profile')),
     isFull ? h('p', { class: 'hint' }, `A machine names ${MOST} at most.`) : null,
   );
 }

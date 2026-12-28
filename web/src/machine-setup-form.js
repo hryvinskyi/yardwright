@@ -11,6 +11,7 @@ import { UNKNOWN_PROGRAM } from './machine-setup.js';
 
 /** @typedef {import('./machine-setup.js').SetAgent} SetAgent */
 /** @typedef {import('./machine-setup.js').FileAgent} FileAgent */
+/** @typedef {import('./machine-setup.js').Base} Base */
 /** @typedef {import('./machine-setup.js').FileProfile} FileProfile */
 /** @typedef {import('./machine-setup.js').Setup} Setup */
 /** @typedef {import('./machine-setup.js').Standing} Standing */
@@ -24,17 +25,18 @@ export const ROLES = Object.freeze(/** @type {const} */ (['implementer', 'review
 /**
  * A profile as it is typed; `was` is the one of the file it is made of, `null` for a new one, and a role
  * that is `null` stays as it is without the profile.
- * @typedef {{ key: string, was: string | null, name: string, implementer: SetAgent | null, reviewer: SetAgent | null }} TypedProfile
+ * @typedef {{ key: string, was: string | null, name: string, implementer: FileAgent | null, reviewer: FileAgent | null }} TypedProfile
  */
 
 /**
- * What a person typed. What the file says is there as it says it, `null` where it cannot be changed here.
+ * What a person typed. What the file says is there as it says it, `null` where it cannot be used. What only
+ * the file can change stands as the person saw it: the time limit of an agent, and where the base lies.
  * @typedef {object} Typed
- * @property {SetAgent} implementer
- * @property {SetAgent} reviewer
+ * @property {FileAgent} implementer
+ * @property {FileAgent} reviewer
  * @property {readonly TypedProfile[]} profiles
  * @property {string | null} pipeline
- * @property {string | null} base the branch
+ * @property {Base} base
  * @property {string} prefix
  * @property {boolean} describes
  * @property {boolean} drafts
@@ -55,12 +57,12 @@ const NOBODY = Object.freeze({ program: '', model: '', effort: '' });
 const words = ({ program, model, effort }) => ({ program, model, effort });
 
 /** An agent, if there is one, without what else the file says of it. @param {SetAgent | null} agent */
-export const wordsOf = (agent) => (agent === null ? null : words(agent));
+const wordsOf = (agent) => (agent === null ? null : words(agent));
 
 /** Whether two agents, or two that are not there, are named alike. @param {SetAgent | null} one @param {SetAgent | null} other */
 export const isAlike = (one, other) => JSON.stringify(wordsOf(one)) === JSON.stringify(wordsOf(other));
 
-/** The branch that work begins from; `null` where only the file can change it. @param {import('./machine-setup.js').Base} base */
+/** The branch that work begins from; `null` where only the file can change it. @param {Base} base */
 export const branchOf = (base) => (base.kind === 'branch' ? base.branch : null);
 
 /** The profile the file has by that name. @param {string} name @param {Setup} setup */
@@ -78,7 +80,7 @@ const nextKey = (profiles) => `p${Math.max(0, ...profiles.map(({ key }) => Numbe
 export const withOne = (profiles, profile) => [...profiles, { key: nextKey(profiles), ...profile }];
 
 /** A profile of which nothing was typed. @param {FileProfile} profile @returns {Omit<TypedProfile, 'key'>} */
-export const asInFile = ({ name, implementer, reviewer }) => ({ was: name, name, implementer: wordsOf(implementer), reviewer: wordsOf(reviewer) });
+export const asInFile = ({ name, implementer, reviewer }) => ({ was: name, name, implementer, reviewer });
 
 /**
  * A text of several lines as it is compared and sent. The machine leaves a byte order mark at its
@@ -89,11 +91,11 @@ export const textOf = (text) => text?.replaceAll('\r\n', '\n').trim() ?? null;
 
 /** What a form says that nothing was typed into. @param {Setup} setup @returns {Typed} */
 export const untouched = (setup) => ({
-  implementer: words(setup.implementer),
-  reviewer: words(setup.reviewer),
+  implementer: setup.implementer,
+  reviewer: setup.reviewer,
   profiles: setup.profiles.reduce((all, one) => withOne(all, asInFile(one)), /** @type {readonly TypedProfile[]} */ ([])),
   pipeline: setup.pipeline,
-  base: branchOf(setup.base),
+  base: setup.base,
   prefix: setup.prefix,
   describes: setup.describes,
   drafts: setup.drafts,
@@ -116,14 +118,30 @@ export const typedWith = (typed, change) => {
   return next.describes ? next : { ...next, template: 'none' };
 };
 
+/** What was typed, with work that begins from another branch. @param {Typed} typed @param {string} branch @returns {Typed} */
+export const withBranch = (typed, branch) => (typed.base.kind === 'branch' ? typedWith(typed, { base: { ...typed.base, branch } }) : typed);
+
 /** @param {Typed} typed @param {string} key @param {Partial<Omit<TypedProfile, 'key'>>} change @returns {Typed} */
 export const withProfile = (typed, key, change) => typedWith(typed, {
   profiles: typed.profiles.map((one) => (one.key === key ? { ...one, ...change } : one)),
 });
 
-/** A new profile, whose name the person gives it. @param {Typed} typed @returns {Typed} */
-export const withNewProfile = (typed) => typedWith(typed, {
-  profiles: withOne(typed.profiles, { was: null, name: '', implementer: { ...NOBODY }, reviewer: null }),
+/** What the file says of a role of the profile that this one is made of. @param {Pick<TypedProfile, 'was'>} profile @param {Role} role @param {Setup} setup @returns {FileAgent | null} */
+const inFile = ({ was }, role, setup) => (was === null ? null : profileOf(was, setup)?.[role] ?? null);
+
+/**
+ * An agent that a profile begins to name. It has the time limit the file sets for it there already, or else
+ * that of the usual one.
+ * @param {Pick<TypedProfile, 'was'>} profile
+ * @param {Role} role
+ * @param {Setup} setup
+ * @returns {FileAgent}
+ */
+export const begunAgent = (profile, role, setup) => ({ ...NOBODY, isTimed: (inFile(profile, role, setup) ?? setup[role]).isTimed });
+
+/** A new profile, whose name the person gives it. @param {Typed} typed @param {Setup} setup @returns {Typed} */
+export const withNewProfile = (typed, setup) => typedWith(typed, {
+  profiles: withOne(typed.profiles, { was: null, name: '', implementer: begunAgent({ was: null }, 'implementer', setup), reviewer: null }),
 });
 
 /** A profile that is made of the one with `key`, with all that the file says of that one. @param {Typed} typed @param {string} key @returns {Typed} */
@@ -137,12 +155,6 @@ export const withCopyOf = (typed, key) => {
 
 /** @param {Typed} typed @param {string} key @returns {Typed} */
 export const withoutProfile = (typed, key) => typedWith(typed, { profiles: typed.profiles.filter((one) => one.key !== key) });
-
-/** The agent a role gets from a profile, or, when it leaves the role, none. @param {boolean} names */
-export const roleNamed = (names) => (names ? { ...NOBODY } : null);
-
-/** What the file says of a role of the profile that this one is made of. @param {TypedProfile} profile @param {Role} role @param {Setup} setup @returns {FileAgent | null} */
-const inFile = ({ was }, role, setup) => (was === null ? null : profileOf(was, setup)?.[role] ?? null);
 
 /**
  * Whose time limit of the file an agent of a profile works by: its own, or, once the profile begins to
@@ -163,8 +175,8 @@ export const limitOf = (profile, role, setup) => {
   return setup[role].isTimed ? 'usual' : null;
 };
 
-/** An agent without the blank space around its words. @param {SetAgent} agent @returns {SetAgent} */
-const tidyAgent = ({ program, model, effort }) => ({ program, model: model.trim(), effort });
+/** An agent without the blank space around its words. @param {FileAgent} agent @returns {FileAgent} */
+const tidyAgent = (agent) => ({ ...agent, model: agent.model.trim() });
 
 /**
  * What was typed without the blank space around the words, which the machine takes for nothing.
@@ -181,7 +193,7 @@ export const trimmed = (typed) => ({
     implementer: profile.implementer === null ? null : tidyAgent(profile.implementer),
     reviewer: profile.reviewer === null ? null : tidyAgent(profile.reviewer),
   })),
-  base: typed.base?.trim() ?? null,
+  base: typed.base.kind === 'branch' ? { ...typed.base, branch: typed.base.branch.trim() } : typed.base,
   prefix: typed.prefix.trim(),
   own: textOf(typed.own),
 });
@@ -205,6 +217,7 @@ const roleAsked = (profile, role, setup) => {
 /** What is asked of the machine, as the request writes it. @param {SetupForm} form */
 export function wantedOf({ standing: { setup }, typed }) {
   const { implementer, reviewer, profiles, pipeline, base, prefix, describes, drafts, template, own } = trimmed(typed);
+  const [branch, set] = [branchOf(base), branchOf(setup.base)];
   return {
     implementer: isAlike(setup.implementer, implementer) ? null : draftOf(implementer),
     reviewer: isAlike(setup.reviewer, reviewer) ? null : draftOf(reviewer),
@@ -215,7 +228,7 @@ export function wantedOf({ standing: { setup }, typed }) {
       reviewer: roleAsked(profile, 'reviewer', setup),
     })),
     pipeline: pipeline === setup.pipeline ? null : pipeline,
-    base: base === branchOf(setup.base) ? null : base,
+    base: set === null || branch === set ? null : branch,
     branch_prefix: given(prefix),
     pull_request: { describe: describes, draft: drafts, template, own_template: template !== 'own' || own === textOf(setup.own) ? null : own },
   };
@@ -275,16 +288,17 @@ export function effortsOf(programs, named, usual = '') {
 /**
  * An agent told to work in another program: a model is one of its program, and so is how much it reasons
  * where the other cannot be told that.
- * @param {SetAgent} agent
+ * @param {FileAgent} agent
  * @param {string} program
  * @param {readonly Program[]} programs
  * @param {string} [usual]
- * @returns {SetAgent}
+ * @returns {FileAgent}
  */
-export const inProgram = ({ effort }, program, programs, usual) => ({
+export const inProgram = (agent, program, programs, usual) => ({
+  ...agent,
   program,
   model: '',
-  effort: effortsOf(programs, program, usual).includes(effort) ? effort : '',
+  effort: effortsOf(programs, program, usual).includes(agent.effort) ? agent.effort : '',
 });
 
 /**
@@ -297,7 +311,7 @@ export const isNewToOlder = ({ standing: { setup }, typed }) => (typed.prefix.tr
 export const leftWithout = ({ standing: { setup, described }, typed }) => (setup.describes && !typed.describes ? described : []);
 
 /** The places of an agent of the form. @param {string} role @param {SetAgent | null} agent */
-const agentPlaces = (role, agent) => (agent === null ? [] : [role, ...Object.keys(agent).map((word) => `${role}.${word}`)]);
+const agentPlaces = (role, agent) => (agent === null ? [] : [role, ...Object.keys(words(agent)).map((word) => `${role}.${word}`)]);
 
 /** The places that a form shows, so that what is said of any other finds somewhere to be read. @param {Typed} typed @returns {readonly string[]} */
 export const placesOf = (typed) => [
@@ -308,7 +322,7 @@ export const placesOf = (typed) => [
     ...ROLES.flatMap((role) => agentPlaces(`${profile.key}.${role}`, profile[role])),
   ]),
   ...(typed.pipeline === null ? [] : ['pipeline']),
-  ...(typed.base === null ? [] : ['base']),
+  ...(typed.base.kind === 'branch' ? ['base'] : []),
   'branch_prefix',
   'pull_request.describe',
   'pull_request.draft',

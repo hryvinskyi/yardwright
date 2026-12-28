@@ -77,7 +77,7 @@ const NotSaved = ({ unsaved, isShown }) => {
     case 'moved':
       return h(Refusal, { why: 'Not saved. The file changed after you opened it. What it says now stands beside what you typed: look it over, then save again.' });
     case 'rest_in_file':
-      return h(Refusal, { why: 'Not saved. The file changed after you opened it. It says what you typed, except for what only the file can change: the time limit of an agent, or the base. Look it over there, then close this form.' });
+      return h(Refusal, { why: 'Not saved. The file changed after you opened it. What still differs stands beside what you typed, and only the file can change it. Look it over, then press Cancel.' });
     case 'lost':
       return h(Refusal, { why: 'Not saved. The machine did not get the change. Save again.' });
     case 'runs_at_work': {

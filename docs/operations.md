@@ -1109,7 +1109,7 @@ timeouts, the remote of the base, and which label leads to which pipeline.
   keep what they began with. `describe` is the exception, as told below.
 - **When somebody else changed the file meanwhile**, nothing is written. The form keeps what you typed and shows beside it
   what the file says now. Look it over and save again. When all that still differs can be changed only in the file, such
-  as a time limit, the form says so.
+  as a time limit or the remote of the base, the form says so: change it there if you have to, and press *Cancel*.
 - **When no answer comes**, the page asks the machine whether the change was made. As long as it cannot, nothing can be
   typed into the form: see that the machine listens, then press *Look again*. The machine knows the last 16 changes it
   made by `run.toml.changes`, beside `run.toml`: a random name for each, and nothing of what was changed.

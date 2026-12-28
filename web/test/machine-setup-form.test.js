@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  asksNothing, effortsOf, formOf, inProgram, isNewToOlder, leftWithout, limitOf, placeOf, placesOf, roleNamed, stopOf, typedWith, wantedOf, withCopyOf,
+  asksNothing, begunAgent, branchOf, effortsOf, formOf, inProgram, isNewToOlder, leftWithout, limitOf, placeOf, placesOf, stopOf, typedWith, wantedOf, withBranch, withCopyOf,
   withNewProfile, withProfile, withoutProfile,
 } from '../src/machine-setup-form.js';
 import { movedTo } from '../src/machine-setup-moved.js';
@@ -42,10 +42,9 @@ test('what nobody touched is asked to stay, also what the page cannot say', () =
 });
 
 test('each field that was typed is asked for, and an empty one names nothing', () => {
-  const form = typing(formOf(standing()), (typed) => typedWith(typed, {
-    implementer: { program: 'beta', model: ' beta-2 ', effort: '' },
+  const form = typing(formOf(standing()), (typed) => typedWith(withBranch(typed, ' next '), {
+    implementer: { ...typed.implementer, program: 'beta', model: ' beta-2 ', effort: '' },
     pipeline: 'quick',
-    base: ' next ',
     prefix: 'agents ',
     drafts: true,
     template: 'own',
@@ -65,7 +64,7 @@ test('a profile is copied, renamed, changed and deleted, and what stays of it is
   const form = typing(formOf(standing()), (typed) => {
     const copied = withCopyOf(typed, named(typed, 'careful').key);
     const copy = named(copied, '');
-    const changed = withProfile(withProfile(copied, copy.key, { name: 'quick' }), copy.key, { implementer: { program: 'beta', model: '', effort: 'low' } });
+    const changed = withProfile(withProfile(copied, copy.key, { name: 'quick' }), copy.key, { implementer: { program: 'beta', model: '', effort: 'low', isTimed: false } });
     return withoutProfile(withoutProfile(changed, named(changed, 'careful').key), named(changed, 'other').key);
   });
   assert.deepEqual(wantedOf(form).profiles, [
@@ -77,13 +76,13 @@ test('an agent of a profile has the limit the file sets for it, and one the prof
   const { typed, standing: { setup: says } } = formOf(standing({ implementer: agent({ is_timed: true }) }));
   const careful = named(typed, 'careful');
   const copy = { ...careful, key: 'p9', name: 'quick' };
-  const begun = { ...careful, implementer: roleNamed(true) };
+  const begun = { ...careful, implementer: begunAgent(careful, 'implementer', says) };
   assert.deepEqual(
     [limitOf(careful, 'reviewer', says), limitOf(copy, 'reviewer', says), limitOf(careful, 'implementer', says), limitOf(begun, 'implementer', says)],
     ['its', 'its', null, 'usual'],
   );
-  const added = named(withNewProfile(typed), '');
-  assert.deepEqual([limitOf(added, 'implementer', says), limitOf({ ...added, reviewer: roleNamed(true) }, 'reviewer', says)], ['usual', null]);
+  const added = named(withNewProfile(typed, says), '');
+  assert.deepEqual([limitOf(added, 'implementer', says), limitOf({ ...added, reviewer: begunAgent(added, 'reviewer', says) }, 'reviewer', says)], ['usual', null]);
   assert.equal(limitOf(named(typed, 'other'), 'implementer', says), null, 'the file names it without a limit');
 });
 
@@ -96,10 +95,11 @@ test('two profiles that only change places are asked for, though the file would 
 });
 
 test('a new profile names one agent, and a role can be left again', () => {
-  const form = typing(formOf(standing()), (typed) => {
-    const added = withNewProfile(typed);
-    const { key } = named(added, '');
-    return withProfile(added, key, { name: 'new', implementer: roleNamed(false), reviewer: roleNamed(true) });
+  const before = formOf(standing());
+  const form = typing(before, (typed) => {
+    const added = withNewProfile(typed, before.standing.setup);
+    const profile = named(added, '');
+    return withProfile(added, profile.key, { name: 'new', implementer: null, reviewer: begunAgent(profile, 'reviewer', before.standing.setup) });
   });
   assert.deepEqual(wantedOf(form).profiles.at(-1), { name: 'new', was: null, implementer: 'left', reviewer: { agent: { program: null, model: null, effort: null } } });
 });
@@ -108,9 +108,9 @@ test('an agent in a program yw does not know is changed only together with its p
   const form = formOf(standing());
   const { key } = named(form.typed, 'other');
   assert.equal(stopOf(form), null);
-  const slower = typing(form, (typed) => withProfile(typed, key, { implementer: { program: '?', model: 'gamma-2', effort: '' } }));
+  const slower = typing(form, (typed) => withProfile(typed, key, { implementer: { program: '?', model: 'gamma-2', effort: '', isTimed: false } }));
   assert.equal(stopOf(slower)?.place, `${key}.implementer.program`);
-  const chosen = typing(form, (typed) => withProfile(typed, key, { implementer: { program: 'beta', model: 'gamma-2', effort: '' } }));
+  const chosen = typing(form, (typed) => withProfile(typed, key, { implementer: { program: 'beta', model: 'gamma-2', effort: '', isTimed: false } }));
   assert.equal(stopOf(chosen), null);
 });
 
@@ -134,7 +134,7 @@ test('nothing is left to ask for once somebody else had the file say what was ty
 test('blank space around a word that nobody changed does not stand over what somebody else wrote there', () => {
   const form = typing(formOf(standing()), (typed) => {
     const { key, implementer } = named(typed, 'other');
-    return withProfile(typedWith(typed, { base: 'main ', implementer: { ...typed.implementer, model: 'alpha-large ' } }), key, {
+    return withProfile(typedWith(withBranch(typed, 'main '), { implementer: { ...typed.implementer, model: 'alpha-large ' } }), key, {
       implementer: implementer === null ? null : { ...implementer, model: ' gamma-1' },
     });
   });
@@ -150,9 +150,9 @@ test('blank space around a word that nobody changed does not stand over what som
 
 test('when the file changed, what was typed stays, the rest follows the file, and the file is quoted beside each difference', () => {
   const before = typing(formOf(standing()), (typed) => withProfile(
-    typedWith(typed, { base: 'next', reviewer: { program: 'beta', model: '', effort: '' } }),
+    typedWith(withBranch(typed, 'next'), { reviewer: { ...typed.reviewer, program: 'beta' } }),
     named(typed, 'careful').key,
-    { implementer: { program: 'alpha', model: '', effort: '' } },
+    { implementer: { program: 'alpha', model: '', effort: '', isTimed: false } },
   ));
   assert.equal(fileSays(before).size, 0);
   const { careful } = setup().profiles;
@@ -161,7 +161,7 @@ test('when the file changed, what was typed stays, the rest follows the file, an
     branch_prefix: 'agents',
     profiles: { careful: { ...careful, reviewer: agent({ program: { named: 'alpha' } }) }, late: careful },
   }));
-  assert.equal(moved.typed.base, 'next');
+  assert.equal(branchOf(moved.typed.base), 'next');
   assert.equal(moved.typed.prefix, 'agents');
   assert.deepEqual(moved.typed.profiles.map(({ name }) => name), ['careful', 'late']);
   const { key, implementer, reviewer } = named(moved.typed, 'careful');
@@ -251,17 +251,17 @@ test('a name is asked for where its profile says what it said before, though ano
 
 test('a template that begins with a mark no reader sees is not taken for one that was typed', () => {
   const look = { describe: true, draft: false, template: 'own', own_template: { text: '\uFEFFSummary' } };
-  const form = typing(formOf(standing({ pull_request: look })), (typed) => typedWith(typed, { base: 'next' }));
+  const form = typing(formOf(standing({ pull_request: look })), (typed) => withBranch(typed, 'next'));
   assert.equal(wantedOf(form).pull_request.own_template, null);
   const moved = movedTo(form, standing({ pull_request: { ...look, own_template: { text: 'Theirs' } } }));
   assert.equal(moved.typed.own, 'Theirs');
   assert.equal(fileSays(movedTo(form, standing({ pull_request: look, branch_prefix: 'agents' }))).size, 1);
 });
 
-test('a base that only the file can change now is not asked for', () => {
-  const form = typing(formOf(standing()), (typed) => typedWith(typed, { base: 'release/2' }));
+test('a base that only the file can change now is not asked for, and what was typed there stays', () => {
+  const form = typing(formOf(standing()), (typed) => withBranch(typed, 'release/2'));
   const moved = movedTo(form, standing({ base: 'in_file' }));
-  assert.deepEqual([moved.typed.base, wantedOf(moved).base, asksNothing(moved)], [null, null, true]);
+  assert.deepEqual([branchOf(moved.typed.base), wantedOf(moved).base, asksNothing(moved)], ['release/2', null, true]);
 });
 
 test('a template the person chose or wrote keeps the text it fills on, and the file is quoted beside both', () => {
@@ -303,9 +303,9 @@ test('an agent is offered the reasoning of its program, and of every one the mac
 
 test('an agent put to another program keeps no model, and its reasoning only where the other can be told it', () => {
   const { programs } = standing();
-  const agent = { program: 'alpha', model: 'alpha-large', effort: 'high' };
-  assert.deepEqual(inProgram(agent, 'beta', programs), { program: 'beta', model: '', effort: 'high' });
-  assert.deepEqual(inProgram({ ...agent, effort: 'most' }, 'beta', programs), { program: 'beta', model: '', effort: '' });
+  const agent = { program: 'alpha', model: 'alpha-large', effort: 'high', isTimed: true };
+  assert.deepEqual(inProgram(agent, 'beta', programs), { program: 'beta', model: '', effort: 'high', isTimed: true });
+  assert.deepEqual(inProgram({ ...agent, effort: 'most' }, 'beta', programs), { program: 'beta', model: '', effort: '', isTimed: true });
 });
 
 test('a file that begins to say what an older yw does not know is told', () => {
