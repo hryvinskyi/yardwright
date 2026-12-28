@@ -70,9 +70,9 @@ fn base(
     let named = catalogue.remotes.beside(&now, branch);
     let named = named.map_err(|error| refused(&error))?;
     let is_read_so = branch_of(&reading::base(&named, &catalogue.remotes)) == Some(branch);
-    if reading::is_no_branch(branch) || !is_read_so {
+    if !is_read_so {
         return Err(refused(
-            &"name a branch alone: without its remote, and not as HEAD, refs/… or a commit",
+            &"name a branch alone: without its remote, and not as a commit can be called",
         ));
     }
     Ok(Some(named))

@@ -4,24 +4,41 @@ use std::collections::BTreeSet;
 
 use thiserror::Error;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 
 /// The remotes of a checkout, by their names.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Remotes(BTreeSet<String>);
 
-/// Why a branch cannot be the base in place of another: the work would go elsewhere.
+/// Why a branch cannot be the base in place of another.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error(
-    "'{branch}' is a branch of the remote {remote} here, and the work of runs goes to {goes_to}"
-)]
-pub struct OtherRemote {
-    /// The branch.
-    pub branch: BranchName,
-    /// The remote its name leads to.
-    pub remote: String,
-    /// The remote the work goes to.
-    pub goes_to: String,
+pub enum NotBeside {
+    /// The work would go elsewhere.
+    #[error(
+        "'{branch}' is a branch of the remote {remote} here, and the work of runs goes to {goes_to}"
+    )]
+    OtherRemote {
+        /// The branch.
+        branch: BranchName,
+        /// The remote its name leads to.
+        remote: String,
+        /// The remote the work goes to.
+        goes_to: String,
+    },
+    /// Git takes the name for something else, or finds nothing by it.
+    #[error(
+        "there is no branch by the name '{0}' alone: name one without its remote, and not as HEAD, refs/… or a commit"
+    )]
+    NoBranch(BranchName),
+}
+
+/// Whether Git takes this `name` for something else than a branch, on a remote too. The whole name of a
+/// commit is always that commit; what can be the short one of a commit can name a branch as well.
+pub(crate) fn is_no_branch(name: &BranchName) -> bool {
+    let name = name.as_str();
+    let is_commit = matches!(name.len(), 40 | 64) && CommitSha::parse(name).is_ok();
+    is_commit || name == "HEAD" || name.starts_with("refs/")
 }
 
 /// The remote that work against a base is pushed to: the one the base is a branch of, else `origin`.
@@ -46,9 +63,14 @@ impl Remotes {
     /// The branch `branch` where `base` is one: of the same remote, or of the checkout itself.
     ///
     /// # Errors
-    /// [`OtherRemote`] when work against it would go to another remote than work against `base`.
-    pub fn beside(&self, base: &str, branch: &BranchName) -> Result<String, OtherRemote> {
+    /// [`NotBeside`] when work against it would go to another remote than work against `base`, and when
+    /// no branch has such a name, or it is told with its remote where that is known.
+    pub fn beside(&self, base: &str, branch: &BranchName) -> Result<String, NotBeside> {
         let of = self.split(base).0;
+        let is_told_twice = of.is_some() && self.split(branch.as_str()).0 == of;
+        if is_told_twice || is_no_branch(branch) {
+            return Err(NotBeside::NoBranch(branch.clone()));
+        }
         let named = of
             .as_ref()
             .map_or_else(|| branch.to_string(), |remote| format!("{remote}/{branch}"));
@@ -56,7 +78,7 @@ impl Remotes {
         if remote == goes_to {
             return Ok(named);
         }
-        Err(OtherRemote {
+        Err(NotBeside::OtherRemote {
             branch: branch.clone(),
             remote,
             goes_to,

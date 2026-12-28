@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { setupDesk } from '../src/machine-setup-desk.js';
-import { typedWith, withProfile } from '../src/machine-setup-form.js';
+import { typedWith, withCopyOf, withNewProfile, withProfile } from '../src/machine-setup-form.js';
 import { machine } from './kanban-sample.js';
 import { LISTENER, parsed, setup, standing, stands } from './machine-setup-sample.js';
 
@@ -195,9 +195,10 @@ test('profiles that changed places are neither told to be saved nor changed back
     [unlike, refusedFor({ profiles: swapped, ...next }), 'moved', [['slow', 'slow'], ['careful', 'careful']]],
     // that it was not,
     [unlike, silentThen({ profiles: unlike, ...next }), 'moved', swap],
-    // or nothing, once somebody changed the profiles too.
+    // or nothing, once somebody changed the profiles too: a machine whose answer was lost made the change
+    // before it was asked again.
     [unlike, silentThen({ profiles: { careful, slow: careful } }), 'untold', own],
-    [unlike, refusedFor({ profiles: { careful, slow: careful } }), 'moved', swap],
+    [unlike, refusedFor({ profiles: { careful, slow: careful } }), 'untold', own],
   ])) {
     const at = desk(answers({ stands: stands({ profiles: before }) }), ...turns);
     await at.one.open(MACHINE);
@@ -205,6 +206,31 @@ test('profiles that changed places are neither told to be saved nor changed back
     await at.one.save(LISTENER);
     const said = at.one.isSaved(LISTENER) ? ['saved', null] : [at.form().unsaved?.is, names(at)];
     assert.deepEqual(said, [came, asked]);
+  }
+});
+
+test('the names in the file tell whether profiles were made, whoever changed one of them meanwhile', async () => {
+  const { careful, other } = setup().profiles;
+  const later = { digest: 'b'.repeat(64) };
+  /** @typedef {import('../src/machine-setup-form.js').Typed} Typed */
+  const added = (/** @type {Typed} */ typed) => withProfile(withNewProfile(typed), 'p3', { name: 'night' });
+  const copied = (/** @type {Typed} */ typed) => withProfile(withCopyOf(typed, 'p1'), 'p3', { name: 'night' });
+  const passedOn = (/** @type {Typed} */ typed) => withProfile(withProfile(typed, 'p1', { name: 'slow' }), 'p2', { name: 'last' });
+
+  for (const [change, profiles, asked] of /** @type {const} */ ([
+    [added, { careful: other, slow: other }, [['careful', 'careful'], ['slow', 'slow'], ['night', null]]],
+    [copied, { careful: other, slow: other }, [['careful', 'careful'], ['night', 'careful'], ['slow', 'slow']]],
+    [passedOn, { careful, slow: careful }, [['slow', 'careful'], ['last', 'slow']]],
+    [passedOn, { slow: careful, last: careful }, [['slow', 'slow'], ['last', null], ['last', 'last']]],
+    [passedOn, { slow: other, last: other }, [['slow', 'slow'], ['last', 'last']]],
+    // Somebody has made one of the names as well: what was typed cannot be told from it.
+    [passedOn, { careful, slow: other, last: careful }, [['careful', 'careful'], ['last', 'last'], ['slow', 'slow']]],
+  ])) {
+    const at = desk(answers({ stands: stands({ profiles: { careful, slow: other } }) }), SILENT, answers({ stands: stands({ profiles }, later) }));
+    await at.one.open(MACHINE);
+    at.one.type(LISTENER, change);
+    await at.one.save(LISTENER);
+    assert.deepEqual(at.form().form.typed.profiles.map(({ name, was }) => [name, was]), asked);
   }
 });
 

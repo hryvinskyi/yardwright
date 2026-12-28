@@ -25,7 +25,8 @@ mod remotes;
 
 pub use brought_back::{Standing, branch_at};
 pub use opened::Closed;
-pub use remotes::{OtherRemote, Remotes};
+pub(crate) use remotes::is_no_branch;
+pub use remotes::{NotBeside, Remotes};
 
 /// How many branches one item may have from attempts before this one.
 const MOST_ATTEMPTS: u32 = 100;
@@ -63,9 +64,9 @@ pub enum TreeError {
     /// A branch cannot have this name.
     #[error(transparent)]
     Branch(#[from] BranchNameError),
-    /// A branch asked for lies where the work does not go.
+    /// A branch asked for cannot be the base.
     #[error(transparent)]
-    OtherRemote(#[from] OtherRemote),
+    NotBeside(#[from] NotBeside),
     /// The work does not go onto the base without a person: these files conflict.
     #[error("the work conflicts with the base in {}", .0.join(", "))]
     Conflict(Vec<String>),
@@ -96,7 +97,10 @@ impl TreeError {
             Self::Refused { .. } => "git could not complete its work",
             Self::Commit(_) => "git did not identify a valid commit",
             Self::Branch(_) => "the branch name is invalid",
-            Self::OtherRemote(_) => "the branch lies on a remote the work does not go to",
+            Self::NotBeside(NotBeside::OtherRemote { .. }) => {
+                "the branch lies on a remote the work does not go to"
+            }
+            Self::NotBeside(NotBeside::NoBranch(_)) => "there is no branch by that name",
             Self::Conflict(_) => "the work conflicts with the base",
             Self::NoNameLeft(_) => "the run's branch names are already taken",
             Self::WorkChanged(reason) => reason,
@@ -381,10 +385,28 @@ impl Trees {
     /// The branch `branch` where `base` is one: of the same remote, or of the checkout itself.
     ///
     /// # Errors
-    /// [`TreeError`] when git cannot list the remotes, and when work against that branch would go to
-    /// another remote than work against `base`.
+    /// [`TreeError`] when git cannot list the remotes, when work against that branch would go to another
+    /// remote than work against `base`, and when the checkout is to have the branch and does not.
     pub fn beside(&self, base: &str, branch: &BranchName) -> Result<String, TreeError> {
-        Ok(self.remotes()?.beside(base, branch)?)
+        let remotes = self.remotes()?;
+        let named = remotes.beside(base, branch)?;
+        // A remote can have got the branch since it was last asked.
+        if remotes.split(&named).0.is_some() || self.has_branch(branch)? {
+            return Ok(named);
+        }
+        Err(NotBeside::NoBranch(branch.clone()).into())
+    }
+
+    /// Whether Git takes `name` for a branch of the checkout. By a name alone it finds tags, branches of
+    /// remotes and marks of its own as well.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git could not be run.
+    pub fn has_branch(&self, name: &BranchName) -> Result<bool, TreeError> {
+        let asked = ["rev-parse", "--verify", "--quiet", "--symbolic-full-name"];
+        let found = run(&self.checkout, asked.into_iter().chain([name.as_str()]))?;
+        let found = String::from_utf8_lossy(&found.stdout);
+        Ok(found.trim_end() == format!("refs/heads/{name}"))
     }
 
     /// The remote a branch published against `base` is pushed to: the one `base` is a branch of,

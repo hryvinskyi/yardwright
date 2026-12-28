@@ -527,6 +527,8 @@ fn another_base_is_a_branch_of_where_the_work_already_goes() {
         ("main", "20261228"),
         ("origin/main", "HEAD"),
         ("origin/main", "refs/heads/next"),
+        ("origin/main", "origin/next"),
+        ("origin/main", "4ead0c1b2d3e4ead0c1b2d3e4ead0c1b2d3e4ead"),
     ] {
         let refused = to(base, branch).unwrap_err();
         assert!(

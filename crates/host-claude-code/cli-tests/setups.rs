@@ -152,6 +152,16 @@ fn a_machine_shows_how_its_runs_work_and_changes_nothing_it_cannot_put_right() {
     assert!(field["why"].as_str().unwrap().contains("robots"), "{field}");
     assert_eq!(fs::read_to_string(&path).unwrap(), whole);
 
+    // Git finds a commit by this name in the checkout, and it is that of a remote.
+    let of_the_checkout = whole.replace("origin/main", "main");
+    fs::write(&path, &of_the_checkout).unwrap();
+    let refused = change(&browser, |wanted| {
+        wanted["base"] = json!("remotes/origin/main");
+    });
+    assert_eq!(refused["refused"]["field"]["field"], "base", "{refused}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), of_the_checkout);
+    fs::write(&path, whole).unwrap();
+
     let template = path.with_file_name("pull_request.md");
     let notes = lab.root.path().join("notes.md");
     fs::rename(&template, &notes).unwrap();

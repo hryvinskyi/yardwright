@@ -12,11 +12,11 @@ use yw_client::private_file::{self, Principal};
 use yw_domain::run::agents::{AgentProgramName, AgentWord};
 use yw_domain::run::pipeline::MachinePipelines;
 use yw_domain::run::setup::{
-    FieldRefused, OfferedProgram, OwnTemplate, ProgramId, RunSetup, SetPullRequest, SetupAnswer,
-    SetupClosed, SetupDigest, SetupPlace, SetupRefusal, StandingSetup, WantedSetup,
+    FieldRefused, OfferedProgram, OwnTemplate, ProgramId, RunSetup, SetBase, SetPullRequest,
+    SetupAnswer, SetupClosed, SetupDigest, SetupPlace, SetupRefusal, StandingSetup, WantedSetup,
 };
 use yw_run::AgentKind;
-use yw_run_local::{Catalogue, ChangeRefused, RunFile, SetupFile, Trees};
+use yw_run_local::{Catalogue, ChangeRefused, NotBeside, RunFile, SetupFile, Trees};
 
 use super::pipelines::{Offer, is_link};
 use super::settings::{path_of_settings, read_template};
@@ -158,6 +158,7 @@ impl Setups {
             return Ok(stands(&next, catalogue, runs).into());
         }
         self.is_free(&file, &next)?;
+        self.has_base(&file, &next)?;
         runs.go_on(file.setup(), next.setup())?;
         self.write(&file, &next)?;
         Ok(Told {
@@ -217,6 +218,20 @@ impl Setups {
             "there is a branch {branch}, and Git keeps none that begins with {branch}/ beside it"
         );
         Err(FieldRefused::new(SetupPlace::branch_prefix(), &why).into())
+    }
+
+    /// Whether the checkout has the branch that work begins from by `after`. One of a remote is looked for
+    /// when a run begins.
+    fn has_base(&self, before: &SetupFile, after: &SetupFile) -> Result<(), Unchanged> {
+        let (set, wanted) = (&before.setup().base, &after.setup().base);
+        let SetBase::Local(branch) = wanted else {
+            return Ok(());
+        };
+        if set == wanted || self.trees.has_branch(branch).map_err(not_written)? {
+            return Ok(());
+        }
+        let why = NotBeside::NoBranch(branch.clone());
+        Err(FieldRefused::new(SetupPlace::base(), &why).into())
     }
 
     /// Writes what differs. The template comes first: settings that name one before it is there would

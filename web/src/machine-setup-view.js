@@ -137,7 +137,7 @@ function SetupForm({ id, card, desk, listener }) {
     }
   }, []);
   // What had the focus is locked while the form is on its way: it goes on in the field that was refused or
-  // at the button that looks again, or comes back.
+  // at the button that looks again, or comes back. A field can be gone by then, with its profile.
   useLayoutEffect(() => {
     if (busy !== null) {
       return;
@@ -151,10 +151,9 @@ function SetupForm({ id, card, desk, listener }) {
       }
       field.focus();
     } else if (isFocusLost()) {
-      const back = isUnknown ? goesOn.current : from.current;
-      if (back instanceof HTMLElement) {
-        back.focus();
-      }
+      const back = from.current;
+      const isThere = back instanceof HTMLElement && back.isConnected;
+      (isThere && !isUnknown ? back : goesOn.current)?.focus();
     }
     from.current = null;
   }, [busy, unsaved]);

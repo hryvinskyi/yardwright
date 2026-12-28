@@ -159,6 +159,19 @@ test('a refused field of a folded profile is unfolded with its reason, and a pro
   await machine.stop();
 });
 
+test('the focus goes on at Save when the field that had it is gone from the file with its profile', async ({ page, yw }) => {
+  const machine = await setUp(yw.url, yw.adminToken);
+  machine.change = () => ({ refused: { changed: stands(setup({ profiles: {} }), { digest: 'b'.repeat(64) }) } });
+  const form = await openForm(page, yw);
+  await form.getByRole('textbox', { name: 'Work begins from' }).fill('next');
+  await profile(form, 'careful').locator('summary').click();
+  await profile(form, 'careful').getByRole('textbox', { name: 'Name' }).press('Enter');
+  await expect(form.getByRole('alert')).toContainText('The file changed after you opened it.');
+  await expect(profile(form, 'careful')).toHaveCount(0);
+  await expect(form.getByRole('button', { name: 'Save' })).toBeFocused();
+  await machine.stop();
+});
+
 test('why a template that yw cannot read any more is refused is said where its text was', async ({ page, yw }) => {
   const machine = await setUp(yw.url, yw.adminToken);
   const look = { describe: false, draft: false, template: 'none', own_template: 'in_file' };

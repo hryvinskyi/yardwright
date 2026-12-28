@@ -11,7 +11,7 @@ use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::Pipeline;
 use yw_run_local::{
-    GhForge, PipelineChoice, Pipelines, Programs, RunFile, RunSettings, TreeError, Trees,
+    GhForge, NotBeside, PipelineChoice, Pipelines, Programs, RunFile, RunSettings, TreeError, Trees,
 };
 
 use super::super::agents::{Proofs, Unusable, programs};
@@ -98,10 +98,15 @@ impl Means {
         if let Some(base) = base {
             settings.base = trees.beside(&settings.base, base).map_err(|error| {
                 let why = sentence(&error.to_string());
-                if matches!(error, TreeError::OtherRemote(_)) {
-                    return Failure::config("base_of_another_remote", why);
-                }
-                Failure::config("unreadable_remotes", why).telling(sentence(error.diagnostic()))
+                let TreeError::NotBeside(not_beside) = &error else {
+                    let unreadable = Failure::config("unreadable_remotes", why);
+                    return unreadable.telling(sentence(error.diagnostic()));
+                };
+                let code = match not_beside {
+                    NotBeside::OtherRemote { .. } => "base_of_another_remote",
+                    NotBeside::NoBranch(_) => "base_is_no_branch",
+                };
+                Failure::config(code, why)
             })?;
         }
         let destination = destination(&trees, &settings)?;

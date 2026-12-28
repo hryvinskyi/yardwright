@@ -1092,7 +1092,7 @@ While `yw run listen` runs in a checkout, its member changes these settings of i
 | *Tell why the change is made and what it brings* | `describe` |
 | *Template of that text*, *My template* | `template` of `[run.pull_request]`, and the file `.git/yw/pull_request.md` |
 | *Open it as a draft* | `draft` of `[run.pull_request]` |
-| *Work begins from* | `base`: another branch of the same remote |
+| *Work begins from* | `base`: another branch of the same remote, or of the checkout where it names no remote |
 | *Branches of runs begin with* | `branch_prefix` |
 
 Everything else is changed in the file alone: the checks, the commands, the variables, the views, the limits, the

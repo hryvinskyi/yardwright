@@ -54,7 +54,7 @@ pub use settings::{
 };
 pub use setup::{Catalogue, ChangeRefused, SetupFile};
 pub use trees::{
-    Closed, OtherRemote, Remotes, Standing, TreeError, Trees, branch_at, remakes_merges,
+    Closed, NotBeside, Remotes, Standing, TreeError, Trees, branch_at, remakes_merges,
 };
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
 pub use views::{Pictures, Side, ViewFiles};

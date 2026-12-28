@@ -79,11 +79,10 @@ function unasked({ typed }, { code, message, details: { field, why } }) {
  * them: asked for again, a swap that was made would be taken back.
  * @param {SetupForm} form as it was sent
  * @param {import('./machine-setup.js').Standing} standing
- * @param {boolean} isHeard whether the machine answered
  * @returns {Came}
  */
-function cameTo(form, standing, isHeard) {
-  if (isUntold(form, standing, isHeard)) {
+function cameTo(form, standing) {
+  if (isUntold(form, standing)) {
     const { profiles } = untouched(standing.setup);
     return { form: movedTo({ ...form, typed: typedWith(form.typed, { profiles }) }, standing), unsaved: { is: 'untold' } };
   }
@@ -101,7 +100,7 @@ function cameOf(form, answer) {
   const { refusal } = answer;
   switch (refusal.is) {
     case 'changed':
-      return cameTo(form, refusal.standing, true);
+      return cameTo(form, refusal.standing);
     case 'field':
       return { form, unsaved: { is: 'field', place: placeOf(form.typed, refusal.field), why: refusal.why } };
     default:
@@ -225,7 +224,7 @@ export function setupDesk({ send, setup, timer, onChange, onSaved, onSignedOut }
     if (now.standing.digest === form.standing.digest) {
       return { form, unsaved: { is: 'lost' } };
     }
-    return cameTo(form, now.standing, false);
+    return cameTo(form, now.standing);
   };
 
   /**

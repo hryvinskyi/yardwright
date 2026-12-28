@@ -16,7 +16,7 @@ use yw_run::AgentProfile;
 
 use super::Catalogue;
 use crate::settings::{RunFile, SettingsError};
-use crate::trees::Remotes;
+use crate::trees::{Remotes, is_no_branch};
 
 /// How long the agents of each profile may take; `None` for one without a limit.
 pub(super) type Limits = BTreeMap<ProfileName, [Option<Duration>; 2]>;
@@ -92,12 +92,6 @@ fn agent(program: Option<&str>, options: &AgentProfile, catalogue: &Catalogue) -
         effort: word(&options.reasoning_effort),
         is_timed: options.timeout.is_some(),
     }
-}
-
-/// Whether Git takes this `name` for something else than a branch, on a remote too.
-pub(super) fn is_no_branch(name: &BranchName) -> bool {
-    let name = name.as_str();
-    name == "HEAD" || name.starts_with("refs/")
 }
 
 /// The base a file names. A name without a remote can be that of a commit as well.
