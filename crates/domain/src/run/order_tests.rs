@@ -204,6 +204,7 @@ fn listener(digit: &str, id: u128) -> RunListener {
         lacks: std::collections::BTreeSet::new(),
         agents: None,
         pipelines: None,
+        shows_setup: false,
         seen_at: PLACED,
     }
 }
@@ -345,6 +346,7 @@ fn run(member: MemberId, state: RunState, claimed: Option<i64>) -> KeptRun {
         ended_at: state.is_over().then_some(PLACED),
         steps: KeptSteps::default(),
         changed: None,
+        turned_seq: 0,
     }
 }
 

@@ -18,8 +18,9 @@ use crate::fields::item_in_path;
 use crate::http::AppState;
 use crate::ui::notice::{Problem, notice, refused};
 use crate::ui::render::{html, see_other};
+use crate::ui::screen::Screen;
 use crate::ui::session::PageSession;
-use crate::ui::shell::{self, Here, Screen, ShellView};
+use crate::ui::shell::{self, Here, ShellView};
 use crate::ui::signed_page;
 
 #[derive(Template)]

@@ -17,7 +17,7 @@ use super::{Lab, git, lab, report_merge, text, tree};
 mod told_again;
 
 /// The lab with `[run.ci]` as `options` say, asking the forge every second.
-fn watched(run: &str, options: &str) -> Lab {
+pub(super) fn watched(run: &str, options: &str) -> Lab {
     let lab = lab(true);
     let path = lab.api.join(".git/yw/run.toml");
     let settings = fs::read_to_string(&path).unwrap();
@@ -43,7 +43,7 @@ fn published(lab: &Lab, item: &str) -> String {
 }
 
 /// A run of `item` in a process of its own, once it waits for the check on its pull request.
-fn waiting(lab: &Lab, item: &str) -> Child {
+pub(super) fn waiting(lab: &Lab, item: &str) -> Child {
     fs::write(lab.bin.join("ci-slow"), "").unwrap();
     let run = lab
         .process(&["run", item])
@@ -56,7 +56,7 @@ fn waiting(lab: &Lab, item: &str) -> Child {
 }
 
 /// The key of the one run there is.
-fn key_of_the_run(lab: &Lab) -> String {
+pub(super) fn key_of_the_run(lab: &Lab) -> String {
     let status = text(&lab.yw(&["run", "status"]).stdout);
     status.split_whitespace().next().unwrap().to_owned()
 }

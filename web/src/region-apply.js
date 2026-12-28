@@ -7,8 +7,8 @@
  */
 
 import { focusInForm, hasEdits, isFormControl } from './form-use.js';
-import { findRegion } from './regions.js';
 import { regionAction } from './region-action.js';
+import { findRegion } from './region-on-page.js';
 
 /**
  * @typedef {object} ApplyDeps

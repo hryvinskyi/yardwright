@@ -4,6 +4,7 @@
  * is made, how a refusal reads, and which items a refused creation asks about.
  */
 
+import { nameSaid } from './run-marks.js';
 import { id as parseId, isRecord, list, record, text } from './shape.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
@@ -12,13 +13,25 @@ import { id as parseId, isRecord, list, record, text } from './shape.js';
 /** @typedef {import('./kanban-filled.js').Filled} Filled */
 /** The short name of an item by its id, as a form says it. @typedef {(id: string) => string} NameOf */
 
+/** What a person reads when the page itself failed. */
+export const BROKEN = 'Something went wrong here. Reload the page and look at the board.';
+
+/** What a person reads when they are not signed in any more. */
+export const SESSION_ENDED = 'Your session ended.';
+
 /**
- * What a change of stage says: the answer names the same stage twice when the item was not where
- * the board showed it.
+ * Whether a change of stage moved nothing: the answer names the same stage twice when the item was not
+ * where the board showed it. No other answer names one.
+ * @param {unknown} body the server's answer
+ */
+export const isUnmoved = (body) => isRecord(body) && body.from !== undefined && body.from === body.to;
+
+/**
+ * What a change of stage says.
  * @param {string} moved
  * @returns {(subject: Subject, body: Record<string, unknown>) => string}
  */
-const staged = (moved) => ({ label }, body) => (body.from === body.to
+const staged = (moved) => ({ label }, body) => (isUnmoved(body)
   ? `Nothing changed: somebody moved ${label} meanwhile.`
   : `${label} ${moved}`);
 
@@ -33,6 +46,17 @@ const issued = (issue) => {
     return '';
   }
   return isRecord(issue) ? ` Its issue is ${String(issue.ref)}.` : ' Its issue in the tracker is being opened.';
+};
+
+/**
+ * What is said of the labels an item that was found was asked to have and has not, after the rest.
+ * @param {readonly string[]} asked
+ * @param {unknown} labels those it has
+ * @returns {string}
+ */
+const withoutLabels = (asked, labels) => {
+  const missing = asked.filter((name) => !list(text)(labels, '$.labels').includes(name));
+  return missing.length === 0 ? '' : ` It did not get the label${missing.length === 1 ? '' : 's'} ${missing.join(' and ')}.`;
 };
 
 /**
@@ -70,7 +94,7 @@ const SAID = Object.freeze({
       return `“${String(title)}” is created${asked === '' ? '' : ` as part of ${nameOf(asked)}`}.${issued(body.issue)}`;
     }
     const apart = asked === '' || String(body.parent) === asked ? '' : `, and it is not part of ${nameOf(asked)}`;
-    return `“${String(title)}” was there already, so nothing was created${apart}.`;
+    return `“${String(title)}” was there already, so nothing was created${apart}.${withoutLabels(filled.all('label'), body.labels)}`;
   },
   edit: () => 'Saved.',
   note: () => 'Comment added.',
@@ -80,6 +104,8 @@ const SAID = Object.freeze({
   'remove-file': (_, body) => (body.removed === false ? 'The file was gone already.' : 'The file is removed.'),
   follow: ({ label }) => `You follow ${label}. What others do to it is in your News.`,
   unfollow: ({ label }) => `You do not follow ${label} any more.`,
+  label: () => '',
+  'make-label': () => '',
   claim: ({ label }, body) => (body.order === undefined
     ? `You hold ${label}.${awaited(body.pending)}${issued(body.issue)}`
     : asked(body.order, `starts ${label}`)),
@@ -90,12 +116,20 @@ const SAID = Object.freeze({
   tell: () => '',
   untell: () => 'Taken back. The agent did not hear it.',
   remark: () => 'Your remarks wait for the agent now.',
+  'name-run': (_, __, filled) => nameSaid(filled.text('name')),
+  'note-run': (_, __, filled) => (filled.text('text') === '' ? 'Your note is gone.' : 'Your note is saved.'),
   hold: ({ label }, body) => (body.blocked_by === undefined
     ? `${label} is on hold.`
     : `${label} waits until that item is done.`),
   lift: ({ label }) => `The hold of ${label} is lifted.`,
   release: ({ label }) => `${label} is free.`,
-  reorder: ({ label }, body) => (body.moved === false ? `${label} was there already.` : `${label} moved in the queue.`),
+  reorder: ({ label }, body, filled, nameOf) => {
+    if (body.moved === false) {
+      return `${label} was there already.`;
+    }
+    const [side = '', other] = filled.text('place').split(':');
+    return other === undefined ? `${label} moved in the queue.` : `${label} is now ${side} ${nameOf(other)} in the queue.`;
+  },
   'to-qa': staged('is in QA.'),
   'from-qa': staged('is in Working again.'),
   'to-work': staged('is in Working again.'),
@@ -148,7 +182,7 @@ const UNSEEN = Object.freeze({
 });
 
 /** What a person reads when a request got no answer and is not known again when it is sent once more. */
-const LOOK_FIRST = 'No answer came, so this may or may not be done. Look at the board before you send it again.';
+export const LOOK_FIRST = 'No answer came, so this may or may not be done. Look at the board before you send it again.';
 
 /**
  * What a person reads when a request got no answer.
@@ -156,49 +190,6 @@ const LOOK_FIRST = 'No answer came, so this may or may not be done. Look at the 
  * @returns {string}
  */
 export const unansweredText = (ask) => UNSEEN[ask] ?? LOOK_FIRST;
-
-/** What a person reads when a request got no answer and they changed the words since. */
-const EARLIER_ONE = 'No answer came when you sent an earlier version of this, so that one may be there already. Look before you send this one.';
-
-/**
- * How a form was left.
- * @typedef {object} LeftForm
- * @property {boolean} hasWords whether words stand in it
- * @property {Pick<import('./kanban-drafts.js').Making, 'unheard' | 'whole'> | null} sent how the form was
- *   sent last, when it was
- * @property {boolean} changed whether the words are others than those sent then
- * @property {boolean} goesOn whether the person typed since they opened the form
- * @property {number} filesGone how many files were chosen in it and are not there any more
- */
-
-/** @param {Ask} ask @param {LeftForm} form @returns {string} */
-function standingText(ask, { hasWords, sent, changed, goesOn }) {
-  if (!hasWords) {
-    return '';
-  }
-  if (sent !== null && sent.unheard > 0) {
-    return changed ? EARLIER_ONE : sent.whole ? unansweredText(ask) : LOOK_FIRST;
-  }
-  return goesOn ? '' : `You typed this earlier. It is not ${ask === 'edit-note' ? 'saved' : 'sent'} yet.`;
-}
-
-/** @param {number} gone @returns {string} */
-function filesText(gone) {
-  if (gone === 0) {
-    return '';
-  }
-  return gone === 1
-    ? 'The file you chose is not kept when you leave the page. Choose it again.'
-    : `The ${gone} files you chose are not kept when you leave the page. Choose them again.`;
-}
-
-/**
- * What a person reads in a form of what they left in it; `''` when there is nothing to say of that.
- * @param {Ask} ask
- * @param {LeftForm} form
- * @returns {string}
- */
-export const leftText = (ask, form) => [standingText(ask, form), filesText(form.filesGone)].filter((text) => text !== '').join(' ');
 
 /**
  * The item an answer to a creation names.

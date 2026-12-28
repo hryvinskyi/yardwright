@@ -66,6 +66,8 @@ struct ListenerView {
     agents: Vec<AgentsView>,
     /// The pipelines its machine names, by name. Empty when the machine does not say.
     pipelines: Vec<PipelineView>,
+    /// Whether it shows and changes how its runs work when the member asks.
+    shows_setup: bool,
 }
 
 /// Agents a run can be started with.
@@ -182,6 +184,7 @@ impl ListenerView {
             lacks: listener.lacks,
             agents: listener.agents.map_or_else(Vec::new, AgentsView::all),
             pipelines: listener.pipelines.map_or_else(Vec::new, PipelineView::all),
+            shows_setup: listener.shows_setup,
         }
     }
 }

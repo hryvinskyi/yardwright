@@ -6,6 +6,7 @@ use std::sync::Arc;
 use yw_domain::event::{EventKind, RunMoved};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, MemberId};
+use yw_domain::run::marks::RunMarks;
 use yw_domain::run::view::PictureDigest;
 use yw_domain::run::{KeptRun, Reported, RunKey, RunReport, decide_report};
 
@@ -39,6 +40,15 @@ pub struct NamedRun {
     /// What became of the pictures the story the reader reads names; one that is not here did not come
     /// yet.
     pub pictures: PictureStands,
+}
+
+/// A run, with what the member who runs it keeps of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkedRun {
+    /// The run.
+    pub named: NamedRun,
+    /// What its member keeps of it, as the reader may read it.
+    pub marks: RunMarks,
 }
 
 /// Keeps what members' machines report of their runs, and reads it back.
@@ -104,7 +114,8 @@ impl ReportedRuns {
         let kept = KeptRun::reported(before.as_ref(), run, actor.member, report, now);
         work.save_reported_run(actor.project, &kept).await?;
         let wanted = follow_story(&mut work, before.as_ref(), &kept).await?;
-        if moved {
+        // A run can call its member for another reason while others see no difference.
+        if moved || kept.calls_since(before.as_ref()) {
             work.record(now, EventKind::RunMoved(RunMoved::of(&kept)))
                 .await?;
         }
@@ -128,21 +139,54 @@ impl ReportedRuns {
         items: &BTreeSet<ItemId>,
     ) -> Result<Vec<NamedRun>, AppError> {
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
-        let runs = work.runs_on_items(actor.project, items).await?;
-        let names = Names::load(&mut work).await?;
-        let runs = runs.into_iter().map(|run| run.as_read_by(actor.member));
-        let runs: Vec<KeptRun> = runs.collect();
-        let mut pictures = stands_named_by(&mut work, &runs).await?;
-        runs.into_iter()
-            .map(|run| {
-                Ok(NamedRun {
-                    holder: names.handle(run.member)?,
-                    pictures: pictures.remove(&run.run).unwrap_or_default(),
-                    run,
-                })
-            })
-            .collect()
+        named_on(&mut work, actor, items).await
     }
+
+    /// The runs that work or worked on `item`, as [`Self::on_items`] reads them, each with what its
+    /// member keeps of it. Another member reads the name they gave it and nothing else of that.
+    ///
+    /// # Errors
+    /// As [`Self::on_items`].
+    pub async fn on_item(&self, actor: &Actor, item: ItemId) -> Result<Vec<MarkedRun>, AppError> {
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        let runs = named_on(&mut work, actor, &BTreeSet::from([item])).await?;
+        let keys = runs.iter().map(|named| named.run.run.clone()).collect();
+        let mut marks = work.run_marks(actor.project, &keys).await?;
+        let marked = runs.into_iter().map(|named| {
+            let marks = marks.remove(&named.run.run).unwrap_or_default();
+            MarkedRun {
+                marks: if named.run.member == actor.member {
+                    marks
+                } else {
+                    marks.as_read_by_others()
+                },
+                named,
+            }
+        });
+        Ok(marked.collect())
+    }
+}
+
+/// The runs that work or worked on one of `items`, as `actor` may read them, the one started last first.
+async fn named_on(
+    work: &mut Work,
+    actor: &Actor,
+    items: &BTreeSet<ItemId>,
+) -> Result<Vec<NamedRun>, AppError> {
+    let runs = work.runs_on_items(actor.project, items).await?;
+    let names = Names::load(work).await?;
+    let runs = runs.into_iter().map(|run| run.as_read_by(actor.member));
+    let runs: Vec<KeptRun> = runs.collect();
+    let mut pictures = stands_named_by(work, &runs).await?;
+    runs.into_iter()
+        .map(|run| {
+            Ok(NamedRun {
+                holder: names.handle(run.member)?,
+                pictures: pictures.remove(&run.run).unwrap_or_default(),
+                run,
+            })
+        })
+        .collect()
 }
 
 /// Who holds a claim made under `run`, which every member reads on the claim.
@@ -268,7 +312,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_report_is_announced_once_and_only_when_others_see_a_difference() {
+    async fn a_report_is_announced_once_and_not_when_a_working_run_only_loses_its_reason() {
         let env = Env::new().await;
         let item = env.item("gh:acme/widgets#7").await;
         let runs = ReportedRuns::new(&env.deps);
@@ -292,5 +336,28 @@ mod tests {
                 if moved.state == RunState::Checking && moved.items == [item]),
             "{told:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_run_that_calls_its_member_for_another_reason_is_announced() {
+        let env = Env::new().await;
+        let item = env.item("gh:acme/widgets#7").await;
+        let runs = ReportedRuns::new(&env.deps);
+        let bob = &env.bob.actor;
+        let held = |seq, reason: &str| {
+            let mut report = report(seq, RunState::Checking, item);
+            report.standing.held_up = true;
+            report.reason = RunReason::of(reason);
+            report
+        };
+        runs.report(bob, key(), held(1, "the network is away"))
+            .await
+            .unwrap();
+        for (seq, reason, announced) in [(2, "the network is away", 0), (3, "no space left", 1)] {
+            let before = env.events().await.len();
+            let next = held(seq, reason);
+            runs.report(bob, key(), next).await.unwrap();
+            assert_eq!(env.kinds_after(before).await.len(), announced, "{reason}");
+        }
     }
 }

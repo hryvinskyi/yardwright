@@ -36,6 +36,10 @@ mod report;
 #[cfg(unix)]
 mod sample;
 #[cfg(unix)]
+mod settings;
+#[cfg(unix)]
+mod setup;
+#[cfg(unix)]
 mod steps;
 #[cfg(unix)]
 mod wording;

@@ -6,8 +6,9 @@
 
 import { ageText } from './age-text.js';
 import { clockText } from './clock-text.js';
-import { Meta, MoreButton, OpenCardMenu, PAGE, PartOf, ShowMore, TitleLink, counted } from './kanban-card-parts.js';
+import { MarkBox, Meta, MoreButton, OpenCardMenu, PAGE, PartOf, ShowMore, TitleLink, counted } from './kanban-card-parts.js';
 import { columnName } from './kanban-columns.js';
+import { CardLabels } from './kanban-label-view.js';
 import { AreaTag, Hidden, Icon, Priority, Reference } from './kanban-parts.js';
 import { h, useState } from './preact.js';
 
@@ -31,23 +32,25 @@ function Age({ at, now }) {
 
 /** @param {RowDrawing & { card: import('./kanban-cards.js').Card, group: string }} props */
 function Row({ card, group, byColumn, onRow, ...drawing }) {
-  const { kanban, opened, now } = drawing;
+  const { kanban, opened, marked, now } = drawing;
   const row = `${group}/${card.id}`;
   const about = `row-${encodeURIComponent(row)}`;
+  const labels = `${about}-labels`;
   const here = () => onRow(row);
   return h(
     'div',
-    { class: 'row row--queue', 'aria-current': opened === card.id ? 'true' : undefined, onFocusCapture: here, onClickCapture: here },
+    { class: `row row--queue${marked.has(card.id) ? ' is-marked' : ''}`, 'aria-current': opened === card.id ? 'true' : undefined, onFocusCapture: here, onClickCapture: here },
     h(Priority, { priority: card.priority }),
     h(
       'div',
       {},
-      h(TitleLink, { card, kanban, row, about, class: 'row__t', children: [h(Hidden, { children: `${card.ticket.label} ` }), card.title] }),
+      h(TitleLink, { card, kanban, row, about: `${labels} ${about}`, class: 'row__t', children: [h(Hidden, { children: `${card.ticket.label} ` }), card.title] }),
       h(
         'div',
         { class: 'row__m' },
         h(Reference, { named: card.ticket, open: kanban.open }),
         h(PartOf, { parent: card.parent, open: kanban.open }),
+        h(CardLabels, { labels: card.labels, id: labels }),
         card.areas.map((area) => h(AreaTag, { key: area.full, area })),
       ),
     ),
@@ -56,6 +59,7 @@ function Row({ card, group, byColumn, onRow, ...drawing }) {
       { class: 'row__e' },
       h('div', { class: 'row__s', id: about }, byColumn ? null : h('span', {}, columnName(card.column)), h(Meta, { card, ...drawing })),
       h(Age, { at: card.created, now }),
+      h(MarkBox, { card, row, ...drawing }),
       h(MoreButton, { card, row, ...drawing }),
     ),
     h(OpenCardMenu, { card, row, ...drawing }),
@@ -101,11 +105,13 @@ function GroupView({ group, total, note, folded, fold, ...drawing }) {
  *   notes: Readonly<Record<string, string>>,
  *   folded: ReadonlySet<string>,
  *   setFolded: (folded: ReadonlySet<string>) => void,
- *   clear: () => void,
+ *   none: string,
+ *   clear: (() => void) | null,
  * }} props `totals` and `notes` by the key of a group: how many cards it has without a filter, and
- *   what is worth saying above its rows
+ *   what is worth saying above its rows; `none` is what a list without a row says, and `clear` takes the
+ *   filters away, when there are some
  */
-export function ListView({ groups, totals, notes, folded, setFolded, clear, ...drawing }) {
+export function ListView({ groups, totals, notes, folded, setFolded, none, clear, ...drawing }) {
   const fold = (/** @type {string} */ key) => () => {
     const others = [...folded].filter((one) => one !== key);
     setFolded(new Set(folded.has(key) ? others : [...others, key]));
@@ -114,7 +120,7 @@ export function ListView({ groups, totals, notes, folded, setFolded, clear, ...d
     'div',
     { class: 'list-rows', 'data-rows': 'true' },
     groups.length === 0
-      ? h('p', { class: 'note' }, 'No card matches the filters. ', h('button', { type: 'button', class: 'mini', onClick: clear }, 'Clear filters'))
+      ? h('p', { class: 'note' }, `${none} `, clear === null ? null : h('button', { type: 'button', class: 'mini', onClick: clear }, 'Clear filters'))
       : groups.map((group) => h(GroupView, {
         key: group.key,
         group,

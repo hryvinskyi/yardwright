@@ -2,13 +2,14 @@
 //! statuses written, the tags of the comparisons, the default branches and the commits holds
 //! name, by project.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ProjectId;
+use yw_domain::item::PullHead;
 use yw_domain::pr_status::StatusContext;
 use yw_domain::radar::BranchName;
 use yw_domain::tracker::{CommitStatus, IssueNumber, PullEnd, TrackerRepo};
@@ -93,6 +94,27 @@ impl ForgeRows for MemoryTx {
             .iter()
             .filter(|((p, r, _), seen)| *p == project && r == repo && seen.pull.end.is_none())
             .map(|(_, seen)| seen.clone())
+            .collect())
+    }
+
+    async fn forge_heads(
+        &mut self,
+        project: ProjectId,
+        pulls: &BTreeSet<(TrackerRepo, IssueNumber)>,
+    ) -> StoreResult<Vec<(TrackerRepo, IssueNumber, PullHead)>> {
+        let stored = &self.work.forge.pulls;
+        Ok(pulls
+            .iter()
+            .filter_map(|(repo, number)| stored.get(&(project, repo.clone(), *number)))
+            .map(|seen| &seen.pull)
+            .filter(|pull| pull.end != Some(PullEnd::Closed))
+            .map(|pull| {
+                let head = PullHead {
+                    commit: pull.head_sha.clone(),
+                    merged_at: (pull.end).map(|_| pull.merged_at.unwrap_or(pull.updated_at)),
+                };
+                (pull.repo.clone(), pull.number, head)
+            })
             .collect())
     }
 

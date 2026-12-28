@@ -18,6 +18,14 @@ pub enum RunOrderRefused {
         /// The machine, when yw knows which one it is.
         host: Option<HostName>,
     },
+    /// The machine listens and cannot show or change how its runs work.
+    #[error(
+        "the yw on {host} is too old to show or change how runs work there; update it and start yw run listen again"
+    )]
+    SetupUnsupported {
+        /// The machine.
+        host: HostName,
+    },
     /// The machine names no such profile, or names it no more.
     #[error("{host} names no profile {profile} for its agents, so no run was started")]
     ProfileUnknown {
@@ -89,6 +97,7 @@ impl RunOrderRefused {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::NobodyListens { .. } => "nobody_listens",
+            Self::SetupUnsupported { .. } => "run_setup_unsupported",
             Self::ProfileUnknown { .. } => "run_profile_unknown",
             Self::PipelineUnknown { .. } => "run_pipeline_unknown",
             Self::Open { .. } => "run_order_open",

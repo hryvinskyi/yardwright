@@ -2,8 +2,8 @@
 //! of `GET /v1/me` (protected tags, branch patterns, the settings by which the server ends claims,
 //! takes areas from them or grants edits in them on its own, the hot rules' recipes), the
 //! frozen refs of the slots in the answers of `GET /v1/status` and of the slot routes, and what an
-//! item's history says of its parent, of the links taken back, of the notes changed or deleted and
-//! of its files.
+//! item's history says of its parent, of its labels, of the links taken back, of the notes changed or
+//! deleted, of its files and of the checks of its work.
 
 use std::borrow::Cow;
 use std::convert::Infallible;
@@ -60,6 +60,14 @@ pub const NOTE_CHANGES_SINCE: Version = Version::new(0, 8, 0);
 /// of an item's history that holds either.
 pub const FILES_SINCE: Version = Version::new(0, 8, 0);
 
+/// The first client that reads what a check of an item's work came to: it passes over an event it does
+/// not know. An older one cannot read a page of an item's history that holds such an event.
+pub const QA_SINCE: Version = Version::new(0, 8, 0);
+
+/// The first client that reads that an item's labels changed: it passes over a field it does not
+/// know. An older one cannot read a page of an item's history that holds such a change.
+pub const LABELS_SINCE: Version = Version::new(0, 8, 0);
+
 /// What the caller's client can read, from the version its `User-Agent` names (see
 /// [`client_version`]): everything for a current client and for any caller that names none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +81,8 @@ pub struct ClientReads {
     subtasks: bool,
     note_changes: bool,
     files: bool,
+    qa: bool,
+    labels: bool,
 }
 
 impl ClientReads {
@@ -99,6 +109,8 @@ impl ClientReads {
             subtasks: since(&SUBTASKS_SINCE),
             note_changes: since(&NOTE_CHANGES_SINCE),
             files: since(&FILES_SINCE),
+            qa: since(&QA_SINCE),
+            labels: since(&LABELS_SINCE),
         }
     }
 
@@ -136,21 +148,31 @@ impl ClientReads {
     }
 
     /// The event of an item's history as this client can read it: for a `yw` client older than
-    /// [`SUBTASKS_SINCE`], without the change of an item's parent, and nothing of an event that
-    /// says only that or that a link was taken back; older than [`NOTE_CHANGES_SINCE`], nothing of a
-    /// note that was changed or deleted; older than [`FILES_SINCE`], nothing of a file.
+    /// [`SUBTASKS_SINCE`], without the change of an item's parent and nothing of a link that was taken
+    /// back; older than [`LABELS_SINCE`], without the change of its labels; nothing of an event that
+    /// says only what is left out; older than [`NOTE_CHANGES_SINCE`], nothing of a note that was
+    /// changed or deleted; older than [`FILES_SINCE`], nothing of a file; older than
+    /// [`QA_SINCE`], nothing of what a check came to.
     pub fn event(self, kind: EventKind) -> Option<EventKind> {
         match kind {
             EventKind::NoteChanged(_) | EventKind::NoteRemoved(_) if !self.note_changes => None,
             EventKind::FileAttached(_) | EventKind::FileRemoved(_) if !self.files => None,
+            EventKind::QaTold(_) if !self.qa => None,
             EventKind::Unlinked(_) if !self.subtasks => None,
-            EventKind::ItemChanged(mut changed) if !self.subtasks => {
-                changed
-                    .changes
-                    .retain(|change| change.field != ItemField::Parent);
+            EventKind::ItemChanged(mut changed) => {
+                changed.changes.retain(|change| self.field(change.field));
                 (!changed.changes.is_empty()).then_some(EventKind::ItemChanged(changed))
             }
             read => Some(read),
+        }
+    }
+
+    /// Whether this client reads that `field` of an item changed.
+    const fn field(self, field: ItemField) -> bool {
+        match field {
+            ItemField::Parent => self.subtasks,
+            ItemField::Labels => self.labels,
+            _ => true,
         }
     }
 
@@ -181,14 +203,15 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientReads {
 
 #[cfg(test)]
 mod tests {
-    use yw_domain::event::{AuthoredNote, HandledFile, ItemChanged, Unlinked};
+    use yw_domain::event::{AuthoredNote, HandledFile, ItemChanged, QaTold, Unlinked};
     use yw_domain::ids::{FileId, ItemId, MemberId, NoteId};
-    use yw_domain::item::{ChangeReason, FieldChange, FileName, LinkKind};
+    use yw_domain::item::{ChangeReason, FieldChange, FileName, LinkKind, QaResult, QaSummary};
 
     use super::*;
 
     #[test]
-    fn a_client_before_subtasks_reads_of_an_edit_what_it_knows_and_nothing_of_a_link_taken_back() {
+    fn a_client_before_subtasks_and_labels_reads_of_an_edit_what_it_knows_and_nothing_of_a_link_taken_back()
+     {
         let change = |field: ItemField| FieldChange {
             field,
             before: None,
@@ -212,23 +235,26 @@ mod tests {
         let title = edit(vec![change(ItemField::Title)]);
         let both = edit(vec![change(ItemField::Title), change(ItemField::Parent)]);
         let parent = edit(vec![change(ItemField::Parent)]);
+        let labels = edit(vec![change(ItemField::Labels)]);
         let before = ClientReads::of(Some("yw/0.7.1"));
         for (sent, read) in [
             (&title, Some(&title)),
             (&both, Some(&title)),
             (&parent, None),
+            (&labels, None),
             (&taken_back, None),
         ] {
             assert_eq!(before.event(sent.clone()).as_ref(), read, "{sent:?}");
         }
         for reads in [ClientReads::of(Some("yw/0.8.0")), ClientReads::of(None)] {
-            assert_eq!(reads.event(both.clone()), Some(both.clone()));
-            assert_eq!(reads.event(taken_back.clone()), Some(taken_back.clone()));
+            for sent in [&both, &labels, &taken_back] {
+                assert_eq!(reads.event(sent.clone()).as_ref(), Some(sent));
+            }
         }
     }
 
     #[test]
-    fn a_client_before_changed_notes_and_files_reads_nothing_of_either() {
+    fn a_client_before_changed_notes_files_and_checks_reads_nothing_of_them() {
         let (item, note, by) = (ItemId(42), NoteId(7), MemberId(2));
         let handled = HandledFile {
             item,
@@ -241,6 +267,16 @@ mod tests {
             EventKind::NoteRemoved(AuthoredNote { item, note, by }),
             EventKind::FileAttached(handled.clone()),
             EventKind::FileRemoved(handled),
+            EventKind::QaTold(QaTold {
+                item,
+                by,
+                result: QaResult::Passed,
+                commit: None,
+                summary: QaSummary::parse("The totals agree").unwrap(),
+                needs_person: None,
+                hold: None,
+                lifted: None,
+            }),
         ] {
             let read = |agent| ClientReads::of(agent).event(event.clone());
             assert_eq!(read(Some("yw/0.7.1")), None, "{event:?}");

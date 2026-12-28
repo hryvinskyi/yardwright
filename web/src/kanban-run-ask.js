@@ -4,7 +4,7 @@
  * asked for now, and what to run on that machine instead. Pure: the form only draws it.
  */
 
-import { ownRun } from './kanban-cards.js';
+import { runToAsk } from './kanban-card-work.js';
 import { LISTEN, isOpen, tending } from './kanban-control.js';
 import { canGoOn, canStop, isAtWork, isHeldUp, isWithPeople } from './kanban-runs.js';
 
@@ -121,8 +121,14 @@ const UNHEARD_OF = Object.freeze({
  * @returns {RunAsk}
  */
 export function runAsk(kind, card, key, known) {
-  const run = card === null ? null : ownRun(card);
-  if (card === null || run === null || run.run !== key || !isAtWork(run.standing)) {
+  if (card !== null && card.done !== null) {
+    return { host: null, says: '', stops: 'The item is completed, so its run is asked for nothing more.', ways: [] };
+  }
+  const run = card === null ? null : runToAsk(card);
+  if (card === null || run?.run !== key) {
+    return { host: null, says: '', stops: 'That run is over, or it has no claim on the item any more.', ways: [] };
+  }
+  if (!isAtWork(run.standing)) {
     return { host: null, says: '', stops: 'That run is over already.', ways: [] };
   }
   const host = run.machine?.host ?? null;

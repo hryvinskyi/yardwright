@@ -7,12 +7,13 @@ use super::*;
 
 use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::records::{GivenEvidence, PublishedFilter, QueueFilter, QueuePosition, SourceKey};
-use yw_domain::event::{PrMerged, ReviewStarted};
+use yw_domain::event::{Linked, PrMerged, PrReported, Renewed, ReviewStarted};
 use yw_domain::ids::HoldId;
 use yw_domain::item::{
-    Evidence, EvidenceDigest, Hold, HoldKind, HoldText, ItemState, Listed, NeedsPerson, Severity,
-    Stage,
+    Evidence, EvidenceDigest, Hold, HoldKind, HoldText, ItemState, LinkKind, Listed, NeedsPerson,
+    Severity, Stage,
 };
+use yw_domain::label::{Label, LabelColour, LabelFilter, LabelName};
 
 contract!(
     items_are_read_in_queue_order_after_a_position_and_by_what_they_hold,
@@ -21,6 +22,7 @@ contract!(
     evidence_is_kept_once_per_item_and_digest_and_read_in_the_order_given,
     every_hold_of_a_project_is_read_with_its_item,
     an_items_computed_links_are_the_pull_requests_reported_for_it_and_its_footprints,
+    an_item_last_changed_when_the_newest_event_kept_for_good_that_names_it_happened,
 );
 
 async fn state(store: &Arc<dyn Store>, project: ProjectId, id: ItemId) -> ItemState {
@@ -51,6 +53,19 @@ fn published(published: bool, prefixes: &[&str]) -> PublishedFilter {
     }
 }
 
+fn labels(names: &[&str]) -> BTreeSet<LabelName> {
+    let names = names.iter().map(|name| LabelName::parse(name).unwrap());
+    names.collect()
+}
+
+fn labelled_with(any: &[&str], none: bool) -> QueueFilter {
+    let any = labels(any);
+    QueueFilter {
+        labels: Some(LabelFilter { any, none }),
+        ..QueueFilter::default()
+    }
+}
+
 fn position(item: &ItemState) -> QueuePosition {
     QueuePosition {
         rank: item.rank.clone(),
@@ -62,8 +77,15 @@ async fn items_are_read_in_queue_order_after_a_position_and_by_what_they_hold(
     store: Arc<dyn Store>,
 ) {
     seed(&store).await;
+    let mut tx = store.begin().await.unwrap();
+    for name in labels(&["bug", "ui"]) {
+        let colour = LabelColour::Gray;
+        tx.put_label(A, &Label { name, colour }).await.unwrap();
+    }
+    tx.commit().await.unwrap();
     let first = ItemState {
         stage: Stage::Open,
+        labels: labels(&["bug"]),
         module: Some(Listed::restore("billing").unwrap()),
         severity: Some(Severity::S2),
         ..state(&store, A, FIRST).await
@@ -73,6 +95,7 @@ async fn items_are_read_in_queue_order_after_a_position_and_by_what_they_hold(
         status: ItemStatus::Claimed,
         stage: Stage::InReview,
         module: Some(Listed::restore("search").unwrap()),
+        labels: labels(&["bug", "ui"]),
         ..state(&store, A, SECOND).await
     };
     save(&store, A, &second).await;
@@ -189,6 +212,22 @@ async fn items_are_read_in_queue_order_after_a_position_and_by_what_they_hold(
                 ..QueueFilter::default()
             },
             vec![FIRST, SECOND, THIRD],
+        ),
+        (
+            "one of the labels",
+            labelled_with(&["bug", "ui"], false),
+            vec![FIRST, SECOND],
+        ),
+        (
+            "one label, or none at all",
+            labelled_with(&["ui"], true),
+            vec![SECOND, THIRD],
+        ),
+        ("no label", labelled_with(&[], true), vec![THIRD]),
+        (
+            "a label no item has",
+            labelled_with(&["docs"], false),
+            vec![],
         ),
         (
             "part of one",
@@ -356,6 +395,16 @@ async fn an_items_computed_links_are_the_pull_requests_reported_for_it_and_its_f
             pr: pr("acme/widgets#7"),
             delivered: Some(true),
         }),
+        EventKind::ReviewStarted(ReviewStarted {
+            item: SECOND,
+            member: BOB,
+            prs: BTreeSet::from([pr("acme/widgets#9"), pr("acme/widgets#10")]),
+        }),
+        EventKind::PrDropped(PrReported {
+            item: SECOND,
+            member: BOB,
+            pr: pr("acme/widgets#10"),
+        }),
     ] {
         tx.append_event(A, at(20), &kind).await.unwrap();
     }
@@ -367,15 +416,86 @@ async fn an_items_computed_links_are_the_pull_requests_reported_for_it_and_its_f
     tx.commit().await.unwrap();
 
     let mut tx = store.begin().await.unwrap();
-    let links = tx.computed_links(A, FIRST).await.unwrap();
+    let of_first = [
+        ReportedPr::new(pr("acme/widgets#7"), PrState::Merged),
+        ReportedPr::new(pr("acme/widgets#8"), PrState::Open),
+    ];
+    let of_second = [ReportedPr::new(pr("acme/widgets#9"), PrState::Open)];
+    let asked = BTreeSet::from([FIRST, SECOND, THIRD]);
     assert_eq!(
-        links.pull_requests,
-        [
-            ReportedPr::new(pr("acme/widgets#7"), PrState::Merged),
-            ReportedPr::new(pr("acme/widgets#8"), PrState::Open),
-        ]
+        tx.pull_requests_of(A, &asked).await.unwrap(),
+        BTreeMap::from([(FIRST, of_first.to_vec()), (SECOND, of_second.to_vec())]),
+        "each item has its own, and one with none is left out"
     );
+    assert_eq!(
+        tx.pull_requests_of(B, &asked).await.unwrap(),
+        BTreeMap::new()
+    );
+    for (project, asked, is_one) in [
+        (A, "acme/widgets#7", true),
+        (A, "acme/widgets#9", true),
+        (A, "acme/widgets#1", false),
+        (A, "acme/widgets#10", false),
+        (B, "acme/widgets#7", false),
+    ] {
+        let found = tx.is_an_items_pull(project, &pr(asked)).await.unwrap();
+        assert_eq!(found, is_one, "{asked} in {project:?}");
+    }
+    let links = tx.computed_links(A, FIRST).await.unwrap();
+    assert_eq!(links.pull_requests, of_first);
     assert_eq!(links.footprints, [api]);
     let none = tx.computed_links(A, THIRD).await.unwrap();
     assert!(none.pull_requests.is_empty() && none.footprints.is_empty());
+}
+
+async fn an_item_last_changed_when_the_newest_event_kept_for_good_that_names_it_happened(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let linked = |from, to| {
+        EventKind::Linked(Linked {
+            from,
+            to,
+            kind: LinkKind::Sibling,
+            by: ALICE,
+        })
+    };
+    let renewed = |item| {
+        EventKind::Renewed(Renewed {
+            item,
+            member: ALICE,
+            session: ALICE_LAPTOP,
+            host: HostName::parse("laptop").unwrap(),
+            areas: BTreeSet::new(),
+        })
+    };
+    let asked = BTreeSet::from([FIRST, SECOND, THIRD]);
+    let mut tx = store.begin().await.unwrap();
+    for (project, when, kind, expected) in [
+        (A, 20, renewed(THIRD), vec![]),
+        (
+            A,
+            21,
+            linked(FIRST, SECOND),
+            vec![(FIRST, 21), (SECOND, 21)],
+        ),
+        (
+            A,
+            22,
+            linked(SECOND, GADGET),
+            vec![(FIRST, 21), (SECOND, 22)],
+        ),
+        (A, 23, renewed(SECOND), vec![(FIRST, 21), (SECOND, 22)]),
+        (B, 24, linked(FIRST, THIRD), vec![(FIRST, 21), (SECOND, 22)]),
+    ] {
+        tx.append_event(project, at(when), &kind).await.unwrap();
+        let expected: BTreeMap<_, _> =
+            (expected.into_iter().map(|(item, when)| (item, at(when)))).collect();
+        assert_eq!(
+            tx.last_changes_of(A, &asked).await.unwrap(),
+            expected,
+            "after {} at {when} in {project:?}",
+            kind.name()
+        );
+    }
 }

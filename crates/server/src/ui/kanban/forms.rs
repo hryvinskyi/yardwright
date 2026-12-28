@@ -1,11 +1,14 @@
 //! What the board's forms choose from and what they have to say beforehand, as the project's settings
-//! have it.
+//! and its labels have it.
 
 use serde::Serialize;
 
+use yw_app::records::KeptLabel;
 use yw_domain::item::{ItemRepository, Severity, Stage};
 use yw_domain::settings::{ListKind, ProjectSettings, TrackerSettings};
 use yw_domain::tracker::{Publication, PublishCase, PublishDecision, decide_publish};
+
+use crate::views::labels::LabelView;
 
 /// Every severity, the most severe first.
 const SEVERITIES: [Severity; 4] = [Severity::S1, Severity::S2, Severity::S3, Severity::S4];
@@ -20,14 +23,16 @@ pub(super) struct Forms {
     repositories: Vec<String>,
     /// Every area, `repo:name`.
     areas: Vec<String>,
+    /// The project's labels, by name.
+    labels: Vec<LabelView>,
     /// Which items the project's tracker gets an issue for; none in a project that writes to no
     /// tracker.
     tracker: Option<Opens>,
 }
 
 impl Forms {
-    /// The forms of a project with these settings.
-    pub(super) fn of(settings: &ProjectSettings) -> Self {
+    /// The forms of a project with these settings and labels.
+    pub(super) fn of(settings: &ProjectSettings, labels: Vec<KeptLabel>) -> Self {
         let names = |list| settings.lists().names(list).to_vec();
         Self {
             modules: names(ListKind::Modules),
@@ -48,6 +53,7 @@ impl Forms {
                         .map(|area| format!("{}:{}", repo.id, area.name))
                 })
                 .collect(),
+            labels: labels.into_iter().map(LabelView::of).collect(),
             tracker: settings.tracker().map(Opens::of),
         }
     }
@@ -108,7 +114,7 @@ mod tests {
         }))
         .unwrap();
         let settings = ProjectSettings::parse(&document, &HotRuleRegistry::standard()).unwrap();
-        Forms::of(&settings).tracker
+        Forms::of(&settings, Vec::new()).tracker
     }
 
     #[test]

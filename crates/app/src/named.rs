@@ -14,7 +14,7 @@ use yw_domain::claim::{Claim, ClaimRefused, HolderOnly, TakeoverRefused};
 use yw_domain::edit::{HeldReason, PathVerdict, Verdict};
 use yw_domain::event::Event;
 use yw_domain::handle::Handle;
-use yw_domain::ids::{ItemId, MemberId};
+use yw_domain::ids::{ItemId, MemberId, MessageId};
 use yw_domain::item::{AttachedFile, ExternalRef, Title};
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::ref_scheme::RefSchemeRegistry;
@@ -226,6 +226,8 @@ pub struct NamedSummary {
     pub last_unread_from: Option<Handle>,
     /// When its newest message was written.
     pub last_message_at: Option<OffsetDateTime>,
+    /// The message stored in it last.
+    pub last_message: Option<MessageId>,
     /// The highest importance among its messages.
     pub importance: Importance,
     /// How many of its messages ask the reader for an acknowledgement they have not given.
@@ -536,6 +538,7 @@ impl Names {
                 .map(|member| self.handle(member))
                 .transpose()?,
             last_message_at: summary.last_message_at,
+            last_message: summary.last_message,
             importance: summary.importance,
             awaiting_ack,
         })

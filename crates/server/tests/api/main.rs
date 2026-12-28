@@ -28,7 +28,11 @@ mod handover;
 #[cfg(test)]
 mod item_contract;
 #[cfg(test)]
+mod item_qa;
+#[cfg(test)]
 mod items;
+#[cfg(test)]
+mod labels;
 #[cfg(test)]
 mod moved_projects;
 #[cfg(test)]
@@ -58,9 +62,13 @@ mod run_changes;
 #[cfg(test)]
 mod run_claims;
 #[cfg(test)]
+mod run_list;
+#[cfg(test)]
 mod run_orders;
 #[cfg(test)]
 mod run_pictures;
+#[cfg(test)]
+mod run_setups;
 #[cfg(test)]
 mod run_words;
 #[cfg(test)]
@@ -77,6 +85,8 @@ mod slots;
 mod stream;
 #[cfg(test)]
 mod tenancy;
+#[cfg(test)]
+mod texts;
 #[cfg(test)]
 mod threads;
 #[cfg(test)]

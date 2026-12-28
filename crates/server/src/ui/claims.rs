@@ -32,8 +32,9 @@ use crate::ui::claims::query::{FILTERS, ListQuery, RawQuery};
 use crate::ui::claims::view::{ClaimView, Scene};
 use crate::ui::links::{Link, PersonView};
 use crate::ui::render::html;
+use crate::ui::screen::Screen;
 use crate::ui::session::{PageSession, UiSession};
-use crate::ui::shell::{self, Here, Screen, ShellView};
+use crate::ui::shell::{self, Here, ShellView};
 use crate::ui::signed_page;
 
 #[derive(Template)]

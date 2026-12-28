@@ -2,6 +2,8 @@
 //! links and evidence, and dropping it — and its history. Each route names the item by its
 //! local id in the path, refuses a body field it does not know, and answers what the change made.
 
+use std::collections::BTreeSet;
+
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
@@ -13,8 +15,8 @@ use yw_app::paging::HistoryCursor;
 use yw_app::records::SourceKey;
 use yw_app::use_cases::{
     DependencyChange, DropItemInput, EditItemInput, EditedItem, GiveEvidenceInput, HoldAsk,
-    HoldItemInput, HoldMade, LiftHoldInput, LinkItemsInput, MoveItemInput, MoveTo, PublishOutcome,
-    RunQuestionHold, SetStageInput, UnlinkItemsInput,
+    HoldItemInput, HoldMade, Labelling, LiftHoldInput, LinkItemsInput, MoveItemInput, MoveTo,
+    PublishOutcome, RunQuestionHold, SetStageInput, UnlinkItemsInput,
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId};
@@ -22,12 +24,14 @@ use yw_domain::item::{
     ChangeReason, DropReason, Environment, Evidence, FieldChange, FieldEdit, HoldText, ItemState,
     LinkKind, Priority, Reaches, SendingKey, Severity, Stage, Summary, Title, UntilCommit,
 };
+use yw_domain::label::LabelName;
 use yw_domain::repo::RepoId;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
 use crate::fields::{
-    hold_in_path, item_in_body, item_in_path, parse, parse_required, record_id_text, required,
+    hold_in_path, item_in_body, item_in_path, label_names, parse, parse_required, record_id_text,
+    required,
 };
 use crate::http::AppState;
 use crate::routes::pages::{asked, fitted};
@@ -73,7 +77,8 @@ pub(super) fn sending_key(
 
 /// The body of `PATCH /v1/items/{id}`. A listed field set to `null` loses its value, and a `parent`
 /// set to `null` takes the item out of what it is part of; with `only_from_parent`, `parent` changes
-/// only while the item is part of that one.
+/// only while the item is part of that one. Labels are put on it and taken off it by their names, so
+/// two members who label it at the same time keep what each of them did.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EditBody {
@@ -91,6 +96,8 @@ pub struct EditBody {
     #[serde(default, deserialize_with = "nullable")]
     parent: Option<Option<u64>>,
     only_from_parent: Option<u64>,
+    add_labels: Option<Vec<String>>,
+    remove_labels: Option<Vec<String>>,
     reason: Option<String>,
 }
 
@@ -118,6 +125,7 @@ struct EditedView {
     work_type: Option<String>,
     summary: Summary,
     parent: Option<ItemId>,
+    labels: BTreeSet<LabelName>,
 }
 
 impl EditedView {
@@ -133,6 +141,7 @@ impl EditedView {
             work_type: state.work_type.map(|name| name.as_str().to_owned()),
             summary: state.summary,
             parent: state.parent,
+            labels: state.labels,
         }
     }
 }
@@ -143,7 +152,8 @@ impl EditedView {
 /// # Errors
 /// `forbidden` for an integration; `invalid_json` for a field the body does not take;
 /// `invalid_request` naming a missing reason or an invalid value; `unknown_module`,
-/// `unknown_environment` or `unknown_work_type` naming the allowed names; `own_parent` for an item
+/// `unknown_environment` or `unknown_work_type` naming the allowed names, and `unknown_label` naming
+/// the project's labels for one to put on it that is not among them; `own_parent` for an item
 /// made part of itself and `parent_cycle` (`409`) for one made part of its own subtask;
 /// `not_found`.
 pub async fn edit(
@@ -197,6 +207,10 @@ pub async fn edit(
         .only_from_parent
         .map(|number| item_in_body("only_from_parent", Some(number)))
         .transpose()?;
+    input.labelling = Labelling {
+        add: label_names("add_labels", &body.add_labels.unwrap_or_default())?,
+        remove: label_names("remove_labels", &body.remove_labels.unwrap_or_default())?,
+    };
     let EditedItem {
         state: item,
         changes,
@@ -260,7 +274,7 @@ struct MovedAnswer {
 ///
 /// # Errors
 /// `forbidden` for an integration; `invalid_request` for no place, two places or a missing
-/// reason; `item_not_open` for an item that is not open; `not_found`.
+/// reason; `not_found`.
 pub async fn move_item(
     State(state): State<AppState>,
     Authed(actor): Authed,

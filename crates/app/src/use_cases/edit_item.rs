@@ -17,6 +17,7 @@ use crate::error::AppError;
 use crate::outbox;
 use crate::ports::{Clock, EventNotifier, Store};
 use crate::publishing::{Plan, Publisher};
+use crate::use_cases::labels::{Labelling, labelled};
 use crate::work::Work;
 
 /// The fields a member asks to change, by the names a person gives the listed ones; a field left
@@ -44,6 +45,8 @@ pub struct EditItemInput {
     /// The item it must be part of for `parent` to change: one that is part of another by now, or of
     /// none, stays there, and the rest of the edit is made.
     pub only_from_parent: Option<ItemId>,
+    /// The labels to put on it and to take off it.
+    pub labelling: Labelling,
     /// Why.
     pub reason: ChangeReason,
 }
@@ -62,11 +65,13 @@ impl EditItemInput {
             summary: None,
             parent: None,
             only_from_parent: None,
+            labelling: Labelling::default(),
             reason,
         }
     }
 
-    /// The change, each listed name checked against the project's lists.
+    /// The change, each listed name checked against the project's lists. Its labels are left out: what
+    /// they become depends on those the item has.
     fn changes(self, lists: &ItemLists) -> Result<ItemChanges, AppError> {
         Ok(ItemChanges {
             title: self.title,
@@ -78,6 +83,7 @@ impl EditItemInput {
             summary: self.summary,
             areas_hint: None,
             parent: self.parent,
+            labels: None,
         })
     }
 }
@@ -104,7 +110,8 @@ pub struct EditedItem {
 }
 
 /// Changes an item's fields. A listed field takes only a name the project's settings list for
-/// it, and a change naming any other is refused whole before anything is written. Every field
+/// it, and a change naming any other is refused whole before anything is written; so is one that puts
+/// a label on it that the project does not have. Every field
 /// that changes is recorded in one change carrying the member, the reason and each value before
 /// and after; an edit that changes nothing records nothing.
 ///
@@ -137,8 +144,9 @@ impl EditItem {
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::Item`] for a name the project's list
     /// does not hold; [`AppError::NotFound`] for an unknown item, the one it is to be part of
-    /// included; [`AppError::Parent`] when it may not be part of that one; [`AppError::Store`] when
-    /// the store fails.
+    /// included; [`AppError::Parent`] when it may not be part of that one; [`AppError::Label`] for a
+    /// label to put on it that the project does not have, and for labels that do not go together;
+    /// [`AppError::Store`] when the store fails.
     pub async fn execute(
         &self,
         actor: &Actor,
@@ -151,6 +159,7 @@ impl EditItem {
         let id = input.item;
         let reason = input.reason.clone();
         let only_from_parent = input.only_from_parent;
+        let labelling = input.labelling.clone();
         let mut changes = input.changes(settings.lists())?;
         let mut item = work.aggregate(id).await?;
         if only_from_parent.is_some() && item.state().parent != only_from_parent {
@@ -160,6 +169,7 @@ impl EditItem {
             work.aggregate(parent).await?;
             may_be_part(&work.subtasks(actor.project).await?, id, parent)?;
         }
+        changes.labels = Some(labelled(&mut work, Some(&item.state().labels), &labelling).await?);
         let events = item.edit(changes, actor.member, reason, now);
         let changes = events
             .iter()

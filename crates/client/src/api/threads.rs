@@ -452,6 +452,15 @@ impl ReadTogetherBody {
     }
 }
 
+/// `DELETE /v1/admin/threads/{id}`'s answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadDeleted {
+    /// The conversation.
+    pub thread_id: ThreadId,
+    /// How many messages went with it.
+    pub messages: u64,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

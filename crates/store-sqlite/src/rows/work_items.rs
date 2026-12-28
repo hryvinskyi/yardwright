@@ -1,25 +1,25 @@
-//! Work items as their aggregate holds them: fields, rank, stage and holds, the links, evidence and
-//! history written on them, and what is computed about them.
+//! Work items as their aggregate holds them: fields, rank, stage and holds, and the links, evidence and
+//! history written on them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 
-use yw_app::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, pull_requests};
-use yw_app::ports::{ItemAggregateRows, ItemFacts, StoreError, StoreResult};
-use yw_app::records::{GivenEvidence, QueueFilter, QueuePosition, QueuedItem, SourceKey};
+use yw_app::ports::{ItemAggregateRows, StoreError, StoreResult};
+use yw_app::records::{GivenEvidence, KeptQa, QueueFilter, QueuePosition, QueuedItem, SourceKey};
 use yw_domain::event::Event;
 use yw_domain::ids::{EventId, HoldId, ItemId, MemberId, ProjectId};
 use yw_domain::item::{
     Evidence, EvidenceDigest, ExternalRef, Hold, HoldText, ItemState, Link, LinkKind, Priority,
-    Rank, Stage,
+    QaOutcome, Rank, Stage,
 };
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, name, nanos};
 use crate::rows::events::event;
-use crate::rows::items::{QUEUE, STATE, state};
+use crate::rows::item_facts::item_ids;
+use crate::rows::items::{QUEUE, STATE, qa_columns, qa_outcome, state};
 
 fn hold(row: &SqliteRow) -> StoreResult<Hold> {
     let f = Fields::of(row, "item_holds");
@@ -71,6 +71,40 @@ impl SqliteTx {
         .bind(project)
         .bind(item);
         self.all(statement).await?.iter().map(hold).collect()
+    }
+
+    /// Keeps what the last check of an item's work came to, in place of what the one before it did.
+    async fn save_qa(&mut self, project: i64, item: i64, outcome: &QaOutcome) -> StoreResult<()> {
+        let report = &outcome.report;
+        self.run(
+            sqlx::query(
+                "INSERT INTO item_qa (project_id, item_id, qa_result, qa_commit, qa_summary, \
+                 qa_needs_person, qa_hold, qa_told_by, qa_told_at, qa_went_back) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
+                 ON CONFLICT (project_id, item_id) DO UPDATE SET \
+                 qa_result = excluded.qa_result, qa_commit = excluded.qa_commit, \
+                 qa_summary = excluded.qa_summary, qa_needs_person = excluded.qa_needs_person, \
+                 qa_hold = excluded.qa_hold, qa_told_by = excluded.qa_told_by, \
+                 qa_told_at = excluded.qa_told_at, qa_went_back = excluded.qa_went_back",
+            )
+            .bind(project)
+            .bind(item)
+            .bind(report.result.as_str())
+            .bind(report.commit.as_ref().map(|sha| sha.as_str().to_owned()))
+            .bind(report.summary.as_str().to_owned())
+            .bind(
+                report
+                    .needs_person
+                    .as_ref()
+                    .map(|why| why.as_str().to_owned()),
+            )
+            .bind(outcome.hold.map(|hold| int(hold.get())).transpose()?)
+            .bind(int(outcome.by.get())?)
+            .bind(nanos(outcome.at)?)
+            .bind(i64::from(outcome.went_back)),
+        )
+        .await?;
+        Ok(())
     }
 
     /// The digests of the evidence given on an item.
@@ -164,6 +198,29 @@ impl ItemAggregateRows for SqliteTx {
             )
             .await?;
         }
+        self.run(
+            sqlx::query(
+                "DELETE FROM item_labels WHERE project_id = ?1 AND item_id = ?2 \
+                 AND label NOT IN (SELECT value FROM json_each(?3))",
+            )
+            .bind(project)
+            .bind(id)
+            .bind(json(&item.labels)?),
+        )
+        .await?;
+        self.run(
+            sqlx::query(
+                "INSERT INTO item_labels (project_id, item_id, label) \
+                 SELECT ?1, ?2, value FROM json_each(?3) WHERE true ON CONFLICT DO NOTHING",
+            )
+            .bind(project)
+            .bind(id)
+            .bind(json(&item.labels)?),
+        )
+        .await?;
+        if let Some(outcome) = &item.qa {
+            self.save_qa(project, id, outcome).await?;
+        }
         Ok(())
     }
 
@@ -192,6 +249,49 @@ impl ItemAggregateRows for SqliteTx {
         )
         .await?;
         Ok(())
+    }
+
+    async fn mark_qa_went_back(&mut self, project: ProjectId, id: ItemId) -> StoreResult<()> {
+        self.run(
+            sqlx::query(
+                "UPDATE item_qa SET qa_went_back = 1 WHERE project_id = ?1 AND item_id = ?2",
+            )
+            .bind(int(project.get())?)
+            .bind(int(id.get())?),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn qa_outcomes_of(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, KeptQa>> {
+        let statement = sqlx::query(concat!(
+            "SELECT q.item_id, ",
+            qa_columns!(),
+            ", h.id, h.kind, h.text, h.set_by, h.set_at \
+             FROM item_qa q LEFT JOIN item_holds h \
+              ON h.project_id = q.project_id AND h.item_id = q.item_id AND h.id = q.qa_hold \
+             WHERE q.project_id = ?1 AND q.item_id IN (SELECT value FROM json_each(?2))"
+        ))
+        .bind(int(project.get())?)
+        .bind(item_ids(items)?);
+        self.all(statement)
+            .await?
+            .iter()
+            .filter_map(|row| Some((row, qa_outcome(row).transpose()?)))
+            .map(|(row, outcome)| {
+                let id = ItemId(Fields::of(row, "item_qa").number("item_id")?);
+                let stands = Fields::of(row, "item_holds").opt_number("id")?.is_some();
+                let kept = KeptQa {
+                    outcome: outcome?,
+                    waits: stands.then(|| hold(row)).transpose()?,
+                };
+                Ok((id, kept))
+            })
+            .collect()
     }
 
     async fn queue(&mut self, project: ProjectId) -> StoreResult<Vec<QueuedItem>> {
@@ -409,6 +509,10 @@ impl ItemAggregateRows for SqliteTx {
             Some(wanted) => Some((json(&wanted.prefixes)?, i64::from(wanted.published))),
             None => None,
         };
+        let labels = match &filter.labels {
+            Some(wanted) => Some((json(&wanted.any)?, i64::from(wanted.none))),
+            None => None,
+        };
         let statement = sqlx::query(QUEUE)
             .bind(project)
             .bind(stages)
@@ -421,7 +525,9 @@ impl ItemAggregateRows for SqliteTx {
             .bind(i64::try_from(limit).unwrap_or(i64::MAX))
             .bind(published.as_ref().map(|(prefixes, _)| prefixes.clone()))
             .bind(published.map(|(_, wanted)| wanted))
-            .bind(filter.parent.map(|parent| int(parent.get())).transpose()?);
+            .bind(filter.parent.map(|parent| int(parent.get())).transpose()?)
+            .bind(labels.as_ref().map(|(any, _)| any.clone()))
+            .bind(labels.map(|(_, none)| none));
         let rows = self.all(statement).await?;
         let mut states = Vec::with_capacity(rows.len());
         for row in &rows {
@@ -556,35 +662,6 @@ impl ItemAggregateRows for SqliteTx {
         .bind(int(project.get())?)
         .bind(int(item.get())?);
         self.all(statement).await?.iter().map(given).collect()
-    }
-}
-
-#[async_trait]
-impl ItemFacts for SqliteTx {
-    async fn computed_links(
-        &mut self,
-        project: ProjectId,
-        item: ItemId,
-    ) -> StoreResult<ComputedLinks> {
-        let statement = sqlx::query(
-            "SELECT e.id, e.project_id, e.kind, e.payload, e.at \
-             FROM event_items x JOIN events e ON e.id = x.event_id \
-             WHERE x.project_id = ?1 AND x.item_id = ?2 \
-             AND e.kind IN (SELECT value FROM json_each(?3)) ORDER BY x.event_id",
-        )
-        .bind(int(project.get())?)
-        .bind(int(item.get())?)
-        .bind(json(&PULL_REQUEST_EVENTS)?);
-        let kinds = self
-            .all(statement)
-            .await?
-            .iter()
-            .map(|row| event(row).map(|event| event.kind))
-            .collect::<StoreResult<Vec<_>>>()?;
-        Ok(ComputedLinks {
-            pull_requests: pull_requests(&kinds),
-            footprints: self.footprints_of(project, item).await?,
-        })
     }
 }
 

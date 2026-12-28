@@ -146,7 +146,8 @@ fn mapped(field: ItemField, tracker: &TrackerSettings) -> bool {
         | ItemField::Priority
         | ItemField::Summary
         | ItemField::AreasHint
-        | ItemField::Parent => false,
+        | ItemField::Parent
+        | ItemField::Labels => false,
     }
 }
 

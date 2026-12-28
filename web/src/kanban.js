@@ -11,13 +11,16 @@ import { editorOf } from './editors.js';
 import { refuseDrops } from './kanban-attach-view.js';
 import { addressOf, asksForNew, placeOf } from './kanban-filter.js';
 import { kanbanGateway } from './kanban-gateway.js';
+import { hiddenColumns } from './kanban-hidden-columns.js';
+import { hiddenParts } from './kanban-hidden-parts.js';
 import { createKanban } from './kanban-store.js';
 import { KanbanView } from './kanban-view.js';
+import { newKeyOf } from './new-key.js';
 import { PAGE_TIMER } from './page-timer.js';
+import { commandKeyOf } from './platform.js';
 import { h, render } from './preact.js';
 import { scheduleRefreshes } from './refresh-scheduler.js';
 import { doorOf, parseScreenConfig } from './screen-config.js';
-import { text } from './shape.js';
 import { ofPerson } from './tab-keep.js';
 
 /** How long the events of one burst are gathered before the board is read, in milliseconds. */
@@ -42,7 +45,7 @@ const AGES_MS = 60_000;
 /**
  * Draws the board into its element and keeps it current; answers its teardown.
  * @param {HTMLElement} root the element of the board
- * @param {HTMLElement} app the `.app` element, which says what the screen follows and from where
+ * @param {HTMLElement} app the `.app` element, which says what the screen follows and through what door
  * @param {BoardDeps} deps
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks the board's configuration
@@ -50,11 +53,12 @@ const AGES_MS = 60_000;
 export function mountKanban(root, app, { clock, subscribe, window, alerts, editors, keyHelp, commands, onSignedOut }) {
   const { stream, kinds } = parseScreenConfig(app.dataset);
   const { document, history, location, navigator } = window;
-  const person = text(root.dataset.me, '$.me');
+  const door = doorOf(app.dataset);
   const wantsNew = asksForNew(location.href);
+  const columns = hiddenColumns(window);
+  const parts = hiddenParts(window);
   const kanban = createKanban({
-    gateway: kanbanGateway(doorOf(root.dataset)),
-    person,
+    gateway: kanbanGateway(door),
     address: {
       href: () => location.href,
       push: (path) => history.pushState(null, '', path),
@@ -63,8 +67,10 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     timer: PAGE_TIMER,
     hidden: () => document.hidden,
     opensFiles: () => editorOf(editors.chosen()) !== null,
-    newKey: () => Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''),
-    storage: () => ofPerson(window.sessionStorage, person),
+    hiddenColumns: columns.hidden,
+    hiddenParts: parts.hidden,
+    newKey: newKeyOf(window),
+    storage: () => ofPerson(window.sessionStorage, door.member),
     now: () => clock.now(),
     onSignedOut,
   });
@@ -83,6 +89,9 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     editor: () => editorOf(editors.chosen()),
     now: () => clock.now(),
     alerts,
+    hideColumns: columns.hide,
+    hideParts: parts.hide,
+    commandKey: commandKeyOf(window),
     keyHelp,
     commands,
   };
@@ -129,6 +138,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     kanban.editorChosen();
     draw();
   });
+  const leaveHiding = [columns, parts].map(({ subscribe }) => subscribe(kanban.hidingChosen));
   draw();
   if (wantsNew) {
     // The address asks once: read again, it shows the board alone. A board that could not be read keeps
@@ -171,6 +181,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     clearInterval(ages);
     leaveAlerts();
     leaveEditors();
+    leaveHiding.forEach((leave) => leave());
     unsubscribe();
     refreshes.stop();
     kanban.stop();

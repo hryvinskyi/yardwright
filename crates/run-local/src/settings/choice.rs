@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use yw_domain::label::as_it_reads;
 use yw_domain::run::pipeline::PipelineName;
 use yw_domain::tracker::IssueLabel;
 
@@ -25,7 +26,7 @@ pub enum PipelineChoice {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LabelledPipeline {
-    /// The label, as GitHub has it: case does not count.
+    /// The label, of the item in yw or of its issue on GitHub: one that reads the same is the same.
     pub label: IssueLabel,
     /// The pipeline.
     #[serde(rename = "use")]
@@ -41,9 +42,14 @@ pub struct Pipelines {
     by_label: Vec<LabelledPipeline>,
 }
 
-/// `label` as it is compared.
-fn folded(label: &str) -> String {
-    label.to_lowercase()
+/// What a file says that has not a word of pipelines: every run follows the usual one.
+impl Default for Pipelines {
+    fn default() -> Self {
+        Self {
+            otherwise: PipelineName::feature(),
+            by_label: Vec::new(),
+        }
+    }
 }
 
 impl Pipelines {
@@ -60,7 +66,7 @@ impl Pipelines {
         let by_label: Vec<LabelledPipeline> = part("run.pipelines", rows)?.unwrap_or_default();
         let mut labels = BTreeSet::new();
         for LabelledPipeline { label, .. } in &by_label {
-            if !labels.insert(folded(label.as_str())) {
+            if !labels.insert(as_it_reads(label.as_str())) {
                 return Err(SettingsError::SameLabel(label.to_string()));
             }
         }
@@ -84,12 +90,29 @@ impl Pipelines {
     /// The pipeline of a run of an item with these `labels`: that of the first row whose label the item
     /// has, or else the one the file names for every run, or else the usual one.
     pub fn by_labels(&self, labels: &[String]) -> PipelineName {
-        let labels: BTreeSet<String> = labels.iter().map(|label| folded(label)).collect();
+        let labels: BTreeSet<String> = labels.iter().map(|label| as_it_reads(label)).collect();
         self.by_label
             .iter()
-            .find(|row| labels.contains(&folded(row.label.as_str())))
+            .find(|row| labels.contains(&as_it_reads(row.label.as_str())))
             .map_or(&self.otherwise, |row| &row.pipeline)
             .clone()
+    }
+
+    /// The pipeline of a run of an item with these `labels`, whatever others it turns out to have:
+    /// that of the first row of the file, when the item has its label. `None` while a label nobody read
+    /// yet could lead the run elsewhere.
+    pub fn settled_by(&self, labels: &[String]) -> Option<PipelineName> {
+        let first = self.by_label.first()?;
+        let wanted = as_it_reads(first.label.as_str());
+        labels
+            .iter()
+            .any(|label| as_it_reads(label) == wanted)
+            .then(|| first.pipeline.clone())
+    }
+
+    /// The pipeline of a run of an item that no row leads elsewhere.
+    pub const fn otherwise(&self) -> &PipelineName {
+        &self.otherwise
     }
 
     /// The rows that lead items to a pipeline by a label, in the order of the file.

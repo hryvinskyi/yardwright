@@ -6,9 +6,10 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use super::error::ItemError;
-use super::hold::{Fact, Hold, HoldKind, LiftReason, UntilItem};
+use super::hold::{Fact, Hold, HoldKind, LiftReason, NeedsPerson, UntilItem};
 use super::link::LinkKind;
 use super::note::{Note, NoteText};
+use super::qa::{QaOutcome, QaReport};
 use super::rank::Rank;
 use super::stage::Stage;
 use super::values::{
@@ -19,9 +20,10 @@ use super::{ExternalRef, ItemRepository, ItemStatus, Priority, SourceId, SourceS
 use crate::area::QualifiedArea;
 use crate::event::{
     EventKind, EvidenceGiven, HoldLifted, HoldSet, ItemChanged, ItemDropped, ItemMoved, Linked,
-    StageChanged,
+    QaTold, StageChanged,
 };
 use crate::ids::{HoldId, ItemId, MemberId, NoteId};
+use crate::label::LabelName;
 use crate::member::ExternalLogin;
 use crate::review::PrRef;
 
@@ -68,6 +70,8 @@ pub struct ItemState {
     pub summary: Summary,
     /// The item it is part of.
     pub parent: Option<ItemId>,
+    /// Its labels.
+    pub labels: BTreeSet<LabelName>,
     /// Its place in the queue.
     pub rank: Rank,
     /// Why it is not ready, in the order the holds were set.
@@ -76,6 +80,8 @@ pub struct ItemState {
     pub stage: Stage,
     /// The digests of the evidence given on it.
     pub evidence: BTreeSet<EvidenceDigest>,
+    /// What the last check of its work came to.
+    pub qa: Option<QaOutcome>,
 }
 
 /// A field of an item a member may change.
@@ -100,6 +106,8 @@ pub enum ItemField {
     AreasHint,
     /// The item it is part of, written `#40`.
     Parent,
+    /// The labels, by name, written `bug, needs design`.
+    Labels,
 }
 
 /// One field of a change: its value before and after, in text, `None` for no value.
@@ -153,6 +161,8 @@ pub struct ItemChanges {
     pub areas_hint: Option<BTreeSet<QualifiedArea>>,
     /// The item it is part of, which [`may_be_part`](super::may_be_part) decided it may be.
     pub parent: Option<FieldEdit<ItemId>>,
+    /// All the labels it is to have, which [`labelled`](crate::label::labelled) decided it may.
+    pub labels: Option<BTreeSet<LabelName>>,
 }
 
 /// An open item as the queue holds it.
@@ -303,21 +313,22 @@ impl Item {
                 |parent| parent.map(|parent| format!("#{parent}")),
             );
         }
+        if let Some(labels) = changes.labels {
+            swap(
+                &mut recorded,
+                ItemField::Labels,
+                &mut state.labels,
+                labels,
+                |labels| listed(labels, ", "),
+            );
+        }
         if let Some(areas) = changes.areas_hint {
             swap(
                 &mut recorded,
                 ItemField::AreasHint,
                 &mut state.areas_hint,
                 areas,
-                |areas| {
-                    (!areas.is_empty()).then(|| {
-                        areas
-                            .iter()
-                            .map(ToString::to_string)
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                    })
-                },
+                |areas| listed(areas, " "),
             );
         }
         if recorded.is_empty() {
@@ -736,6 +747,71 @@ impl Item {
         })])
     }
 
+    /// Keeps what a check of the item's work came to, in place of what the one before it did. When a
+    /// person has to decide something, the item is held for them under `hold`. A hold the outcome
+    /// before put on the item goes with that outcome; no other hold is touched, and no stage moves.
+    ///
+    /// The outcome the item keeps, told again by the same member, changes nothing: that is one check
+    /// told twice. Once the work went back, or the hold was lifted, it is another check.
+    ///
+    /// # Errors
+    /// [`ItemError::QaNotAccepted`] for an open or dropped item.
+    pub fn tell_qa(
+        &mut self,
+        report: QaReport,
+        hold: HoldId,
+        by: MemberId,
+        now: OffsetDateTime,
+    ) -> Result<Vec<EventKind>, ItemError> {
+        let state = &mut self.state;
+        match state.status {
+            ItemStatus::Claimed | ItemStatus::Done => {}
+            status @ (ItemStatus::Open | ItemStatus::Dropped) => {
+                return Err(ItemError::QaNotAccepted { status });
+            }
+        }
+        if state
+            .qa
+            .as_ref()
+            .is_some_and(|last| last.is_told_again(&report, by, &state.holds))
+        {
+            return Ok(Vec::new());
+        }
+        let last_hold = state.qa.take().and_then(|last| last.hold);
+        let lifted = state
+            .holds
+            .iter()
+            .position(|held| Some(held.id) == last_hold)
+            .map(|at| state.holds.remove(at).id);
+        let set = report.needs_person.as_ref().map(|text| Hold {
+            id: hold,
+            kind: HoldKind::NeedsPerson(NeedsPerson {}),
+            text: text.clone(),
+            set_by: by,
+            set_at: now,
+        });
+        let hold = set.as_ref().map(|set| set.id);
+        state.holds.extend(set);
+        let told = QaTold {
+            item: state.id,
+            by,
+            result: report.result,
+            commit: report.commit.clone(),
+            summary: report.summary.clone(),
+            needs_person: report.needs_person.clone(),
+            hold,
+            lifted,
+        };
+        state.qa = Some(QaOutcome {
+            report,
+            hold,
+            by,
+            at: now,
+            went_back: false,
+        });
+        Ok(vec![EventKind::QaTold(told)])
+    }
+
     fn is_newer_than(&self, other: &Self) -> bool {
         (self.state.created_at, self.state.id) > (other.state.created_at, other.state.id)
     }
@@ -744,6 +820,12 @@ impl Item {
         self.state.status = ItemStatus::Dropped;
         self.state.stage = Stage::Closed;
     }
+}
+
+/// The values of a set in a row with `between` them, or nothing for an empty set.
+fn listed<T: ToString>(values: &BTreeSet<T>, between: &str) -> Option<String> {
+    let values: Vec<String> = values.iter().map(ToString::to_string).collect();
+    (!values.is_empty()).then(|| values.join(between))
 }
 
 /// Puts `value` into `field`, recording the change when the value differs.

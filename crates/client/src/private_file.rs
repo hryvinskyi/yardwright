@@ -10,6 +10,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use tempfile::NamedTempFile;
 use thiserror::Error;
 
 /// The user files are made private to: on Windows the account the process runs as, named by
@@ -86,11 +87,68 @@ pub fn read(path: &Path, principal: &Principal) -> Result<Option<String>, Privat
 /// # Errors
 /// [`PrivateFileError::Io`].
 pub fn write(path: &Path, text: &str, principal: &Principal) -> Result<(), PrivateFileError> {
-    let io_error = |source: io::Error| PrivateFileError::Io {
+    put(ready(path, text, principal)?, path)
+}
+
+/// Replaces the content of each of `files` as [`write`] does, in their order, or of none of them: when
+/// one cannot be replaced, those before it get back what they held.
+///
+/// # Errors
+/// [`PrivateFileError::Io`].
+pub fn write_all(files: &[(&Path, String)], principal: &Principal) -> Result<(), PrivateFileError> {
+    // Everything that needs room on the disk is written before the first file is replaced.
+    let mut prepared = Vec::new();
+    for (path, text) in files {
+        let held = if path.is_file() {
+            let held = fs::read_to_string(path).map_err(|error| failed(path, "read", error))?;
+            Some(ready(path, &held, principal)?)
+        } else {
+            None
+        };
+        prepared.push((*path, ready(path, text, principal)?, held));
+    }
+    let mut replaced = Vec::new();
+    for (path, new, held) in prepared {
+        if let Err(error) = put(new, path) {
+            for (path, held) in replaced.into_iter().rev() {
+                put_back(held, path)?;
+            }
+            return Err(error);
+        }
+        replaced.push((path, held));
+    }
+    Ok(())
+}
+
+fn put_back(held: Option<NamedTempFile>, path: &Path) -> Result<(), PrivateFileError> {
+    match held {
+        Some(held) => put(held, path),
+        None => fs::remove_file(path).map_err(|error| failed(path, "written", error)),
+    }
+}
+
+/// Has the file at `path` be the one that was made [`ready`] for it.
+fn put(ready: NamedTempFile, path: &Path) -> Result<(), PrivateFileError> {
+    let put = ready.persist(path);
+    put.map(drop)
+        .map_err(|error| failed(path, "written", error.error))
+}
+
+fn failed(path: &Path, action: &'static str, source: io::Error) -> PrivateFileError {
+    PrivateFileError::Io {
         path: path.to_path_buf(),
-        action: "written",
+        action,
         source,
-    };
+    }
+}
+
+/// A file with `text` beside `path`, private to its user from the start.
+fn ready(
+    path: &Path,
+    text: &str,
+    principal: &Principal,
+) -> Result<NamedTempFile, PrivateFileError> {
+    let io_error = |source: io::Error| failed(path, "written", source);
     let dir = path
         .parent()
         .ok_or_else(|| io_error(io::Error::from(io::ErrorKind::InvalidInput)))?;
@@ -102,8 +160,7 @@ pub fn write(path: &Path, text: &str, principal: &Principal) -> Result<(), Priva
     platform::restrict(temp.path(), principal).map_err(io_error)?;
     temp.write_all(text.as_bytes()).map_err(io_error)?;
     temp.as_file().sync_all().map_err(io_error)?;
-    temp.persist(path).map_err(|error| io_error(error.error))?;
-    Ok(())
+    Ok(temp)
 }
 
 /// Creates the file at `path`, or empties it when it exists, private to its user before anything
@@ -314,6 +371,26 @@ mod tests {
         write(&path, "one", &principal()).unwrap();
         write(&path, "two", &principal()).unwrap();
         assert_eq!(read(&path, &principal()).unwrap().as_deref(), Some("two"));
+    }
+
+    #[test]
+    fn of_several_files_all_are_replaced_or_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name);
+        let (old, new, in_the_way) = (path("old"), path("new"), path("in-the-way"));
+        write(&old, "one", &principal()).unwrap();
+        fs::create_dir(&in_the_way).unwrap();
+        let text = |path| (path, "two".to_owned());
+        let files = [&old, &new, &in_the_way].map(|path| text(path.as_path()));
+        assert!(write_all(&files, &principal()).is_err());
+        assert_eq!(fs::read_to_string(&old).unwrap(), "one");
+        assert!(!new.exists());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+
+        write_all(&files[..2], &principal()).unwrap();
+        for path in [&old, &new] {
+            assert_eq!(fs::read_to_string(path).unwrap(), "two");
+        }
     }
 
     #[cfg(unix)]

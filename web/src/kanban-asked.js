@@ -5,8 +5,8 @@
  */
 
 import { holdToLift } from './kanban-card-work.js';
-import { ownRun } from './kanban-cards.js';
 import { copyPicked } from './kanban-new-item.js';
+import { ownRun } from './kanban-whose.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
 

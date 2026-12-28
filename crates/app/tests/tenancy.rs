@@ -171,7 +171,7 @@ mod tenancy {
             .token;
         let browser = app
             .open_ui_session
-            .execute(bob_token.expose())
+            .execute(bob_token.expose(), None)
             .await
             .unwrap();
         let signed_in = app
@@ -202,7 +202,7 @@ mod tenancy {
         ));
         let again = app
             .open_ui_session
-            .execute(rotated.token.expose())
+            .execute(rotated.token.expose(), None)
             .await
             .unwrap();
         app.close_ui_session

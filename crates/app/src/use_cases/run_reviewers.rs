@@ -13,7 +13,7 @@ use yw_domain::ids::{MemberId, ProjectId};
 use yw_domain::review::PrRef;
 use yw_domain::run::{KeptRun, RunKey};
 use yw_domain::settings::TrackerSettings;
-use yw_domain::tracker::{IssueNumber, TokenAllowance, TrackerRepo};
+use yw_domain::tracker::TokenAllowance;
 
 use super::run_steps::own_run;
 use crate::actor::Actor;
@@ -23,6 +23,7 @@ use crate::ports::{
     Clock, IssueAt, ReviewReader, ReviewTalks, Store, TrackerCredentials, TrackerError,
 };
 use crate::publishing::from_credentials;
+use crate::use_cases::common::tracked_pull;
 use crate::work::Work;
 
 /// How long the tracker is waited for: less than the server takes for a request, and than a page
@@ -185,10 +186,7 @@ fn tracks(tracker: &TrackerSettings, pull: &PrRef) -> bool {
 
 /// Where the tracker has `pull`.
 fn place_of(pull: &PrRef) -> Option<IssueAt> {
-    Some(IssueAt {
-        repo: TrackerRepo::parse(pull.repo_path()).ok()?,
-        number: IssueNumber::new(pull.number()).ok()?,
-    })
+    tracked_pull(pull).map(|(repo, number)| IssueAt { repo, number })
 }
 
 #[cfg(test)]

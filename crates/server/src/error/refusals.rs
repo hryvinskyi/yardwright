@@ -11,7 +11,10 @@ use time::format_description::well_known::Rfc3339;
 
 use yw_app::error::Duplicate;
 use yw_app::named::Refusal;
-use yw_app::{AppError, RunOrderRefused, RunPictureRefused, TrackerTokenRefused};
+use yw_app::{
+    AppError, LabelRefused, RunOrderRefused, RunPictureRefused, SavedTextRefused,
+    TrackerTokenRefused,
+};
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
 use yw_domain::delivery::DeliveryRefused;
 use yw_domain::dependency::DependencyRefused;
@@ -20,9 +23,13 @@ use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::import::BatchRefused;
-use yw_domain::item::{AttachedFile, CreateRefused, FileRefused, NoteRefused, ParentRefused};
+use yw_domain::item::{
+    AttachedFile, CreateRefused, FileRefused, ItemError, NoteRefused, ParentRefused,
+};
+use yw_domain::label::{LabellingRefused, MOST_LABELS};
 use yw_domain::message::{AckRefused, RecipientsError};
 use yw_domain::review::{DropRefused, ReviewRefused};
+use yw_domain::saved_text::MOST_TEXTS;
 use yw_domain::settings::AreaLookupError;
 use yw_domain::slot::{BeatRefused, SlotRefused};
 use yw_domain::wide::WideScopeError;
@@ -108,6 +115,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         | AppError::RunWorktreeRequired
         | AppError::RunOrder(
             RunOrderRefused::NobodyListens { .. }
+            | RunOrderRefused::SetupUnsupported { .. }
             | RunOrderRefused::ProfileUnknown { .. }
             | RunOrderRefused::PipelineUnknown { .. }
             | RunOrderRefused::Open { .. }
@@ -120,6 +128,9 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
             | RunOrderRefused::Changed,
         )
         | AppError::RunWords(_)
+        | AppError::RunNotOver(_)
+        | AppError::SavedText(_)
+        | AppError::Label(LabelRefused::NameTaken { .. } | LabelRefused::Full)
         | AppError::RunNoteChanged
         | AppError::RunReviewChanged
         | AppError::RunMergePending
@@ -180,6 +191,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
             CreateRefused::UnlistedRepository { .. } | CreateRefused::RepositoryDiffers { .. },
         )
         | AppError::UnlistedRepository { .. }
+        | AppError::Label(LabelRefused::Unknown { .. } | LabelRefused::OnItem { .. })
         | AppError::BranchNamedTwice { .. }
         | AppError::RunOrder(RunOrderRefused::Key)
         | AppError::RunAnswerIncomplete
@@ -348,7 +360,9 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         | AppError::Grant(GrantRefused::NotHolder { area } | GrantRefused::UnknownArea { area }) => {
             details.put("area", area);
         }
-        AppError::ItemClosed { status } => details.put("status", status),
+        AppError::ItemClosed { status } | AppError::Item(ItemError::QaNotAccepted { status }) => {
+            details.put("status", status)
+        }
         AppError::File(FileRefused::TooLarge) => details.put("limit", AttachedFile::MOST_BYTES),
         AppError::File(FileRefused::TooMany { limit }) => details.put("limit", limit),
         AppError::File(FileRefused::TooManyOnNote) => {
@@ -362,6 +376,8 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         AppError::File(FileRefused::KeyTaken) => details.put("field", "key"),
         AppError::File(FileRefused::Empty) => details.put("field", "body"),
         AppError::RunOrder(RunOrderRefused::Key) => details.put("field", "run"),
+        AppError::SavedText(SavedTextRefused::Full) => details.put("limit", MOST_TEXTS),
+        AppError::Label(refused) => label_details(refused, &mut details),
         AppError::Area(AreaLookupError::Ambiguous { candidates, .. }) => {
             details.put("candidates", candidates);
         }
@@ -442,6 +458,27 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
     details.0
 }
 
+/// What a refusal about labels names: the names there are, how many there may be, or the field of the
+/// request at fault.
+fn label_details(refused: &LabelRefused, details: &mut Details) {
+    match refused {
+        LabelRefused::NameTaken { .. } => {}
+        LabelRefused::Full => details.put("limit", MOST_LABELS),
+        LabelRefused::Unknown { name, labels } => {
+            details.put("label", name);
+            details.put("labels", labels);
+        }
+        LabelRefused::OnItem { refused, is_new } => {
+            let field = match (refused, is_new) {
+                (LabellingRefused::BothWays(_), _) => "remove_labels",
+                (LabellingRefused::TooMany, true) => "labels",
+                (LabellingRefused::TooMany, false) => "add_labels",
+            };
+            details.put("field", field);
+        }
+    }
+}
+
 /// A `details` object being filled.
 #[derive(Default)]
 struct Details(Map<String, Value>);
@@ -475,6 +512,7 @@ mod tests {
     use yw_app::error::Missing;
     use yw_domain::area::QualifiedArea;
     use yw_domain::ids::{FileId, ItemId, MemberId, SessionId};
+    use yw_domain::saved_text::TextName;
 
     use super::super::ApiError;
     use super::super::tests::body_of;
@@ -557,6 +595,18 @@ mod tests {
                 AppError::RunPicture(RunPictureRefused::NotAPicture),
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "not_a_picture",
+            ),
+            (
+                AppError::SavedText(SavedTextRefused::NameTaken {
+                    name: TextName::parse("bug-report").unwrap(),
+                }),
+                StatusCode::CONFLICT,
+                "text_name_taken",
+            ),
+            (
+                AppError::SavedText(SavedTextRefused::Full),
+                StatusCode::CONFLICT,
+                "texts_full",
             ),
             (held, StatusCode::CONFLICT, "held"),
             (
@@ -717,6 +767,12 @@ mod tests {
         let key = ApiError::from(AppError::RunOrder(RunOrderRefused::Key));
         assert_eq!(key.status(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(key.details()["field"], "run");
+    }
+
+    #[test]
+    fn a_member_with_as_many_texts_as_they_may_save_is_told_how_many_that_is() {
+        let full = ApiError::from(AppError::SavedText(SavedTextRefused::Full));
+        assert_eq!(full.details()["limit"], 100);
     }
 
     #[test]

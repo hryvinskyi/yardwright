@@ -420,6 +420,16 @@ test('a change shows once the server made it and the board was read again', asyn
   assert.equal(kanban.state().focus.card, 1);
 });
 
+test('a change that says nothing leaves what the board says as it is', async () => {
+  const { kanban, boards } = await showing([card({ id: 1 })]);
+  kanban.say('An item has at most 20 labels.');
+  const sending = kanban.send('label', { id: 1, label: '#1' }, filledWith([['label', 'bug'], ['given', '']]), [], 'bug');
+  await settle();
+  boards.shift()?.(shown([card({ id: 1 })]));
+  assert.equal((await sending).kind, 'done');
+  assert.equal(kanban.state().said, 'An item has at most 20 labels.');
+});
+
 test('a form opened while the last change was read back stays open', async () => {
   const { kanban, boards } = await showing([card({ id: 1 }), card({ id: 2 })]);
   kanban.move(1, 'working');
@@ -578,18 +588,23 @@ test('a dialog closed and opened again is about the request on its way and close
   }
 });
 
-test('the form that takes an item out closes with its request when it was closed and opened again meanwhile', async () => {
-  const { kanban, boards } = await showing([card({ id: 7 })], { change: { kind: 'ok', body: { item: { id: 7 }, changes: [{ field: 'parent' }] } } });
-  kanban.ask('apart', 7, '40');
-  const sending = kanban.send('apart', { id: 7, label: '#7' }, filledWith([['parent', '40'], ['reason', 'On its own']]), [], '40');
-  kanban.dismiss();
-  kanban.ask('apart', 7, '40');
-  await settle();
-  assert.equal(kanban.progress('apart', 7, '40').sending, true);
-  assert.equal(kanban.progress('apart', 7, '50').sending, false, 'taking it out of another item is another request');
-  boards.shift()?.(shown([card({ id: 7 })]));
-  await sending;
-  assert.equal(kanban.state().asked, null);
+test('a form about what was picked closes with its request when it was closed and opened again meanwhile', async () => {
+  for (const { ask, pick, other, filled, body } of /** @type {const} */ ([
+    { ask: 'apart', pick: '40', other: '50', filled: [['parent', '40'], ['reason', 'On its own']], body: { item: { id: 7 }, changes: [{ field: 'parent' }] } },
+    { ask: 'name-run', pick: 'r-1', other: 'r-2', filled: [['run', 'r-1'], ['name', 'Second try']], body: {} },
+  ])) {
+    const { kanban, boards } = await showing([card({ id: 7 })], { change: { kind: 'ok', body } });
+    kanban.ask(ask, 7, pick);
+    const sending = kanban.send(ask, { id: 7, label: '#7' }, filledWith(filled), [], pick);
+    kanban.dismiss();
+    kanban.ask(ask, 7, pick);
+    await settle();
+    assert.equal(kanban.progress(ask, 7, pick).sending, true, ask);
+    assert.equal(kanban.progress(ask, 7, other).sending, false, `${ask} of another is another request`);
+    boards.shift()?.(shown([card({ id: 7 })]));
+    await sending;
+    assert.equal(kanban.state().asked, null, ask);
+  }
 });
 
 test('a card dropped again while its last move is on its way waits for it, and is asked about its place unless it was sent there', async () => {
@@ -639,14 +654,6 @@ test('an ended session stops the board and is told once to the page', async () =
   await settle();
   assert.equal(kanban.state().stream, 'ended');
   assert.equal(signedOut(), 1);
-});
-
-test('a board read for another member ends the session of the page and is not shown', async () => {
-  const { kanban, boards, signedOut } = await showing([card({ id: 1 })]);
-  kanban.refresh();
-  boards.shift()?.({ kind: 'ok', value: { ...board([card({ id: 2 })]), me: 'bob' } });
-  await settle();
-  assert.deepEqual([kanban.state().stream, signedOut(), kanban.state().board?.cards.map(({ id }) => id)], ['ended', 1, [1]]);
 });
 
 test('a stop is on its way until the machines were read again, so its form never closes on what was asked before', async () => {

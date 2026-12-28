@@ -1,17 +1,20 @@
 //! What a member changes about a work item, with the answer to each change, and the history of the
 //! changes.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{FileId, HoldId, ItemId, NoteId};
 use yw_domain::item::{
-    Environment, FieldChange, LinkKind, Priority, SendingKey, Severity, Stage, Title,
+    Environment, FieldChange, LinkKind, Priority, QaResult, SendingKey, Severity, Stage, Title,
 };
+use yw_domain::label::LabelName;
 use yw_domain::repo::RepoId;
 
-use super::{DependencyChange, HistoryEvent, ItemHold, ItemLink};
+use super::{DependencyChange, HistoryEvent, ItemHold, ItemLink, ItemQa};
 
 /// `PATCH /v1/items/{id}`: the fields to change, and why. A field left `None` is not touched; a
 /// listed field given as `Some(None)` loses its value.
@@ -41,6 +44,12 @@ pub struct EditRequest {
     /// The item it is part of; `Some(None)` takes it out of what it is part of.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<Option<ItemId>>,
+    /// The project's labels it gets.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub add_labels: BTreeSet<LabelName>,
+    /// The labels it loses.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub remove_labels: BTreeSet<LabelName>,
     /// Why.
     pub reason: String,
 }
@@ -69,6 +78,9 @@ pub struct EditedFields {
     /// The item it is part of.
     #[serde(default)]
     pub parent: Option<ItemId>,
+    /// Its labels.
+    #[serde(default)]
+    pub labels: BTreeSet<LabelName>,
 }
 
 /// The answer of `PATCH /v1/items/{id}`.
@@ -238,6 +250,32 @@ pub struct Staged {
     pub from: Stage,
     /// The stage it is at.
     pub to: Stage,
+}
+
+/// `POST /v1/items/{id}/qa`: what a check of the item's work came to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct QaRequest {
+    /// The result.
+    pub result: QaResult,
+    /// The commit that was checked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<CommitSha>,
+    /// What the check found, in one line.
+    pub summary: String,
+    /// What a person has to decide, when somebody does: the item is held for them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needs_person: Option<String>,
+}
+
+/// The answer of recording a check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QaRecorded {
+    /// The item.
+    pub item: ItemId,
+    /// Its outcome.
+    pub outcome: ItemQa,
+    /// Whether the item had this outcome already, so nothing was recorded.
+    pub existing: bool,
 }
 
 /// The reason of a change that takes nothing else.

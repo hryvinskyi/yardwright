@@ -110,7 +110,7 @@ export function useLink(props) {
             name: 'kind',
             required: true,
             value: kind,
-            onChange: (/** @type {Event} */ { currentTarget }) => {
+            onInput: (/** @type {Event} */ { currentTarget }) => {
               if (currentTarget instanceof HTMLSelectElement) {
                 setKind(currentTarget.value);
               }

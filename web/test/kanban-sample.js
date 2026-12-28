@@ -8,6 +8,11 @@ export const bob = { handle: 'bob', initials: 'BO', colour: 2, href: '/ui/claims
 
 export const billing = { label: 'billing', full: 'api:billing', href: '/ui/areas/api:billing' };
 
+/** Two labels of the project. @type {import('../src/kanban-labels.js').Label} */
+export const bug = { name: 'bug', colour: 'red' };
+/** @type {import('../src/kanban-labels.js').Label} */
+export const ui = { name: 'ui', colour: 'teal' };
+
 /** @param {number} id */
 export const ticket = (id) => ({ label: `#${id}`, title: `#${id}`, main: inside(`/ui/kanban/items/${id}`), out: null });
 
@@ -19,9 +24,11 @@ export const card = (over = {}) => ({
   id: 7,
   ticket: ticket(over.id ?? 7),
   title: 'Round the totals',
+  labels: [],
   priority: 2,
   place: 0,
   created: new Date('2026-03-01T08:00:00Z'),
+  changed: new Date('2026-03-01T08:00:00Z'),
   parent: null,
   subtasks: null,
   areas: [],
@@ -32,6 +39,8 @@ export const card = (over = {}) => ({
   reasons: [],
   question: false,
   closedInTracker: false,
+  qa: null,
+  pulls: [],
   ...over,
 });
 
@@ -71,7 +80,7 @@ export const pair = (profile, model = null) => ({
 
 /** A machine that listens, with room. @param {Partial<import('../src/kanban-control.js').Machine>} [over] @returns {import('../src/kanban-control.js').Machine} */
 export const machine = (over = {}) => ({
-  listener: 'a11ce000a11ce000a11ce000a11ce000', id: MAC.id, host: MAC.host, repository: 'api', room: 2, resting: [], lacks: [], agents: [], pipelines: [], ...over,
+  listener: 'a11ce000a11ce000a11ce000a11ce000', id: MAC.id, host: MAC.host, repository: 'api', room: 2, resting: [], lacks: [], agents: [], pipelines: [], showsSetup: true, ...over,
 });
 
 /** What the viewer asked the machine above to do with item 7. @param {Partial<import('../src/kanban-control.js').Order>} [over] @returns {import('../src/kanban-control.js').Order} */
@@ -108,6 +117,24 @@ export const held = (needsPerson, { id = 3, question = false } = {}) => ({
   },
 });
 
+/**
+ * What bob's check came to: `words`, and a hold of this id that waits for a person.
+ * @param {string} words
+ * @param {Partial<import('../src/kanban-qa.js').Qa>} [over]
+ * @returns {import('../src/kanban-qa.js').Qa}
+ */
+export const checked = (words, over = {}) => ({
+  label: { words, drawn: 'tag', tone: 'plain' },
+  standing: 'current',
+  note: null,
+  commit: null,
+  summary: [{ text: 'The invoice shows two addresses', link: null }],
+  by: bob,
+  at: new Date('2026-03-01T11:00:00Z'),
+  hold: null,
+  ...over,
+});
+
 /** @type {Extract<import('../src/kanban-cards.js').Reason, { kind: 'area' }>} */
 export const areaTaken = { kind: 'area', area: billing, holder: bob, ticket: ticket(5), handsOver: false };
 
@@ -118,7 +145,7 @@ export const board = (cards) => ({
   historyDays: 14,
   historyCut: false,
   choices: {
-    modules: [], environments: [], workTypes: [], severities: [], repositories: ['api'], areas: ['api:billing'], tracker: null,
+    modules: [], environments: [], workTypes: [], severities: [], repositories: ['api'], areas: ['api:billing'], labels: [], tracker: null,
   },
   taken: [],
   cards,
@@ -132,9 +159,11 @@ export const item = (over = {}) => ({
   ticket: ticket(over.id ?? 7),
   title: [{ text: 'Round the totals', link: null }],
   stage: 'Ready',
+  qa: null,
   holding: { kind: 'words', words: 'Nobody' },
   published: null,
   details: [],
+  labels: [],
   areas: [],
   files: [],
   createdBy: alice,
@@ -165,6 +194,9 @@ export const itemRun = (over = {}) => ({
   run: RUN,
   holder: alice,
   mine: true,
+  name: null,
+  marks: { turned: 1, isNew: false, pinned: false, archived: false },
+  note: null,
   standing: standing({ state: 'waiting_for_person' }),
   machine: MAC,
   spending: null,

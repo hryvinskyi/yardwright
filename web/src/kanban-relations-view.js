@@ -9,27 +9,13 @@ import { linkPicked } from './kanban-filled.js';
 import { reasonText } from './kanban-card-work.js';
 import { partOfPick } from './kanban-new-item.js';
 import { Block, Hidden, Linked, Reference, When } from './kanban-parts.js';
+import { Mini, RelatedRow } from './kanban-related-row.js';
+import { Subtasks } from './kanban-subtasks-view.js';
 import { h } from './preact.js';
 
-/** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-item.js').Item} Item */
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
-
-/** @param {{ children: Children, onClick: () => void }} props */
-const Mini = ({ children, onClick }) => h('button', { type: 'button', class: 'mini', onClick }, children);
-
-/**
- * Another item: its name, which opens its window, its title and where it stands.
- * @param {{ item: import('./kanban-item.js').Related, kanban: Kanban, children?: Children }} props
- */
-const RelatedRow = ({ item: { ticket, title, state, finished }, kanban, children }) => h(
-  'li',
-  { class: finished ? 'row--over' : undefined },
-  h(Reference, { named: ticket, open: kanban.open }),
-  h('span', { class: 'row__name' }, title),
-  h('span', { class: 'r' }, state, children),
-);
 
 /** What the item is part of. @param {{ kanban: Kanban, item: Item, writable: boolean }} props */
 export function Parent({ kanban, item: { id, parent }, writable }) {
@@ -65,6 +51,8 @@ function HoldStep({ kanban, card, hold }) {
  */
 export function Waits({ kanban, item, card, writable, now }) {
   const areas = card?.reasons.filter((reason) => reason.kind === 'area') ?? [];
+  // Nothing keeps finished work back but what its check left for a person.
+  const canStep = (/** @type {import('./kanban-references.js').Hold} */ hold) => card?.done === null || hold.id === item.qa?.hold;
   if (item.holds.length + item.waitsFor.length + areas.length === 0) {
     return null;
   }
@@ -91,7 +79,7 @@ export function Waits({ kanban, item, card, writable, now }) {
             h(When, { at: hold.set, now }),
           ),
         ),
-        writable && card !== null && card.done === null ? h(HoldStep, { kanban, card, hold }) : null,
+        writable && card !== null && canStep(hold) ? h(HoldStep, { kanban, card, hold }) : null,
       )),
       item.waitsFor.map((blocker) => h(RelatedRow, {
         key: `item-${blocker.id}`,
@@ -108,25 +96,6 @@ export function Waits({ kanban, item, card, writable, now }) {
     ),
   });
 }
-
-/** The subtasks of the item, in the order of the queue. @param {{ kanban: Kanban, item: Item, writable: boolean }} props */
-const Subtasks = ({ kanban, item: { id, subtasks, subtaskCount }, writable }) => (subtasks.length === 0
-  ? null
-  : h(Block, {
-    title: 'Subtasks',
-    count: subtaskCount === null ? null : `${subtaskCount.done} of ${subtaskCount.of} done`,
-    children: h('ul', { class: 'rowlist' }, subtasks.map((part) => h(RelatedRow, {
-      key: part.id,
-      item: part,
-      kanban,
-      children: writable
-        ? h(Mini, {
-          onClick: () => kanban.ask('apart', part.id, String(id)),
-          children: ['Take ', h(Hidden, { children: `${part.ticket.label} ` }), 'out…'],
-        })
-        : null,
-    }))),
-  }));
 
 /** What waits for the item. @param {{ kanban: Kanban, item: Item }} props */
 const HoldsBack = ({ kanban, item: { holdsBack } }) => (holdsBack.length === 0

@@ -6,14 +6,16 @@ use std::collections::BTreeSet;
 
 use yw_client::ClientError;
 use yw_client::api::{
-    EndRunOrder, GivenRunAsk, GivenRunOrder, ListenRequest, RunOrderWork, TakeRunOrder,
+    EndRunOrder, GivenRunAsk, GivenRunOrder, GivenSetupAsk, ListenRequest, RunOrderWork,
+    TakeRunOrder,
 };
 use yw_domain::area::QualifiedArea;
-use yw_domain::ids::{RunAskId, RunOrderId};
+use yw_domain::ids::{RunAskId, RunOrderId, SetupAskId};
 use yw_domain::report::MachineId;
 use yw_domain::run::ask::RunWant;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
 use yw_domain::run::output::{OutputNumber, OutputPlace, WantedOutput};
+use yw_domain::run::setup::SetupWant;
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
@@ -39,6 +41,7 @@ fn listening() -> ListenRequest {
         lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
         agents: None,
         pipelines: None,
+        shows_setup: true,
     }
 }
 
@@ -166,7 +169,8 @@ fn what_this_client_cannot_read_of_what_is_asked_is_left_out_and_the_rest_is_giv
                  "part": {"number": 1, "place": {"after": 12}}},
                 {"id": 10, "run": "r-0123456789ab", "want": "dance"},
                 {"id": 11, "run": "r-0123456789ab", "want": "open_tree"}
-            ]
+            ],
+            "setup_asks": [{"id": 12, "want": "dance"}, {"id": 13, "want": "read"}]
         }"#,
     )
     .unwrap();
@@ -190,4 +194,9 @@ fn what_this_client_cannot_read_of_what_is_asked_is_left_out_and_the_rest_is_giv
         GivenRunAsk { id, run, want }
     });
     assert_eq!(heard.asks, asks);
+    let read = GivenSetupAsk {
+        id: SetupAskId(13),
+        want: SetupWant::Read,
+    };
+    assert_eq!(heard.setup_asks, [read]);
 }

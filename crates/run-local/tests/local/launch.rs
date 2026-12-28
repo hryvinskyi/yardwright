@@ -13,8 +13,8 @@ use tempfile::TempDir;
 use yw_run::output::{OutputEnd, OutputStage, OutputStream};
 use yw_run::step::{RunStepBody, StepText};
 use yw_run::{
-    AgentProgram, Answer, Exit, Invocation, Order, Report, RunKey, Said, StepReader, StepSink,
-    ToldStep, Work,
+    AgentKind, AgentProgram, Answer, Exit, Invocation, Order, Report, RunKey, Said, StepReader,
+    StepSink, ToldStep, Work,
 };
 use yw_run_local::{Agents, Environment, Launched, Outcome, Outputs, Place, StageRecords};
 
@@ -24,7 +24,7 @@ mod profile_timeout;
 /// A program that runs a script and answers with what it printed.
 struct Script(&'static str);
 
-impl AgentProgram for Script {
+impl AgentKind for Script {
     fn name(&self) -> &'static str {
         "The script"
     }
@@ -32,7 +32,9 @@ impl AgentProgram for Script {
     fn command(&self) -> &'static str {
         "sh"
     }
+}
 
+impl AgentProgram for Script {
     fn variables(&self) -> &'static [&'static str] {
         &["SCRIPT_HOME"]
     }
@@ -271,17 +273,21 @@ fn a_process_an_agent_leaves_behind_does_not_hold_up_its_answer() {
 #[test]
 fn a_program_that_is_not_there_is_named() {
     struct Missing;
-    impl AgentProgram for Missing {
+    impl AgentKind for Missing {
         fn name(&self) -> &'static str {
             "The missing one"
         }
+
         fn command(&self) -> &'static str {
             "yw-no-such-program"
         }
+    }
 
+    impl AgentProgram for Missing {
         fn variables(&self) -> &'static [&'static str] {
             &[]
         }
+
         fn invocation(&self, _order: &Order<'_>, _options: &[&'static str]) -> Invocation {
             Invocation {
                 program: "yw-no-such-program".to_owned(),
@@ -289,6 +295,7 @@ fn a_program_that_is_not_there_is_named() {
                 input: String::new(),
             }
         }
+
         fn without_hooks(&self) -> &'static str {
             "Give the script yw's hooks."
         }
@@ -380,7 +387,7 @@ impl Installed {
     }
 }
 
-impl AgentProgram for Installed {
+impl AgentKind for Installed {
     fn name(&self) -> &'static str {
         "The installed one"
     }
@@ -388,7 +395,9 @@ impl AgentProgram for Installed {
     fn command(&self) -> &'static str {
         self.program
     }
+}
 
+impl AgentProgram for Installed {
     fn variables(&self) -> &'static [&'static str] {
         &[]
     }

@@ -1,19 +1,24 @@
 // @ts-check
 /**
- * The page of the settings: how the pages look, which key sends what is typed, which editor files are
- * opened in, what calls the person, and what their machines are set to. Each choice acts at once, so there is nothing to save. The
- * machines only tell what they are set to: their settings are files of their own.
+ * The page of the settings: who the person is for the project, how the pages look, which key sends what
+ * is typed, which editor files are opened in, what calls the person, the texts the person saved, the labels
+ * of the project, and what the person's machines are set to. Each choice acts at once; only a text, a
+ * label and how the runs of a machine work are saved.
+ *
+ * What the server is asked for stands last: it grows when the answer comes, and so moves nothing that a
+ * link from another page led to.
  */
 
+import { accountRows, newToken } from './account.js';
 import { EDITORS } from './editors.js';
 import { ToRun } from './kanban-claim-agents.js';
-import { LISTEN } from './kanban-control.js';
-import { pairWords } from './kanban-pairs.js';
-import { lackOf } from './kanban-start.js';
 import { h, useState } from './preact.js';
+import { Labels } from './settings-labels.js';
+import { Machines } from './settings-machines.js';
+import { Part } from './settings-part.js';
+import { SavedTexts } from './settings-texts.js';
 
 /** @typedef {import('./kanban-control.js').Known} Known */
-/** @typedef {import('./kanban-control.js').Machine} Machine */
 
 /**
  * What the page reads and changes.
@@ -22,6 +27,9 @@ import { h, useState } from './preact.js';
  * @property {Pick<import('./send-key.js').SendKey, 'chosen' | 'choose'>} sends
  * @property {Pick<import('./editors.js').EditorChoice, 'chosen' | 'choose'>} editors
  * @property {Pick<import('./browser-alerts.js').BrowserAlerts, 'state' | 'toggle' | 'toggleSound'>} alerts
+ * @property {import('./text-desk.js').TextDesk} texts
+ * @property {import('./label-desk.js').LabelDesk} labels
+ * @property {import('./machine-setup-desk.js').SetupDesk} setups
  * @property {() => void} showHelp
  */
 
@@ -37,18 +45,6 @@ const senders = (commandKey) => /** @type {const} */ ([
   { value: 'command', label: `${commandKey} Enter`, says: 'Enter makes a new line.' },
   { value: 'plain', label: 'Enter', says: `Shift Enter makes a new line. ${commandKey} Enter sends too.` },
 ]);
-
-/**
- * A part of the page, with where its choices are kept.
- * @param {{ id: string, title: string, says: string, children?: import('./preact.js').ComponentChildren }} props
- */
-const Part = ({ id, title, says, children }) => h(
-  'section',
-  { class: 'settings__part', 'aria-labelledby': id },
-  h('h2', { id }, title),
-  h('p', { class: 'hint' }, says),
-  children,
-);
 
 /**
  * One of a few.
@@ -73,6 +69,15 @@ const Switch = ({ label, checked, disabled = false, turn }) => h(
   { class: 'check' },
   h('input', { type: 'checkbox', checked, disabled, onChange: turn }),
   label,
+);
+
+/** @param {{ account: import('./account.js').Account }} props */
+const You = ({ account }) => h(
+  Part,
+  { id: 'settings-you', title: 'You', says: 'How this project knows you. It is not changed here.' },
+  h('dl', { class: 'settings__facts' }, accountRows(account).map(({ label, value }) => h('div', { key: label }, h('dt', {}, label), h('dd', {}, value)))),
+  h('p', {}, h(ToRun, { remedy: newToken(account) })),
+  h('p', { class: 'hint' }, 'Your old tokens stop working then: you sign in again, here and on your machines, and link your notification channels again.'),
 );
 
 /** @param {{ look: SettingsPorts['look'] }} props */
@@ -146,59 +151,19 @@ function Alerts({ alerts }) {
   );
 }
 
-/** How many more runs a machine takes. @param {number} room */
-const roomWords = (room) => (room === 0 ? 'Takes no more runs now' : `Takes ${room} more ${room === 1 ? 'run' : 'runs'} now`);
-
-/** @param {{ machine: Machine }} props */
-function MachineCard({ machine }) {
-  const { host, repository, room, agents } = machine;
-  const lack = lackOf(machine);
-  return h(
-    'li',
-    { class: 'settings__machine' },
-    h('h3', {}, `${host} · ${repository}`),
-    h('p', { class: 'dim' }, roomWords(room)),
-    lack === null ? null : h('p', { class: 'field-error' }, `There ${lack.says}, so a run could not open its pull request.`, h(ToRun, { remedy: lack.remedy })),
-    agents.length === 0 ? null : h('dl', {}, agents.map((pair) => h(
-      'div',
-      { key: pair.profile ?? '' },
-      h('dt', {}, pair.profile ?? 'As the machine is set'),
-      h('dd', {}, pairWords(pair).map((line) => h('p', { key: line }, line))),
-    ))),
-  );
-}
-
-/** @type {Readonly<Record<Known['status'], string | null>>} */
-const READ = Object.freeze({ reading: 'Looking which of your machines listen…', failed: 'Which of your machines listen is not known now.', shown: null });
-
-/** @param {{ known: Known }} props */
-function Machines({ known: { status, machines } }) {
-  const read = READ[status];
-  return h(
-    Part,
-    {
-      id: 'settings-machines',
-      title: 'My machines',
-      says: 'What the checkouts that listen say of themselves. Their settings are in .git/yw/run.toml of each checkout and are changed there.',
-    },
-    read === null ? null : h('p', { role: 'status' }, read),
-    status === 'shown' && machines.length === 0
-      ? h('p', {}, 'None of your machines listens.', h(ToRun, { remedy: { words: 'To have one listen, run in its checkout:', command: LISTEN } }))
-      : null,
-    h('ul', { class: 'settings__machines' }, machines.map((machine) => h(MachineCard, { machine, key: machine.listener }))),
-  );
-}
-
-/** @param {{ ports: SettingsPorts, known: Known, commandKey: string }} props */
-export const SettingsView = ({ ports, known, commandKey }) => [
+/** @param {{ ports: SettingsPorts, account: import('./account.js').Account, known: Known, commandKey: string }} props */
+export const SettingsView = ({ ports, account, known, commandKey }) => [
   h('div', { class: 'bar-top' }, h('h1', { tabIndex: -1 }, 'Settings')),
   h(
     'div',
     { class: 'settings__body' },
+    h(You, { account }),
     h(Appearance, { look: ports.look }),
     h(Keys, { sends: ports.sends, commandKey, showHelp: ports.showHelp }),
     h(Editor, { editors: ports.editors }),
     h(Alerts, { alerts: ports.alerts }),
-    h(Machines, { known }),
+    h(SavedTexts, { desk: ports.texts }),
+    h(Labels, { desk: ports.labels }),
+    h(Machines, { known, desk: ports.setups }),
   ),
 ];

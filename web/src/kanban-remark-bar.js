@@ -4,8 +4,8 @@
  * them only when the run goes on, the way to have it go on.
  */
 
+import { plural } from './amount-text.js';
 import { GO_ON } from './kanban-moves.js';
-import { plural } from './kanban-parts.js';
 import { outlookOf } from './kanban-remark-sending.js';
 import { roomOfWords } from './kanban-words.js';
 import { h, useLayoutEffect } from './preact.js';
@@ -17,10 +17,11 @@ import { h, useLayoutEffect } from './preact.js';
  *   run: import('./kanban-item.js').Run,
  *   words: import('./kanban-steps.js').WaitingWords | null,
  *   paths: readonly string[],
+ *   claim: import('./kanban-whose.js').RunClaim,
  *   writable: boolean,
  * }} props `paths` are the changed files in their order
  */
-export function RemarkBar({ kanban, item, run, words, paths, writable }) {
+export function RemarkBar({ kanban, item, run, words, paths, claim, writable }) {
   const { remarks: box, remarkSending } = kanban;
   const remarks = box.of(run.run);
   const going = box.going(run.run);
@@ -33,7 +34,7 @@ export function RemarkBar({ kanban, item, run, words, paths, writable }) {
     }
   }, [isSent]);
   if (remarks.length === 0 || isSent) {
-    return writable && words !== null && roomOfWords(run, words) === 'rests'
+    return writable && words !== null && roomOfWords(run, words, claim) === 'rests'
       ? h(
         'div',
         { class: 'remark-bar', role: 'group', 'aria-label': 'What waits for the agent' },
@@ -43,7 +44,7 @@ export function RemarkBar({ kanban, item, run, words, paths, writable }) {
       : null;
   }
   const { text, insteadOf, note, why, canGo, isOver } = outlookOf({
-    run, words, remarks, paths, going, refused: sending ? '' : remarkSending.why(run.run),
+    run, claim, words, remarks, paths, going, refused: sending ? '' : remarkSending.why(run.run),
   });
   return h(
     'div',

@@ -6,6 +6,8 @@
 //! how much it left out; a page of a list that still does not fit holds fewer entries, and its
 //! cursor continues after the last one it holds.
 
+use std::collections::BTreeSet;
+
 use serde::Serialize;
 use time::OffsetDateTime;
 
@@ -16,16 +18,17 @@ use yw_app::paging::{HistoryCursor, QueueCursor};
 use yw_app::records::ItemRecord;
 use yw_app::use_cases::{
     EvidenceExcerpt, HistoryPage, ItemContext, ItemView as ItemWithClaim, ItemsPage, ListedItem,
-    NamedNote, ReadyPage, SimilarCandidate,
+    NamedNote, NamedQaOutcome, ReadyPage, SimilarCandidate,
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::event::Event;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, NoteId};
 use yw_domain::item::{
-    Environment, ExternalRef, Hold, HoldKind, ItemState, ItemStatus, Link, LinkKind, Reaction,
-    Severity, Stage, SubtaskCount, Summary, Title,
+    Environment, ExternalRef, Hold, HoldKind, HoldText, ItemState, ItemStatus, Link, LinkKind,
+    QaResult, QaStanding, QaSummary, Reaction, Severity, Stage, SubtaskCount, Summary, Title,
 };
+use yw_domain::label::LabelName;
 use yw_domain::member::ExternalLogin;
 use yw_domain::radar::{BranchName, Footprint};
 use yw_domain::repo::RepoId;
@@ -36,7 +39,7 @@ use crate::versions::ClientReads;
 use crate::views::files::FileView;
 use crate::views::{ClaimView, EventView, ExcludedItemView, ItemView, NotReadyView, ReadyItemView};
 
-/// The most bytes the answer about one item holds.
+/// The most bytes the answer about one item holds, unless what is never left out takes more.
 pub const ITEM_ANSWER_LIMIT: usize = 8 * 1024;
 
 /// The most bytes one page of a list holds.
@@ -80,7 +83,8 @@ impl ItemAnswer {
     /// bytes: the oldest notes first, then the oldest evidence, the footprints, its last files,
     /// the links, the items it holds back, its last subtasks, the items it waits for, the oldest pull
     /// requests and the last holds. Each list counts what it left out. An answer that already fits is left
-    /// whole; the item and its claim are never cut.
+    /// whole. The item, its claim, its summary, its labels, its parent and its last check are never cut,
+    /// so an answer where these alone are longer stays longer.
     pub fn fit(&mut self, limit: usize) {
         loop {
             let size = bytes_of(self);
@@ -151,6 +155,8 @@ pub struct ContextView {
     pub environment: Option<String>,
     /// The kind of work it is.
     pub work_type: Option<String>,
+    /// Its labels, by name. Never left out: they choose the pipeline of a run of it.
+    pub labels: BTreeSet<LabelName>,
     /// What it is about; empty when nobody wrote it.
     pub summary: Summary,
     /// The tracker's page for it.
@@ -159,6 +165,9 @@ pub struct ContextView {
     pub holds: Vec<HoldView>,
     /// How many holds the answer left out.
     pub holds_left_out: usize,
+    /// What the last check of its work came to; `null` when it was not checked. Never left out: it is
+    /// short, and without it nobody can tell that the work was checked.
+    pub qa: Option<QaOutcomeView>,
     /// Its pull requests, in the order each was first recorded, with the state last reported.
     pub pull_requests: Vec<PullRequestView>,
     /// How many of the first pull requests the answer left out.
@@ -212,10 +221,12 @@ impl ContextView {
             module: state.module.map(|name| name.as_str().to_owned()),
             environment: state.environment.map(|name| name.as_str().to_owned()),
             work_type: state.work_type.map(|name| name.as_str().to_owned()),
+            labels: state.labels,
             summary: state.summary,
             link: context.link,
             holds: state.holds.into_iter().map(HoldView::of).collect(),
             holds_left_out: 0,
+            qa: context.qa.map(QaOutcomeView::of),
             pull_requests: context
                 .computed
                 .pull_requests
@@ -281,6 +292,45 @@ impl HoldView {
             kind: hold.kind,
             text: hold.text.as_str().to_owned(),
             set_at: hold.set_at,
+        }
+    }
+}
+
+/// What the last check of an item's work came to.
+#[derive(Debug, Serialize)]
+pub struct QaOutcomeView {
+    /// The result: `passed`, `failed` or `blocked`.
+    pub result: QaResult,
+    /// The commit that was checked, when it was said.
+    pub commit: Option<CommitSha>,
+    /// What the check found.
+    pub summary: QaSummary,
+    /// What a person had to decide, when somebody had to.
+    pub needs_person: Option<HoldText>,
+    /// The hold that waits for them, while it stands.
+    pub hold: Option<HoldId>,
+    /// The handle of who told it.
+    pub by: Handle,
+    /// When.
+    #[serde(serialize_with = "time::serde::rfc3339::serialize")]
+    pub at: OffsetDateTime,
+    /// Whether it speaks of the work as it stands: `current`, `other_commit` or `went_back`.
+    pub standing: QaStanding,
+}
+
+impl QaOutcomeView {
+    /// The view of an outcome.
+    pub fn of(named: NamedQaOutcome) -> Self {
+        let report = named.outcome.report;
+        Self {
+            result: report.result,
+            commit: report.commit,
+            summary: report.summary,
+            needs_person: report.needs_person,
+            hold: named.waits.map(|hold| hold.id),
+            by: named.by,
+            at: named.outcome.at,
+            standing: named.standing,
         }
     }
 }
@@ -603,6 +653,8 @@ pub struct ListedItemView {
     pub link: Option<String>,
     /// The item it is part of.
     pub parent: Option<ItemId>,
+    /// Its labels, by name.
+    pub labels: BTreeSet<LabelName>,
 }
 
 impl ListedItemView {
@@ -632,6 +684,7 @@ impl ListedItemView {
                 .collect(),
             link,
             parent: state.parent,
+            labels: state.labels.clone(),
             item: ItemView::of_state(state, created_by),
         }
     }

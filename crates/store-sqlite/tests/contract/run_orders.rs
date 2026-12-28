@@ -92,6 +92,7 @@ fn listener(member: MemberId, digit: &str, seen: i64) -> RunListener {
         lacks: BTreeSet::from([MachineLack::ForgeTool]),
         agents: Some(agents()),
         pipelines: Some(pipelines()),
+        shows_setup: true,
         seen_at: at(seen),
     }
 }
@@ -180,6 +181,7 @@ async fn seed_run(store: &Arc<dyn Store>) {
         ended_at: None,
         steps: KeptSteps::default(),
         changed: None,
+        turned_seq: 0,
     };
     let mut tx = store.begin().await.unwrap();
     tx.save_reported_run(A, &run).await.unwrap();
@@ -224,6 +226,7 @@ async fn a_listener_is_one_per_checkout_of_a_member_and_is_replaced_whole(store:
         lacks: BTreeSet::from([MachineLack::ForgeSignIn]),
         agents: None,
         pipelines: None,
+        shows_setup: false,
         seen_at: at(30),
         ..first.clone()
     };

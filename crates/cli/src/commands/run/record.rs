@@ -11,6 +11,7 @@ use yw_client::api::{ItemFile, OwnedClaim};
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId, SessionId};
 use yw_domain::item::ExternalRef;
+use yw_domain::review::PrRef;
 use yw_domain::run::RunState;
 use yw_domain::run::story::PublishedStory;
 use yw_run::{
@@ -49,6 +50,11 @@ pub struct Record {
     /// The effective local settings and resolved hosts saved before preparation.
     #[serde(default)]
     pub policy: Option<Policy>,
+    /// Whether the `yw` that led the run last has it keep the agents, the base and the look of its
+    /// pull request it began with, whatever the settings say since. One that does not know of this
+    /// compares them with the settings, and leaves the mark out of the record when it writes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keeps_its_own: bool,
     /// Whether the server was told where the run's work stands: its pull request recorded on the
     /// claim, the claim released after all that goes before it, or the agent's questions put on the
     /// item.
@@ -140,7 +146,17 @@ impl Record {
     /// one before it while the latest has yet to reach the pull request. Work that was published
     /// without a story has none: what was told of earlier work says nothing of it.
     pub fn published_story(&self) -> Option<PublishedStory> {
-        let (target, pull) = [&self.publication, &self.standing]
+        let (target, pull) = self.published()?;
+        Some(PublishedStory {
+            story: target.story.clone()?,
+            pull: pull.clone(),
+            shared: target.account.is_some(),
+        })
+    }
+
+    /// The latest publication that reached a pull request, and which one.
+    fn published(&self) -> Option<(&PublicationTarget, &PrRef)> {
+        [&self.publication, &self.standing]
             .into_iter()
             .flatten()
             .find_map(|attempt| match &attempt.phase {
@@ -148,12 +164,18 @@ impl Record {
                 PublicationPhase::Push
                 | PublicationPhase::Create
                 | PublicationPhase::RetryCreate => None,
-            })?;
-        Some(PublishedStory {
-            story: target.story.clone()?,
-            pull: pull.clone(),
-            shared: target.account.is_some(),
-        })
+            })
+    }
+
+    /// Whether the work of the run is on a pull request.
+    pub fn is_published(&self) -> bool {
+        self.published().is_some()
+    }
+
+    /// Whether the run began by settings that have its pull request say what the item and the work are.
+    pub fn is_described(&self) -> bool {
+        let policy = self.policy.as_ref();
+        policy.is_some_and(|policy| policy.settings.describe)
     }
 
     /// The latest answer that a person reads, while it is not known to stand on the item.
@@ -329,7 +351,8 @@ pub(in crate::commands::run) struct RemoteAnswer {
 pub struct Policy {
     /// The parsed settings, with the run's persisted limits.
     pub settings: RunSettings,
-    /// Whether the run's member chose its base when it started, in place of the settings' own.
+    /// Whether the run's member chose its base when it started, in place of the settings' own. A run
+    /// keeps its base either way; a `yw` of before that reads here when it may.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub base_chosen: bool,
     /// The host chosen to implement.

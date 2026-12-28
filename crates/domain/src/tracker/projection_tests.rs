@@ -279,10 +279,12 @@ fn state(stage: Stage, status: ItemStatus) -> ItemState {
         work_type: Some(WorkType::restore("code").unwrap()),
         summary: Summary::parse("").unwrap(),
         parent: None,
+        labels: BTreeSet::new(),
         rank: Rank::parse("V").unwrap(),
         holds: Vec::new(),
         stage,
         evidence: BTreeSet::new(),
+        qa: None,
     }
 }
 

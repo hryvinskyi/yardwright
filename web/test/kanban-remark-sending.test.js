@@ -16,7 +16,7 @@ const remark = (text, line = 3) => ({ path: 'src/fees.rs', side: 'now', line, qu
 
 /** @param {Partial<Parameters<typeof outlookOf>[0]>} [over] */
 const outlook = (over = {}) => outlookOf({
-  run: { standing: standing(), ended: null }, words: null, remarks: [remark('Round it up.')], paths: ['src/fees.rs'], going: null, refused: '', ...over,
+  run: { standing: standing(), ended: null }, claim: 'stands', words: null, remarks: [remark('Round it up.')], paths: ['src/fees.rs'], going: null, refused: '', ...over,
 });
 
 const OWN = outlook().text;
@@ -49,6 +49,9 @@ test('remarks wait while the agent hears nothing, and are put away once it never
   const over = outlook({ run: { standing: standing({ state: 'merged' }), ended: new Date(0) }, refused: 'No answer came.' });
   assert.deepEqual([over.canGo, over.isOver], [false, true]);
   assert.match(over.why, /The run ended/);
+  const left = outlook({ run: { standing: standing({ state: 'waiting_for_person' }), ended: null }, claim: 'lost' });
+  assert.deepEqual([left.canGo, left.isOver, left.note], [false, true, '']);
+  assert.match(left.why, /has no claim on the item/);
 });
 
 test('a run that rests says that its agent hears remarks once it goes on', () => {

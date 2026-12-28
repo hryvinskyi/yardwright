@@ -211,12 +211,15 @@ mod contract {
     mod files;
     mod item_index;
     mod item_reads;
+    mod labels;
     mod moved_projects;
     mod news;
     mod notes;
+    mod run_list;
     mod run_orders;
     mod run_pictures;
     mod runs;
+    mod saved_texts;
     mod tracker;
     mod tracker_tokens;
     mod work_items;
@@ -1970,15 +1973,16 @@ mod contract {
         let mut tx = store.begin().await.unwrap();
         let counts = |summaries: Vec<yw_app::records::ThreadSummary>| {
             let s = &summaries[0];
-            (s.messages, s.unread, s.last_message_at)
+            let last = s.last_message.map(|message| message.0);
+            (s.messages, s.unread, last, s.last_message_at)
         };
         assert_eq!(
             counts(tx.thread_summaries(A, BOB, None).await.unwrap()),
-            (3, 2, Some(at(63)))
+            (3, 2, Some(93), Some(at(63)))
         );
         assert_eq!(
             counts(tx.thread_summaries(A, ALICE, None).await.unwrap()),
-            (3, 1, Some(at(63)))
+            (3, 1, Some(93), Some(at(63)))
         );
         assert!(tx.thread_summaries(B, BOB, None).await.unwrap().is_empty());
 
@@ -1990,18 +1994,18 @@ mod contract {
         let mut tx = store.begin().await.unwrap();
         assert_eq!(
             counts(tx.thread_summaries(A, BOB, None).await.unwrap()),
-            (3, 0, Some(at(63)))
+            (3, 0, Some(93), Some(at(63)))
         );
         assert_eq!(
             counts(tx.thread_summaries(A, ALICE, None).await.unwrap()),
-            (3, 1, Some(at(63)))
+            (3, 1, Some(93), Some(at(63)))
         );
         tx.insert_message(A, &message(94, t, ALICE, 66))
             .await
             .unwrap();
         assert_eq!(
             counts(tx.thread_summaries(A, BOB, None).await.unwrap()),
-            (4, 1, Some(at(66)))
+            (4, 1, Some(94), Some(at(66)))
         );
         assert_eq!(tx.mark_read(A, BOB, t, at(67)).await.unwrap(), 1);
         tx.insert_message(A, &message(95, t, BOB, 68))
@@ -2009,7 +2013,7 @@ mod contract {
             .unwrap();
         assert_eq!(
             counts(tx.thread_summaries(A, BOB, None).await.unwrap()),
-            (5, 0, Some(at(68)))
+            (5, 0, Some(95), Some(at(68)))
         );
         assert_eq!(tx.mark_read(A, BOB, t, at(69)).await.unwrap(), 0);
         assert_eq!(tx.mark_read(A, ALICE, t, at(69)).await.unwrap(), 2);
@@ -4252,22 +4256,36 @@ mod contract {
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            tx.mark_read_in(A, ALICE, &threads(&[]), WrittenBy::Anyone, at(70))
+            tx.mark_read_in(A, ALICE, &threads(&[]), WrittenBy::Anyone, None, at(70))
                 .await
                 .unwrap(),
             0
         );
         assert_eq!(
-            tx.mark_read_in(B, ALICE, &threads(&[81, 82, 83]), WrittenBy::Dibs, at(70))
-                .await
-                .unwrap(),
+            tx.mark_read_in(
+                B,
+                ALICE,
+                &threads(&[81, 82, 83]),
+                WrittenBy::Dibs,
+                None,
+                at(70)
+            )
+            .await
+            .unwrap(),
             0,
             "another project's threads of these ids hold nothing"
         );
         assert_eq!(
-            tx.mark_read_in(A, ALICE, &threads(&[81, 82, 83]), WrittenBy::Dibs, at(70))
-                .await
-                .unwrap(),
+            tx.mark_read_in(
+                A,
+                ALICE,
+                &threads(&[81, 82, 83]),
+                WrittenBy::Dibs,
+                None,
+                at(70)
+            )
+            .await
+            .unwrap(),
             2,
             "what yw wrote in a thread of yw's own and in bob's; in alice's own it is hers"
         );
@@ -4285,9 +4303,30 @@ mod contract {
             "a member's message stays unread"
         );
         assert_eq!(
-            tx.mark_read_in(A, ALICE, &threads(&[81, 82, 83]), WrittenBy::Anyone, at(71))
-                .await
-                .unwrap(),
+            tx.mark_read_in(
+                A,
+                ALICE,
+                &threads(&[81, 82, 83]),
+                WrittenBy::Anyone,
+                Some(MessageId(92)),
+                at(71)
+            )
+            .await
+            .unwrap(),
+            0,
+            "bob's message is stored after the last one to mark"
+        );
+        assert_eq!(
+            tx.mark_read_in(
+                A,
+                ALICE,
+                &threads(&[81, 82, 83]),
+                WrittenBy::Anyone,
+                Some(MessageId(93)),
+                at(71)
+            )
+            .await
+            .unwrap(),
             1,
             "bob's message; her own and what she read are not counted again"
         );
@@ -4305,6 +4344,7 @@ mod contract {
                 BOB,
                 &threads(&[82, 83, 84, 99]),
                 WrittenBy::Anyone,
+                None,
                 at(72)
             )
             .await

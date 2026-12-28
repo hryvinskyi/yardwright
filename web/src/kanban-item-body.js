@@ -43,7 +43,7 @@ function Steps({ kanban, card, actions, menu, setMenu }) {
       ? h('button', {
         key: step.label,
         type: 'button',
-        class: `btn${at === 0 && card.column !== 'qa' && step.request !== 'stop' ? ' btn--pri' : ''}`,
+        class: `btn${at === 0 && step.request !== 'from-qa' && step.request !== 'stop' ? ' btn--pri' : ''}`,
         onClick: () => kanban.ask(step.request, card.id, step.pick),
       }, step.label)
       : h(Anchor, { key: step.label, link: step.link, open: kanban.open, class: `btn${card.question ? ' btn--pri' : ''}`, children: step.label }))),
@@ -92,7 +92,7 @@ export function ItemBody(props) {
       card?.closedInTracker === true
         ? h('div', { class: 'callout' }, h('p', {}, h('b', {}, 'The tracker closed it, and a claim still holds it. '), h('a', { class: 'mini', href: claimPage(card).href }, 'See the claim')))
         : null,
-      h(Facts, { kanban, item, card, writable, now }),
+      h(Facts, { kanban, item, card, labels: board?.choices.labels ?? [], writable, now }),
       h(ItemStory, { item, open: kanban.open }),
       h(Runs, { kanban, item, card, control: state.control, writable, now }),
       h(Waits, { kanban, item, card, writable, now }),

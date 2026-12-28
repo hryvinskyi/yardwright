@@ -5,9 +5,12 @@
  */
 
 import { area, branch, hold, linkedText, localPath, moment, person, pullRequest, subtaskCount, ticket } from './kanban-references.js';
+import { label } from './kanban-labels.js';
 import { runMachine, standing } from './kanban-runs.js';
 import { spending } from './kanban-spending.js';
 import { story } from './kanban-story.js';
+import { qa } from './kanban-qa.js';
+import { runMarks } from './run-marks.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
 /**
@@ -82,6 +85,9 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {string} run
  * @property {import('./kanban-references.js').Person} holder
  * @property {boolean} mine whether the viewer runs it
+ * @property {string | null} name what its member calls it
+ * @property {import('./run-marks.js').RunMarks | null} marks what the viewer keeps of it, when they run it
+ * @property {string | null} note theirs about it, when the viewer runs it
  * @property {import('./kanban-runs.js').Standing} standing
  * @property {import('./kanban-runs.js').RunMachine | null} machine when the viewer runs it and the
  *   machine said which one it is
@@ -143,9 +149,12 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {import('./kanban-references.js').Named} ticket
  * @property {import('./kanban-references.js').LinkedText} title
  * @property {string} stage how far it got, in words
+ * @property {import('./kanban-qa.js').Qa | null} qa what the last check of its work came to; `null` when
+ *   it was not checked
  * @property {Holding} holding
  * @property {import('./kanban-references.js').Named | null} published its issue in the tracker
  * @property {readonly { label: string, value: string | null }[]} details
+ * @property {readonly import('./kanban-labels.js').Label[]} labels by name
  * @property {readonly import('./kanban-references.js').Area[]} areas
  * @property {import('./kanban-references.js').Person} createdBy
  * @property {string | null} trackerAuthor
@@ -272,6 +281,9 @@ const run = (value, path) => {
     run: text(raw.run, `${path}.run`),
     holder: person(raw.holder, `${path}.holder`),
     mine: flag(raw.mine, `${path}.mine`),
+    name: nullable(text)(raw.name, `${path}.name`),
+    marks: nullable(runMarks)(raw.marks, `${path}.marks`),
+    note: nullable(text)(raw.note, `${path}.note`),
     standing: standing(raw, path),
     machine: nullable(runMachine)(raw.machine, `${path}.machine`),
     spending: nullable(spending)(raw.spending, `${path}.spending`),
@@ -331,12 +343,14 @@ export function parseItem(body) {
     ticket: ticket(page.ticket, '$.page.ticket'),
     title: linkedText(page.title, '$.page.title'),
     stage: text(page.stage, '$.page.stage'),
+    qa: nullable(qa)(page.qa, '$.page.qa'),
     holding: holding(page.claim, '$.page.claim'),
     published: nullable(ticket)(page.published, '$.page.published'),
     details: list((value, path) => {
       const field = record(value, path);
       return { label: text(field.label, `${path}.label`), value: nullable(text)(field.value, `${path}.value`) };
     })(page.fields, '$.page.fields'),
+    labels: list(label)(page.labels, '$.page.labels'),
     areas: list(area)(page.areas, '$.page.areas'),
     createdBy: person(page.created_by, '$.page.created_by'),
     trackerAuthor: nullable(text)(page.tracker_author, '$.page.tracker_author'),

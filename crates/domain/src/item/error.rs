@@ -64,6 +64,12 @@ pub enum ItemError {
     /// The text is not a hold's text.
     #[error("a hold's text is one line of 1 to 200 characters")]
     HoldText,
+    /// The text is not what a check came to.
+    #[error("a QA result is passed, failed or blocked")]
+    QaResult,
+    /// The text is not the summary of a check.
+    #[error("a QA summary is one line of 1 to 280 characters")]
+    QaSummary,
     /// The text names no point another item's work reaches.
     #[error("an item is waited for until it is 'done', 'merged' or 'deployed:<environment>'")]
     Milestone,
@@ -132,6 +138,12 @@ pub enum ItemError {
         /// Where the item stands.
         status: ItemStatus,
     },
+    /// The outcome of a check is told of work somebody holds, or that is done.
+    #[error("the outcome of QA is recorded on an item somebody holds, or on a done one")]
+    QaNotAccepted {
+        /// Where the item stands.
+        status: ItemStatus,
+    },
     /// The item a hold would wait for already got as far as the hold asks, so nothing still to
     /// come would lift it.
     #[error(
@@ -166,6 +178,8 @@ impl ItemError {
             Self::Evidence | Self::EvidenceDigest => "invalid_evidence",
             Self::Environment => "invalid_environment",
             Self::HoldText => "invalid_hold_text",
+            Self::QaResult => "invalid_qa_result",
+            Self::QaSummary => "invalid_qa_summary",
             Self::Milestone => "invalid_milestone",
             Self::LinkKind => "invalid_link_kind",
             Self::SimilarAnswer => "invalid_answer",
@@ -180,6 +194,7 @@ impl ItemError {
             Self::InvalidStageMove { .. } => "invalid_stage_move",
             Self::HoldNotFound { .. } => "hold_not_found",
             Self::EvidenceNotAccepted { .. } => "evidence_not_accepted",
+            Self::QaNotAccepted { .. } => "qa_not_accepted",
             Self::HoldAlreadyMet { .. } => "hold_already_met",
         }
     }

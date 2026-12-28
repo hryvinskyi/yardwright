@@ -30,6 +30,7 @@ use askama::Template;
 
 use crate::ui::assets::BUNDLE_HASH;
 use crate::ui::render::{html, see_other};
+use crate::ui::return_to::{ReturnTo, sign_in_address};
 
 /// The cookie that carries the browser session's secret.
 pub const SESSION_COOKIE: &str = "dibs_ui";
@@ -114,7 +115,8 @@ pub async fn resolve(headers: &HeaderMap, state: &AppState) -> Resolved {
 }
 
 /// The signed-in browser of a page request. Without a session the request is answered with the
-/// sign-in page; with one that ended, with the session-ended page and the cookie removed.
+/// sign-in page; with one that ended, with the session-ended page and the cookie removed. Both lead
+/// back to the page asked for.
 #[derive(Debug, Clone)]
 pub struct PageSession(pub UiSession);
 
@@ -122,10 +124,11 @@ impl FromRequestParts<AppState> for PageSession {
     type Rejection = Response;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
+        let back = || ReturnTo::of_request(parts);
         match resolve(&parts.headers, state).await {
             Resolved::Signed(session) => Ok(Self(session)),
-            Resolved::Missing => Err(see_other("/ui/login")),
-            Resolved::Ended => Err(session_ended(Look::of(&parts.headers))),
+            Resolved::Missing => Err(see_other(&sign_in_address(back().as_ref()))),
+            Resolved::Ended => Err(session_ended(Look::of(&parts.headers), back().as_ref())),
             Resolved::Failed(error) => Err(error.into_response()),
         }
     }
@@ -173,13 +176,19 @@ impl FromRequestParts<AppState> for FileReader {
 struct SessionEndedPage {
     assets: &'static str,
     look: Look,
+    sign_in: String,
+    /// Whether the page asked for is one to come back to; its script then adds what follows `#`.
+    leads_back: bool,
 }
 
-/// The session-ended page, `401`, removing the cookie.
-pub fn session_ended(look: Look) -> Response {
+/// The session-ended page, whose links to sign in lead back to the page named, `401`, removing the
+/// cookie.
+fn session_ended(look: Look, back: Option<&ReturnTo>) -> Response {
     let page = SessionEndedPage {
         assets: BUNDLE_HASH,
         look,
+        sign_in: sign_in_address(back),
+        leads_back: back.is_some(),
     };
     let mut response = html(StatusCode::UNAUTHORIZED, &page);
     if let Ok(clear) = cookies::clear(SESSION_COOKIE) {

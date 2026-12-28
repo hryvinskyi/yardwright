@@ -15,8 +15,8 @@ use crate::routes::news::news_events;
 use crate::ui::inbox::news_address;
 use crate::ui::notice::{Problem, notice, refused};
 use crate::ui::render::see_other;
+use crate::ui::screen::Screen;
 use crate::ui::session::{PageSession, UiSession};
-use crate::ui::shell::Screen;
 use crate::ui::signed_page;
 
 /// The fields of the forms that mark news as read: `events` for pieces of it, their ids with a comma

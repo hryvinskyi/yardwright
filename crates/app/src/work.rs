@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 use yw_domain::event::EventKind;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{EventId, ItemId, MemberId, ProjectId};
-use yw_domain::item::{Fact, Item, stage_after};
+use yw_domain::item::{Fact, Item, returns_work, stage_after};
 use yw_domain::review::PrRef;
 use yw_domain::settings::ProjectSettings;
 
@@ -176,7 +176,9 @@ impl Work {
         Ok(id)
     }
 
-    /// Stores the stage `kind` takes the item to, when it moves it.
+    /// Stores the stage `kind` takes the item to, when it moves it, and marks the outcome of its last
+    /// check when `kind` puts it back to work. The mark asks nothing of the stage stored: an item
+    /// saved with its change is at the new one already when the change is recorded.
     async fn move_stage(&mut self, item: ItemId, kind: &EventKind) -> Result<(), AppError> {
         let Some(stage) = self.tx.item_stage(self.project, item).await? else {
             return Ok(());
@@ -184,6 +186,9 @@ impl Work {
         let next = stage_after(stage, kind);
         if next != stage {
             self.tx.set_item_stage(self.project, item, next).await?;
+        }
+        if returns_work(kind) {
+            self.tx.mark_qa_went_back(self.project, item).await?;
         }
         Ok(())
     }

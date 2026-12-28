@@ -15,6 +15,7 @@ use yw_domain::escalation::EscalationReason;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{GrantId, ItemId, MessageId, ThreadId};
 use yw_domain::item::{ExternalRef, ItemKey, ItemStatus, Priority, Severity, SimilarAnswer, Title};
+use yw_domain::label::LabelFilter;
 use yw_domain::message::{Body, Importance, Subject};
 use yw_domain::radar::BranchName;
 use yw_domain::report::{FeedbackReason, RefusalId};
@@ -35,7 +36,7 @@ pub use notify::{NotifyInput, NotifyRequest};
 pub use tracker::{TrackerInput, TrackerRequest, TrackerTokenInput, TrackerTokenRequest};
 pub use work_items::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
-    NoteInput, PageInput, Place, StageInput, UnlinkInput, Wait,
+    NoteInput, PageInput, Place, QaInput, StageInput, UnlinkInput, Wait,
 };
 
 /// A work item: its local id or its reference.
@@ -111,6 +112,8 @@ pub struct ItemsInput {
     pub published: Option<bool>,
     /// Only the items that are part of this one: its local id or its reference.
     pub parent: Option<ItemKeyInput>,
+    /// Only the items with one of these labels, by name; `none` for the items with no label.
+    pub label: Option<Vec<String>>,
     /// How many items the page holds, 1 to 100; 20 unless given.
     pub limit: Option<usize>,
     /// The `next` cursor the page before answered; leave it out for the first page.
@@ -147,12 +150,17 @@ impl ItemsInput {
                     .collect::<Vec<_>>()
                     .join(",")
             });
+        let labels = (self.label.filter(|names| !names.is_empty()))
+            .map(|names| LabelFilter::parse(&names.join(",")))
+            .transpose()
+            .map_err(|error| invalid("label", &error.to_string()))?;
         Ok(ItemsQuery {
             status: self.status.map(Into::into),
             stage,
             holder,
             published: self.published,
             parent: None,
+            labels,
             page: PageRequest {
                 limit: self.limit,
                 cursor: self.cursor,
@@ -196,6 +204,9 @@ pub struct NewInput {
     /// The item it is part of: its local id or its reference.
     #[serde(default)]
     pub parent: Option<ItemKeyInput>,
+    /// The project's labels it has from the start, by name.
+    #[serde(default)]
+    pub labels: Vec<String>,
     /// Publish it in the tracker at once.
     #[serde(default)]
     pub publish: bool,
@@ -257,6 +268,7 @@ impl NewInput {
             work_type: self.work_type.clone(),
             priority,
             repo: self.repo.clone(),
+            labels: work_items::labels("labels", &self.labels)?,
             publish: self.publish,
             ..NewItem::new(reference, title)
         })

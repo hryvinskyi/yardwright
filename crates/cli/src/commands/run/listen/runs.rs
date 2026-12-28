@@ -13,7 +13,7 @@ use super::super::journal::record::Record;
 use super::decide::Standing;
 
 /// The project's runs on this machine.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Runs {
     dir: PathBuf,
     principal: Principal,

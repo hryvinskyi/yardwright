@@ -5,7 +5,7 @@ import { planMove } from '../src/kanban-moves.js';
 import { cardActions } from '../src/kanban-menu.js';
 import { mayAsk, needsViewer, nextSteps } from '../src/kanban-next-steps.js';
 import { RUN_STATES, runLabel } from '../src/kanban-runs.js';
-import { alice, bob, card, claim, held, run, standing } from './kanban-sample.js';
+import { alice, bob, card, checked, claim, held, run, standing } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-cards.js').Card} Card */
 
@@ -102,6 +102,39 @@ test('a request that came to nothing can be made again only where it can work', 
   assert.equal(mayAsk({ ...atWork, claim: claim({ holder: bob, mine: false }) }, 'stop'), false);
 });
 
+test('nothing is asked of the run of a completed item, and what its check left is still lifted', () => {
+  const done = { by: alice, at: new Date('2026-03-01T12:00:00Z') };
+  for (const state of /** @type {const} */ (['waiting_for_person', 'waiting_for_ci'])) {
+    const completed = card({
+      column: 'history',
+      done,
+      run: run({ state }, { tended: 'resting', runner: { holder: alice, mine: true } }),
+      qa: checked('QA blocked', { hold: 3 }),
+      reasons: [held(true)],
+    });
+    const asked = /** @type {const} */ (['start', 'stop', 'resume', 'bring_in_base']).filter((kind) => mayAsk(completed, kind));
+    assert.deepEqual(asked, [], state);
+    assert.deepEqual(nextSteps(completed), [{ label: 'Lift the hold…', request: 'lift' }], state);
+  }
+  assert.equal(mayAsk(card({ column: 'history', done }), 'start'), false);
+});
+
+test('nothing is asked of a run whose claim was released, which is no run that is being made ready either', () => {
+  for (const state of /** @type {const} */ (['waiting_for_person', 'waiting_for_answer'])) {
+    const released = card({
+      column: 'waiting',
+      run: run({ state }, { tended: 'resting', runner: { holder: alice, mine: true } }),
+      qa: checked('QA blocked', { hold: 3 }),
+      reasons: [held(true)],
+    });
+    const asked = /** @type {const} */ (['start', 'stop', 'resume', 'bring_in_base']).filter((kind) => mayAsk(released, kind));
+    assert.deepEqual(asked, [], state);
+    const plan = planMove(released, 'working');
+    assert.ok(!plan.ok);
+    assert.match(plan.why, /waits for a decision/);
+  }
+});
+
 test('a run nothing works on says so in place of its state, unless it did its part, is over or the machine held it up', () => {
   const words = (/** @type {Parameters<typeof standing>[0]} */ over) => runLabel(standing(over), 'resting').words;
   assert.equal(words({}), 'Nothing works on it now');
@@ -150,7 +183,7 @@ for (const [to, why] of NOT_THERE) {
 
 test('the menu of an item that waits with an answer offers lifting its hold, and dropping it once', () => {
   const nothing = () => {};
-  const actions = { ask: nothing, move: nothing, follow: nothing, showMoves: null, copyLink: nothing };
+  const actions = { ask: nothing, move: nothing, follow: nothing, showMoves: null, movesKey: null, copyLink: nothing };
   const labels = cardActions(withAnswer(true), actions).map(({ label }) => label);
   assert.deepEqual(labels.filter((label) => ['Lift the hold…', 'Drop it…'].includes(label)), ['Lift the hold…', 'Drop it…']);
 });

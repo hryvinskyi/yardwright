@@ -129,7 +129,7 @@ fn unsupported_effort_is_refused_before_claim_or_agent() {
 const QUICK: &str = "[run.profiles.quick.implementer_profile]\nmodel = \"example-quick\"\nreasoning_effort = \"low\"";
 
 #[test]
-fn a_run_works_with_the_agents_of_the_profile_it_is_started_with_and_goes_on_only_with_them() {
+fn a_run_goes_on_with_what_it_was_started_with_whatever_the_settings_say_since() {
     let lab = lab(true);
     let usual = "[run.implementer_profile]\nmodel = \"example-usual\"";
     configured(&lab, &format!("{usual}\n{QUICK}"));
@@ -152,19 +152,29 @@ fn a_run_works_with_the_agents_of_the_profile_it_is_started_with_and_goes_on_onl
 
     let path = lab.api.join(".git/yw/run.toml");
     let whole = fs::read_to_string(&path).unwrap();
-    fs::write(&path, whole.replace(QUICK, "")).unwrap();
+    assert!(whole.contains("base = \"main\""), "{whole}");
+    let since = whole
+        .replace(QUICK, "[run.pull_request]\ndraft = true")
+        .replace("example-usual", "example-other")
+        .replace(
+            "base = \"main\"",
+            "base = \"release\"\nbranch_prefix = \"agents\"",
+        );
+    fs::write(&path, since).unwrap();
     let key = Lab::key(&asked);
-    let answer = || lab.yw(&["run", "answer", &key, "No fee: skip it."]);
-    let gone = answer();
-    assert!(!gone.status.success());
-    let why = text(&gone.stderr);
-    assert!(why.contains("the agents of the profile quick"), "{why}");
-    assert_eq!(lab.calls("implement"), 1);
-
-    fs::write(&path, whole).unwrap();
-    let answered = answer();
+    let answered = lab.yw(&["run", "answer", &key, "No fee: skip it."]);
     assert!(answered.status.success(), "{}", text(&answered.stderr));
     assert!(args(2).contains(quick), "{}", args(2));
     let ended = text(&answered.stdout);
     assert!(ended.contains("waits for you on"), "{ended}");
+    let opened = fs::read_to_string(lab.bin.join("opened")).unwrap();
+    assert_eq!(opened, "main ready");
+
+    // Another process takes the run up again once its pull request is open.
+    let told = lab.yw(&["run", "tell", &key, "Log it too."]);
+    assert!(told.status.success(), "{}", text(&told.stderr));
+    let resumed = lab.yw(&["run", "resume", &key]);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert!(args(3).contains(quick), "{}", args(3));
+    assert_eq!(lab.creates(), 1);
 }

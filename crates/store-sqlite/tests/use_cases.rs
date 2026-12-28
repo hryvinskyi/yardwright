@@ -765,6 +765,7 @@ mod use_cases {
             lacks: std::collections::BTreeSet::new(),
             agents: None,
             pipelines: None,
+            shows_setup: false,
         };
         app.run_listeners.listen(admin, said).await.unwrap();
         let ask = RunOrderAsk::Start {
@@ -820,7 +821,7 @@ mod use_cases {
             .token;
         let browser = app
             .open_ui_session
-            .execute(bob_token.expose())
+            .execute(bob_token.expose(), None)
             .await
             .unwrap();
         let signed_in = app

@@ -23,6 +23,7 @@ const LISTENER = {
     { profile: 'short', implementer: { program: 'Some Agent' }, reviewer: null, unreviewed: 'None is installed.', why: null },
   ],
   pipelines: [{ name: 'bug', title: null, why: 'It does not fit.' }, { name: 'plan', title: 'A plan first', why: null }],
+  shows_setup: true,
 };
 const PLACED = {
   id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, placed_at: '2026-03-02T09:00:00Z',
@@ -38,6 +39,7 @@ test('what the server says of the machines and of what they were asked is read, 
         { ...pair('short'), reviews: null, unreviewed: 'None is installed.' },
       ],
       pipelines: [{ name: 'bug', title: null, why: 'It does not fit.' }, { name: 'plan', title: 'A plan first', why: null }],
+      showsSetup: true,
     }],
     orders: [{
       id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null,
@@ -176,10 +178,24 @@ test('while it is not known which machines listen, nothing is asked of one', () 
   assert.notEqual(runAsk('stop', atWork, RUN, known([], [], 'reading')).stops, null);
 });
 
+const completed = card({
+  column: 'history',
+  done: { by: bob, at: new Date('2026-03-01T10:00:00Z') },
+  run: run({ state: 'waiting_for_person' }, { runner: { holder: bob, mine: true } }),
+});
+
+const released = card({
+  column: 'waiting',
+  run: run({ state: 'waiting_for_person' }, { runner: { holder: bob, mine: true } }),
+});
+
 /** @type {[string, 'stop' | 'resume' | 'bring_in_base', import('../src/kanban-cards.js').Card | null, readonly Order[], RegExp][]} */
 const IDLE = [
   ['a run that is over is not stopped', 'stop', over, [], /over already/],
-  ['a form about a run that left the card stays about that run', 'stop', card({ ...atWork, run: run({}, { run: 'r-ba9876543210' }) }), [], /over already/],
+  ['a form about a run that left the card stays about that run', 'stop', card({ ...atWork, run: run({}, { run: 'r-ba9876543210' }) }), [], /no claim on the item any more/],
+  ['a run whose claim was released is asked nothing, though its item still names it', 'bring_in_base', released, [], /no claim on the item any more/],
+  ['a run whose item is on the board no more is asked nothing', 'resume', null, [], /no claim on the item any more/],
+  ['a run whose item is completed while the form is open is asked nothing', 'bring_in_base', completed, [], /The item is completed/],
   ['a run that opens its pull request is not stopped', 'stop', card({ ...atWork, run: run({ state: 'publishing' }) }), [], /cannot be stopped/],
   ['a run that left its pull request to people has nothing to stop', 'stop', card({ ...atWork, run: run({ state: 'waiting_for_person' }) }), [], /waits for you/],
   ['a run at work goes on without being told', 'resume', carried, [], /at work already/],

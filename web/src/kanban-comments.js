@@ -4,13 +4,14 @@
  * quote it, react to it, and change or delete their own.
  */
 
+import { plural } from './amount-text.js';
 import { CommentText, EditNoteForm, LostChange } from './kanban-comment-forms.js';
 import { isGone, withEdited } from './kanban-comment-order.js';
 import { FileRow } from './kanban-files.js';
 import { filledWith } from './kanban-filled.js';
-import { entriesOf, sendAtOnce } from './kanban-form-sending.js';
+import { entriesOf, pressSends } from './kanban-form-sending.js';
 import { NoteForm } from './kanban-item-forms.js';
-import { Avatar, Block, Hidden, When, plural } from './kanban-parts.js';
+import { Avatar, Block, Hidden, When } from './kanban-parts.js';
 import { plainText, withQuote } from './kanban-quote.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
@@ -19,7 +20,8 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /**
  * The reactions to a comment: those somebody gave, each with how many did, and the rest once the
- * person asks for them. A press gives the person's own, and another takes it back.
+ * person asks for them. A press gives the person's own, and another takes it back once the first is
+ * answered.
  * @param {{ kanban: Kanban, item: import('./kanban-item.js').Item, note: Note, writable: boolean, all: boolean }} props
  */
 const Reactions = ({ kanban, item, note, writable, all }) => note.reactions
@@ -35,11 +37,15 @@ const Reactions = ({ kanban, item, note, writable, all }) => note.reactions
     if (!writable) {
       return h('span', { class: 'react', key: name, title }, shown);
     }
-    const press = () => {
-      const subject = { id: item.id, label: item.ticket.label };
-      sendAtOnce({ kanban, ask: 'react', subject, pick }, [['note', String(note.id)], ['reaction', name], ['given', mine ? '' : 'yes']]);
-    };
-    return h('button', { type: 'button', class: 'react', key: name, title, 'aria-pressed': mine ? 'true' : 'false', onClick: press }, shown);
+    const subject = { id: item.id, label: item.ticket.label };
+    return h('button', {
+      type: 'button',
+      class: 'react',
+      key: name,
+      title,
+      'aria-pressed': mine ? 'true' : 'false',
+      ...pressSends({ kanban, ask: 'react', subject, pick }, [['note', String(note.id)], ['reaction', name], ['given', mine ? '' : 'yes']]),
+    }, shown);
   });
 
 /**

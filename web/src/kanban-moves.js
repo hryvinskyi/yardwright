@@ -7,9 +7,8 @@
  */
 
 import {
-  claimPage, claimable, decision, handedOver, reasonText, standsStill, stoppable, underRun, waitsWithAnswer,
+  claimPage, claimable, decision, handedOver, holdToLift, reasonText, runToAsk, standsStill, stoppable, underRun, waitsWithAnswer,
 } from './kanban-card-work.js';
-import { ownRun } from './kanban-cards.js';
 import { columnName } from './kanban-columns.js';
 import { isWithPeople } from './kanban-runs.js';
 
@@ -60,7 +59,7 @@ export const GO_ON = { label: 'Have it go on…', request: 'resume' };
 export const DROP_IT = { label: 'Drop it…', request: 'drop' };
 
 /** @type {{ label: string, request: Request }} */
-const LIFT_IT = { label: 'Lift the hold…', request: 'lift' };
+export const LIFT_IT = { label: 'Lift the hold…', request: 'lift' };
 
 /** @type {{ label: string, request: Request }} */
 const RECORD_PR = { label: 'Record a pull request…', request: 'record-pr' };
@@ -72,14 +71,15 @@ const RECORD_PR = { label: 'Record a pull request…', request: 'record-pr' };
  * @returns {WayOn | null}
  */
 function wayIn(card) {
-  if (ownRun(card) !== null) {
+  if (runToAsk(card) !== null) {
     return stoppable(card) ? STOP_IT : null;
   }
   return claimable(card) ? CLAIM_IT : null;
 }
 
 /**
- * Why a card cannot start now, with the way on from its first reason.
+ * Why a card cannot start now, with the way on from its first reason. When that is a hold, the one named
+ * is the one that lifting means, which another hold can stand before.
  * @param {Card} card
  * @returns {Plan}
  */
@@ -91,8 +91,13 @@ function notYet(card) {
   if (claimable(card)) {
     return refuse(`It ${reasonText(first)}. Claim it, and the claim waits for the area.`, CLAIM_IT);
   }
-  const next = first.kind === 'hold' ? LIFT_IT : { label: `Open ${first.ticket.label}`, link: first.ticket.main };
-  return refuse(`It ${reasonText(first)}.`, next);
+  if (first.kind !== 'hold') {
+    return refuse(`It ${reasonText(first)}.`, { label: `Open ${first.ticket.label}`, link: first.ticket.main });
+  }
+  const hold = holdToLift(card);
+  return hold === null
+    ? refuse(`It ${reasonText(first)}.`)
+    : refuse(`It ${reasonText({ kind: 'hold', hold, question: false })}.`, LIFT_IT);
 }
 
 /**
@@ -108,7 +113,7 @@ const OPEN = {
   ready: (card) => (card.reasons[0]?.kind === 'hold' ? allow(LIFT_IT.request, LIFT_IT.label) : notYet(card)),
   waiting: () => allow('hold', 'Hold it…'),
   working: (card) => {
-    if (ownRun(card) !== null) {
+    if (runToAsk(card) !== null) {
       return refuse('A run of yours is being prepared for this item, and claims it by itself.', wayIn(card));
     }
     return claimable(card) ? allow(CLAIM_IT.request, CLAIM_IT.label) : notYet(card);

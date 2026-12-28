@@ -43,7 +43,7 @@ function AreaChoice({ area, taken, me, fixed, ticked, onTick }) {
       value: area,
       checked: !blocked && (fixed || ticked),
       disabled: blocked || fixed,
-      onChange: (/** @type {Event} */ { currentTarget }) => {
+      onInput: (/** @type {Event} */ { currentTarget }) => {
         if (currentTarget instanceof HTMLInputElement) {
           onTick(currentTarget.checked);
         }
@@ -82,7 +82,7 @@ function WhoWorks({ offer: { obstacle, known }, chosen, choose }) {
       value: who,
       checked: chosen.who === who,
       disabled,
-      onChange: () => choose({ ...chosen, who }),
+      onInput: () => choose({ ...chosen, who }),
     }),
     h('span', {}, h('b', {}, title), h('small', {}, note)),
   );

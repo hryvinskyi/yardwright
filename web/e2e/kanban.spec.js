@@ -24,7 +24,7 @@ import { holdBack } from './hold-back.js';
 import { part } from './item-window.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
-import { signIn } from './sign-in.js';
+import { pasteToken, signIn } from './sign-in.js';
 import { applySettings, askFromRun, claimFrom, completeItem, foundFor, holdItem, importItems, startRun, widgetsSettings } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
@@ -205,7 +205,9 @@ test('the place chosen in the queue is asked for again when the item it names is
   await expect(form.getByLabel('Place')).toHaveValue('');
   await form.getByRole('button', { name: 'Move', exact: true }).click();
   await expect(form, 'nothing is sent before a place is chosen').toBeVisible();
-  await form.getByLabel('Place').selectOption('First in the queue');
+  // By a key, as a person picks: `selectOption` leaves the page no time between `input` and `change`.
+  await form.getByLabel('Place').press('F');
+  await expect(form.getByLabel('Place')).toHaveValue('top');
   await form.getByRole('button', { name: 'Move', exact: true }).click();
   await expect(column(page, 'Ready').locator('[data-card]')).toHaveText(['Remember the filters', 'Export orders']);
 });
@@ -285,9 +287,42 @@ test('a refusal of the server is shown in the form, which keeps what was filled 
   await claimFrom(yw.url, yw.adminToken, export_, 'alice-laptop');
   await form.getByRole('button', { name: 'Claim', exact: true }).click();
 
-  await expect(form.getByRole('alert')).toContainText('alice claimed it a moment ago.');
+  const refusal = form.getByRole('alert').filter({ hasText: 'alice claimed it a moment ago.' });
+  await expect(refusal).toBeVisible();
   await expect(form.getByLabel('api:search')).toBeChecked();
-  await expect(form.getByRole('button', { name: 'Claim', exact: true })).toBeFocused();
+  const send = form.getByRole('button', { name: 'Claim', exact: true });
+  await expect(send).toBeFocused();
+
+  const release = await holdBack(page, `**/ui/api/items/${export_}/claim`);
+  await send.click();
+  await expect(refusal).toHaveCount(0);
+  await form.getByRole('heading').click();
+  release();
+  await expect(refusal).toBeVisible();
+  await expect(send, 'a press on the form itself takes the focus nowhere else').toBeFocused();
+});
+
+test('a form sent after the session ended leads to signing in, and back to the board with what was typed', async ({ page, yw }) => {
+  await seedWidgets(yw);
+  await openBoard(page, yw.url, yw.memberToken);
+  await page.getByRole('button', { name: 'New item' }).click();
+  const form = page.getByRole('dialog', { name: 'New item' });
+  await form.getByLabel('Title').fill('Weigh a parcel');
+  await page.context().clearCookies();
+  await form.getByRole('button', { name: 'Create', exact: true }).click();
+  await form.getByRole('alert').getByRole('link', { name: 'Sign in' }).click();
+  await pasteToken(page, yw.memberToken);
+  await expect(page).toHaveURL(`${yw.url}/ui/kanban`);
+  await page.getByRole('button', { name: 'New item' }).click();
+  await expect(form.getByLabel('Title')).toHaveValue('Weigh a parcel');
+  await expect(form).toContainText('You typed this earlier. It is not created yet.');
+  await form.getByLabel('Title').fill('Weigh each parcel');
+  await expect(form, 'it is typed now').not.toContainText('You typed this earlier');
+  await form.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(form).toBeHidden();
+  await page.getByRole('button', { name: 'New item' }).click();
+  await expect(form.getByLabel('Title')).toHaveValue('');
+  await expect(form).not.toContainText('You typed this earlier');
 });
 
 test('an item like an open one is created once it is said how the two relate', async ({ page, yw }) => {
@@ -302,14 +337,15 @@ test('an item like an open one is created once it is said how the two relate', a
   await form.getByLabel('Title').fill(TITLES.queued);
   await form.getByRole('button', { name: 'Create' }).click();
 
-  await expect(form.getByRole('alert')).toContainText('Say how it relates to each');
+  const told = form.getByRole('alert').filter({ hasText: 'Say how it relates to each' });
+  await expect(told).toBeVisible();
   const relation = form.getByRole('group', { name: 'Already open' }).getByLabel(TITLES.queued);
   await relation.selectOption('Follows it up');
   await form.getByRole('button', { name: 'Close' }).click();
   await page.keyboard.press('n');
   await expect(form.getByLabel('Title')).toHaveValue(TITLES.queued);
   await expect(relation).toHaveValue('follow_up');
-  await expect(form.getByRole('alert')).toHaveText('');
+  await expect(told).toHaveCount(0);
   await form.getByRole('button', { name: 'Create' }).click();
 
   await expect(form).toBeHidden();
@@ -451,6 +487,29 @@ test('a project without items, an item nobody knows and a session that ended eac
   await expect(shown.getByRole('link', { name: 'Sign in' })).toBeVisible();
 });
 
+test('signing in after the session ended leads back to the open window, and to the board once it is closed', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.memberToken);
+  const item = `${yw.url}/ui/kanban/items/${seeded.queued}`;
+  await page.goto(item);
+  const shown = page.getByRole('dialog').filter({ hasText: TITLES.queued });
+  await expect(shown).toBeVisible();
+  await page.context().clearCookies();
+  await claimFrom(yw.url, yw.adminToken, seeded.queued, 'alice-laptop');
+  await shown.getByRole('link', { name: 'Sign in' }).click();
+  await pasteToken(page, yw.memberToken);
+  await expect(page).toHaveURL(item);
+  await expect(shown).toBeVisible();
+
+  await page.context().clearCookies();
+  await holdItem(yw.url, yw.adminToken, seeded.queued, 'Wait for the new API');
+  await expect(shown.getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await shown.getByRole('button', { name: 'Close' }).first().click();
+  await page.getByRole('alert').filter({ hasText: 'Your session ended.' }).getByRole('link', { name: 'Sign in' }).click();
+  await pasteToken(page, yw.memberToken);
+  await expect(page).toHaveURL(`${yw.url}/ui/kanban`);
+});
+
 test('a public answer to the issue leaves the next comment in yw, and a tick outlives its closed window', async ({ page, yw }) => {
   const seeded = await seedWidgets(yw);
   /** @type {unknown[]} */
@@ -500,7 +559,7 @@ test('the form of a new item opened again while it is on its way is locked, and 
   await form.getByLabel('Title').fill('Export orders as CSV');
   await againWhileSending();
   lose();
-  await expect(form.getByRole('alert')).toContainText('nothing is created twice');
+  await expect(form.getByRole('alert').filter({ hasText: 'nothing is created twice' })).toBeVisible();
   await expect(form.getByLabel('Title')).toBeEnabled();
 
   await page.unroute('**/ui/api/items');
@@ -926,7 +985,8 @@ test('a list the filters leave empty says so and clears them, and keeps its grou
   await expect(page.locator('[data-card]')).toHaveCount(1);
   await priorities.getByRole('button', { name: 'P1' }).click();
   await expect(page.locator('[data-card]')).toHaveCount(3);
-  await page.getByLabel('Anyone').selectOption('Nobody');
+  await page.getByRole('button', { name: 'Cards of: Anyone' }).click();
+  await page.getByRole('checkbox', { name: 'Nobody' }).check();
   await expect(page.locator('[data-card]')).toHaveCount(1);
 
   await page.getByRole('searchbox', { name: 'Find a card' }).fill('nothing like it');

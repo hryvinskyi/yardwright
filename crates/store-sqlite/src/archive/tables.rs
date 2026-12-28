@@ -71,10 +71,13 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("item_holds", AS_IT_IS),
     ("item_links", AS_IT_IS),
     ("item_notes", AS_IT_IS),
+    ("item_labels", AS_IT_IS),
+    ("item_qa", AS_IT_IS),
     ("item_text", LeftBehind),
     ("item_text_words", LeftBehind),
     ("item_vectors", LeftBehind),
     ("items", AS_IT_IS),
+    ("labels", AS_IT_IS),
     ("member_calls", AS_IT_IS),
     ("members", AS_IT_IS),
     ("message_deliveries", AS_IT_IS),
@@ -95,8 +98,11 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     // The lines a run changed are for the member who runs it.
     ("run_changes", LeftBehind),
     ("run_items", AS_IT_IS),
-    // What a member asked of their machines is for the server those machines listen to.
+    // What a member asked of their machines, `run_orders` below too, is for the server those machines
+    // listen to.
     ("run_listeners", LeftBehind),
+    // What a member keeps of their runs goes along, as the texts they saved do.
+    ("run_marks", AS_IT_IS),
     ("run_orders", LeftBehind),
     ("run_pictures", LeftBehind),
     ("run_question_deliveries", LeftBehind),
@@ -118,6 +124,8 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
             ("story", Emptied),
         ]),
     ),
+    // What a member keeps for themself goes along, so that they have it on the other server.
+    ("saved_texts", AS_IT_IS),
     ("search_cursors", LeftBehind),
     ("session_checkouts", AS_IT_IS),
     ("sessions", AS_IT_IS),

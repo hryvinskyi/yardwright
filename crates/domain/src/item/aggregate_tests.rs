@@ -13,6 +13,7 @@ use crate::item::{
     ItemState, ItemStatus, LiftReason, Link, LinkKind, ModuleName, NeedsPerson, Priority, Queued,
     Rank, Severity, Stage, Summary, Title, UntilItem, placement,
 };
+use crate::label::LabelName;
 use crate::review::PrRef;
 use crate::testing::{ALICE, BOB, at, settings};
 
@@ -25,11 +26,11 @@ fn stage_of(status: ItemStatus) -> Stage {
 }
 
 /// An item created `id` minutes after the fixed instant, in this claim state.
-fn item(id: u64, status: ItemStatus) -> Item {
+pub(super) fn item(id: u64, status: ItemStatus) -> Item {
     item_at(id, status, stage_of(status))
 }
 
-fn item_at(id: u64, status: ItemStatus, stage: Stage) -> Item {
+pub(super) fn item_at(id: u64, status: ItemStatus, stage: Stage) -> Item {
     Item::restore(ItemState {
         id: ItemId(id),
         external_ref: None,
@@ -50,10 +51,12 @@ fn item_at(id: u64, status: ItemStatus, stage: Stage) -> Item {
         work_type: None,
         summary: Summary::parse("").unwrap(),
         parent: None,
+        labels: BTreeSet::new(),
         rank: Rank::parse("V").unwrap(),
         holds: Vec::new(),
         stage,
         evidence: BTreeSet::new(),
+        qa: None,
     })
     .unwrap()
 }
@@ -152,11 +155,15 @@ fn an_edit_records_each_changed_field_with_its_old_and_new_value_in_one_change()
     };
     item.edit(first, ALICE, reason("first triage"), at(5));
 
+    let labels: BTreeSet<LabelName> = ["ui", "needs design"]
+        .map(|name| LabelName::parse(name).unwrap())
+        .into();
     let changes = ItemChanges {
         severity: Some(FieldEdit::Set(Severity::S2)),
         module: Some(FieldEdit::Set(
             ModuleName::parse("billing", &lists).unwrap(),
         )),
+        labels: Some(labels.clone()),
         summary: Some(Summary::parse("Totals round half down.").unwrap()),
         priority: Some(Priority::default()),
         ..ItemChanges::default()
@@ -185,6 +192,11 @@ fn an_edit_records_each_changed_field_with_its_old_and_new_value_in_one_change()
                     before: None,
                     after: Some("Totals round half down.".to_owned()),
                 },
+                FieldChange {
+                    field: ItemField::Labels,
+                    before: None,
+                    after: Some("needs design, ui".to_owned()),
+                },
             ],
         })],
         "the priority it already had is no change"
@@ -196,6 +208,7 @@ fn an_edit_records_each_changed_field_with_its_old_and_new_value_in_one_change()
         Some("billing")
     );
     assert_eq!(state.summary.as_str(), "Totals round half down.");
+    assert_eq!(state.labels, labels);
 }
 
 #[test]

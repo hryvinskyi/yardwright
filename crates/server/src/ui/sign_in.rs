@@ -6,13 +6,17 @@
 //! both agree. The cookie is `SameSite=Strict`, so a form another site posts arrives without it.
 //! A token that is refused spends from the address's allowance of failed sign-ins, as a bad bearer
 //! token does.
+//!
+//! The address of the form names the page a person comes back to, `next`. The form names no address
+//! to post to, so the browser posts it to its own: `next` stays with it, however often the form is
+//! shown again. It is judged where it is followed, in the answer to the post.
 
 use std::time::Instant;
 
 use askama::Template;
 use axum::Form;
-use axum::extract::State;
-use axum::extract::rejection::FormRejection;
+use axum::extract::rejection::{FormRejection, QueryRejection};
+use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -29,11 +33,16 @@ use crate::ui::cookies;
 use crate::ui::look::Look;
 use crate::ui::notice::{Problem, notice};
 use crate::ui::render::{html, see_other};
+use crate::ui::return_to::signed_in_address;
+use crate::ui::screen::Screen;
 use crate::ui::session::{Resolved, SESSION_COOKIE, resolve, same_text};
-use crate::ui::shell::Screen;
 
 /// The cookie that ties a sign-in to the form rendered for it.
 pub const LOGIN_COOKIE: &str = "dibs_login";
+
+/// The sign-in form a person who signed out comes to. Its script reads in the address that they did,
+/// and drops what the tab kept for them.
+const SIGNED_OUT: &str = "/ui/login?signed_out=1";
 
 /// How long a rendered sign-in form can be submitted, in seconds.
 const LOGIN_FORM_SECS: i64 = 3600;
@@ -96,12 +105,21 @@ pub struct SignInForm {
     token: Option<String>,
 }
 
-/// `POST /ui/login`: opens a browser session for the pasted token and goes to Now (`/ui/`); a
-/// refused token, an expired form or too many attempts show the form again with one sentence.
+/// The part of the form's address that names the page to come back to.
+#[derive(Deserialize)]
+pub struct SignInQuery {
+    next: Option<String>,
+}
+
+/// `POST /ui/login`: opens a browser session for the pasted token, or keeps the live one it opened in
+/// this browser, and goes to the page `next` names, or to Now (`/ui/`) when it names none a person can
+/// come back to; a refused token, an expired form or too many attempts show the form again with one
+/// sentence.
 pub async fn sign_in(
     State(state): State<AppState>,
     ClientAddress(client): ClientAddress,
     headers: HeaderMap,
+    query: Result<Query<SignInQuery>, QueryRejection>,
     form: Result<Form<SignInForm>, FormRejection>,
 ) -> Response {
     let look = Look::of(&headers);
@@ -136,7 +154,8 @@ pub async fn sign_in(
         );
     }
     let token = form.token.unwrap_or_default();
-    match state.app.open_ui_session.execute(token.trim()).await {
+    let held = cookies::read(&headers, SESSION_COOKIE);
+    match state.app.open_ui_session.execute(token.trim(), held).await {
         Ok(opened) => {
             let session = cookies::set(
                 SESSION_COOKIE,
@@ -146,7 +165,8 @@ pub async fn sign_in(
             let (Ok(session), Ok(used)) = (session, cookies::clear(LOGIN_COOKIE)) else {
                 return ApiError::internal().into_response();
             };
-            let mut response = see_other("/ui/");
+            let next = query.ok().and_then(|Query(query)| query.next);
+            let mut response = see_other(&signed_in_address(next.as_deref()));
             response.headers_mut().append(header::SET_COOKIE, session);
             response.headers_mut().append(header::SET_COOKIE, used);
             response
@@ -203,7 +223,7 @@ pub async fn sign_out(
 
 /// The way to the sign-in form, removing the session cookie.
 fn signed_out() -> Response {
-    let mut response = see_other("/ui/login");
+    let mut response = see_other(SIGNED_OUT);
     if let Ok(clear) = cookies::clear(SESSION_COOKIE) {
         response.headers_mut().append(header::SET_COOKIE, clear);
     }

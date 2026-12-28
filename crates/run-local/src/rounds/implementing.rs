@@ -4,9 +4,9 @@ use std::{fs, io};
 
 use yw_domain::commit::CommitSha;
 use yw_run::{
-    Assignment, Failure, Given, ItemBrief, Limit, Order, Report, Run, Said, Spent, Step, Work,
-    Workplace, after_a_cut, commit_message, implementer_prompt, public_questions, work_subject,
-    work_title,
+    Assignment, Failure, Given, ItemBrief, Limit, Order, Report, Run, Said, Spent, Step, Template,
+    Work, Workplace, after_a_cut, commit_message, implementer_prompt, public_questions,
+    work_subject, work_title,
 };
 
 use super::ends::{agent_commit, agent_outcome, broken, brought, limit, time_left, tree_failure};
@@ -31,7 +31,9 @@ impl Rounds<'_> {
             return (tree_failure(error), Spent::default());
         }
         let commands = self.agent_commands(run);
-        let template = if assignment == Assignment::Item && self.settings.pull_request.template {
+        let fills = assignment == Assignment::Item && self.settings.pull_request.template;
+        let own = self.settings.own_template.as_ref();
+        let of_repository = if fills && own.is_none() {
             match pull_request_template(self.trees.checkout(), &place.base) {
                 Ok(template) => template,
                 Err(error) => return (tree_failure(error), Spent::default()),
@@ -39,6 +41,10 @@ impl Rounds<'_> {
         } else {
             None
         };
+        let template = own
+            .filter(|_| fills)
+            .map(|own| Template::OfPerson(own.as_str()))
+            .or_else(|| of_repository.as_deref().map(Template::OfRepository));
         // Only the first round reads the template, and the rounds after it go on with that text.
         if assignment == Assignment::Item {
             progress.by_template = Some(template.is_some());
@@ -62,7 +68,7 @@ impl Rounds<'_> {
             assignment,
             &commands,
             Given {
-                template: template.as_deref(),
+                template,
                 views: &views,
                 pictures: pictures.as_ref(),
                 ..run.given()

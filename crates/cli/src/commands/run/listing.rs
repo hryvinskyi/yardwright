@@ -9,7 +9,7 @@ use yw_client::git_dirs::GitDirs;
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::Pipeline;
 
-use super::super::diagnostics::{pipelines, run_file};
+use super::super::settings::{pipelines, run_file};
 use super::super::work::checkout_here;
 use super::{Descriptions, Row, Rows, Unfit, name_in};
 use crate::context::Context;
@@ -111,7 +111,7 @@ impl ListedRow {
     fn write(&self, rest: &str, out: &mut String) {
         let items = self.label.as_ref().map_or_else(
             || rest.to_owned(),
-            |label| format!("an issue labelled '{label}'"),
+            |label| format!("an item labelled '{label}'"),
         );
         let unfit = self.unfit.as_ref().map_or_else(String::new, |unfit| {
             format!(", which cannot be used: {unfit}")

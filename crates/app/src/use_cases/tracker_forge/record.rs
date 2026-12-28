@@ -1,10 +1,13 @@
 //! What a pull request read from the tracker becomes in yw: its end recorded as an outside forge's
 //! report records it, once and again only while a claim in review waits for it, with the files a
 //! merge changed read first; whether it merges cleanly recorded when that changed, and forgotten
-//! once the pull request ended; and the pull request kept as it was read, all in one unit.
+//! once the pull request ended; its new last commit told while it is a pull request of an item, held or
+//! done, and is not closed, and told again once a closed one is open; and the pull request kept as it was
+//! read, all in one unit.
 
 use std::collections::BTreeSet;
 
+use yw_domain::event::{EventKind, PrHeadChanged};
 use yw_domain::paths::RelPath;
 use yw_domain::review::PrRef;
 use yw_domain::tracker::{PullEnd, end_to_report, kept_report, mergeability_to_tell};
@@ -41,13 +44,17 @@ impl Forge {
     pub(super) async fn record(&self, run: &mut PassRun<'_>, seen: Seen<'_>) -> StepResult {
         let pull = seen.pull;
         let pr = pr_of(pull)?;
-        let (stored, waited_for) = {
+        let (stored, waited_for, head_changed) = {
             let mut read = self.store.read().await?;
             let stored = read
                 .forge_pull(run.project, &pull.repo, pull.number)
                 .await?;
             let claims = read.claims(run.project).await?;
-            (stored, claims.iter().any(|claim| claim.state.records(&pr)))
+            let waited_for = claims.iter().any(|claim| claim.state.records(&pr));
+            let known = stored.as_ref().map(|stored| &stored.pull);
+            let head_changed =
+                counts_anew(pull, known) && read.is_an_items_pull(run.project, &pr).await?;
+            (stored, waited_for, head_changed)
         };
         let reported = stored.as_ref().and_then(|stored| stored.reported);
         let told = stored.as_ref().and_then(|stored| stored.mergeable_told);
@@ -61,6 +68,13 @@ impl Forge {
             _ => None,
         };
         let mut work = Work::begin_unattended(&*self.store, run.project).await?;
+        if head_changed {
+            let changed = EventKind::PrHeadChanged(PrHeadChanged {
+                pr: pr.clone(),
+                head: pull.head_sha.clone(),
+            });
+            work.record(self.clock.now(), changed).await?;
+        }
         if let Some(end) = to_report {
             let report = PrReport {
                 pr: pr.clone(),
@@ -134,6 +148,15 @@ impl Forge {
     }
 }
 
+/// Whether the last commit of `pull` is one that an outcome of a check was not held against before,
+/// when `known` is the pull request as it was read last: it is another commit, or the pull request was
+/// closed, as the commit of a closed one counts for nothing.
+fn counts_anew(pull: &ForgePull, known: Option<&ForgePull>) -> bool {
+    let counted = known.filter(|known| known.end != Some(PullEnd::Closed));
+    pull.end != Some(PullEnd::Closed)
+        && counted.map(|known| &known.head_sha) != Some(&pull.head_sha)
+}
+
 /// How a report names `end`, the end of `pull`.
 fn reported_end(pull: &ForgePull, end: PullEnd, files: Option<BTreeSet<RelPath>>) -> ReportedEnd {
     match end {
@@ -197,7 +220,7 @@ mod tests {
     use time::Duration;
 
     use yw_domain::commit::CommitSha;
-    use yw_domain::event::EventKind;
+    use yw_domain::ids::ItemId;
     use yw_domain::tracker::{IssueNumber, TrackerRepo};
 
     use super::super::TrackerForgePass;
@@ -205,11 +228,16 @@ mod tests {
     use crate::ports::PullRead;
     use crate::use_cases::testing::Env;
     use crate::use_cases::testing::credentials::MadeUpTokens;
-    use crate::use_cases::{ClaimItem, ClaimItemInput, StartReview, StartReviewInput};
+    use crate::use_cases::{ClaimItem, ClaimItemInput, Complete, StartReview, StartReviewInput};
 
     /// Pull request 7 stands at `end` on the tracker and conflicts with its base, and the forge
     /// reads it.
     async fn read_at(env: &Env, end: Option<PullEnd>) {
+        read_with_head(env, "a1b2c3d4", end).await;
+    }
+
+    /// The same with its last commit, `head`.
+    async fn read_with_head(env: &Env, head: &str, end: Option<PullEnd>) {
         env.advance(Duration::minutes(5));
         let repo = TrackerRepo::parse("acme/widgets").unwrap();
         env.fakes.forge.put_pull(PullRead {
@@ -222,7 +250,7 @@ mod tests {
                 updated_at: env.now(),
                 author: None,
                 head_ref: "bob/refunds".to_owned(),
-                head_sha: CommitSha::parse("a1b2c3d4").unwrap(),
+                head_sha: CommitSha::parse(head).unwrap(),
                 head_repo: Some(repo),
                 base_ref: "main".to_owned(),
             },
@@ -235,9 +263,8 @@ mod tests {
         assert!(report.failed.is_empty(), "{:?}", report.failed);
     }
 
-    #[tokio::test]
-    async fn a_conflict_told_before_a_close_is_told_again_once_the_pull_request_is_reopened() {
-        let env = Env::new().await;
+    /// An item bob holds, in a project whose tracker was read.
+    async fn held(env: &Env) -> ItemId {
         let item = env.item("gh:acme/widgets#1").await;
         ClaimItem::new(&env.deps)
             .execute(
@@ -254,18 +281,60 @@ mod tests {
             .await
             .unwrap();
         env.read_the_tracker().await;
-        let recorded = || async {
-            let input = StartReviewInput {
-                item,
-                pr: PrRef::parse("acme/widgets#7").unwrap(),
-                more: false,
-                head: None,
-            };
-            StartReview::new(&env.deps)
-                .execute(&env.bob.actor, input)
-                .await
-                .unwrap();
+        item
+    }
+
+    /// Bob records pull request 7 on his claim of `item`.
+    async fn record_pull(env: &Env, item: ItemId) {
+        let input = StartReviewInput {
+            item,
+            pr: PrRef::parse("acme/widgets#7").unwrap(),
+            more: false,
+            head: None,
         };
+        StartReview::new(&env.deps)
+            .execute(&env.bob.actor, input)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_new_last_commit_of_a_pull_request_is_told_once_while_it_is_an_items_and_not_closed()
+    {
+        let env = Env::new().await;
+        let item = held(&env).await;
+        let told = async || {
+            let events = env.events().await;
+            let kinds = events.iter().map(|event| event.kind.name());
+            kinds.filter(|name| *name == "pr_head_changed").count()
+        };
+        read_with_head(&env, "a1b2c3d4", None).await;
+        assert_eq!(told().await, 0, "nobody's work");
+        record_pull(&env, item).await;
+        for (head, expected) in [("a1b2c3d4", 0), ("b0b0b0b0", 1), ("b0b0b0b0", 1)] {
+            read_with_head(&env, head, None).await;
+            assert_eq!(told().await, expected, "{head}, on bob's claim");
+        }
+        Complete::new(&env.deps)
+            .execute(&env.bob.actor, item)
+            .await
+            .unwrap();
+        for (head, end, expected) in [
+            ("c1c1c1c1", None, 2),
+            ("d1d1d1d1", Some(PullEnd::Closed), 2),
+            ("d1d1d1d1", None, 3),
+            ("e1e1e1e1", Some(PullEnd::Merged), 4),
+        ] {
+            read_with_head(&env, head, end).await;
+            assert_eq!(told().await, expected, "{head} {end:?}, of work done");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_conflict_told_before_a_close_is_told_again_once_the_pull_request_is_reopened() {
+        let env = Env::new().await;
+        let item = held(&env).await;
+        let recorded = || record_pull(&env, item);
         let conflicts = || async {
             env.kinds_after(0)
                 .await

@@ -5,7 +5,7 @@ import { holdToLift } from '../src/kanban-card-work.js';
 import { queuePlace } from '../src/kanban-columns.js';
 import { planMove } from '../src/kanban-moves.js';
 import { needsViewer, nextSteps } from '../src/kanban-next-steps.js';
-import { areaTaken, bob, card, claim, held, run } from './kanban-sample.js';
+import { areaTaken, bob, card, checked, claim, held, run } from './kanban-sample.js';
 
 const ready = card();
 const onHold = card({ column: 'waiting', reasons: [held(true)] });
@@ -29,6 +29,7 @@ const asks = held(true, { id: 8, question: true });
 const asking = card({ column: 'needs_you', claim: claim({ byRun: true }), question: true, reasons: [asks] });
 const answered = card({ column: 'needs_you', claim: claim({ byRun: true }), reasons: [asks] });
 const stuckRun = card({ column: 'needs_you', claim: claim({ byRun: true }), reasons: [asks, held(true)] });
+const heldTwice = card({ column: 'waiting', qa: checked('QA blocked', { hold: 3 }), reasons: [held(false, { id: 1 }), held(true)] });
 const inQa = card({ column: 'qa', claim: claim({ holder: bob, mine: false }) });
 const done = card({ column: 'history', done: { by: bob, at: new Date('2026-03-01T10:00:00Z') } });
 
@@ -66,6 +67,7 @@ const REFUSED = [
   ['only Ready has an order to change', mine, 'working', /^Only Ready has an order/, null],
   ['a held card is not claimed before its hold is lifted', onHold, 'working', /waits for a decision: which rate counts/, 'lift'],
   ['a card held for another item names what it waits for', behind, 'working', /waits until another item is merged \(#9\): which rate counts/, 'lift'],
+  ['a card with two holds names the one that its button lifts', heldTwice, 'working', /waits for a decision: which rate counts/, 'lift'],
   ['a card that needs a held area names who holds it', blocked, 'ready', /needs billing, which bob holds/, '/ui/kanban/items/5'],
   ['an unclaimed card has nothing to review', ready, 'review', /no pull request to review/, 'claim'],
   ['an unclaimed card has nothing to check', ready, 'qa', /nobody has claimed this item/, 'claim'],
@@ -109,6 +111,26 @@ test('the next steps of a card are its likely moves, or the way on where one is 
   assert.deepEqual(steps(inQa), ['from-qa', 'write'], 'QA has it, and its holder is still the one to ask');
   assert.deepEqual(steps({ ...published, column: 'qa' }), ['from-qa'], 'work a run did comes back from QA as any other');
   assert.deepEqual(steps(done), []);
+});
+
+test('what a check left for a person is lifted first, in QA and once the work is done, unless another member holds the item', () => {
+  const left = { qa: checked('QA blocked', { hold: 3 }), reasons: [held(false, { id: 1 }), held(true)] };
+  const steps = (/** @type {import('../src/kanban-cards.js').Card} */ one) =>
+    nextSteps(one).map((step) => ('request' in step ? step.request : step.link.href));
+
+  assert.deepEqual(steps({ ...inQa, claim: claim(), ...left }), ['lift', 'from-qa']);
+  assert.deepEqual(steps({ ...inQa, ...left }), ['from-qa', 'write'], 'what holds up the work of another is theirs to decide');
+  assert.deepEqual(steps({ ...done, ...left }), ['lift']);
+  for (const column of /** @type {const} */ (['qa', 'history', 'waiting'])) {
+    assert.equal(holdToLift(card({ column, ...left }))?.id, 3, column);
+  }
+  const twice = { ...left, reasons: [held(true, { id: 2 }), held(true)] };
+  assert.equal(holdToLift(card({ column: 'needs_you', claim: claim(), ...twice }))?.id, 3, 'its card names this one');
+  assert.equal(needsViewer({ ...inQa, claim: claim(), ...left }), true);
+  assert.equal(needsViewer({ ...inQa, ...left }), false, 'it is the work of another member');
+  assert.equal(needsViewer({ ...inQa, claim: claim(), ...left, reasons: [held(false, { id: 1 })] }), false, 'somebody decided');
+  const madeReady = run({ state: 'preparing' }, { runner: { holder: bob, mine: true } });
+  assert.equal(needsViewer(card({ column: 'waiting', run: madeReady, ...left })), false, 'their next run is on its way');
 });
 
 test('a message goes to whoever holds the item', () => {

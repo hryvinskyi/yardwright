@@ -1,22 +1,32 @@
 // @ts-check
 /**
- * The page of the settings, put together: the choices the browser keeps, and the server's door, which
- * tells what the person's machines are set to. No event of the project tells of a machine, so they are
- * read again and again while the page is in sight.
+ * The page of the settings, put together: who the person is, which the page says, the choices the
+ * browser keeps, and the server's door, which keeps the person's texts and the project's labels and
+ * tells what the person's machines are set to. The labels are read again when somebody changes one, or an
+ * item, as the page says how many items have each: once for the changes of one burst. No event of the
+ * project tells of a machine, so the machines are read again and again while the page is in sight.
  */
 
+import { accountOf } from './account.js';
+import { isRelevant } from './change-following.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { kanbanGateway } from './kanban-gateway.js';
+import { labelDesk } from './label-desk.js';
+import { setupDesk } from './machine-setup-desk.js';
+import { newKeyOf } from './new-key.js';
 import { PAGE_TIMER } from './page-timer.js';
 import { commandKeyOf } from './platform.js';
 import { h, render } from './preact.js';
-import { doorOf } from './screen-config.js';
+import { scheduleRefreshes } from './refresh-scheduler.js';
+import { doorOf, parseScreenConfig } from './screen-config.js';
 import { SettingsView } from './settings-view.js';
+import { textDesk } from './text-desk.js';
 
 /**
  * What the page of the settings is given.
  * @typedef {object} SettingsPageDeps
  * @property {Window} window
+ * @property {import('./stream-catch-up.js').SubscribeAfter} subscribe
  * @property {import('./look.js').PageLook} look
  * @property {import('./send-key.js').SendKey} sends
  * @property {import('./editors.js').EditorChoice} editors
@@ -25,18 +35,29 @@ import { SettingsView } from './settings-view.js';
  * @property {() => void} onSignedOut
  */
 
+/** The changes of the project that the page shows: of its labels, and of the items that have them. */
+const SHOWN_CHANGES = new Set(['label_changed', 'item_changed', 'item_created']);
+
+/** How long the changes of one burst are gathered, in milliseconds. */
+const BURST_MS = 500;
+
 /**
  * Draws the settings into their element and keeps them current; answers its teardown.
  * @param {HTMLElement} root the element of the page
+ * @param {HTMLElement} app the `.app` element, which names the server's door and the stream
  * @param {SettingsPageDeps} deps
  * @returns {() => void}
  * @throws {import('./shape.js').ContractError} when the page lacks its configuration
  */
-export function mountSettings(root, { window, look, sends, editors, alerts, showHelp, onSignedOut }) {
+export function mountSettings(root, app, { window, subscribe, look, sends, editors, alerts, showHelp, onSignedOut }) {
   const { document } = window;
   const commandKey = commandKeyOf(window);
-  const ports = { look, sends, editors, alerts, showHelp };
-  const gateway = kanbanGateway(doorOf(root.dataset));
+  const account = accountOf(root.dataset);
+  const gateway = kanbanGateway(doorOf(app.dataset));
+  const kept = { send: gateway.send, onChange: () => draw(), onSignedOut };
+  const texts = textDesk({ ask: gateway.savedTexts, ...kept });
+  const labels = labelDesk({ ask: gateway.labels, ...kept });
+  let stands = true;
   const machines = openControlFeed({
     read: gateway.control,
     timer: PAGE_TIMER,
@@ -46,9 +67,29 @@ export function mountSettings(root, { window, look, sends, editors, alerts, show
     onChange: () => draw(),
     onSignedOut,
   });
-  const draw = () => render(h(SettingsView, { ports, known: machines.state(), commandKey }), root);
-  const read = () => {
+  const readMachines = () => {
     machines.news().catch((error) => console.error('yw: the machines could not be read', error));
+  };
+  const setups = setupDesk({ setup: gateway.setup, timer: PAGE_TIMER, newKey: newKeyOf(window), onSaved: readMachines, ...kept });
+  const ports = { look, sends, editors, alerts, texts, labels, setups, showHelp };
+  /** An answer can come after the teardown: it draws nothing then. */
+  const draw = () => {
+    if (stands) {
+      render(h(SettingsView, { ports, account, known: machines.state(), commandKey }), root);
+    }
+  };
+  const labelsUnread = (/** @type {unknown} */ error) => console.error('yw: the labels could not be read', error);
+  const changes = scheduleRefreshes({
+    windowMs: BURST_MS,
+    timer: PAGE_TIMER,
+    state: () => ({ ended: false, hidden: document.hidden }),
+    run: labels.read,
+    onError: labelsUnread,
+  });
+  const read = () => {
+    labels.read().catch(labelsUnread);
+    readMachines();
+    texts.read().catch((error) => console.error('yw: the saved texts could not be read', error));
   };
   const seen = () => {
     if (!document.hidden) {
@@ -61,6 +102,14 @@ export function mountSettings(root, { window, look, sends, editors, alerts, show
   // The parts are drawn after the browser looked for the one its address names.
   document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
   read();
+  const leaveStream = subscribe({
+    onEvent: (event) => {
+      if (isRelevant(event, SHOWN_CHANGES)) {
+        changes.request();
+      }
+    },
+    onResync: changes.request,
+  }, parseScreenConfig(app.dataset).stream.after);
   const leaveLook = look.subscribe(draw);
   const leaveSends = sends.subscribe(draw);
   const leaveEditors = editors.subscribe(draw);
@@ -68,12 +117,16 @@ export function mountSettings(root, { window, look, sends, editors, alerts, show
   document.addEventListener('visibilitychange', seen);
 
   return () => {
+    stands = false;
     document.removeEventListener('visibilitychange', seen);
+    leaveStream();
+    changes.stop();
     leaveLook();
     leaveSends();
     leaveEditors();
     leaveAlerts();
     machines.stop();
+    setups.stop();
     render(null, root);
   };
 }

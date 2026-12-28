@@ -42,6 +42,9 @@ const SENT = [
     { makes: true, method: 'PUT', path: `/runs/${RUN}/words`, body: { text: 'Yes' } },
   ],
   ['words are taken back by their key', 'untell', [['run', RUN], ['key', 'w&1']], { method: 'DELETE', path: `/runs/${RUN}/words?key=w%261` }],
+  ['a name is kept with its run', 'name-run', [['run', RUN], ['name', ' Checkout, second try ']], { method: 'PATCH', path: `/runs/${RUN}`, body: { name: 'Checkout, second try' } }],
+  ['a name that was emptied is taken away', 'name-run', [['run', RUN], ['name', '']], { method: 'PATCH', path: `/runs/${RUN}`, body: { name: '' } }],
+  ['a note is kept with its run, and changes nothing else that is kept of it', 'note-run', [['run', RUN], ['text', 'Ask bob first']], { method: 'PATCH', path: `/runs/${RUN}`, body: { note: 'Ask bob first' } }],
   ['a request is taken back by its number', 'withdraw', [['order', '6']], { method: 'DELETE', path: '/run-orders/6' }],
 ];
 
@@ -66,15 +69,17 @@ test('a card names the machine of its run to the member who runs it, and whose r
     writable: true,
     history_days: 14,
     history_cut: false,
-    forms: { modules: [], environments: [], work_types: [], severities: [], repositories: [], areas: [], tracker: null },
+    forms: { modules: [], environments: [], work_types: [], severities: [], repositories: [], areas: [], labels: [], tracker: null },
     taken: [],
     cards: [{
       id: 7,
       ticket: { label: '#7', title: '#7', main: { href: '/ui/kanban/items/7', outside: false }, out: null, out_name: '' },
       title: 'Round the totals',
+      labels: [],
       priority: 2,
       place: 0,
       created: { iso: '2026-03-01T08:00:00Z' },
+      changed: { iso: '2026-03-01T08:00:00Z' },
       parent: null,
       subtasks: null,
       areas: [],
@@ -85,6 +90,7 @@ test('a card names the machine of its run to the member who runs it, and whose r
       reasons: [],
       question: false,
       closed_in_tracker: false,
+      pulls: [],
     }],
   }).cards[0]?.run;
 

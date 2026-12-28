@@ -1,5 +1,14 @@
 // @ts-check
-/** Amounts in words: how long something took, how long it goes on, and how large a text is. */
+/** Amounts in words: how many there are of something, how long it took or goes on, and how large a text is. */
+
+/**
+ * `one` thing, or `n` of `many`.
+ * @param {number} n
+ * @param {string} one
+ * @param {string} [many]
+ * @returns {string}
+ */
+export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const SECOND = 1000;
 const MINUTE = 60;
@@ -44,7 +53,7 @@ const KB = 1000;
  */
 export function sizeText(bytes) {
   if (bytes < KB) {
-    return `${bytes} ${bytes === 1 ? 'byte' : 'bytes'}`;
+    return plural(bytes, 'byte');
   }
   const whole = Math.round(bytes / KB);
   return whole < KB ? `${whole} KB` : `${(bytes / KB / KB).toFixed(1)} MB`;

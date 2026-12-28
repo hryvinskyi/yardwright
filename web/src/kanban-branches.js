@@ -4,9 +4,10 @@
  * apart, and having the base brought in, where a run of the viewer's can do that.
  */
 
+import { plural } from './amount-text.js';
 import { isOpen } from './kanban-control.js';
 import { mayAsk } from './kanban-next-steps.js';
-import { Anchor, Block, plural } from './kanban-parts.js';
+import { Anchor, Block } from './kanban-parts.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./kanban-item.js').Item} Item */

@@ -1,147 +1,23 @@
-//! Read-only run prerequisites and the validation shared by commands that take action.
+//! What a run needs of this machine and whether it is there, told without starting anything.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
-use std::fs::{self, File, TryLockError};
-use std::path::{Path, PathBuf};
+use std::fs::{File, TryLockError};
+use std::path::Path;
 
 use serde::Serialize;
 use time::OffsetDateTime;
 use yw_client::checkout::Checkout;
 use yw_client::git_dirs::GitDirs;
 use yw_client::locations::Locations;
-use yw_client::paths::{own_dir, plain};
 use yw_client::worktree_pool::{read_settings, settings_file};
-use yw_domain::run::agents::ProfileName;
-use yw_run::{AgentProfile, AgentProgram, Spent};
-use yw_run_local::{
-    Pipelines, ProgramError, RunFile, RunSettings, SettingsError, WorktreeMode, remakes_merges,
-};
+use yw_run::{AgentKind, AgentProfile, Spent};
+use yw_run_local::{ProgramError, RunFile, RunSettings, WorktreeMode};
 
 use super::agents::{executable, select};
+use super::settings::{own_template, pipelines, usable_file};
 use crate::commands::worktree::pool::Pool;
 use crate::failure::Failure;
-
-pub(super) fn require_pool(dirs: &GitDirs, mode: WorktreeMode) -> Result<(), Failure> {
-    if mode == WorktreeMode::Pool {
-        let main = dirs.main_work_tree().ok_or_else(missing_pool)?;
-        if read_settings(dirs, &main)
-            .map_err(|_| missing_pool())?
-            .is_none()
-        {
-            return Err(missing_pool());
-        }
-    }
-    Ok(())
-}
-
-fn missing_pool() -> Failure {
-    Failure::refused(
-        "run_pool_unavailable",
-        "This run requires a configured worktree pool. Check yw worktree list and the pool settings.",
-    )
-}
-
-/// What is told elsewhere of run settings that cannot be read. Why can repeat them.
-pub(super) const NO_SETTINGS: &str = "The run settings of this checkout cannot be used.";
-
-/// The run file of the repository, for work that is to follow all of it: refused where this
-/// machine's Git cannot do what it asks.
-pub(super) fn usable_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
-    let file = run_file(dirs)?;
-    if needs_merges(&file) {
-        able_git()?;
-    }
-    Ok(file)
-}
-
-/// Whether runs by `file` make the forge's merges again.
-pub(super) fn needs_merges(file: &RunFile) -> bool {
-    file.settings.ci.as_ref().is_some_and(|ci| ci.bring_in_base)
-}
-
-/// Asks this machine's Git whether it can make the forge's merges again.
-///
-/// # Errors
-/// A [`Failure`] when it cannot.
-pub(super) fn able_git() -> Result<(), Failure> {
-    if remakes_merges().is_ok_and(|able| able) {
-        return Ok(());
-    }
-    Err(Failure::config(
-        "git_too_old",
-        "bring_in_base needs Git 2.41 or newer: the run makes the forge's merge again to compare it.",
-    ))
-}
-
-fn invalid(path: &Path, error: &SettingsError) -> Failure {
-    Failure::config(
-        "invalid_run_settings",
-        format!("{} is not valid: {error}", path.display()),
-    )
-    .telling(NO_SETTINGS)
-}
-
-fn path_of_settings(dirs: &GitDirs) -> PathBuf {
-    own_dir(&plain(dirs.common_dir())).join(RunFile::NAME)
-}
-
-/// The pipelines that the run `file` of the repository leads a run to that starts.
-///
-/// # Errors
-/// A [`Failure`] when what the file says of them cannot be used.
-pub(super) fn pipelines<'f>(dirs: &GitDirs, file: &'f RunFile) -> Result<&'f Pipelines, Failure> {
-    file.pipelines()
-        .map_err(|error| invalid(&path_of_settings(dirs), error))
-}
-
-/// The run file of the repository as it reads now. What it says of pipelines can be unfit still:
-/// [`pipelines`] says so.
-pub(super) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
-    let path = path_of_settings(dirs);
-    let text = fs::read_to_string(&path).map_err(|error| {
-        if error.kind() == std::io::ErrorKind::NotFound {
-            Failure::config(
-                "no_run_settings",
-                format!(
-                    "{} does not exist. Name at least the check that says whether the work holds:\n\n\
-                     [[run.checks]]\nname = \"tests\"\ncommand = \"cargo test\"",
-                    path.display()
-                ),
-            )
-        } else {
-            Failure::config("unreadable_run_settings", "The run settings could not be read.")
-        }
-    })?;
-    let mut file = RunFile::parse(&text).map_err(|error| invalid(&path, &error))?;
-    if read_settings(dirs, &dirs.main_work_tree().ok_or_else(missing_pool)?)
-        .map_err(|_| missing_pool())?
-        .is_some()
-    {
-        file.settings.worktree = WorktreeMode::Pool;
-    }
-    Ok(file)
-}
-
-/// How a run works by `file` with the agents of `profile`; with those of every run when none is
-/// named.
-pub(super) fn chosen(file: RunFile, profile: Option<&ProfileName>) -> Result<RunSettings, Failure> {
-    let Some(name) = profile else {
-        return Ok(file.settings);
-    };
-    file.with(name).ok_or_else(|| {
-        let known: Vec<&str> = file.profiles().map(ProfileName::as_str).collect();
-        let known = if known.is_empty() {
-            "They name none.".to_owned()
-        } else {
-            format!("They name {}.", known.join(", "))
-        };
-        Failure::config(
-            "unknown_run_profile",
-            format!("The run settings here name no profile {name}. {known}"),
-        )
-    })
-}
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -174,7 +50,10 @@ struct Profile {
     hooks: Finding,
 }
 
-fn profile(program: Result<&dyn AgentProgram, ProgramError>, profile: &AgentProfile) -> Profile {
+/// The program of one agent, or why there is none.
+type Selected = Result<&'static dyn AgentKind, ProgramError>;
+
+fn profile(program: Selected, profile: &AgentProfile) -> Profile {
     let (host, profile_status, hooks) = match program {
         Ok(program) => {
             let profile_status = if program.validate_profile(profile).is_ok() {
@@ -330,10 +209,10 @@ fn roles(settings: &RunSettings, lookup: &dyn Fn(&str) -> Option<String>) -> Rol
         settings.reviewer.as_deref(),
         lookup,
     );
-    let alone = |named: &Option<String>| {
-        select(named.as_deref(), None, lookup).map(|programs| programs.implementer)
+    let alone = |named: &Option<String>| -> Selected {
+        Ok(select(named.as_deref(), None, lookup)?.implementer)
     };
-    let (implementer, reviewer) = match &selected {
+    let (implementer, reviewer): (Selected, Selected) = match &selected {
         Ok(programs) => (Ok(programs.implementer), Ok(programs.reviewer)),
         Err(_) => (alone(&settings.implementer), alone(&settings.reviewer)),
     };
@@ -367,6 +246,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
         |dirs| {
             let file = usable_file(dirs)?;
             pipelines(dirs, &file)?;
+            own_template(dirs, &file)?;
             Ok(file)
         },
     );
@@ -418,6 +298,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
                 "no_run_settings" => "no_run_settings",
                 "unreadable_run_settings" => "unreadable_run_settings",
                 "git_too_old" => "git_too_old",
+                "no_pull_request_template" => "no_pull_request_template",
                 _ => "invalid_run_settings",
             },
         ),

@@ -7,7 +7,7 @@
  */
 
 import { focusIndex } from './focus-return.js';
-import { findRegion, swapRegion } from './regions.js';
+import { findRegion, swapRegion } from './region-on-page.js';
 
 /** What the heading of a region is: the page's, or the one of the object an inspector shows. */
 const HEADING = 'h1, [data-inspector-heading]';

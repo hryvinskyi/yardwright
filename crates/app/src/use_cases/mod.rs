@@ -43,6 +43,8 @@ mod inbox;
 mod init_project;
 mod item_context;
 mod item_history;
+mod item_reports;
+mod labels;
 mod link_items;
 mod list_claims;
 mod list_completed;
@@ -50,6 +52,7 @@ mod list_events;
 mod list_files;
 mod list_items;
 mod list_members;
+mod list_runs;
 mod list_threads;
 mod mark_read;
 mod mark_read_together;
@@ -66,6 +69,7 @@ mod operate_project;
 mod post_message;
 mod prune;
 mod publish_item;
+mod qa_outcomes;
 mod radar;
 mod react_to_note;
 mod read_stats;
@@ -91,13 +95,16 @@ mod run_asking;
 mod run_changes;
 mod run_claim;
 mod run_listeners;
+mod run_marking;
 mod run_orders;
 mod run_pictures;
 mod run_questions;
 mod run_reviewers;
+mod run_setups;
 mod run_start;
 mod run_steps;
 mod run_words;
+mod saved_texts;
 mod sent_status;
 mod set_stage;
 mod slots;
@@ -105,6 +112,7 @@ mod start_thread;
 mod status;
 mod subtasks;
 mod take_over;
+mod tell_qa;
 mod tick_claims;
 mod tick_grants;
 mod tick_overlaps;
@@ -135,6 +143,8 @@ mod run_orders_tests;
 mod run_pictures_tests;
 #[cfg(test)]
 mod sending_tests;
+#[cfg(test)]
+mod tell_qa_tests;
 #[cfg(test)]
 pub(crate) mod testing;
 
@@ -194,6 +204,8 @@ pub use item_context::{
     NamedNote,
 };
 pub use item_history::{HistoryPage, ItemHistory};
+pub use item_reports::{ItemReport, ItemReports};
+pub use labels::{Labelling, Labels};
 pub use link_items::{LinkItems, LinkItemsInput, LinkMade};
 pub use list_claims::ListClaims;
 pub use list_completed::{CompletedItem, ListCompleted, MAX_COMPLETED};
@@ -201,6 +213,7 @@ pub use list_events::{EventCursor, EventPage, ListEvents, MAX_PAGE};
 pub use list_files::{FilesListed, ListFiles};
 pub use list_items::{ItemListQuery, ItemQuery, ItemsPage, ListItems, ListedItem};
 pub use list_members::ListMembers;
+pub use list_runs::{ListRuns, ListedRun, ListedRuns};
 pub use list_threads::ListThreads;
 pub use mark_read::MarkRead;
 pub use mark_read_together::{MarkReadTogether, ReadTogether};
@@ -219,6 +232,7 @@ pub use operate_project::OperateProject;
 pub use post_message::{PostMessage, PostMessageInput, PostedMessage};
 pub use prune::{NOTIFICATIONS_KEPT, Prune, PruneReport};
 pub use publish_item::{PublishItem, PublishOutcome, PublishedItem};
+pub use qa_outcomes::{NamedQaOutcome, QaOutcomes};
 pub use radar::{
     FootprintInput, FootprintRecorded, FromCheckout, NamedOverlap, OnBranch, RecordFootprint,
 };
@@ -235,7 +249,7 @@ pub use remove_member::{RemoveMember, RemovedMember};
 pub use remove_note::RemoveNote;
 pub use reopen_project::{ReopenError, ReopenProject};
 pub use report_pr_state::{PrStateReport, ReportPrState};
-pub use reported_runs::{NamedRun, ReportedRuns, RunTaken};
+pub use reported_runs::{MarkedRun, NamedRun, ReportedRuns, RunTaken};
 pub use resolve_ui_session::ResolveUiSession;
 pub use review::{
     AfterPr, DropPr, DropPrInput, PrReport, PrStatusQuery, PrStatusView, ReadPrStatus,
@@ -248,12 +262,15 @@ pub use rotate_token::{RotateToken, RotatedToken};
 pub use run_asking::RunAsking;
 pub use run_changes::RunChangesKept;
 pub use run_listeners::{ListenInput, ListenerOrders, RunListeners};
+pub use run_marking::RunMarking;
 pub use run_orders::{RunControl, RunOrderAsk, RunOrders, ShownOrder};
 pub use run_pictures::{PictureAnnounced, RunPictures};
 pub use run_questions::{QuestionChannel, RunAnswer, RunQuestion, RunQuestions};
 pub use run_reviewers::{ReviewersSaid, RunReviewers};
+pub use run_setups::RunSetups;
 pub use run_steps::{RunFeed, RunSteps, StepsTaken};
 pub use run_words::RunWordsKept;
+pub use saved_texts::SavedTexts;
 pub use sent_status::{RecipientStatus, SentStatus, SentStatusView};
 pub use set_stage::{SetStage, SetStageInput, StageSet};
 pub use slots::{
@@ -266,6 +283,7 @@ pub use start_thread::{Addressees, StartThread, StartThreadInput, StartedThread}
 pub use status::{AreaHold, HeldItem, Status, StatusView, WideAreaStanding, WideClaimStatus};
 pub use subtasks::{SubtaskOverview, Subtasks};
 pub use take_over::{TakeOver, TakeOverInput, TakenOverClaim};
+pub use tell_qa::{QaRecorded, TellQa, TellQaInput};
 pub use tick_claims::{ClaimSweep, TickClaims};
 pub use tick_grants::{GrantSweep, TickGrants};
 pub use tick_overlaps::{OverlapSweep, TickOverlaps};
@@ -295,8 +313,8 @@ pub use worktrees::{
 
 use std::sync::Arc;
 
+use crate::asks::{RunAsks, SetupAsks};
 use crate::dependencies::Dependencies;
-use crate::run_asks::RunAsks;
 
 /// Every use case a server runs, built once from the same dependencies. [`ExportProject`],
 /// [`ImportProject`] and [`ReopenProject`] are the operator's commands' own: each is built there
@@ -340,6 +358,8 @@ pub struct UseCases {
     pub answered_items: AnsweredItems,
     /// See [`Subtasks`].
     pub subtasks: Subtasks,
+    /// See [`ItemReports`].
+    pub item_reports: ItemReports,
     /// See [`RunSteps`].
     pub run_steps: RunSteps,
     /// See [`RunChangesKept`].
@@ -348,6 +368,14 @@ pub struct UseCases {
     pub run_pictures: RunPictures,
     /// See [`RunReviewers`].
     pub run_reviewers: RunReviewers,
+    /// See [`Labels`].
+    pub labels: Labels,
+    /// See [`SavedTexts`].
+    pub saved_texts: SavedTexts,
+    /// See [`RunMarking`].
+    pub run_marking: RunMarking,
+    /// See [`ListRuns`].
+    pub list_runs: ListRuns,
     /// See [`RunWordsKept`].
     pub run_words: RunWordsKept,
     /// See [`RunListeners`].
@@ -356,6 +384,8 @@ pub struct UseCases {
     pub run_orders: RunOrders,
     /// See [`RunAsking`].
     pub run_asking: RunAsking,
+    /// See [`RunSetups`].
+    pub run_setups: RunSetups,
     /// See [`RunQuestions`].
     pub run_questions: RunQuestions,
     /// See [`AddNote`].
@@ -388,6 +418,10 @@ pub struct UseCases {
     pub publish_item: PublishItem,
     /// See [`SetStage`].
     pub set_stage: SetStage,
+    /// See [`TellQa`].
+    pub tell_qa: TellQa,
+    /// See [`QaOutcomes`].
+    pub qa_outcomes: QaOutcomes,
     /// See [`ApplyFact`].
     pub apply_fact: ApplyFact,
     /// See [`Ready`].
@@ -570,6 +604,7 @@ impl UseCases {
     /// Builds every use case.
     pub fn new(deps: &Dependencies) -> Self {
         let asks = Arc::new(RunAsks::default());
+        let setup_asks = Arc::new(SetupAsks::default());
         Self {
             authenticate: Authenticate::new(deps),
             me: Me::new(deps),
@@ -590,14 +625,20 @@ impl UseCases {
             reported_runs: ReportedRuns::new(deps),
             answered_items: AnsweredItems::new(deps),
             subtasks: Subtasks::new(deps),
+            item_reports: ItemReports::new(deps),
             run_steps: RunSteps::new(deps),
             run_changes: RunChangesKept::new(deps),
             run_pictures: RunPictures::new(deps),
             run_reviewers: RunReviewers::new(deps),
+            labels: Labels::new(deps),
+            saved_texts: SavedTexts::new(deps),
+            run_marking: RunMarking::new(deps),
+            list_runs: ListRuns::new(deps),
             run_words: RunWordsKept::new(deps),
-            run_listeners: RunListeners::new(deps, asks.clone()),
+            run_listeners: RunListeners::new(deps, asks.clone(), setup_asks.clone()),
             run_orders: RunOrders::new(deps),
             run_asking: RunAsking::new(deps, asks),
+            run_setups: RunSetups::new(deps, setup_asks),
             run_questions: RunQuestions::new(deps),
             add_note: AddNote::new(deps),
             change_note: ChangeNote::new(deps),
@@ -614,6 +655,8 @@ impl UseCases {
             drop_item: DropItem::new(deps),
             publish_item: PublishItem::new(deps),
             set_stage: SetStage::new(deps),
+            tell_qa: TellQa::new(deps),
+            qa_outcomes: QaOutcomes::new(deps),
             apply_fact: ApplyFact::new(deps),
             ready: Ready::new(deps),
             add_dependency: AddDependency::new(deps),

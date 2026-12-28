@@ -127,6 +127,8 @@ pub struct RunListener {
     pub agents: Option<MachineAgents>,
     /// The pipelines its runs can follow; `None` when it does not say.
     pub pipelines: Option<MachinePipelines>,
+    /// Whether it shows and changes how its runs work when its member asks. An older `yw` does not.
+    pub shows_setup: bool,
     /// When it was last heard.
     pub seen_at: OffsetDateTime,
 }
@@ -170,6 +172,7 @@ impl RunListener {
                 || self.lacks != kept.lacks
                 || self.agents != kept.agents
                 || self.pipelines != kept.pipelines
+                || self.shows_setup != kept.shows_setup
                 || self.seen_at - kept.seen_at > Self::TOLD_EVERY
         })
     }

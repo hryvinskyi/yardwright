@@ -186,9 +186,9 @@ pub fn router(
         .route("/v1/heartbeat", post(routes::sessions::heartbeat))
         .route(
             "/v1/items",
-            get(routes::items::list)
-                .post(routes::items::create)
-                .merge(put(routes::items::upsert).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT))),
+            get(routes::items::list).post(routes::items::create).merge(
+                put(routes::item_batches::upsert).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
+            ),
         )
         .route("/v1/ready", get(routes::ready::list))
         .route("/v1/search", get(routes::search::search))
@@ -229,7 +229,19 @@ pub fn router(
         )
         .route("/v1/news", get(routes::news::list))
         .route("/v1/news/read", post(routes::news::read))
+        .route(
+            "/v1/labels",
+            get(routes::labels::list)
+                .put(routes::labels::save)
+                .delete(routes::labels::delete),
+        )
+        .route("/v1/texts", get(routes::texts::list))
+        .route(
+            "/v1/texts/{name}",
+            put(routes::texts::save).delete(routes::texts::forget),
+        )
         .route("/v1/items/{id}/stage", post(routes::item_work::stage))
+        .route("/v1/items/{id}/qa", post(routes::item_qa::tell))
         .route("/v1/items/{id}/drop", post(routes::item_work::drop))
         .route("/v1/items/{id}/publish", post(routes::item_work::publish))
         .route("/v1/items/{id}/evidence", post(routes::item_work::evidence))
@@ -272,6 +284,10 @@ pub fn router(
         .route(
             "/v1/run-listeners/{checkout}",
             put(routes::run_listeners::listen).delete(routes::run_listeners::leave),
+        )
+        .route(
+            "/v1/run-listeners/{checkout}/asks/{ask}",
+            put(routes::run_setups::answer).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
         )
         .route("/v1/run-orders/{id}/take", post(routes::run_orders::take))
         .route("/v1/run-orders/{id}/end", post(routes::run_orders::end))

@@ -51,16 +51,17 @@ pub struct RemovedMember {
 /// revoked and every browser session ended; the token they stored for the outside tracker is
 /// deleted, so nothing is done there in their name; the steps of their runs, what was said to those,
 /// what they changed and each story of a change that only the member could read, with its pictures, are
-/// deleted, with what they asked of their machines and the listeners on those; what they follow and
-/// what they read of its news is forgotten; their outside channels go and every notification still
-/// to be sent to them is withdrawn, so nothing more reaches them there; each of their claims is
-/// released, its item open again (`force_released`); their holds on slots end and their places in
-/// queues and the offers to them go, the freed slots offered on (`slot_force_released`); every hold
-/// of their worktree pools ends (`worktree_released`); the removal is recorded (`member_removed`);
-/// and yw tells the project, in one message, what was released. The areas other claims waited for
-/// their claims to hand over move to those claims, and their own claims' waits end with them. Their
-/// messages, and every record that names them, stay. A removed member is no recipient, takes
-/// nothing and signs in nowhere.
+/// deleted, with the notes they wrote about their runs, what they asked of their machines and the
+/// listeners on those; what they follow and what they read of its news is forgotten, and the texts they
+/// saved for themself are deleted; their
+/// outside channels go and every notification still to be sent to them is withdrawn, so nothing more
+/// reaches them there; each of their claims is released, its item open again (`force_released`);
+/// their holds on slots end and their places in queues and the offers to them go, the freed slots
+/// offered on (`slot_force_released`); every hold of their worktree pools ends
+/// (`worktree_released`); the removal is recorded (`member_removed`); and yw tells the project, in
+/// one message, what was released. The areas other claims waited for their claims to hand over move
+/// to those claims, and their own claims' waits end with them. Their messages, and every record that
+/// names them, stay. A removed member is no recipient, takes nothing and signs in nowhere.
 pub struct RemoveMember {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -113,9 +114,11 @@ impl RemoveMember {
         let ui_sessions_ended = work.delete_ui_sessions_of(project, member.id).await?;
         work.delete_channels_of(project, member.id).await?;
         work.delete_run_steps_of(project, member.id).await?;
+        work.delete_run_notes_of(project, member.id).await?;
         work.delete_run_orders_of(project, member.id).await?;
         work.delete_tracker_token(project, member.id).await?;
         work.forget_news_of(project, member.id).await?;
+        work.delete_saved_texts_of(project, member.id).await?;
         outbox::block_unfinished(&mut *work, project, member.id, now, MEMBER_REMOVED).await?;
         for notification in work.pending_notifications(project).await? {
             if notification.member == member.id {
@@ -287,6 +290,7 @@ mod tests {
     use yw_domain::member::Role;
     use yw_domain::message::{Body, SessionLabel, Subject};
     use yw_domain::project::ProjectSlug;
+    use yw_domain::saved_text::{SavedText, SavedWords, TextName};
     use yw_domain::slot::Purpose;
 
     use super::*;
@@ -298,8 +302,8 @@ mod tests {
     use crate::use_cases::{
         Addressees, Authenticate, ClaimItem, ClaimItemInput, CreateItem, CreateItemInput,
         CreateMember, CreateMemberInput, HoldMode, Inbox, InboxQuery, ListMembers, OpenUiSession,
-        OperateProject, ReadThread, ResolveUiSession, StartThread, StartThreadInput, TakeSlot,
-        TakeSlotInput,
+        OperateProject, ReadThread, ResolveUiSession, SavedTexts, StartThread, StartThreadInput,
+        TakeSlot, TakeSlotInput,
     };
 
     const SETTINGS: &str = r#"{
@@ -370,7 +374,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn removal_releases_claims_slots_and_queues_ends_sign_ins_and_keeps_messages() {
+    async fn removal_releases_claims_slots_and_queues_ends_sign_ins_deletes_saved_texts_and_keeps_messages()
+     {
         let (env, erin_person, token) = project().await;
         let item = env.item("gh:acme/widgets#1").await;
         claim(&env, &erin_person, item).await;
@@ -379,7 +384,7 @@ mod tests {
         take(&env, &env.bob, "db:staging").await;
         take(&env, &erin_person, "db:staging").await;
         let browser = OpenUiSession::new(&env.deps)
-            .execute(token.expose())
+            .execute(token.expose(), None)
             .await
             .unwrap();
         let said = StartThread::new(&env.deps)
@@ -397,6 +402,14 @@ mod tests {
             )
             .await
             .unwrap();
+        let text = SavedText {
+            name: TextName::parse("bug-report").unwrap(),
+            words: SavedWords::parse("Steps, expected, actual").unwrap(),
+        };
+        let texts = SavedTexts::new(&env.deps);
+        for by in [&erin_person, &env.bob] {
+            texts.save(&by.actor, &text, None).await.unwrap();
+        }
         let before = env.events().await.len();
 
         let removed = RemoveMember::new(&env.deps)
@@ -424,6 +437,11 @@ mod tests {
         );
 
         let erin_id = erin_person.actor.member;
+        let mut tx = env.deps.store.read().await.unwrap();
+        let project = env.alice.actor.project;
+        assert_eq!(tx.saved_texts(project, erin_id).await.unwrap(), []);
+        drop(tx);
+        assert_eq!(texts.list(&env.bob.actor).await.unwrap(), [text]);
         let alice = Some(env.alice.actor.member);
         let kinds = env.kinds_after(before).await;
         assert_eq!(

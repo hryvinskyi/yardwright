@@ -1,6 +1,8 @@
 //! Rules for characters and lines: those the validated text types of this crate share, and how a text
 //! is told on one line and cut to a length.
 
+use unicode_normalization::UnicodeNormalization;
+
 /// Whether `value` is a slug: 1 to `max_len` characters, the first a lowercase ASCII letter or digit,
 /// the rest lowercase ASCII letters, digits or the characters in `extra`.
 pub(crate) fn is_slug(value: &str, max_len: usize, extra: &[char]) -> bool {
@@ -22,6 +24,14 @@ pub(crate) fn is_sha256(text: &str) -> bool {
 /// Whether `value` contains a control character (NUL, newline, tab, escape and the like).
 pub(crate) fn has_control(value: &str) -> bool {
     value.chars().any(char::is_control)
+}
+
+/// `text` without the blank space at both ends, when that is 1 to `most` characters with no control
+/// characters but line breaks and tabs.
+pub(crate) fn written(text: &str, most: usize) -> Option<&str> {
+    let text = text.trim();
+    let control = |c: char| c.is_control() && !matches!(c, '\n' | '\t');
+    (!text.is_empty() && text.chars().count() <= most && !text.chars().any(control)).then_some(text)
 }
 
 /// Whether `c` breaks a line without being a control character, or is not shown to a reader at
@@ -99,6 +109,14 @@ pub fn cut_at_word(line: &str, most: usize) -> String {
 /// says nothing.
 pub fn plain_line(text: &str) -> String {
     one_line(&without_hidden(text), usize::MAX).unwrap_or_default()
+}
+
+/// `text` as it is compared with another that may be written in another way: its capital letters are
+/// small ones, a letter and the mark after it are the one sign they are written as, where there is
+/// one, and blank space inside it is one space. So texts that read the same are the same.
+pub fn as_it_reads(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").to_lowercase().nfc().collect()
 }
 
 /// `text` on one line of at most `most` characters, with a mark at its end where something is

@@ -4,7 +4,8 @@
  * files that says how much there is, or why there is nothing.
  */
 
-import { Outside, When, plural } from './kanban-parts.js';
+import { plural } from './amount-text.js';
+import { Outside, When } from './kanban-parts.js';
 import { writerOf } from './kanban-reviewers.js';
 import { h } from './preact.js';
 

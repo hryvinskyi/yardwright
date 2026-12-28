@@ -4,11 +4,14 @@
 //! version tag of each branch's last comparison with its base; each repository's default branch;
 //! and the commits holds name, resolved.
 
+use std::collections::BTreeSet;
+
 use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ProjectId;
+use yw_domain::item::PullHead;
 use yw_domain::pr_status::StatusContext;
 use yw_domain::radar::BranchName;
 use yw_domain::tracker::{CommitStatus, IssueNumber, PullEnd, TrackerRepo};
@@ -90,6 +93,13 @@ pub trait ForgeRows: Send {
         project: ProjectId,
         repo: &TrackerRepo,
     ) -> StoreResult<Vec<SeenPull>>;
+    /// Where each of these pull requests is, for those stored as open or merged, by repository and
+    /// number. One merged at a time the tracker did not say was merged when it changed last.
+    async fn forge_heads(
+        &mut self,
+        project: ProjectId,
+        pulls: &BTreeSet<(TrackerRepo, IssueNumber)>,
+    ) -> StoreResult<Vec<(TrackerRepo, IssueNumber, PullHead)>>;
     /// The head commit of each pull request of `repo` stored as merged from `repo`'s own branch
     /// `merged.branch` into `merged.base`, by number: a fork's branch of that name is another one.
     async fn merged_forge_heads(

@@ -13,6 +13,7 @@ use yw_domain::item::{
     ExternalRef, ItemStatus, Priority, Severity, SimilarAnswer, SourceId, SourceStatus, Stage,
     Title,
 };
+use yw_domain::label::{LabelFilter, LabelName};
 use yw_domain::repo::{RemoteUrl, RepoId};
 
 use super::{ItemPullRequest, PageRequest};
@@ -216,6 +217,9 @@ pub struct ItemsQuery {
     /// Only items that are part of this one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<ItemId>,
+    /// Only items with one of these labels, or with none.
+    #[serde(rename = "label", skip_serializing_if = "Option::is_none")]
+    pub labels: Option<LabelFilter>,
     /// The page.
     #[serde(flatten)]
     pub page: PageRequest,
@@ -244,6 +248,9 @@ pub struct ListedItem {
     /// The item it is part of.
     #[serde(default)]
     pub parent: Option<ItemId>,
+    /// Its labels.
+    #[serde(default)]
+    pub labels: BTreeSet<LabelName>,
 }
 
 /// A page of `GET /v1/items`.
@@ -289,6 +296,9 @@ pub struct NewItem {
     /// The item it is part of.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<ItemId>,
+    /// The project's labels it has from the start.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub labels: BTreeSet<LabelName>,
     /// Whether to publish it in the tracker at once.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub publish: bool,
@@ -311,6 +321,7 @@ impl NewItem {
             priority: None,
             repo: None,
             parent: None,
+            labels: BTreeSet::new(),
             publish: false,
             answers: Vec::new(),
         }
@@ -351,6 +362,9 @@ pub struct CreatedItem {
     /// The item it is part of. One that was found keeps what it was part of, whatever was asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<ItemId>,
+    /// Its labels. One that was found keeps those it had, whatever was asked.
+    #[serde(default)]
+    pub labels: BTreeSet<LabelName>,
     /// The issue the creation published the item in, or pending; absent when it published none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issue: Option<Issue>,

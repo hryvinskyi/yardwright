@@ -7,10 +7,10 @@ use yw_run::{RunKey, State, Step};
 use yw_run_local::{Programs, RunFile, RunSettings, WorktreeMode};
 
 use super::super::agents::programs;
-use super::super::diagnostics::{chosen, require_pool, run_file, usable_file};
 use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
 use super::super::journal::record::{Policy, Record};
+use super::super::settings::{require_pool, run_file, usable_file};
 use super::refusals::unwritable;
 use super::saved::principal;
 use super::stepping::settle;
@@ -89,8 +89,7 @@ pub(super) fn verify_active_policy(
         "the run policy changed or could not be verified; start a new run with the intended settings".to_owned()
     };
     let dirs = GitDirs::at(checkout).ok_or_else(changed)?;
-    let file = run_file(&dirs).map_err(|_| changed())?;
-    let mut current = chosen(file, pinned.settings.profile.as_ref()).map_err(|_| changed())?;
+    let mut current = run_file(&dirs).map_err(|_| changed())?.settings;
     keep_what_it_started_with(&mut current, pinned);
     // How a run waits for the forge's checks can change for another run while this one works.
     current.ci.clone_from(&pinned.settings.ci);
@@ -105,7 +104,7 @@ pub(super) fn verify_active_policy(
 }
 
 pub(super) fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunSettings, Failure> {
-    let mut current = as_started(&usable_file(dirs)?, record)?;
+    let mut current = usable_file(dirs)?.settings;
     require_pool(dirs, current.worktree)?;
     wait_as_now(record, &current);
     if let Some(policy) = &record.policy {
@@ -122,35 +121,38 @@ pub(super) fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunS
     Ok(current)
 }
 
-/// How the run works by the run file as it is now, with the agents of the profile it was started
-/// with.
-fn as_started(file: &RunFile, record: &Record) -> Result<RunSettings, Failure> {
-    let started = record.policy.as_ref();
-    let Some(profile) = started.and_then(|policy| policy.settings.profile.as_ref()) else {
-        return Ok(file.settings.clone());
-    };
-    file.with(profile).ok_or_else(|| {
-        let key = record.progress.run.key();
-        Failure::refused(
-            "run_profile_gone",
-            format!(
-                "Run {key} works with the agents of the profile {profile}, which the run settings name no more. Put the profile back to continue, or stop the run and start a new one."
-            ),
-        )
-    })
-}
-
-/// Gives work already underway what it started with: its allowances, which bound the work and judge
-/// nothing, so they can change for another run while this one works; and the base its member chose
-/// for it alone.
+/// Gives work already underway what it started with: who does it, what it may take, what it begins
+/// from and how its pull request looks. None of that judges the work, so it can change for another run
+/// while this one works. What the work is checked by, and what a command of it is given, is not here.
+///
+/// Whether the work is described is kept only by a run that began without it. The commits of one that
+/// began with it bear the title of the item, which the settings may forbid by now.
 fn keep_what_it_started_with(current: &mut RunSettings, policy: &Policy) {
-    let started = &policy.settings;
-    if policy.base_chosen {
-        current.base.clone_from(&started.base);
-    }
-    current.limits = started.limits;
-    current.implementer_profile.timeout = started.implementer_profile.timeout;
-    current.reviewer_profile.timeout = started.reviewer_profile.timeout;
+    let RunSettings {
+        implementer,
+        reviewer,
+        implementer_profile,
+        reviewer_profile,
+        profile,
+        limits,
+        base,
+        branch_prefix,
+        pull_request,
+        own_template,
+        describe,
+        ..
+    } = &policy.settings;
+    current.implementer.clone_from(implementer);
+    current.reviewer.clone_from(reviewer);
+    current.implementer_profile.clone_from(implementer_profile);
+    current.reviewer_profile.clone_from(reviewer_profile);
+    current.profile.clone_from(profile);
+    current.limits = *limits;
+    current.base.clone_from(base);
+    current.branch_prefix.clone_from(branch_prefix);
+    current.pull_request = *pull_request;
+    current.own_template.clone_from(own_template);
+    current.describe &= describe;
 }
 
 /// Has the run wait for the forge's checks as `current` says: that is no part of what its work is
@@ -197,4 +199,28 @@ fn changed_policy(key: &RunKey) -> Failure {
             "Run {key}'s policy changed. Restore its original run settings and hosts to continue, or stop it and start a new run."
         ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::start::initial_journal::initial;
+    use super::*;
+
+    #[test]
+    fn only_work_that_began_without_a_description_keeps_how_it_is_described() {
+        // What the settings say when the run begins, what they say now, and what holds for it.
+        for (began, now, holds) in [
+            (false, true, false),
+            (true, false, false),
+            (true, true, true),
+        ] {
+            let record = initial().persist(|_| Ok(())).unwrap();
+            let mut policy = record.policy.unwrap();
+            policy.settings.describe = began;
+            let mut current = policy.settings.clone();
+            current.describe = now;
+            keep_what_it_started_with(&mut current, &policy);
+            assert_eq!(current.describe, holds, "{began} {now}");
+        }
+    }
 }

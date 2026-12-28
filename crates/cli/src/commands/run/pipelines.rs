@@ -192,13 +192,15 @@ fn name_in(file: &str) -> Option<PipelineName> {
     PipelineName::parse(file.strip_suffix(SUFFIX)?).ok()
 }
 
-fn is_link(path: &Path) -> bool {
+/// Whether the file at `path` is a link to another.
+pub(super) fn is_link(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|entry| entry.is_symlink())
 }
 
 /// One way in which the run settings lead a run to a pipeline.
 struct Row {
-    /// The label of the issues it is for; none for every item that no label leads elsewhere.
+    /// The label of the items it is for, in yw or on their issue; none for every item that no label leads
+    /// elsewhere.
     label: Option<String>,
     name: PipelineName,
     found: Result<Pipeline, Unfit>,
@@ -239,7 +241,7 @@ impl Rows {
             let unfit = row.found.as_ref().err()?;
             let items = row.label.as_ref().map_or_else(
                 || "items without such a label".to_owned(),
-                |label| format!("issues labelled '{label}'"),
+                |label| format!("items labelled '{label}'"),
             );
             Some(sentence(&format!(
                 "{items} get no run here unless another pipeline is chosen, as the pipeline {} cannot be used: {unfit}",

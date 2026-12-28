@@ -12,6 +12,9 @@ use = "small"
 [[run.pipelines]]
 label = "docs"
 use = "feature"
+[[run.pipelines]]
+label = "Cafe\u0301"
+use = "small"
 "#;
 
 fn name(name: &str) -> PipelineName {
@@ -34,6 +37,7 @@ fn the_command_line_comes_before_the_labels_and_the_labels_before_the_line_of_th
         (&both, None, &["good First Issue"], "small", true),
         (&both, None, &["docs", "bug"], "test-first", true),
         (&both, None, &["docs"], "feature", true),
+        (&both, None, &["caf\u{e9}"], "small", true),
         (&both, None, &["debug"], "usual", true),
         (&both, None, &[], "usual", true),
         (ROWS, None, &[], "feature", true),
@@ -54,6 +58,24 @@ fn the_command_line_comes_before_the_labels_and_the_labels_before_the_line_of_th
             file.settings,
             self::file("").settings,
             "a run that goes on is not held to them"
+        );
+    }
+}
+
+#[test]
+fn only_the_label_of_the_first_row_settles_the_pipeline_before_every_label_is_known() {
+    let file = file(ROWS);
+    let pipelines = file.pipelines().unwrap();
+    for (labels, settled) in [
+        (&["docs", "BUG"][..], Some("test-first")),
+        (&["docs"], None),
+        (&[], None),
+    ] {
+        let known: Vec<String> = labels.iter().map(|label| (*label).to_owned()).collect();
+        assert_eq!(
+            pipelines.settled_by(&known),
+            settled.map(name),
+            "{labels:?}"
         );
     }
 }

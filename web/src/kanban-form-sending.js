@@ -5,6 +5,8 @@
  */
 
 import { filledWith } from './kanban-filled.js';
+import { SESSION_ENDED } from './kanban-outcomes.js';
+import { SignIn } from './kanban-parts.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
@@ -23,8 +25,15 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 /** @type {readonly import('./kanban-requests.js').Similar[]} */
 const NONE = [];
 
-/** @param {HTMLFormElement | null} form */
-const holdsFocus = (form) => document.activeElement === document.body || form?.contains(document.activeElement) === true;
+/**
+ * Whether the focus is in a form, or only on what the form stands in: its dialog, which takes a press on
+ * no field, or the page.
+ * @param {HTMLFormElement | null} form
+ */
+function holdsFocus(form) {
+  const { activeElement: at, body } = document;
+  return at === body || (at !== null && form !== null && (form.contains(at) || at.contains(form)));
+}
 
 /**
  * Sending a form: whether its request is on its way, why it was refused, and what it was asked to
@@ -37,7 +46,9 @@ const holdsFocus = (form) => document.activeElement === document.body || form?.c
  * the answer: its fields would show something else than what was sent.
  *
  * Of words that were left in the form before it was opened, `left` says how they stand until the form is
- * sent, by what `onTyped` tells of what the person goes on typing.
+ * sent, by what `onTyped` tells of what the person goes on typing. The form is drawn anew after each
+ * `input` then, before the browser tells of the `change`: a control whose value the form keeps listens
+ * to `input`, or it is set back to what it was.
  *
  * The focus of the fields goes while they are locked, and comes back with them unless the person
  * moved it elsewhere.
@@ -103,16 +114,20 @@ export function useSending({ kanban, ask, subject, pick }, onDone = () => {}) {
   };
 }
 
+/** Whether a request like this one is on its way. @param {Sending} sending */
+export const isOnItsWay = ({ kanban, ask, subject, pick }) => kanban.progress(ask, subject?.id ?? null, pick).sending;
+
 /**
  * Sends a request that needs no form, unless one like it is on its way; the board says why it was
  * refused.
  * @param {Sending} sending
  * @param {Entries} [entries] what is sent with it
  */
-export function sendAtOnce({ kanban, ask, subject, pick }, entries = []) {
-  if (kanban.progress(ask, subject?.id ?? null, pick).sending) {
+export function sendAtOnce(sending, entries = []) {
+  if (isOnItsWay(sending)) {
     return;
   }
+  const { kanban, ask, subject, pick } = sending;
   kanban.send(ask, subject, filledWith(entries), NONE, pick).then(
     (answer) => {
       if (answer.kind === 'refused') {
@@ -122,6 +137,17 @@ export function sendAtOnce({ kanban, ask, subject, pick }, entries = []) {
     (error) => console.error('yw: a request could not be sent', error),
   );
 }
+
+/**
+ * What a button needs whose press sends a request at once: while one like it is on its way the button
+ * says that it takes no press, and keeps the focus.
+ * @param {Sending} sending
+ * @param {Entries} [entries] what is sent with it
+ */
+export const pressSends = (sending, entries) => ({
+  'aria-disabled': isOnItsWay(sending) ? 'true' : undefined,
+  onClick: () => sendAtOnce(sending, entries),
+});
 
 /**
  * The fields of a form. They are locked while its request is on its way, so nothing is typed that
@@ -144,7 +170,13 @@ export const entriesOf = (form) => Array.from(new FormData(form).entries()).flat
 export const Left = ({ words }) => (words === '' ? null : h('p', { class: 'hint' }, words));
 
 /**
- * Why a form was refused.
+ * Why a form was refused. Where the session ended the way to sign in is there too: a form that lies over
+ * the page keeps a person from the page's own.
  * @param {{ why: string }} props
  */
-export const Refusal = ({ why }) => h('div', { role: 'alert' }, why === '' ? null : h('p', { class: 'form-error' }, why));
+export const Refusal = ({ why }) => h('div', { role: 'alert' }, why === '' ? null : h(
+  'p',
+  { class: 'form-error' },
+  why,
+  why === SESSION_ENDED ? [' ', h(SignIn, { key: 'sign-in' })] : null,
+));

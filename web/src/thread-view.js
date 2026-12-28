@@ -12,9 +12,8 @@
  * after it is applied once, those the page's stream delivered before the conversation was mounted
  * as well as those it delivers later, and a message the page already shows is not appended again.
  *
- * Given the screen's stream, the conversation follows it and leaves the page's notices to the
- * screen; without it, the conversation follows the stream itself and shows the session-ended notices
- * inside it when the session ends.
+ * Given the screen's stream, the conversation follows it; without it, the conversation follows the
+ * stream itself. That the session ended is for the page's notices to say.
  */
 
 import { ackOf, messageOf } from './events.js';
@@ -30,7 +29,7 @@ import { countLabel, parseThreadConfig } from './view-config.js';
  * @property {{ now(): Date }} clock the time the conversation's times are written against
  * @property {import('./stream-catch-up.js').SubscribeAfter} [subscribe] the screen's stream, from a
  *   cursor on; without it, the conversation follows the stream itself
- * @property {import('./regions.js').FetchRegions} [fetchRegions] reads the conversation's page
+ * @property {import('./region-answer.js').FetchRegions} [fetchRegions] reads the conversation's page
  *   again for the rendered form of the messages appended live; without it, they stay as appended
  * @property {import('./readable-address.js').PageAddress} [address] the address the page is read from
  *   again; without it, the page reloads the address it shows
@@ -134,16 +133,8 @@ export function mount(root, deps) {
   /** @param {import('./live-stream.js').StreamState} state */
   const onState = (state) => {
     notice.hidden = state !== 'reconnecting';
-    if (state !== 'ended') {
-      return;
-    }
-    rerender.cancel();
-    if (subscribe === undefined) {
-      root.querySelectorAll('[data-session-ended]').forEach((element) => {
-        if (element instanceof HTMLElement) {
-          element.hidden = false;
-        }
-      });
+    if (state === 'ended') {
+      rerender.cancel();
     }
   };
 

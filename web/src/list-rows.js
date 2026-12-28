@@ -6,7 +6,7 @@
  */
 
 import { pathOf } from './page-addresses.js';
-import { findRegion } from './regions.js';
+import { findRegion } from './region-on-page.js';
 import { selectedIndex } from './list-selection.js';
 
 /**

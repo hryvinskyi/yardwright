@@ -23,7 +23,7 @@ import { keySign } from './key-name.js';
 import { isInField } from './key-taken.js';
 import { swapKeepingPlace } from './region-swap.js';
 import { pathOf, sameOrigin, samePath } from './page-addresses.js';
-import { findRegion, swapRegion } from './regions.js';
+import { findRegion, swapRegion } from './region-on-page.js';
 
 /** What a pushed history entry carries, so the page can tell its own entries. */
 const HISTORY_STATE = Object.freeze({ dibsInspect: true });
@@ -33,7 +33,7 @@ const HISTORY_STATE = Object.freeze({ dibsInspect: true });
  * @typedef {object} InspectorDeps
  * @property {Pick<import('./readable-address.js').PageAddress, 'readable'>} address the address the
  *   page is read from again, which a page answering a form does not show
- * @property {import('./regions.js').FetchRegions} fetchRegions
+ * @property {import('./region-answer.js').FetchRegions} fetchRegions
  * @property {Pick<History, 'pushState'>} history
  * @property {Pick<Location, 'href' | 'assign'>} location
  * @property {Pick<import('./offers.js').Offers<import('./key-help-view.js').KeyGroup>, 'offer'>} keyHelp
@@ -141,7 +141,7 @@ export function mountInspector(app, deps) {
 
   /**
    * What an answer without regions leads to.
-   * @type {{ [K in Exclude<import('./regions.js').RegionsAnswer['kind'], 'ok'>]: (href: string) => void }}
+   * @type {{ [K in Exclude<import('./region-answer.js').RegionsAnswer['kind'], 'ok'>]: (href: string) => void }}
    */
   const unanswered = {
     'signed-out': () => showSignedOut(),
@@ -165,7 +165,7 @@ export function mountInspector(app, deps) {
     const names = regionsToAsk(
       Array.from(app.querySelectorAll('[data-region]'), (region) => region.getAttribute('data-region') ?? ''),
     );
-    /** @type {import('./regions.js').RegionsAnswer} */
+    /** @type {import('./region-answer.js').RegionsAnswer} */
     let answer;
     try {
       answer = await fetchRegions(href, names, { signal: AbortSignal.any([signal, mine.signal]) });

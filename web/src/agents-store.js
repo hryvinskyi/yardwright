@@ -7,11 +7,11 @@
 
 import { crewOf } from './agents-crew.js';
 import { openBoardRead } from './kanban-board-read.js';
-import { hasOwnRunAtWork } from './kanban-cards.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { openFeed } from './kanban-feed.js';
 import { hasAgentAtWork } from './kanban-runs.js';
+import { hasOwnRunAtWork } from './kanban-whose.js';
 
 /** @typedef {import('./agents-crew.js').Agent} Agent */
 /** @typedef {import('./kanban-cards.js').Board} Board */

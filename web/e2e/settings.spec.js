@@ -6,14 +6,14 @@
  * sends once it was chosen, and once however long it is held; `?` shows the keys and `g` with a letter
  * goes to a screen, but not from a field; the palette does what the menu of the card in focus does and
  * starts a new item from any screen; and a comment that was not sent is still there after a visit to
- * another page.
+ * another page. The settings say who the person is for the project.
  */
 
 import { expect, test } from './fixtures.js';
 import { holdBack } from './hold-back.js';
 import { openItem, part, windowOf } from './item-window.js';
 import { TITLES, seedWidgets } from './seed.js';
-import { signIn } from './sign-in.js';
+import { signIn, signOut } from './sign-in.js';
 import { postMessage, startRun, startThread } from './yw-api.js';
 
 /** The colour the page is drawn on. @param {import('@playwright/test').Page} page */
@@ -198,6 +198,7 @@ test('Enter sends a comment once the person chose so in any tab, and Shift with 
   await page.getByRole('button', { name: 'Show the keys' }).click();
   await expect(keys.getByText('Show these keys')).toBeVisible();
   await expect(sending, 'this page has nothing to send').toHaveCount(0);
+  await expect(keys.locator('dl > div').filter({ hasText: 'Insert a saved text' }).locator('kbd')).toHaveText(['@']);
   await page.goto(`${yw.url}/ui/kanban`);
   await expect(page.getByRole('link', { name: TITLES.working })).toBeVisible();
   await page.keyboard.press('?');
@@ -239,7 +240,7 @@ test('a message goes once, however long its key is held and however often it is 
   expect(sent).toBe(1);
 });
 
-test('a comment that was not sent is there after a visit to another page, and gone once it is sent', async ({ page, yw }) => {
+test('a comment that was not sent is there after a visit to another page, and gone once it is sent or the person signs out', async ({ page, yw }) => {
   const { queued } = await seedWidgets(yw);
   await openItem(page, yw, queued);
   const sheet = windowOf(page, 'widgets#3');
@@ -257,4 +258,36 @@ test('a comment that was not sent is there after a visit to another page, and go
   await page.reload();
   await expect(field).toHaveValue('');
   await expect(sheet).not.toContainText('You typed this earlier');
+
+  await field.fill('Never mind');
+  await page.goto(`${yw.url}/ui/claims`);
+  await signOut(page, yw.url);
+  await openItem(page, yw, queued);
+  await expect(field).toHaveValue('');
+});
+
+test('a sign-out that was refused takes nothing away of what was not sent, nor does the next person who signs out there', async ({ page, yw }) => {
+  const { queued } = await seedWidgets(yw);
+  await openItem(page, yw, queued);
+  const field = windowOf(page, 'widgets#3').getByLabel('Write a comment');
+  await field.fill('Half up?');
+  await page.goto(`${yw.url}/ui/claims`);
+  await page.context().clearCookies();
+  const beside = await page.context().newPage();
+  await signIn(beside, yw.url, yw.adminToken);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page, 'the page is of the session before').toHaveURL(`${yw.url}/ui/logout`);
+  await signOut(page, yw.url);
+  await openItem(page, yw, queued);
+  await expect(field).toHaveValue('Half up?');
+});
+
+test('the settings say who the person is for the project, and how they get a new token', async ({ page, yw }) => {
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/settings`);
+  const you = page.getByRole('region', { name: 'You' });
+  await expect(you.getByRole('term')).toHaveText(['Name', 'Handle', 'Role', 'Project', 'Member since']);
+  await expect(you.getByRole('definition').nth(1)).toHaveText('bob');
+  await expect(you.getByRole('definition').nth(2)).toHaveText('Member');
+  await expect(you).toContainText('yw admin token rotate bob');
 });

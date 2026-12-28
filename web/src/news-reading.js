@@ -29,7 +29,8 @@ const opensHere = (event) => event.button === 0 && !event.ctrlKey && !event.meta
  * @param {typeof fetch} [deps.send]
  * @param {(address: string) => void} deps.open goes to an address in this tab
  * @param {() => void} deps.onRead told of news that was marked
- * @param {() => void} deps.onForm told of a button of the page that marks news and brings a new page
+ * @param {() => void} deps.onForm told of a button of the page that marks news, or the conversations of a
+ *   list, and brings a new page
  * @returns {void}
  */
 export function mountNewsReading(app, { send = fetch, open, onRead, onForm }) {
@@ -57,7 +58,7 @@ export function mountNewsReading(app, { send = fetch, open, onRead, onForm }) {
   app.addEventListener('click', onOpen);
   app.addEventListener('auxclick', onOpen);
   app.addEventListener('submit', (event) => {
-    if (event.target instanceof HTMLFormElement && event.target.matches('[data-marks-news]')) {
+    if (event.target instanceof HTMLFormElement && event.target.matches('[data-marks-read]')) {
       onForm();
     }
   });

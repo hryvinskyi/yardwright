@@ -11,7 +11,7 @@ import { expect, test } from './fixtures.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { completeItem, handToQa, holdForDecision, importItems, sendSteps, startRun } from './yw-api.js';
+import { completeItem, handToQa, holdForDecision, importItems, sendSteps, startRun, tellQa } from './yw-api.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 
@@ -105,6 +105,67 @@ test('once its item waits for people, the list and the board say so of an agent,
   const card = page.getByRole('article').filter({ hasText: TITLES.queued });
   await expect(card).toContainText('Waits for QA');
   await expect(card).not.toContainText('Implementing');
+});
+
+test('an agent whose work stands still after its check is with its person, who reads why and decides in the window', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'waiting_for_person' });
+  await handToQa(yw.url, yw.adminToken, seeded.queued, 'it is on the test server');
+  await openAgents(page, yw.url, yw.memberToken);
+  await markDocument(page);
+  await expect(agents(page)).toContainText('Waits for QA');
+  await expect(room(page, 'Resting')).toHaveText('Resting1');
+
+  await tellQa(yw.url, yw.adminToken, seeded.queued, {
+    result: 'blocked', commit: '3f2a91c04be7d18f', summary: 'The invoice shows two addresses', needs_person: 'Which address should the invoice show?',
+  });
+  await expect(agents(page)).toContainText('QA blocked');
+  await expect(agents(page)).toContainText('It waits for a decision: Which address should the invoice show?');
+  await expect(room(page, 'Needs you')).toHaveText('Needs you1');
+  await expect(page.getByText('0 at work, 0 waiting for you')).toBeVisible();
+  await expectSameDocument(page);
+
+  await agents(page).getByRole('link', { name: NAME }).click();
+  const window = page.getByRole('dialog');
+  const checked = window.locator('.item-facts > div').filter({ has: page.locator('dt', { hasText: /^QA$/ }) });
+  await expect(checked).toContainText(/QA blocked\s*3f2a91c.*alice.*The invoice shows two addresses/);
+  await window.getByRole('button', { name: 'Lift…' }).click();
+  await page.getByRole('textbox', { name: 'Why' }).fill('The billing address');
+  await page.getByRole('button', { name: 'Lift the hold', exact: true }).click();
+  await expect(window.getByRole('button', { name: 'Lift…' })).toHaveCount(0);
+  await expect(checked).toContainText('QA blocked');
+
+  await page.goto(`${yw.url}/ui/agents`);
+  await expect(room(page, 'Resting')).toHaveText('Resting1');
+  await expect(agents(page)).toContainText('QA blocked');
+  await expect(agents(page)).not.toContainText('It waits for a decision');
+});
+
+test('what a check left is still decided once the item is done: its agent waits until somebody lifts the hold in the window', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'waiting_for_person' });
+  await handToQa(yw.url, yw.adminToken, seeded.queued, 'it is on the test server');
+  await tellQa(yw.url, yw.adminToken, seeded.queued, {
+    result: 'blocked', summary: 'The invoice shows two addresses', needs_person: 'Which address should the invoice show?',
+  });
+  await completeItem(yw.url, yw.adminToken, seeded.queued);
+  await openAgents(page, yw.url, yw.memberToken);
+  await expect(room(page, 'Needs you')).toHaveText('Needs you1');
+  await expect(agents(page)).toContainText('It waits for a decision: Which address should the invoice show?');
+
+  await agents(page).getByRole('link', { name: NAME }).click();
+  const window = page.getByRole('dialog');
+  const hold = window.getByRole('listitem').filter({ hasText: 'Which address should the invoice show?' });
+  await hold.getByRole('button', { name: 'Lift…' }).click();
+  await page.getByRole('textbox', { name: 'Why' }).fill('The billing address');
+  await page.getByRole('button', { name: 'Lift the hold', exact: true }).click();
+  await expect(hold).toHaveCount(0);
+
+  await page.goto(`${yw.url}/ui/agents`);
+  await expect(page.getByRole('heading', { name: 'Nobody works here yet' })).toBeVisible();
+  await expect(room(page, 'Needs you')).toHaveText('Needs you0');
 });
 
 test('a room with more agents than places says how many of them it shows', async ({ page, yw }) => {

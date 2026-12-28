@@ -2,7 +2,8 @@
 /**
  * The window of an item and the items around it, in a real browser against the real server: an item
  * is made part of another, and both windows show it; a subtask is written down in the window of its
- * item and stands in its list without a reload; what an item waits for is recorded and taken back;
+ * item and stands in its list without a reload; subtasks are moved past one another there, and the focus
+ * goes with the one moved; what an item waits for is recorded and taken back;
  * two items are linked, and one that is the same work as another is closed after the form said which;
  * and an item that relates to nothing shows no empty parts.
  */
@@ -10,7 +11,7 @@
 import { expect, test } from './fixtures.js';
 import { openItem, part, windowOf } from './item-window.js';
 import { seedWidgets } from './seed.js';
-import { importItems, putUnder } from './yw-api.js';
+import { claimFrom, completeItem, importItems, putUnder } from './yw-api.js';
 
 /** Two items that nobody holds. @param {import('./server-process.js').RunningServer} yw */
 async function twoItems(yw) {
@@ -79,6 +80,54 @@ test('a window keeps the focus when another member takes away the row that had i
   await sheet.getByRole('button', { name: 'Take widgets#5 out' }).focus();
   await putUnder(yw.url, yw.adminToken, tax, null);
   await expect(part(sheet, 'Subtasks')).toHaveCount(0);
+  await expect(sheet.getByRole('heading', { name: 'Rework the checkout' })).toBeFocused();
+});
+
+test('a subtask is moved past the next one that is not finished, and the focus goes with it', async ({ page, yw }) => {
+  const { checkout } = await twoItems(yw);
+  const [first = 0, over = 0, ...others] = await importItems(yw.url, yw.adminToken, ['Ask for the postcode', 'Drop the old form', 'Show the total', 'Send the receipt'].map((title, at) => ({ ref: `gh:acme/widgets#${at + 6}`, title })));
+  for (const one of [first, over, ...others]) {
+    await putUnder(yw.url, yw.adminToken, one, checkout);
+  }
+  await claimFrom(yw.url, yw.memberToken, over, 'bob-desk');
+  await completeItem(yw.url, yw.memberToken, over);
+  await openItem(page, yw, checkout);
+  const sheet = windowOf(page, 'widgets#4');
+  const rows = part(sheet, 'Subtasks').getByRole('listitem');
+  await expect(rows).toHaveText([/postcode/, /old form/, /total/, /receipt/]);
+  await expect(rows.nth(1).getByRole('button', { name: /^(Earlier|Later)/ }), 'a finished one stays where it is').toHaveCount(0);
+  await expect(rows.first().getByRole('button', { name: /^Earlier/ })).toHaveCount(0);
+
+  await rows.first().getByRole('button', { name: 'Later in the queue: widgets#6' }).click();
+  await expect(rows).toHaveText([/old form/, /total/, /postcode/, /receipt/]);
+  await expect(sheet.getByRole('status').filter({ hasText: 'widgets#6 is now after widgets#8 in the queue.' })).toBeVisible();
+  const later = rows.nth(2).getByRole('button', { name: /^Later/ });
+  await expect(later).toBeFocused();
+  await expect(later, 'the move before it is read back').not.toHaveAttribute('aria-disabled');
+  await later.press('Enter');
+  await expect(rows).toHaveText([/old form/, /total/, /receipt/, /postcode/]);
+  await expect(rows.last().getByRole('button', { name: /^Later/ })).toHaveCount(0);
+  await expect(rows.last().getByRole('button', { name: /^Earlier/ })).toBeFocused();
+});
+
+test('a move that was refused does not take the focus later, when another member changes the subtasks', async ({ page, yw }) => {
+  const { checkout, tax } = await twoItems(yw);
+  const [postcode = 0, total = 0] = await importItems(yw.url, yw.adminToken, [
+    { ref: 'gh:acme/widgets#6', title: 'Ask for the postcode' },
+    { ref: 'gh:acme/widgets#7', title: 'Show the total' },
+  ]);
+  for (const one of [tax, postcode, total]) {
+    await putUnder(yw.url, yw.adminToken, one, checkout);
+  }
+  await openItem(page, yw, checkout);
+  const sheet = windowOf(page, 'widgets#4');
+  await page.route('**/ui/api/items/*/move', (route) => route.abort());
+  await sheet.getByRole('button', { name: 'Later in the queue: widgets#5' }).click();
+  await expect(sheet.getByRole('status').filter({ hasText: /answer/ })).toBeVisible();
+
+  await sheet.getByRole('button', { name: 'Take widgets#6 out' }).focus();
+  await putUnder(yw.url, yw.adminToken, postcode, null);
+  await expect(part(sheet, 'Subtasks').getByRole('listitem')).toHaveCount(2);
   await expect(sheet.getByRole('heading', { name: 'Rework the checkout' })).toBeFocused();
 });
 

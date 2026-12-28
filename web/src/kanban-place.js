@@ -7,8 +7,8 @@
 
 import { addressOf, placeOf } from './kanban-filter.js';
 
-/** @typedef {import('./kanban-filter.js').Session} Session */
-/** @typedef {import('./kanban-filter.js').Spot} Spot */
+/** @typedef {import('./kanban-paths.js').Session} Session */
+/** @typedef {import('./kanban-paths.js').Spot} Spot */
 /** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
 /** @typedef {import('./kanban-store.js').Opened} Opened */
 
@@ -59,7 +59,7 @@ export function createPlace({ address, state, set, reads }) {
    * @param {Partial<KanbanState>} [change] what else changes with it
    */
   const show = (spot, change = {}) => {
-    set({ ...change, opened: openedAt(spot, state().opened), asked: null, refused: null });
+    set({ ...change, opened: openedAt(spot, state().opened), asked: null, together: null, refused: null });
     reads.run.watch();
   };
 

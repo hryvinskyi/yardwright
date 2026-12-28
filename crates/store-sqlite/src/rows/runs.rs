@@ -18,6 +18,7 @@ use yw_domain::run::{
 
 use yw_domain::session::HostName;
 
+use super::run_retention::{delete_past, delete_private_of};
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, nanos, opt_nanos};
 
@@ -29,7 +30,7 @@ macro_rules! run_columns {
     () => {
         "run, member_id, seq, state, held_up, round, checks_passed, checks_total, reason, \
          machine, host, spending, story, pipeline, started_at, reported_at, ended_at, \
-         steps_through, steps_weight, steps_full, \
+         steps_through, steps_weight, steps_full, turned_seq, \
          steps_through > 0 AND NOT EXISTS (SELECT 1 FROM run_steps s \
          WHERE s.project_id = runs.project_id AND s.run = runs.run) AS steps_removed, \
          (SELECT json_object('told', c.told, 'files', c.files, 'added', c.added, \
@@ -53,6 +54,17 @@ fn checks(f: &Fields<'_>) -> StoreResult<Option<ChecksTally>> {
     }
 }
 
+/// Where the run of a row of `runs` stands.
+pub(super) fn standing(f: &Fields<'_>) -> StoreResult<RunStanding> {
+    let round = f.number("round")?;
+    Ok(RunStanding {
+        state: f.parse("state", RunState::parse)?,
+        held_up: f.flag("held_up")?,
+        round: u32::try_from(round).map_err(|error| f.bad("round", error))?,
+        checks: checks(f)?,
+    })
+}
+
 fn machine(f: &Fields<'_>) -> StoreResult<Option<RunMachine>> {
     match (
         f.opt_parse("machine", MachineId::parse)?,
@@ -67,18 +79,12 @@ fn machine(f: &Fields<'_>) -> StoreResult<Option<RunMachine>> {
 /// The run of a row of `runs`, given the items it works on.
 fn kept(row: &SqliteRow, items: Vec<RunItem>) -> StoreResult<KeptRun> {
     let f = Fields::of(row, RUNS);
-    let round = f.number("round")?;
     Ok(KeptRun {
         run: f.parse("run", RunKey::parse)?,
         member: MemberId(f.number("member_id")?),
         report: RunReport {
             seq: f.number("seq")?,
-            standing: RunStanding {
-                state: f.parse("state", RunState::parse)?,
-                held_up: f.flag("held_up")?,
-                round: u32::try_from(round).map_err(|error| f.bad("round", error))?,
-                checks: checks(&f)?,
-            },
+            standing: standing(&f)?,
             reason: f.opt_parse("reason", RunReason::parse)?,
             items: RunItems::new(items).map_err(|error| f.bad("run", error))?,
             machine: machine(&f)?,
@@ -96,6 +102,7 @@ fn kept(row: &SqliteRow, items: Vec<RunItem>) -> StoreResult<KeptRun> {
             removed: f.flag("steps_removed")?,
         },
         changed: f.opt_json::<ChangedSoFar>("changed")?,
+        turned_seq: f.number("turned_seq")?,
     })
 }
 
@@ -168,9 +175,9 @@ impl RunRows for SqliteTx {
             "INSERT INTO runs (project_id, run, member_id, seq, state, held_up, round, \
              checks_passed, checks_total, reason, started_at, reported_at, ended_at, \
              steps_through, steps_weight, steps_full, machine, host, spending, story, \
-             pipeline) \
+             pipeline, turned_seq) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-             ?17, ?18, ?19, ?20, ?21) \
+             ?17, ?18, ?19, ?20, ?21, ?22) \
              ON CONFLICT (project_id, run) DO UPDATE SET member_id = excluded.member_id, \
              seq = excluded.seq, state = excluded.state, held_up = excluded.held_up, \
              round = excluded.round, checks_passed = excluded.checks_passed, \
@@ -179,7 +186,8 @@ impl RunRows for SqliteTx {
              ended_at = excluded.ended_at, steps_through = excluded.steps_through, \
              steps_weight = excluded.steps_weight, steps_full = excluded.steps_full, \
              machine = excluded.machine, host = excluded.host, spending = excluded.spending, \
-             story = excluded.story, pipeline = excluded.pipeline",
+             story = excluded.story, pipeline = excluded.pipeline, \
+             turned_seq = excluded.turned_seq",
         )
         .bind(int(project.get())?)
         .bind(run.run.as_str())
@@ -201,7 +209,8 @@ impl RunRows for SqliteTx {
         .bind(machine.map(|machine| machine.host.as_str()))
         .bind(run.report.spending.as_ref().map(json).transpose()?)
         .bind(run.report.story.as_ref().map(json).transpose()?)
-        .bind(run.report.pipeline.as_ref().map(json).transpose()?);
+        .bind(run.report.pipeline.as_ref().map(json).transpose()?)
+        .bind(int(run.turned_seq)?);
         self.run(statement).await?;
         let gone = sqlx::query("DELETE FROM run_items WHERE project_id = ?1 AND run = ?2")
             .bind(int(project.get())?)
@@ -247,50 +256,7 @@ impl RunRows for SqliteTx {
         past: &StepsPast,
         most: u32,
     ) -> StoreResult<u64> {
-        let statement = sqlx::query(
-            "SELECT run FROM runs WHERE project_id = ?1 \
-             AND (ended_at < ?2 OR (ended_at IS NULL AND reported_at < ?3)) \
-             AND (EXISTS (SELECT 1 FROM run_steps s \
-                          WHERE s.project_id = runs.project_id AND s.run = runs.run) \
-                  OR EXISTS (SELECT 1 FROM run_changes c \
-                             WHERE c.project_id = runs.project_id AND c.run = runs.run) \
-                  OR EXISTS (SELECT 1 FROM run_pictures p \
-                             WHERE p.project_id = runs.project_id AND p.run = runs.run \
-                             AND p.missing IS NULL) \
-                  OR EXISTS (SELECT 1 FROM run_words w \
-                             WHERE w.project_id = runs.project_id AND w.run = runs.run \
-                             AND (runs.ended_at IS NOT NULL OR w.said_at < ?3))) \
-             ORDER BY run LIMIT ?4",
-        )
-        .bind(int(project.get())?)
-        .bind(nanos(past.ended)?)
-        .bind(nanos(past.silent)?)
-        .bind(i64::from(most));
-        let runs = self.all(statement).await?;
-        for row in &runs {
-            let run = Fields::of(row, RUNS).text("run")?;
-            for gone in [
-                "DELETE FROM run_steps WHERE project_id = ?1 AND run = ?2",
-                "DELETE FROM run_changes WHERE project_id = ?1 AND run = ?2",
-                "UPDATE run_pictures SET content = NULL, missing = 'old' \
-                 WHERE project_id = ?1 AND run = ?2 AND missing IS NULL",
-            ] {
-                let gone = sqlx::query(gone)
-                    .bind(int(project.get())?)
-                    .bind(run.clone());
-                self.run(gone).await?;
-            }
-            let words = sqlx::query(
-                "DELETE FROM run_words WHERE project_id = ?1 AND run = ?2 AND (said_at < ?3 \
-                 OR EXISTS (SELECT 1 FROM runs r WHERE r.project_id = ?1 AND r.run = ?2 \
-                            AND r.ended_at IS NOT NULL))",
-            )
-            .bind(int(project.get())?)
-            .bind(run)
-            .bind(nanos(past.silent)?);
-            self.run(words).await?;
-        }
-        Ok(u64::try_from(runs.len()).unwrap_or(u64::MAX))
+        delete_past(self, project, past, most).await
     }
 
     async fn delete_run_steps_of(
@@ -298,24 +264,6 @@ impl RunRows for SqliteTx {
         project: ProjectId,
         member: MemberId,
     ) -> StoreResult<()> {
-        for gone in [
-            "DELETE FROM run_steps WHERE project_id = ?1 AND run IN \
-             (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
-            "DELETE FROM run_words WHERE project_id = ?1 AND run IN \
-             (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
-            "DELETE FROM run_changes WHERE project_id = ?1 AND run IN \
-             (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
-            "DELETE FROM run_pictures WHERE project_id = ?1 AND run IN \
-             (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2 \
-              AND json_extract(story, '$.shared') IS NOT 1)",
-            "UPDATE runs SET story = NULL WHERE project_id = ?1 AND member_id = ?2 \
-             AND json_extract(story, '$.shared') IS NOT 1",
-        ] {
-            let gone = sqlx::query(gone)
-                .bind(int(project.get())?)
-                .bind(int(member.get())?);
-            self.run(gone).await?;
-        }
-        Ok(())
+        delete_private_of(self, project, member).await
     }
 }

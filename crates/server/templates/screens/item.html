@@ -12,10 +12,12 @@
 <dt>Ticket</dt><dd>{% call links::ticket(view.ticket) %}{% endcall %}</dd>
 {% if let Some(parent) = view.parent %}<dt>Part of</dt><dd>{% call links::ticket(parent.ticket) %}{% endcall %} {{ parent.title }}</dd>
 {% endif %}<dt>Stage</dt><dd><span class="tag">{{ view.stage }}</span></dd>
-<dt>Claim</dt><dd>{% match view.claim %}{% when crate::ui::item::view::ClaimLine::Held { holder, host, since, href } %}Held by <a class="lnk" href="{{ holder.href }}">{{ holder.handle }}</a> on <span class="mono">{{ host }}</span> {% call moments::since(since) %}{% endcall %} · <a class="lnk" href="{{ href }}">See the claim</a>{% when crate::ui::item::view::ClaimLine::Words(words) %}{{ words }}{% endmatch %}</dd>
+{% if let Some(qa) = view.qa %}<dt>QA</dt><dd><span class="{{ qa.tone.tag() }}">{{ qa.words }}</span>{% if let Some(commit) = qa.commit %} <span class="mono">{{ commit }}</span>{% endif %} by <a class="lnk" href="{{ qa.by.href }}">{{ qa.by.handle }}</a> {% call moments::since(qa.at) %}{% endcall %}<p class="checked">{% call links::linked(qa.summary) %}{% endcall %}{% if let Some(note) = qa.note %} <span class="faint">{{ note }}</span>{% endif %}</p></dd>
+{% endif %}<dt>Claim</dt><dd>{% match view.claim %}{% when crate::ui::item::view::ClaimLine::Held { holder, host, since, href } %}Held by <a class="lnk" href="{{ holder.href }}">{{ holder.handle }}</a> on <span class="mono">{{ host }}</span> {% call moments::since(since) %}{% endcall %} · <a class="lnk" href="{{ href }}">See the claim</a>{% when crate::ui::item::view::ClaimLine::Words(words) %}{{ words }}{% endmatch %}</dd>
 <dt>Tracker issue</dt><dd>{% if let Some(issue) = view.published %}<span class="tag">Published</span>{% call links::ticket(issue) %}{% endcall %}{% else %}<span class="tag">Not published</span><span class="faint">yw keeps no issue for it in the tracker.</span>{% endif %}</dd>
 {% for row in view.fields %}<dt>{{ row.label }}</dt><dd>{% if let Some(value) = row.value %}{{ value }}{% else %}<span class="faint">{{ row.none }}</span>{% endif %}</dd>
-{% endfor %}<dt>Areas</dt><dd>{% for area in view.areas %}{% call links::area(area, true) %}{% endcall %}{% else %}<span class="faint">none named</span>{% endfor %}</dd>
+{% endfor %}<dt>Labels</dt><dd>{% for label in view.labels %}{% call links::label(label) %}{% endcall %}{% else %}<span class="faint">none</span>{% endfor %}</dd>
+<dt>Areas</dt><dd>{% for area in view.areas %}{% call links::area(area, true) %}{% endcall %}{% else %}<span class="faint">none named</span>{% endfor %}</dd>
 <dt>Created</dt><dd>by <a class="lnk" href="{{ view.created_by.href }}">{{ view.created_by.handle }}</a> {% if let Some(login) = view.tracker_author %}<span class="tag">opened in the tracker as {{ login }}</span> {% endif %}{% call moments::since(view.created) %}{% endcall %}</dd>
 </dl>
 <section class="blk"><h3 class="label">Summary</h3>

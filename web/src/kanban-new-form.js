@@ -5,11 +5,13 @@
  */
 
 import { ChosenFiles, PickFiles } from './kanban-attach-view.js';
-import { opensIssue } from './kanban-cards.js';
+import { awaitsLabel, withoutAwaited } from './kanban-awaited-labels.js';
 import { filledWith } from './kanban-filled.js';
 import { nameIn, offered } from './kanban-find-item.js';
 import { Choice, Field, FilesStay, Publish, Sorting, Stops } from './kanban-form-parts.js';
+import { LabelsField } from './kanban-label-picker.js';
 import { copyOf, copyPicked, parentPicked } from './kanban-new-item.js';
+import { opensIssue } from './kanban-publishing.js';
 import { ANSWER } from './kanban-requests.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
@@ -81,20 +83,26 @@ const NOT_READ = Object.freeze({
 });
 
 /**
- * The form of a new item. A copy waits until its item is read, unless its text was typed before.
+ * The form of a new item. A copy waits until its item is read, unless its text was typed before; and a
+ * form whose label is being made waits for it, as the project does not have it before.
  * @param {import('./kanban-dialog.js').BodyProps} props
  * @returns {import('./kanban-dialog.js').Fields}
  */
-export function newItem(props) {
-  const { pick, draft, brief } = props;
+export function useNewItem(props) {
+  const { kanban, pick, draft, brief } = props;
+  const stops = awaitsLabel(kanban, kanban.draft('new', null, pick)) ? 'A label is being made…' : null;
+  const filledIn = (/** @type {import('./kanban-dialog.js').BodyProps} */ given) => ({
+    fields: [h(NewItem, given), h(Stops, { why: stops })],
+    stops,
+  });
   if (copyPicked(pick) === null || draft.length > 0) {
-    return { fields: h(NewItem, props), stops: null };
+    return filledIn(props);
   }
   if (brief.item === null) {
-    const stops = NOT_READ[brief.status];
-    return { fields: h(Stops, { why: stops }), stops };
+    const unread = NOT_READ[brief.status];
+    return { fields: h(Stops, { why: unread }), stops: unread };
   }
-  return { fields: h(NewItem, { ...props, draft: copyOf(brief.item) }), stops: null };
+  return filledIn({ ...props, draft: copyOf(brief.item) });
 }
 
 /**
@@ -116,7 +124,7 @@ function NewFiles({ attaching, left }) {
 }
 
 /** @param {import('./kanban-dialog.js').BodyProps} props */
-function NewItem({ board: { choices }, board, pick, draft, similar, attaching, brief }) {
+function NewItem({ kanban, board: { choices }, board, pick, draft, similar, attaching, brief }) {
   const [kept] = useState(() => filledWith(draft));
   const title = useRef(/** @type {HTMLInputElement | null} */ (null));
   const parent = kept.text('parent') || parentPicked(pick);
@@ -158,6 +166,12 @@ function NewItem({ board: { choices }, board, pick, draft, similar, attaching, b
       board,
       value: (name) => kept.text(name) || (name === 'priority' ? '2' : ''),
       onSeverity: setSeverity,
+    }),
+    h(LabelsField, {
+      kanban,
+      labels: choices.labels,
+      kept,
+      onNotMade: (name) => kanban.keep('new', null, withoutAwaited(kanban.draft('new', null, pick), name), pick),
     }),
     choices.repositories.length > 1
       ? h(Choice, {

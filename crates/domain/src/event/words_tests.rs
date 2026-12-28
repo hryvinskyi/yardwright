@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::handle::Handle;
 use crate::ids::NoteId;
+use crate::label::LabelColour;
 
 #[test]
 fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_members_act() {
@@ -42,7 +43,58 @@ fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_
         to: Stage::ReadyForQa,
         from_tracker: true,
     });
+    let checked = |result| {
+        EventKind::QaTold(QaTold {
+            item,
+            by: member,
+            result,
+            commit: None,
+            summary: QaSummary::parse("The totals were compared.").unwrap(),
+            needs_person: None,
+            hold: None,
+            lifted: None,
+        })
+    };
+    let label = |change| {
+        EventKind::LabelChanged(LabelChanged {
+            by: member,
+            label: LabelName::parse("bug").unwrap(),
+            change,
+        })
+    };
+    let (gray, red) = (LabelColour::Gray, LabelColour::Red);
+    let defect = LabelName::parse("defect").unwrap();
     for (event, words) in [
+        (
+            label(LabelChange::Created { colour: red }),
+            "created the label bug",
+        ),
+        (
+            label(LabelChange::Renamed { before: defect }),
+            "renamed the label defect to bug",
+        ),
+        (
+            label(LabelChange::Recoloured {
+                before: gray,
+                after: red,
+            }),
+            "changed the label bug from gray to red",
+        ),
+        (
+            label(LabelChange::Deleted { items: 0 }),
+            "deleted the label bug, which no item had",
+        ),
+        (
+            label(LabelChange::Deleted { items: 1 }),
+            "deleted the label bug, which 1 item had",
+        ),
+        (
+            label(LabelChange::Deleted { items: 2 }),
+            "deleted the label bug, which 2 items had",
+        ),
+        (checked(QaResult::Passed), "recorded that QA passed"),
+        (checked(QaResult::Failed), "recorded that QA failed"),
+        (checked(QaResult::Blocked), "recorded that QA is blocked"),
         (on_the_board, "took its stage from the tracker's board"),
         (stale, "released the claim of bob, which had gone silent"),
         (forced, "released the claim of bob by force"),

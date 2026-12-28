@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use crate::percent::query_value;
 use crate::ui::matching::matches;
-use crate::ui::shell::Screen;
+use crate::ui::screen::Screen;
 
 /// The query of a list's address as it arrives.
 #[derive(Debug, Default, Deserialize)]

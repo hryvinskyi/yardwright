@@ -13,6 +13,7 @@ function door(answer) {
   const gateway = kanbanGateway({
     base: '/ui/api',
     token: 'form-token',
+    member: '7',
     fetchImpl: async (url, init) => {
       sent.push({ url: String(url), init: init ?? {} });
       return answer();
@@ -75,6 +76,12 @@ for (const [what, answer, kind] of READS) {
     assert.equal((await gateway.item(7, new AbortController().signal)).kind, kind);
   });
 }
+
+test('a read names the member the page was drawn for', async () => {
+  const { gateway, sent } = door(json(404, error('not_found')));
+  await gateway.board(new AbortController().signal);
+  assert.equal(new Headers(sent[0]?.init.headers).get('x-page-member'), '7');
+});
 
 test('a read given up by the page is no failure to show', async () => {
   const given = new AbortController();

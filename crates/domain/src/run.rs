@@ -6,10 +6,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use time::{Duration, OffsetDateTime};
+use time::OffsetDateTime;
 
-use crate::claim::{Claim, ClaimInstance};
-use crate::ids::{ItemId, MemberId};
+use crate::ids::ItemId;
 use crate::item::SendingKey;
 use crate::text::{has_control, is_slug, one_line, string_value};
 
@@ -17,21 +16,26 @@ pub mod agents;
 pub mod ask;
 pub mod changes;
 mod helpers;
+mod kept;
 mod kept_steps;
 pub mod listener;
+pub mod listing;
+pub mod marks;
 pub mod order;
 pub mod output;
 pub mod pipeline;
 pub mod questions;
+pub mod setup;
 pub mod spending;
 pub mod step;
 pub mod story;
 pub mod tree;
+pub mod turn;
 pub mod view;
 pub mod words;
 
-use changes::ChangedSoFar;
 pub use helpers::{HelperNews, HelperWord, RunHelper};
+pub use kept::{KeptRun, run_of_claim};
 pub use kept_steps::KeptSteps;
 use listener::RunMachine;
 use pipeline::PipelinePlace;
@@ -43,11 +47,17 @@ mod agents_tests;
 #[cfg(test)]
 mod listener_tests;
 #[cfg(test)]
+mod listing_tests;
+#[cfg(test)]
+mod marks_tests;
+#[cfg(test)]
 mod order_tests;
 #[cfg(test)]
 mod pipeline_tests;
 #[cfg(test)]
 mod questions_tests;
+#[cfg(test)]
+mod setup_tests;
 #[cfg(test)]
 mod story_tests;
 #[cfg(test)]
@@ -205,10 +215,7 @@ impl RunState {
 
     /// Whether nothing more happens in the run.
     pub const fn is_over(self) -> bool {
-        matches!(
-            self,
-            Self::Merged | Self::Rejected | Self::Answered | Self::Failed | Self::Stopped
-        )
+        matches!(turn::RunStands::of(self, false), turn::RunStands::Over)
     }
 }
 
@@ -443,117 +450,4 @@ pub fn decide_report(stored: Option<&RunReport>, new: &RunReport) -> Reported {
         },
         None => Reported::Taken { moved: true },
     }
-}
-
-/// A run as the server keeps it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeptRun {
-    /// Its key.
-    pub run: RunKey,
-    /// The member who runs it: the only one who reports it and reads why it stopped.
-    pub member: MemberId,
-    /// Its latest report.
-    pub report: RunReport,
-    /// When it was first reported.
-    pub started_at: OffsetDateTime,
-    /// When its latest report came.
-    pub reported_at: OffsetDateTime,
-    /// When it was first reported over; `None` while it goes on.
-    pub ended_at: Option<OffsetDateTime>,
-    /// How far its steps were taken: for its own member alone, like the steps.
-    pub steps: KeptSteps,
-    /// How much it changed; `None` while its machine told nothing of it, and once that is no longer
-    /// kept.
-    pub changed: Option<ChangedSoFar>,
-}
-
-impl KeptRun {
-    /// Whether the run took `claim`.
-    pub fn took(&self, claim: &ClaimInstance) -> bool {
-        self.member == claim.member
-            && self
-                .report
-                .items
-                .all()
-                .iter()
-                .any(|item| item.item == claim.item && item.claimed_at == Some(claim.claimed_at))
-    }
-
-    /// The run of `member` once `report` of it came at `now`, given what was kept of it before.
-    pub fn reported(
-        before: Option<&Self>,
-        run: RunKey,
-        member: MemberId,
-        report: RunReport,
-        now: OffsetDateTime,
-    ) -> Self {
-        let ended_before = before.and_then(|kept| kept.ended_at);
-        Self {
-            run,
-            member,
-            started_at: before.map_or(now, |kept| kept.started_at),
-            reported_at: now,
-            ended_at: report
-                .standing
-                .state
-                .is_over()
-                .then(|| ended_before.unwrap_or(now)),
-            report,
-            steps: before.map_or_else(KeptSteps::default, |kept| kept.steps),
-            changed: before.and_then(|kept| kept.changed),
-        }
-    }
-
-    /// The run as `viewer` may read it: why it stopped, which machine it works on, what it took, how
-    /// far its steps go and a story that is not shared are for the member who runs it alone.
-    #[must_use]
-    pub fn as_read_by(mut self, viewer: MemberId) -> Self {
-        if viewer != self.member {
-            self.report.reason = None;
-            self.report.machine = None;
-            self.report.spending = None;
-            self.report.story = self.report.shared_story().cloned();
-            self.steps = KeptSteps::default();
-        }
-        self
-    }
-
-    /// How long after its last report a run counts as at work though nobody holds its item. One
-    /// whose process died says nothing more.
-    pub const HEARD: Duration = Duration::minutes(30);
-
-    /// Whether another run must not begin on its item at `now`, given the `claim` on the item: it
-    /// goes on, and a person's decision on its pull request is not all it waits for. A run holds its
-    /// item from the end of its preparation until it is over, so while the item is held a silent one
-    /// counts too.
-    pub fn is_at_work(&self, claim: Option<&Claim>, now: OffsetDateTime) -> bool {
-        let is_heard = now - self.reported_at <= Self::HEARD;
-        match self.report.standing.state {
-            RunState::Preparing => is_heard,
-            RunState::Implementing
-            | RunState::Checking
-            | RunState::Rechecking
-            | RunState::Reviewing
-            | RunState::Publishing
-            | RunState::WaitingForCi
-            | RunState::WaitingForAnswer => claim.is_some() || is_heard,
-            RunState::WaitingForPerson
-            | RunState::Merged
-            | RunState::Rejected
-            | RunState::Answered
-            | RunState::Failed
-            | RunState::Stopped => false,
-        }
-    }
-}
-
-/// The run that works under `claim`, among `runs`: one that goes on before one that is over, and
-/// then the one started last.
-pub fn run_of_claim<'a>(
-    claim: &ClaimInstance,
-    runs: impl IntoIterator<Item = &'a KeptRun>,
-) -> Option<&'a KeptRun> {
-    runs.into_iter()
-        .filter(|run| run.took(claim))
-        .max_by_key(|run| (run.ended_at.is_none(), run.started_at))
 }

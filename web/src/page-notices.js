@@ -1,7 +1,8 @@
 // @ts-check
 /**
  * The page's notices about its live state: the change notice (`[data-changed]`), which offers a
- * reload, and the session-ended notice (`[data-session-ended]`), which offers a sign-in.
+ * reload, and the session-ended notice (`[data-session-ended]`), which offers a sign-in
+ * (`sign-in-link.js`).
  */
 
 /**

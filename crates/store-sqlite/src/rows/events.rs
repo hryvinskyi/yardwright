@@ -12,9 +12,10 @@ use yw_app::ports::{EventRows, StoreError, StoreResult};
 use yw_app::records::{CompletionRecord, PrunedEvents};
 use yw_domain::event::{Event, EventKind};
 use yw_domain::ids::{EventId, ProjectId};
+use yw_domain::item::ItemStatus;
 
 use crate::SqliteTx;
-use crate::codec::{Fields, int, json, nanos};
+use crate::codec::{Fields, int, json, name, nanos};
 use crate::error::unstorable;
 
 const KIND: &str = "kind";
@@ -176,6 +177,31 @@ impl EventRows for SqliteTx {
         .bind(i64::try_from(limit).unwrap_or(i64::MAX))
         .bind(EventKind::COMPLETION_NAMES[1])
         .bind(EventKind::COMPLETION_NAMES[2]);
+        self.all(statement)
+            .await?
+            .iter()
+            .map(|row| completion(event(row)?))
+            .collect()
+    }
+
+    async fn completions_left_to_a_person(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<CompletionRecord>> {
+        let statement = sqlx::query(
+            "SELECT e.id, e.project_id, e.kind, e.payload, e.at FROM item_qa q \
+             JOIN item_holds h ON h.project_id = q.project_id AND h.item_id = q.item_id \
+              AND h.id = q.qa_hold \
+             JOIN items i ON i.project_id = q.project_id AND i.id = q.item_id AND i.status = ?3 \
+             JOIN events e ON e.id = ( \
+              SELECT max(c.id) FROM event_items x JOIN events c ON c.id = x.event_id \
+              WHERE x.project_id = q.project_id AND x.item_id = q.item_id \
+              AND c.kind IN (SELECT value FROM json_each(?2))) \
+             WHERE q.project_id = ?1 ORDER BY e.at DESC, e.id DESC",
+        )
+        .bind(int(project.get())?)
+        .bind(json(&EventKind::COMPLETION_NAMES)?)
+        .bind(name(&ItemStatus::Done)?);
         self.all(statement)
             .await?
             .iter()

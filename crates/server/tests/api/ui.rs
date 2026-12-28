@@ -15,7 +15,9 @@ use yw_domain::member::Role;
 use yw_server::ui::{BUNDLE_HASH, CONTENT_SECURITY_POLICY, LOGIN_COOKIE, SESSION_COOKIE};
 
 use crate::support::{Person, World};
-use crate::ui_support::{Browser, claim, fetch, form, post_sign_in, sign_in, team};
+use crate::ui_support::{
+    Browser, claim, fetch, form, post_sign_in, post_sign_in_at, sign_in, team,
+};
 
 #[tokio::test]
 async fn a_good_token_opens_a_session_whose_cookie_carries_every_flag() {
@@ -49,6 +51,25 @@ async fn a_good_token_opens_a_session_whose_cookie_carries_every_flag() {
 }
 
 #[tokio::test]
+async fn signing_in_again_with_the_same_token_keeps_the_session_the_open_pages_rely_on() {
+    let (world, alice, _) = team().await;
+    let browser = sign_in(&world, &alice).await;
+    let shown = fetch(&world, Method::GET, "/ui/login", None, None).await;
+    let nonce = shown.set_cookie(LOGIN_COOKIE).unwrap();
+    let again = fetch(
+        &world,
+        Method::POST,
+        "/ui/login",
+        Some(&format!("{}; {LOGIN_COOKIE}={nonce}", browser.cookie)),
+        Some(form(&[("csrf", &nonce), ("token", &alice.token)])),
+    )
+    .await;
+    assert_eq!(again.status, StatusCode::SEE_OTHER);
+    let secret = again.set_cookie(SESSION_COOKIE).unwrap();
+    assert_eq!(format!("{SESSION_COOKIE}={secret}"), browser.cookie);
+}
+
+#[tokio::test]
 async fn a_bad_or_an_integrations_token_shows_the_form_again_with_one_sentence() {
     let (world, alice, _) = team().await;
     let bad = post_sign_in(&world, "yw_not-a-token-anyone-was-ever-given-xyz").await;
@@ -64,6 +85,55 @@ async fn a_bad_or_an_integrations_token_shows_the_form_again_with_one_sentence()
     let integration = post_sign_in(&world, &mirror.token).await;
     assert!(integration.text.contains("belongs to an integration"));
     assert!(integration.set_cookie(SESSION_COOKIE).is_none());
+}
+
+#[tokio::test]
+async fn a_person_who_signs_in_comes_back_to_the_page_they_asked_for() {
+    let (world, alice, _) = team().await;
+    let asked = "/ui/kanban/items/7?view=list";
+    let sent = fetch(&world, Method::GET, asked, None, None).await;
+    assert_eq!(sent.status, StatusCode::SEE_OTHER);
+    let form = "/ui/login?next=%2Fui%2Fkanban%2Fitems%2F7%3Fview%3Dlist";
+    assert_eq!(sent.location(), form);
+    let mistyped = post_sign_in_at(&world, form, "yw_not-a-token-anyone-was-ever-given-xyz").await;
+    assert!(mistyped.text.contains("That token wasn't recognised"));
+    assert!(
+        !mistyped.text.contains("action="),
+        "the form is posted where it stands: {}",
+        mistyped.text
+    );
+    let signed = post_sign_in_at(&world, form, &alice.token).await;
+    assert_eq!(signed.status, StatusCode::SEE_OTHER);
+    assert_eq!(signed.location(), asked);
+}
+
+#[tokio::test]
+async fn a_sign_in_that_names_another_site_leads_to_now() {
+    let (world, alice, _) = team().await;
+    let signed = post_sign_in_at(
+        &world,
+        "/ui/login?next=%2F%2Fexample.com%2Fui%2F",
+        &alice.token,
+    )
+    .await;
+    assert_eq!(signed.status, StatusCode::SEE_OTHER);
+    assert_eq!(signed.location(), "/ui/");
+}
+
+#[tokio::test]
+async fn a_form_posted_without_a_session_names_no_page_to_come_back_to() {
+    let (world, alice, _) = team().await;
+    let reply = "/ui/threads/7/messages";
+    let sent = fetch(&world, Method::POST, reply, None, Some(form(&[]))).await;
+    assert_eq!(sent.status, StatusCode::SEE_OTHER);
+    assert_eq!(sent.location(), "/ui/login");
+    let browser = sign_in(&world, &alice).await;
+    world.fakes.clock.advance(Duration::hours(13));
+    let ended = browser.post(&world, reply, &[]).await;
+    assert_eq!(ended.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(ended.text.matches(r#"href="/ui/login""#).count(), 2);
+    let named_by_script = "data-sign-in";
+    assert!(!ended.text.contains(named_by_script), "{}", ended.text);
 }
 
 #[tokio::test]
@@ -138,7 +208,7 @@ async fn signing_out_ends_the_session() {
         .post(&world, "/ui/logout", &[("csrf", &browser.token)])
         .await;
     assert_eq!(out.status, StatusCode::SEE_OTHER);
-    assert_eq!(out.location(), "/ui/login");
+    assert_eq!(out.location(), "/ui/login?signed_out=1");
     assert_eq!(out.set_cookie(SESSION_COOKIE).as_deref(), Some(""));
     let after = browser.get(&world, "/ui/").await;
     assert_eq!(after.status, StatusCode::UNAUTHORIZED);
@@ -146,7 +216,7 @@ async fn signing_out_ends_the_session() {
     let again = browser
         .post(&world, "/ui/logout", &[("csrf", &browser.token)])
         .await;
-    assert_eq!(again.location(), "/ui/login");
+    assert_eq!(again.location(), "/ui/login?signed_out=1");
 }
 
 #[tokio::test]
@@ -246,9 +316,11 @@ async fn a_revoked_token_ends_the_browser_sessions_it_opened() {
         .delete(&alice, &format!("/v1/admin/tokens/{prefix}"))
         .await;
     assert_eq!(revoked.status, StatusCode::OK, "{}", revoked.body);
-    let page = browser.get(&world, "/ui/claims").await;
+    let page = browser.get(&world, "/ui/claims?who=bob").await;
     assert_eq!(page.status, StatusCode::UNAUTHORIZED);
     assert!(page.text.contains("Your session ended — sign in again"));
+    let back = r#"href="/ui/login?next=%2Fui%2Fclaims%3Fwho%3Dbob""#;
+    assert_eq!(page.text.matches(back).count(), 2, "{}", page.text);
     assert_eq!(page.set_cookie(SESSION_COOKIE).as_deref(), Some(""));
     let stream = browser.get(&world, "/ui/events/stream").await;
     assert_eq!(stream.status, StatusCode::UNAUTHORIZED);

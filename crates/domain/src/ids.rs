@@ -66,6 +66,10 @@ id_type!(
     RunAskId
 );
 id_type!(
+    /// An ask of a checkout that listens how its runs work.
+    SetupAskId
+);
+id_type!(
     /// A conversation.
     ThreadId
 );

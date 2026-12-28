@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { answerVerdict, carriedState, requestRegions } from '../src/regions.js';
+import { answerVerdict, requestRegions } from '../src/region-answer.js';
 
 /**
  * A node of a parsed page, as far as the regions are read from it.
@@ -19,10 +19,12 @@ function region(name) {
 /**
  * A parser that answers a page holding these regions, whatever the text.
  * @param {readonly string[]} names
+ * @param {string} [member] whom the page says it was drawn for
  * @returns {(html: string) => { querySelectorAll(selectors: string): FakeRegion[] }}
  */
-function pageWith(names) {
-  return () => ({ querySelectorAll: () => names.map(region) });
+function pageWith(names, member) {
+  const frame = { name: 'frame', getAttribute: (/** @type {string} */ attribute) => (attribute === 'data-member' ? member ?? null : null) };
+  return () => ({ querySelectorAll: (selectors) => (selectors === '[data-region]' ? names.map(region) : [frame]) });
 }
 
 /**
@@ -109,6 +111,15 @@ test('a redirect that lands on the sign-in page means the session ended, whateve
   assert.deepEqual(result, { kind: 'signed-out' });
 });
 
+test('a member is shown only what was drawn for them: the page of another means that the session ended', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  for (const [member, kind] of [['5', 'signed-out'], ['4', 'ok'], [undefined, 'failed']]) {
+    const { fetchImpl } = fetchAnswering(answer(200));
+    const result = await requestRegions(PAGE, WANTED, pageWith(WANTED, member), { fetchImpl, member: '4', ...LOGIN });
+    assert.equal(result.kind, kind, `an answer drawn for ${member}`);
+  }
+});
+
 test('a redirect to another page of the service is read like any page', async () => {
   const { fetchImpl } = fetchAnswering(answer(200, { redirectedTo: 'http://yw.example.com/ui/claims' }));
   const result = await requestRegions(PAGE, WANTED, pageWith(WANTED), { fetchImpl, ...LOGIN });
@@ -190,25 +201,4 @@ test('the verdict on an answer before it is read', () => {
   assert.equal(answerVerdict({ ...plain, status: 302 }, '/ui/login'), 'failed');
   assert.equal(answerVerdict({ ...plain, status: 200, contentType: 'text/html-but-not' }, '/ui/login'), 'failed');
   assert.equal(answerVerdict({ ...plain, status: 200, contentType: '' }, '/ui/login'), 'failed');
-});
-
-test('a swap carries the rail state the scripts set and the open details, and nothing else', () => {
-  assert.deepEqual(
-    carriedState({
-      attrs: { 'data-collapsible': 'true', 'data-open': 'true', 'data-region': 'rail', class: 'rail' },
-      openDetails: ['slot-deploy', '', 'slot-deploy', 'slot-review'],
-    }),
-    { attrs: { 'data-collapsible': 'true', 'data-open': 'true' }, openDetails: ['slot-deploy', 'slot-review'] },
-  );
-});
-
-test('an attribute the old region lacks is carried as absent, so the new region loses it too', () => {
-  assert.deepEqual(carriedState({ attrs: { 'data-collapsible': 'true' }, openDetails: [] }), {
-    attrs: { 'data-collapsible': 'true', 'data-open': null },
-    openDetails: [],
-  });
-  assert.deepEqual(carriedState({ attrs: {}, openDetails: [] }), {
-    attrs: { 'data-collapsible': null, 'data-open': null },
-    openDetails: [],
-  });
 });

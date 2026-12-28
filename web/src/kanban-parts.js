@@ -7,20 +7,22 @@
 import { ageText } from './age-text.js';
 import { clockText } from './clock-text.js';
 import { isPlainClick } from './inspect-input.js';
-import { spotAt } from './kanban-filter.js';
+import { spotAt } from './kanban-paths.js';
 import { runFacts, runLabel } from './kanban-runs.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 
-/** Opens the window of an item over the board. @typedef {(item: number, session?: import('./kanban-filter.js').Session | null) => void} Open */
+/** Opens the window of an item over the board. @typedef {(item: number, session?: import('./kanban-paths.js').Session | null) => void} Open */
 
 /** The drawings of the icons, each a path in a 16 by 16 box. */
 const ICONS = Object.freeze({
   more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
   chevron: 'M6 3.5 10.5 8 6 12.5',
+  plus: 'M8 3.5v9M3.5 8h9',
   up: 'M3.5 10 8 5.5 12.5 10',
   down: 'M3.5 6 8 10.5 12.5 6',
+  turn: 'M5 13V3.5M2.5 6 5 3.5 7.500 6M11 3v9.5M8.500 10 11 12.500 13.500 10',
   lock: 'M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7M3.5 7h9v6.5h-9z',
   back: 'M10 3.5 5.5 8l4.5 4.5',
   eye: 'M1.8 8S4 4 8 4s6.2 4 6.2 4S12 12 8 12 1.8 8 1.8 8zM8 6.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8',
@@ -86,6 +88,9 @@ export function Anchor({ link, open, children, ...rest }) {
     },
   }, children);
 }
+
+/** The way to sign in, which leads back to the page it is pressed on. @param {{ class?: string }} props */
+export const SignIn = (props) => h('a', { ...props, href: '/ui/login', 'data-sign-in': '' }, 'Sign in');
 
 /**
  * A ticket, a pull request or a branch by its short name, with the arrow to its page outside.
@@ -205,12 +210,3 @@ export const Priority = ({ priority }) => h(
   h(Hidden, { children: 'Priority ' }),
   `P${priority}`,
 );
-
-/**
- * `one` thing, or `n` of `many`.
- * @param {number} n
- * @param {string} one
- * @param {string} [many]
- * @returns {string}
- */
-export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

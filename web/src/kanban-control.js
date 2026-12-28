@@ -5,7 +5,7 @@
  * that stands, and what a machine says of a run. Pure: nothing here reads or draws.
  */
 
-import { count, id, list, nullable, oneOf, record, text } from './shape.js';
+import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-cards.js').RunTag} RunTag */
@@ -43,6 +43,7 @@ import { count, id, list, nullable, oneOf, record, text } from './shape.js';
  * @property {readonly Pair[]} agents those a run can be started with, the ones under no name first; none
  *   when the machine does not say
  * @property {readonly Pipeline[]} pipelines those the machine names, by name; none when it does not say
+ * @property {boolean} showsSetup whether it can be asked how its runs work, and to have them work otherwise
  */
 
 /**
@@ -140,6 +141,7 @@ const machine = (value, path) => {
     lacks: list(oneOf(LACKS))(raw.lacks, `${path}.lacks`),
     agents: list(pair)(raw.agents, `${path}.agents`),
     pipelines: list(pipeline)(raw.pipelines, `${path}.pipelines`),
+    showsSetup: flag(raw.shows_setup, `${path}.shows_setup`),
   };
 };
 

@@ -2,7 +2,7 @@
 /**
  * The remarks a person wrote on the lines of a run and did not send yet, and the one they write now.
  * The remarks are kept in the tab, so that they outlive a reload, and each goes only when its person
- * takes it away or the server has it. With them is kept the message that said them last, for as long as
+ * takes it away or signs out in the tab, or the server has it. With them is kept the message that said them last, for as long as
  * they are the same and nobody knows whether it was heard.
  */
 

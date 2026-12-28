@@ -145,6 +145,7 @@ fn summary(row: &SqliteRow) -> StoreResult<ThreadSummary> {
         last_from: f.opt_number("last_from")?.map(MemberId),
         last_unread_from: f.opt_number("last_unread_from")?.map(MemberId),
         last_message_at: f.opt_time("last_message_at")?,
+        last_message: f.opt_number("last_message")?.map(MessageId),
         importance: highest(&f, "importances")?,
         unread_importance: highest(&f, "unread_importances")?,
     })
@@ -330,6 +331,8 @@ impl ThreadRows for SqliteTx {
               ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_unread_from, \
              (SELECT MAX(m.created_at) FROM messages m \
               WHERE m.project_id = t.project_id AND m.thread_id = t.id) AS last_message_at, \
+             (SELECT MAX(m.id) FROM messages m \
+              WHERE m.project_id = t.project_id AND m.thread_id = t.id) AS last_message, \
              (SELECT json_group_array(DISTINCT m.importance) FROM messages m \
               WHERE m.project_id = t.project_id AND m.thread_id = t.id) AS importances, \
              (SELECT json_group_array(DISTINCT m.importance) FROM messages m \
@@ -463,6 +466,7 @@ impl ThreadRows for SqliteTx {
         reader: MemberId,
         threads: &BTreeSet<ThreadId>,
         written_by: WrittenBy,
+        through: Option<MessageId>,
         at: OffsetDateTime,
     ) -> StoreResult<u64> {
         if threads.is_empty() {
@@ -479,13 +483,15 @@ impl ThreadRows for SqliteTx {
              WHERE m.project_id = ?1 AND m.thread_id IN (SELECT value FROM json_each(?3)) \
              AND COALESCE(m.author_id, t.author_id) IS NOT ?2 \
              AND (?5 = 0 OR m.author_id IS NULL) \
+             AND (?6 IS NULL OR m.id <= ?6) \
              ON CONFLICT (project_id, member_id, message_id) DO NOTHING",
         )
         .bind(int(project.get())?)
         .bind(int(reader.get())?)
         .bind(json(&wanted)?)
         .bind(nanos(at)?)
-        .bind(written_by.dibs_only());
+        .bind(written_by.dibs_only())
+        .bind(through.map(|message| int(message.get())).transpose()?);
         self.run(statement).await
     }
 }

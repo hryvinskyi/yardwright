@@ -11,6 +11,7 @@ use yw_app::ports::{
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ActionId;
+use yw_domain::item::PullHead;
 use yw_domain::pr_status::{PrState, StatusContext};
 use yw_domain::tracker::CommitStatus;
 use yw_domain::tracker::{
@@ -475,8 +476,12 @@ async fn a_pull_request_seen_is_kept_whole_and_the_open_ones_of_a_repository_are
 ) {
     seed(&store).await;
     let open = seen(9, None, "acme/widgets");
+    let mut undated = seen(14, Some(PullEnd::Merged), "acme/widgets");
+    undated.pull.merged_at = None;
+    undated.pull.updated_at = at(41);
     let mut tx = store.begin().await.unwrap();
     for pull in [
+        undated,
         seen(12, None, "acme/widgets"),
         open.clone(),
         seen(10, Some(PullEnd::Merged), "acme/widgets"),
@@ -504,6 +509,35 @@ async fn a_pull_request_seen_is_kept_whole_and_the_open_ones_of_a_repository_are
         .collect();
     assert_eq!(listed, [9, 12]);
     assert_eq!(tx.open_forge_pulls(B, &widgets).await.unwrap(), vec![]);
+
+    let of = |repo, number| {
+        let repo = TrackerRepo::parse(repo).unwrap();
+        (repo, IssueNumber::new(number).unwrap())
+    };
+    let asked = BTreeSet::from([
+        of("acme/widgets", 9),
+        of("acme/widgets", 10),
+        of("acme/widgets", 11),
+        of("acme/widgets", 13),
+        of("acme/widgets", 14),
+        of("acme/gadgets", 13),
+    ]);
+    let head = |repo, number: u64, merged_at| {
+        let (repo, number_of) = of(repo, number);
+        let commit = CommitSha::parse(&format!("{number:040x}")).unwrap();
+        (repo, number_of, PullHead { commit, merged_at })
+    };
+    assert_eq!(
+        tx.forge_heads(A, &asked).await.unwrap(),
+        [
+            head("acme/gadgets", 13, None),
+            head("acme/widgets", 9, None),
+            head("acme/widgets", 10, Some(at(40))),
+            head("acme/widgets", 14, Some(at(41))),
+        ],
+        "the ones asked for that are open or merged"
+    );
+    assert_eq!(tx.forge_heads(B, &asked).await.unwrap(), vec![]);
     drop(tx);
 
     let merged = seen(9, Some(PullEnd::Merged), "acme/widgets");

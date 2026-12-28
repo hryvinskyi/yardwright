@@ -676,6 +676,10 @@ mod archive {
              DROP TABLE item_followers; \
              DROP TABLE news_read; \
              DROP TABLE news_opened; \
+             DROP TABLE saved_texts; \
+             DROP TABLE item_qa; \
+             DROP TABLE item_labels; \
+             DROP TABLE labels; \
              DROP TRIGGER run_question_member_removed; \
              DROP TRIGGER run_question_channel_changed; \
              DROP TRIGGER run_question_hold_replaced; \
@@ -688,6 +692,7 @@ mod archive {
              DROP TABLE run_steps; \
              DROP TABLE run_orders; \
              DROP TABLE run_listeners; \
+             DROP TABLE run_marks; \
              DROP TABLE run_items; \
              DROP TABLE runs; \
              ALTER TABLE footprints DROP COLUMN behind; \

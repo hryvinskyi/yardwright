@@ -7,8 +7,9 @@ use std::process::Command;
 use tempfile::TempDir;
 
 use yw_domain::radar::BranchName;
+use yw_domain::run::setup::BranchPrefix;
 use yw_run::RunKey;
-use yw_run_local::Trees;
+use yw_run_local::{NotBeside, TreeError, Trees};
 
 pub(crate) fn git(dir: &Path, arguments: &[&str]) -> String {
     let output = Command::new("git")
@@ -134,6 +135,18 @@ fn a_tree_starts_from_the_base_as_its_remote_has_it_now() {
 #[test]
 fn another_base_is_a_branch_of_where_the_first_one_is() {
     let bench = Bench::new();
+    git(&bench.checkout, &["remote", "add", "fork", "../fork"]);
+    for name in ["refs/heads/release/2", "refs/heads/v2", "refs/tags/v2"] {
+        git(&bench.checkout, &["update-ref", name, "HEAD"]);
+    }
+    git(
+        &bench.checkout,
+        &["update-ref", "refs/remotes/fork/main", "HEAD"],
+    );
+    let alias = ["symbolic-ref", "refs/heads/alias", "refs/heads/main"];
+    git(&bench.checkout, &alias);
+    let aliased = BranchName::parse("alias").unwrap();
+    assert_eq!(bench.trees.beside("main", &aliased).unwrap(), "alias");
     let release = BranchName::parse("release/2").unwrap();
     for (base, other) in [
         ("origin/main", "origin/release/2"),
@@ -141,6 +154,60 @@ fn another_base_is_a_branch_of_where_the_first_one_is() {
         ("feature/base", "release/2"),
     ] {
         assert_eq!(bench.trees.beside(base, &release).unwrap(), other, "{base}");
+    }
+    // Read as a base, the name would send the work to the other remote.
+    let elsewhere = BranchName::parse("fork/main").unwrap();
+    let refused = bench.trees.beside("main", &elsewhere).unwrap_err();
+    let is_elsewhere = matches!(refused, TreeError::NotBeside(NotBeside::OtherRemote { .. }));
+    assert!(is_elsewhere, "{refused}");
+    // Git takes these for something else than a branch there, and `v2` for a tag too.
+    for (base, name) in [
+        ("main", "remotes/fork/main"),
+        ("main", "heads/release/2"),
+        ("main", "HEAD"),
+        ("main", "v2"),
+        ("main", "nowhere"),
+        ("main", "origin/HEAD"),
+        ("origin/main", "HEAD"),
+        ("origin/main", "refs/heads/release/2"),
+        ("origin/main", "origin/release/2"),
+    ] {
+        let name = BranchName::parse(name).unwrap();
+        let refused = bench.trees.beside(base, &name).unwrap_err();
+        let is_no_branch = matches!(refused, TreeError::NotBeside(NotBeside::NoBranch(_)));
+        assert!(is_no_branch, "{name} for {base}: {refused}");
+    }
+}
+
+/// Git keeps no branch `agents` beside a branch `agents/2-work`, in the checkout or at the remote.
+#[test]
+fn a_branch_is_in_the_way_of_a_prefix_where_the_work_is_kept_and_where_it_goes() {
+    let bench = Bench::new();
+    let of = |name: &str| BranchName::parse(name).unwrap();
+    let fetched = |remote: &str, branch: &str| {
+        let name = format!("refs/remotes/{remote}/{branch}");
+        git(&bench.checkout, &["update-ref", &name, "HEAD"]);
+    };
+    git(&bench.checkout, &["remote", "add", "fork", "../fork"]);
+    git(&bench.checkout, &["branch", "team"]);
+    git(&bench.checkout, &["branch", "night/2-work"]);
+    fetched("origin", "agents");
+    fetched("fork", "robots");
+    for (base, prefix, way) in [
+        ("origin/main", "team", Some("team")),
+        ("origin/main", "team/agents", Some("team")),
+        ("origin/main", "night", None),
+        ("origin/main", "agents", Some("agents")),
+        ("main", "agents", Some("agents")),
+        ("origin/main", "robots", None),
+        ("fork/main", "robots", Some("robots")),
+        ("fork/main~2", "robots", Some("robots")),
+        ("fork/main", "agents", None),
+    ] {
+        let in_the_way = bench
+            .trees
+            .in_the_way_of(&BranchPrefix::parse(prefix).unwrap(), base);
+        assert_eq!(in_the_way.unwrap(), way.map(of), "{prefix} {base}");
     }
 }
 

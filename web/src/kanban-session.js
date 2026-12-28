@@ -8,10 +8,10 @@ import { nameOn } from './agents-crew.js';
 import { ChangesView, PLAINLY } from './kanban-changes-view.js';
 import { tending } from './kanban-control.js';
 import { Crew, StateMark, helperStateOf } from './kanban-crew.js';
-import { pathOf } from './kanban-filter.js';
 import { named } from './kanban-machine-view.js';
 import { OutputView } from './kanban-output-view.js';
 import { Anchor, Icon, Linked, RunLine, When } from './kanban-parts.js';
+import { pathOf } from './kanban-paths.js';
 import { plain } from './kanban-references.js';
 import { hasAgentAtWork, isAtWork } from './kanban-runs.js';
 import { Steps } from './kanban-session-steps.js';
@@ -19,11 +19,12 @@ import { spendingWords } from './kanban-spending.js';
 import { Tell } from './kanban-tell.js';
 import { treeAt } from './kanban-tree-feed.js';
 import { FilesOn } from './kanban-tree-view.js';
+import { claimOfRun } from './kanban-whose.js';
 import { h, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-feed.js').FeedState} FeedState */
-/** @typedef {import('./kanban-filter.js').Session} Session */
+/** @typedef {import('./kanban-paths.js').Session} Session */
 /** @typedef {import('./kanban-item.js').Item} Item */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 
@@ -97,7 +98,9 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
   const tended = tending(control, run);
   const working = hasAgentAtWork(run.standing, tended) && run.ended === null;
   const helper = session.helper === null ? null : feed?.helpers.find((one) => one.helper === session.helper) ?? null;
-  const onCard = kanban.card(item.id)?.run ?? null;
+  const card = kanban.card(item.id);
+  const onCard = card?.run ?? null;
+  const claim = claimOfRun(card, run.run);
   // What was read is the latest only while the run told nothing since.
   const { value: read, told } = state.changes;
   const host = run.machine?.host ?? null;
@@ -124,7 +127,7 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
         now,
       }),
       session.helper === null && feed?.isRead === true && state.board?.writable === true
-        ? h(Tell, { key: `tell ${session.run}`, kanban, item, run, words: feed.words, now })
+        ? h(Tell, { key: `tell ${session.run}`, kanban, item, run, words: feed.words, claim, now })
         : null,
     ],
     changes: () => h(ChangesView, {
@@ -134,6 +137,7 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
       feed: feed ?? NOT_READ,
       changes: state.changes,
       reviewers: state.reviewers,
+      claim,
       writable: state.board?.writable === true,
       view,
       at: session.file ?? null,
@@ -162,6 +166,7 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
       { class: 'session__head' },
       back,
       h('h2', { class: 'session__title', tabIndex: -1 }, helper === null ? h(Linked, { text: item.title, open: kanban.open }) : helper.title),
+      run.name === null ? null : h('p', { class: 'session__name' }, h('b', {}, run.name)),
       h(
         'p',
         { class: 'run__line' },

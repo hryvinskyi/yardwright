@@ -1103,3 +1103,113 @@ async fn an_unread_message_from_yw_in_a_conversation_among_people_counts_on_peop
         row(&page, &href)
     );
 }
+
+/// Where the button above the conversations of a page sends its form.
+const READ: &str = "/ui/inbox/read";
+
+impl Seeded {
+    /// How many messages of the conversation alice has not read.
+    async fn unread(&self, thread: u64) -> u64 {
+        let listed = self.world.get(&self.alice, "/v1/threads").await;
+        let threads = listed.body["threads"].as_array().unwrap();
+        let of = |summary: &&Value| summary["thread"]["id"] == thread;
+        threads.iter().find(of).unwrap()["unread"].as_u64().unwrap()
+    }
+
+    /// Presses the button above the conversations of `page`.
+    async fn mark(&self, page: &Page) -> Page {
+        self.mark_with(page, "", "").await
+    }
+
+    /// As [`Self::mark`], with `value` in the field `name` of the form.
+    async fn mark_with(&self, page: &Page, name: &str, value: &str) -> Page {
+        let fields: Vec<_> = (page.hidden_fields(READ).into_iter())
+            .map(|(field, held)| (field, if field == name { value } else { held }))
+            .collect();
+        self.browser.post(&self.world, READ, &fields).await
+    }
+
+    /// bob writes again in his conversation with alice.
+    async fn bob_goes_on(&self, body: &str) {
+        let more = format!("/v1/threads/{}/messages", self.from_bob);
+        let said = json!({"label": "web", "body": body});
+        let said = self.world.post(&self.bob, &more, said).await;
+        assert_eq!(said.status, StatusCode::CREATED, "{}", said.body);
+    }
+}
+
+#[tokio::test]
+async fn the_button_marks_read_what_the_tab_showed_and_not_what_came_after() {
+    let seeded = Seeded::new().await;
+    let narrowed = "/ui/inbox?q=deploy";
+    let page = seeded.page(narrowed).await;
+    assert!(page.text.contains("Mark these as read"), "{}", page.text);
+    let marked = seeded.mark(&page).await;
+    assert_eq!(marked.status, StatusCode::SEE_OTHER, "{}", marked.text);
+    assert_eq!(marked.location(), narrowed);
+    assert_eq!(seeded.unread(seeded.from_alice).await, 0);
+    assert_eq!(seeded.unread(seeded.from_bob).await, 1);
+    let page = seeded.page(narrowed).await;
+    assert!(!page.text.contains(READ), "{}", page.text);
+
+    let page = seeded.page("/ui/inbox").await;
+    assert!(page.text.contains("Mark all as read"), "{}", page.text);
+    seeded.bob_goes_on("Half even?").await;
+    let marked = seeded.mark(&page).await;
+    assert_eq!(marked.location(), "/ui/inbox", "{}", marked.text);
+    assert_eq!(seeded.unread(seeded.from_bob).await, 1, "the later one");
+
+    let waiting = seeded.unread(seeded.grant).await;
+    let page = seeded.page("/ui/inbox?tab=dibs").await;
+    let marked = seeded.mark(&page).await;
+    assert_eq!(marked.location(), "/ui/inbox?tab=dibs", "{}", marked.text);
+    let page = seeded.page("/ui/inbox?tab=dibs").await;
+    assert!(
+        page.text.contains(r#"From yw<span class="k">0</span>"#),
+        "{}",
+        page.text
+    );
+    assert_eq!(seeded.unread(seeded.grant).await, waiting);
+    assert_eq!(seeded.unread(seeded.from_bob).await, 1);
+}
+
+#[tokio::test]
+async fn the_button_leaves_unread_a_conversation_that_came_to_the_tab_after_the_page_was_read() {
+    let seeded = Seeded::new().await;
+    seeded.bob_goes_on("Half even?").await;
+    let page = seeded.page("/ui/inbox").await;
+    let release = format!("/v1/items/{}/release", seeded.search);
+    let released = seeded.world.post(&seeded.bob, &release, json!({})).await;
+    assert_eq!(released.status, StatusCode::OK, "{}", released.body);
+    let unread = seeded.unread(seeded.grant).await;
+    let now = seeded.page("/ui/inbox").await;
+    assert!(
+        lists(&now, &format!("/ui/inbox/{}", seeded.grant)),
+        "the request waits for no decision any more, so it is one of people's: {}",
+        now.text
+    );
+
+    let marked = seeded.mark(&page).await;
+    assert_eq!(marked.status, StatusCode::SEE_OTHER, "{}", marked.text);
+    assert_eq!(seeded.unread(seeded.from_bob).await, 0);
+    assert_eq!(seeded.unread(seeded.grant).await, unread);
+}
+
+#[tokio::test]
+async fn a_form_that_expired_or_names_no_list_marks_no_conversation() {
+    let seeded = Seeded::new().await;
+    let page = seeded.page("/ui/inbox").await;
+    let expired = seeded.mark_with(&page, "csrf", "another").await;
+    assert_eq!(expired.status, StatusCode::FORBIDDEN, "{}", expired.text);
+    for (name, value) in [
+        ("tab", "grants"),
+        ("tab", ""),
+        ("threads", ""),
+        ("through", "0"),
+    ] {
+        let refused = seeded.mark_with(&page, name, value).await;
+        let status = refused.status;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{name} {value}");
+    }
+    assert_eq!(seeded.unread(seeded.from_bob).await, 1);
+}

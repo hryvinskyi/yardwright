@@ -769,6 +769,8 @@ all of this in one transaction, so it happens whole or not at all:
 - what their managed runs did, step by step, what was said to those runs, what they changed, and each story of a change
   that only the member could read, with its pictures, is deleted: nobody else may read it;
 - what they asked of their machines in the browser is deleted, and their machines no longer count as listening;
+- the texts they saved for themself and the notes they wrote about their runs are deleted; the names they gave their runs
+  stay, as every member read them;
 - they are marked removed (`member_removed`) and leave `GET /v1/members`;
 - yw tells the project, in one message from yw addressed to everyone, what was released (the first 20 of each
   kind by name, then how many more, however much they held).
@@ -792,8 +794,9 @@ notification channels, forgets what was asked of the member's machines on the Ka
 The member signs in again with `yw login`, confirms each channel again with `yw notify` and starts `yw run listen` again.
 The channels go because whoever held an old token could have linked a chat of their own, and a linked chat can answer the
 member's questions. The requests go because whoever held it could have asked for a run that no machine took yet. A run
-that began already goes on: the member stops it with `yw run stop`. Revoking one token by its prefix does the same to the
-channels and the requests of its member.
+that began already goes on: the member stops it with `yw run stop`. A change that a machine made to its `run.toml` stays
+too: the member reads that file and `pull_request.md` beside it on every machine that listened, and takes back what they
+did not ask for. Revoking one token by its prefix does the same to the channels and the requests of its member.
 
 ## How long records are kept
 
@@ -804,14 +807,16 @@ checkpointed.
 | Record | Kept |
 |---|---|
 | A conversation and its messages | 180 days after its last message; while it is about a work item that is still open (not done, not dropped), as long as the item is; while it carries an escalation no arbiter has settled, until one does. The link from a claim to its conversation goes with its conversation |
-| An event of an item's history, kept for good: `item_created`, `item_updated`, `item_changed`, `item_moved`, `hold_set`, `hold_lifted`, `note_added`, `note_changed`, `note_removed`, `file_attached`, `file_removed`, `linked`, `unlinked`, `item_dropped`, `stage_changed`, `evidence_given`, `item_published`, `dependency_added`, `dependency_removed`, and of a claim `claimed`, `taken_over`, `released`, `released_stale`, `force_released`, `completed`, `completed_by_merge`, `completed_by_close`, `review_started`, `review_ended`, `item_reopened`, `areas_handed_on`, and of a pull request `pr_merged`, `pr_closed`, `pr_dropped` | for good |
+| An event of an item's history, kept for good: `item_created`, `item_updated`, `item_changed`, `item_moved`, `hold_set`, `hold_lifted`, `note_added`, `note_changed`, `note_removed`, `file_attached`, `file_removed`, `linked`, `unlinked`, `item_dropped`, `stage_changed`, `evidence_given`, `qa_told`, `item_published`, `dependency_added`, `dependency_removed`, and of a claim `claimed`, `taken_over`, `released`, `released_stale`, `force_released`, `completed`, `completed_by_merge`, `completed_by_close`, `review_started`, `review_ended`, `item_reopened`, `areas_handed_on`, and of a pull request `pr_merged`, `pr_closed`, `pr_dropped`; and `label_changed`, as the history goes on naming a label the way it was called then | for good |
 | Any other event of the log (a renewal, a grant, a slot, a message, a footprint, a worktree, a report, a reaction to a note, a managed run's state) | 90 days |
 | A note and the reactions to it | until its author deletes it; the history keeps that there was one, not what it said. A snapshot taken before still holds it |
 | A file of an item | until who attached it or an admin removes it; the history keeps what it was called. Its bytes stay longer, see [Files](#files) |
 | A file of a note | as long as the note, unless it is removed first |
 | A file sent ahead of a note that never came | 24 to 48 hours |
 | Which items a member follows, and what news they read | until the member is removed |
-| Where a managed run last stood, how it ended and why | for good |
+| A text a member saved for themself | until they delete it or are removed. A snapshot taken before still holds it |
+| Where a managed run last stood, how it ended and why, and the name its member gave it | for good |
+| A member's note about a run of theirs | until they delete it or are removed. A snapshot taken before still holds it |
 | The story of a managed run's change: why it was made and what it brings | for good when every member may read it (`describe = true`); otherwise until its member is removed |
 | A picture that such a story shows | until the run tells a story without it; otherwise as long as what the run did, in the next row. The window then says that it is no longer kept |
 | What a managed run did, step by step, and what it changed | 30 days after the run ended; 90 days after its last report when it never said that it ended; until its member is removed, when that comes first. In a project that moved to another server too |
@@ -1036,15 +1041,24 @@ to the machine.
   most, and a listener told to stop meanwhile ends after it. With `bring_in_base` Git is asked for its version as
   often. When the file cannot be used, the server hears only that, and the listener prints why. Of the
   [pipelines](#give-runs-an-order-of-their-own) it tells the name and the title, without characters that no reader
-  sees. One that cannot be followed is told by its name alone, without what its file holds. The listener itself sends nothing else of `run.toml`. The reports of a
-  run carry its limits: the time, the cost, the tokens and the fix rounds it may take. Only you can read all this
-  there. The listener reads the file again every few seconds, so a change needs no restart.
+  sees. One that cannot be followed is told by its name alone, without what its file holds. Unless you open the form of
+  the next point, the listener itself sends nothing else of `run.toml`. The reports of a run carry its limits: the time,
+  the cost, the tokens and the fix rounds it may take. Only you can read all this there. The listener reads the file
+  again every few seconds, so a change needs no restart.
+- **What it tells and changes when you ask.** *Change…* at a machine in the web *Settings* asks the listener for the part
+  of `run.toml` that can be changed there, and saving asks it to write that part
+  (see [Change how runs work from the browser](#change-how-runs-work-from-the-browser)). The answer holds, for `[run]`
+  and every profile, the program, the model and the reasoning effort of both roles, and whether a time limit is set. It
+  holds the pipeline, the base, `branch_prefix`, `describe`, `[run.pull_request]` and the text of `pull_request.md`. It
+  also names the programs yw can run there and the runs whose open pull request has a description. A program the file
+  names and yw does not know is told only as unknown, and a base that is no branch only as set in the file. The checks,
+  the commands, the variables, the views and the limits are not in the answer.
 - **What it reads out while you look.** While a page of yours shows the output of a run or where its files are, the
   server passes on what you ask of the run's machine: the list of what its programs printed, up to 256 KiB of one of
   them at a time, the paths of the run's worktrees, and that a worktree be opened for you or removed. The listener
   answers with its next request. The server holds an ask and its answer in memory for a minute and a half at most and
   writes neither to the database. An ask that no listener answered within a minute is gone, and a restart of the server
-  forgets them all.
+  forgets them all. The same holds for what you ask of `run.toml`.
 - **Worktrees opened for you** are at `<checkout>-runs/<run>-open` (see
   [Follow, stop and pick up runs](../README.md#follow-stop-and-pick-up-runs)). When it starts and then every 10 minutes,
   the listener looks for those whose run is over, or whose pull request waits, reads that pull request as `yw run
@@ -1065,11 +1079,65 @@ to the machine.
 - **An update of yw** (`yw self-update`) takes effect for the next process it begins. The listener itself stays on the
   old version until you start it again.
 
+#### Change how runs work from the browser
+
+While `yw run listen` runs in a checkout, its member changes these settings of its `.git/yw/run.toml` in the web
+*Settings*, under *My machines*, with *Change…*:
+
+| In the form | In `run.toml` |
+|---|---|
+| *Agents*, *Work* and *Review* | `implementer`, `reviewer`, and `model` and `reasoning_effort` of their profiles |
+| *Profiles* | `[run.profiles.<name>]`: add, copy, rename, change and delete |
+| *Steps of a run* | `pipeline` |
+| *Tell why the change is made and what it brings* | `describe` |
+| *Template of that text*, *My template* | `template` of `[run.pull_request]`, and the file `.git/yw/pull_request.md` |
+| *Open it as a draft* | `draft` of `[run.pull_request]` |
+| *Work begins from* | `base`: another branch of the same remote, or of the checkout where it names no remote |
+| *Branches of runs begin with* | `branch_prefix` |
+
+Everything else is changed in the file alone: the checks, the commands, the variables, the views, the limits, the
+timeouts, the remote of the base, and which label leads to which pipeline.
+
+- **What is written.** yw changes the keys you changed. The rest of the file stays as you wrote it, with its comments
+  and its order. The listener prints a line that names what was changed, without the values.
+- **Time limits.** An agent of a profile that you rename or copy keeps the `timeout` the file sets for it. One that a
+  profile begins to name in the form gets the `timeout` that `[run]` sets for the same role. The form says so at the
+  agent. When a profile stops naming an agent, the `timeout` it sets for that agent is removed with it.
+- **Another program for `[run]`.** A profile that names a model and no program would ask the new program for that model.
+  The form refuses the change at the model of the profile: name its program or another model there first.
+- **For which runs.** Those that begin next, also the ones you start in a terminal. A run at work and an interrupted one
+  keep what they began with. `describe` is the exception, as told below.
+- **When somebody else changed the file meanwhile**, nothing is written. The form keeps what you typed and shows beside it
+  what the file says now. Look it over and save again. When all that still differs can be changed only in the file, such
+  as a time limit or the remote of the base, the form says so: change it there if you have to, and press *Cancel*.
+- **When no answer comes**, the page asks the machine whether the change was made. As long as it cannot, nothing can be
+  typed into the form: see that the machine listens, then press *Look again*. The machine knows the last 16 changes it
+  made by `run.toml.changes`, beside `run.toml`: a random name for each, and nothing of what was changed.
+- **When a run is in the way**, nothing is written, and the form names the runs:
+  - `describe` cannot be turned off while a run that began with it has no pull request yet, or while yw still works on
+    the one it has, for example waits for its checks. Wait until each has opened its pull request and works no more, or
+    stop them.
+  - Nothing can be changed while yw 0.8.0 or older leads a run of the repository, since such a run ends at most of these
+    changes. Wait until those runs are over, or stop them.
+
+  A run that only waits for you with its open pull request does not keep `describe` on. The form names it, since that run
+  cannot be resumed until `describe` is on again.
+- **When the machine cannot write.** A `run.toml`, `pull_request.md` or `run.toml.changes` that is a link is left as it
+  is. A change of `run.toml` is also refused when some of its lines end as on Windows and others do not: give all its
+  lines the same end. For this and any other reason except a link, the terminal of `yw run listen` says why.
+- **When the form does not open.** *Too old to change this from here* means that an older yw listens: run
+  `yw self-update` on the machine and start `yw run listen` again. When the checkout has no `run.toml`, or one that
+  cannot be used, put that right on the machine first: `yw run preflight` says what is wrong.
+- **An older yw on the same machine.** yw 0.8.0 and older refuses a `run.toml` with `branch_prefix` or
+  `template = "own"`, and starts no run with it. Update every yw that works in the checkout first.
+
 #### Who can start a run on your machine
 
 While `yw run listen` runs, whoever is signed in to the web pages as you can start, stop and resume runs in that
 checkout, and have them bring their base in. They can also read all that the programs of your runs printed, and have a
-worktree opened for a run, which runs the commands of `[[run.prepare]]`. Your yw token is enough to sign in there, and
+worktree opened for a run, which runs the commands of `[[run.prepare]]`. They can read and change the settings that
+[the form shows](#change-how-runs-work-from-the-browser), and such a change holds for every run you start after it, in a
+terminal too. Your yw token is enough to sign in there, and
 it lies in the credential store of every machine you ran `yw login` on. No other member can do it, an admin included,
 unless they have a token of yours. An admin can make a new token for you with `yw admin token rotate`, and whoever
 operates the server can change its database.
@@ -1077,16 +1145,25 @@ operates the server can change its database.
 A request names only the item, a digest of what the item said to whoever asked, areas to add, the branch to start from,
 a profile, a pipeline, the checkout and the key of a run. The digest can only stop a start: an item that says something
 else by then is not started. The branch is one of the remote your `run.toml` names. The profile is one your `run.toml`
-describes: a request can choose it and cannot change what it says. The same holds for a pipeline, which lies in a file
-of that checkout: whoever is signed in as you can choose one of yours that has no review. Such a request carries no
-command and no path, and the branch, the profile and the pipeline are the only settings it can change. An ask for an
-output names the run and the number of the output, and one for a worktree names the run alone: the machine finds the
-file and the path itself. The item's title and text reach the agent as they do with `yw run`.
+describes. The pipeline lies in a file of that checkout: whoever is signed in as you can choose one of yours that has no
+review. Such a request carries no command and no path, and the branch, the profile and the pipeline are the only settings
+it can choose for its run. An ask for an output names the run and the number of the output, and one for a worktree names
+the run alone: the machine finds the file and the path itself. The item's title and text reach the agent as they do with
+`yw run`.
 
-Where your `run.toml` leads labels to [pipelines](#give-runs-an-order-of-their-own), a label of the issue chooses among
-those you described. Whoever may set labels in the repository decides that way which steps a run goes through, and with
-which of your commands. They cannot start the run. The labels are read in the repository of the item's issue. Whoever
-files the item names that issue, and it can lie in any repository. Where the settings of the project list its
+A change of the settings carries no command and no path either. A program is one that yw knows how to run, by its name
+in `run.toml`. A model and a reasoning effort are words of letters, digits, `-`, `.`, `_`, `/` and `:`. The base stays
+on its remote, so work goes to no other repository. The files that are written are always `run.toml`, `pull_request.md`
+and `run.toml.changes` in `.git/yw`; the last holds only the random names of the last 16 changes. The text of the
+template reaches the implementer of every later run that fills it. The agent is told that a template says how to describe
+the work and never what to do, but no program holds it to that. A change can turn `describe` on, and the title of the
+item and the agent's account of the work then go into pull requests; in a public repository everybody reads them.
+
+Where your `run.toml` leads labels to [pipelines](#give-runs-an-order-of-their-own), a label of the item in yw or of its
+issue chooses among those you described. Every member of the yw project, and whoever may set labels in the repository,
+decides that way which steps a run goes through, and with which of your commands. They cannot start the run. The
+issue's labels are read in the repository of that issue. Whoever files the item names the issue, and it can lie in any
+repository. Where the settings of the project list its
 repositories, a member can name only an issue of those; an integration, which files items with a token of its own, can
 still name any.
 
@@ -1097,17 +1174,19 @@ waits for you hears them when it is resumed. You see them among the steps on the
 against a program that reads your token and calls the server.
 
 What a run may do is decided on the machine, by `.git/yw/run.toml` and the settings of the agent's program (see
-[What an agent of a run may do](../README.md#what-an-agent-of-a-run-may-do)). Words said to a run change neither.
+[What an agent of a run may do](../README.md#what-an-agent-of-a-run-may-do)). Words said to a run change neither, and
+the form changes nothing of it: neither the checks nor the commands an agent may run.
 
 To limit what can happen:
 
 - run `yw run listen` only while you want runs from the browser, with `--at-once` as low as you need: it counts the runs
   of one project, so listeners of two projects allow twice as many;
 - keep `time` and `budget_usd` in `run.toml` at what one run may cost you: they hold for each run, not for all of them;
-- read the terminal: every request the machine took has a line there;
+- read the terminal: every request the machine took has a line there, and so has every change of `run.toml`;
 - if a token may have leaked, stop the listener and have an admin rotate the token (see
   [Rotating a token](#rotating-a-token)). That also forgets every request no run began for. A listener with a revoked
-  token ends by itself. Look at `yw run status` for runs you did not ask for.
+  token ends by itself. Look at `yw run status` for runs you did not ask for, and at `run.toml` and `pull_request.md` for
+  changes you did not make: a new token takes none of them back.
 
 ### Require evidence before a push
 
@@ -1211,9 +1290,17 @@ conflict that somebody settled, or with anything else in it, is a commit the run
 Git 2.41 or newer.
 
 `yw run resume <run>` follows `[run.ci]` as it reads now, not as it read when the run started. The other settings stay
-those of the start. You can change `[run.ci]`, the limits of a run, `pipeline`, `[[run.pipelines]]` and the `timeout` of
-`[run.implementer_profile]` and `[run.reviewer_profile]`, also those of a profile, while other runs work: they keep what
-these said when they started.
+those of the start. While other runs work, you can change:
+
+- `[run.ci]` and the limits of a run;
+- `pipeline` and `[[run.pipelines]]`;
+- both agents with their profiles, and `[run.profiles]`: a run whose profile you deleted goes on with its agents;
+- `base`, `branch_prefix`, `[run.pull_request]` and the text of `pull_request.md`;
+- `describe`, to turn it on.
+
+They keep what these said when they started. Once you turn `describe` off, a run that began with it does not go on until
+you turn it on again: its commits already bear the title of the item.
+
 After a change of any other setting, a run at work that has not published yet ends without a pull request, and an
 interrupted one does not resume until you take the change back. If `run.toml` is not valid, the run does not resume. A
 mistake in `pipeline` or `[[run.pipelines]]` alone stops only runs that have not begun. If `[run.ci]` is gone, a run
@@ -1243,7 +1330,7 @@ A run keeps its pool worktree while it waits. Count that when you size the pool.
 Every run goes the same way: one agent does the whole item, the required checks judge it, another agent reviews it. A
 *pipeline* describes another order of steps: for a bug a failing test first, for a large change a plan that you approve
 before anything is changed, for a question an answer and no pull request. You describe it in a file on your machine, and
-choose it when a run starts, in the terminal or in the browser, or by a label of the issue. The usual order is a
+choose it when a run starts, in the terminal or in the browser, or by a label of the item. The usual order is a
 pipeline too: its name is `feature`.
 
 Whatever the pipeline says, these stay as they are: the required checks (`[[run.checks]]`) judge the last work, a
@@ -1308,8 +1395,8 @@ The pipelines of this checkout, from /home/alice/widgets/.git/yw/pipelines
     reproduce (work), red (checks), fix (work), checks, review
   text-only.toml cannot be used: step 'write': a step of checks comes right after each step that does work
 Where the run settings lead, the first that fits
-  an issue labelled 'bug': bug
-  an issue labelled 'docs': text-only, which cannot be used: step 'write': a step of checks comes right after each step that does work
+  an item labelled 'bug': bug
+  an item labelled 'docs': text-only, which cannot be used: step 'write': a step of checks comes right after each step that does work
   every other item: feature
 ```
 
@@ -1487,7 +1574,7 @@ on the board or `yw run stop <run>` does what is missing, and nothing twice.
 pipeline = "careful"               # the pipeline of every run that no label leads elsewhere (default feature)
 
 [[run.pipelines]]
-label = "bug"                      # an issue with this label
+label = "bug"                      # an item with this label, in yw or on its GitHub issue
 use = "bug"                        # follows this pipeline
 
 [[run.pipelines]]
@@ -1496,21 +1583,31 @@ use = "text-only"
 ```
 
 The first of these that says something counts: `--pipeline` or a choice in the browser, the first row whose label the
-issue has, `pipeline`, `feature`. Case does not tell labels apart, and a label stands in one row only.
+item has, `pipeline`, `feature`. Neither case nor the number of spaces between two words tells labels apart, and a
+label stands in one row only.
 
-- **Where the labels come from.** When the run starts, `gh` on your machine reads the labels of the GitHub issue of the
-  item, in the repository of that issue. An item without a GitHub issue has no labels, and the issues of `--related`
-  items do not count. A label that changes later changes nothing for a run that has begun.
-- **When GitHub does not say.** The run does not start, and claims nothing: `the labels of gh:acme/widgets#42 choose its
-  pipeline and could not be read`. `yw run <item> --pipeline <name>` starts it without asking.
-- **Who decides that way.** Everybody who may set labels in the repository, and an issue template can set one for a
-  person who may not. That repository is the one of the item's issue. Whoever files the item names the issue, and it can
+- **Where the labels come from.** An item has the labels its members gave it in yw (`yw edit <item> --label bug`), and
+  those of its GitHub issue. yw copies neither to the other place, and a row counts when its label is in either. The
+  labels of `--related` items do not count. A label that changes later changes nothing for a run that has begun.
+- **When GitHub is asked.** When the run starts, `gh` on your machine reads the labels of the issue in the repository of
+  that issue, but only while they can still change the pipeline:
+
+  | The item | The first row that one of its yw labels fits | GitHub |
+  |---|---|---|
+  | has no GitHub issue | any, or none | is not asked |
+  | has a GitHub issue | the first row of the file | is not asked |
+  | has a GitHub issue | a later row, or none | is asked, as a row before that one may fit |
+
+- **When GitHub does not say.** The run does not start, and claims nothing: `the labels of gh:acme/widgets#42 can choose
+  its pipeline and could not be read`. `yw run <item> --pipeline <name>` starts it without asking.
+- **Who decides that way.** Every member of the yw project, as each may label any item. Also everybody who may set
+  labels in the repository, and an issue template can set one for a person who may not. That repository is the one of the item's issue. Whoever files the item names the issue, and it can
   lie in any repository. Where the settings of the project list its repositories, a member can name only an issue of
   those; an integration can still name any. None of them can change a pipeline: they choose among those you described.
   When a row leads to one without a step of `review`, a label is enough to leave the review out.
 - **In the browser**, the form that starts a run asks *Which pipeline* when the machine names another than `feature`.
   *As the machine decides* follows the rows above. A pipeline you choose there counts as `--pipeline` does, whatever
-  labels the issue has. One that cannot be followed is listed too, and cannot be chosen.
+  labels the item has. One that cannot be followed is listed too, and cannot be chosen.
 - **A run keeps its pipeline.** It goes on by the description it began with, also when you change or remove the file or
   the rows. `--pipeline` is not for `yw run resume`.
 
@@ -1676,7 +1773,7 @@ remove files or raise `YW_FILES_LIMIT`: the next story of the run brings the pic
 ```toml
 [run.pull_request]
 draft = true                       # open it as a draft (default false)
-template = true                    # have the implementer fill the repository's template (default false)
+template = true                    # true: the repository's template; "own": yours; false: none (default false)
 ```
 
 - **`draft`** opens the pull request as a draft. You mark it ready on GitHub; yw never does. While it is a draft, a run
@@ -1687,6 +1784,31 @@ template = true                    # have the implementer fill the repository's 
   The template is read from the commit the work starts from: `pull_request_template.md` in `.github`, else at the top,
   else in `docs`, in capitals or not. A repository without one, or with one longer than 16 KiB, gets the account as
   without `template`.
+- **`template = "own"`** gives it your own template instead, for every run of the repository on this machine. Write it to
+  `.git/yw/pull_request.md`, 16 KiB at most, or [in the web *Settings*](#change-how-runs-work-from-the-browser). It
+  needs `describe = true` too. For example:
+
+  ```markdown
+  ## What changed
+
+  ## How it was checked
+  ```
+
+  A run reads the file when it starts and keeps that text. Without the file, or with one that is a link, is empty or is
+  too long, no run starts: `yw run preflight` says `no_pull_request_template`.
+
+### Choose how the branches of runs are named
+
+A run names its branch `<handle>/<item>-work`, by your handle in the project. To have it begin otherwise:
+
+```toml
+[run]
+branch_prefix = "agents"           # agents/42-work instead of bob/42-work
+```
+
+A prefix has 100 bytes at most, may hold a `/` and does not end with one. Git keeps no branch `agents` beside
+`agents/42-work`, so the web form refuses a prefix that is the name of a branch you have here or on the remote. Runs that
+work already keep the names of their branches.
 
 ### Bring the base into the pull request
 
@@ -1719,8 +1841,9 @@ profiles. Update yw on the machine instead of going back.
 
 ### Recover a run
 
-A run records its GitHub repository and base branch when it is created. If either changes, restore
-the original destination before resuming. Equivalent GitHub URLs with and without the `.git` suffix
+A run records its GitHub repository and its base when it is created, and keeps them: another `base` in `run.toml`
+changes nothing for it. The remote of that base must still lead to the same repository. If you renamed the remote or
+gave it another address, take that back before resuming. Equivalent GitHub URLs with and without the `.git` suffix
 refer to the same repository. An older journal can recover the destination from a saved publication
 attempt. If an unfinished run has neither record, inspect its worktree. Save any edits in a
 still-preparing worktree yourself before stopping. The run can create a rescue commit only after
@@ -1751,8 +1874,11 @@ ownership evidence can remain. Check who holds it before starting a new run.
    The run works on, and the Kanban screen shows less of it. Older journals may contain only `stopped`, which does not
    identify the cause. An agent that ends before its answer is started again, in its session if it has one, three times
    in a row at most. Then the run fails with *the agent did not return a usable response*.
-2. For an interrupted run, restore the original settings and selected programs. Use `yw run resume <run>`
-   from that checkout. Saved limits remain in force. A changed commit requires new checks and review.
+2. For an interrupted run, take back every change of a setting that is not among those
+   [you can change while runs work](#follow-the-checks-on-the-pull-request): for example of the checks, the commands or
+   the variables. Turn `describe` on again if you turned it off. The programs of its agents must still be installed.
+   Use `yw run resume <run>` from that checkout. Saved limits remain in force. A changed commit requires new checks and
+   review.
    If a capped turn lost its usage, further agent work stops. Inspect what survived before starting over.
 3. If publication is pending, check the exact repository, base, head branch and SHA. A recorded create
    request may already have reached GitHub. When the result is uncertain, resume checks for the PR
@@ -2262,12 +2388,12 @@ with `409 project_moved`, from a member and from the operator's commands alike, 
 board.
 
 **What moves:** the settings, the members with their yw tokens (as hashes, so each member keeps the token they have), the
-items with their fields, files, holds, notes with the reactions to them, links, evidence and dependencies, which items each
-member follows and what news they read, the claims and grants, the conversations, the event log, the slots and worktree
-holds, where the managed runs stand and the id and name of the machine each is on, what the tracker read and wrote, and
-the members' GitHub tokens when both keys are given. The numbers of items, members and conversations stay the same, so a
-comment that names item 12 still does.
-The numbers of events and of tracker actions change.
+items with their fields, labels, files, holds, notes with the reactions to them, links, evidence and dependencies, which items each
+member follows, what news they read and what texts they saved for themself, the claims and grants, the conversations, the
+event log, the slots and worktree holds, where the managed runs stand and the id and name of the machine each is on, what
+each run is called and its member's note about it, which runs they pinned, put away and looked at, what the tracker read
+and wrote, and the members' GitHub tokens when both keys are given. The numbers of items, members and
+conversations stay the same, so a comment that names item 12 still does. The numbers of events and of tracker actions change.
 
 **What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed
 runs did step by step, what they changed, what they took and why they stopped, which only the member who ran them may
@@ -2301,7 +2427,7 @@ docker compose exec yw /yw-server admin project export widgets --to /data/move/w
 ```
 Wrote the project 'widgets' to /data/move/widgets.yw (872448 bytes). On the other server, yw-server admin project import reads it.
 From now on the project can only be read here. A member who changes something is told that it moved to https://yw.example.com.
-The file holds the project's conversations and its members' tokens, the yw tokens hashed and the GitHub tokens encrypted. Hand it over like a secret, and delete it once it is imported.
+The file holds the project's conversations, the notes members wrote about their runs, and its members' tokens, the yw tokens hashed and the GitHub tokens encrypted. Hand it over like a secret, and delete it once it is imported.
 ```
 
 The server keeps running. `--moved-to` takes the scheme and the host only, and may be left out when the address is not
@@ -2712,9 +2838,28 @@ needs the snapshot taken before the upgrade. On deploy:
 
 An issue yw opens on GitHub is now assigned to the login it is opened under.
 
-The web pages need Chrome or Edge 123, Firefox 120 or Safari 17.5, or a newer version. The plugin's `min_binary` stays
+The web pages need Chrome or Edge 123, Firefox 125 or Safari 17.5, or a newer version. The plugin's `min_binary` stays
 0.3.0. Its text for agents names `yw file`, `yw unlink` and `--parent`, which an older binary answers as commands it
 does not know.
+
+**0.9.0, labels, checks of finished work, and how runs work changed from the browser.** The server migrates the database
+(migrations 51 to 55: saved texts, what a check of an item's work came to, labels, what members keep of their runs, and
+whether a machine shows how its runs work). Going back to 0.8.0 therefore needs the snapshot taken before the upgrade.
+On deploy:
+
+1. Take a [snapshot](#snapshots), and verify that the current image can [restore](#restoring) it into a separate empty
+   directory.
+2. Upgrade the server before any client. A 0.8.0 client works with it as before.
+3. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.9.0 (see [Client versions](#client-versions)).
+4. On every machine that runs agents, let the runs under way end, then `yw self-update`, and start `yw run listen` again
+   where it ran. Settings change only a machine whose `yw run listen` is of 0.9.0.
+5. A client of 0.8.0 or older refuses a `run.toml` with `branch_prefix` or `template = "own"`. The form in Settings
+   writes both, so use those two fields only once every yw on that machine is upgraded (see
+   [Change how runs work from the browser](#change-how-runs-work-from-the-browser)).
+6. A row of `[[run.pipelines]]` follows the labels an item has in yw as well as those of its GitHub issue. Every member
+   can put a label on an item, so look over the rows of each machine.
+
+Words that a browser tab of 0.8.0 kept unsent are not found after the upgrade: send them first.
 
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
@@ -2887,7 +3032,7 @@ the repository.
 | Now shows an *Integration* card, *The pull request integration has been silent since …* | Claims wait in review, or pull requests get a status, and no `importer` token has called for 15 minutes: the worker is down, its token was revoked, or it cannot reach the server. Merges complete no claims until it calls again. |
 | An integration reports `410` with `cursor_expired` | It was off for longer than the log keeps most events (90 days; an item's history stays); it reads the state again and follows the log from `after=0`. |
 | The web pages cannot sign in | The session cookie is `Secure`: use the pages over HTTPS (or `localhost`). |
-| The web pages have no colours, or black text on a transparent ground | The browser is older than the pages need. They work from Chrome and Edge 123, Firefox 120 and Safari 17.5 on. |
+| The web pages have no colours, or black text on a transparent ground, or the menu of a card on the board does not open | The browser is older than the pages need. They work from Chrome and Edge 123, Firefox 125 and Safari 17.5 on. |
 | A session opted into pushes hears a message only at its next tool call | Its host did not load the push for the session (see [hosts.md](hosts.md#waking-a-session-that-waits-for-its-person)), or the member holds 8 event streams already and the tool server falls back to reading the inbox every five minutes. |
 | The server exits at start with *the token key file … holds N bytes* or *… may be read or written by others* | `YW_TOKEN_KEY_FILE` names a file that is not 32 bytes, or that its group or others can read or write. Make it again (see [The key file](#the-key-file)) and `chmod 400` it; a new key means every member stores their token again. |
 | A token route answers `409 tracker_off` | The server has no `YW_TOKEN_KEY_FILE`, or this build cannot check a token with GitHub; the message says which. |

@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 
 use yw_domain::commit::{CommitSha, CommitShaError};
-use yw_domain::handle::Handle;
 use yw_domain::radar::{BranchName, BranchNameError};
+use yw_domain::run::setup::BranchPrefix;
 use yw_run::{Bringing, PublicationTarget, RunKey, Workplace};
 
 use crate::supervise::{CaptureError, NEVER, capture};
@@ -21,15 +21,15 @@ mod brought_back;
 mod brought_in;
 mod opened;
 mod published;
+mod remotes;
 
 pub use brought_back::{Standing, branch_at};
 pub use opened::Closed;
+pub(crate) use remotes::is_no_branch;
+pub use remotes::{NotBeside, Remotes};
 
 /// How many branches one item may have from attempts before this one.
 const MOST_ATTEMPTS: u32 = 100;
-
-/// How much of an item's title its branch keeps.
-const TITLE_CHARS: usize = 40;
 
 /// Why something could not be done with a tree.
 #[derive(Debug, Error)]
@@ -64,6 +64,9 @@ pub enum TreeError {
     /// A branch cannot have this name.
     #[error(transparent)]
     Branch(#[from] BranchNameError),
+    /// A branch asked for cannot be the base.
+    #[error(transparent)]
+    NotBeside(#[from] NotBeside),
     /// The work does not go onto the base without a person: these files conflict.
     #[error("the work conflicts with the base in {}", .0.join(", "))]
     Conflict(Vec<String>),
@@ -94,6 +97,10 @@ impl TreeError {
             Self::Refused { .. } => "git could not complete its work",
             Self::Commit(_) => "git did not identify a valid commit",
             Self::Branch(_) => "the branch name is invalid",
+            Self::NotBeside(NotBeside::OtherRemote { .. }) => {
+                "the branch lies on a remote the work does not go to"
+            }
+            Self::NotBeside(NotBeside::NoBranch(_)) => "there is no branch by that name",
             Self::Conflict(_) => "the work conflicts with the base",
             Self::NoNameLeft(_) => "the run's branch names are already taken",
             Self::WorkChanged(reason) => reason,
@@ -102,28 +109,6 @@ impl TreeError {
             Self::RemoteStopped => "the remote git operation was stopped",
         }
     }
-}
-
-/// The branch of `member`'s work on the item `item`, with as much of its title as reads well: its
-/// words in the letters and digits of ASCII, an apostrophe dropped rather than splitting a word, and
-/// nothing of a title that has none.
-///
-/// # Errors
-/// [`TreeError::Branch`] when that is no branch name.
-pub fn branch_for(member: &Handle, item: &str, title: &str) -> Result<BranchName, TreeError> {
-    let mut slug = String::new();
-    let title = title.replace(['\'', '\u{2019}'], "");
-    for word in title
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|word| !word.is_empty())
-    {
-        if slug.len() + 1 + word.len() > TITLE_CHARS {
-            break;
-        }
-        slug.push('-');
-        slug.push_str(&word.to_ascii_lowercase());
-    }
-    Ok(BranchName::parse(&format!("{member}/{item}{slug}"))?)
 }
 
 /// The trees of one checkout's runs.
@@ -381,25 +366,50 @@ impl Trees {
 
     /// The remote `base` is a branch of, if it is one, and the branch's name there.
     fn split<'b>(&self, base: &'b str) -> Result<(Option<String>, &'b str), TreeError> {
-        if let Some((remote, branch)) = base.split_once('/')
-            && git(&self.checkout, ["remote"])?
-                .lines()
-                .any(|known| known == remote)
-        {
-            return Ok((Some(remote.to_owned()), branch));
+        if !base.contains('/') {
+            return Ok((None, base));
         }
-        Ok((None, base))
+        let (remote, branch) = self.remotes()?.split(base);
+        Ok((remote, branch))
+    }
+
+    /// The remotes of the checkout.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot list them.
+    pub fn remotes(&self) -> Result<Remotes, TreeError> {
+        let listed = git(&self.checkout, ["remote"])?;
+        Ok(Remotes::new(listed.lines().map(str::to_owned)))
     }
 
     /// The branch `branch` where `base` is one: of the same remote, or of the checkout itself.
     ///
     /// # Errors
-    /// [`TreeError`] when git cannot list the remotes.
+    /// [`TreeError`] when git cannot list the remotes, when work against that branch would go to another
+    /// remote than work against `base`, and when the checkout is to have the branch and does not.
     pub fn beside(&self, base: &str, branch: &BranchName) -> Result<String, TreeError> {
-        Ok(match self.split(base)?.0 {
-            Some(remote) => format!("{remote}/{branch}"),
-            None => branch.to_string(),
-        })
+        let remotes = self.remotes()?;
+        let named = remotes.beside(base, branch)?;
+        // A remote can have got the branch since it was last asked.
+        if remotes.split(&named).0.is_some() || self.has_branch(branch)? {
+            return Ok(named);
+        }
+        Err(NotBeside::NoBranch(branch.clone()).into())
+    }
+
+    /// Whether Git takes `name` for a branch of the checkout. By a name alone it finds tags, branches of
+    /// remotes and marks of its own as well.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git could not be run.
+    pub fn has_branch(&self, name: &BranchName) -> Result<bool, TreeError> {
+        let branch = format!("refs/heads/{name}");
+        let kept = run(&self.checkout, ["show-ref", "--verify", "--quiet", &branch])?;
+        let asked = ["rev-parse", "--verify", "--quiet", "--symbolic-full-name"];
+        let found = run(&self.checkout, asked.into_iter().chain([name.as_str()]))?;
+        // A branch can stand for another one, whose name Git then answers.
+        let is_found = String::from_utf8_lossy(&found.stdout).starts_with("refs/heads/");
+        Ok(kept.status.success() && is_found)
     }
 
     /// The remote a branch published against `base` is pushed to: the one `base` is a branch of,
@@ -408,7 +418,36 @@ impl Trees {
     /// # Errors
     /// [`TreeError`] when git cannot list the remotes.
     pub fn remote_of(&self, base: &str) -> Result<String, TreeError> {
-        Ok(self.split(base)?.0.unwrap_or_else(|| "origin".to_owned()))
+        Ok(remotes::published_to(self.split(base)?.0))
+    }
+
+    /// The branch that keeps Git from making any that begins with `prefix`: one of the checkout, or one
+    /// of the remote that work against `base` goes to, as that was last fetched.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot list the remotes or the branches.
+    pub fn in_the_way_of(
+        &self,
+        prefix: &BranchPrefix,
+        base: &str,
+    ) -> Result<Option<BranchName>, TreeError> {
+        let kept = [
+            "refs/heads/".to_owned(),
+            format!("refs/remotes/{}/", self.remote_of(base)?),
+        ];
+        let stems = || {
+            kept.iter()
+                .flat_map(|kept| prefix.stems().map(move |stem| (kept, stem)))
+        };
+        let list = ["for-each-ref".to_owned(), "--format=%(refname)".to_owned()];
+        let list = list
+            .into_iter()
+            .chain(stems().map(|(kept, stem)| format!("{kept}{stem}")));
+        // Git lists what lies under each name as well, and that is in nobody's way.
+        let listed = git(&self.checkout, list)?;
+        let listed: Vec<&str> = listed.lines().collect();
+        let taken = stems().find(|(kept, stem)| listed.contains(&format!("{kept}{stem}").as_str()));
+        Ok(taken.map(|(_, stem)| BranchName::parse(stem)).transpose()?)
     }
 
     /// Whether the commit `at` does nothing but join `own` and `brought`, in this order: it holds just
@@ -856,24 +895,4 @@ pub(crate) fn git_command(dir: &Path) -> Command {
         .arg(dir)
         .env("GIT_TERMINAL_PROMPT", "0");
     command
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn branch(title: &str) -> String {
-        let member = Handle::parse("alice").unwrap();
-        branch_for(&member, "42", title).unwrap().to_string()
-    }
-
-    #[test]
-    fn a_branch_is_named_by_member_item_and_as_much_title_as_reads_well() {
-        assert_eq!(branch("Refund: charge 0 €!"), "alice/42-refund-charge-0");
-        assert_eq!(branch("Повернення"), "alice/42");
-        assert_eq!(
-            branch("Round every refund to the currency's own smallest coin"),
-            "alice/42-round-every-refund-to-the-currencys-own"
-        );
-    }
 }

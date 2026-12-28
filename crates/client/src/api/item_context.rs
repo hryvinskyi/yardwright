@@ -1,11 +1,17 @@
 //! One work item as whoever works on it reads it: its fields and claim, and what is known around it.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, NoteId};
-use yw_domain::item::{ExternalRef, HoldKind, ItemStatus, LinkKind, Severity, Stage, Title};
+use yw_domain::item::{
+    ExternalRef, HoldKind, ItemStatus, LinkKind, QaResult, QaStanding, Severity, Stage, Title,
+};
+use yw_domain::label::LabelName;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::review::PrRef;
@@ -43,6 +49,9 @@ pub struct ItemContext {
     pub environment: Option<String>,
     /// The kind of work it is.
     pub work_type: Option<String>,
+    /// Its labels; none from a server that has no labels.
+    #[serde(default)]
+    pub labels: BTreeSet<LabelName>,
     /// What it is about; empty when nobody wrote it.
     pub summary: String,
     /// The tracker's page for it.
@@ -51,6 +60,10 @@ pub struct ItemContext {
     pub holds: Vec<ItemHold>,
     /// How many holds the answer left out.
     pub holds_left_out: usize,
+    /// What the last check of its work came to; `None` when it was not checked, and from a server
+    /// that records no checks.
+    #[serde(default)]
+    pub qa: Option<ItemQa>,
     /// Its pull requests and their state.
     pub pull_requests: Vec<ItemPullRequest>,
     /// How many of its first pull requests the answer left out.
@@ -117,6 +130,28 @@ pub struct ItemHold {
     /// When it was set.
     #[serde(with = "time::serde::rfc3339")]
     pub set_at: OffsetDateTime,
+}
+
+/// What the last check of an item's work came to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemQa {
+    /// The result.
+    pub result: QaResult,
+    /// The commit that was checked, when it was said.
+    pub commit: Option<CommitSha>,
+    /// What the check found.
+    pub summary: String,
+    /// What a person had to decide, when somebody had to.
+    pub needs_person: Option<String>,
+    /// The hold that waits for them, while it stands.
+    pub hold: Option<HoldId>,
+    /// Who told it.
+    pub by: Handle,
+    /// When.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// Whether it speaks of the work as it stands.
+    pub standing: QaStanding,
 }
 
 /// A pull request of an item and its state: `open`, `merged` or `closed`.

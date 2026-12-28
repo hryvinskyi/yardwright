@@ -422,6 +422,44 @@ fn a_pull_request_opens_as_a_draft_whose_text_the_agent_writes_by_the_repository
 }
 
 #[test]
+fn a_run_follows_the_template_and_the_prefix_its_person_kept_when_it_began() {
+    let lab = lab(true);
+    let own = lab.api.join(".git/yw/pull_request.md");
+    settings(
+        &lab,
+        &format!(
+            "describe = true\nbranch_prefix = \"agents\"\n[run.pull_request]\ntemplate = \"own\"\n\
+             [[run.prepare]]\nname = \"another template\"\ncommand = \"echo '## Later' > '{}'\"\n\
+             [[run.checks]]",
+            own.display()
+        ),
+    );
+    let preflight = text(&lab.yw(&["run", "preflight"]).stdout);
+    assert!(
+        preflight.contains("Run settings blocked (no_pull_request_template)"),
+        "{preflight}"
+    );
+    fs::write(&own, "## Why\n\n## How to check\n").unwrap();
+    let item = lab.item(214, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    assert_eq!(fs::read_to_string(own).unwrap(), "## Later\n");
+    let prompt = fs::read_to_string(lab.bin.join("implement-prompt-1")).unwrap();
+    for told in [
+        "The person who runs this work has a template",
+        "## How to check",
+    ] {
+        assert!(prompt.contains(told), "{told}: {prompt}");
+    }
+    assert!(!prompt.contains("## Later"), "{prompt}");
+    let branch = lab.branch(&item).replace("alice/", "agents/");
+    let pushed = git(&lab.remote(), &["branch", "--list", &branch]);
+    assert!(pushed.contains(&branch), "{pushed}");
+    let body = fs::read_to_string(lab.bin.join("body")).unwrap();
+    assert!(body.starts_with("Skipped refunds of zero."), "{body}");
+}
+
+#[test]
 fn a_pull_request_of_a_repository_without_a_template_begins_with_the_story_of_the_change() {
     let lab = lab(true);
     settings(

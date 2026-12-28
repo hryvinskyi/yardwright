@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use crate::area::QualifiedArea;
+use crate::commit::CommitSha;
 use crate::escalation::EscalationSubject;
 use crate::grant::GrantDecision;
 use crate::handover::WithdrawReason;
@@ -19,8 +20,10 @@ use crate::ids::{
 };
 use crate::item::{
     ChangeReason, DropReason, EvidenceDigest, ExternalRef, FieldChange, FileName, HoldKind,
-    HoldText, LiftReason, LinkKind, Rank, Reaction, SourceStatus, Stage, Title,
+    HoldText, LiftReason, LinkKind, QaResult, QaSummary, Rank, Reaction, SourceStatus, Stage,
+    Title,
 };
+use crate::label::{LabelChange, LabelName};
 use crate::paths::RepoPath;
 use crate::radar::{BranchName, BranchSourceKind, Overlap, OverlapKind, OverlapOrder};
 use crate::repo::RepoId;
@@ -183,6 +186,8 @@ pub enum EventKind {
     FeedbackGiven(FeedbackGiven),
     /// An integration reported that a pull request stopped, or started again, merging cleanly.
     PrStateReported(PrStateReported),
+    /// A pull request of an item, open or merged, is at another commit than yw knew, or is open again.
+    PrHeadChanged(PrHeadChanged),
     /// A session or one of its agents took a worktree of its member's pool. Seen by every member,
     /// as every member's board shows the hold.
     WorktreeTaken(WorktreeTaken),
@@ -222,8 +227,12 @@ pub enum EventKind {
     StageChanged(StageChanged),
     /// Evidence was given on an item.
     EvidenceGiven(EvidenceGiven),
+    /// A member told what a check of an item's work came to.
+    QaTold(QaTold),
     /// An item got an issue in the tracker.
     ItemPublished(ItemPublished),
+    /// A member made, renamed, recoloured or deleted a label of the project.
+    LabelChanged(LabelChanged),
 }
 
 impl EventKind {
@@ -288,6 +297,7 @@ impl EventKind {
             Self::HookReported(_) => "hook_reported",
             Self::FeedbackGiven(_) => "feedback_given",
             Self::PrStateReported(_) => "pr_state_reported",
+            Self::PrHeadChanged(_) => "pr_head_changed",
             Self::WorktreeTaken(_) => "worktree_taken",
             Self::WorktreeReleased(_) => "worktree_released",
             Self::RunMoved(_) => "run_moved",
@@ -306,7 +316,9 @@ impl EventKind {
             Self::ItemDropped(_) => "item_dropped",
             Self::StageChanged(_) => "stage_changed",
             Self::EvidenceGiven(_) => "evidence_given",
+            Self::QaTold(_) => "qa_told",
             Self::ItemPublished(_) => "item_published",
+            Self::LabelChanged(_) => "label_changed",
         }
     }
 
@@ -353,6 +365,7 @@ impl EventKind {
             | Self::FileRemoved(HandledFile { item, .. })
             | Self::StageChanged(StageChanged { item, .. })
             | Self::EvidenceGiven(EvidenceGiven { item, .. })
+            | Self::QaTold(QaTold { item, .. })
             | Self::ItemPublished(ItemPublished { item, .. }) => vec![*item],
             Self::ThreadStarted(e) => e.item.into_iter().collect(),
             Self::Escalated(e) => e.subject.item().into_iter().collect(),
@@ -373,6 +386,7 @@ impl EventKind {
             | Self::YieldUnescalated(YieldUnescalated { from, to, .. }) => vec![*to, *from],
             Self::MessagePosted(_)
             | Self::SettingsChanged(_)
+            | Self::LabelChanged(_)
             | Self::Acked(_)
             | Self::SlotTaken(_)
             | Self::SlotRenewed(_)
@@ -392,6 +406,7 @@ impl EventKind {
             | Self::HookReported(_)
             | Self::FeedbackGiven(_)
             | Self::PrStateReported(_)
+            | Self::PrHeadChanged(_)
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
@@ -410,7 +425,8 @@ impl EventKind {
     /// history is — its creation and field changes, its order, holds, notes, files, links, drop, stage
     /// moves, evidence, publication and dependencies, the lifecycle of the claims on it, and every
     /// event its pull requests are read from, so that a pull request reads the same after the
-    /// retention as before. Heartbeat-like kinds (a renewal, slots, footprints, reports) and a
+    /// retention as before. What became of a label is kept with it, as that history goes on naming a
+    /// label the way it was called then. Heartbeat-like kinds (a renewal, slots, footprints, reports) and a
     /// reaction to a note are not.
     pub const fn kept(&self) -> bool {
         match self {
@@ -430,7 +446,9 @@ impl EventKind {
             | Self::ItemDropped(_)
             | Self::StageChanged(_)
             | Self::EvidenceGiven(_)
+            | Self::QaTold(_)
             | Self::ItemPublished(_)
+            | Self::LabelChanged(_)
             | Self::DependencyAdded(_)
             | Self::DependencyRemoved(_)
             | Self::Claimed(_)
@@ -487,6 +505,7 @@ impl EventKind {
             | Self::HookReported(_)
             | Self::FeedbackGiven(_)
             | Self::PrStateReported(_)
+            | Self::PrHeadChanged(_)
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
@@ -529,6 +548,7 @@ impl EventKind {
             Self::ThreadStarted(e) => vec![e.author],
             Self::MessagePosted(e) => vec![e.author],
             Self::SettingsChanged(e) => vec![Some(e.by)],
+            Self::LabelChanged(e) => vec![Some(e.by)],
             Self::ItemUpdated(e) => vec![Some(e.by)],
             Self::DependencyAdded(e) => vec![Some(e.by)],
             Self::DependencyRemoved(e) => vec![Some(e.by)],
@@ -565,7 +585,8 @@ impl EventKind {
             | Self::AreaHandedOver(_)
             | Self::WaitWithdrawn(_)
             | Self::YieldUnescalated(_)
-            | Self::PrStateReported(_) => Vec::new(),
+            | Self::PrStateReported(_)
+            | Self::PrHeadChanged(_) => Vec::new(),
             Self::ClaimNarrowed(e) => vec![Some(e.member)],
             Self::HookReported(e) => vec![Some(e.member)],
             Self::FeedbackGiven(e) => vec![Some(e.member)],
@@ -585,6 +606,7 @@ impl EventKind {
             Self::ItemDropped(e) => vec![Some(e.by)],
             Self::StageChanged(e) => vec![Some(e.by)],
             Self::EvidenceGiven(e) => vec![Some(e.by)],
+            Self::QaTold(e) => vec![Some(e.by)],
             Self::ItemPublished(_) => Vec::new(),
         };
         named.into_iter().flatten().collect()
@@ -610,6 +632,7 @@ impl EventKind {
             | Self::GrantRevoked(_)
             | Self::ThreadStarted(_)
             | Self::SettingsChanged(_)
+            | Self::LabelChanged(_)
             | Self::ItemUpdated(_)
             | Self::DependencyAdded(_)
             | Self::DependencyRemoved(_)
@@ -651,6 +674,7 @@ impl EventKind {
             | Self::HookReported(_)
             | Self::FeedbackGiven(_)
             | Self::PrStateReported(_)
+            | Self::PrHeadChanged(_)
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
@@ -669,6 +693,7 @@ impl EventKind {
             | Self::ItemDropped(_)
             | Self::StageChanged(_)
             | Self::EvidenceGiven(_)
+            | Self::QaTold(_)
             | Self::ItemPublished(_) => None,
         }
     }
@@ -704,6 +729,7 @@ impl EventKind {
             | Self::Granted(_)
             | Self::GrantRevoked(_)
             | Self::SettingsChanged(_)
+            | Self::LabelChanged(_)
             | Self::ItemUpdated(_)
             | Self::DependencyAdded(_)
             | Self::DependencyRemoved(_)
@@ -740,6 +766,7 @@ impl EventKind {
             | Self::HookReported(_)
             | Self::FeedbackGiven(_)
             | Self::PrStateReported(_)
+            | Self::PrHeadChanged(_)
             | Self::WorktreeTaken(_)
             | Self::WorktreeReleased(_)
             | Self::RunMoved(_)
@@ -758,6 +785,7 @@ impl EventKind {
             | Self::ItemDropped(_)
             | Self::StageChanged(_)
             | Self::EvidenceGiven(_)
+            | Self::QaTold(_)
             | Self::ItemPublished(_) => None,
         }
     }
@@ -807,6 +835,7 @@ impl EventKind {
             | Self::ThreadStarted(_)
             | Self::MessagePosted(_)
             | Self::SettingsChanged(_)
+            | Self::LabelChanged(_)
             | Self::ItemUpdated(_)
             | Self::DependencyAdded(_)
             | Self::DependencyRemoved(_)
@@ -846,6 +875,7 @@ impl EventKind {
             | Self::WaitWithdrawn(_)
             | Self::YieldUnescalated(_)
             | Self::PrStateReported(_)
+            | Self::PrHeadChanged(_)
             | Self::ItemChanged(_)
             | Self::ItemMoved(_)
             | Self::HoldSet(_)
@@ -861,6 +891,7 @@ impl EventKind {
             | Self::ItemDropped(_)
             | Self::StageChanged(_)
             | Self::EvidenceGiven(_)
+            | Self::QaTold(_)
             | Self::ItemPublished(_) => None,
         }
     }
@@ -1547,6 +1578,17 @@ pub struct PrStateReported {
     pub mergeable: bool,
 }
 
+/// The tracker answered a last commit of a pull request that is not the one known before, or that a
+/// pull request known as closed is not closed any more. It is told of the pull requests of the items,
+/// held or done, that are open or merged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrHeadChanged {
+    /// The pull request.
+    pub pr: PrRef,
+    /// The commit it is at.
+    pub head: CommitSha,
+}
+
 /// A worktree of a member's pool was taken. Every member of the project sees it, as every member's
 /// board shows the hold; so it carries only what the board shows of the hold — never the machine,
 /// the pool, the session or the agent, which stay on the member's machine.
@@ -1599,10 +1641,11 @@ pub struct WorktreeReleased {
     pub by: Option<MemberId>,
 }
 
-/// A managed run stands elsewhere than it was last reported, or changed another number of files or
-/// lines. Carries where it stands, and never why it stopped. It is no part of the history of the
-/// items it names: a run moves many times, and what it does to an item is told by the item's own
-/// events.
+/// A managed run stands elsewhere than it was last reported, tells every member another story of its
+/// change, got the pictures of its story, changed another number of files or lines, or waits for the
+/// member who runs it for another reason. Carries where it stands, and never why it stopped. It is no
+/// part of the history of the items it names: a run moves many times, and what it does to an item is
+/// told by the item's own events.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunMoved {
     /// The run.
@@ -1827,6 +1870,41 @@ pub struct EvidenceGiven {
     /// Automated checks recorded by a local run carry no tracker close authorization.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub run_checks: bool,
+}
+
+/// A member told what a check of an item's work came to. One event says all of it, the hold it put
+/// on the item for a person and the one of the outcome before it that it lifted included.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QaTold {
+    /// The item.
+    pub item: ItemId,
+    /// Who told it.
+    pub by: MemberId,
+    /// What the check came to.
+    pub result: QaResult,
+    /// The commit that was checked, when it was said.
+    pub commit: Option<CommitSha>,
+    /// What the check found.
+    pub summary: QaSummary,
+    /// What a person has to decide, when somebody does.
+    pub needs_person: Option<HoldText>,
+    /// The hold that was put on the item for it.
+    pub hold: Option<HoldId>,
+    /// The hold of the outcome before, which ended with it.
+    pub lifted: Option<HoldId>,
+}
+
+/// A label of the project was made, renamed, recoloured or deleted. An item's own history says when
+/// one was put on it or taken off by hand; what becomes of the label itself is said here alone, for all
+/// the items that have it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LabelChanged {
+    /// Who did it.
+    pub by: MemberId,
+    /// The label, by the name it has since; one that was deleted, by the name it had.
+    pub label: LabelName,
+    /// What became of it.
+    pub change: LabelChange,
 }
 
 /// An item got an issue in the tracker.

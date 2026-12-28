@@ -7,7 +7,10 @@
 
 import { area, hold, moment, person, subtaskCount, ticket } from './kanban-references.js';
 import { tally } from './kanban-changes.js';
-import { isAtWork, runMachine, standing, waitsForPerson } from './kanban-runs.js';
+import { coloured, projectLabel } from './kanban-labels.js';
+import { pull } from './kanban-pulls.js';
+import { qa } from './kanban-qa.js';
+import { runMachine, standing } from './kanban-runs.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
 /** @typedef {'ready' | 'waiting' | 'working' | 'checks' | 'review' | 'needs_you' | 'qa' | 'history'} ColumnId */
@@ -65,9 +68,11 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {number} id
  * @property {import('./kanban-references.js').Named} ticket
  * @property {string} title
+ * @property {readonly import('./kanban-labels.js').Label[]} labels by name
  * @property {number} priority 0 to 4; lower is sooner
  * @property {number} place its place in the queue, whoever holds it: the smaller is sooner
  * @property {Date} created
+ * @property {Date} changed when it last changed; what the machine of its claim reports by itself is no change
  * @property {ParentTag | null} parent the item it is part of, on the board or not
  * @property {{ done: number, of: number } | null} subtasks how many of its subtasks are done; `null`
  *   when there is none to count
@@ -79,6 +84,10 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {readonly Reason[]} reasons
  * @property {boolean} question whether a run of the viewer's waits for their answer on it
  * @property {boolean} closedInTracker whether the tracker closed it while a claim still holds it
+ * @property {import('./kanban-qa.js').Qa | null} qa what the last check of its work came to; `null` when
+ *   it was not checked
+ * @property {readonly import('./kanban-pulls.js').Pull[]} pulls its pull requests, the one its work stands
+ *   in first
  */
 
 /**
@@ -96,6 +105,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {readonly string[]} severities
  * @property {readonly string[]} repositories
  * @property {readonly string[]} areas each `repository:area`
+ * @property {readonly import('./kanban-labels.js').ProjectLabel[]} labels by name
  * @property {Tracker | null} tracker the tracker the project writes to
  */
 
@@ -188,16 +198,22 @@ const parentTag = (value, path) => {
   return { id: id(raw.id, `${path}.id`), ticket: ticket(raw.ticket, `${path}.ticket`), title: text(raw.title, `${path}.title`) };
 };
 
-/** @type {import('./shape.js').Parse<Card>} */
-const card = (value, path) => {
+/**
+ * A card; the answer names its labels, and the project says their colours.
+ * @param {readonly import('./kanban-labels.js').Label[]} labels the project's
+ * @returns {import('./shape.js').Parse<Card>}
+ */
+const card = (labels) => (value, path) => {
   const raw = record(value, path);
   return {
     id: id(raw.id, `${path}.id`),
     ticket: ticket(raw.ticket, `${path}.ticket`),
     title: text(raw.title, `${path}.title`),
+    labels: coloured(list(text)(raw.labels, `${path}.labels`), labels),
     priority: count(raw.priority, `${path}.priority`),
     place: count(raw.place, `${path}.place`),
     created: moment(raw.created, `${path}.created`),
+    changed: moment(raw.changed, `${path}.changed`),
     parent: nullable(parentTag)(raw.parent, `${path}.parent`),
     subtasks: nullable(subtaskCount)(raw.subtasks, `${path}.subtasks`),
     areas: list(area)(raw.areas, `${path}.areas`),
@@ -211,6 +227,8 @@ const card = (value, path) => {
     reasons: list(reason)(raw.reasons, `${path}.reasons`),
     question: flag(raw.question, `${path}.question`),
     closedInTracker: flag(raw.closed_in_tracker, `${path}.closed_in_tracker`),
+    qa: nullable(qa)(raw.qa, `${path}.qa`),
+    pulls: list(pull)(raw.pulls, `${path}.pulls`),
   };
 };
 
@@ -248,6 +266,7 @@ const choices = (value, path) => {
     severities: names('severities'),
     repositories: names('repositories'),
     areas: names('areas'),
+    labels: list(projectLabel)(raw.labels, `${path}.labels`),
     tracker: nullable(tracker)(raw.tracker, `${path}.tracker`),
   };
 };
@@ -260,45 +279,14 @@ const choices = (value, path) => {
  */
 export function parseBoard(body) {
   const raw = record(body, '$');
+  const forms = choices(raw.forms, '$.forms');
   return {
     me: text(raw.me, '$.me'),
     writable: flag(raw.writable, '$.writable'),
     historyDays: count(raw.history_days, '$.history_days'),
     historyCut: flag(raw.history_cut, '$.history_cut'),
-    choices: choices(raw.forms, '$.forms'),
+    choices: forms,
     taken: list(takenArea)(raw.taken, '$.taken'),
-    cards: list(card)(raw.cards, '$.cards'),
+    cards: list(card(forms.labels))(raw.cards, '$.cards'),
   };
 }
-
-/**
- * Whose a card is: who holds the item, or who completed it; `null` when nobody does.
- * @param {Card} card
- * @returns {import('./kanban-references.js').Person | null}
- */
-export const personOf = ({ claim: held, done }) => held?.holder ?? done?.by ?? null;
-
-/**
- * The run on a card, when the viewer runs it.
- * @param {Card} card
- * @returns {RunTag | null}
- */
-export const ownRun = ({ claim: held, run }) => ((held?.mine ?? run?.runner?.mine) === true ? run : null);
-
-/**
- * Whether the viewer runs a run on the card that goes on only as long as a process does its work.
- * @param {Card} card
- * @returns {boolean}
- */
-export function hasOwnRunAtWork(card) {
-  const run = ownRun(card);
-  return run !== null && isAtWork(run.standing) && !waitsForPerson(run.standing);
-}
-
-/**
- * Whether an issue opens for an item of this severity, `''` for none, without anyone asking.
- * @param {Tracker | null} tracker
- * @param {string} severity
- * @returns {boolean}
- */
-export const opensIssue = (tracker, severity) => tracker !== null && (tracker.always || tracker.severities.includes(severity));

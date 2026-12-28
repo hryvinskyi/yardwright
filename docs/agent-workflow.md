@@ -36,7 +36,7 @@ depends on another, record it (`yw dep add <item> --blocked-by <other>`), and re
 
 Read the item before you work on it, and again before you hand it on: `yw_item` (or `yw item <item>`) gives its fields,
 summary, claim, holds, pull requests, what it is part of, its subtasks, what it waits for and holds back, links, files,
-the start of its evidence and its newest notes, within 8 KiB. When a list is cut short, its `…_left_out` count says so; `yw
+the start of its evidence and its newest notes, cut to 8 KiB. When a list is cut short, its `…_left_out` count says so; `yw
 history <item>` shows every change, newest first.
 
 - **Write what you learn on the item.** Found the cause, decided an approach, hit a dead end: add a note (`yw_note`, or
@@ -53,6 +53,11 @@ history <item>` shows every change, newest first.
   queue (`yw_move`), moving its stage (`yw_stage`), dropping it (`yw_drop`) and lifting a hold (`yw_lift`) each take
   a reason in one line. Say why, not what: the history keeps the what. A module, environment or work type off the
   project's lists is refused with the names allowed.
+- **Label an item with the project's own labels.** `yw_labels` (or `yw label`) lists them. Put one on or take one off
+  with `yw_edit` (`add_labels`, `remove_labels`; `yw edit <item> --label <name> --no-label <name> --reason "<why>"`), or
+  give them to a new item (`labels` of `yw_new`, `--label <name>` of `yw new`). A name off the list is refused with the
+  names there are: use one of those, and ask your person before you make a new one (`yw label <name>`). When your person
+  asks for the items with a label, list them with `label` of `yw_items`, or `yw items --label <name>`.
 - **Hold an item that cannot go on.** When it waits for something, hold it (`yw_hold`, or `yw hold <item> --text
   "<why>"` with one of `--needs-person`, `--until-item <other> --reaches merged|deployed:<env>`, or
   `--until-commit <repo>@<sha> --env <env>`), so it leaves the ready list until then. Waiting until another item is
@@ -73,6 +78,15 @@ history <item>` shows every change, newest first.
   `if_stage`/`--if-stage` makes the move only from the stages you name, so a stale idea of where the item is does
   nothing). A pull request you record with `yw_review` moves the item to `in_review` on its own, and moving it to
   `ready_for_qa` hands every area of the claim on while the claim keeps the item.
+- **Record what a check came to.** When you have checked an item's work, say what came of it: `yw_qa`, or
+  `yw qa <item> passed|failed|blocked --summary "<what you found>"`; whoever reads the item then sees it. Name the
+  commit you checked (`commit`, `--commit`): the head commit of the pull request, not the commit a build merged it into.
+  The outcome moves no stage and closes nothing, so move the stage or finish the item as you would without it. When a
+  person has to decide something, say what (`needs_person`, `--needs-person "<why>"`): the item is held until somebody
+  lifts the hold (`yw_lift`) or a newer outcome is recorded, so say it again with each one while the question is open. A
+  newer outcome takes the place of the one before, and the history keeps them all. The same one sent again records
+  nothing, unless the work went back or the hold was lifted: a later check is told apart by the commit it names. An open
+  or dropped item takes none.
 - **Drop an item nobody will do.** `yw_drop` with a reason. A claimed item is refused until its holder releases it, and
   an item with an issue has its issue closed as not planned.
 - **Give evidence when you finish.** `yw_done` with `evidence` (or `yw done <item> --evidence <file>`): what you

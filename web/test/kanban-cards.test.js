@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { opensIssue, parseBoard } from '../src/kanban-cards.js';
+import { parseBoard } from '../src/kanban-cards.js';
 import { ContractError } from '../src/shape.js';
 
 const FORMS = {
-  modules: [], environments: [], work_types: [], severities: [], repositories: [], areas: [], tracker: null,
+  modules: [], environments: [], work_types: [], severities: [], repositories: [], areas: [], labels: [{ name: 'bug', colour: 'red', items: 2 }], tracker: null,
 };
 
 /** @param {Record<string, unknown>} over */
@@ -20,9 +20,11 @@ const body = (over) => ({
     id: 7,
     ticket: { label: '#7', title: '#7', main: { href: '/ui/kanban/items/7', outside: false }, out: null, out_name: '' },
     title: 'Round the totals',
+    labels: [],
     priority: 2,
     place: 0,
     created: { iso: '2026-03-01T08:00:00Z' },
+    changed: { iso: '2026-03-01T08:00:00Z' },
     parent: null,
     subtasks: null,
     areas: [],
@@ -33,8 +35,14 @@ const body = (over) => ({
     reasons: [],
     question: false,
     closed_in_tracker: false,
+    pulls: [],
     ...over,
   }],
+});
+
+test('a label of a card has the colour the project gave it, and is gray once the project has it no more', () => {
+  const [card] = parseBoard(body({ labels: ['bug', 'old'] })).cards;
+  assert.deepEqual(card?.labels, [{ name: 'bug', colour: 'red' }, { name: 'old', colour: 'gray' }]);
 });
 
 test('an answer of another shape is refused, naming where it differs', () => {
@@ -50,18 +58,10 @@ test('an answer of another shape is refused, naming where it differs', () => {
     [{ created: { iso: 'long ago' } }, '$.cards[0].created.iso'],
     [{ parent: { id: 40, title: 'Refunds' } }, '$.cards[0].parent.ticket'],
     [{ subtasks: { done: 2 } }, '$.cards[0].subtasks.of'],
+    [{ qa: { words: 'QA passed', tone: 'merry' } }, '$.cards[0].qa.tone'],
     [{ done: { by: { handle: 'bob', initials: 'BO', colour: 2, href: '/ui/claims' }, at: { iso: 'yesterday' } } }, '$.cards[0].done.at.iso'],
   ];
   for (const [over, path] of broken) {
     assert.throws(() => parseBoard(body(over)), (error) => error instanceof ContractError && error.message.includes(path), path);
   }
-});
-
-test('an issue opens by itself for the severities the project publishes, or for every item', () => {
-  const severe = { always: false, severities: ['S1', 'S2'] };
-  assert.equal(opensIssue(severe, 'S2'), true);
-  assert.equal(opensIssue(severe, 'S3'), false);
-  assert.equal(opensIssue(severe, ''), false);
-  assert.equal(opensIssue({ always: true, severities: [] }, ''), true);
-  assert.equal(opensIssue(null, 'S1'), false, 'the project writes to no tracker');
 });

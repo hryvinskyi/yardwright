@@ -137,7 +137,7 @@ async fn the_button_above_a_narrowed_list_marks_what_it_shows_and_no_more() {
     assert_eq!(marked.status, StatusCode::SEE_OTHER, "{}", marked.text);
     let page = desk.page(narrowed).await;
     assert_counted(&page, "1");
-    assert_eq!(times(&page, "news-all"), 0, "{}", page.text);
+    assert_eq!(times(&page, "mark-all"), 0, "{}", page.text);
     let whole = desk.page(NEWS).await;
     assert_eq!(times(&whole, "Mark all as read"), 1, "{}", whole.text);
 }

@@ -134,6 +134,7 @@ const fn row(kind: &EventKind) -> Move {
         | EventKind::Linked(_)
         | EventKind::Unlinked(_)
         | EventKind::EvidenceGiven(_)
+        | EventKind::QaTold(_)
         | EventKind::ItemPublished(_)
         | EventKind::AreasReturned(_)
         | EventKind::Reserved(_)
@@ -142,6 +143,7 @@ const fn row(kind: &EventKind) -> Move {
         | EventKind::ThreadStarted(_)
         | EventKind::MessagePosted(_)
         | EventKind::SettingsChanged(_)
+        | EventKind::LabelChanged(_)
         | EventKind::DependencyAdded(_)
         | EventKind::DependencyRemoved(_)
         | EventKind::Acked(_)
@@ -174,6 +176,7 @@ const fn row(kind: &EventKind) -> Move {
         | EventKind::HookReported(_)
         | EventKind::FeedbackGiven(_)
         | EventKind::PrStateReported(_)
+        | EventKind::PrHeadChanged(_)
         | EventKind::WorktreeTaken(_)
         | EventKind::WorktreeReleased(_)
         | EventKind::RunMoved(_) => Move::Stays,
@@ -183,6 +186,11 @@ const fn row(kind: &EventKind) -> Move {
 /// Whether an event of `kind` may move the stage of the item it is about.
 pub fn moves_stage(kind: &EventKind) -> bool {
     !matches!(row(kind), Move::Stays)
+}
+
+/// Whether an event of `kind` puts the item it is about back to work, whatever stage it was at.
+pub fn returns_work(kind: &EventKind) -> bool {
+    matches!(row(kind), Move::To(Stage::Claimed))
 }
 
 /// The stage of the item `kind` is about, once it happened, given the stage it was at.

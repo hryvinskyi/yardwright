@@ -3,6 +3,8 @@ use super::pipeline::{PipelineName, PipelinePlace};
 use super::spending::Amount;
 use super::story::{PublishedStory, Story};
 use super::*;
+use crate::claim::ClaimInstance;
+use crate::ids::MemberId;
 use crate::item::SendingKey;
 use crate::report::MachineId;
 use crate::review::PrRef;
@@ -78,6 +80,7 @@ fn kept(key: &str, member: MemberId, claimed: i64, started: i64, ended: Option<i
         ended_at: ended.map(at),
         steps: KeptSteps::default(),
         changed: None,
+        turned_seq: 0,
     }
 }
 

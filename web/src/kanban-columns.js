@@ -18,7 +18,7 @@ export const COLUMNS = Object.freeze([
   { id: 'working', name: 'Working', none: 'Nobody is working.', shelf: false },
   { id: 'checks', name: 'Checks', none: 'No checks are running.', shelf: false },
   { id: 'review', name: 'Review', none: 'Nothing is in review.', shelf: false },
-  { id: 'needs_you', name: 'Needs you', none: 'Nothing waits for a person.', shelf: false },
+  { id: 'needs_you', name: 'Needs you', none: 'Nothing in work waits for a person.', shelf: false },
   { id: 'qa', name: 'QA', none: 'Nothing waits for QA.', shelf: false },
   { id: 'waiting', name: 'Waiting', none: 'Nothing is held back.', shelf: true },
   { id: 'history', name: 'History', none: 'Nothing was completed lately.', shelf: true },

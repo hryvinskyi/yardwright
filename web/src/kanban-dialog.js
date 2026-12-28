@@ -2,25 +2,26 @@
 /**
  * The dialog of a request about a card, or of a new item: one for each request, with the words of its
  * title and of its button and the body it asks with. One that takes more than a line keeps what was
- * typed or sent when it is closed, until it is made or cancelled. A form that cannot be sent as it is
- * says why, and its button names the reason and does nothing.
+ * typed or sent when it is closed, until it is made or cancelled, and says so when it is opened again. A
+ * form that cannot be sent as it is says why, and its button names the reason and does nothing.
  */
 
 import { useClaim } from './kanban-claim-form.js';
 import { DeleteNote } from './kanban-comment-forms.js';
 import { useDropZone } from './kanban-attach-view.js';
 import { RemoveFile } from './kanban-files.js';
-import { STOPS_ID, Why } from './kanban-form-parts.js';
-import { Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
-import { newItem } from './kanban-new-form.js';
+import { FormDialog } from './kanban-form-dialog.js';
+import { Why } from './kanban-form-parts.js';
+import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
+import { useNewItem } from './kanban-new-form.js';
 import { titleOfNew } from './kanban-new-item.js';
-import { useCloseBeside } from './kanban-beside.js';
 import { HoldItem, LiftHold, Reorder } from './kanban-queue-forms.js';
 import { apart, unlink, useLink, usePartOf, useWait, waitNoMore } from './kanban-relation-forms.js';
 import { DropPull, RecordPull } from './kanban-review-forms.js';
 import { aboutRun } from './kanban-run-forms.js';
+import { NameRun } from './kanban-run-kept.js';
 import { WriteTo } from './kanban-write-form.js';
-import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { h, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
 /** @typedef {import('./kanban-cards.js').Card} Card */
@@ -31,6 +32,7 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 /**
  * What the body of a dialog is drawn from.
  * @typedef {object} BodyProps
+ * @property {import('./kanban-store.js').Kanban} kanban
  * @property {Board} board
  * @property {number | null} id of the item it is about; none for a new one
  * @property {Card | null} card its card; none when the board does not show it
@@ -88,15 +90,16 @@ const explained = (words) => () => [words === undefined ? null : h('p', { class:
  * @property {(props: BodyProps) => Fields} useFields a hook, called on every draw of its dialog
  */
 
-/** The requests that open a dialog. @typedef {Exclude<Ask, 'edit' | 'note' | 'edit-note' | 'react' | 'follow' | 'unfollow' | 'withdraw' | 'tell' | 'untell' | 'remark'>} Asking */
+/** The requests that open a dialog. @typedef {Exclude<Ask, 'edit' | 'note' | 'edit-note' | 'react' | 'follow' | 'unfollow' | 'label' | 'make-label' | 'withdraw' | 'tell' | 'untell' | 'remark' | 'note-run'>} Asking */
 
 /** @type {Readonly<Record<Asking, Dialog>>} */
 const DIALOGS = Object.freeze({
-  new: { title: (_, pick, cards) => titleOfNew(pick, cards), send: 'Create', wide: true, keeps: true, attaches: true, useFields: newItem },
+  new: { title: (_, pick, cards) => titleOfNew(pick, cards), send: 'Create', wide: true, keeps: true, attaches: true, useFields: useNewItem },
   claim: { title: (label) => `Claim ${label}`, send: 'Claim', useFields: useClaim },
   stop: { title: (label) => `Stop the run of ${label}`, send: 'Stop the run', ends: true, useFields: aboutRun('stop') },
   resume: { title: (label) => `Have the run of ${label} go on`, send: 'Have it go on', useFields: aboutRun('resume') },
   'bring-in-base': { title: (label) => `Bring the base into the branch of ${label}`, send: 'Bring it in', useFields: aboutRun('bring_in_base') },
+  'name-run': { title: (label) => `Rename the run of ${label}`, send: 'Save', useFields: always(NameRun) },
   hold: { title: (label) => `Hold ${label}`, send: 'Hold', useFields: always(HoldItem) },
   lift: { title: (label) => `Lift the hold of ${label}`, send: 'Lift the hold', useFields: always(LiftHold) },
   release: {
@@ -152,17 +155,15 @@ const DIALOGS = Object.freeze({
  * }} props
  */
 export function RequestDialog({ kanban, board, item, control, looked, brief, ask, id, pick }) {
-  const box = useRef(/** @type {HTMLDialogElement | null} */ (null));
   const form = useRef(/** @type {HTMLFormElement | null} */ (null));
   const dialog = DIALOGS[ask];
   const card = id === null ? null : kanban.card(id);
   const [subject] = useState(() => (id === null ? null : { id, label: card?.ticket.label ?? `#${id}` }));
   const [draft] = useState(() => kanban.draft(ask, id, pick));
-  const { busy, waits, why, similar, onSubmit } = useSending({ kanban, ask, subject, pick });
+  const { busy, waits, why, left, similar, onTyped, onSubmit } = useSending({ kanban, ask, subject, pick });
   const attaching = kanban.attaching(ask, id, pick);
-  const { fields, stops, title = card?.title } = dialog.useFields({ board, id, card, item, pick, control, looked, brief, draft, similar, attaching });
+  const { fields, stops, title = card?.title } = dialog.useFields({ kanban, board, id, card, item, pick, control, looked, brief, draft, similar, attaching });
   const { over, takes } = useDropZone(dialog.attaches === true ? attaching : null);
-  const beside = useCloseBeside(kanban.dismiss);
 
   /** Keeps what the form says now; the locked fields of a request on its way say nothing. */
   const keep = () => {
@@ -171,77 +172,43 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, ask
     }
   };
 
-  useLayoutEffect(() => {
-    const element = box.current;
-    element?.showModal();
-    const first = element?.querySelector('.dlg__body input[type="radio"]:checked:not(:disabled)')
-      ?? element?.querySelector('.dlg__body :is(input:not([type="hidden"]):not(:disabled), select, textarea)');
-    if (first instanceof HTMLElement) {
-      first.focus();
-    }
-    return () => element?.close();
-  }, []);
-
   return h(
-    'dialog',
+    FormDialog,
     {
-      ref: box,
-      class: `dlg${dialog.wide === true ? ' dlg--wide' : ''}`,
-      'aria-labelledby': 'kb-dialog-title',
-      onCancel: (/** @type {Event} */ event) => {
-        event.preventDefault();
-        kanban.dismiss();
+      title: dialog.title(subject?.label ?? '', pick, board.cards),
+      wide: dialog.wide,
+      send: dialog.send,
+      ends: dialog.ends,
+      busy,
+      stops,
+      close: kanban.dismiss,
+      putAway: {
+        words: 'Cancel',
+        run: () => {
+          kanban.forget(ask, id, pick);
+          kanban.dismiss();
+        },
       },
-      ...beside,
-    },
-    h(
-      'form',
-      {
+      submit: (event) => {
+        keep();
+        onSubmit(event);
+      },
+      form: {
         ref: form,
         class: over ? 'is-over' : undefined,
         ...takes,
-        onSubmit: (/** @type {SubmitEvent} */ event) => {
-          if (stops === null) {
-            keep();
-            onSubmit(event);
-          } else {
-            event.preventDefault();
-          }
+        onInput: () => {
+          keep();
+          onTyped();
         },
-        onInput: keep,
       },
-      h(
-        'div',
-        { class: 'dlg__head' },
-        h('h2', { id: 'kb-dialog-title' }, dialog.title(subject?.label ?? '', pick, board.cards)),
-        h('button', { type: 'button', class: 'x', 'aria-label': 'Close', onClick: kanban.dismiss }, '×'),
-      ),
-      h(
-        'div',
-        { class: 'dlg__body' },
+      children: [
         title === undefined ? null : h('p', { class: 'dlg__item' }, title),
         h(Lock, { busy, waits, children: fields }),
+        h(Left, { words: left }),
         h(Refusal, { why }),
-      ),
-      h(
-        'div',
-        { class: 'dlg__foot' },
-        h('button', {
-          type: 'button',
-          class: 'btn',
-          onClick: () => {
-            kanban.forget(ask, id, pick);
-            kanban.dismiss();
-          },
-        }, 'Cancel'),
-        h('button', {
-          type: 'submit',
-          class: `btn ${dialog.ends === true ? 'btn--bad' : 'btn--pri'}`,
-          disabled: busy,
-          ...(stops === null ? {} : { 'aria-disabled': 'true', 'aria-describedby': STOPS_ID }),
-        }, dialog.send),
-      ),
-    ),
+      ],
+    },
   );
 }
 

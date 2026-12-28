@@ -51,6 +51,7 @@ impl InitialRun {
             preparing_tree: None,
             lease: None,
             policy: Some(self.policy),
+            keeps_its_own: true,
             told: false,
             hold: None,
             noted_answer: None,

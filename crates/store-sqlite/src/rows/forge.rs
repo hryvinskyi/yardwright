@@ -2,6 +2,8 @@
 //! the commit statuses written; the tags of the comparisons of claimed branches; the default
 //! branches; and the commits slot holds name, resolved.
 
+use std::collections::BTreeSet;
+
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
@@ -12,6 +14,7 @@ use yw_app::ports::{
 };
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ProjectId;
+use yw_domain::item::PullHead;
 use yw_domain::member::ExternalLogin;
 use yw_domain::pr_status::{PrState, StatusContext};
 use yw_domain::radar::BranchName;
@@ -156,6 +159,45 @@ impl ForgeRows for SqliteTx {
         .bind(int(project.get())?)
         .bind(repo.as_str().to_owned());
         self.all(statement).await?.iter().map(seen).collect()
+    }
+
+    async fn forge_heads(
+        &mut self,
+        project: ProjectId,
+        pulls: &BTreeSet<(TrackerRepo, IssueNumber)>,
+    ) -> StoreResult<Vec<(TrackerRepo, IssueNumber, PullHead)>> {
+        let asked = pulls
+            .iter()
+            .map(|(repo, number)| Ok((repo.as_str(), int(number.get())?)))
+            .collect::<StoreResult<Vec<(&str, i64)>>>()?;
+        let statement = sqlx::query(
+            "SELECT p.repo, p.number, p.head_sha, \
+              CASE WHEN p.end_state IS NOT NULL THEN coalesce(p.merged_at, p.updated_at) END \
+              AS merged_at \
+             FROM json_each(?2) AS asked \
+             JOIN tracker_forge_pulls p ON p.project_id = ?1 \
+              AND p.repo = asked.value ->> 0 AND p.number = asked.value ->> 1 \
+             WHERE p.end_state IS NULL OR p.end_state = ?3 ORDER BY p.repo, p.number",
+        )
+        .bind(int(project.get())?)
+        .bind(json(&asked)?)
+        .bind(PullEnd::Merged.key());
+        self.all(statement)
+            .await?
+            .iter()
+            .map(|row| {
+                let f = Fields::of(row, "tracker_forge_pulls");
+                Ok((
+                    f.parse("repo", TrackerRepo::parse)?,
+                    IssueNumber::new(f.number("number")?)
+                        .map_err(|error| f.bad("number", error))?,
+                    PullHead {
+                        commit: f.parse("head_sha", CommitSha::parse)?,
+                        merged_at: f.opt_time("merged_at")?,
+                    },
+                ))
+            })
+            .collect()
     }
 
     async fn merged_forge_heads(

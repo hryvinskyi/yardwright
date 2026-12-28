@@ -13,8 +13,10 @@
 //! marked read.
 
 mod list;
+mod marking;
 mod news;
 mod query;
+pub(crate) mod read;
 pub(crate) mod summary;
 
 use std::collections::BTreeMap;
@@ -38,14 +40,16 @@ use crate::http::AppState;
 use crate::ui::claims::view::{ClaimView, Scene};
 use crate::ui::conversation::{Conversation, Draft, ReplyProblem, item_of};
 use crate::ui::inbox::list::{Body, ItemFacts, Mailbox, Reads, TABS, Tab, TabEntry};
+use crate::ui::inbox::marking::Marking;
 use crate::ui::inbox::query::{ListQuery, RawQuery};
 use crate::ui::inbox::summary::{ConversationSummary, notice, waiting_grants};
 use crate::ui::links::{LinkContext, TicketView};
 use crate::ui::live::latest_event;
 use crate::ui::moments::{Moment, moment};
 use crate::ui::render::html;
+use crate::ui::screen::Screen;
 use crate::ui::session::{PageSession, UiSession};
-use crate::ui::shell::{self, Here, Loaded, Screen, ShellView};
+use crate::ui::shell::{self, Here, Loaded, ShellView};
 use crate::ui::signed_page;
 
 #[derive(Template)]
@@ -69,6 +73,8 @@ struct ListView {
     close: String,
     /// The rows of the tab shown.
     body: Body,
+    /// The button above its conversations; `None` when it would mark nothing.
+    marking: Option<Marking>,
 }
 
 /// What the inspector shows.
@@ -213,11 +219,7 @@ async fn render(
     if draft.is_some() {
         shell = shell.answering_a_form();
     }
-    let threads = state.app.list_threads.execute(actor, None).await?;
-    let summaries: Vec<ConversationSummary> = threads
-        .iter()
-        .map(|summary| ConversationSummary::of(summary, &links))
-        .collect();
+    let (threads, summaries) = conversations(state, session, &links).await?;
     let waiting = waiting_grants(&loaded.unread);
     let none = BTreeMap::new();
     let mut mail = Mailbox {
@@ -261,6 +263,7 @@ async fn render(
         q: query.q.clone(),
         close: shown.address(None),
         body: mail.rows(tab, &shown, current),
+        marking: mail.marking(tab, &query.q),
     };
     let refused = draft.is_some();
     let (inspector, status) = match open {
@@ -301,6 +304,24 @@ async fn render(
         inspector,
     };
     Ok(signed_page(session, html(status, &page)))
+}
+
+/// The conversations the viewer may read, newest activity first, and the same as a list shows them.
+///
+/// # Errors
+/// The answer for a use case's failure.
+async fn conversations(
+    state: &AppState,
+    session: &UiSession,
+    links: &LinkContext,
+) -> Result<(Vec<NamedSummary>, Vec<ConversationSummary>), ApiError> {
+    let threads = (state.app.list_threads)
+        .execute(session.actor(), None)
+        .await?;
+    let summaries = (threads.iter())
+        .map(|summary| ConversationSummary::of(summary, links))
+        .collect();
+    Ok((threads, summaries))
 }
 
 /// The items yw's notices are about, each with its title, its ticket and its claim's state mark:

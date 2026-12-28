@@ -6,7 +6,7 @@
 # check at another workspace that holds a `yw-domain` package.
 set -euo pipefail
 
-allowed=(thiserror globset time serde regex)
+allowed=(thiserror globset time serde regex unicode-normalization)
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 manifest="${YW_MANIFEST_PATH:-$root/Cargo.toml}"

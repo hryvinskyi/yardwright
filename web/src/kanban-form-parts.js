@@ -96,7 +96,7 @@ export const Why = ({ id, value = '' }) => h(Field, {
 });
 
 /**
- * A choice of one name out of a list; `none` words the empty choice.
+ * A choice of one name out of a list; `none` words the empty choice, which is not sent where one is `required`.
  * @param {{
  *   id: string,
  *   name: string,
@@ -104,10 +104,11 @@ export const Why = ({ id, value = '' }) => h(Field, {
  *   names: readonly string[],
  *   value: string,
  *   none: string,
+ *   required?: boolean,
  *   onPick?: (value: string) => void,
  * }} props
  */
-export const Choice = ({ id, name, label, names, value, none, onPick }) => h(Field, {
+export const Choice = ({ id, name, label, names, value, none, required = false, onPick }) => h(Field, {
   id,
   label,
   children: h(
@@ -116,6 +117,7 @@ export const Choice = ({ id, name, label, names, value, none, onPick }) => h(Fie
       class: 'input',
       id,
       name,
+      required,
       onChange: (/** @type {Event} */ { currentTarget }) => {
         if (currentTarget instanceof HTMLSelectElement) {
           onPick?.(currentTarget.value);
@@ -128,13 +130,14 @@ export const Choice = ({ id, name, label, names, value, none, onPick }) => h(Fie
   ),
 });
 
-/** @param {{ id: string, value: string }} props */
-const PriorityChoice = ({ id, value }) => h(Field, {
+/** The priority of an item; `''` has the person choose one. @param {{ id: string, value: string }} props */
+export const PriorityChoice = ({ id, value }) => h(Field, {
   id,
   label: 'Priority',
   children: h(
     'select',
-    { class: 'input', id, name: 'priority' },
+    { class: 'input', id, name: 'priority', required: true },
+    value === '' ? h('option', { value: '', selected: true }, 'Choose…') : null,
     PRIORITIES.map((one) => h('option', { key: one, value: one, selected: one === value }, `P${one}`)),
   ),
 });

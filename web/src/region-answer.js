@@ -1,19 +1,13 @@
 // @ts-check
 /**
- * The named regions of a page (`[data-region]`): fetching a page of this service and reading the
- * regions out of its answer, and swapping a region of the page shown for the one of the same name
- * in an answer. Nothing else is read out of an answer, and an answer is read only when it is the
- * page of a live session: a sign-in page, an error page or a proxy's answer never reaches the page.
- *
- * What the scripts set on rendered markup that the server does not render survives a swap: the
- * rail's collapsed state and the open `<details>` the old region and the new one share by `id`.
+ * The named regions (`[data-region]`) of an answer: fetching a page of this service, judging what
+ * answered, and reading the regions out of it. An answer is read only when it is the page of a live
+ * session, and names the member whom the page shown was drawn for: a sign-in page, an error page, a
+ * proxy's answer or the page of somebody who signed in with the same browser since never reaches the page.
  */
 
 /** How long a page may take to answer, in milliseconds, when the caller does not say. */
 const DEFAULT_TIMEOUT_MS = 5000;
-
-/** The attributes a script sets on a region element, carried from the old region to the new one. */
-const CARRIED_ATTRIBUTES = Object.freeze(['data-collapsible', 'data-open']);
 
 /**
  * A node of a parsed answer, as far as the regions are read from it.
@@ -41,6 +35,8 @@ const CARRIED_ATTRIBUTES = Object.freeze(['data-collapsible', 'data-open']);
  * @property {number} [timeoutMs] the deadline, 5000 when absent
  * @property {string} [loginPath] the sign-in page's path: a redirect that lands there means the
  *   session ended
+ * @property {string} [member] whom the page shown was drawn for: an answer drawn for another means the
+ *   session ended, and one that names nobody cannot be shown
  * @property {typeof fetch} [fetchImpl]
  */
 
@@ -117,6 +113,16 @@ function pickRegions(parsed, names) {
 }
 
 /**
+ * Whom a parsed answer says it was drawn for; `null` when it names nobody.
+ * @param {ParsedAnswer<RegionNode>} parsed
+ * @returns {string | null}
+ */
+function memberOf(parsed) {
+  const [named] = Array.from(parsed.querySelectorAll('[data-member]'));
+  return named?.getAttribute('data-member') ?? null;
+}
+
+/**
  * Fetches a page of this service and returns the named regions of the answer, parsed by `parse`.
  * @template {RegionNode} E
  * @param {string} url same-origin address
@@ -126,7 +132,7 @@ function pickRegions(parsed, names) {
  * @returns {Promise<RegionsAnswerOf<E>>}
  */
 export async function requestRegions(url, names, parse, options = {}) {
-  const { signal: caller, timeoutMs = DEFAULT_TIMEOUT_MS, loginPath, fetchImpl = fetch } = options;
+  const { signal: caller, timeoutMs = DEFAULT_TIMEOUT_MS, loginPath, member, fetchImpl = fetch } = options;
   const deadline = AbortSignal.timeout(timeoutMs);
   try {
     const response = await fetchImpl(url, {
@@ -152,9 +158,14 @@ export async function requestRegions(url, names, parse, options = {}) {
     }
     const html = await response.text();
     caller?.throwIfAborted();
-    const regions = pickRegions(parse(html), names);
-    if (regions === null) {
-      console.error('yw: a page answered without a region it was asked for', url);
+    const parsed = parse(html);
+    const drawnFor = memberOf(parsed);
+    if (member !== undefined && drawnFor !== null && drawnFor !== member) {
+      return { kind: 'signed-out' };
+    }
+    const regions = pickRegions(parsed, names);
+    if (regions === null || (member !== undefined && drawnFor === null)) {
+      console.error('yw: a page answered without a region it was asked for, or without its member', url);
       return { kind: 'failed' };
     }
     return { kind: 'ok', regions };
@@ -187,91 +198,4 @@ export function fetchRegions(url, names, options = {}) {
   /** @type {(html: string) => ParsedAnswer<Element>} */
   const parse = options.parse ?? parseHtml;
   return requestRegions(url, names, parse, options);
-}
-
-/**
- * The region of a name inside `scope`, matched by the attribute's value, never by a selector built
- * from it.
- * @param {ParentNode} scope
- * @param {string} name
- * @returns {Element | null}
- */
-export function findRegion(scope, name) {
-  return Array.from(scope.querySelectorAll('[data-region]')).find((node) => node.getAttribute('data-region') === name)
-    ?? null;
-}
-
-/**
- * What a region shows that the scripts set: the values of its element's attributes (`null` for
- * one it lacks) and the ids of its open `<details>`.
- * @typedef {{ attrs: Record<string, string | null>, openDetails: string[] }} RegionState
- */
-
-/**
- * What a swap carries from the old region to the new one: the attributes the scripts set on a
- * region element, each with the old region's value or `null` for absent, and the ids of the open
- * `<details>`, once each.
- * @param {RegionState} old
- * @returns {RegionState}
- */
-export function carriedState(old) {
-  /** @type {Record<string, string | null>} */
-  const attrs = {};
-  for (const name of CARRIED_ATTRIBUTES) {
-    attrs[name] = old.attrs[name] ?? null;
-  }
-  return { attrs, openDetails: [...new Set(old.openDetails.filter((id) => id !== ''))] };
-}
-
-/**
- * Reads what a region shows that the scripts set.
- * @param {Element} region
- * @returns {RegionState}
- */
-function readState(region) {
-  /** @type {Record<string, string | null>} */
-  const attrs = {};
-  for (const name of region.getAttributeNames()) {
-    attrs[name] = region.getAttribute(name);
-  }
-  const openDetails = Array.from(region.querySelectorAll('details[id]'))
-    .filter((details) => details instanceof HTMLDetailsElement && details.open)
-    .map((details) => details.id);
-  return { attrs, openDetails };
-}
-
-/**
- * Applies a carried state to a region.
- * @param {Element} region
- * @param {RegionState} state
- * @returns {void}
- */
-function applyState(region, state) {
-  for (const [name, value] of Object.entries(state.attrs)) {
-    if (value === null) {
-      region.removeAttribute(name);
-    } else {
-      region.setAttribute(name, value);
-    }
-  }
-  const open = new Set(state.openDetails);
-  region.querySelectorAll('details[id]').forEach((details) => {
-    if (details instanceof HTMLDetailsElement && open.has(details.id)) {
-      details.open = true;
-    }
-  });
-}
-
-/**
- * Replaces `current` with a copy of `incoming` adopted into `current`'s document, carrying over
- * what the scripts set on the rendered markup; returns the new element.
- * @param {Element} current
- * @param {Element} incoming
- * @returns {Element}
- */
-export function swapRegion(current, incoming) {
-  const next = current.ownerDocument.importNode(incoming, true);
-  applyState(next, carriedState(readState(current)));
-  current.replaceWith(next);
-  return next;
 }

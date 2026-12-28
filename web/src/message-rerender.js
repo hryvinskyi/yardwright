@@ -33,7 +33,7 @@ const RENDERED_REGIONS = Object.freeze(['inspector']);
  * @property {HTMLElement} root the conversation
  * @property {AbortSignal} signal ends the replacement with the conversation
  * @property {{ now(): Date }} clock the time the copies' times are written against
- * @property {import('./regions.js').FetchRegions} [fetchRegions] reads the conversation's page again;
+ * @property {import('./region-answer.js').FetchRegions} [fetchRegions] reads the conversation's page again;
  *   without it, messages stay as appended
  * @property {import('./readable-address.js').PageAddress} [address] the address the page is read from
  */

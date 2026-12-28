@@ -6,6 +6,7 @@
 {% call looks::scheme(look) %}{% endcall %}
 <title>Session ended · Yardwright</title>
 <link rel="stylesheet" href="/ui/static/{{ assets }}/yw.css">
+<script type="module" src="/ui/static/{{ assets }}/session-ended.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -18,13 +19,13 @@
     <a href="/ui/areas">Areas</a>
     <a href="/ui/inbox">Inbox</a>
   </nav>
-  <div class="account"><a href="/ui/login">Sign in</a></div>
+  <div class="account"><a href="{{ sign_in }}"{% if leads_back %} data-sign-in{% endif %}>Sign in</a></div>
 </header>
 <main id="main" class="notice-page">
 <div class="banner banner--danger" role="alert">
   <span class="banner__icon" aria-hidden="true">▲</span>
   <p class="banner__text">Your session ended — sign in again</p>
-  <a class="banner__action" href="/ui/login">Sign in</a>
+  <a class="banner__action" href="{{ sign_in }}"{% if leads_back %} data-sign-in{% endif %}>Sign in</a>
 </div>
 </main>
 </body>

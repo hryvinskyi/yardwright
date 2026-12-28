@@ -4,19 +4,21 @@
 
 use std::path::{Path, PathBuf};
 
-use yw_client::api::Item;
+use yw_client::api::{Item, ItemDetail};
 use yw_client::git_dirs::GitDirs;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::Pipeline;
-use yw_run_local::{GhForge, PipelineChoice, Pipelines, Programs, RunFile, RunSettings, Trees};
+use yw_run_local::{
+    GhForge, NotBeside, PipelineChoice, Pipelines, Programs, RunFile, RunSettings, TreeError, Trees,
+};
 
 use super::super::agents::{Proofs, Unusable, programs};
-use super::super::diagnostics::{chosen, pipelines, require_pool, usable_file};
 use super::super::journal::record::Destination;
 use super::super::pipelines::{Descriptions, Offer, Rows};
 use super::super::reconcile::named_issue;
+use super::super::settings::{chosen, own_template, pipelines, require_pool, usable_file};
 use super::destination::{GH, destination};
 use super::layout::runs_root;
 use crate::context::Context;
@@ -77,7 +79,9 @@ impl Means {
         let (dirs, checkout) = checkout_here(ctx)?;
         let file = usable_file(&dirs)?;
         let pipelines = pipelines(&dirs, &file)?.clone();
+        let own_template = own_template(&dirs, &file)?;
         let mut settings = chosen(file, profile)?;
+        settings.own_template = own_template;
         require_pool(&dirs, settings.worktree)?;
         let descriptions = Descriptions::of(&dirs);
         let follows = match pipelines.choice(pipeline) {
@@ -93,8 +97,16 @@ impl Means {
         let trees = Trees::new(&checkout, &runs_root(&checkout));
         if let Some(base) = base {
             settings.base = trees.beside(&settings.base, base).map_err(|error| {
-                Failure::config("unreadable_remotes", sentence(&error.to_string()))
-                    .telling(sentence(error.diagnostic()))
+                let why = sentence(&error.to_string());
+                let TreeError::NotBeside(not_beside) = &error else {
+                    let unreadable = Failure::config("unreadable_remotes", why);
+                    return unreadable.telling(sentence(error.diagnostic()));
+                };
+                let code = match not_beside {
+                    NotBeside::OtherRemote { .. } => "base_of_another_remote",
+                    NotBeside::NoBranch(_) => "base_is_no_branch",
+                };
+                Failure::config(code, why)
             })?;
         }
         let destination = destination(&trees, &settings)?;
@@ -122,15 +134,15 @@ impl Followed {
 }
 
 impl Follows {
-    /// The pipeline of a run of `item` with these `settings`. The forge is asked for the labels of the
-    /// item only where they decide.
+    /// The pipeline of a run of the item of `detail` with these `settings`. Its labels are those it has
+    /// in yw and those of its issue; the forge is asked for the latter only where they can still decide.
     ///
     /// # Errors
     /// A [`Failure`] when the labels cannot be read, when no run can follow the pipeline they lead to,
     /// and when a program for it cannot be used.
     pub(super) async fn of(
         self,
-        item: &Item,
+        detail: &ItemDetail,
         checkout: &Path,
         settings: &RunSettings,
         ctx: &Context,
@@ -141,17 +153,31 @@ impl Follows {
                 pipelines,
                 descriptions,
             } => {
-                let labels = labels(item, checkout).await?;
-                let name = pipelines.by_labels(&labels);
+                let mut labels = labels_in_yw(detail);
+                let name = if let Some(settled) = pipelines.settled_by(&labels) {
+                    settled
+                } else {
+                    labels.extend(labels_of_issue(&detail.item, checkout).await?);
+                    pipelines.by_labels(&labels)
+                };
                 Followed::by(&name, &descriptions, settings, ctx)
             }
         }
     }
 }
 
+/// The labels the item has in yw.
+fn labels_in_yw(detail: &ItemDetail) -> Vec<String> {
+    let context = detail.context.iter();
+    context
+        .flat_map(|context| &context.labels)
+        .map(ToString::to_string)
+        .collect()
+}
+
 /// The labels of the item's issue, read as the person signed in to `gh`; none for an item without
 /// one.
-async fn labels(item: &Item, checkout: &Path) -> Result<Vec<String>, Failure> {
+async fn labels_of_issue(item: &Item, checkout: &Path) -> Result<Vec<String>, Failure> {
     let Some(reference) = &item.external_ref else {
         return Ok(Vec::new());
     };
@@ -173,11 +199,11 @@ async fn labels(item: &Item, checkout: &Path) -> Result<Vec<String>, Failure> {
     Err(Failure::refused(
         "issue_labels_unread",
         format!(
-            "The run of work item #{id} was not started: the labels of {reference} choose its pipeline and could not be read: {why}. To start it without asking GitHub, name the pipeline: yw run {id} --pipeline <name>."
+            "The run of work item #{id} was not started: the labels of {reference} can choose its pipeline and could not be read: {why}. To start it without asking GitHub, name the pipeline: yw run {id} --pipeline <name>."
         ),
     )
     .telling(format!(
-        "The labels of {reference} choose the pipeline of a run of #{id} and could not be read from GitHub, so the run was not started."
+        "The labels of {reference} can choose the pipeline of a run of #{id} and could not be read from GitHub, so the run was not started."
     )))
 }
 
@@ -201,6 +227,7 @@ pub(in crate::commands::run) fn ready(ctx: &Context) -> Result<Ready, Failure> {
     let file = usable_file(&dirs)?;
     require_pool(&dirs, file.settings.worktree)?;
     let led = pipelines(&dirs, &file)?;
+    own_template(&dirs, &file)?;
     let offer = Offer::of(&dirs, led);
     let mut proofs = Proofs::default();
     if let Some(why) = refused(&file, |settings| {

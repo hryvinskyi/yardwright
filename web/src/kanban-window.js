@@ -6,7 +6,7 @@
 
 import { columnName } from './kanban-columns.js';
 import { useCloseBeside } from './kanban-beside.js';
-import { sendAtOnce } from './kanban-form-sending.js';
+import { pressSends } from './kanban-form-sending.js';
 import { ItemBody } from './kanban-item-body.js';
 import { Outside, Priority, Reference } from './kanban-parts.js';
 import { SessionView } from './kanban-session.js';
@@ -36,7 +36,7 @@ const Follow = ({ kanban, item: { id, ticket, following } }) => h('button', {
   type: 'button',
   class: 'mini',
   title: following ? 'What others do to it is in your News. Press to follow it no longer.' : 'See in your News what others do to it.',
-  onClick: () => sendAtOnce({ kanban, ask: following ? 'unfollow' : 'follow', subject: { id, label: ticket.label } }),
+  ...pressSends({ kanban, ask: following ? 'unfollow' : 'follow', subject: { id, label: ticket.label } }),
 }, following ? 'Following' : 'Follow');
 
 /** What the window says when it has no item to show. */

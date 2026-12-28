@@ -53,6 +53,32 @@ impl Page {
         self.text[start..end].to_owned()
     }
 
+    /// The hidden fields of the first form of the page that is sent to `action`, as names and values.
+    pub(crate) fn hidden_fields(&self, action: &str) -> Vec<(&str, &str)> {
+        let (_, form) = self
+            .text
+            .split_once(&format!(r#" action="{action}""#))
+            .unwrap_or_else(|| panic!("no form to {action} in {}", self.text));
+        let (form, _) = form.split_once("</form>").unwrap();
+        form.split(r#"<input type="hidden" name=""#)
+            .skip(1)
+            .map(|input| {
+                let (name, rest) = input.split_once('"').unwrap();
+                let (_, value) = rest.split_once(r#"value=""#).unwrap();
+                (name, value.split_once('"').unwrap().0)
+            })
+            .collect()
+    }
+
+    /// The member the page says it was drawn for.
+    pub(crate) fn member(&self) -> &str {
+        let (_, after) = self
+            .text
+            .split_once(r#" data-member=""#)
+            .unwrap_or_else(|| panic!("no member in {}", self.text));
+        after.split_once('"').unwrap().0
+    }
+
     /// What the entry of the screen at `path` says in the rail's navigation, as markup.
     pub(crate) fn entry(&self, path: &str) -> &str {
         self.entry_link(path).1
@@ -188,14 +214,19 @@ impl Browser {
 
 /// Renders the sign-in form and posts `token` with the form's cookie; answers the post's answer.
 pub(crate) async fn post_sign_in(world: &World, token: &str) -> Page {
-    let shown = fetch(world, Method::GET, "/ui/login", None, None).await;
+    post_sign_in_at(world, "/ui/login", token).await
+}
+
+/// As [`post_sign_in`], with the form at `address`: it names no other place to post to.
+pub(crate) async fn post_sign_in_at(world: &World, address: &str, token: &str) -> Page {
+    let shown = fetch(world, Method::GET, address, None, None).await;
     assert_eq!(shown.status, StatusCode::OK);
     let nonce = shown.set_cookie(LOGIN_COOKIE).unwrap();
     assert_eq!(shown.form_token(), nonce);
     fetch(
         world,
         Method::POST,
-        "/ui/login",
+        address,
         Some(&format!("{LOGIN_COOKIE}={nonce}")),
         Some(form(&[("csrf", &nonce), ("token", token)])),
     )

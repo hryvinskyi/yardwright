@@ -1,16 +1,20 @@
 //! The rows the store keeps of work items, and what is computed of them.
 
 use async_trait::async_trait;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use time::OffsetDateTime;
 use yw_domain::event::Event;
 use yw_domain::ids::{EventId, HoldId, ItemId, MemberId, ProjectId};
 use yw_domain::item::{ExternalRef, Hold, ItemState, ItemStatus, Link, Stage};
+use yw_domain::label::LabelName;
+use yw_domain::review::PrRef;
 
 use super::store::StoreResult;
-use crate::item_facts::ComputedLinks;
+use crate::item_facts::{ComputedLinks, ReportedPr};
 use crate::records::{
-    GivenEvidence, ItemFilter, ItemRecord, QueueFilter, QueuePosition, QueuedItem, SourceKey,
+    GivenEvidence, ItemFilter, ItemRecord, KeptQa, QueueFilter, QueuePosition, QueuedItem,
+    SourceKey,
 };
 
 /// Work items.
@@ -64,8 +68,8 @@ pub trait ItemAggregateRows: Send {
         id: ItemId,
     ) -> StoreResult<Option<ItemState>>;
     /// Stores what `state` holds over the stored item of its id: its fields, status, rank and
-    /// stage, and its holds — a hold it no longer holds goes, a new one is added, and one whose kind
-    /// changed waits for what its kind now names. Its reference, repository, creation, tracker facts
+    /// stage, what the last check of its work came to, and its holds — a hold it no longer holds goes,
+    /// a new one is added, and one whose kind changed waits for what its kind now names. Its reference, repository, creation, tracker facts
     /// and evidence are left as they are.
     async fn save_item_state(&mut self, project: ProjectId, state: &ItemState) -> StoreResult<()>;
     /// The stage of the item of this id.
@@ -77,6 +81,15 @@ pub trait ItemAggregateRows: Send {
         id: ItemId,
         stage: Stage,
     ) -> StoreResult<()>;
+    /// Marks that the item went back to work after its last check, when it had one.
+    async fn mark_qa_went_back(&mut self, project: ProjectId, id: ItemId) -> StoreResult<()>;
+    /// What the last check of each of these items came to, for those that had one, with the hold it
+    /// left while that stands.
+    async fn qa_outcomes_of(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, KeptQa>>;
     /// Every item of the project in queue order (by rank, then id), with its priority and status.
     async fn queue(&mut self, project: ProjectId) -> StoreResult<Vec<QueuedItem>>;
     /// The items holding a hold that waits for `item`, ordered by id, each once.
@@ -193,10 +206,32 @@ pub trait ItemAggregateRows: Send {
 /// what it holds; nothing of it is stored on the item.
 #[async_trait]
 pub trait ItemFacts: Send {
-    /// The item's pull requests as the events that name it report them
+    /// The pull requests of each of these items as the events that name it report them
     /// ([`crate::item_facts::pull_requests`] over its events of the kinds
-    /// [`crate::item_facts::PULL_REQUEST_EVENTS`] names, oldest first), and the footprints of its
-    /// claim's branches, ordered by repository.
+    /// [`crate::item_facts::PULL_REQUEST_EVENTS`] names, oldest first), for those that have any.
+    async fn pull_requests_of(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, Vec<ReportedPr>>>;
+    /// When each of these items last changed: the time of the newest event that names it among those
+    /// kept for good ([`EventKind::kept`](yw_domain::event::EventKind::kept)), for those that have one.
+    async fn last_changes_of(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, OffsetDateTime>>;
+    /// The labels of each of these items, for those that have any.
+    async fn labels_of(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, BTreeSet<LabelName>>>;
+    /// Whether `pr` is a pull request of one of the project's items, as
+    /// [`pull_requests_of`](Self::pull_requests_of) reads them.
+    async fn is_an_items_pull(&mut self, project: ProjectId, pr: &PrRef) -> StoreResult<bool>;
+    /// The item's pull requests, as [`pull_requests_of`](Self::pull_requests_of) reads them, and the
+    /// footprints of its claim's branches, ordered by repository.
     async fn computed_links(
         &mut self,
         project: ProjectId,

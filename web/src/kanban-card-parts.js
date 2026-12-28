@@ -1,16 +1,21 @@
 // @ts-check
 /**
  * What a card of the board and a row of the list have in common: the title that opens its window,
- * what the card says of itself, what it is part of, and the button of its menu.
+ * what the card says of itself, what it is part of, the box that marks it, and the button of its menu.
  */
 
 import { ageText } from './age-text.js';
+import { plural } from './amount-text.js';
 import { isPlainClick } from './inspect-input.js';
 import { addressOf } from './kanban-filter.js';
 import { CardMenu } from './kanban-menu.js';
+import { RUNS, placesIn } from './kanban-focus.js';
+import { canBeMarked } from './kanban-marks.js';
 import { decision, hasRun, reasonText, workLabel } from './kanban-card-work.js';
+import { qaHold } from './kanban-qa.js';
 import { orderLine, orderOn } from './kanban-orders.js';
-import { Amount, Anchor, Avatar, Icon, RunFacts, StateLabel, plural } from './kanban-parts.js';
+import { Amount, Anchor, Avatar, Hidden, Icon, RunFacts, StateLabel } from './kanban-parts.js';
+import { pullWords } from './kanban-pulls.js';
 import { SILENT, UNDECIDED, stateLabel } from './kanban-runs.js';
 import { h } from './preact.js';
 
@@ -33,24 +38,62 @@ export const PAGE = 20;
  * @property {boolean} writable
  * @property {import('./kanban-control.js').Known} control
  * @property {number | null} opened the item whose window is open
+ * @property {ReadonlySet<number>} marked the items marked to do one thing with
  * @property {OpenMenu | null} menu
  * @property {(menu: OpenMenu | null) => void} setMenu
  * @property {import('./kanban-menu.js').MenuActions} actions
+ * @property {boolean} runDetails whether the cards say where a run stands and how much it changed
  * @property {Date} now
  */
 
 /**
- * What a card says of itself, by what matters most where it stands. What one line says already is not
- * said again: that it is silent, that the viewer has to answer, or what a person has to decide.
- * @param {{ card: Card, control: import('./kanban-control.js').Known, now: Date }} props
+ * The pull request the work of a card stands in, and how many more there are.
+ * @param {{ pulls: readonly import('./kanban-pulls.js').Pull[] }} props
  */
-export function Meta({ card, control, now }) {
-  const { claim, done, run } = card;
+function Pulls({ pulls }) {
+  const words = pullWords(pulls);
+  if (words === null) {
+    return null;
+  }
+  const { link, repository, number, state, others } = words;
+  return h(
+    'span',
+    { class: 'card__pulls' },
+    h(Anchor, {
+      link,
+      open: null,
+      title: `Pull request ${repository}${number}, ${state}`,
+      children: [
+        h(Hidden, { children: `Pull request ${repository}` }),
+        number,
+        link.outside ? h('span', { 'aria-hidden': 'true' }, ' ↗') : null,
+        h(Hidden, { children: `, ${state}` }),
+      ],
+    }),
+    others.length === 0
+      ? null
+      : h(
+        'span',
+        { title: others.join('\n') },
+        h('span', { 'aria-hidden': 'true' }, `+${others.length}`),
+        h(Hidden, { children: ` and ${others.join(', and ')}` }),
+      ),
+  );
+}
+
+/**
+ * What a card says of itself, by what matters most where it stands. What one line says already is not
+ * said again: that it is silent, that the viewer has to answer, what a person has to decide, or what the
+ * last check came to.
+ * @param {Pick<CardDrawing, 'control' | 'runDetails' | 'now'> & { card: Card }} props
+ */
+export function Meta({ card, control, runDetails, now }) {
+  const { claim, done, run, qa } = card;
   const order = orderOn(card, control);
   const holder = claim?.holder ?? run?.runner?.holder ?? null;
   const work = hasRun(card) ? workLabel(card) : null;
   const asked = work === stateLabel('waiting_for_answer');
-  const decided = work === UNDECIDED ? decision(card) : null;
+  const decided = work === UNDECIDED || qaHold(card) !== null ? decision(card) : null;
   const first = card.reasons.find((reason) => (decided === null
     ? !(asked && reason.kind === 'hold' && reason.question)
     : reason.kind === 'hold' && reason.hold === decided));
@@ -59,8 +102,10 @@ export function Meta({ card, control, now }) {
     card.question ? h('span', { class: 'tag tag--warn' }, 'Waits for your answer') : null,
     claim?.silent === true ? h(StateLabel, { label: SILENT }) : null,
     work === null || work === SILENT || work === UNDECIDED || answers ? null : h(StateLabel, { label: work }),
-    run === null || answers ? null : h(RunFacts, { run: run.standing }),
-    run === null || run.changed === null || run.changed.files === 0 || answers ? null : h('span', {}, plural(run.changed.files, 'file'), ' ', h(Amount, run.changed)),
+    qa === null || qa.label === work ? null : h(StateLabel, { label: qa.label }),
+    run === null || answers || !runDetails ? null : h(RunFacts, { run: run.standing }),
+    run === null || !runDetails || run.changed === null || run.changed.files === 0 || answers ? null : h('span', {}, plural(run.changed.files, 'file'), ' ', h(Amount, run.changed)),
+    h(Pulls, { pulls: card.pulls }),
     order === null ? null : h(StateLabel, { label: orderLine(order, control).label }),
     card.closedInTracker ? h('span', { class: 'tag tag--bad' }, 'Closed in the tracker') : null,
     first === undefined || card.question ? null : h('span', { class: 'card__why' }, `It ${reasonText(first)}`),
@@ -83,7 +128,7 @@ export function Meta({ card, control, now }) {
  *   about: string,
  *   class: string,
  *   children: import('./kanban-parts.js').Children,
- * }} props `about` is the id of the element that says the rest of the card
+ * }} props `about` names the elements that say the rest of the card, by id
  */
 export const TitleLink = ({ card, kanban, row, about, class: drawn, children }) => h('a', {
   class: drawn,
@@ -116,6 +161,37 @@ export const PartOf = ({ parent, open }) => (parent === null
  * @returns {OpenMenu | null}
  */
 export const menuOf = ({ id }, row, { menu, opened }) => (menu?.id === id && menu.row === row && opened === null ? menu : null);
+
+/**
+ * The box that marks a card, for a member who may change something. Pressed with Shift it marks the cards
+ * from the last one marked to this one, when both stand in one column or in the list.
+ * @param {CardDrawing & { card: Card, row?: string }} props
+ */
+export const MarkBox = ({ card, row = '', kanban, writable, marked }) => (!writable || !canBeMarked(card) ? null : h('input', {
+  type: 'checkbox',
+  class: 'card__mark',
+  'aria-label': `Mark ${card.ticket.label}`,
+  checked: marked.has(card.id),
+  // Shift held with a press selects the text up to it.
+  onMouseDown: (/** @type {MouseEvent} */ event) => {
+    if (event.shiftKey) {
+      event.preventDefault();
+    }
+  },
+  onClick: (/** @type {MouseEvent} */ event) => {
+    const { currentTarget: box, shiftKey } = event;
+    const run = box instanceof HTMLElement ? box.closest(RUNS) : null;
+    const place = { key: row || String(card.id), id: card.id };
+    if (box instanceof HTMLElement) {
+      box.focus();
+    }
+    if (shiftKey && run !== null) {
+      kanban.markTo(placesIn(run), place.key);
+    } else {
+      kanban.mark(place);
+    }
+  },
+}));
 
 /**
  * The button of a card's menu, for a member who may change something.

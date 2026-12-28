@@ -12,7 +12,7 @@ import { openItem, part, windowOf } from './item-window.js';
 import { moveProjects } from './move-project.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { claimFrom, describeItem, foundFor, importItems, runOn } from './yw-api.js';
+import { claimFrom, describeItem, foundFor, importItems, putUnder, runOn } from './yw-api.js';
 
 /** The story of the change that is on bob's pull request in the seeded project. @type {import('./yw-api.js').RunStory} */
 const STORY = {
@@ -103,16 +103,24 @@ test('a message written in the window of an item reaches its holder’s Inbox an
 
 test('a project that can only be read shows the item and offers to change nothing', async ({ page, yw }) => {
   const seeded = await seedWidgets(yw);
-  await importItems(yw.url, yw.adminToken, [{ ref: 'gh:acme/widgets#4', title: 'Export orders' }]);
+  const parts = await importItems(yw.url, yw.adminToken, [{ ref: 'gh:acme/widgets#4', title: 'Export orders' }, { ref: 'gh:acme/widgets#5', title: 'Round the tax' }]);
+  for (const one of parts) {
+    await putUnder(yw.url, yw.adminToken, one, seeded.review);
+  }
   moveProjects(yw.database);
   await openItem(page, yw, seeded.review);
   const sheet = windowOf(page, 'widgets#2');
   await expect(part(sheet, 'Pull requests')).toContainText('widgets#12');
+  await expect(part(sheet, 'Subtasks').getByRole('listitem')).toHaveCount(2);
   await expect(sheet.getByRole('button')).toHaveText(['Copy link', '×']);
   await sheet.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('link', { name: 'List', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Export orders' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Actions for/ })).toHaveCount(0);
+  await page.getByLabel('Order the cards').selectOption('Title A to Z');
+  await expect(page.getByRole('button', { name: 'Show', exact: true })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Find a card' }).fill('orders');
+  await expect(page.locator('[data-card]')).toHaveText([/Export orders/]);
 
   await page.getByRole('link', { name: 'Export orders' }).focus();
   await page.keyboard.press('ControlOrMeta+k');

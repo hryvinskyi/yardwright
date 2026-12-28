@@ -32,6 +32,11 @@ INSERT INTO item_holds (project_id, id, item_id, kind, text, set_by, set_at, sou
     ({p}, ~61, ~53, '{"kind":"until_item","item":~51}', 'After the sort', ~11, 1020, 'key-61'),
     ({p}, ~63, ~53, '{"kind":"needs_person"}', 'Which order?', ~11, 1020,
         char(31) || printf('run-question:%d:%d:r-archive:1', ~11, ~53));
+INSERT INTO item_qa VALUES
+    ({p}, ~51, 'blocked', '3f2a91c', 'Two pages, one order', 'Which order?', ~63, ~12, 1021, 1),
+    ({p}, ~52, 'passed', NULL, 'The totals agree', NULL, NULL, ~11, 1022, 0);
+INSERT INTO labels VALUES ({p}, 'bug', 'red'), ({p}, 'needs design', 'gray');
+INSERT INTO item_labels VALUES ({p}, ~51, 'needs design'), ({p}, ~51, 'bug'), ({p}, ~52, 'bug');
 INSERT INTO item_notes VALUES
     ({p}, ~62, ~51, ~11, 1021, 'Seen on two pages', 1, 'key-62', 'carol', 1025);
 INSERT INTO note_reactions VALUES
@@ -96,6 +101,9 @@ INSERT INTO item_followers VALUES
     ({p}, ~12, ~51, 0, NULL);
 INSERT INTO news_read VALUES ({p}, ~11, ~1);
 INSERT INTO news_opened VALUES ({p}, ~11, ~2);
+INSERT INTO saved_texts VALUES
+    ({p}, ~11, 'bug-report', 'Steps, expected, actual'),
+    ({p}, ~12, 'tests', 'Say which tests you ran.');
 INSERT INTO footprints VALUES
     ({p}, ~51, 'acme/widgets', 'sort', 'main', 'abc1', 1080, 1, 2, '{"files":2}', 3, 1);
 INSERT INTO footprint_paths VALUES
@@ -121,11 +129,13 @@ INSERT INTO worktree_holds VALUES
 INSERT INTO runs VALUES
     ({p}, 'r-0123456789ab', ~11, 4, 'failed', 1, 2, 3, 4, 'The disk is full', 1102, 1103, 1104, 1, 2,
         1, 'fedcba9876543210fedcba9876543210', 'desktop',
-        '{"fixes":4}', '{"title":"Round the bill"}', '{"name":"bug"}');
+        '{"fixes":4}', '{"title":"Round the bill"}', '{"name":"bug"}', 3);
+INSERT INTO run_marks VALUES
+    ({p}, 'r-0123456789ab', 'The first try', 'Ask Bob about the fee.', 1, 3, 2);
 INSERT INTO run_listeners VALUES
     ({p}, ~11, '0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210', 'desktop',
         'default', 3, '["r-0123456789ab"]', 1107, '["forge_tool"]',
-        '{"usual":{"unready":"None is installed"},"profiles":{}}', '{"plan":"unfit"}');
+        '{"usual":{"unready":"None is installed"},"profiles":{}}', '{"plan":"unfit"}', 1);
 INSERT INTO run_orders VALUES
     (~1, {p}, ~11, '0123456789abcdef0123456789abcdef', 'desktop', 'stop', NULL, 'r-0123456789ab',
         '[]', NULL, 1108, NULL, NULL, NULL, NULL, NULL, NULL, NULL);

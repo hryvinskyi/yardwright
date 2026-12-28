@@ -12,6 +12,7 @@ mod forge_rows;
 mod grants;
 mod ingest_rows;
 mod items;
+mod labels;
 mod members;
 mod news;
 mod notes;
@@ -22,11 +23,14 @@ mod projects;
 mod radar;
 mod reports;
 mod run_changes;
+mod run_list;
+mod run_marks;
 mod run_orders;
 mod run_pictures;
 mod run_rows;
 mod run_steps;
 mod run_words;
+mod saved_texts;
 mod search;
 mod sessions;
 mod slots;
@@ -54,6 +58,7 @@ pub use forge_rows::{
 pub use grants::{AskedGrantRows, GrantRows};
 pub use ingest_rows::{DeploymentProgress, MergedPull, SeenDeployment, TrackerIngestRows};
 pub use items::{ItemAggregateRows, ItemFacts, ItemRows};
+pub use labels::LabelRows;
 pub use members::{MemberRows, TokenRows, UiSessionRows};
 pub use news::NewsRows;
 pub use notes::NoteRows;
@@ -67,11 +72,14 @@ pub use projects::{ProjectRows, SettingsRows};
 pub use radar::RadarRows;
 pub use reports::ReportRows;
 pub use run_changes::RunChangeRows;
+pub use run_list::RunListRows;
+pub use run_marks::RunMarkRows;
 pub use run_orders::RunOrderRows;
 pub use run_pictures::{PictureStand, PictureStands, RunPictureRows};
 pub use run_rows::RunRows;
 pub use run_steps::{RunStepRows, StepPage, StepsOf};
 pub use run_words::RunWordRows;
+pub use saved_texts::SavedTextRows;
 pub use search::{
     EmbedError, Embedder, IndexedText, ItemIndexRows, ItemScope, ItemSimilarity, Meaning, ModelId,
     ModelIdError, SimilarItem, SimilarTo, SimilarityError, TextRole, Vector, VectorError,

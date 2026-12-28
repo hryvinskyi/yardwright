@@ -1,5 +1,5 @@
-//! `GET /v1/items`, `POST /v1/items`, `PUT /v1/items` and `GET /v1/items/{id}`: finding, creating,
-//! importing and showing work items. Paths address an item by its local id only; a reference
+//! `GET /v1/items`, `POST /v1/items` and `GET /v1/items/{id}`: finding, creating and showing work
+//! items. Paths address an item by its local id only; a reference
 //! travels in the query string or the body, since it holds `/` and `#`.
 
 use std::collections::BTreeSet;
@@ -17,21 +17,20 @@ use yw_app::paging::QueueCursor;
 use yw_app::records::SourceKey;
 use yw_app::use_cases::{
     Answered, CreateItemInput, CreateOutcome, ItemContextInput, ItemListQuery, ItemQuery,
-    SimilarityCheck, UpsertReport,
+    SimilarityCheck,
 };
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
-use yw_domain::import::{
-    EdgeRefused, ImportBatch, ItemChange, Listing, PlannedItem, RefusedEdge, ReportedItem,
-};
 use yw_domain::item::{
-    ChangeReason, ExternalRef, HintDropped, ItemStatus, Priority, Severity, SimilarAnswer,
-    SourceId, SourceStatus, Stage, Summary, Title,
+    ChangeReason, ExternalRef, ItemStatus, Priority, Severity, SimilarAnswer, Stage, Summary, Title,
 };
+use yw_domain::label::{LabelFilter, LabelName};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::{item_in_body, item_in_path, parse, parse_required, record_id_text};
+use crate::fields::{
+    item_in_body, item_in_path, label_names, parse, parse_required, record_id_text,
+};
 use crate::http::AppState;
 use crate::routes::item_work::sending_key;
 use crate::routes::pages::{asked, fitted};
@@ -51,6 +50,7 @@ pub struct ListQuery {
     held: Option<String>,
     published: Option<String>,
     parent: Option<String>,
+    label: Option<String>,
     #[serde(rename = "ref")]
     external_ref: Option<String>,
     limit: Option<String>,
@@ -71,6 +71,7 @@ impl ListQuery {
                 &self.held,
                 &self.published,
                 &self.parent,
+                &self.label,
             ]
             .iter()
             .any(|given| given.is_some())
@@ -90,8 +91,9 @@ struct ItemsAnswer {
 /// comma-separated), `status` (`open`, `claimed`, `done`, `dropped`), `module`, `severity`,
 /// `holder` (a handle; one no member has matches nothing), `held` (`true` or `false`), `published`
 /// (`true` for the items whose reference names an issue of a repository the tracker settings list,
-/// `false` for the others; in a project with no tracker no item is published) and `parent` (the
-/// local id of the item they are part of). A page never holds more than 16 KiB; one that would
+/// `false` for the others; in a project with no tracker no item is published), `parent` (the
+/// local id of the item they are part of) and `label` (one or several, comma-separated: the items that
+/// have any of them, and with `none` among them those that have no label). A page never holds more than 16 KiB; one that would
 /// holds fewer items and says `shrunk: true`.
 ///
 /// # Errors
@@ -174,6 +176,11 @@ pub async fn list(
             .as_deref()
             .map(|text| parse("parent", text, record_id_text).map(ItemId))
             .transpose()?,
+        labels: query
+            .label
+            .as_deref()
+            .map(|text| parse("label", text, LabelFilter::parse))
+            .transpose()?,
     };
     let page = asked(
         query.limit.as_deref(),
@@ -233,6 +240,7 @@ pub struct CreateBody {
     key: Option<String>,
     repo: Option<String>,
     parent: Option<u64>,
+    labels: Option<Vec<String>>,
     publish: Option<bool>,
     answers: Option<Vec<AnswerBody>>,
     check_similar: Option<bool>,
@@ -268,6 +276,8 @@ struct CreatedAnswer {
     outcome: &'static str,
     /// The item it is part of. One that was found keeps what it was part of, whatever was asked.
     parent: Option<ItemId>,
+    /// Its labels. One that was found keeps those it had, whatever was asked.
+    labels: BTreeSet<LabelName>,
     /// The issue the creation published the item in, or `pending` when its opening is left to
     /// the worker; left out when the creation publishes nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -277,7 +287,7 @@ struct CreatedAnswer {
 /// Creates a work item, or answers the one its reference or a key already names: `201` with
 /// `created: true` when this call created it, `200` with `created: false` when it existed. An item
 /// without `ref` is local. Its priority places it in the queue; its module, environment and work
-/// type are names the project's settings list; `repo` names the listed repository it belongs to;
+/// type are names the project's settings list, and its `labels` names of the project's labels; `repo` names the listed repository it belongs to;
 /// `parent` the item it is part of; `publish: true` asks for it to be published in the tracker at
 /// once; `key` names the sending, so that one repeated after a lost answer creates nothing more. Only an admin gives an `import_key`, or `check_similar: false` with a `reason`.
 ///
@@ -297,9 +307,10 @@ struct CreatedAnswer {
 /// # Errors
 /// `invalid_json` for a field the body does not take; `invalid_request` naming a missing or invalid
 /// field, or a skipped check without its reason; `not_found` for a `parent` that is no item of the
-/// project; `forbidden` for an import key or a skipped check from a member who is not an admin;
+/// project; `forbidden` for an import key or a skipped check from a member who is not an admin, and
+/// for labels from an integration;
 /// `similar_items_need_answers` (`409`) naming the similar open items unanswered; `unknown_module`,
-/// `unknown_environment` or `unknown_work_type`; `tracker_token_missing` (`409`) when the item is
+/// `unknown_environment`, `unknown_work_type` or `unknown_label`; `tracker_token_missing` (`409`) when the item is
 /// published at once and the caller has no usable GitHub token; `tracker_unavailable` (`503`) while
 /// the caller's token is paused; the answer for the use case's refusal (`unlisted_repository`,
 /// `repository_differs_from_ref`) or failure.
@@ -344,6 +355,7 @@ pub async fn create(
         .parent
         .map(|number| item_in_body("parent", Some(number)))
         .transpose()?;
+    input.labels = label_names("labels", &body.labels.unwrap_or_default())?;
     input.publish = body.publish.unwrap_or(false);
     input.answers = body
         .answers
@@ -372,6 +384,7 @@ pub async fn create(
     let answer = CreatedAnswer {
         created: created.created(),
         parent: created.parent,
+        labels: created.labels,
         issue: created.issue.as_ref().map(IssueView::of),
         item: ItemView::of(created.item),
         outcome,
@@ -379,232 +392,10 @@ pub async fn create(
     Ok(reply(status, &answer))
 }
 
-/// The body of `PUT /v1/items`: a batch of an importer.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UpsertBody {
-    source: Option<String>,
-    complete: Option<bool>,
-    items: Option<Vec<ReportedBody>>,
-}
-
-/// One item of a batch.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ReportedBody {
-    #[serde(rename = "ref")]
-    external_ref: Option<String>,
-    title: Option<String>,
-    closed: Option<bool>,
-    blocker: Option<bool>,
-    areas_hint: Option<Vec<String>>,
-    priority: Option<u8>,
-    source_status: Option<String>,
-    blocked_by: Option<Vec<String>>,
-}
-
-impl ReportedBody {
-    /// The item as the domain reads it, each refusal naming the field at fault by its place in the
-    /// batch.
-    fn reported(self, n: usize) -> Result<ReportedItem, ApiError> {
-        let field = |name: &str| format!("items[{n}].{name}");
-        let reference = parse_required(
-            &field("ref"),
-            self.external_ref.as_deref(),
-            ExternalRef::parse,
-        )?;
-        let title = parse_required(&field("title"), self.title.as_deref(), Title::parse)?;
-        let listing = if self.blocker.unwrap_or(false) {
-            None
-        } else {
-            Some(Listing {
-                areas_hint: self.areas_hint.unwrap_or_default(),
-                priority: self
-                    .priority
-                    .map(|number| {
-                        Priority::new(number)
-                            .map_err(|reason| ApiError::invalid_field(&field("priority"), &reason))
-                    })
-                    .transpose()?
-                    .unwrap_or_default(),
-                source_status: self
-                    .source_status
-                    .as_deref()
-                    .map(|text| parse(&field("source_status"), text, SourceStatus::parse))
-                    .transpose()?,
-                blocked_by: self
-                    .blocked_by
-                    .unwrap_or_default()
-                    .iter()
-                    .enumerate()
-                    .map(|(m, text)| {
-                        parse(
-                            &format!("items[{n}].blocked_by[{m}]"),
-                            text,
-                            ExternalRef::parse,
-                        )
-                    })
-                    .collect::<Result<_, _>>()?,
-            })
-        };
-        Ok(ReportedItem {
-            reference,
-            title,
-            closed: self.closed.unwrap_or(false),
-            listing,
-        })
-    }
-}
-
-#[derive(Serialize)]
-struct UpsertAnswer {
-    items: Vec<UpsertedView>,
-    closed: Vec<ItemId>,
-    edges_added: usize,
-    edges_removed: usize,
-    refused_edges: Vec<RefusedEdgeView>,
-}
-
-#[derive(Serialize)]
-struct UpsertedView {
-    #[serde(rename = "ref")]
-    external_ref: ExternalRef,
-    /// `created`, `updated`, `unchanged`, `skipped_closed` or `refused`.
-    outcome: &'static str,
-    id: Option<ItemId>,
-    dropped_hints: Vec<DroppedHintView>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    refusal: Option<RefusalView>,
-}
-
-#[derive(Serialize)]
-struct DroppedHintView {
-    area: String,
-    reason: HintDropped,
-}
-
-#[derive(Serialize)]
-struct RefusalView {
-    code: &'static str,
-    message: String,
-}
-
-#[derive(Serialize)]
-struct RefusedEdgeView {
-    item: ExternalRef,
-    blocked_by: ExternalRef,
-    reason: &'static str,
-    message: String,
-}
-
-impl UpsertAnswer {
-    fn of(report: UpsertReport) -> Self {
-        Self {
-            items: report.items.into_iter().map(UpsertedView::of).collect(),
-            closed: report.closed,
-            edges_added: report.edges_added,
-            edges_removed: report.edges_removed,
-            refused_edges: report
-                .refused_edges
-                .into_iter()
-                .map(RefusedEdgeView::of)
-                .collect(),
-        }
-    }
-}
-
-impl UpsertedView {
-    fn of(planned: PlannedItem) -> Self {
-        let id = planned.change.id();
-        let (outcome, refusal) = match planned.change {
-            ItemChange::Create { .. } => ("created", None),
-            ItemChange::Update { .. } => ("updated", None),
-            ItemChange::Unchanged { .. } => ("unchanged", None),
-            ItemChange::SkippedClosed => ("skipped_closed", None),
-            ItemChange::Refused(refused) => {
-                let error = ApiError::from(yw_app::AppError::Create(refused));
-                (
-                    "refused",
-                    Some(RefusalView {
-                        code: error.code(),
-                        message: error.message().to_owned(),
-                    }),
-                )
-            }
-        };
-        Self {
-            external_ref: planned.reference,
-            outcome,
-            id,
-            dropped_hints: planned
-                .dropped_hints
-                .into_iter()
-                .map(|dropped| DroppedHintView {
-                    area: dropped.text,
-                    reason: dropped.reason,
-                })
-                .collect(),
-            refusal,
-        }
-    }
-}
-
-impl RefusedEdgeView {
-    fn of(edge: RefusedEdge) -> Self {
-        Self {
-            reason: match edge.reason {
-                EdgeRefused::UnknownBlocker => "unknown_blocker",
-                EdgeRefused::SelfDependency => "self_dependency",
-                EdgeRefused::Cycle => "dependency_cycle",
-            },
-            message: crate::error::sentence(&edge.reason.to_string()),
-            item: edge.item,
-            blocked_by: edge.blocked_by,
-        }
-    }
-}
-
-/// Creates and updates the items an importer reports, keyed by reference, and replaces each listed
-/// item's imported dependencies: `200` with what happened to each item and each refused edge. A
-/// claim is completed and its holder told when the item is one of the batch's source that the
-/// batch reports closed, listed or carried as a blocker, or that its complete batch leaves out; a
-/// claim gives its areas up and its holder is told when the batch moves its item into a state the
-/// settings' `free_areas_at` lists; besides that, a batch equal to what is stored changes nothing. Only an admin and the importer
-/// may send one; the role is checked before the body is read.
-///
-/// # Errors
-/// `forbidden` for a member; `invalid_request` naming the field at fault; `batch_too_large`,
-/// `invalid_batch` or `duplicate_ref` for a batch refused as a whole; the answer for the use case's
-/// failure.
-pub async fn upsert(
-    State(state): State<AppState>,
-    Authed(actor): Authed,
-    body: Result<Json<UpsertBody>, JsonRejection>,
-) -> Result<Response, ApiError> {
-    actor.require_import()?;
-    let Json(body) = body?;
-    let source = body
-        .source
-        .as_deref()
-        .map(|text| parse("source", text, SourceId::parse))
-        .transpose()?;
-    let items = body
-        .items
-        .unwrap_or_default()
-        .into_iter()
-        .enumerate()
-        .map(|(n, item)| item.reported(n))
-        .collect::<Result<Vec<_>, _>>()?;
-    let batch = ImportBatch::new(source, body.complete.unwrap_or(false), items)
-        .map_err(yw_app::AppError::from)?;
-    let report = state.app.upsert_items.execute(&actor, batch).await?;
-    Ok(reply(StatusCode::OK, &UpsertAnswer::of(report)))
-}
-
 /// Shows one work item and its claim, live or stale, beside its context: its fields, stage,
-/// summary, holds, pull requests, links, footprints, evidence and newest notes. The answer never
-/// holds more than 8 KiB; it leaves out the oldest notes first, and says how many of each list it
-/// left out. An item of another project is reported as missing.
+/// summary, holds, pull requests, links, footprints, evidence and newest notes. The answer is cut to
+/// 8 KiB: it leaves out the oldest notes first, and says how many of each list it left out. An item of
+/// another project is reported as missing.
 ///
 /// # Errors
 /// `not_found` for an id the project has no item of; the answer for the use case's failure.

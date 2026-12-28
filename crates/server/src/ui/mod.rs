@@ -6,7 +6,8 @@
 //!
 //! The routes:
 //!
-//! - `GET /ui/login`, `POST /ui/login`, `POST /ui/logout`: signing in with a token and out again;
+//! - `GET /ui/login`, `POST /ui/login`, `POST /ui/logout`: signing in with a token, which leads back
+//!   to the page `next` names, and out again;
 //! - `GET /ui/` (Now; `GET /ui` answers `308` to it), `GET /ui/claims`, `GET /ui/claims/{item}`,
 //!   `GET /ui/queue`, `GET /ui/queue/{item}`, `GET /ui/areas`, `GET /ui/areas/{repo}:{area}`,
 //!   `GET /ui/inbox`, `GET /ui/inbox/{thread}` and `GET /ui/search`: the screens, and the object
@@ -15,9 +16,9 @@
 //!   with `…/runs/{run}` and `…/runs/{run}/agents/{helper}` for what a run and a helper of it did,
 //!   `…/runs/{run}/changes` for what it changed, with `…/changes/{file}` for one file of it, and
 //!   `…/runs/{run}/output` for what its programs printed, with `…/output/{number}` for one of them;
-//! - `GET /ui/agents`: the agents at work, in their office;
-//! - `GET /ui/settings`: how the pages look and what calls the viewer in their browser, and what
-//!   their machines are set to;
+//! - `GET /ui/agents`: the agents at work, in their office, and the list of their runs;
+//! - `GET /ui/settings`: who the viewer is for the project, how the pages look and what calls them in
+//!   their browser, and what their machines are set to;
 //! - `/ui/api/…`: what the board's script reads, and the changes a person makes to an item from it,
 //!   by the handlers of the same routes under `/v1`, and what they ask of a machine of theirs that
 //!   listens ([`api`]);
@@ -66,8 +67,12 @@ mod now;
 mod questions;
 mod queue;
 mod render;
+mod return_to;
 mod run_control;
 mod run_feed;
+mod run_list;
+mod run_marks;
+mod screen;
 mod search;
 mod session;
 mod settings;
@@ -92,7 +97,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::http::AppState;
 use crate::percent::query_value;
 
-pub use api::FORM_TOKEN_HEADER;
+pub use api::{FORM_TOKEN_HEADER, PAGE_MEMBER_HEADER};
 pub use assets::BUNDLE_HASH;
 pub use look::{RAIL_COOKIE, THEME_COOKIE};
 pub use session::SESSION_COOKIE;
@@ -143,6 +148,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/areas/{area}", get(areas::inspect))
         .route("/ui/inbox", get(inbox::list))
         .route("/ui/inbox/{thread}", get(inbox::inspect))
+        .route("/ui/inbox/read", post(inbox::read::read))
         .route("/ui/news/read", post(news::read))
         .route("/ui/questions", get(questions::page))
         .route("/ui/questions/alerts/{kind}", post(questions::preference))

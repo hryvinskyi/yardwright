@@ -3,10 +3,10 @@
 use yw_run::{RunKey, State};
 
 use super::super::agents::programs;
-use super::super::diagnostics::usable_file;
 use super::super::item_files;
 use super::super::journal::Journal;
 use super::super::order::Carrying;
+use super::super::settings::usable_file;
 use super::caller::Caller;
 use super::claims::claim_held_up;
 use super::drive::drive;

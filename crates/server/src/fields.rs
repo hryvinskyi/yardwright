@@ -1,6 +1,7 @@
 //! Turning the raw fields of a request into the values the use cases take, each refusal naming the
 //! field at fault.
 
+use std::collections::BTreeSet;
 use std::fmt::Display;
 
 use serde::Deserialize;
@@ -14,8 +15,9 @@ use yw_app::error::Missing;
 use yw_app::use_cases::EventCursor;
 use yw_domain::ids::{
     ActionId, EventId, FileId, GrantId, HoldId, ItemId, MessageId, NoteId, RunAskId, RunOrderId,
-    SessionId, ThreadId,
+    SessionId, SetupAskId, ThreadId,
 };
+use yw_domain::label::LabelName;
 use yw_domain::report::MachineId;
 use yw_domain::run::RunKey;
 use yw_domain::run::listener::RunMachine;
@@ -87,6 +89,17 @@ pub fn parse_unless_blank<T, E: Display>(
     text.filter(|text| !text.trim().is_empty())
         .map(|text| parse(field, text, parse_text))
         .transpose()
+}
+
+/// The labels a field lists by their names.
+///
+/// # Errors
+/// As [`parse`], for a text that is no name of a label.
+pub fn label_names(field: &str, names: &[String]) -> Result<BTreeSet<LabelName>, ApiError> {
+    names
+        .iter()
+        .map(|text| parse(field, text, LabelName::parse))
+        .collect()
 }
 
 /// A number that can be a record's id: ids lie in `1..=i64::MAX`, so anything else names no record.
@@ -228,6 +241,15 @@ pub fn run_ask_in_path(text: &str) -> Result<RunAskId, ApiError> {
     record_in_path(text, RunAskId, "ask of a run")
 }
 
+/// What was asked of the setup of a machine under the id a path segment names. Text that is not an id
+/// names nothing of the caller's.
+///
+/// # Errors
+/// The not-found refusal for text that is not an id.
+pub fn setup_ask_in_path(text: &str) -> Result<SetupAskId, ApiError> {
+    record_in_path(text, SetupAskId, "ask of a setup")
+}
+
 /// The field `machine` of a body: the machine a run works on, or a listening checkout is on.
 #[derive(Deserialize)]
 pub struct MachineBody {
@@ -339,6 +361,16 @@ pub fn event_in_body(field: &str, number: u64) -> Result<EventId, ApiError> {
     record_id(number)
         .map(EventId)
         .ok_or_else(|| ApiError::invalid_field(field, &"it names no event"))
+}
+
+/// The message a body names.
+///
+/// # Errors
+/// [`ApiError::invalid_field`] for a number no id can have.
+pub fn message_in_body(field: &str, number: u64) -> Result<MessageId, ApiError> {
+    record_id(number)
+        .map(MessageId)
+        .ok_or_else(|| ApiError::invalid_field(field, &"it names no message"))
 }
 
 /// The item a body names. A number outside the id range names no item.

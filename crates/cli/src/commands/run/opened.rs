@@ -19,10 +19,10 @@ use yw_run_local::{
 };
 
 use super::super::agents::run_variable;
-use super::super::diagnostics::run_file;
 use super::super::journal::record::Record;
 use super::super::journal::{Journal, Opened, OpenedHold, OpenedStage, Removal};
 use super::super::order::{Refusal, places};
+use super::super::settings::run_file;
 use super::found::Found;
 use super::layout::runs_root;
 use super::reviewed::{settle_a_review, waits_for_a_review};

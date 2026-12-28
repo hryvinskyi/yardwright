@@ -4,11 +4,14 @@
  * repository and areas; start a conversation and post a message as a member, each
  * optionally raised in importance or asking to be acknowledged; acknowledge a message; import
  * items as an integration does; open a session and claim an item from it, or give areas of a
- * claim up; search the items; record a pull request on a claim; send a session's heartbeat from a checkout on a
- * branch; report what a claim's branch changes as an integration does; take a slot; hold an item
- * back and complete one; add a file to one; escalate a work item to the project's arbiters; ask a member something on behalf of
- * their run; run on an item as a member's machine does, reporting where the run stands and what its
- * agents did, step by step, and sending the pictures its story names; and listen for what the board asks of that machine, take it and answer it. Answers are parsed into the few values a case needs; a body of another shape is an error.
+ * claim up; search the items; record a pull request on a claim; send a session's heartbeat from a
+ * checkout on a branch; report what a claim's branch changes as an integration does; take a slot; hold
+ * an item back and complete one; add a file to one; save a text for oneself, and a label for the project,
+ * and label an item; escalate a work item to the
+ * project's arbiters; ask a member something on behalf of their run; run on an item as a member's
+ * machine does, reporting where the run stands and what its agents did, step by step, and sending the
+ * pictures its story names; and listen for what the board asks of that machine, take it and answer it.
+ * Answers are parsed into the few values a case needs; a body of another shape is an error.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -75,7 +78,7 @@ function textUnder(body, key, field) {
 /**
  * @param {string} baseUrl
  * @param {string} token a member's bearer token
- * @param {'PATCH' | 'POST' | 'PUT'} method
+ * @param {'PATCH' | 'POST' | 'PUT' | 'DELETE'} method
  * @param {string} path
  * @param {unknown} payload
  * @param {number} expected the status a success answers
@@ -254,6 +257,18 @@ export async function handToQa(baseUrl, token, itemId, reason) {
 }
 
 /**
+ * Says what the QA check of an item came to.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {number} itemId
+ * @param {{ result: 'passed' | 'failed' | 'blocked', summary: string, commit?: string, needs_person?: string }} outcome
+ * @returns {Promise<void>}
+ */
+export async function tellQa(baseUrl, token, itemId, outcome) {
+  await send(baseUrl, token, 'POST', `/v1/items/${itemId}/qa`, outcome, 201);
+}
+
+/**
  * Gives areas of the caller's claim up.
  * @param {string} baseUrl
  * @param {string} token the holder's token
@@ -409,6 +424,53 @@ export async function writeNote(baseUrl, token, itemId, text) {
 }
 
 /**
+ * Saves a text for the member to put into what they write.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {string} name
+ * @param {string} words
+ * @returns {Promise<void>}
+ */
+export async function saveText(baseUrl, token, name, words) {
+  await send(baseUrl, token, 'PUT', `/v1/texts/${encodeURIComponent(name)}`, { words }, 200);
+}
+
+/**
+ * Keeps a label for the project.
+ * @param {string} baseUrl
+ * @param {string} token a member's token
+ * @param {string} name
+ * @param {import('../src/kanban-labels.js').Colour} colour
+ * @returns {Promise<void>}
+ */
+export async function saveLabel(baseUrl, token, name, colour) {
+  await send(baseUrl, token, 'PUT', '/v1/labels', { name, colour }, 200);
+}
+
+/**
+ * Deletes a label of the project, which takes it off its items.
+ * @param {string} baseUrl
+ * @param {string} token a member's token
+ * @param {string} name
+ * @returns {Promise<void>}
+ */
+export async function deleteLabel(baseUrl, token, name) {
+  await send(baseUrl, token, 'DELETE', `/v1/labels?${new URLSearchParams({ name })}`, undefined, 200);
+}
+
+/**
+ * Gives an item labels the project keeps, beside those it has.
+ * @param {string} baseUrl
+ * @param {string} token a member's token
+ * @param {number} itemId
+ * @param {readonly string[]} labels
+ * @returns {Promise<void>}
+ */
+export async function labelItem(baseUrl, token, itemId, labels) {
+  await send(baseUrl, token, 'PATCH', `/v1/items/${itemId}`, { add_labels: labels, reason: 'sorted' }, 200);
+}
+
+/**
  * Adds a file to an item itself.
  * @param {string} baseUrl
  * @param {string} token
@@ -475,6 +537,17 @@ export async function putUnder(baseUrl, token, itemId, parent) {
 }
 
 /**
+ * Releases the caller's claim of an item.
+ * @param {string} baseUrl
+ * @param {string} token the holder's token
+ * @param {number} itemId
+ * @returns {Promise<void>}
+ */
+export async function releaseItem(baseUrl, token, itemId) {
+  await send(baseUrl, token, 'POST', `/v1/items/${itemId}/release`, {}, 200);
+}
+
+/**
  * Completes the caller's claim of an item.
  * @param {string} baseUrl
  * @param {string} token the holder's token
@@ -507,6 +580,8 @@ export async function askFromRun(baseUrl, token, item, run, text) {
 
 /** What a member asks of a run's machine while they look at the run. @typedef {{ id: number, run: string, want: string, part?: { number: number, place: 'end' | { before: number } | { after: number } } }} RunAsk */
 
+/** What a member asks of how the runs of a checkout work: to be told, or to have it changed. @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', key: string, seen: string, wanted: Record<string, any> }} SetupAsk */
+
 /**
  * Says that a checkout of `api` on a machine listens for what its member asks on the board, as the
  * machine does every other second.
@@ -514,17 +589,17 @@ export async function askFromRun(baseUrl, token, item, run, text) {
  * @param {string} token the member's token
  * @param {string} checkout
  * @param {Machine} machine
- * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown> }} [over]
- * @returns {Promise<{ waiting: Order[], asks: RunAsk[] }>} what waits for that checkout, and what is asked of the
- *   runs of that machine
+ * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown>, shows_setup?: boolean }} [over]
+ * @returns {Promise<{ waiting: Order[], asks: RunAsk[], setupAsks: SetupAsk[] }>} what waits for that checkout, what
+ *   is asked of the runs of that machine, and what of how its runs work
  */
 export async function hearAll(baseUrl, token, checkout, machine, over = {}) {
   const says = { machine, repository: 'api', room: 2, resting: [], ...over };
   const body = await send(baseUrl, token, 'PUT', `/v1/run-listeners/${checkout}`, says, 200);
-  if (!isRecord(body) || !Array.isArray(body.waiting) || !Array.isArray(body.asks)) {
+  if (!isRecord(body) || !Array.isArray(body.waiting) || !Array.isArray(body.asks) || !Array.isArray(body.setup_asks)) {
     throw new Error('the answer says nothing of what waits');
   }
-  return { waiting: body.waiting, asks: body.asks };
+  return { waiting: body.waiting, asks: body.asks, setupAsks: body.setup_asks };
 }
 
 /**
@@ -545,6 +620,19 @@ export const listenForRuns = async (...says) => (await hearAll(...says)).waiting
  */
 export async function answerAsk(baseUrl, token, run, ask, answer) {
   await send(baseUrl, token, 'PUT', `/v1/runs/${run}/asks/${ask}`, answer, 200);
+}
+
+/**
+ * Answers what a member asked of how the runs of a checkout work, as its machine does.
+ * @param {string} baseUrl
+ * @param {string} token
+ * @param {string} checkout
+ * @param {number} ask
+ * @param {unknown} answer
+ * @returns {Promise<void>}
+ */
+export async function answerSetupAsk(baseUrl, token, checkout, ask, answer) {
+  await send(baseUrl, token, 'PUT', `/v1/run-listeners/${checkout}/asks/${ask}`, { answer }, 200);
 }
 
 /**

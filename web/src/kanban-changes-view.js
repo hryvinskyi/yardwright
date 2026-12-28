@@ -4,13 +4,15 @@
  * on lines, which go to the agent together as one message.
  */
 
+import { plural } from './amount-text.js';
 import { byDirectory, filesLike, foldsWith, shortCommit } from './kanban-changes.js';
 import { FileChange, TalkApart } from './kanban-changes-file.js';
-import { Amount, plural } from './kanban-parts.js';
+import { Amount } from './kanban-parts.js';
 import { RemarkBar } from './kanban-remark-bar.js';
 import { RemarkView, shownOf } from './kanban-remark-view.js';
 import { lineKey } from './kanban-remarks.js';
 import { ReviewersLine, talkKey, unsettled } from './kanban-reviewers-view.js';
+import { isTooLate, roomToSay } from './kanban-words.js';
 import { h, useLayoutEffect, useMemo, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-changes.js').Changes} Changes */
@@ -105,6 +107,7 @@ const Wait = () => h('p', { class: 'dim changes__wait', role: 'status' }, 'Readi
  *   feed: import('./kanban-feed.js').FeedState,
  *   changes: import('./kanban-changes-feed.js').Latest<Changes>,
  *   reviewers: import('./kanban-changes-feed.js').Latest<import('./kanban-reviewers.js').Reviewers>,
+ *   claim: import('./kanban-whose.js').RunClaim,
  *   writable: boolean,
  *   view: View,
  *   lay: (change: Partial<View>) => void,
@@ -151,7 +154,7 @@ const NotAmong = ({ path, unnamed }) => {
 };
 
 /** @param {Omit<Parameters<typeof ChangesView>[0], 'changes'> & { changes: Changes, status: import('./kanban-changes-feed.js').Latest<Changes>['status'] }} props */
-function Read({ kanban, item, run, feed, changes, reviewers, status, writable, view, lay, at, desk, elsewhere: treeElsewhere, now }) {
+function Read({ kanban, item, run, feed, changes, reviewers, status, claim, writable, view, lay, at, desk, elsewhere: treeElsewhere, now }) {
   const [find, look] = useState('');
   const files = useRef(/** @type {HTMLDivElement | null} */ (null));
   const folds = useMemo(() => foldsWith(view.folds, changes.files), [view.folds, changes]);
@@ -166,7 +169,7 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, writable, v
   /** @type {import('./kanban-remark-view.js').Writing} */
   const writing = {
     commit: changes.head,
-    may: writable && run.ended === null,
+    may: writable && !isTooLate(roomToSay(run, claim)),
     remarks: kanban.remarks.of(run.run),
     open: kanban.remarks.open(run.run),
     box: kanban.remarks,
@@ -258,6 +261,6 @@ function Read({ kanban, item, run, feed, changes, reviewers, status, writable, v
       unnamed > 0 ? h('p', { class: 'dim' }, `${plural(unnamed, 'more file')} changed. Read the rest in the repository.`) : null,
       writing.may && seen.length > 0 ? h('p', { class: 'faint changes__hint' }, 'Press the number of a line to write a remark. From the keyboard: Tab into a file, arrows to the line, Enter.') : null,
     ),
-    h(RemarkBar, { kanban, item, run, words: feed.words, paths, writable }),
+    h(RemarkBar, { kanban, item, run, words: feed.words, paths, claim, writable }),
   );
 }

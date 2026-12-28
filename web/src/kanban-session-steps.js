@@ -5,14 +5,14 @@
  * with them only while its end is in sight, and says that there are more below otherwise.
  */
 
-import { runningText } from './amount-text.js';
+import { plural, runningText } from './amount-text.js';
 import { helperStateOf } from './kanban-crew.js';
 import { doingWords } from './kanban-doing.js';
 import { doingNow, entriesOf } from './kanban-entries.js';
 import { groupSizes, isNarrowed, ownWordsOf, seenOf } from './kanban-entry-filter.js';
 import { EntryView } from './kanban-entry-view.js';
-import { pathOf } from './kanban-filter.js';
-import { Icon, plural } from './kanban-parts.js';
+import { Icon } from './kanban-parts.js';
+import { pathOf } from './kanban-paths.js';
 import { useReadingPlace } from './kanban-reading-place.js';
 import { RunWhy } from './kanban-run-view.js';
 import { isAtWork } from './kanban-runs.js';
@@ -21,7 +21,7 @@ import { h, useEffect, useRef, useState } from './preact.js';
 /** @typedef {import('./kanban-entry-filter.js').Group} Group */
 /** @typedef {import('./kanban-entries.js').Entry} Entry */
 /** @typedef {import('./kanban-feed.js').FeedState} FeedState */
-/** @typedef {import('./kanban-filter.js').Session} Session */
+/** @typedef {import('./kanban-paths.js').Session} Session */
 /** @typedef {import('./kanban-item.js').Run} Run */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 

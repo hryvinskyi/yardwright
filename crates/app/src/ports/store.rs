@@ -39,6 +39,7 @@ use super::forge_rows::ForgeRows;
 use super::grants::{AskedGrantRows, GrantRows};
 use super::ingest_rows::TrackerIngestRows;
 use super::items::{ItemAggregateRows, ItemFacts, ItemRows};
+use super::labels::LabelRows;
 use super::members::{MemberRows, TokenRows, UiSessionRows};
 use super::news::NewsRows;
 use super::notes::NoteRows;
@@ -48,11 +49,14 @@ use super::projects::{ProjectRows, SettingsRows};
 use super::radar::RadarRows;
 use super::reports::ReportRows;
 use super::run_changes::RunChangeRows;
+use super::run_list::RunListRows;
+use super::run_marks::RunMarkRows;
 use super::run_orders::RunOrderRows;
 use super::run_pictures::RunPictureRows;
 use super::run_rows::RunRows;
 use super::run_steps::RunStepRows;
 use super::run_words::RunWordRows;
+use super::saved_texts::SavedTextRows;
 use super::search::ItemIndexRows;
 use super::sessions::SessionRows;
 use super::slots::SlotRows;
@@ -128,6 +132,8 @@ pub trait Tx:
     + SlotRows
     + WorktreeRows
     + RunRows
+    + RunMarkRows
+    + RunListRows
     + RunStepRows
     + RunWordRows
     + RunChangeRows
@@ -139,6 +145,8 @@ pub trait Tx:
     + EventRows
     + ReportRows
     + SettingsRows
+    + SavedTextRows
+    + LabelRows
     + UiSessionRows
     + TrackerTokenRows
     + TrackerActionRows

@@ -40,12 +40,15 @@ export function mountPageKeys(app, { help, commandKey, sendsWith, showHelp, open
       title: 'Everywhere',
       rows: [
         { keys: ['/', `${commandKey} K`], words: 'Search, or do something' },
+        { keys: ['@'], words: 'Insert a saved text, in a field of several lines' },
         { keys: ['?'], words: 'Show these keys' },
       ],
     },
     ...(doc.querySelector('[data-sends]') === null ? [] : [{
       title: 'While you write',
-      rows: [{ keys: [...(sendsWith() === 'plain' ? ['Enter'] : []), `${commandKey} Enter`], words: 'Send a comment, an answer or a message' }],
+      rows: [
+        { keys: [...(sendsWith() === 'plain' ? ['Enter'] : []), `${commandKey} Enter`], words: 'Send a comment, an answer or a message' },
+      ],
     }]),
     { title: 'Go to', rows: goLinks(app).map(({ letter, name }) => ({ keys: [LEAD, letter], words: name })) },
   ]);
@@ -59,16 +62,18 @@ export function mountPageKeys(app, { help, commandKey, sendsWith, showHelp, open
     const key = keyName(event);
     const step = pressed(ledAt, key, event.timeStamp);
     ({ ledAt } = step);
-    if (step.letter !== null) {
-      const to = goLinks(app).find(({ letter }) => letter === step.letter);
-      // The second key is no key of the screen, also when it leads nowhere.
-      event.preventDefault();
-      if (to !== undefined) {
-        open(to.href);
-      }
-    } else if (key === '?') {
-      event.preventDefault();
+    if (step.letter === null && key !== '?') {
+      return;
+    }
+    // The second key is no key of the screen, also when it leads nowhere.
+    event.preventDefault();
+    if (step.letter === null) {
       showHelp();
+      return;
+    }
+    const to = goLinks(app).find(({ letter }) => letter === step.letter);
+    if (to !== undefined) {
+      open(to.href);
     }
   }, { capture: true });
 }

@@ -97,6 +97,7 @@ const PICKED = Object.freeze({
   stop: (filled) => filled.text('run'),
   resume: (filled) => filled.text('run'),
   'bring-in-base': (filled) => filled.text('run'),
+  'name-run': (filled) => filled.text('run'),
 });
 
 /**

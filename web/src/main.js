@@ -5,12 +5,14 @@
  * the rail a menu on narrow screens and folds it on wide ones, serves the copy buttons and the keys of
  * every page, keeps the screen's regions current from the page's one event stream, swaps the inspector
  * in place, opens the search palette, marks the news a person opens as read, has a form of choices ask
- * for the words it lacks and keeps each conversation live on that same stream. The board, the office of
- * the agents and the settings, on the pages that have one, draw and refresh themselves, and the board
- * moves through its own addresses in place of the inspector. Each region swapped in is localized, its
- * copy buttons shown, the rail's menu state applied, and the conversation in it mounted, while the one
- * of the region it replaced is torn down. Whatever finds the session ended shows the page's
- * session-ended notice.
+ * for the words it lacks, lists the person's saved texts where they write and keeps each conversation
+ * live on that same stream. The board, the office of the agents and the settings, on the pages that have
+ * one, draw and refresh themselves, and the board moves through its own addresses in place of the
+ * inspector. Each region swapped in is localized, its copy buttons shown, the rail's menu state applied,
+ * and the conversation in it mounted, while the one of the region it replaced is torn down. Whatever
+ * finds the session ended shows the page's session-ended notice, whose link has the person come back once
+ * they signed in. The form to sign out notes who asked for it, so that what they typed and did not send
+ * goes once they are signed out.
  */
 
 import { browserAlerts } from './browser-alerts.js';
@@ -26,48 +28,41 @@ import { createOffers } from './offers.js';
 import { mountOwnWords } from './own-words.js';
 import { pageCommands } from './page-commands.js';
 import { mountPageKeys } from './page-keys.js';
+import { pageNotices } from './page-notices.js';
 import { mountPalette } from './palette.js';
 import { commandKeyOf } from './platform.js';
 import { questionNotifications } from './question-notifications.js';
 import { mountRailFold } from './rail-fold.js';
 import { mountRailMenu } from './rail-menu.js';
-import { fetchRegions } from './regions.js';
 import { pageAddress } from './readable-address.js';
+import { fetchRegions } from './region-answer.js';
+import { savedTexts } from './saved-texts.js';
+import { doorOf } from './screen-config.js';
 import { mountScreen } from './screen-view.js';
 import { sendKey } from './send-key.js';
+import { mountSignInLinks } from './sign-in-link.js';
+import { mountSignOut } from './sign-out.js';
 import { catchingUp } from './stream-catch-up.js';
+import { mountTextOffer } from './text-offer.js';
 import { mount as mountThread } from './thread-view.js';
 import { isLocalPath } from './view-config.js';
 
 /**
  * Fetching the regions of a page of this service, telling an answer that lands on the sign-in page
- * at `loginPath` as an ended session.
- * @param {string | undefined} loginPath
- * @returns {import('./regions.js').FetchRegions}
+ * at `loginPath`, or that was drawn for another than `member`, as an ended session.
+ * @param {{ loginPath: string | undefined, member: string | undefined }} shown
+ * @returns {import('./region-answer.js').FetchRegions}
  */
-function regionsOfPages(loginPath) {
-  const login = loginPath !== undefined && isLocalPath(loginPath) ? loginPath : undefined;
-  return (url, names, options = {}) => fetchRegions(url, names, { ...options, loginPath: login });
-}
+const regionsOfPages = (shown) => (url, names, options = {}) => fetchRegions(url, names, { ...options, ...shown });
+
+/** The path of the sign-in page the frame names. @param {string | undefined} named */
+const loginPathOf = (named) => (named !== undefined && isLocalPath(named) ? named : undefined);
 
 /** How many of the stream's newest events a conversation mounted later can catch up on. */
 const CATCH_UP_EVENTS = 512;
 
 /** The system's clock, given to the modules that write times against the current one. */
 const clock = Object.freeze({ now: () => new Date() });
-
-/**
- * Shows every session-ended notice of the page.
- * @param {Document} doc
- * @returns {void}
- */
-function showSignedOut(doc) {
-  doc.querySelectorAll('[data-session-ended]').forEach((element) => {
-    if (element instanceof HTMLElement) {
-      element.hidden = false;
-    }
-  });
-}
 
 /**
  * Draws the board of the page that has one. Its modules are loaded once a page needs them.
@@ -104,15 +99,31 @@ function startOffice(office, app, subscribe, look, onSignedOut) {
 /**
  * Draws the settings of the page that shows them. Its modules are loaded once a page needs them.
  * @param {HTMLElement} settings
+ * @param {HTMLElement} app
  * @param {Omit<import('./settings.js').SettingsPageDeps, 'window'>} deps
  * @returns {void}
  */
-function startSettings(settings, deps) {
+function startSettings(settings, app, deps) {
   import('./settings.js')
-    .then(({ mountSettings }) => mountSettings(settings, { ...deps, window }))
+    .then(({ mountSettings }) => mountSettings(settings, app, { ...deps, window }))
     .catch((error) => {
       console.error('yw: the settings could not be drawn', error);
     });
+}
+
+/**
+ * Reads the person's saved texts. The door it goes through is loaded once somebody calls one.
+ * @param {HTMLElement} app
+ * @returns {ReturnType<import('./kanban-gateway.js').KanbanGateway['savedTexts']>}
+ */
+async function readTexts(app) {
+  try {
+    const { kanbanGateway } = await import('./kanban-gateway.js');
+    return await kanbanGateway(doorOf(app.dataset)).savedTexts(new AbortController().signal);
+  } catch (error) {
+    console.error('yw: the saved texts could not be read', error);
+    return { kind: 'failed' };
+  }
 }
 
 /**
@@ -123,9 +134,14 @@ function startSettings(settings, deps) {
  */
 function startScreen(app, look) {
   const doc = app.ownerDocument;
-  const pages = regionsOfPages(app.dataset.loginUrl);
-  const signedOut = () => showSignedOut(doc);
+  const login = loginPathOf(app.dataset.loginUrl);
+  const pages = regionsOfPages({ loginPath: login, member: app.dataset.member });
+  const signedOut = pageNotices(doc).showEnded;
   const address = pageAddress(app, window.location);
+  if (login !== undefined) {
+    mountSignInLinks(doc, { login, address });
+  }
+  mountSignOut(doc, () => window.sessionStorage);
   const railMenu = mountRailMenu(app);
   mountRailFold(app, look);
   const sends = sendKey(window);
@@ -198,7 +214,7 @@ function startScreen(app, look) {
   const ownScreens = {
     '[data-kanban]': (board) => startBoard(board, app, { subscribe, alerts, editors: editorChoice(window), keyHelp, commands, onSignedOut: signedOut }),
     '[data-agents]': (office) => startOffice(office, app, subscribe, look, signedOut),
-    '[data-settings]': (settings) => startSettings(settings, { look, sends, editors: editorChoice(window), alerts, showHelp, onSignedOut: signedOut }),
+    '[data-settings]': (settings) => startSettings(settings, app, { subscribe, look, sends, editors: editorChoice(window), alerts, showHelp, onSignedOut: signedOut }),
   };
   /** Wires a page whose regions the server draws. */
   const startServed = () => {
@@ -234,6 +250,7 @@ function startScreen(app, look) {
   });
   mountConversations(doc);
   mountOwnWords(doc);
+  mountTextOffer(doc, savedTexts({ read: () => readTexts(app), now: () => clock.now().getTime(), onSignedOut: signedOut }));
 }
 
 function start() {

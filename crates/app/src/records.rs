@@ -18,9 +18,10 @@ use yw_domain::ids::{
 use yw_domain::import::KnownItem;
 use yw_domain::item::{
     ClaimOpening, Evidence, EvidenceDigest, ExternalRef, Hold, ItemMeta, ItemRepository, ItemShut,
-    ItemStatus, ModuleName, Note, NoteOrigin, Priority, Rank, Reaction, Severity, SourceId,
-    SourceStatus, Stage, Title, claim_opening,
+    ItemStatus, ModuleName, Note, NoteOrigin, Priority, QaOutcome, Rank, Reaction, Severity,
+    SourceId, SourceStatus, Stage, Title, claim_opening,
 };
+use yw_domain::label::{Label, LabelFilter};
 use yw_domain::member::Role;
 use yw_domain::message::{Author, Body, Importance, Recipients, SessionLabel, Subject};
 use yw_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
@@ -133,6 +134,17 @@ pub struct QueueFilter {
     pub published: Option<PublishedFilter>,
     /// Only items that are part of this one.
     pub parent: Option<ItemId>,
+    /// Only items told apart by their labels.
+    pub labels: Option<LabelFilter>,
+}
+
+/// A label of a project, as it is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptLabel {
+    /// The label.
+    pub label: Label,
+    /// How many items have it, whatever stage they are at.
+    pub items: u64,
 }
 
 /// Items told apart by whether their reference names an issue of a repository the project
@@ -145,6 +157,15 @@ pub struct PublishedFilter {
     /// The text every reference to an issue of a tracked repository starts with
     /// (`gh:acme/widgets#`).
     pub prefixes: BTreeSet<String>,
+}
+
+/// What the last check of an item came to, as it is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptQa {
+    /// The outcome.
+    pub outcome: QaOutcome,
+    /// The hold it put on the item for a person, while it stands.
+    pub waits: Option<Hold>,
 }
 
 /// Evidence given on an item, as it is kept.
@@ -568,6 +589,8 @@ pub struct ThreadSummary {
     pub last_unread_from: Option<MemberId>,
     /// When its newest message was written.
     pub last_message_at: Option<OffsetDateTime>,
+    /// The message stored in it last.
+    pub last_message: Option<MessageId>,
     /// The highest importance among its messages, read or not.
     pub importance: Importance,
     /// The highest importance among the unread ones: normal when none is unread.

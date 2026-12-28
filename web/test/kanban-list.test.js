@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { COLUMNS_VIEW, FOLDED_AT_FIRST, grouped } from '../src/kanban-list.js';
+import { COLUMNS_VIEW, FOLDED_AT_FIRST, grouped, ordered } from '../src/kanban-list.js';
 import { billing, bob, card, claim, ticket } from './kanban-sample.js';
 
 const search = { label: 'search', full: 'api:search', href: '/ui/areas/api:search' };
@@ -43,6 +43,27 @@ test('the rows of a group stand as the queue has them, whoever holds them, and t
     assert.deepEqual(list({ group: 'person', sort })[1]?.cards.map((one) => one.id), ids, sort);
   }
   assert.deepEqual(list({ group: 'area', sort: 'priority' })[0]?.cards.map((one) => one.id), [2, 1], 'priority');
+});
+
+test('the cards of a column stand as they came for the queue, and else in the order asked for, from its end too', () => {
+  const [first, second, same] = [
+    card({ id: 11, title: 'Beta', changed: new Date('2026-03-05T10:00:00Z') }),
+    card({ id: 12, title: 'Alpha', changed: new Date('2026-03-05T11:00:00Z') }),
+    card({ id: 13, title: 'Gamma', changed: new Date('2026-03-05T10:00:00Z') }),
+  ];
+  const cards = [first, second, same];
+  const ids = (/** @type {Pick<import('../src/kanban-list.js').Layout, 'sort' | 'way'>} */ layout) => ordered(cards, layout).map(({ id }) => id);
+  assert.deepEqual(ids({ sort: 'queue', way: '' }), [11, 12, 13]);
+  assert.deepEqual(ids({ sort: 'changed', way: '' }), [12, 13, 11]);
+  assert.deepEqual(ids({ sort: 'changed', way: 'back' }), [11, 13, 12]);
+  assert.deepEqual(ids({ sort: 'title', way: 'back' }), [13, 11, 12]);
+});
+
+test('an order from its end turns the rows of a group, and not the groups', () => {
+  assert.deepEqual(
+    list({ group: 'priority', sort: 'newest', way: 'back' }).map(({ name, cards }) => [name, cards.map((one) => one.id)]),
+    [['Priority 0', [4]], ['Priority 1', [3, 2]], ['Priority 3', [1]]],
+  );
 });
 
 test('what the board keeps on its shelves is folded at first', () => {

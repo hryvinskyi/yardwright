@@ -10,10 +10,11 @@
 import { ASKS_MACHINE, OF_STEPS } from './kanban-asked.js';
 import { UNREAD, createBrief } from './kanban-brief.js';
 import { NOTHING_READ } from './kanban-changes-feed.js';
-import { hasOwnRunAtWork } from './kanban-cards.js';
+import { hasOwnRunAtWork } from './kanban-whose.js';
 import { withTending } from './kanban-control.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { nameIn } from './kanban-find-item.js';
+import { NO_MARKS, createMarks, kept } from './kanban-marks.js';
 import { createOpenForm } from './kanban-open-form.js';
 import { NOTHING_HEARD } from './kanban-output-feed.js';
 import { ITEM_CHANGED } from './kanban-outcomes.js';
@@ -24,10 +25,12 @@ import { createRemarkSending } from './kanban-remark-sending.js';
 import { discardOf } from './kanban-requests.js';
 import { createSaid } from './kanban-said.js';
 import { createSending } from './kanban-sending.js';
+import { createTogether } from './kanban-together-sending.js';
 import { NOT_ASKED } from './kanban-tree-feed.js';
 import { createUploads } from './kanban-uploads.js';
+import { createSeen } from './run-seen.js';
 
-/** @typedef {import('./kanban-filter.js').Session} Session */
+/** @typedef {import('./kanban-paths.js').Session} Session */
 
 /**
  * The item whose window is open: being read, shown, not in this project, or not readable now.
@@ -56,6 +59,8 @@ import { createUploads } from './kanban-uploads.js';
  * @property {import('./live-stream.js').StreamState} stream
  * @property {import('./kanban-filter.js').Filter} filter
  * @property {import('./kanban-list.js').Layout} layout
+ * @property {import('./kanban-hidden-columns.js').Hidden} hidden the columns the person keeps off the board
+ * @property {import('./kanban-hidden-parts.js').Hidden} hiddenParts what of the cards the person does without
  * @property {Opened | null} opened
  * @property {import('./kanban-feed.js').FeedState | null} feed the steps of the run in the window;
  *   `null` until the item says that the run is the viewer's
@@ -68,6 +73,8 @@ import { createUploads } from './kanban-uploads.js';
  * @property {boolean} looked whether the machines were read since the form that is open asked for them
  * @property {import('./kanban-brief.js').Brief} brief what the item says that the last form of a claim or of a copy shows
  * @property {Refused | null} refused
+ * @property {import('./kanban-marks.js').Marks} marks the cards a person marked to do one thing with
+ * @property {import('./kanban-together-sending.js').Together | null} together the form of what is done with the marked cards
  * @property {string} said the last thing done, for a moment
  * @property {{ card: number, turn: number }} focus the card to give the focus to, once per turn; an
  *   open window keeps it
@@ -77,11 +84,12 @@ import { createUploads } from './kanban-uploads.js';
  * @template H
  * @typedef {object} StoreDeps
  * @property {import('./kanban-gateway.js').KanbanGateway} gateway
- * @property {string} person the member the page was drawn for
  * @property {import('./kanban-place.js').Address} address
  * @property {import('./coalesce.js').Timer<H>} timer
  * @property {() => boolean} hidden whether nobody can see the page
  * @property {() => boolean} opensFiles whether the person opens files in an editor from here
+ * @property {() => import('./kanban-hidden-columns.js').Hidden} hiddenColumns the columns the person keeps off the board
+ * @property {() => import('./kanban-hidden-parts.js').Hidden} hiddenParts what of the cards the person does without
  * @property {() => string} newKey a name nobody else gives to a sending
  * @property {() => import('./tab-keep.js').Texts} storage where the tab keeps things
  * @property {() => Date} now
@@ -94,7 +102,7 @@ import { createUploads } from './kanban-uploads.js';
  * @template H
  * @param {StoreDeps<H>} deps
  */
-export function createKanban({ gateway, person, address, timer, hidden, opensFiles, newKey, storage, now, onSignedOut }) {
+export function createKanban({ gateway, address, timer, hidden, opensFiles, hiddenColumns, hiddenParts, newKey, storage, now, onSignedOut }) {
   const control = openControlFeed({
     read: gateway.control,
     timer,
@@ -111,6 +119,8 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
     failed: false,
     stream: 'live',
     ...shownFirst(address.href()),
+    hidden: hiddenColumns(),
+    hiddenParts: hiddenParts(),
     feed: null,
     changes: NOTHING_READ,
     reviewers: NOTHING_READ,
@@ -121,6 +131,8 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
     looked: false,
     brief: UNREAD,
     refused: null,
+    marks: NO_MARKS,
+    together: null,
     said: '',
     focus: { card: 0, turn: 0 },
   };
@@ -130,8 +142,14 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
   /** @param {Partial<KanbanState>} change */
   const set = (change) => {
     state = { ...state, ...change };
+    if (change.board || change.filter || change.layout || change.hidden || change.hiddenParts) {
+      state = { ...state, marks: kept(state) };
+    }
     if (change.board) {
       control.wake();
+    }
+    if (change.board || change.opened) {
+      seen.look(state);
     }
     listeners.forEach((listener) => listener());
   };
@@ -153,6 +171,8 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
     onSignedOut();
   };
 
+  const seen = createSeen({ send: gateway.send, hidden, onSignedOut: signedOut });
+
   const said = createSaid({ timer, show: (words) => set({ said: words }) });
 
   const reads = createReads({
@@ -160,12 +180,7 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
       ...gateway,
       board: async (signal) => {
         const answer = await gateway.board(signal);
-        if (answer.kind !== 'ok') {
-          return answer;
-        }
-        // Whoever signed in since in another tab reads this board from now on. What the page shows and
-        // keeps is of the member it was drawn for, so to it the session is over.
-        return answer.value.me === person ? { kind: 'ok', value: tended(answer.value) } : { kind: 'signed-out' };
+        return answer.kind === 'ok' ? { kind: 'ok', value: tended(answer.value) } : answer;
       },
     },
     timer,
@@ -243,6 +258,18 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
   });
   const remarkSending = createRemarkSending({ box: remarks, send: requests.send, newKey, redraw: () => set({}) });
 
+  const marking = createMarks({ state: () => state, set });
+  const together = createTogether({
+    state: () => state,
+    set,
+    deliver,
+    refresh,
+    unmark: marking.unmark,
+    newKey,
+    say: said.say,
+    onSignedOut: signedOut,
+  });
+
   const place = createPlace({ address, state: () => state, set, reads });
   const form = createOpenForm({
     state: () => state,
@@ -267,6 +294,8 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
     say: said.say,
     ...place,
     ...form,
+    ...marking,
+    ...together,
 
     /** @param {import('./live-stream.js').StreamState} stream */
     follow(stream) {
@@ -312,6 +341,11 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
       reads.run.watch();
     },
 
+    /** The person chose something else to keep off the board. */
+    hidingChosen() {
+      set({ hidden: hiddenColumns(), hiddenParts: hiddenParts() });
+    },
+
     /** The person looks at where the work of the run in the window is from now on, or no more. @param {boolean} looks */
     looksAtFiles(looks) {
       reads.run.looksAtFiles(looks);
@@ -338,8 +372,12 @@ export function createKanban({ gateway, person, address, timer, hidden, opensFil
     /** Saying them to the agents. */
     remarkSending,
 
-    /** Reads at once what is not read while nobody can see the page: the steps and the machines. */
+    /**
+     * Reads at once what is not read while nobody can see the page, the steps and the machines, and tells
+     * that the run in the window is seen now.
+     */
     seenAgain() {
+      seen.look(state);
       reads.run.feed()?.news();
       control.news();
     },

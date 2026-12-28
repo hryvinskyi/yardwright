@@ -1,0 +1,190 @@
+//! The files that say how the runs of a repository work here, found, read and checked for whatever is to
+//! work by them.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use yw_client::git_dirs::GitDirs;
+use yw_client::paths::{own_dir, plain};
+use yw_client::worktree_pool::read_settings;
+use yw_domain::run::agents::ProfileName;
+use yw_domain::run::setup::{TemplateText, TemplateTextError, TemplateUse};
+use yw_run_local::{Pipelines, RunFile, RunSettings, SettingsError, WorktreeMode, remakes_merges};
+
+use crate::failure::Failure;
+
+/// Whether runs in the trees of a pool have one.
+///
+/// # Errors
+/// A [`Failure`] when they are to work in one and there is none.
+pub(super) fn require_pool(dirs: &GitDirs, mode: WorktreeMode) -> Result<(), Failure> {
+    if mode == WorktreeMode::Pool {
+        let main = dirs.main_work_tree().ok_or_else(missing_pool)?;
+        if read_settings(dirs, &main)
+            .map_err(|_| missing_pool())?
+            .is_none()
+        {
+            return Err(missing_pool());
+        }
+    }
+    Ok(())
+}
+
+fn missing_pool() -> Failure {
+    Failure::refused(
+        "run_pool_unavailable",
+        "This run requires a configured worktree pool. Check yw worktree list and the pool settings.",
+    )
+}
+
+/// What is told elsewhere of run settings that cannot be read. Why can repeat them.
+pub(super) const NO_SETTINGS: &str = "The run settings of this checkout cannot be used.";
+
+/// The run file of the repository, for work that is to follow all of it: refused where this
+/// machine's Git cannot do what it asks.
+pub(super) fn usable_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
+    let file = run_file(dirs)?;
+    if needs_merges(&file) {
+        able_git()?;
+    }
+    Ok(file)
+}
+
+/// Whether runs by `file` make the forge's merges again.
+pub(super) fn needs_merges(file: &RunFile) -> bool {
+    file.settings.ci.as_ref().is_some_and(|ci| ci.bring_in_base)
+}
+
+/// Asks this machine's Git whether it can make the forge's merges again.
+///
+/// # Errors
+/// A [`Failure`] when it cannot.
+pub(super) fn able_git() -> Result<(), Failure> {
+    if remakes_merges().is_ok_and(|able| able) {
+        return Ok(());
+    }
+    Err(Failure::config(
+        "git_too_old",
+        "bring_in_base needs Git 2.41 or newer: the run makes the forge's merge again to compare it.",
+    ))
+}
+
+fn invalid(path: &Path, error: &SettingsError) -> Failure {
+    Failure::config(
+        "invalid_run_settings",
+        format!("{} is not valid: {error}", path.display()),
+    )
+    .telling(NO_SETTINGS)
+}
+
+/// Where the run file of the repository is.
+pub(super) fn path_of_settings(dirs: &GitDirs) -> PathBuf {
+    own_dir(&plain(dirs.common_dir())).join(RunFile::NAME)
+}
+
+/// The pipelines that the run `file` of the repository leads a run to that starts.
+///
+/// # Errors
+/// A [`Failure`] when what the file says of them cannot be used.
+pub(super) fn pipelines<'f>(dirs: &GitDirs, file: &'f RunFile) -> Result<&'f Pipelines, Failure> {
+    file.pipelines()
+        .map_err(|error| invalid(&path_of_settings(dirs), error))
+}
+
+/// The run file of the repository as it reads now. What it says of pipelines can be unfit still:
+/// [`pipelines`] says so.
+pub(super) fn run_file(dirs: &GitDirs) -> Result<RunFile, Failure> {
+    let path = path_of_settings(dirs);
+    let text = fs::read_to_string(&path).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            Failure::config(
+                "no_run_settings",
+                format!(
+                    "{} does not exist. Name at least the check that says whether the work holds:\n\n\
+                     [[run.checks]]\nname = \"tests\"\ncommand = \"cargo test\"",
+                    path.display()
+                ),
+            )
+        } else {
+            Failure::config("unreadable_run_settings", "The run settings could not be read.")
+        }
+    })?;
+    let mut file = RunFile::parse(&text).map_err(|error| invalid(&path, &error))?;
+    if read_settings(dirs, &dirs.main_work_tree().ok_or_else(missing_pool)?)
+        .map_err(|_| missing_pool())?
+        .is_some()
+    {
+        file.settings.worktree = WorktreeMode::Pool;
+    }
+    Ok(file)
+}
+
+/// The template that the person keeps here for the pull requests of runs by `file`; `None` when those
+/// fill another or none.
+///
+/// # Errors
+/// A [`Failure`] when they are to fill it and there is none to read.
+pub(super) fn own_template(
+    dirs: &GitDirs,
+    file: &RunFile,
+) -> Result<Option<TemplateText>, Failure> {
+    if file.template() != TemplateUse::Own {
+        return Ok(None);
+    }
+    let path = path_of_settings(dirs).with_file_name(RunFile::OWN_TEMPLATE);
+    let refused = |why: &str| {
+        let path = path.display();
+        Failure::config(
+            "no_pull_request_template",
+            format!(
+                "The run settings say template = \"own\", and {path} {why}. Write the headings of your pull requests there, or set template to true or false."
+            ),
+        )
+        .telling("The run settings of this checkout name a template of its own that cannot be read.")
+    };
+    match read_template(&path) {
+        Ok(Some(text)) => Ok(Some(text)),
+        Ok(None) => Err(refused("does not exist")),
+        Err(why) => Err(refused(&why)),
+    }
+}
+
+/// The template at `path`; `None` when nothing is there, and why it cannot be used otherwise.
+pub(super) fn read_template(path: &Path) -> Result<Option<TemplateText>, String> {
+    let unread = |_| "could not be read".to_owned();
+    let about = match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        about => about.map_err(unread)?,
+    };
+    if !about.is_file() {
+        return Err("is a link or no file".to_owned());
+    }
+    // One that is longer is refused by its size, before any of it is read.
+    if about.len() > 2 * TemplateText::MAX_BYTES as u64 {
+        return Err(format!("is no template: {TemplateTextError}"));
+    }
+    let text = fs::read_to_string(path).map_err(unread)?;
+    let text = TemplateText::parse(&text).map_err(|error| format!("is no template: {error}"))?;
+    Ok(Some(text))
+}
+
+/// How a run works by `file` with the agents of `profile`; with those of every run when none is
+/// named.
+pub(super) fn chosen(file: RunFile, profile: Option<&ProfileName>) -> Result<RunSettings, Failure> {
+    let Some(name) = profile else {
+        return Ok(file.settings);
+    };
+    file.with(name).ok_or_else(|| {
+        let known: Vec<&str> = file.profiles().map(ProfileName::as_str).collect();
+        let known = if known.is_empty() {
+            "They name none.".to_owned()
+        } else {
+            format!("They name {}.", known.join(", "))
+        };
+        Failure::config(
+            "unknown_run_profile",
+            format!("The run settings here name no profile {name}. {known}"),
+        )
+    })
+}

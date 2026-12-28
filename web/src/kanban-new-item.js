@@ -31,11 +31,12 @@ export const startedFrom = (pick) => copyPicked(pick) ?? (parentPicked(pick) ===
 
 /**
  * What the form of a new item is filled with when it is a copy of another.
- * @param {Pick<import('./kanban-item.js').Item, 'fields' | 'parent'>} item
+ * @param {Pick<import('./kanban-item.js').Item, 'fields' | 'labels' | 'parent'>} item
  * @returns {import('./kanban-filled.js').Entries}
  */
-export const copyOf = ({ fields, parent }) => [
+export const copyOf = ({ fields, labels, parent }) => [
   ...Object.entries(formValues(fields)),
+  ...labels.map(({ name }) => /** @type {const} */ (['label', name])),
   ...(parent === null ? [] : [/** @type {const} */ (['parent', String(parent.id)])]),
 ];
 

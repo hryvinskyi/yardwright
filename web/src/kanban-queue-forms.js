@@ -23,12 +23,18 @@ const picking = (pick) => ({ currentTarget }) => {
   }
 };
 
+/** What a card dropped into the queue asks for where no place of it is seen: the person chooses one. */
+export const TO_CHOOSE = 'choose';
+
+/** Holding one item back. @param {BodyProps} props */
+export const HoldItem = ({ board, id }) => h(HoldFields, { board, items: id === null ? [] : [id] });
+
 /**
- * Holding an item back. One that waits until another is done depends on it, which takes no words of
- * its own; any other hold says what it waits for.
- * @param {BodyProps} props
+ * Holding items back. One that waits until another is done depends on it, which takes no words of its
+ * own; any other hold says what it waits for. None of the items waits for another of them here.
+ * @param {{ board: import('./kanban-cards.js').Board, items: readonly number[] }} props
  */
-export function HoldItem({ board, card }) {
+export function HoldFields({ board, items }) {
   const [until, setUntil] = useState('needs_person');
   const [reaches, setReaches] = useState('done');
   const depends = until === 'until_item' && reaches === 'done';
@@ -36,7 +42,7 @@ export function HoldItem({ board, card }) {
   const mode = ({ value, title, note }) => h(
     'label',
     { class: 'choice', key: value },
-    h('input', { type: 'radio', name: 'until', value, checked: until === value, onChange: () => setUntil(value) }),
+    h('input', { type: 'radio', name: 'until', value, checked: until === value, onInput: () => setUntil(value) }),
     h('span', {}, h('b', {}, title), h('small', {}, note)),
   );
   return [
@@ -60,7 +66,7 @@ export function HoldItem({ board, card }) {
             { class: 'input', id: 'kb-item', name: 'item', required: true },
             h('option', { value: '' }, 'Choose…'),
             board.cards
-              .filter((one) => one.done === null && one.id !== card?.id)
+              .filter((one) => one.done === null && !items.includes(one.id))
               .map((one) => h('option', { key: one.id, value: one.id }, `${one.ticket.label} ${one.title}`)),
           ),
         }),
@@ -69,7 +75,7 @@ export function HoldItem({ board, card }) {
           label: 'Until it is',
           children: h(
             'select',
-            { class: 'input', id: 'kb-reaches', name: 'reaches', value: reaches, onChange: picking(setReaches) },
+            { class: 'input', id: 'kb-reaches', name: 'reaches', value: reaches, onInput: picking(setReaches) },
             h('option', { value: 'done' }, 'done'),
             h('option', { value: 'merged' }, 'merged'),
             board.choices.environments.map((name) => h('option', { key: name, value: `deployed:${name}` }, `deployed to ${name}`)),
@@ -78,7 +84,7 @@ export function HoldItem({ board, card }) {
       )
       : null,
     depends
-      ? h('p', { class: 'hint' }, 'The card names the item it waits for. To say why, comment on this item.')
+      ? h('p', { class: 'hint' }, `The card names the item it waits for. To say why, comment on ${items.length === 1 ? 'this item' : 'the items'}.`)
       : h(Field, {
         id: 'kb-text',
         label: 'What it waits for',
@@ -131,9 +137,9 @@ export function Reorder({ board, card, pick }) {
           name: 'place',
           required: true,
           value: chosen,
-          onChange: picking((value) => setPlace(placePicked(value))),
+          onInput: picking((value) => setPlace(placePicked(value))),
         },
-        chosen === '' ? h('option', { value: '' }, 'Choose again: that item is not ready any more') : null,
+        chosen === '' ? h('option', { value: '' }, place === TO_CHOOSE ? 'Choose a place…' : 'Choose again: that item is not ready any more') : null,
         places.map(({ value, words }) => h('option', { key: value, value }, words)),
       ),
     }),

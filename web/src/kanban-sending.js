@@ -10,7 +10,8 @@
 
 import { createDrafts } from './kanban-drafts.js';
 import { alsoFilledWith } from './kanban-filled.js';
-import { FILE_GONE, askedAbout, createdItem, goneIn, leftText, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
+import { leftText } from './kanban-left-text.js';
+import { BROKEN, FILE_GONE, SESSION_ENDED, askedAbout, createdItem, goneIn, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
 import { changeOf } from './kanban-requests.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
@@ -19,9 +20,6 @@ import { changeOf } from './kanban-requests.js';
 
 /** What a person reads when a form would change nothing. */
 const UNCHANGED = 'Nothing is changed yet.';
-
-/** What a person reads when the page itself failed. */
-const BROKEN = 'Something went wrong here. Reload the page and look at the board.';
 
 /** Why a request was refused, and the similar items to answer about. @typedef {{ why: string, similar: readonly Similar[] }} Refusal */
 
@@ -60,13 +58,13 @@ const UNSENT = Object.freeze({ sending: false, refusal: null, done: 0 });
 /**
  * The requests that are about what was picked with them: one hold of an item, one run of it, one
  * request to a machine, the item it is taken out of, one thing it waits for, one link, one pull request,
- * one comment or a reaction to it, one file, whom a message goes to, which run is told something, or what
- * a new item is started from.
+ * one comment or a reaction to it, one label, one file, whom a message goes to, which run is told something or
+ * what is kept of it, or what a new item is started from.
  * @type {ReadonlySet<Ask>}
  */
 const OF_PICK = new Set(/** @type {const} */ ([
   'new', 'lift', 'stop', 'resume', 'bring-in-base', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
-  'remove-file', 'tell', 'untell', 'remark',
+  'label', 'make-label', 'remove-file', 'tell', 'untell', 'remark', 'name-run', 'note-run',
 ]));
 
 /**
@@ -107,6 +105,11 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
   const go = (key, change) => {
     requests.set(key, { ...progressOf(key), ...change });
     redraw();
+  };
+
+  /** Reads again what may show a request, beside what is said of it: that does not wait. @param {Ask} ask */
+  const readBeside = (ask) => {
+    readBack(ask).catch((error) => console.error('yw: the board could not be read again', error));
   };
 
   /** How many files are chosen in a form now. @param {import('./kanban-uploads.js').OfForm} form */
@@ -270,11 +273,11 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
         }
         if (answer.kind === 'signed-out') {
           onSignedOut();
-          return refuse(form, { why: 'Your session ended. Sign in again.', similar });
+          return refuse(form, { why: SESSION_ENDED, similar });
         }
         if (answer.kind === 'refused') {
           if (OF_WORDS.has(ask)) {
-            readBack(ask);
+            readBeside(ask);
           }
           if (answer.code === FILE_GONE) {
             files.gone(form, goneIn(answer.details));
@@ -282,12 +285,15 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
           return refuse(form, { why: refusalText(answer), similar: askedAbout(similar, similarIn(answer.details)) });
         }
         if (answer.kind === 'unknown') {
-          readBack(ask);
+          readBeside(ask);
           return refuse(form, { why: unansweredText(ask), similar }, true);
         }
         const { body } = answer;
         drafts.made(form);
-        say(`${saidOf(ask, about, body, filled, nameOf)}${files.made(form, () => createdItem(body))}`);
+        const words = `${saidOf(ask, about, body, filled, nameOf)}${files.made(form, () => createdItem(body))}`;
+        if (words !== '') {
+          say(words);
+        }
         await readBack(ask);
         drafts.forget(form);
         go(key, { sending: false, refusal: null, done: progressOf(key).done + 1 });

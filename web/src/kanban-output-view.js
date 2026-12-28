@@ -6,10 +6,10 @@
  */
 
 import { lengthText, sizeText } from './amount-text.js';
-import { pathOf } from './kanban-filter.js';
 import { Unanswered, named } from './kanban-machine-view.js';
 import { Finding, Marked, useSearch } from './kanban-output-find.js';
 import { Anchor, When } from './kanban-parts.js';
+import { pathOf } from './kanban-paths.js';
 import { beginsAt, byRound, endsAt, isBad, piecesOf, textOf } from './kanban-printed.js';
 import { useReadingPlace } from './kanban-reading-place.js';
 import { h, useLayoutEffect, useMemo, useRef } from './preact.js';

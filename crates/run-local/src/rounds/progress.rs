@@ -36,7 +36,7 @@ pub struct Progress {
     /// words of the one before.
     #[serde(default)]
     pub replies: u32,
-    /// Whether the implementer was given the repository's template for pull requests, which it fills
+    /// Whether the implementer was given a template for the text of pull requests, which it fills
     /// with its summary; `None` in a journal from before that was written down, and until the first
     /// round.
     #[serde(default)]

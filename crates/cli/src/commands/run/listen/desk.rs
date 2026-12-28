@@ -24,6 +24,7 @@ mod asks;
 mod begin;
 mod orders;
 mod reports;
+mod setups;
 mod tidying;
 
 use begin::begins;

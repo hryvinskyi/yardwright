@@ -16,8 +16,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use yw_run::{
-    AgentProfile, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
-    Money, Order, ProfileError, REVIEW_SCHEMA, Said, StepReader, Work, read_report, read_review,
+    AgentKind, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
+    Money, Order, REVIEW_SCHEMA, Said, StepReader, Work, read_report, read_review,
 };
 
 use crate::ClaudeCode;
@@ -68,7 +68,7 @@ impl Usage {
     }
 }
 
-impl AgentProgram for ClaudeCode {
+impl AgentKind for ClaudeCode {
     fn name(&self) -> &'static str {
         "Claude Code"
     }
@@ -77,6 +77,12 @@ impl AgentProgram for ClaudeCode {
         "claude"
     }
 
+    fn efforts(&self) -> &'static [&'static str] {
+        &["low", "medium", "high", "xhigh", "max"]
+    }
+}
+
+impl AgentProgram for ClaudeCode {
     fn variables(&self) -> &'static [&'static str] {
         &[
             "CLAUDE_CONFIG_DIR",
@@ -85,10 +91,6 @@ impl AgentProgram for ClaudeCode {
             "ANTHROPIC_BASE_URL",
             "ANTHROPIC_MODEL",
         ]
-    }
-
-    fn validate_profile(&self, profile: &AgentProfile) -> Result<(), ProfileError> {
-        profile.validate_effort(&["low", "medium", "high", "xhigh", "max"])
     }
 
     fn optional(&self) -> &'static [&'static str] {
@@ -290,6 +292,7 @@ mod tests {
     use yw_run::Decision;
 
     use super::*;
+    use yw_run::AgentProfile;
 
     #[path = "profile_tests.rs"]
     mod profile_tests;
