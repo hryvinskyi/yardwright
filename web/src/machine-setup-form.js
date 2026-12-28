@@ -180,15 +180,26 @@ const tidy = (typed) => ({
   own: typed.template === 'own' ? typed.own?.replaceAll('\r\n', '\n').trim() ?? null : null,
 });
 
-/** What two forms say alike when they name the same, wherever their profiles come from. @param {Typed} typed */
+/** What profiles say, in whatever order they stand and whatever each is made of. @param {readonly TypedProfile[]} profiles */
+const saidOf = (profiles) => {
+  const named = new Map(profiles.map(({ name, implementer, reviewer }) => [name, { implementer, reviewer }]));
+  return [profiles.length, [...named.keys()].sort().map((name) => [name, named.get(name)])];
+};
+
+/** What two forms say alike when they name the same. @param {Typed} typed */
 const said = (typed) => {
   const { profiles, ...rest } = tidy(typed);
-  const named = new Map(profiles.map(({ name, implementer, reviewer }) => [name, { implementer, reviewer }]));
-  return JSON.stringify([rest, profiles.length, [...named.keys()].sort().map((name) => [name, named.get(name)])]);
+  return JSON.stringify([rest, saidOf(profiles)]);
 };
 
 /** Whether the file says what was typed. @param {Standing} standing @param {Typed} typed */
 export const isSo = ({ setup }, typed) => said(untouched(setup)) === said(typed);
+
+/** Whether the file has the profiles that were typed. @param {Setup} setup @param {Typed} typed */
+export const hasProfiles = (setup, typed) => {
+  const [its, mine] = [untouched(setup), typed].map((one) => JSON.stringify(saidOf(tidy(one).profiles)));
+  return its === mine;
+};
 
 /** An empty word is none. @param {string} word */
 const given = (word) => (word === '' ? null : word);

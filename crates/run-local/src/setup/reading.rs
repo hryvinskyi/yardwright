@@ -94,19 +94,20 @@ fn agent(program: Option<&str>, options: &AgentProfile, catalogue: &Catalogue) -
     }
 }
 
-/// Whether Git can find something else than a branch by this `name`.
-pub(super) fn is_ambiguous(name: &BranchName) -> bool {
+/// Whether Git takes this `name` for something else than a branch, on a remote too.
+pub(super) fn is_no_branch(name: &BranchName) -> bool {
     let name = name.as_str();
-    name == "HEAD" || name.starts_with("refs/") || CommitSha::parse(name).is_ok()
+    name == "HEAD" || name.starts_with("refs/")
 }
 
-/// The base a file names.
+/// The base a file names. A name without a remote can be that of a commit as well.
 pub(super) fn base(base: &str, remotes: &Remotes) -> SetBase {
     let (remote, branch) = remotes.split(base);
+    let is_commit = CommitSha::parse(branch).is_ok();
     let remote = remote.map(|remote| BranchName::parse(&remote)).transpose();
     match (remote, BranchName::parse(branch)) {
         (Ok(Some(remote)), Ok(branch)) => SetBase::Remote { remote, branch },
-        (Ok(None), Ok(branch)) if !is_ambiguous(&branch) => SetBase::Local(branch),
+        (Ok(None), Ok(branch)) if !is_commit && !is_no_branch(&branch) => SetBase::Local(branch),
         _ => SetBase::InFile,
     }
 }

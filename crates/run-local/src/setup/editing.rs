@@ -26,8 +26,12 @@ pub(super) fn edited(
     base: Option<&str>,
 ) -> Result<String, ChangeRefused> {
     let plain = text.replace("\r\n", "\n");
-    let edited = with_one_end(&plain, setup, wanted, base).ok_or(ChangeRefused::Unsafe)?;
-    if edited == plain {
+    let mut document: DocumentMut = plain.parse().map_err(|_| ChangeRefused::Unsafe)?;
+    // The editor ends the last line too, also where the person did not.
+    let as_it_was = document.to_string();
+    edit(&mut document, setup, wanted, base).ok_or(ChangeRefused::Unsafe)?;
+    let edited = document.to_string();
+    if edited == as_it_was {
         return Ok(text.to_owned());
     }
     let ends_as_on_windows = text.contains("\r\n");
@@ -41,15 +45,13 @@ pub(super) fn edited(
     })
 }
 
-/// The same for a text whose lines all end in the one way that the editor knows; `None` when it holds
-/// no table of runs.
-fn with_one_end(
-    text: &str,
+/// Has the `document` that says `setup` say what is `wanted`; `None` when it holds no table of runs.
+fn edit(
+    document: &mut DocumentMut,
     setup: &RunSetup,
     wanted: &WantedSetup,
     base: Option<&str>,
-) -> Option<String> {
-    let mut document: DocumentMut = text.parse().ok()?;
+) -> Option<()> {
     let mut run = Place::of(document.as_table_mut().get_mut("run")?)?;
 
     let roles = [
@@ -93,8 +95,7 @@ fn with_one_end(
         };
         run.or_new("pull_request")?.set("template", template);
     }
-
-    Some(document.to_string())
+    Some(())
 }
 
 /// A table of the file, whichever way it is written.

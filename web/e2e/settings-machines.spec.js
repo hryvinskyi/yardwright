@@ -178,7 +178,7 @@ test('why a template that yw cannot read any more is refused is said where its t
   await machine.stop();
 });
 
-test('a change the machine made and did not tell of is looked after, and said to be saved', async ({ page, yw }) => {
+test('a change the machine made and did not tell of is looked after until that is known, and said to be saved', async ({ page, yw }) => {
   const machine = await setUp(yw.url, yw.adminToken);
   machine.change = ({ wanted: { base } }) => {
     machine.read = { stands: stands(setup({ base: { remote: { remote: 'origin', branch: base } } }), { digest: 'b'.repeat(64) }) };
@@ -189,8 +189,19 @@ test('a change the machine made and did not tell of is looked after, and said to
   await page.route('**/ui/api/run-listeners/*/asks/*', (route) => (route.request().url().endsWith(`/${machine.asked[0]?.id}`)
     ? route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Nothing waits by that number.', details: {} } } })
     : route.fallback()));
-  await form.getByRole('textbox', { name: 'Work begins from' }).fill('next');
-  await form.getByRole('button', { name: 'Save' }).click();
+  let isAway = true;
+  await page.route('**/ui/api/run-listeners/*/asks', (route) => (isAway && route.request().postDataJSON().want === 'read'
+    ? route.fulfill({ status: 409, json: { error: { code: 'nobody_listens', message: 'No checkout listens there.', details: {} } } })
+    : route.fallback()));
+  const base = form.getByRole('textbox', { name: 'Work begins from' });
+  await base.fill('next');
+  await base.press('Enter');
+  await expect(form.getByRole('alert')).toContainText('It is not known whether this was saved. No checkout listens there now.');
+  await expect(base).toBeDisabled();
+  const again = form.getByRole('button', { name: 'Look again' });
+  await expect(again).toBeFocused();
+  isAway = false;
+  await again.press('Enter');
   await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
   // The machine is told of an ask until it answers, and the page asked for the change once.
   expect(new Set(machine.asked.map(({ id }) => id)).size).toBe(1);

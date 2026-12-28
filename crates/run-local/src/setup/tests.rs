@@ -118,10 +118,14 @@ fn another_model_changes_one_word_however_the_file_is_written() {
     let refused = ask(&read(&mixed), |draft| draft.pull_request.draft = true);
     assert_eq!(refused, Err(ChangeRefused::LineEnds));
     // The template stands in a file of its own.
-    let template = ask(&read(&mixed), |draft| {
-        draft.pull_request.own_template = Some("## Why".to_owned());
-    });
-    assert_eq!(template.unwrap().text(), mixed);
+    let last = CHECK.trim_end();
+    let unended = format!("[run]\r\nimplementer = \"alpha\"\n{last}");
+    for text in [mixed, unended] {
+        let template = ask(&read(&text), |draft| {
+            draft.pull_request.own_template = Some("## Why".to_owned());
+        });
+        assert_eq!(template.unwrap().text(), text);
+    }
 }
 
 #[test]
@@ -506,16 +510,24 @@ fn another_base_is_a_branch_of_where_the_work_already_goes() {
         let file = read(&format!("[run]\nbase = \"{base}\"\n{CHECK}"));
         ask(&file, |draft| draft.base = Some(branch.to_owned()))
     };
-    let changed = to("fork/main", "release/2").unwrap();
-    assert!(changed.text().contains("base = \"fork/release/2\""));
-    let no_branches = ["HEAD", "refs/heads/next", "4ead0c1b2d3e"];
-    let beside = |base| no_branches.map(|branch| (base, branch));
-    let with_remotes = [("main", "fork/main"), ("main", "origin/main")];
-    for (base, branch) in beside("main")
-        .into_iter()
-        .chain(beside("origin/main"))
-        .chain(with_remotes)
-    {
+    // No commit is named with a remote before it.
+    for branch in ["release/2", "20261228"] {
+        let changed = to("fork/main", branch).unwrap();
+        assert!(
+            changed
+                .text()
+                .contains(&format!("base = \"fork/{branch}\""))
+        );
+    }
+    for (base, branch) in [
+        ("main", "fork/main"),
+        ("main", "origin/main"),
+        ("main", "HEAD"),
+        ("main", "refs/heads/next"),
+        ("main", "20261228"),
+        ("origin/main", "HEAD"),
+        ("origin/main", "refs/heads/next"),
+    ] {
         let refused = to(base, branch).unwrap_err();
         assert!(
             matches!(&refused, ChangeRefused::Field(refused) if refused.field.as_str() == "base"),

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { setupDesk } from '../src/machine-setup-desk.js';
-import { formOf, typedWith, withProfile } from '../src/machine-setup-form.js';
+import { typedWith, withProfile } from '../src/machine-setup-form.js';
 import { machine } from './kanban-sample.js';
 import { LISTENER, parsed, setup, standing, stands } from './machine-setup-sample.js';
 
@@ -142,7 +142,7 @@ test('after a change nobody answered the file is read again, and what it says is
     [SILENT, answers({ stands: stands(other, { digest: 'c'.repeat(64) }) }), 'moved'],
     [SILENT, SILENT, 'unknown'],
     [SILENT, refused('nobody_listens'), 'unknown'],
-    [SILENT, answers({ closed: 'unusable' }), 'closed'],
+    [SILENT, answers({ closed: 'unusable' }), 'unknown'],
   ])) {
     const at = desk(answers({ stands: stands() }), silence, then);
     await at.one.open(MACHINE);
@@ -157,30 +157,55 @@ test('after a change nobody answered the file is read again, and what it says is
   }
 });
 
-test('profiles that change places are not told to be saved where the words of the file do not show it', async () => {
+test('while nobody knows whether a form was saved, nothing is typed into it, and it is looked after again', async () => {
+  const typed = { base: { remote: { remote: 'origin', branch: 'next' } } };
+  const at = desk(answers({ stands: stands() }), SILENT, SILENT, answers({ stands: stands(typed, { digest: 'b'.repeat(64) }) }));
+  await at.one.open(MACHINE);
+  types(at);
+  await at.one.save(LISTENER);
+  at.one.type(LISTENER, (all) => typedWith(all, { base: 'late' }));
+  assert.equal(at.form().form.typed.base, 'next');
+  await at.one.save(LISTENER);
+  assert.deepEqual(at.asked.map(({ body }) => /** @type {any} */ (body).want), ['read', 'change', 'read', 'read']);
+  assert.equal(at.one.isSaved(LISTENER), true);
+});
+
+test('profiles that changed places are neither told to be saved nor changed back where the file does not show it', async () => {
   const { careful, other } = setup().profiles;
-  /** What comes of two profiles that swap their names. @param {object} before @param {readonly Turn[]} turns */
-  const swapped = async (before, ...turns) => {
-    const at = desk(answers({ stands: before }), ...turns);
+  const next = { base: { remote: { remote: 'origin', branch: 'next' } } };
+  const later = { digest: 'b'.repeat(64) };
+  const alike = { careful, slow: careful };
+  const unlike = { careful, slow: other };
+  const swapped = { careful: other, slow: careful };
+  const swap = [['slow', 'careful'], ['careful', 'slow']];
+  const own = [['careful', 'careful'], ['slow', 'slow']];
+  const refusedFor = (/** @type {object} */ now) => [answers({ refused: { changed: stands(now, later) } })];
+  const silentThen = (/** @type {object} */ now) => [SILENT, answers({ stands: stands(now, later) })];
+  /** The names in the form, each with the one it is made of. @param {ReturnType<typeof desk>} at */
+  const names = (at) => at.form().form.typed.profiles.map(({ name, was }) => [name, was]);
+
+  for (const [before, turns, came, asked] of /** @type {const} */ ([
+    // The words are the same in either place.
+    [alike, silentThen({ profiles: alike }), 'untold', own],
+    [alike, refusedFor({ profiles: alike }), 'untold', own],
+    [alike, silentThen({ profiles: alike, ...next }), 'untold', own],
+    // Here they tell that the change was made, whatever else is another since,
+    [unlike, silentThen({ profiles: swapped }), 'saved', null],
+    [unlike, refusedFor({ profiles: swapped }), 'saved', null],
+    [unlike, refusedFor({ profiles: swapped, ...next }), 'moved', [['slow', 'slow'], ['careful', 'careful']]],
+    // that it was not,
+    [unlike, silentThen({ profiles: unlike, ...next }), 'moved', swap],
+    // or nothing, once somebody changed the profiles too.
+    [unlike, silentThen({ profiles: { careful, slow: careful } }), 'untold', own],
+    [unlike, refusedFor({ profiles: { careful, slow: careful } }), 'moved', swap],
+  ])) {
+    const at = desk(answers({ stands: stands({ profiles: before }) }), ...turns);
     await at.one.open(MACHINE);
     at.one.type(LISTENER, (typed) => withProfile(withProfile(typed, 'p1', { name: 'slow' }), 'p2', { name: 'careful' }));
     await at.one.save(LISTENER);
-    return at;
-  };
-  const alike = stands({ profiles: { careful, slow: careful } });
-  const since = { ...alike, digest: 'b'.repeat(64) };
-
-  const lost = await swapped(alike, SILENT, answers({ stands: alike }));
-  assert.deepEqual([lost.form().unsaved?.is, lost.asked.length], ['lost', 3]);
-  for (const turns of [[SILENT, answers({ stands: since })], [answers({ refused: { changed: since } })]]) {
-    const at = await swapped(alike, ...turns);
-    assert.deepEqual([at.form().unsaved, at.form().form, at.one.isSaved(LISTENER)], [{ is: 'alike' }, formOf(standing({ profiles: { careful, slow: careful } }, { digest: 'b'.repeat(64) })), false]);
+    const said = at.one.isSaved(LISTENER) ? ['saved', null] : [at.form().unsaved?.is, names(at)];
+    assert.deepEqual(said, [came, asked]);
   }
-  // The words tell these two apart, and so whether they changed places.
-  const unlike = stands({ profiles: { careful, slow: other } });
-  const done = stands({ profiles: { careful: other, slow: careful } }, { digest: 'b'.repeat(64) });
-  const told = await swapped(unlike, answers({ refused: { changed: done } }));
-  assert.equal(told.one.isSaved(LISTENER), true);
 });
 
 test('an agent whose program is not known is not sent to be changed', async () => {

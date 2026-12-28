@@ -4,7 +4,7 @@
  * file says now. Pure.
  */
 
-import { ROLES, asInFile, isAlike, profileOf, typedWith, untouched, withOne, wordsOf } from './machine-setup-form.js';
+import { ROLES, asInFile, hasProfiles, isAlike, profileOf, typedWith, untouched, withOne, wordsOf } from './machine-setup-form.js';
 
 /** @typedef {import('./machine-setup.js').Setup} Setup */
 /** @typedef {import('./machine-setup-form.js').Role} Role */
@@ -48,10 +48,29 @@ function profilesMoved(typed, before, now) {
   return late.filter(({ name }) => !mine.some(({ was }) => was === name)).reduce((all, one) => withOne(all, asInFile(one)), /** @type {readonly TypedProfile[]} */ (mine));
 }
 
+/** Profiles that are each made of the one of its name. @param {readonly TypedProfile[]} profiles @returns {readonly TypedProfile[]} */
+const madeOfTheirOwn = (profiles) => profiles.map((profile) => ({ ...profile, was: profile.name.trim() }));
+
+/**
+ * Whether a file that is another since does not tell if the profiles that were sent to it were made: it
+ * names them, and not what each was made of. So it is where it had the same names and words before, and,
+ * after a change of which nothing was heard, where it has neither those nor the ones that were sent.
+ * @param {SetupForm} form as it was sent
+ * @param {import('./machine-setup.js').Standing} standing how the file stands now
+ * @param {boolean} isHeard whether the machine answered
+ */
+export function isUntold({ standing: { setup: before }, typed }, { setup: now }, isHeard) {
+  if (typed.profiles.every(({ was, name }) => was === name.trim())) {
+    return false;
+  }
+  return hasProfiles(now, typed) ? hasProfiles(before, typed) : !isHeard && !hasProfiles(now, untouched(before));
+}
+
 /**
  * What a person typed when the file changed after they began: their words where they typed any, and the
  * file's own in every other place. An agent is one place: its model is a model of its program. So is a
- * template with the text it fills: one that the person chose or wrote keeps that text on.
+ * template with the text it fills: one that the person chose or wrote keeps that text on. Profiles that
+ * the file has got as they were typed are asked for no more.
  * @param {SetupForm} form
  * @param {import('./machine-setup.js').Standing} standing how the file stands now
  * @returns {SetupForm}
@@ -59,6 +78,7 @@ function profilesMoved(typed, before, now) {
 export function movedTo({ standing: { setup: before }, typed }, standing) {
   const { setup: now } = standing;
   const [was, is] = [untouched(before), untouched(now)];
+  const isMade = hasProfiles(now, typed) && !hasProfiles(before, typed);
   const fills = typed.template !== 'none' && (typed.template !== was.template || (typed.template === 'own' && typed.own !== was.own));
   return {
     standing,
@@ -66,7 +86,7 @@ export function movedTo({ standing: { setup: before }, typed }, standing) {
     typed: typedWith({
       implementer: pick(typed.implementer, was.implementer, is.implementer),
       reviewer: pick(typed.reviewer, was.reviewer, is.reviewer),
-      profiles: profilesMoved(typed.profiles, before, now),
+      profiles: isMade ? madeOfTheirOwn(typed.profiles) : profilesMoved(typed.profiles, before, now),
       pipeline: pick(typed.pipeline, was.pipeline, is.pipeline),
       base: is.base === null ? null : pick(typed.base, was.base, is.base),
       prefix: pick(typed.prefix, was.prefix, is.prefix),

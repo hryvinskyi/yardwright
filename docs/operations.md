@@ -1108,8 +1108,12 @@ timeouts, the remote of the base, and which label leads to which pipeline.
 - **For which runs.** Those that begin next, also the ones you start in a terminal. A run at work and an interrupted one
   keep what they began with. `describe` is the exception, as told below.
 - **When somebody else changed the file meanwhile**, nothing is written. The form keeps what you typed and shows beside it
-  what the file says now. Look it over and save again. The form does not show how long a time limit is. If your change
-  makes no other difference, as when two like profiles swap their names, look into `run.toml` whether it was made.
+  what the file says now. Look it over and save again.
+- **When no answer comes**, the page looks into the file whether the change was made. As long as it cannot, nothing can be
+  typed into the form: see that the machine listens, then press *Look again*.
+- **When the form says that it is not known whether your profiles were changed**, it shows them as the file has them now.
+  Look them over, and their `timeout` in `run.toml`: the file does not tell what a profile was made of, and no page shows
+  how long its time limits are.
 - **When a run is in the way**, nothing is written, and the form names the runs:
   - `describe` cannot be turned off while a run that began with it has no pull request yet, or while yw still works on
     the one it has, for example waits for its checks. Wait until each has opened its pull request and works no more, or

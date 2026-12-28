@@ -1755,7 +1755,8 @@ as it is; for `branch_prefix` it means the member's handle. In an agent, `null` 
 `profiles` is every profile there is to be, 20 at most: one that is not in it is deleted. `was` names the profile it is
 made of, or is `null` for a new one. Each role is `"kept"` (the agent that profile has), `"left"` (the profile says
 nothing of the role) or `{ "agent": … }`; not both are `"left"`. `base` is a branch, on the remote the setup names: its
-name alone, without the remote, and not `HEAD`, a name that begins with `refs/` or a commit.
+name alone, without the remote, and not `HEAD` or a name that begins with `refs/`. Where the setup names no remote, it
+is not what a commit can be called either.
 `branch_prefix` has 100 bytes at most, and `own_template` 16 KiB. `template` is `none`, `repository` or `own`, and only
 `none` without `describe`.
 

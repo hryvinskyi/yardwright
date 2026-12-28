@@ -9,6 +9,7 @@ import { ToRun } from './kanban-claim-agents.js';
 import { LISTEN } from './kanban-control.js';
 import { Lock, Refusal } from './kanban-form-sending.js';
 import { Agents } from './machine-setup-agents.js';
+import { isLocked } from './machine-setup-desk.js';
 import { idAt } from './machine-setup-fields.js';
 import { isNewToOlder, placesOf } from './machine-setup-form.js';
 import { Branches, PullRequests, Steps } from './machine-setup-look.js';
@@ -46,6 +47,9 @@ const CLOSED = Object.freeze({
   },
 });
 
+/** @type {Readonly<Record<Unheard | Closed, Obstacle>>} */
+const OBSTACLES = Object.freeze({ ...UNHEARD, ...CLOSED });
+
 /** @param {{ obstacle: Obstacle }} props */
 const Told = ({ obstacle: { words, remedy } }) => [words, h(ToRun, { remedy })];
 
@@ -74,8 +78,8 @@ const NotSaved = ({ unsaved, isShown }) => {
       return h(Refusal, { why: 'Not saved. The file changed after you opened it. What it says now stands beside what you typed: look it over, then save again.' });
     case 'lost':
       return h(Refusal, { why: 'Not saved. The machine did not get the change. Save again.' });
-    case 'alike':
-      return h(Refusal, { why: 'It is not known whether your profiles were changed. The file changed after you opened it, and what you asked for differs from it only in how long time limits are, which this page does not show. Look into .git/yw/run.toml on the machine.' });
+    case 'untold':
+      return h(Refusal, { why: 'It is not known whether your profiles were changed. They stand here as the file has them now. How long their time limits are is told in .git/yw/run.toml on the machine alone. Look this over, then save again what is missing.' });
     case 'runs_at_work': {
       const { words, advice } = IN_THE_WAY[unsaved.why];
       return h(Refusal, { why: `Not saved. ${words}: ${unsaved.runs.join(', ')}. ${advice}` });
@@ -97,9 +101,9 @@ const NotSaved = ({ unsaved, isShown }) => {
       'p',
       { class: 'form-error' },
       isUnknown ? 'It is not known whether this was saved. ' : 'Not saved. ',
-      h(Told, { obstacle: unsaved.is === 'closed' ? CLOSED[unsaved.why] : UNHEARD[unsaved.why] }),
-      isUnknown ? ' What you typed stays here. Save again: what was saved already is not changed twice.' : null,
+      h(Told, { obstacle: OBSTACLES[unsaved.why] }),
     ),
+    isUnknown ? h('p', { class: 'form-error' }, 'What you typed stays here, and can be changed once that is known.') : null,
   );
 };
 
@@ -112,8 +116,11 @@ const BUSY = Object.freeze({
 /**
  * @param {{ id: string, card: Extract<Card, { kind: 'form' }>, desk: SetupDesk, listener: string }} props
  */
-function SetupForm({ id, card: { form, busy, unsaved }, desk, listener }) {
+function SetupForm({ id, card, desk, listener }) {
+  const { form, busy, unsaved } = card;
+  const isUnknown = unsaved?.is === 'unknown';
   const element = useRef(/** @type {HTMLFormElement | null} */ (null));
+  const goesOn = useRef(/** @type {HTMLButtonElement | null} */ (null));
   const from = useRef(/** @type {Element | null} */ (null));
   const refused = unsaved?.is === 'field' ? unsaved : null;
   const isShown = refused !== null && placesOf(form.typed).includes(refused.place);
@@ -129,8 +136,8 @@ function SetupForm({ id, card: { form, busy, unsaved }, desk, listener }) {
       element.current?.querySelector('select')?.focus();
     }
   }, []);
-  // What had the focus is locked while the form is on its way: it goes on in the field that was refused, or
-  // comes back.
+  // What had the focus is locked while the form is on its way: it goes on in the field that was refused or
+  // at the button that looks again, or comes back.
   useLayoutEffect(() => {
     if (busy !== null) {
       return;
@@ -143,8 +150,11 @@ function SetupForm({ id, card: { form, busy, unsaved }, desk, listener }) {
         folded.open = true;
       }
       field.focus();
-    } else if (from.current instanceof HTMLElement && isFocusLost()) {
-      from.current.focus();
+    } else if (isFocusLost()) {
+      const back = isUnknown ? goesOn.current : from.current;
+      if (back instanceof HTMLElement) {
+        back.focus();
+      }
     }
     from.current = null;
   }, [busy, unsaved]);
@@ -164,7 +174,7 @@ function SetupForm({ id, card: { form, busy, unsaved }, desk, listener }) {
       'Kept in .git/yw/run.toml of that checkout. A change holds for the runs that begin next, also for those started in its terminal. The checks, the limits, the commands and the remotes are changed in that file alone.',
     ),
     h(Lock, {
-      busy: busy !== null,
+      busy: isLocked(card),
       children: [h(Agents, { filling }), h(Steps, { filling }), h(PullRequests, { filling }), h(Branches, { filling })],
     }),
     h(
@@ -177,7 +187,7 @@ function SetupForm({ id, card: { form, busy, unsaved }, desk, listener }) {
       h(
         'div',
         { class: 'acts' },
-        h('button', { type: 'submit', class: 'btn btn--pri', disabled: busy !== null }, 'Save'),
+        h('button', { type: 'submit', class: 'btn btn--pri', ref: goesOn, disabled: busy !== null }, isUnknown ? 'Look again' : 'Save'),
         h('button', { type: 'button', class: 'btn', disabled: busy !== null, onClick: () => desk.close(listener) }, 'Cancel'),
       ),
     ),
@@ -205,7 +215,7 @@ export function MachineSetup({ id, listener, card, desk }) {
     { class: 'setup' },
     h('p', { role: 'status' }, card.kind === 'reading'
       ? 'Asking the machine how its runs work…'
-      : h(Told, { obstacle: card.kind === 'closed' ? CLOSED[card.why] : UNHEARD[card.why] })),
+      : h(Told, { obstacle: OBSTACLES[card.why] })),
     h(
       'div',
       { class: 'acts' },
