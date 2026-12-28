@@ -2843,6 +2843,25 @@ The web pages need Chrome or Edge 123, Firefox 125 or Safari 17.5, or a newer ve
 0.3.0. Its text for agents names `yw file`, `yw unlink` and `--parent`, which an older binary answers as commands it
 does not know.
 
+**0.9.0, labels, checks of finished work, and how runs work changed from the browser.** The server migrates the database
+(migrations 51 to 55: saved texts, what a check of an item's work came to, labels, what members keep of their runs, and
+whether a machine shows how its runs work). Going back to 0.8.0 therefore needs the snapshot taken before the upgrade.
+On deploy:
+
+1. Take a [snapshot](#snapshots), and verify that the current image can [restore](#restoring) it into a separate empty
+   directory.
+2. Upgrade the server before any client. A 0.8.0 client works with it as before.
+3. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.9.0 (see [Client versions](#client-versions)).
+4. On every machine that runs agents, let the runs under way end, then `yw self-update`, and start `yw run listen` again
+   where it ran. Settings change only a machine whose `yw run listen` is of 0.9.0.
+5. A client of 0.8.0 or older refuses a `run.toml` with `branch_prefix` or `template = "own"`. The form in Settings
+   writes both, so use those two fields only once every yw on that machine is upgraded (see
+   [Change how runs work from the browser](#change-how-runs-work-from-the-browser)).
+6. A row of `[[run.pipelines]]` follows the labels an item has in yw as well as those of its GitHub issue. Every member
+   can put a label on an item, so look over the rows of each machine.
+
+Words that a browser tab of 0.8.0 kept unsent are not found after the upgrade: send them first.
+
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
 that migrated the schema means restoring the snapshot taken before the upgrade onto the older release; what changed
