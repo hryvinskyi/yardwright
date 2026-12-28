@@ -81,7 +81,7 @@ test('an agent of a profile has the limit the file sets for it, and one the prof
     [limitOf(careful, 'reviewer', says), limitOf(copy, 'reviewer', says), limitOf(careful, 'implementer', says), limitOf(begun, 'implementer', says)],
     ['its', 'its', null, 'usual'],
   );
-  const added = named(withNewProfile(typed, says), '');
+  const added = named(withNewProfile(typed), '');
   assert.deepEqual([limitOf(added, 'implementer', says), limitOf({ ...added, reviewer: begunAgent(added, 'reviewer', says) }, 'reviewer', says)], ['usual', null]);
   assert.equal(limitOf(named(typed, 'other'), 'implementer', says), null, 'the file names it without a limit');
 });
@@ -97,7 +97,7 @@ test('two profiles that only change places are asked for, though the file would 
 test('a new profile names one agent, and a role can be left again', () => {
   const before = formOf(standing());
   const form = typing(before, (typed) => {
-    const added = withNewProfile(typed, before.standing.setup);
+    const added = withNewProfile(typed);
     const profile = named(added, '');
     return withProfile(added, profile.key, { name: 'new', implementer: null, reviewer: begunAgent(profile, 'reviewer', before.standing.setup) });
   });
@@ -262,6 +262,37 @@ test('a base that only the file can change now is not asked for, and what was ty
   const form = typing(formOf(standing()), (typed) => withBranch(typed, 'release/2'));
   const moved = movedTo(form, standing({ base: 'in_file' }));
   assert.deepEqual([branchOf(moved.typed.base), wantedOf(moved).base, asksNothing(moved)], ['release/2', null, true]);
+});
+
+test('what somebody else wrote as the person typed it is theirs to change or delete after that', () => {
+  const says = (/** @type {string | null} */ model, /** @type {boolean} */ is_timed) => agent({ program: { named: 'beta' }, model, is_timed });
+  const careful = (/** @type {string | null} */ model, /** @type {boolean} */ is_timed) => ({ profiles: { careful: { implementer: null, reviewer: says(model, is_timed) } } });
+  const begun = formOf(standing({ ...careful(null, true), implementer: says(null, true) }));
+  const typed = typing(begun, (all) => {
+    const { key, reviewer } = named(all, 'careful');
+    const changed = typedWith(withBranch(all, 'next'), { implementer: { ...all.implementer, model: 'model-1' }, prefix: 'agents' });
+    return withProfile(changed, key, { reviewer: reviewer && { ...reviewer, model: 'model-1' } });
+  });
+  const base = (/** @type {string} */ branch) => ({ base: { remote: { remote: 'fork', branch } } });
+  const once = movedTo(typed, standing({ ...careful('model-1', false), ...base('next'), implementer: says('model-1', false) }));
+  assert.deepEqual([...fileSays(once).keys()], ['implementer', 'p1.reviewer', 'base', 'branch_prefix']);
+  for (const then of [
+    { profiles: {}, ...base('main'), implementer: says('model-2', false) },
+    { ...careful('model-2', false), ...base('late'), implementer: says(null, true) },
+  ]) {
+    const twice = movedTo(once, standing(then));
+    assert.deepEqual([...fileSays(twice).keys()], ['branch_prefix']);
+    assert.deepEqual({ ...twice.typed, prefix: '' }, formOf(standing(then)).typed);
+  }
+});
+
+test('an agent that a profile leaves and names again has the limit the file sets for it there', () => {
+  const moved = movedTo(formOf(standing()), standing({ branch_prefix: 'agents' }));
+  const { key, reviewer } = named(moved.typed, 'careful');
+  const again = typing(moved, (typed) => withProfile(typed, key, {
+    reviewer: { ...begunAgent({ was: 'careful' }, 'reviewer', moved.standing.setup), program: reviewer?.program ?? '', effort: reviewer?.effort ?? '' },
+  }));
+  assert.equal(fileSays(again).size, 0);
 });
 
 test('a template the person chose or wrote keeps the text it fills on, and the file is quoted beside both', () => {

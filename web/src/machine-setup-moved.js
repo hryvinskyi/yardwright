@@ -4,16 +4,39 @@
  * file says now. Pure.
  */
 
-import { ROLES, asInFile, profileOf, trimmed, typedWith, untouched, withOne } from './machine-setup-form.js';
+import { ROLES, asInFile, limitOf, profileOf, trimmed, typedWith, untouched, withOne } from './machine-setup-form.js';
 
 /** @typedef {import('./machine-setup.js').Setup} Setup */
 /** @typedef {import('./machine-setup.js').FileProfile} FileProfile */
 /** @typedef {import('./machine-setup-form.js').Role} Role */
 /** @typedef {import('./machine-setup-form.js').SetupForm} SetupForm */
+/** @typedef {import('./machine-setup-form.js').Typed} Typed */
 /** @typedef {import('./machine-setup-form.js').TypedProfile} TypedProfile */
 
 /** Whether two things say the same, also of what only the file can change. @template T @param {T} one @param {T} other */
 const isSame = (one, other) => JSON.stringify(one) === JSON.stringify(other);
+
+/**
+ * What was typed, with what only the file can change as it was in the file `before`: the person saw it
+ * there, beside their words, and went on.
+ * @param {Typed} typed
+ * @param {Setup} before
+ * @returns {Typed}
+ */
+function lookedOver(typed, before) {
+  /** @param {TypedProfile} profile @param {Role} role */
+  const seen = (profile, role) => {
+    const agent = profile[role];
+    return agent === null ? null : { ...agent, isTimed: limitOf(profile, role, before) !== null };
+  };
+  return {
+    ...typed,
+    implementer: { ...typed.implementer, isTimed: before.implementer.isTimed },
+    reviewer: { ...typed.reviewer, isTimed: before.reviewer.isTimed },
+    profiles: typed.profiles.map((profile) => ({ ...profile, implementer: seen(profile, 'implementer'), reviewer: seen(profile, 'reviewer') })),
+    base: typed.base.kind === 'branch' && before.base.kind === 'branch' ? { ...before.base, branch: typed.base.branch } : typed.base,
+  };
+}
 
 /** What a person typed, or, where that is what the file said, what it says now. @template T @param {T} mine @param {T} old @param {T} next @returns {T} */
 const pick = (mine, old, next) => (isSame(mine, old) ? next : mine);
@@ -89,7 +112,7 @@ function profilesMoved(typed, before, now) {
  */
 export function movedTo(form, standing) {
   const { setup: before } = form.standing;
-  const typed = trimmed(form.typed);
+  const typed = lookedOver(trimmed(form.typed), before);
   const { setup: now } = standing;
   const [was, is] = [untouched(before), untouched(now)];
   const fills = typed.template !== 'none' && (typed.template !== was.template || (typed.template === 'own' && typed.own !== was.own));

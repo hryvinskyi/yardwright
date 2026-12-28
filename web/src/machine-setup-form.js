@@ -130,18 +130,17 @@ export const withProfile = (typed, key, change) => typedWith(typed, {
 const inFile = ({ was }, role, setup) => (was === null ? null : profileOf(was, setup)?.[role] ?? null);
 
 /**
- * An agent that a profile begins to name. It has the time limit the file sets for it there already, or else
- * that of the usual one.
+ * An agent that a profile begins to name. It has the time limit the file sets for it there, if it does.
  * @param {Pick<TypedProfile, 'was'>} profile
  * @param {Role} role
  * @param {Setup} setup
  * @returns {FileAgent}
  */
-export const begunAgent = (profile, role, setup) => ({ ...NOBODY, isTimed: (inFile(profile, role, setup) ?? setup[role]).isTimed });
+export const begunAgent = (profile, role, setup) => ({ ...NOBODY, isTimed: inFile(profile, role, setup)?.isTimed ?? false });
 
-/** A new profile, whose name the person gives it. @param {Typed} typed @param {Setup} setup @returns {Typed} */
-export const withNewProfile = (typed, setup) => typedWith(typed, {
-  profiles: withOne(typed.profiles, { was: null, name: '', implementer: begunAgent({ was: null }, 'implementer', setup), reviewer: null }),
+/** A new profile, whose name the person gives it. @param {Typed} typed @returns {Typed} */
+export const withNewProfile = (typed) => typedWith(typed, {
+  profiles: withOne(typed.profiles, { was: null, name: '', implementer: { ...NOBODY, isTimed: false }, reviewer: null }),
 });
 
 /** A profile that is made of the one with `key`, with all that the file says of that one. @param {Typed} typed @param {string} key @returns {Typed} */
