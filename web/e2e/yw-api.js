@@ -580,7 +580,7 @@ export async function askFromRun(baseUrl, token, item, run, text) {
 
 /** What a member asks of a run's machine while they look at the run. @typedef {{ id: number, run: string, want: string, part?: { number: number, place: 'end' | { before: number } | { after: number } } }} RunAsk */
 
-/** What a member asks of how the runs of a checkout work: to be told, or to have it changed. @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', seen: string, wanted: Record<string, any> }} SetupAsk */
+/** What a member asks of how the runs of a checkout work: to be told, or to have it changed. @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', key: string, seen: string, wanted: Record<string, any> }} SetupAsk */
 
 /**
  * Says that a checkout of `api` on a machine listens for what its member asks on the board, as the

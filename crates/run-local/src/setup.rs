@@ -122,8 +122,6 @@ impl SetupFile {
     }
 
     /// This setup made the `wanted` one, asked for by a person who was shown the one `seen` tells.
-    /// It is the same again when it says so already, whatever they were shown, and no profile is to be
-    /// made of another or anew: a file that was changed does not say what its profiles were made of.
     ///
     /// # Errors
     /// [`ChangeRefused`] when it was changed since, when the machine cannot work so, and when the text
@@ -135,10 +133,7 @@ impl SetupFile {
         catalogue: &Catalogue,
     ) -> Result<Self, ChangeRefused> {
         if *seen != self.digest {
-            let mut profiles = wanted.profiles.iter();
-            let are_their_own = profiles.all(|one| one.was.as_ref() == Some(&one.name));
-            let is_so = are_their_own && says(&self.setup, wanted);
-            return is_so.then(|| self.clone()).ok_or(ChangeRefused::Changed);
+            return Err(ChangeRefused::Changed);
         }
         let base = checking::check(&self.setup, wanted, catalogue)?;
         let text = editing::edited(&self.text, &self.setup, wanted, base.as_deref())?;

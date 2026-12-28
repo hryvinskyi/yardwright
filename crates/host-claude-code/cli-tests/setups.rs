@@ -30,9 +30,9 @@ fn read(browser: &Browser) -> Value {
     answer(browser, &json!({"want": "read"}))
 }
 
-/// The answer to a wish to have runs work as they do but for what `other` makes of it, by a person who
-/// just read how they do.
-fn change(browser: &Browser, other: impl FnOnce(&mut Value)) -> Value {
+/// A wish under the name `key` to have runs work as they do but for what `other` makes of it, by a person
+/// who just read how they do.
+fn wish(browser: &Browser, key: &str, other: impl FnOnce(&mut Value)) -> Value {
     let read = read(browser);
     let setup = &read["stands"]["setup"];
     let look = &setup["pull_request"];
@@ -49,10 +49,12 @@ fn change(browser: &Browser, other: impl FnOnce(&mut Value)) -> Value {
     });
     other(&mut wanted);
     let seen = &read["stands"]["digest"];
-    answer(
-        browser,
-        &json!({"want": "change", "seen": seen, "wanted": wanted}),
-    )
+    json!({"want": "change", "key": key, "seen": seen, "wanted": wanted})
+}
+
+/// The answer to such a wish.
+fn change(browser: &Browser, other: impl FnOnce(&mut Value)) -> Value {
+    answer(browser, &wish(browser, "a-change", other))
 }
 
 fn agent(program: &str, model: &str) -> Value {
@@ -203,12 +205,13 @@ fn a_run_asked_for_after_a_change_works_by_it_and_the_terminal_says_what_was_cha
     fs::write(settings(&lab), usual).unwrap();
     let mut listener = Listener::start(&lab, &[]);
     let browser = browser(&lab);
-    let changed = change(&browser, |wanted| {
+    let wish = wish(&browser, "swap-1", |wanted| {
         wanted["profiles"][0]["name"] = json!("slow");
         wanted["profiles"][1]["name"] = json!("fast");
         wanted["implementer"] = agent("claude-code", "example-new");
         wanted["pull_request"]["draft"] = json!(true);
     });
+    let changed = answer(&browser, &wish);
     let implementer = &changed["stands"]["setup"]["implementer"];
     assert_eq!(implementer["model"], "example-new", "{changed}");
     let said = listener.says("changed from the browser");
@@ -217,6 +220,16 @@ fn a_run_asked_for_after_a_change_works_by_it_and_the_terminal_says_what_was_cha
         "{said}"
     );
     assert!(!said.contains("example-new"), "{said}");
+
+    // Its answer can be lost, and what a page is told next says that the change was made.
+    let made = fs::read_to_string(settings(&lab)).unwrap();
+    assert_eq!(answer(&browser, &wish), changed);
+    assert_eq!(changed["stands"]["made"], json!(["swap-1"]), "{changed}");
+    let mut other = wish;
+    other["key"] = json!("swap-2");
+    let refused = &answer(&browser, &other)["refused"]["changed"];
+    assert_eq!(refused, &changed["stands"]);
+    assert_eq!(fs::read_to_string(settings(&lab)).unwrap(), made);
 
     ask_to_start(&browser, item, &[]);
     let key = listener.started(item);

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use yw_client::git_dirs::GitDirs;
 use yw_client::private_file::{self, Principal};
+use yw_domain::item::SendingKey;
 use yw_domain::run::agents::{AgentProgramName, AgentWord};
 use yw_domain::run::pipeline::MachinePipelines;
 use yw_domain::run::setup::{
@@ -26,9 +27,11 @@ use crate::failure::sentence;
 use crate::hosts;
 
 mod at_work;
+mod made;
 mod turn;
 
 pub(super) use at_work::AtWork;
+use made::Made;
 use turn::Turn;
 
 /// The files that say how the runs of a repository work here, with what this machine can work with.
@@ -51,6 +54,7 @@ pub(super) struct Told {
 struct Found {
     file: SetupFile,
     catalogue: Catalogue,
+    made: Made,
 }
 
 /// Why nothing was changed.
@@ -108,14 +112,21 @@ impl Setups {
     /// How runs work here.
     pub(super) fn read(&self, runs: &AtWork) -> SetupAnswer {
         match self.found() {
-            Ok(found) => stands(&found.file, found.catalogue, runs),
+            Ok(found) => stands(found, runs),
             Err(closed) => SetupAnswer::Closed(closed),
         }
     }
 
-    /// Has them work as is `wanted` by a person who was shown the setup that `seen` tells.
-    pub(super) fn change(&self, seen: &SetupDigest, wanted: &WantedSetup, runs: &AtWork) -> Told {
-        match self.changed(seen, wanted, runs) {
+    /// Has them work as is `wanted` by a person who was shown the setup that `seen` tells. A change that
+    /// was made under this `key` is not made again.
+    pub(super) fn change(
+        &self,
+        key: &SendingKey,
+        seen: &SetupDigest,
+        wanted: &WantedSetup,
+        runs: &AtWork,
+    ) -> Told {
+        match self.changed(key, seen, wanted, runs) {
             Ok(told) => told,
             Err(Unchanged::Told(answer)) => answer.into(),
             Err(Unchanged::NotWritten(why)) => Told {
@@ -130,6 +141,7 @@ impl Setups {
 
     fn changed(
         &self,
+        key: &SendingKey,
         seen: &SetupDigest,
         wanted: &WantedSetup,
         runs: &AtWork,
@@ -139,14 +151,18 @@ impl Setups {
             return Err(SetupClosed::NoFile.into());
         }
         let _turn = Turn::to_change(&self.settings).map_err(not_written)?;
-        let Found { file, catalogue } = self.found()?;
+        let found = self.found()?;
+        let file = &found.file;
+        if found.made.has(key) && file.digest() != seen {
+            return Ok(stands(found, runs).into());
+        }
         if wanted.pull_request.own_template.is_some() && is_link(&self.template) {
             return Err(SetupRefusal::Linked.into());
         }
-        let next = match file.changed(seen, wanted, &catalogue) {
+        let next = match file.changed(seen, wanted, &found.catalogue) {
             Ok(next) => next,
             Err(ChangeRefused::Changed) => {
-                let standing = Box::new(standing(&file, catalogue, runs));
+                let standing = Box::new(standing(found, runs));
                 return Err(SetupRefusal::Changed(standing).into());
             }
             Err(ChangeRefused::Field(refused)) => return Err(refused.into()),
@@ -154,19 +170,26 @@ impl Setups {
                 return Err(Unchanged::NotWritten(error.to_string()));
             }
         };
-        if next == file {
-            return Ok(stands(&next, catalogue, runs).into());
+        if next == *file {
+            return Ok(stands(found, runs).into());
         }
-        self.is_free(&file, &next)?;
-        self.has_base(&file, &next)?;
+        self.is_free(file, &next)?;
+        self.has_base(file, &next)?;
         runs.go_on(file.setup(), next.setup())?;
-        self.write(&file, &next)?;
+        let made = found.made.and(key);
+        self.write(file, &next, &made)?;
+        let news = format!(
+            "How runs work here was changed from the browser: {}. Every run that starts from now on works so, from this terminal too.",
+            differences(file, &next).join(", ")
+        );
+        let found = Found {
+            file: next,
+            catalogue: found.catalogue,
+            made,
+        };
         Ok(Told {
-            news: Some(format!(
-                "How runs work here was changed from the browser: {}. Every run that starts from now on works so, from this terminal too.",
-                differences(&file, &next).join(", ")
-            )),
-            answer: stands(&next, catalogue, runs),
+            answer: stands(found, runs),
+            news: Some(news),
         })
     }
 
@@ -200,7 +223,11 @@ impl Setups {
         };
         let file = SetupFile::read(text, own_template, &catalogue);
         let file = file.map_err(|_| SetupClosed::Unusable)?;
-        Ok(Found { file, catalogue })
+        Ok(Found {
+            file,
+            catalogue,
+            made: Made::beside(&self.settings),
+        })
     }
 
     /// Whether Git can make branches that begin as those of `after` do.
@@ -235,8 +262,9 @@ impl Setups {
     }
 
     /// Writes what differs. The template comes first: settings that name one before it is there would
-    /// stop every run in between.
-    fn write(&self, before: &SetupFile, after: &SetupFile) -> Result<(), Unchanged> {
+    /// stop every run in between. The settings come last: a change that was made and is not among those
+    /// `made` would be asked for again.
+    fn write(&self, before: &SetupFile, after: &SetupFile, made: &Made) -> Result<(), Unchanged> {
         let own = |file: &SetupFile| match &file.setup().pull_request.own_template {
             OwnTemplate::Text(text) => Some(text.clone()),
             OwnTemplate::Absent | OwnTemplate::InFile => None,
@@ -245,7 +273,8 @@ impl Setups {
         let template = template.map(|text| (self.template.as_path(), format!("{text}\n")));
         let changes = before.text() != after.text();
         let settings = changes.then(|| (self.settings.as_path(), after.text().to_owned()));
-        let files: Vec<(&Path, String)> = template.into_iter().chain(settings).collect();
+        let files = template.into_iter().chain([(made.path(), made.text())]);
+        let files: Vec<(&Path, String)> = files.chain(settings).collect();
         if files.iter().any(|(path, _)| is_link(path)) {
             return Err(SetupRefusal::Linked.into());
         }
@@ -280,18 +309,24 @@ fn offered(id: &str, program: &dyn AgentKind, is_explicit: bool) -> Option<Offer
     })
 }
 
-fn standing(file: &SetupFile, catalogue: Catalogue, runs: &AtWork) -> StandingSetup {
+fn standing(found: Found, runs: &AtWork) -> StandingSetup {
+    let Found {
+        file,
+        catalogue,
+        made,
+    } = found;
     StandingSetup {
         setup: file.setup().clone(),
         digest: file.digest().clone(),
         programs: catalogue.programs,
         pipelines: catalogue.pipelines,
         described: runs.described.clone(),
+        made: made.into_keys(),
     }
 }
 
-fn stands(file: &SetupFile, catalogue: Catalogue, runs: &AtWork) -> SetupAnswer {
-    SetupAnswer::Stands(Box::new(standing(file, catalogue, runs)))
+fn stands(found: Found, runs: &AtWork) -> SetupAnswer {
+    SetupAnswer::Stands(Box::new(standing(found, runs)))
 }
 
 /// What differs, by its name and without what it is.

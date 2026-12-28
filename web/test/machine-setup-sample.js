@@ -34,6 +34,7 @@ export const stands = (over = {}, beside = {}) => ({
   ],
   pipelines: { quick: { fit: 'No review' }, feature: { fit: 'Feature' }, broken: 'unfit' },
   described: ['r-0123456789ab'],
+  made: [],
   ...beside,
 });
 

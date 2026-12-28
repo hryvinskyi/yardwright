@@ -4,15 +4,15 @@
  * here, not in the page's elements: a machine can stop listening while its form is open, and what was
  * typed stays all the same.
  *
- * A change that got no answer may have been made: the file of the machine is read again then, and what
- * it says is what is told. A change is asked for once more only by the person; the machine makes one
- * that it made already no second time.
+ * A change that got no answer may have been made. The page gives each a key, and the machine tells which
+ * it made, so the page asks it then how its file stands. A change is asked for once more only by the
+ * person.
  */
 
 import { SESSION_ENDED } from './kanban-outcomes.js';
 import { askMachine } from './machine-ask.js';
-import { asksNothing, formOf, isSo, placeOf, stopOf, wantedOf } from './machine-setup-form.js';
-import { isUntold, movedTo } from './machine-setup-moved.js';
+import { asksNothing, formOf, placeOf, stopOf, wantedOf } from './machine-setup-form.js';
+import { movedTo } from './machine-setup-moved.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./machine-setup.js').SetupAnswer} SetupAnswer */
@@ -28,13 +28,12 @@ import { isUntold, movedTo } from './machine-setup-moved.js';
 /**
  * Why a form was not saved: the field at a place cannot be so; the file changed meanwhile; runs would
  * not go on; a file is a link or could not be written; the file is as it was, although it was sent;
- * the file is another since, and does not tell whether names of profiles changed hands; whether anything was
- * saved is not known, and why; the machine was not reached; the file is of no use by now; or in the
- * server's own words.
+ * whether the change with a key was made is not known, and why; the machine was not reached; the file is
+ * of no use by now; or in the server's own words.
  * @typedef {{ is: 'field', place: string, why: string }
  *   | Extract<import('./machine-setup.js').Refusal, { is: 'runs_at_work' | 'linked' | 'not_written' }>
- *   | { is: 'moved' | 'lost' | 'untold' }
- *   | { is: 'unknown', why: Unheard | import('./machine-setup.js').Closed }
+ *   | { is: 'moved' | 'lost' }
+ *   | { is: 'unknown', key: string, why: Unheard | import('./machine-setup.js').Closed }
  *   | { is: 'unheard', why: Unheard }
  *   | { is: 'closed', why: import('./machine-setup.js').Closed }
  *   | { is: 'said', why: string }} Unsaved
@@ -57,6 +56,8 @@ const UNHEARD = Object.freeze({ nobody_listens: 'nobody', run_setup_unsupported:
 /** What a field of the request begins with, in a refusal of the server. */
 const WANTED = 'wanted.';
 
+/** A form as it was sent, and the key of the change it asked for. @typedef {{ form: SetupForm, key: string }} Sent */
+
 /** What a change came to: it is saved, or the form as it goes on and why it is not. @typedef {'saved' | { form: SetupForm, unsaved: Unsaved }} Came */
 
 /**
@@ -74,19 +75,23 @@ function unasked({ typed }, { code, message, details: { field, why } }) {
 }
 
 /**
- * What a change came to by the file that is another since. That can be the file it made: a machine whose
- * answer was lost is asked once more.
- * @param {SetupForm} form as it was sent
+ * What a change came to by the file that is another since: it was made, whatever the file says by now, or
+ * somebody else changed the file before, and can have written the same.
+ * @param {Sent} sent
  * @param {import('./machine-setup.js').Standing} standing
  * @returns {Came}
  */
-function cameTo(form, standing) {
-  const is = isUntold(form, standing) ? 'untold' : 'moved';
-  return is === 'moved' && isSo(standing, form.typed) ? 'saved' : { form: movedTo(form, standing), unsaved: { is } };
+function cameTo({ form, key }, standing) {
+  if (standing.made.includes(key)) {
+    return 'saved';
+  }
+  const moved = movedTo(form, standing);
+  return asksNothing(moved) ? 'saved' : { form: moved, unsaved: { is: 'moved' } };
 }
 
-/** @param {SetupForm} form as it was sent @param {SetupAnswer} answer @returns {Came} */
-function cameOf(form, answer) {
+/** @param {Sent} sent @param {SetupAnswer} answer @returns {Came} */
+function cameOf(sent, answer) {
+  const { form } = sent;
   if (answer.kind === 'stands') {
     return 'saved';
   }
@@ -96,7 +101,7 @@ function cameOf(form, answer) {
   const { refusal } = answer;
   switch (refusal.is) {
     case 'changed':
-      return cameTo(form, refusal.standing);
+      return cameTo(sent, refusal.standing);
     case 'field':
       return { form, unsaved: { is: 'field', place: placeOf(form.typed, refusal.field), why: refusal.why } };
     default:
@@ -117,6 +122,7 @@ export const isLocked = ({ busy, unsaved }) => busy !== null || unsaved?.is === 
  * @property {import('./kanban-gateway.js').KanbanGateway['send']} send
  * @property {import('./kanban-gateway.js').KanbanGateway['setup']} setup
  * @property {import('./coalesce.js').Timer<H>} timer
+ * @property {() => string} newKey a name nobody else gives to a change
  * @property {() => void} onChange
  * @property {() => void} onSaved
  * @property {() => void} onSignedOut
@@ -128,7 +134,7 @@ export const isLocked = ({ busy, unsaved }) => busy !== null || unsaved?.is === 
  * @template H
  * @param {SetupDeskDeps<H>} deps
  */
-export function setupDesk({ send, setup, timer, onChange, onSaved, onSignedOut }) {
+export function setupDesk({ send, setup, timer, newKey, onChange, onSaved, onSignedOut }) {
   /** What is open, by the checkout. @type {Map<string, Opened & { asking: AbortController }>} */
   const opened = new Map();
   /** The machines whose form was saved last, until it is opened again. @type {Set<string>} */
@@ -204,46 +210,48 @@ export function setupDesk({ send, setup, timer, onChange, onSaved, onSignedOut }
    * What the file came to after a change of which nothing was heard; `null` when nobody waits for it any
    * more.
    * @param {string} listener
-   * @param {SetupForm} form as it was sent
+   * @param {Sent} sent
    * @param {AbortSignal} signal
    * @returns {Promise<Came | null>}
    */
-  const lookAfter = async (listener, form, signal) => {
+  const lookAfter = async (listener, sent, signal) => {
+    const { form, key } = sent;
     set(listener, { kind: 'form', form, busy: 'looking', unsaved: null });
     const now = await look(listener, signal);
     if (now === null) {
       return null;
     }
     if (now.kind !== 'stands') {
-      return { form, unsaved: { is: 'unknown', why: now.why } };
+      return { form, unsaved: { is: 'unknown', key, why: now.why } };
     }
     if (now.standing.digest === form.standing.digest) {
       return { form, unsaved: { is: 'lost' } };
     }
-    return cameTo(form, now.standing);
+    return cameTo(sent, now.standing);
   };
 
   /**
    * Has the machine change its file; `null` when nobody waits for what comes of it any more.
    * @param {string} listener
-   * @param {SetupForm} form
+   * @param {Sent} sent
    * @param {AbortSignal} signal
    * @returns {Promise<Came | null>}
    */
-  const change = async (listener, form, signal) => {
-    const heard = await ask(listener, { want: 'change', seen: form.standing.digest, wanted: wantedOf(form) }, signal);
+  const change = async (listener, sent, signal) => {
+    const { form, key } = sent;
+    const heard = await ask(listener, { want: 'change', key, seen: form.standing.digest, wanted: wantedOf(form) }, signal);
     switch (heard.kind) {
       case 'given-up':
         return null;
       case 'answered':
-        return cameOf(form, heard.answer);
+        return cameOf(sent, heard.answer);
       case 'refused':
         return { form, unsaved: unasked(form, heard) };
       case 'signed-out':
         onSignedOut();
         return { form, unsaved: { is: 'said', why: SESSION_ENDED } };
       default:
-        return lookAfter(listener, form, signal);
+        return lookAfter(listener, sent, signal);
     }
   };
 
@@ -314,7 +322,7 @@ export function setupDesk({ send, setup, timer, onChange, onSaved, onSignedOut }
       const { form, unsaved } = open.card;
       const { signal } = open.asking;
       if (unsaved?.is === 'unknown') {
-        settle(listener, await lookAfter(listener, form, signal), signal);
+        settle(listener, await lookAfter(listener, { form, key: unsaved.key }, signal), signal);
         return;
       }
       if (asksNothing(form)) {
@@ -327,7 +335,7 @@ export function setupDesk({ send, setup, timer, onChange, onSaved, onSignedOut }
         return;
       }
       set(listener, { kind: 'form', form, busy: 'saving', unsaved: null });
-      settle(listener, await change(listener, form, signal), signal);
+      settle(listener, await change(listener, { form, key: newKey() }, signal), signal);
     },
 
     /** Asks nothing more. */

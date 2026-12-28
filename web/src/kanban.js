@@ -15,6 +15,7 @@ import { hiddenColumns } from './kanban-hidden-columns.js';
 import { hiddenParts } from './kanban-hidden-parts.js';
 import { createKanban } from './kanban-store.js';
 import { KanbanView } from './kanban-view.js';
+import { newKeyOf } from './new-key.js';
 import { PAGE_TIMER } from './page-timer.js';
 import { commandKeyOf } from './platform.js';
 import { h, render } from './preact.js';
@@ -68,7 +69,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     opensFiles: () => editorOf(editors.chosen()) !== null,
     hiddenColumns: columns.hidden,
     hiddenParts: parts.hidden,
-    newKey: () => Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''),
+    newKey: newKeyOf(window),
     storage: () => ofPerson(window.sessionStorage, door.member),
     now: () => clock.now(),
     onSignedOut,

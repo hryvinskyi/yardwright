@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use yw_domain::ids::SetupAskId;
+use yw_domain::item::SendingKey;
 use yw_domain::run::setup::{SetupAnswer, SetupDigest, SetupDraft, SetupWant};
 
 use crate::auth::Authed;
@@ -27,13 +28,15 @@ const WANTS: &str = "it is 'read' or 'change'";
 const WANTED: &str = "it has 'implementer', 'reviewer', 'profiles', 'pipeline', 'base', 'branch_prefix' and 'pull_request', and nothing else";
 
 /// What a machine answers.
-const ANSWER: &str = "it is 'stands' with the setup, its 'digest' and what can be chosen, 'closed' with 'no_file' or 'unusable', or 'refused' with why";
+const ANSWER: &str = "it is 'stands' with the setup, its 'digest', what can be chosen and the changes 'made', 'closed' with 'no_file' or 'unusable', or 'refused' with why";
 
 /// The body of `POST /ui/api/run-listeners/{checkout}/asks`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AskBody {
     want: Option<String>,
+    /// The name the page gives to a `change`.
+    key: Option<String>,
     /// The digest of the setup the member was shown, for `change`.
     seen: Option<String>,
     /// What they want of it, for `change`.
@@ -48,6 +51,7 @@ impl AskBody {
             _ => Err(WANTS),
         })?;
         if changes {
+            let key = parse_required("key", self.key.as_deref(), SendingKey::parse)?;
             let seen = parse_required("seen", self.seen.as_deref(), SetupDigest::parse)?;
             let draft: SetupDraft = shaped("wanted", required("wanted", self.wanted)?, WANTED)?;
             let wanted = draft.parse().map_err(|refused| {
@@ -55,9 +59,10 @@ impl AskBody {
                     .with_detail("why", &refused.why)
             })?;
             let wanted = Box::new(wanted);
-            return Ok(SetupWant::Change { seen, wanted });
+            return Ok(SetupWant::Change { key, seen, wanted });
         }
         let beside = [
+            ("key", self.key.is_some()),
             ("seen", self.seen.is_some()),
             ("wanted", self.wanted.is_some()),
         ];

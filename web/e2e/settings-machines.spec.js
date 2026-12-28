@@ -193,8 +193,9 @@ test('why a template that yw cannot read any more is refused is said where its t
 
 test('a change the machine made and did not tell of is looked after until that is known, and said to be saved', async ({ page, yw }) => {
   const machine = await setUp(yw.url, yw.adminToken);
-  machine.change = ({ wanted: { base } }) => {
-    machine.read = { stands: stands(setup({ base: { remote: { remote: 'origin', branch: base } } }), { digest: 'b'.repeat(64) }) };
+  machine.change = ({ key }) => {
+    // Somebody changed the file on, so what it says does not tell.
+    machine.read = { stands: stands(setup({ branch_prefix: 'agents' }), { digest: 'b'.repeat(64), made: [key] }) };
     return undefined;
   };
   const form = await openForm(page, yw);

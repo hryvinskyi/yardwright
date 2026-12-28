@@ -1109,11 +1109,9 @@ timeouts, the remote of the base, and which label leads to which pipeline.
   keep what they began with. `describe` is the exception, as told below.
 - **When somebody else changed the file meanwhile**, nothing is written. The form keeps what you typed and shows beside it
   what the file says now. Look it over and save again.
-- **When no answer comes**, the page looks into the file whether the change was made. As long as it cannot, nothing can be
-  typed into the form: see that the machine listens, then press *Look again*.
-- **When the form says that it is not known whether your profiles changed their names**, it shows those that took the name
-  of another as the file has them now, and all else as you typed it. Look them over, and their `timeout` in `run.toml`:
-  the file does not tell what a profile was made of, and no page shows how long its time limits are.
+- **When no answer comes**, the page asks the machine whether the change was made. As long as it cannot, nothing can be
+  typed into the form: see that the machine listens, then press *Look again*. The machine knows the last 16 changes it
+  made by `run.toml.changes`, beside `run.toml`: a random name for each, and nothing of what was changed.
 - **When a run is in the way**, nothing is written, and the form names the runs:
   - `describe` cannot be turned off while a run that began with it has no pull request yet, or while yw still works on
     the one it has, for example waits for its checks. Wait until each has opened its pull request and works no more, or
@@ -1123,9 +1121,9 @@ timeouts, the remote of the base, and which label leads to which pipeline.
 
   A run that only waits for you with its open pull request does not keep `describe` on. The form names it, since that run
   cannot be resumed until `describe` is on again.
-- **When the machine cannot write.** A `run.toml` or `pull_request.md` that is a link is left as it is. A change of
-  `run.toml` is also refused when some of its lines end as on Windows and others do not: give all its lines the same
-  end. For this and any other reason except a link, the terminal of `yw run listen` says why.
+- **When the machine cannot write.** A `run.toml`, `pull_request.md` or `run.toml.changes` that is a link is left as it
+  is. A change of `run.toml` is also refused when some of its lines end as on Windows and others do not: give all its
+  lines the same end. For this and any other reason except a link, the terminal of `yw run listen` says why.
 - **When the form does not open.** *Too old to change this from here* means that an older yw listens: run
   `yw self-update` on the machine and start `yw run listen` again. When the checkout has no `run.toml`, or one that
   cannot be used, put that right on the machine first: `yw run preflight` says what is wrong.

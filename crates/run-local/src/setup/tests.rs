@@ -294,26 +294,6 @@ fn profiles_that_swapped_their_limits_are_another_setup() {
     assert!(!swapped.has_profiles_of(&file));
 }
 
-/// The file has every name that is asked for, and the agents too, and still nothing was changed.
-#[test]
-fn a_file_that_is_another_is_not_taken_for_one_whose_profiles_were_made_of_others() {
-    let shown = read(&alike());
-    let since = read(&alike().replace("60m", "90m"));
-    let anew = |draft: &mut SetupDraft| {
-        draft.profiles[1] = ProfileDraft {
-            implementer: RoleDraft::Agent(agent(None, Some("example-1"), None)),
-            reviewer: RoleDraft::Left,
-            ..profile("slow", None)
-        };
-    };
-    for other in [swap, anew] {
-        let mut draft = as_shown(shown.setup());
-        other(&mut draft);
-        let changed = since.changed(shown.digest(), &draft.parse().unwrap(), &machine());
-        assert_eq!(changed, Err(ChangeRefused::Changed));
-    }
-}
-
 #[test]
 fn a_profile_can_give_a_role_an_agent_of_which_it_names_nothing() {
     let file = read(&format!("{PROFILES}{CHECK}"));
@@ -550,15 +530,13 @@ fn a_change_goes_onto_the_file_as_it_is_unless_what_was_shown_changed() {
     let commands = read(&text.replace("make test", "make all"));
     let changed = change(&commands).unwrap();
     assert_eq!(changed.text(), commands.text().replace("alpha", "beta"));
-    // The answer was lost, so the page asks once more.
-    assert_eq!(change(&changed), Ok(changed.clone()));
-
     let model = read(&format!(
         "{text}[run.implementer_profile]\nmodel = \"example-2\"\n"
     ));
     let own = OwnTemplate::Text(TemplateText::parse("## Why").unwrap());
     let template = SetupFile::read(text, own, &machine()).unwrap();
-    for since in [model, template] {
+    // One that says what is wanted does not say whether it was made for whoever asks.
+    for since in [model, template, changed] {
         assert_eq!(change(&since), Err(ChangeRefused::Changed));
     }
 }

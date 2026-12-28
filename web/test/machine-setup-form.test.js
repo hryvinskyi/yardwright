@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  asksNothing, effortsOf, formOf, inProgram, isNewToOlder, isSo, leftWithout, limitOf, placeOf, placesOf, roleNamed, stopOf, typedWith, wantedOf, withCopyOf,
+  asksNothing, effortsOf, formOf, inProgram, isNewToOlder, leftWithout, limitOf, placeOf, placesOf, roleNamed, stopOf, typedWith, wantedOf, withCopyOf,
   withNewProfile, withProfile, withoutProfile,
 } from '../src/machine-setup-form.js';
 import { movedTo } from '../src/machine-setup-moved.js';
@@ -92,7 +92,7 @@ test('two profiles that only change places are asked for, though the file would 
   const form = formOf(standing({ profiles: { careful, slow: careful } }));
   assert.equal(asksNothing(form), true);
   const swapped = typing(form, (typed) => withProfile(withProfile(typed, 'p1', { name: 'slow' }), 'p2', { name: 'careful' }));
-  assert.deepEqual([asksNothing(swapped), isSo(form.standing, swapped.typed)], [false, true]);
+  assert.equal(asksNothing(swapped), false);
 });
 
 test('a new profile names one agent, and a role can be left again', () => {
@@ -122,14 +122,30 @@ test('without a description there is no template to fill', () => {
   assert.deepEqual(leftWithout(form), []);
 });
 
-test('the file says what was typed whatever its profiles are made of', () => {
-  const typed = withoutProfile(withProfile(formOf(standing()).typed, 'p1', { name: ' swift ' }), 'p2');
+test('nothing is left to ask for once somebody else had the file say what was typed', () => {
+  const form = typing(formOf(standing()), (typed) => withoutProfile(withProfile(typed, 'p1', { name: ' swift ' }), 'p2'));
   const { careful } = setup().profiles;
-  assert.equal(isSo(standing({ profiles: { swift: careful } }), typed), true);
-  assert.equal(isSo(standing({ profiles: { swift: careful, other: careful } }), typed), false);
-  assert.equal(isSo(standing({ profiles: { swift: careful }, base: { local: 'next' } }), typed), false);
-  const twice = withProfile(withCopyOf(typed, 'p1'), 'p2', { name: 'swift' });
-  assert.equal(isSo(standing({ profiles: { swift: careful } }), twice), false);
+  assert.equal(asksNothing(movedTo(form, standing({ profiles: { swift: careful } }))), true);
+  assert.equal(asksNothing(movedTo(form, standing({ profiles: { swift: careful, other: careful } }))), false);
+  const twice = typing(form, (typed) => withProfile(withCopyOf(typed, 'p1'), 'p2', { name: 'swift' }));
+  assert.equal(asksNothing(movedTo(twice, standing({ profiles: { swift: careful } }))), false);
+});
+
+test('blank space around a word that nobody changed does not stand over what somebody else wrote there', () => {
+  const form = typing(formOf(standing()), (typed) => {
+    const { key, implementer } = named(typed, 'other');
+    return withProfile(typedWith(typed, { base: 'main ', implementer: { ...typed.implementer, model: 'alpha-large ' } }), key, {
+      implementer: implementer === null ? null : { ...implementer, model: ' gamma-1' },
+    });
+  });
+  assert.equal(stopOf(form), null);
+  const { careful } = setup().profiles;
+  const moved = movedTo(form, standing({
+    base: { remote: { remote: 'origin', branch: 'release' } },
+    implementer: agent({ program: { named: 'beta' } }),
+    profiles: { careful, other: { implementer: agent({ program: { named: 'beta' }, model: 'beta-2' }), reviewer: null } },
+  }));
+  assert.equal(asksNothing(moved), true);
 });
 
 test('when the file changed, what was typed stays, the rest follows the file, and the file is quoted beside each difference', () => {

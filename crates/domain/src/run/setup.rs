@@ -14,6 +14,7 @@ use super::RunKey;
 use super::agents::{AgentProgramName, AgentWord, ProfileName};
 use super::pipeline::{MachinePipelines, PipelineName};
 use crate::ids::SetupAskId;
+use crate::item::SendingKey;
 use crate::radar::BranchName;
 use crate::session::CheckoutToken;
 use crate::text::{is_sha256, is_slug, string_value, written};
@@ -292,6 +293,9 @@ pub struct StandingSetup {
     /// The runs whose pull request is open and got its description from the work. None of them goes on
     /// while pull requests get none.
     pub described: BTreeSet<RunKey>,
+    /// The changes that the machine made last for whoever asked in the browser, by the key of each and the
+    /// newest at the end.
+    pub made: Vec<SendingKey>,
 }
 
 /// Why a machine shows no setup.
@@ -343,6 +347,8 @@ pub enum SetupWant {
     Read,
     /// To have them work so from now on.
     Change {
+        /// The name the page gave to this change, by which the machine makes it once.
+        key: SendingKey,
         /// The setup the person was shown.
         seen: SetupDigest,
         /// What they want of it.

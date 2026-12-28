@@ -28,7 +28,9 @@ impl Desk {
             let at_work = at_work(&runs, &over, &driven, setups.dirs());
             match want {
                 SetupWant::Read => setups.read(&at_work).into(),
-                SetupWant::Change { seen, wanted } => setups.change(&seen, &wanted, &at_work),
+                SetupWant::Change { key, seen, wanted } => {
+                    setups.change(&key, &seen, &wanted, &at_work)
+                }
             }
         });
         done.await

@@ -13,6 +13,7 @@ import { openControlFeed } from './kanban-control-feed.js';
 import { kanbanGateway } from './kanban-gateway.js';
 import { labelDesk } from './label-desk.js';
 import { setupDesk } from './machine-setup-desk.js';
+import { newKeyOf } from './new-key.js';
 import { PAGE_TIMER } from './page-timer.js';
 import { commandKeyOf } from './platform.js';
 import { h, render } from './preact.js';
@@ -69,7 +70,7 @@ export function mountSettings(root, app, { window, subscribe, look, sends, edito
   const readMachines = () => {
     machines.news().catch((error) => console.error('yw: the machines could not be read', error));
   };
-  const setups = setupDesk({ setup: gateway.setup, timer: PAGE_TIMER, onSaved: readMachines, ...kept });
+  const setups = setupDesk({ setup: gateway.setup, timer: PAGE_TIMER, newKey: newKeyOf(window), onSaved: readMachines, ...kept });
   const ports = { look, sends, editors, alerts, texts, labels, setups, showHelp };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {

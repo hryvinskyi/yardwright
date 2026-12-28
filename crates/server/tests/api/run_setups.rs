@@ -106,6 +106,7 @@ fn standing() -> Value {
         }],
         "pipelines": {"implement": {"fit": "Implement and review"}},
         "described": ["r-0123456789ab"],
+        "made": ["c-1"],
     }})
 }
 
@@ -114,7 +115,9 @@ async fn a_change_made_in_the_browser_reaches_the_machine_and_what_stands_there_
     let desk = Desk::new().await;
     let read = desk.asks(json!({"want": "read"})).await;
     assert_eq!(read.status, StatusCode::CREATED, "{}", read.body);
-    let change = json!({"want": "change", "seen": "b".repeat(64), "wanted": wanted()});
+    let change = json!({
+        "want": "change", "key": "c-1", "seen": "b".repeat(64), "wanted": wanted(),
+    });
     let changed = desk.asks(change.clone()).await;
     assert_eq!(changed.status, StatusCode::CREATED, "{}", changed.body);
     let (read, changed) = (&read.body["ask"], &changed.body["ask"]);
@@ -142,13 +145,17 @@ async fn a_change_made_in_the_browser_reaches_the_machine_and_what_stands_there_
 async fn a_field_that_breaks_a_rule_is_named_by_the_way_that_leads_to_it() {
     let desk = Desk::new().await;
     let change = |edit: fn(&mut Value)| {
-        let mut body = json!({"want": "change", "seen": "b".repeat(64), "wanted": wanted()});
+        let mut body = json!({
+            "want": "change", "key": "c-1", "seen": "b".repeat(64), "wanted": wanted(),
+        });
         edit(&mut body);
         body
     };
     for (ask, field) in [
         (json!({"want": "run"}), "want"),
+        (json!({"want": "read", "key": "c-1"}), "key"),
         (json!({"want": "read", "seen": "b".repeat(64)}), "seen"),
+        (change(|body| body["key"] = json!("C 1")), "key"),
         (change(|body| body["seen"] = json!("b")), "seen"),
         (change(|body| body["wanted"] = Value::Null), "wanted"),
         (

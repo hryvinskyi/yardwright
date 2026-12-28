@@ -60,14 +60,16 @@ export const UNKNOWN_PROGRAM = '?';
  */
 
 /**
- * The setup as it stands, with what tells whether it is still this one, what can be chosen there, and
- * the runs that go on only while pull requests are described.
+ * The setup as it stands, with what tells whether it is still this one, what can be chosen there, the
+ * runs that go on only while pull requests are described, and the changes the machine made last, by the
+ * key that the page gave to each.
  * @typedef {object} Standing
  * @property {Setup} setup
  * @property {string} digest
  * @property {readonly Program[]} programs
  * @property {readonly { name: string, title: string }[]} pipelines those a run can follow, by name
  * @property {readonly string[]} described
+ * @property {readonly string[]} made
  */
 
 /** Why the machine has nothing to show: it has no settings of runs, or cannot use them. @typedef {'no_file' | 'unusable'} Closed */
@@ -205,6 +207,7 @@ const standing = (value, path) => {
     pipelines: pipelines(raw.pipelines, `${path}.pipelines`)
       .flatMap(({ name, title }) => (title === null ? [] : [{ name, title }])),
     described: list(text)(raw.described, `${path}.described`),
+    made: list(text)(raw.made, `${path}.made`),
   };
 };
 

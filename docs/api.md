@@ -1735,13 +1735,14 @@ minute. The server keeps both in memory, 16 of one member at most, the oldest gi
 minute after that, and never writes them to the database.
 
 `setup_asks` lists what the member asks of how runs work in the checkout, the oldest first, until each is answered with
-`PUT /v1/run-listeners/{checkout}/asks/{ask}`. `want` is `read`, or `change` with two more fields. `seen` is the `digest`
-of the setup the member was shown: change nothing when another one stands. Answer `stands` all the same when that one
-says what is wanted already and the `was` of every profile is its own name: the setup does not show what a profile was
-made of. `wanted` is what they want of it:
+`PUT /v1/run-listeners/{checkout}/asks/{ask}`. `want` is `read`, or `change` with three more fields. `key` is the name
+the page gives to the change, 1 to 64 lowercase letters, digits or dashes: write it down with the change, and when a
+change with that `key` was made already, answer `stands` and make it no second time. `seen` is the `digest` of the setup
+the member was shown: change nothing when another one stands. `wanted` is what they want of it:
 
 ```json
-{ "id": 53, "want": "change", "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+{ "id": 53, "want": "change", "key": "5f0c2a9e7b1d4c36",
+  "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "wanted": {
     "implementer": { "program": "some-agent", "model": null, "effort": "high" },
     "reviewer": null,
@@ -1777,7 +1778,8 @@ change that was made:
     "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     "programs": [{ "id": "some-agent", "name": "Some Agent", "efforts": ["low", "high"], "is_explicit": false }],
     "pipelines": { "implement": { "fit": "Implement and review" }, "bug": "unfit" },
-    "described": ["r-000000000001"] } } }
+    "described": ["r-000000000001"],
+    "made": ["5f0c2a9e7b1d4c36"] } } }
 ```
 
 A `program` is `"any"` (none is named), `{ "named": … }` or `"unknown"` (the file names something that is no program yw
@@ -1787,7 +1789,9 @@ anything else. `own_template` is `"absent"`, `{ "text": … }` or `"in_file"` (a
 a SHA-256 of the setup and of the time limits of its agents, 64 lowercase hexadecimal digits: it changes when any of
 these does. `is_explicit` of a program is `true` when a run works in it only where it is named, and `false` when
 the machine can choose it for an agent that names none. `described` names the runs that wait with an open pull request
-which has a description. They do not go on while `describe` is off.
+which has a description. They do not go on while `describe` is off. `made` lists the `key` of each of the last 16 changes
+that the machine made, the newest at the end. A page that got no answer to its change learns from it whether that one was
+made: the setup does not tell, as it does not show what a profile was made of.
 
 `closed` says that there is nothing to show or change: `"no_file"`, or `"unusable"` when `run.toml` cannot be used.
 `refused` says why nothing was changed, and answers a `change` alone:
@@ -3439,7 +3443,7 @@ with the same browser since, it is answered `401`, and the page says that its se
 | `PUT /ui/api/runs/{run}/words`, `DELETE /ui/api/runs/{run}/words` | What the same route under `/v1` answers. |
 | `POST /ui/api/runs/{run}/asks` | Asks the machine of a run of the viewer's: `{ "want": "outputs", "part": { "number": 4, "place": "end" } }`, or `want` alone with `outputs`, `trees`, `open_tree` or `close_tree`; what each means is under *Runs asked for in the browser*. Answers `201` with `ask`, the id its answer is read under. Refusals: `nobody_listens` when no checkout listens on the run's machine, `not_found` for another member's run, `invalid_request`. |
 | `GET /ui/api/runs/{run}/asks/{ask}` | `answer`: what the machine said, or `null` while it said nothing. `not_found` once the ask is a minute old. |
-| `POST /ui/api/run-listeners/{checkout}/asks` | Asks a checkout of the viewer's that listens how its runs work: `{ "want": "read" }`; or to have them work otherwise: `{ "want": "change", "seen": "…", "wanted": { … } }`, as under *Runs asked for in the browser*. Answers `201` with `ask`, the id its answer is read under. Refusals: `nobody_listens`, `run_setup_unsupported`, and `invalid_request` with the `field`. For a field of `wanted` that is `wanted.` and the way to it, such as `wanted.profiles.0.name`, and `why` says the reason alone. |
+| `POST /ui/api/run-listeners/{checkout}/asks` | Asks a checkout of the viewer's that listens how its runs work: `{ "want": "read" }`; or to have them work otherwise: `{ "want": "change", "key": "…", "seen": "…", "wanted": { … } }`, as under *Runs asked for in the browser*. Answers `201` with `ask`, the id its answer is read under. Refusals: `nobody_listens`, `run_setup_unsupported`, and `invalid_request` with the `field`. For a field of `wanted` that is `wanted.` and the way to it, such as `wanted.profiles.0.name`, and `why` says the reason alone. |
 | `GET /ui/api/run-listeners/{checkout}/asks/{ask}` | `answer`: what the checkout said, or `null` while it said nothing. `not_found` once the ask is a minute old, and for another member's. |
 | `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room`, `resting`, `lacks`, `agents`, `pipelines` and `shows_setup`, whether it can be asked how its runs work. `agents`: the agents a run can be started with, first those of a run that names no profile, each with its `profile` (`null` for those), the `implementer` and the `reviewer` (`program`, `model`, `effort`), `unreviewed` and `why`, the reason when no run can work with them. It is empty when the machine does not say. With a `why`, `implementer`, `reviewer` and `unreviewed` are `null`. Without one, a `reviewer` that is `null` means that nobody reviews: `unreviewed` then says why a run that has a review cannot start, or is `null` when no run there has one. With a `reviewer`, `unreviewed` is `null`. `pipelines`, by name: each with its `name`, and with the `title` of one a run can follow, or with `why` none can; the other of the two is `null`. It is empty when the machine does not say. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`, `bring_in_base`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
 | `POST /ui/api/run-orders` | Asks a machine of the viewer's: `{ "kind": "start", "item": 42, "areas": ["web:orders"], "listener": "…", "seen": "…" }` with the `digest` of the item as the member read it in `seen` and, when it is not to start from the branch the machine's settings name, a `base`, for the agents of a profile its name in `profile`, and for a run that follows a pipeline of your choice its name in `pipeline`; or `{ "kind": "stop", "run": "r-…" }`, or the same with `resume` or `bring_in_base`. A field it does not know is refused. Answers `201` with `order`, as above. Refusals: `nobody_listens`, `run_profile_unknown` (the machine names no such profile), `run_pipeline_unknown` (the machine offers no such pipeline, or its description does not fit), `run_order_open` (the same is asked already, or the run is asked to stop), `run_over`, `run_item_held`, `run_at_work`, `run_item_changed` (the item says something else than what `seen` names), `item_closed`, `unknown_area`, `ambiguous_area`, `not_found`. |

@@ -34,6 +34,7 @@ test('what a machine tells of how its runs work is read, and what of it can be c
       ],
       pipelines: [{ name: 'feature', title: 'Feature' }, { name: 'quick', title: 'No review' }],
       described: ['r-0123456789ab'],
+      made: [],
     },
   });
 });

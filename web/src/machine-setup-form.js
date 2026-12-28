@@ -160,12 +160,11 @@ export const limitOf = (profile, role, setup) => {
 const tidyAgent = ({ program, model, effort }) => ({ program, model: model.trim(), effort });
 
 /**
- * What was typed as the machine takes it: without the blank space around the words, and with a template
- * only where it is used.
+ * What was typed without the blank space around the words, which the machine takes for nothing.
  * @param {Typed} typed
  * @returns {Typed}
  */
-const tidy = (typed) => ({
+export const trimmed = (typed) => ({
   ...typed,
   implementer: tidyAgent(typed.implementer),
   reviewer: tidyAgent(typed.reviewer),
@@ -177,18 +176,8 @@ const tidy = (typed) => ({
   })),
   base: typed.base?.trim() ?? null,
   prefix: typed.prefix.trim(),
-  own: typed.template === 'own' ? typed.own?.replaceAll('\r\n', '\n').trim() ?? null : null,
+  own: typed.own?.replaceAll('\r\n', '\n').trim() ?? null,
 });
-
-/** What two forms say alike when they name the same, wherever their profiles come from. @param {Typed} typed */
-const said = (typed) => {
-  const { profiles, ...rest } = tidy(typed);
-  const named = new Map(profiles.map(({ name, implementer, reviewer }) => [name, { implementer, reviewer }]));
-  return JSON.stringify([rest, profiles.length, [...named.keys()].sort().map((name) => [name, named.get(name)])]);
-};
-
-/** Whether the file says what was typed. @param {Standing} standing @param {Typed} typed */
-export const isSo = ({ setup }, typed) => said(untouched(setup)) === said(typed);
 
 /** An empty word is none. @param {string} word */
 const given = (word) => (word === '' ? null : word);
@@ -208,7 +197,7 @@ const roleAsked = (profile, role, setup) => {
 
 /** What is asked of the machine, as the request writes it. @param {SetupForm} form */
 export function wantedOf({ standing: { setup }, typed }) {
-  const { implementer, reviewer, profiles, pipeline, base, prefix, describes, drafts, template, own } = tidy(typed);
+  const { implementer, reviewer, profiles, pipeline, base, prefix, describes, drafts, template, own } = trimmed(typed);
   return {
     implementer: isAlike(setup.implementer, implementer) ? null : draftOf(implementer),
     reviewer: isAlike(setup.reviewer, reviewer) ? null : draftOf(reviewer),
@@ -221,7 +210,7 @@ export function wantedOf({ standing: { setup }, typed }) {
     pipeline: pipeline === setup.pipeline ? null : pipeline,
     base: base === branchOf(setup.base) ? null : base,
     branch_prefix: given(prefix),
-    pull_request: { describe: describes, draft: drafts, template, own_template: own === setup.own ? null : own },
+    pull_request: { describe: describes, draft: drafts, template, own_template: template !== 'own' || own === setup.own ? null : own },
   };
 }
 
@@ -246,7 +235,8 @@ export const asksNothing = (form) => asked(form) === asked(formOf(form.standing)
  * @param {SetupForm} form
  * @returns {Stop | null}
  */
-export function stopOf({ standing: { setup }, typed }) {
+export function stopOf({ standing: { setup }, typed: raw }) {
+  const typed = trimmed(raw);
   const changed = [
     ...ROLES.map((role) => ({ place: role, agent: typed[role], set: /** @type {SetAgent | null} */ (setup[role]) })),
     ...typed.profiles.flatMap((profile) => ROLES.map((role) => ({ place: `${profile.key}.${role}`, agent: profile[role], set: inFile(profile, role, setup) }))),
