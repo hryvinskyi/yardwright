@@ -48,18 +48,24 @@ impl RunStanding {
     pub const fn stands(&self) -> RunStands {
         RunStands::of(self.state, self.held_up)
     }
+
+    /// Whether a report of a run that stands so always has a reason.
+    const fn has_a_reason(&self) -> bool {
+        self.held_up || matches!(self.state, RunState::Failed)
+    }
 }
 
 impl RunReport {
     /// Whether the run waits for what it waited for as `earlier` came, or is over in the same way. How its
-    /// checks go says nothing of that, and neither does an earlier report whose reason is not kept, as after
-    /// its project moved to another server.
+    /// checks go says nothing of that, and neither does an earlier report that had a reason which is not kept,
+    /// as after its project moved to another server.
     fn stands_as(&self, earlier: &Self) -> bool {
         let (now, before) = (&self.standing, &earlier.standing);
+        let is_reason_lost = before.has_a_reason() && earlier.reason.is_none();
         now.state == before.state
             && now.held_up == before.held_up
             && now.round == before.round
-            && (earlier.reason.is_none() || self.reason == earlier.reason)
+            && (is_reason_lost || self.reason == earlier.reason)
     }
 }
 

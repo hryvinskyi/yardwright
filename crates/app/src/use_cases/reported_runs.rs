@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_report_is_announced_once_and_not_when_nobody_reads_a_difference() {
+    async fn a_report_is_announced_once_and_not_when_a_working_run_only_loses_its_reason() {
         let env = Env::new().await;
         let item = env.item("gh:acme/widgets#7").await;
         let runs = ReportedRuns::new(&env.deps);

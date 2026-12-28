@@ -1641,10 +1641,11 @@ pub struct WorktreeReleased {
     pub by: Option<MemberId>,
 }
 
-/// A managed run stands elsewhere than it was last reported, or changed another number of files or
-/// lines. Carries where it stands, and never why it stopped. It is no part of the history of the
-/// items it names: a run moves many times, and what it does to an item is told by the item's own
-/// events.
+/// A managed run stands elsewhere than it was last reported, tells every member another story of its
+/// change, got the pictures of its story, changed another number of files or lines, or waits for the
+/// member who runs it for another reason. Carries where it stands, and never why it stopped. It is no
+/// part of the history of the items it names: a run moves many times, and what it does to an item is
+/// told by the item's own events.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunMoved {
     /// The run.

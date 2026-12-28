@@ -103,14 +103,19 @@ fn a_run_calls_its_member_with_the_report_that_waits_for_something_else_than_bef
 #[test]
 fn a_run_that_waits_for_another_reason_calls_its_member_though_no_report_came_between() {
     let held = standing(RunState::Checking, true, 1);
-    for (first, called) in [
-        (Some("the network is away"), 2),
-        (Some("no space left"), 1),
+    let failed = standing(RunState::Failed, false, 1);
+    let ready = standing(RunState::WaitingForPerson, false, 1);
+    for (stood, first, called) in [
+        (held, Some("the network is away"), 2),
+        (held, Some("no space left"), 1),
         // A project that moved to another server leaves the reasons of its runs behind.
-        (None, 1),
+        (held, None, 1),
+        (failed, None, 1),
+        // A pull request whose work is whole waits without a reason.
+        (ready, None, 2),
     ] {
-        let kept = after_reasons([(held, first), (held, Some("no space left"))]);
-        assert_eq!(kept.turn().seq, called, "{first:?}");
+        let kept = after_reasons([(stood, first), (stood, Some("no space left"))]);
+        assert_eq!(kept.turn().seq, called, "{stood:?} {first:?}");
     }
 }
 
