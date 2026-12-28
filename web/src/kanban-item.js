@@ -10,6 +10,7 @@ import { runMachine, standing } from './kanban-runs.js';
 import { spending } from './kanban-spending.js';
 import { story } from './kanban-story.js';
 import { qa } from './kanban-qa.js';
+import { runMarks } from './run-marks.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
 
 /**
@@ -84,6 +85,9 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {string} run
  * @property {import('./kanban-references.js').Person} holder
  * @property {boolean} mine whether the viewer runs it
+ * @property {string | null} name what its member calls it
+ * @property {import('./run-marks.js').RunMarks | null} marks what the viewer keeps of it, when they run it
+ * @property {string | null} note theirs about it, when the viewer runs it
  * @property {import('./kanban-runs.js').Standing} standing
  * @property {import('./kanban-runs.js').RunMachine | null} machine when the viewer runs it and the
  *   machine said which one it is
@@ -277,6 +281,9 @@ const run = (value, path) => {
     run: text(raw.run, `${path}.run`),
     holder: person(raw.holder, `${path}.holder`),
     mine: flag(raw.mine, `${path}.mine`),
+    name: nullable(text)(raw.name, `${path}.name`),
+    marks: nullable(runMarks)(raw.marks, `${path}.marks`),
+    note: nullable(text)(raw.note, `${path}.note`),
     standing: standing(raw, path),
     machine: nullable(runMachine)(raw.machine, `${path}.machine`),
     spending: nullable(spending)(raw.spending, `${path}.spending`),

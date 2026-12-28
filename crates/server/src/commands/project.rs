@@ -118,7 +118,7 @@ async fn export(
         ),
     }
     println!(
-        "The file holds the project's conversations and its members' tokens, the yw tokens hashed and the GitHub tokens encrypted. Hand it over like a secret, and delete it once it is imported."
+        "The file holds the project's conversations, the notes members wrote about their runs, and its members' tokens, the yw tokens hashed and the GitHub tokens encrypted. Hand it over like a secret, and delete it once it is imported."
     );
     Ok(())
 }

@@ -19,6 +19,7 @@ import { HoldItem, LiftHold, Reorder } from './kanban-queue-forms.js';
 import { apart, unlink, useLink, usePartOf, useWait, waitNoMore } from './kanban-relation-forms.js';
 import { DropPull, RecordPull } from './kanban-review-forms.js';
 import { aboutRun } from './kanban-run-forms.js';
+import { NameRun } from './kanban-run-kept.js';
 import { WriteTo } from './kanban-write-form.js';
 import { h, useRef, useState } from './preact.js';
 
@@ -89,7 +90,7 @@ const explained = (words) => () => [words === undefined ? null : h('p', { class:
  * @property {(props: BodyProps) => Fields} useFields a hook, called on every draw of its dialog
  */
 
-/** The requests that open a dialog. @typedef {Exclude<Ask, 'edit' | 'note' | 'edit-note' | 'react' | 'follow' | 'unfollow' | 'label' | 'make-label' | 'withdraw' | 'tell' | 'untell' | 'remark'>} Asking */
+/** The requests that open a dialog. @typedef {Exclude<Ask, 'edit' | 'note' | 'edit-note' | 'react' | 'follow' | 'unfollow' | 'label' | 'make-label' | 'withdraw' | 'tell' | 'untell' | 'remark' | 'note-run'>} Asking */
 
 /** @type {Readonly<Record<Asking, Dialog>>} */
 const DIALOGS = Object.freeze({
@@ -98,6 +99,7 @@ const DIALOGS = Object.freeze({
   stop: { title: (label) => `Stop the run of ${label}`, send: 'Stop the run', ends: true, useFields: aboutRun('stop') },
   resume: { title: (label) => `Have the run of ${label} go on`, send: 'Have it go on', useFields: aboutRun('resume') },
   'bring-in-base': { title: (label) => `Bring the base into the branch of ${label}`, send: 'Bring it in', useFields: aboutRun('bring_in_base') },
+  'name-run': { title: (label) => `Rename the run of ${label}`, send: 'Save', useFields: always(NameRun) },
   hold: { title: (label) => `Hold ${label}`, send: 'Hold', useFields: always(HoldItem) },
   lift: { title: (label) => `Lift the hold of ${label}`, send: 'Lift the hold', useFields: always(LiftHold) },
   release: {

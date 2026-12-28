@@ -692,6 +692,7 @@ mod archive {
              DROP TABLE run_steps; \
              DROP TABLE run_orders; \
              DROP TABLE run_listeners; \
+             DROP TABLE run_marks; \
              DROP TABLE run_items; \
              DROP TABLE runs; \
              ALTER TABLE footprints DROP COLUMN behind; \

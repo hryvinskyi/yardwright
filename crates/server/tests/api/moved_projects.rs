@@ -227,6 +227,32 @@ async fn notes_labels_and_news_of_a_moved_project_are_read_there_and_not_changed
 }
 
 #[tokio::test]
+async fn the_runs_of_a_moved_project_are_listed_there_and_what_is_kept_of_them_is_not_changed() {
+    let team = team().await;
+    let world = &team.world;
+    let report = json!({"seq": 1, "items": [{"item": team.item}], "state": "merged", "round": 1});
+    let kept = world
+        .put(&team.bob, "/v1/runs/r-0123456789ab", report)
+        .await;
+    assert_eq!(kept.status, StatusCode::OK, "{}", kept.body);
+    team.move_away(None).await;
+    let browser = sign_in(world, &team.bob).await;
+    let listed = browser
+        .script(world, Method::GET, "/ui/api/runs", None)
+        .await;
+    assert_eq!(listed.body["writable"], false, "{}", listed.body);
+    assert_eq!(listed.body["runs"][0]["run"], "r-0123456789ab");
+    let run = "/ui/api/runs/r-0123456789ab";
+    for (method, path, body) in [
+        (Method::PATCH, run.to_owned(), json!({"name": "The last"})),
+        (Method::PUT, format!("{run}/seen"), json!({"turned": 1})),
+    ] {
+        let refused = browser.script(world, method, &path, Some(body)).await;
+        assert_error(&refused, StatusCode::CONFLICT, "project_moved");
+    }
+}
+
+#[tokio::test]
 async fn every_question_about_a_moved_project_is_answered_and_stores_nothing() {
     let team = team().await;
     team.move_away(Some("https://yw.example.com")).await;

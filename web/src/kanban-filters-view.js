@@ -5,6 +5,7 @@
  * and what the board shows at all.
  */
 
+import { Segment, oneOfList } from './choices-view.js';
 import { personOf } from './kanban-whose.js';
 import { NOBODY, PRIORITIES, UNLABELLED, addressOf, isAmong, labelPressed, labelsIn, namesIn, narrows, personPressed, pressed } from './kanban-filter.js';
 import { Label } from './kanban-label-view.js';
@@ -13,7 +14,6 @@ import { COLUMNS_VIEW, GROUPS, SORTS, groupWords, isTheQueues, sortWords } from 
 import { Icon } from './kanban-parts.js';
 import { ShowChoice } from './kanban-show-choice.js';
 import { TickList } from './kanban-tick-list.js';
-import { isPlainClick } from './inspect-input.js';
 import { h, useState } from './preact.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
@@ -25,22 +25,6 @@ const ANYONE = 'Anyone';
 
 /** What stands for the labels when cards with any are shown, and with none. */
 const ANY_LABEL = 'Any label';
-
-/**
- * A choice of a few, each with an address of its own.
- * @param {{ label: string, choices: readonly { words: string, href: string, on: boolean, pick: () => void }[] }} props
- */
-const Segment = ({ label, choices }) => h('nav', { class: 'seg', 'aria-label': label }, choices.map(({ words, href, on, pick }) => h('a', {
-  key: words,
-  href,
-  'aria-current': on ? 'true' : undefined,
-  onClick: (/** @type {MouseEvent} */ event) => {
-    if (isPlainClick(event)) {
-      event.preventDefault();
-      pick();
-    }
-  },
-}, words)));
 
 /** Whether the cards lie in columns or as a list. @param {{ kanban: Kanban, state: KanbanState }} props */
 export function ViewSwitch({ kanban, state }) {
@@ -67,28 +51,6 @@ function Whose({ kanban, state }) {
   });
   return h(Segment, { label: 'Whose', choices: [choice('', 'All'), choice('me', 'Mine'), choice('needs', 'Needs me')] });
 }
-
-/**
- * One of a list.
- * @template {string} T
- * @param {{ label: string, value: T, options: readonly T[], words: (option: T) => string, on: boolean, pick: (value: T) => void }} props
- *   `on` when what is chosen is not what stands there at first
- */
-const oneOfList = ({ label, value, options, words, on, pick }) => h(
-  'select',
-  {
-    class: `input pick${on ? ' pick--on' : ''}`,
-    'aria-label': label,
-    onChange: (/** @type {Event} */ event) => {
-      const { currentTarget } = event;
-      const chosen = options.find((one) => currentTarget instanceof HTMLSelectElement && one === currentTarget.value);
-      if (chosen !== undefined) {
-        pick(chosen);
-      }
-    },
-  },
-  options.map((one) => h('option', { key: one, value: one, selected: one === value }, words(one))),
-);
 
 /**
  * A filter chosen from a list, which `label` stands for while it narrows nothing.

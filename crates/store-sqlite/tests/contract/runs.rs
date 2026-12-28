@@ -32,12 +32,12 @@ contract!(
     what_a_run_changed_is_kept_whole_and_the_run_is_read_with_how_much_it_was,
 );
 
-fn key(text: &str) -> RunKey {
+pub(super) fn key(text: &str) -> RunKey {
     RunKey::parse(text).unwrap()
 }
 
 /// A run of Alice's over, with every field set, on `items` in that order.
-fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
+pub(super) fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
     let named = items.iter().zip(1..).map(|(item, second)| RunItem {
         item: *item,
         claimed_at: Some(at(second)),
@@ -98,10 +98,11 @@ fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
             removed: true,
         },
         changed: None,
+        turned_seq: 5,
     }
 }
 
-async fn save(store: &Arc<dyn Store>, project: ProjectId, run: &KeptRun) {
+pub(super) async fn save(store: &Arc<dyn Store>, project: ProjectId, run: &KeptRun) {
     let mut tx = store.begin().await.unwrap();
     tx.save_reported_run(project, run).await.unwrap();
     tx.commit().await.unwrap();

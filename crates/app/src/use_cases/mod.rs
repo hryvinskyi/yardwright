@@ -52,6 +52,7 @@ mod list_events;
 mod list_files;
 mod list_items;
 mod list_members;
+mod list_runs;
 mod list_threads;
 mod mark_read;
 mod mark_read_together;
@@ -94,6 +95,7 @@ mod run_asking;
 mod run_changes;
 mod run_claim;
 mod run_listeners;
+mod run_marking;
 mod run_orders;
 mod run_pictures;
 mod run_questions;
@@ -210,6 +212,7 @@ pub use list_events::{EventCursor, EventPage, ListEvents, MAX_PAGE};
 pub use list_files::{FilesListed, ListFiles};
 pub use list_items::{ItemListQuery, ItemQuery, ItemsPage, ListItems, ListedItem};
 pub use list_members::ListMembers;
+pub use list_runs::{ListRuns, ListedRun, ListedRuns};
 pub use list_threads::ListThreads;
 pub use mark_read::MarkRead;
 pub use mark_read_together::{MarkReadTogether, ReadTogether};
@@ -245,7 +248,7 @@ pub use remove_member::{RemoveMember, RemovedMember};
 pub use remove_note::RemoveNote;
 pub use reopen_project::{ReopenError, ReopenProject};
 pub use report_pr_state::{PrStateReport, ReportPrState};
-pub use reported_runs::{NamedRun, ReportedRuns, RunTaken};
+pub use reported_runs::{MarkedRun, NamedRun, ReportedRuns, RunTaken};
 pub use resolve_ui_session::ResolveUiSession;
 pub use review::{
     AfterPr, DropPr, DropPrInput, PrReport, PrStatusQuery, PrStatusView, ReadPrStatus,
@@ -258,6 +261,7 @@ pub use rotate_token::{RotateToken, RotatedToken};
 pub use run_asking::RunAsking;
 pub use run_changes::RunChangesKept;
 pub use run_listeners::{ListenInput, ListenerOrders, RunListeners};
+pub use run_marking::RunMarking;
 pub use run_orders::{RunControl, RunOrderAsk, RunOrders, ShownOrder};
 pub use run_pictures::{PictureAnnounced, RunPictures};
 pub use run_questions::{QuestionChannel, RunAnswer, RunQuestion, RunQuestions};
@@ -366,6 +370,10 @@ pub struct UseCases {
     pub labels: Labels,
     /// See [`SavedTexts`].
     pub saved_texts: SavedTexts,
+    /// See [`RunMarking`].
+    pub run_marking: RunMarking,
+    /// See [`ListRuns`].
+    pub list_runs: ListRuns,
     /// See [`RunWordsKept`].
     pub run_words: RunWordsKept,
     /// See [`RunListeners`].
@@ -619,6 +627,8 @@ impl UseCases {
             run_reviewers: RunReviewers::new(deps),
             labels: Labels::new(deps),
             saved_texts: SavedTexts::new(deps),
+            run_marking: RunMarking::new(deps),
+            list_runs: ListRuns::new(deps),
             run_words: RunWordsKept::new(deps),
             run_listeners: RunListeners::new(deps, asks.clone()),
             run_orders: RunOrders::new(deps),

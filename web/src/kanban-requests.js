@@ -5,6 +5,7 @@
  */
 
 import { formValues, touched } from './kanban-filled.js';
+import { marksPath } from './run-marks.js';
 
 /**
  * `part-of` and `apart` say what an item is part of and that it is no longer; `wait` and `wait-no-more`
@@ -12,9 +13,10 @@ import { formValues, touched } from './kanban-filled.js';
  * `react` are about one comment; `remove-file` about one file, of the item or of a comment; `follow` and
  * `unfollow` begin and end the news of an item; `label` puts a label on it or takes it off, and
  * `make-label` keeps a new one for the project; `tell` and `untell` say something to the agent of a run
- * and take it back, and `remark` says what a person remarked on the lines it changed.
+ * and take it back, and `remark` says what a person remarked on the lines it changed; `name-run` and
+ * `note-run` are what the viewer keeps of a run of theirs.
  * @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'edit-note' | 'delete-note' | 'react' | 'remove-file' | 'withdraw'
- *   | 'follow' | 'unfollow' | 'label' | 'make-label' | 'tell' | 'untell' | 'remark'
+ *   | 'follow' | 'unfollow' | 'label' | 'make-label' | 'tell' | 'untell' | 'remark' | 'name-run' | 'note-run'
  *   | 'part-of' | 'apart' | 'wait' | 'wait-no-more' | 'link' | 'unlink' | 'drop-pr'} Ask
  */
 
@@ -176,6 +178,16 @@ const saidToRun = (_, filled) => ({
 });
 
 /**
+ * What the viewer keeps of a run of theirs; nothing without the run.
+ * @param {'name' | 'note'} mark
+ * @param {string} field the field of the form that holds it
+ * @returns {(subject: Subject, filled: Filled) => Change | null}
+ */
+const keptOfRun = (mark, field) => (_, filled) => (filled.text('run') === ''
+  ? null
+  : { method: 'PATCH', path: marksPath(filled.text('run')), body: { [mark]: filled.text(field) } });
+
+/**
  * The change each request makes; `null` when the form changes nothing.
  * @type {Readonly<{ [A in Ask]: (subject: Subject, filled: Filled, similar: readonly Similar[]) => Change | null }>}
  */
@@ -254,6 +266,8 @@ const CHANGES = Object.freeze({
     return { ...change, body: { ...body, key: filled.text('key') } };
   },
   untell: (_, filled) => ({ method: 'DELETE', path: `/runs/${filled.text('run')}/words?${new URLSearchParams({ key: filled.text('key') })}` }),
+  'name-run': keptOfRun('name', 'name'),
+  'note-run': keptOfRun('note', 'text'),
   hold: ({ id }, filled) => (filled.text('until') === 'until_item' && filled.text('reaches') === 'done'
     ? { method: 'POST', path: `/items/${id}/dependencies`, body: { blocked_by: Number(filled.text('item')) } }
     : {

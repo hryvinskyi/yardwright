@@ -8,6 +8,8 @@ use async_trait::async_trait;
 use yw_domain::ids::{ItemId, MemberId, ProjectId};
 use yw_domain::retention::StepsPast;
 use yw_domain::run::changes::{ChangedSoFar, RunChanges};
+use yw_domain::run::listing::{NamedItem, RunBrief, RunLine};
+use yw_domain::run::marks::RunMarks;
 use yw_domain::run::step::{RunStep, StepId};
 use yw_domain::run::words::KeptWords;
 use yw_domain::run::{HelperWord, KeptRun, RunKey};
@@ -15,7 +17,8 @@ use yw_domain::run::{HelperWord, KeptRun, RunKey};
 use super::MemoryTx;
 use super::run_pictures::PicturesState;
 use crate::ports::{
-    RunChangeRows, RunRows, RunStepRows, RunWordRows, StepPage, StepsOf, StoreResult,
+    RunChangeRows, RunListRows, RunMarkRows, RunRows, RunStepRows, RunWordRows, StepPage, StepsOf,
+    StoreResult,
 };
 
 /// Every project's runs.
@@ -24,6 +27,7 @@ pub(super) struct RunsState {
     runs: BTreeMap<(ProjectId, RunKey), KeptRun>,
     steps: BTreeMap<(ProjectId, RunKey), Vec<RunStep>>,
     words: BTreeMap<(ProjectId, RunKey), KeptWords>,
+    marks: BTreeMap<(ProjectId, RunKey), RunMarks>,
     /// What each run changed, with how many times that was told.
     changes: BTreeMap<(ProjectId, RunKey), (u64, RunChanges)>,
     pub(super) pictures: PicturesState,
@@ -48,12 +52,23 @@ impl RunsState {
         self.runs.contains_key(&(project, run.clone()))
     }
 
-    /// Every run something was said to, every one that told what it changed, and every one with a
-    /// picture.
+    /// Every run something was said to, every one that told what it changed, every one its member
+    /// marked, and every one with a picture.
     pub(super) fn with_more(&self) -> impl Iterator<Item = (ProjectId, &RunKey)> + '_ {
         let keys = self.words.keys().chain(self.changes.keys());
-        let keys = keys.chain(self.pictures.runs());
+        let keys = keys.chain(self.marks.keys()).chain(self.pictures.runs());
         keys.map(|(project, run)| (*project, run))
+    }
+
+    /// The runs of `member` in the project, or of everybody when there is none.
+    fn of(
+        &self,
+        project: ProjectId,
+        member: Option<MemberId>,
+    ) -> impl Iterator<Item = &KeptRun> + '_ {
+        let theirs = move |run: &KeptRun| member.is_none_or(|member| run.member == member);
+        let kept = self.runs.iter().filter(move |((p, _), _)| *p == project);
+        kept.map(|(_, run)| run).filter(move |run| theirs(run))
     }
 
     /// The member every run belongs to.
@@ -122,6 +137,7 @@ impl RunRows for MemoryTx {
             words,
             changes,
             pictures,
+            marks: _,
         } = &mut self.work.runs;
         let old: Vec<_> = runs
             .iter()
@@ -167,6 +183,7 @@ impl RunRows for MemoryTx {
             words,
             changes,
             pictures,
+            marks: _,
         } = &mut self.work.runs;
         let stays = |key: &(ProjectId, RunKey)| {
             key.0 != project || runs.get(key).is_none_or(|run| run.member != member)
@@ -184,6 +201,117 @@ impl RunRows for MemoryTx {
             }
         }
         Ok(())
+    }
+}
+
+#[async_trait]
+impl RunMarkRows for MemoryTx {
+    async fn run_marks(
+        &mut self,
+        project: ProjectId,
+        runs: &BTreeSet<RunKey>,
+    ) -> StoreResult<BTreeMap<RunKey, RunMarks>> {
+        let kept = &self.work.runs.marks;
+        let marked = runs.iter().filter_map(|run| {
+            let marks = kept.get(&(project, run.clone()))?;
+            Some((run.clone(), marks.clone()))
+        });
+        Ok(marked.collect())
+    }
+
+    async fn save_run_marks(
+        &mut self,
+        project: ProjectId,
+        run: &RunKey,
+        marks: &RunMarks,
+    ) -> StoreResult<()> {
+        let key = (project, run.clone());
+        self.work.runs.marks.insert(key, marks.clone());
+        Ok(())
+    }
+
+    async fn delete_run_notes_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<()> {
+        let RunsState { runs, marks, .. } = &mut self.work.runs;
+        for (key, marks) in marks.iter_mut() {
+            if key.0 == project && runs.get(key).is_some_and(|run| run.member == member) {
+                marks.note = None;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl MemoryTx {
+    /// What the run works on, as the list names it.
+    fn named_items(&self, project: ProjectId, run: &KeptRun) -> Vec<NamedItem> {
+        let items = run.report.items.all().iter();
+        let named = items.filter_map(|named| {
+            let item = self.work.items.get(&(project, named.item))?;
+            Some(NamedItem {
+                id: item.id,
+                title: item.title.to_string(),
+                reference: item.external_ref.clone(),
+            })
+        });
+        named.collect()
+    }
+}
+
+#[async_trait]
+impl RunListRows for MemoryTx {
+    async fn run_lines(
+        &mut self,
+        project: ProjectId,
+        member: Option<MemberId>,
+    ) -> StoreResult<Vec<RunLine>> {
+        let runs = &self.work.runs;
+        let line = |run: &KeptRun| RunLine {
+            run: run.run.clone(),
+            member: run.member,
+            turn: run.turn(),
+            started_at: run.started_at,
+            reported_at: run.reported_at,
+            marks: RunMarks {
+                note: None,
+                ..(runs.marks.get(&(project, run.run.clone())).cloned()).unwrap_or_default()
+            },
+            items: Vec::new(),
+        };
+        Ok(runs.of(project, member).map(line).collect())
+    }
+
+    async fn items_of_run_lines(
+        &mut self,
+        project: ProjectId,
+        member: Option<MemberId>,
+    ) -> StoreResult<BTreeMap<RunKey, Vec<NamedItem>>> {
+        let runs = self.work.runs.of(project, member);
+        Ok(runs
+            .map(|run| (run.run.clone(), self.named_items(project, run)))
+            .collect())
+    }
+
+    async fn run_briefs(
+        &mut self,
+        project: ProjectId,
+        runs: &BTreeSet<RunKey>,
+    ) -> StoreResult<BTreeMap<RunKey, RunBrief>> {
+        let kept = self.work.runs.of(project, None);
+        let asked = kept.filter(|run| runs.contains(&run.run));
+        Ok(asked
+            .map(|run| {
+                let brief = RunBrief {
+                    standing: run.report.standing,
+                    pipeline: run.report.pipeline.clone(),
+                    items: self.named_items(project, run),
+                };
+                (run.run.clone(), brief)
+            })
+            .collect())
     }
 }
 

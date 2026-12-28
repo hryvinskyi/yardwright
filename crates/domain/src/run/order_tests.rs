@@ -345,6 +345,7 @@ fn run(member: MemberId, state: RunState, claimed: Option<i64>) -> KeptRun {
         ended_at: state.is_over().then_some(PLACED),
         steps: KeptSteps::default(),
         changed: None,
+        turned_seq: 0,
     }
 }
 

@@ -112,6 +112,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
       },
       savedTexts: async () => ({ kind: 'failed' }),
       labels: async () => ({ kind: 'failed' }),
+      runs: async () => ({ kind: 'failed' }),
       text: async () => ({ kind: 'failed' }),
     },
     address: { href: () => bar.href, push, replace: go },

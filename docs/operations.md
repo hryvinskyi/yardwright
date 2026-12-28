@@ -769,7 +769,8 @@ all of this in one transaction, so it happens whole or not at all:
 - what their managed runs did, step by step, what was said to those runs, what they changed, and each story of a change
   that only the member could read, with its pictures, is deleted: nobody else may read it;
 - what they asked of their machines in the browser is deleted, and their machines no longer count as listening;
-- the texts they saved for themself are deleted;
+- the texts they saved for themself and the notes they wrote about their runs are deleted; the names they gave their runs
+  stay, as every member read them;
 - they are marked removed (`member_removed`) and leave `GET /v1/members`;
 - yw tells the project, in one message from yw addressed to everyone, what was released (the first 20 of each
   kind by name, then how many more, however much they held).
@@ -813,7 +814,8 @@ checkpointed.
 | A file sent ahead of a note that never came | 24 to 48 hours |
 | Which items a member follows, and what news they read | until the member is removed |
 | A text a member saved for themself | until they delete it or are removed. A snapshot taken before still holds it |
-| Where a managed run last stood, how it ended and why | for good |
+| Where a managed run last stood, how it ended and why, and the name its member gave it | for good |
+| A member's note about a run of theirs | until they delete it or are removed. A snapshot taken before still holds it |
 | The story of a managed run's change: why it was made and what it brings | for good when every member may read it (`describe = true`); otherwise until its member is removed |
 | A picture that such a story shows | until the run tells a story without it; otherwise as long as what the run did, in the next row. The window then says that it is no longer kept |
 | What a managed run did, step by step, and what it changed | 30 days after the run ended; 90 days after its last report when it never said that it ended; until its member is removed, when that comes first. In a project that moved to another server too |
@@ -2275,10 +2277,11 @@ with `409 project_moved`, from a member and from the operator's commands alike, 
 board.
 
 **What moves:** the settings, the members with their yw tokens (as hashes, so each member keeps the token they have), the
-items with their fields, files, holds, notes with the reactions to them, links, evidence and dependencies, which items each
+items with their fields, labels, files, holds, notes with the reactions to them, links, evidence and dependencies, which items each
 member follows, what news they read and what texts they saved for themself, the claims and grants, the conversations, the
 event log, the slots and worktree holds, where the managed runs stand and the id and name of the machine each is on, what
-the tracker read and wrote, and the members' GitHub tokens when both keys are given. The numbers of items, members and
+each run is called and its member's note about it, which runs they pinned, put away and looked at, what the tracker read
+and wrote, and the members' GitHub tokens when both keys are given. The numbers of items, members and
 conversations stay the same, so a comment that names item 12 still does. The numbers of events and of tracker actions change.
 
 **What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed
@@ -2313,7 +2316,7 @@ docker compose exec yw /yw-server admin project export widgets --to /data/move/w
 ```
 Wrote the project 'widgets' to /data/move/widgets.yw (872448 bytes). On the other server, yw-server admin project import reads it.
 From now on the project can only be read here. A member who changes something is told that it moved to https://yw.example.com.
-The file holds the project's conversations and its members' tokens, the yw tokens hashed and the GitHub tokens encrypted. Hand it over like a secret, and delete it once it is imported.
+The file holds the project's conversations, the notes members wrote about their runs, and its members' tokens, the yw tokens hashed and the GitHub tokens encrypted. Hand it over like a secret, and delete it once it is imported.
 ```
 
 The server keeps running. `--moved-to` takes the scheme and the host only, and may be left out when the address is not

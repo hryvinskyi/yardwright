@@ -62,6 +62,8 @@ mod run_changes;
 #[cfg(test)]
 mod run_claims;
 #[cfg(test)]
+mod run_list;
+#[cfg(test)]
 mod run_orders;
 #[cfg(test)]
 mod run_pictures;

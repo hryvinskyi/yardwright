@@ -22,6 +22,7 @@ import { parseItem } from './kanban-item.js';
 import { parseLabels } from './kanban-labels.js';
 import { parseAnswer } from './kanban-machine-answer.js';
 import { parseSteps } from './kanban-steps.js';
+import { listPath, parseRunList } from './run-list.js';
 import { parseTexts } from './saved-texts.js';
 
 /** How long an answer may take, in milliseconds: longer than the server lets a request run. */
@@ -74,6 +75,7 @@ const MEMBER_HEADER = 'x-page-member';
  *   the texts the viewer saved for themself
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<readonly import('./kanban-labels.js').ProjectLabel[]>>} labels
  *   those the project keeps
+ * @property {(asked: import('./run-list.js').Asked, signal: AbortSignal) => Promise<ReadOutcome<import('./run-list.js').RunList>>} runs
  * @property {(change: Change) => Promise<ChangeOutcome>} send
  * @property {(to: Upload, content: Blob, signal: AbortSignal) => Promise<ChangeOutcome>} upload
  * @property {(href: string, signal: AbortSignal) => Promise<ReadOutcome<string>>} text what a text file holds
@@ -211,6 +213,7 @@ export function kanbanGateway({ base, token, member, fetchImpl = fetch, timeoutM
     answer: (run, ask, signal) => read(`/runs/${encodeURIComponent(run)}/asks/${ask}`, parseAnswer, signal),
     savedTexts: (signal) => read('/texts', parseTexts, signal),
     labels: (signal) => read('/labels', parseLabels, signal),
+    runs: (asked, signal) => read(listPath(asked), parseRunList, signal),
     send: ({ method, path, body }) => ask(path, {
       method,
       type: 'application/json',

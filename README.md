@@ -1468,7 +1468,8 @@ drawn in one frame:
   runs and the last check of its work: what it came to and what it found, who recorded it and when, and whether the work
   changed since. Once a run opened its pull request, the story of the change stands above them: why it is made, what it brings, what was checked and
   where the pull request stands. The team reads it when the run may
-  [describe its work](docs/operations.md#describe-the-work-in-the-pull-request). Only you see there why a run of yours
+  [describe its work](docs/operations.md#describe-the-work-in-the-pull-request). You give a run of yours a name there,
+  which every member sees, and write a note about it, which only you read. Only you see why a run of yours
   stopped, and what its agent did: every step as it happens, with a filter, a search and a line
   that says what the agent does now. The arrows beside *You said* go between your own words to the agent. A helper the
   agent started has its own steps and its own address. *Changes* shows the files the run changed, in one column or side
@@ -1494,6 +1495,13 @@ drawn in one frame:
   same in words: the item, how the run stands, when it started and whose it is. For your own runs it also says what the
   agent does now and names the helpers it has at work; no other member sees that. A name leads to what the agent did,
   and for another member's run to the item. *Pause* stops the picture, and a system set to less motion shows it still.
+
+  *Runs* beside *Office* lists the managed runs instead, those that are over too: yours, or with *Everyone* those of all
+  members. *Waiting for a person*, *At work*, *Over* and *Archived* narrow the list, the search finds a run by its name,
+  its number, and the title and number of an item it works on, and the address of the page keeps all of it. A run of
+  yours is *New* from when it began to wait for you or was over until you opened it, and *Runs* says how many are. `…`
+  on a run of yours gives it a name, which every member sees in place of the item's title, keeps it at the top of your
+  list, and puts one that is over into your archive. A run in your archive that goes on comes back into the list by itself.
 - **Claims** (`/ui/claims`): the live and silent claims by holder, yours first, filtered by how they stand (working,
   in review, silent, held over a week, ticket finished, other ticket's branch), by holder and by words. The inspector
   shows the ticket, the holder, the pull request and the branch, the areas held and the tickets that will touch them,
@@ -1583,8 +1591,9 @@ over made-up data, to open from a checkout; the server's pages are the source of
   encrypts it under a key file only its operator holds (`YW_TOKEN_KEY_FILE`) and never prints it; a snapshot holds only
   the ciphertext. A GitHub App is not supported. See [operations](docs/operations.md#github-tokens-of-members).
 - **An exported project** (`yw-server admin project export`) is one file, readable by its owner alone, with the
-  project's conversations, the texts its members saved for themselves, the hashes of its members' yw tokens and their
-  GitHub tokens as ciphertext. Hand it over like a secret, apart from the key file, and delete it once it is imported.
+  project's conversations, the texts its members saved for themselves and the notes they wrote about their runs, the
+  hashes of its members' yw tokens and their GitHub tokens as ciphertext. Hand it over like a secret, apart from the key
+  file, and delete it once it is imported.
 - **Tenancy.** A token belongs to one member of one project, and every query is scoped to that project: a record of
   another project is reported as missing, the same as one that does not exist. A conversation is visible to its
   participants only. Roles are `admin`, `member` and `importer`; an importer takes part in no conversation and holds

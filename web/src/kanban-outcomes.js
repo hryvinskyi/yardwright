@@ -4,6 +4,7 @@
  * is made, how a refusal reads, and which items a refused creation asks about.
  */
 
+import { nameSaid } from './run-marks.js';
 import { id as parseId, isRecord, list, record, text } from './shape.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
@@ -115,6 +116,8 @@ const SAID = Object.freeze({
   tell: () => '',
   untell: () => 'Taken back. The agent did not hear it.',
   remark: () => 'Your remarks wait for the agent now.',
+  'name-run': (_, __, filled) => nameSaid(filled.text('name')),
+  'note-run': (_, __, filled) => (filled.text('text') === '' ? 'Your note is gone.' : 'Your note is saved.'),
   hold: ({ label }, body) => (body.blocked_by === undefined
     ? `${label} is on hold.`
     : `${label} waits until that item is done.`),

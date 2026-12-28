@@ -166,6 +166,7 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
       { class: 'session__head' },
       back,
       h('h2', { class: 'session__title', tabIndex: -1 }, helper === null ? h(Linked, { text: item.title, open: kanban.open }) : helper.title),
+      run.name === null ? null : h('p', { class: 'session__name' }, h('b', {}, run.name)),
       h(
         'p',
         { class: 'run__line' },

@@ -180,6 +180,7 @@ async fn seed_run(store: &Arc<dyn Store>) {
         ended_at: None,
         steps: KeptSteps::default(),
         changed: None,
+        turned_seq: 0,
     };
     let mut tx = store.begin().await.unwrap();
     tx.save_reported_run(A, &run).await.unwrap();

@@ -215,6 +215,7 @@ mod contract {
     mod moved_projects;
     mod news;
     mod notes;
+    mod run_list;
     mod run_orders;
     mod run_pictures;
     mod runs;

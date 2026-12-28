@@ -368,11 +368,7 @@ pub async fn item(
         .await?
         .ok_or_else(|| ApiError::from(AppError::NotFound(Missing::Item(id))))?;
     let now = state.clock.now();
-    let runs = state
-        .app
-        .reported_runs
-        .on_items(&actor, &BTreeSet::from([id]))
-        .await?;
+    let runs = state.app.reported_runs.on_item(&actor, id).await?;
     let links = LinkContext::new(
         me.settings.clone(),
         state.ref_schemes.clone(),

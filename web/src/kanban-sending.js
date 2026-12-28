@@ -58,13 +58,13 @@ const UNSENT = Object.freeze({ sending: false, refusal: null, done: 0 });
 /**
  * The requests that are about what was picked with them: one hold of an item, one run of it, one
  * request to a machine, the item it is taken out of, one thing it waits for, one link, one pull request,
- * one comment or a reaction to it, one label, one file, whom a message goes to, which run is told something, or what
- * a new item is started from.
+ * one comment or a reaction to it, one label, one file, whom a message goes to, which run is told something or
+ * what is kept of it, or what a new item is started from.
  * @type {ReadonlySet<Ask>}
  */
 const OF_PICK = new Set(/** @type {const} */ ([
   'new', 'lift', 'stop', 'resume', 'bring-in-base', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
-  'label', 'make-label', 'remove-file', 'tell', 'untell', 'remark',
+  'label', 'make-label', 'remove-file', 'tell', 'untell', 'remark', 'name-run', 'note-run',
 ]));
 
 /**

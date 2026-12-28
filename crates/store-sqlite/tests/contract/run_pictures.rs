@@ -58,6 +58,7 @@ fn run(name: &str, member: MemberId, ended: i64, shared: bool) -> KeptRun {
         ended_at: Some(at(ended)),
         steps: KeptSteps::default(),
         changed: None,
+        turned_seq: 0,
     }
 }
 

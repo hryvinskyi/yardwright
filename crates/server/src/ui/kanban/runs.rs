@@ -4,10 +4,11 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 use yw_app::ports::{PictureStand, PictureStands};
-use yw_app::use_cases::NamedRun;
+use yw_app::use_cases::MarkedRun;
 use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::run::listener::RunMachine;
+use yw_domain::run::marks::{RunName, RunNote};
 use yw_domain::run::pipeline::PipelinePlace;
 use yw_domain::run::spending::RunSpending;
 use yw_domain::run::story::PublishedStory;
@@ -17,6 +18,7 @@ use yw_domain::run::{KeptSteps, RunKey, RunReason, RunStanding};
 use crate::ui::files::picture_href;
 use crate::ui::links::{LinkContext, PersonView, PullRequestView};
 use crate::ui::moments::{Moment, moment};
+use crate::ui::run_marks::MarksView;
 
 /// What is kept of what a run did, step by step.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -184,6 +186,12 @@ pub(super) struct RunView {
     holder: PersonView,
     /// Whether that is the viewer.
     mine: bool,
+    /// The name its member gave it.
+    name: Option<RunName>,
+    /// What its member keeps of it; only they are told.
+    marks: Option<MarksView>,
+    /// Their note about it; only they are told.
+    note: Option<RunNote>,
     /// Where it stands.
     #[serde(flatten)]
     standing: RunStanding,
@@ -207,16 +215,19 @@ pub(super) struct RunView {
 
 /// The `runs`, as `viewer` sees them at `now`, with the links of `links`.
 pub(super) fn shown(
-    runs: &[NamedRun],
+    runs: &[MarkedRun],
     viewer: &Handle,
     links: &LinkContext,
     now: OffsetDateTime,
 ) -> Vec<RunView> {
     runs.iter()
-        .map(|named| RunView {
+        .map(|MarkedRun { named, marks }| RunView {
             run: named.run.run.clone(),
             holder: PersonView::of(&named.holder),
             mine: named.holder == *viewer,
+            name: marks.name.clone(),
+            marks: (named.holder == *viewer).then(|| MarksView::of(marks, named.run.turn())),
+            note: marks.note.clone(),
             standing: named.run.report.standing,
             pipeline: named.run.report.pipeline.clone(),
             reason: named.run.report.reason.clone(),

@@ -13,12 +13,12 @@ use yw_domain::handover::{ClaimKind, PendingArea};
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{HoldId, MemberId, SessionId};
 use yw_domain::item::{
-    HoldKind, HoldText, ItemMilestone, ItemRepository, ItemStatus, NeedsPerson, Priority,
+    Hold, HoldKind, HoldText, ItemMilestone, ItemRepository, ItemStatus, NeedsPerson, Priority,
     QaOutcome, QaReport, QaResult, QaStanding, QaSummary, Rank, Summary, Title, UntilItem,
 };
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::review::{PrRef, Review};
-use yw_domain::run::{KeptRun, KeptSteps, RunItem, RunItems, RunReport};
+use yw_domain::run::{KeptRun, KeptSteps, RunItem, RunItems, RunReport, RunState};
 use yw_domain::session::HostName;
 use yw_domain::settings::{ProjectSettings, SettingsDocument};
 
@@ -193,6 +193,7 @@ fn run(holder: &str, state: RunState, started: i64, heard: i64) -> NamedRun {
             ended_at: None,
             steps: KeptSteps::default(),
             changed: None,
+            turned_seq: 0,
         },
         holder: handle(holder),
         pictures: PictureStands::new(),

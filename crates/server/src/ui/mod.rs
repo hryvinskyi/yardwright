@@ -16,7 +16,7 @@
 //!   with `…/runs/{run}` and `…/runs/{run}/agents/{helper}` for what a run and a helper of it did,
 //!   `…/runs/{run}/changes` for what it changed, with `…/changes/{file}` for one file of it, and
 //!   `…/runs/{run}/output` for what its programs printed, with `…/output/{number}` for one of them;
-//! - `GET /ui/agents`: the agents at work, in their office;
+//! - `GET /ui/agents`: the agents at work, in their office, and the list of their runs;
 //! - `GET /ui/settings`: who the viewer is for the project, how the pages look and what calls them in
 //!   their browser, and what their machines are set to;
 //! - `/ui/api/…`: what the board's script reads, and the changes a person makes to an item from it,
@@ -70,6 +70,8 @@ mod render;
 mod return_to;
 mod run_control;
 mod run_feed;
+mod run_list;
+mod run_marks;
 mod screen;
 mod search;
 mod session;

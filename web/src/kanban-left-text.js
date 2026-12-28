@@ -9,7 +9,7 @@ import { LOOK_FIRST, unansweredText } from './kanban-outcomes.js';
 const EARLIER_ONE = 'No answer came when you sent an earlier version of this, so that one may be there already. Look before you send this one.';
 
 /** What did not become of the words of a form yet, where they are not to be sent. @type {Readonly<Partial<Record<Ask, string>>>} */
-const NOT_YET = Object.freeze({ 'edit-note': 'saved', new: 'created' });
+const NOT_YET = Object.freeze({ 'edit-note': 'saved', 'note-run': 'saved', new: 'created' });
 
 /**
  * How a form was left.

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { menuStep } from '../src/kanban-menu.js';
 import { walkTo } from '../src/kanban-walk.js';
+import { menuStep } from '../src/menu.js';
 
 test('the keys go from card to card, past empty columns, and stop at the edges', () => {
   const columns = [[1, 2, 3], [], [4], [5, 6]];

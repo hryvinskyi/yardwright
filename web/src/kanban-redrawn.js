@@ -7,11 +7,9 @@
 import { focusedLink, itemOf } from './kanban-focus.js';
 import { useLayoutEffect } from './preact.js';
 
-/** @typedef {import('./kanban-card-parts.js').OpenMenu} OpenMenu */
-
 /**
- * Closes a menu whose button left the page: its card was drawn again elsewhere or is gone.
- * @param {OpenMenu | null} menu
+ * Closes a menu whose button left the page: what it stood on was drawn again elsewhere or is gone.
+ * @param {{ button: HTMLElement } | null} menu
  * @param {(menu: null) => void} setMenu
  * @returns {void}
  */

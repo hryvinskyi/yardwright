@@ -10,8 +10,9 @@ use yw_domain::run::{KeptRun, RunKey};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
-use crate::error::{AppError, Missing, RunWordsRefused};
+use crate::error::{AppError, RunWordsRefused};
 use crate::ports::{Clock, EventNotifier, Store};
+use crate::use_cases::run_steps::own_run;
 use crate::work::Work;
 
 /// Keeps what is said to runs until they have it.
@@ -97,7 +98,7 @@ impl RunWordsKept {
     pub async fn waiting(&self, actor: &Actor, run: RunKey) -> Result<Option<SaidToRun>, AppError> {
         actor.require_person()?;
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
-        let kept = own(&mut work, actor, run).await?;
+        let kept = own_run(&mut work, actor, run).await?;
         let last = work.run_words(actor.project, &kept.run).await?;
         Ok(last.filter(KeptWords::wait).map(|words| words.said))
     }
@@ -151,15 +152,7 @@ impl RunWordsKept {
     async fn own_run(&self, actor: &Actor, run: RunKey) -> Result<(Work, KeptRun), AppError> {
         actor.require_person()?;
         let mut work = Work::begin_for(&*self.store, actor).await?;
-        let kept = own(&mut work, actor, run).await?;
+        let kept = own_run(&mut work, actor, run).await?;
         Ok((work, kept))
     }
-}
-
-/// The run of that key, when it is the caller's.
-async fn own(work: &mut Work, actor: &Actor, run: RunKey) -> Result<KeptRun, AppError> {
-    work.reported_run(actor.project, &run)
-        .await?
-        .filter(|kept| kept.member == actor.member)
-        .ok_or(AppError::NotFound(Missing::Run(run)))
 }

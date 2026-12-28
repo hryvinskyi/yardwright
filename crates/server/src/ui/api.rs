@@ -9,46 +9,47 @@
 //! [`PAGE_MEMBER_HEADER`]: once somebody else signed in with the same browser, it is answered `401`,
 //! so nothing of theirs comes to a page that is not their own.
 //!
-//! What a member asks of their own machine (`/ui/api/run-orders`, `/ui/api/runs/{run}/asks`) is the
-//! exception: no route under `/v1` asks it. An order has a program run on the member's machine under
-//! their name, an ask has it send what its programs printed or open a tree there, and a bearer token
-//! lies in files and environments that agents read; so only somebody signed in to the browser asks,
-//! and what that machine says comes back under `/v1`.
+//! Two things have no route under `/v1`, because a bearer token lies in files and environments that
+//! agents read, so only somebody signed in to the browser may ask for them:
+//!
+//! - What a member asks of their own machine (`/ui/api/run-orders`, `/ui/api/runs/{run}/asks`). An order
+//!   has a program run on the member's machine under their name, an ask has it send what its programs
+//!   printed or open a tree there. What that machine says comes back under `/v1`.
+//! - What a member keeps of their runs (`/ui/api/runs`, `/ui/api/runs/{run}`,
+//!   `/ui/api/runs/{run}/seen`). An agent could rename its run, put it away or say it was seen.
 //!
 //! The door opens only what a person does with a work item and its runs, with the project's labels,
-//! with the news of the items they follow and with the texts they save for themself. The routes of an admin, of the tokens and of
-//! the integrations are not behind it.
+//! with the news of the items they follow and with the texts they save for themself. The routes of an
+//! admin, of the tokens and of the integrations are not behind it.
 
-use std::collections::BTreeMap;
-
-use axum::extract::rejection::{JsonRejection, PathRejection};
-use axum::extract::{Path, Request, State};
+use axum::Router;
+use axum::extract::Request;
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
-use axum::{Json, Router};
-use serde::Deserialize;
 
-use yw_app::use_cases::{Addressees, ClaimItemInput, StartThreadInput};
-use yw_domain::handle::Handle;
-use yw_domain::message::{Body, Importance, Subject};
-
-use crate::auth::{Authed, Caller};
+use crate::auth::Caller;
 use crate::error::ApiError;
-use crate::fields::{item_in_body, item_in_path, parse_required};
 use crate::http::AppState;
 use crate::incoming::let_go_by;
 use crate::routes::files;
 use crate::routes::{
     claims, dependencies, item_work, items, labels, news, notes, review, run_asks, run_changes,
-    run_reviewers, run_words, texts, threads,
+    run_reviewers, run_words, texts,
 };
 use crate::ui::kanban;
 use crate::ui::run_control;
 use crate::ui::run_feed;
+use crate::ui::run_list;
+use crate::ui::run_marks;
 use crate::ui::session::{ScriptSession, UiSession};
-use crate::ui::web_session::{browser_session, web_label};
+
+mod claim;
+mod message;
+
+use claim::claim;
+use message::write_to;
 
 /// The header a script sends the page's form token in.
 pub const FORM_TOKEN_HEADER: &str = "x-form-token";
@@ -61,6 +62,9 @@ pub fn routes(state: AppState) -> Router<AppState> {
     Router::new()
         .route("/ui/api/kanban", get(kanban::board))
         .route("/ui/api/kanban/items/{id}", get(kanban::item))
+        .route("/ui/api/runs", get(run_list::list))
+        .route("/ui/api/runs/{run}", patch(run_marks::change))
+        .route("/ui/api/runs/{run}/seen", put(run_marks::seen))
         .route("/ui/api/runs/{run}/steps", get(run_feed::steps))
         .route("/ui/api/runs/{run}/changes", get(run_changes::read))
         .route("/ui/api/runs/{run}/asks", post(run_asks::ask))
@@ -168,82 +172,4 @@ fn may_ask(session: UiSession, request: &Request) -> Result<UiSession, ApiError>
         "form_expired",
         "this page was opened under another session; reload it and try again",
     ))
-}
-
-/// The body of a claim made in the browser.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ClaimBody {
-    /// The areas to hold, `repo:area`.
-    areas: Vec<String>,
-}
-
-/// `POST /ui/api/items/{id}/claim`: claims the item from the person's browser session, holding the
-/// areas named, and answers what `POST /v1/items/{id}/claim` answers.
-///
-/// # Errors
-/// As the claim under `/v1`.
-async fn claim(
-    State(state): State<AppState>,
-    Authed(actor): Authed,
-    path: Result<Path<String>, PathRejection>,
-    body: Result<Json<ClaimBody>, JsonRejection>,
-) -> Result<Response, ApiError> {
-    actor.require_person()?;
-    let Path(id) = path?;
-    let item = item_in_path(&id)?;
-    let Json(body) = body?;
-    let input = ClaimItemInput {
-        item,
-        session: browser_session(&state, &actor).await?,
-        areas: body.areas,
-        wide: None,
-        kind: None,
-        branches: BTreeMap::new(),
-    };
-    claims::claim_item(&state, &actor, input, None).await
-}
-
-/// The body of a message to a member about an item, written in the browser.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MessageBody {
-    /// The item it is about.
-    item: Option<u64>,
-    /// The handle of the member it goes to.
-    to: Option<String>,
-    /// Its subject.
-    subject: Option<String>,
-    /// What it says.
-    body: Option<String>,
-    /// The key of its sending, by which the same message sent again is known.
-    key: Option<String>,
-}
-
-/// `POST /ui/api/threads`: starts a conversation with one member about an item, signed as written
-/// in the browser, and answers what `POST /v1/threads` answers.
-///
-/// # Errors
-/// As `POST /v1/threads`; `invalid_request` for a missing `item` or `to` as well.
-async fn write_to(
-    State(state): State<AppState>,
-    Authed(actor): Authed,
-    body: Result<Json<MessageBody>, JsonRejection>,
-) -> Result<Response, ApiError> {
-    actor.require_person()?;
-    let Json(body) = body?;
-    let input = StartThreadInput {
-        subject: parse_required("subject", body.subject.as_deref(), Subject::parse)?,
-        to: Addressees::Members(vec![parse_required(
-            "to",
-            body.to.as_deref(),
-            Handle::parse,
-        )?]),
-        item: Some(item_in_body("item", body.item)?),
-        label: web_label()?,
-        body: parse_required("body", body.body.as_deref(), Body::parse)?,
-        importance: Importance::Normal,
-        ack_required: false,
-    };
-    threads::start_with(&state, &actor, input, body.key.as_deref()).await
 }

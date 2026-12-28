@@ -51,8 +51,9 @@ pub struct RemovedMember {
 /// revoked and every browser session ended; the token they stored for the outside tracker is
 /// deleted, so nothing is done there in their name; the steps of their runs, what was said to those,
 /// what they changed and each story of a change that only the member could read, with its pictures, are
-/// deleted, with what they asked of their machines and the listeners on those; what they follow and
-/// what they read of its news is forgotten, and the texts they saved for themself are deleted; their
+/// deleted, with the notes they wrote about their runs, what they asked of their machines and the
+/// listeners on those; what they follow and what they read of its news is forgotten, and the texts they
+/// saved for themself are deleted; their
 /// outside channels go and every notification still to be sent to them is withdrawn, so nothing more
 /// reaches them there; each of their claims is released, its item open again (`force_released`);
 /// their holds on slots end and their places in queues and the offers to them go, the freed slots
@@ -113,6 +114,7 @@ impl RemoveMember {
         let ui_sessions_ended = work.delete_ui_sessions_of(project, member.id).await?;
         work.delete_channels_of(project, member.id).await?;
         work.delete_run_steps_of(project, member.id).await?;
+        work.delete_run_notes_of(project, member.id).await?;
         work.delete_run_orders_of(project, member.id).await?;
         work.delete_tracker_token(project, member.id).await?;
         work.forget_news_of(project, member.id).await?;

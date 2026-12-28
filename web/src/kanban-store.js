@@ -28,6 +28,7 @@ import { createSending } from './kanban-sending.js';
 import { createTogether } from './kanban-together-sending.js';
 import { NOT_ASKED } from './kanban-tree-feed.js';
 import { createUploads } from './kanban-uploads.js';
+import { createSeen } from './run-seen.js';
 
 /** @typedef {import('./kanban-paths.js').Session} Session */
 
@@ -147,6 +148,9 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     if (change.board) {
       control.wake();
     }
+    if (change.board || change.opened) {
+      seen.look(state);
+    }
     listeners.forEach((listener) => listener());
   };
 
@@ -166,6 +170,8 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     set({ stream: 'ended' });
     onSignedOut();
   };
+
+  const seen = createSeen({ send: gateway.send, hidden, onSignedOut: signedOut });
 
   const said = createSaid({ timer, show: (words) => set({ said: words }) });
 
@@ -366,8 +372,12 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     /** Saying them to the agents. */
     remarkSending,
 
-    /** Reads at once what is not read while nobody can see the page: the steps and the machines. */
+    /**
+     * Reads at once what is not read while nobody can see the page, the steps and the machines, and tells
+     * that the run in the window is seen now.
+     */
     seenAgain() {
+      seen.look(state);
       reads.run.feed()?.news();
       control.news();
     },

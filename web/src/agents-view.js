@@ -1,8 +1,7 @@
 // @ts-check
 /**
- * The page of the agents: the office where they work, and the same agents as a list, which says in
- * words all that the picture shows. It draws the state it is given; only whether the office moves,
- * and whom the pointer is on, is its own.
+ * The office where the agents work, and the same agents as a list, which says in words all that the
+ * picture shows. It draws the state it is given; only whom the pointer is on is its own.
  */
 
 import { labelOf, talliesOf, whyOf } from './agents-crew.js';
@@ -13,6 +12,7 @@ import { doingNow, entriesOf } from './kanban-entries.js';
 import { Icon, Reference, StateLabel, When, Who } from './kanban-parts.js';
 import { pathOf } from './kanban-paths.js';
 import { runFacts } from './kanban-runs.js';
+import { Nobody } from './nobody-works.js';
 import { PORTRAIT, drawPortrait } from './office-drawing.js';
 import { paintsOf } from './office-pixels.js';
 import { pageColours } from './page-colours.js';
@@ -98,15 +98,6 @@ function AgentRow({ agent, feed, live: followed, dark, pointed, point, now }) {
   );
 }
 
-const Nobody = () => h(
-  'div',
-  { class: 'agents__none' },
-  h('h2', {}, 'Nobody works here yet'),
-  h('p', { class: 'dim' }, 'Claim a ready item on the board and choose “My agents”. An agent named after the item takes a desk and starts.'),
-  h('a', { class: 'btn', href: '/ui/kanban' }, 'To the board'),
-  h('p', { class: 'faint' }, 'In a terminal: ', h('span', { class: 'mono' }, 'yw run start')),
-);
-
 /** What the page says when it does not follow the work. @param {{ state: AgentsState, agents: Agents, now: Date }} props */
 function StandsStill({ state: { stream, failed, readAt }, agents, now }) {
   if (stream === 'live' && !failed) {
@@ -123,54 +114,55 @@ function StandsStill({ state: { stream, failed, readAt }, agents, now }) {
 }
 
 /**
- * @param {{ agents: Agents, state: AgentsState, sight: Sight, now: Date }} props
+ * What stands beside the title of the page over the office: how many are here, and the button that halts
+ * them.
+ * @param {{ state: AgentsState, calm: boolean, halted: boolean, setHalted: (halted: boolean) => void }} props
  */
-export function AgentsView({ agents, state, sight: { calm, dark }, now }) {
-  const [halted, setHalted] = useState(false);
+export function OfficeTop({ state: { board, crew, stream, failed }, calm, halted, setHalted }) {
+  if (board === null) {
+    return null;
+  }
+  const { busy, waiting } = talliesOf(crew);
+  return [
+    crew.length === 0 ? null : h('p', { class: 'dim agents__sum' }, `${busy} at work, ${waiting} waiting for you`),
+    calm || stream !== 'live' || failed
+      ? null
+      : h('button', { type: 'button', class: 'btn agents__halt', onClick: () => setHalted(!halted) }, h(Icon, { name: halted ? 'play' : 'pause' }), halted ? 'Play' : 'Pause'),
+  ];
+}
+
+/**
+ * @param {{ agents: Agents, state: AgentsState, sight: Sight, halted: boolean, now: Date }} props
+ */
+export function OfficeView({ agents, state, sight: { calm, dark }, halted, now }) {
   const [pointed, setPointed] = useState(/** @type {string | null} */ (null));
   const { board, crew, feeds, stream, failed } = state;
   const live = stream === 'live' && !failed;
-  const { busy, waiting } = talliesOf(crew);
-  const title = h('h1', { tabIndex: -1 }, 'Agents');
   if (board === null) {
-    return [
-      h('div', { class: 'bar-top' }, title),
-      failed || stream === 'ended'
-        ? h('p', { class: 'note', role: 'alert' }, 'The agents could not be read. ', stream === 'ended' ? null : h('button', { type: 'button', class: 'mini', onClick: () => agents.refresh() }, 'Read them again'))
-        : h('p', { class: 'note', role: 'status' }, 'Looking who is here…'),
-    ];
+    return failed || stream === 'ended'
+      ? h('p', { class: 'note', role: 'alert' }, 'The agents could not be read. ', stream === 'ended' ? null : h('button', { type: 'button', class: 'mini', onClick: () => agents.refresh() }, 'Read them again'))
+      : h('p', { class: 'note', role: 'status' }, 'Looking who is here…');
   }
-  return [
+  return h(
+    'div',
+    { class: 'agents' },
     h(
       'div',
-      { class: 'bar-top' },
-      title,
-      crew.length === 0 ? null : h('p', { class: 'dim agents__sum' }, `${busy} at work, ${waiting} waiting for you`),
-      calm || !live
-        ? null
-        : h('button', { type: 'button', class: 'btn agents__halt', onClick: () => setHalted(!halted) }, h(Icon, { name: halted ? 'play' : 'pause' }), halted ? 'Play' : 'Pause'),
+      { class: 'office' },
+      h(Office, { state, moves: live && !calm && !halted, dark, pointed, point: setPointed }),
+      h(StandsStill, { state, agents, now }),
     ),
-    h(
-      'div',
-      { class: 'agents' },
-      h(
-        'div',
-        { class: 'office' },
-        h(Office, { state, moves: live && !calm && !halted, dark, pointed, point: setPointed }),
-        h(StandsStill, { state, agents, now }),
-      ),
-      crew.length === 0
-        ? h(Nobody, {})
-        : h('ul', { class: 'agents__list', 'aria-label': 'Agents' }, crew.map((agent) => h(AgentRow, {
-          key: agent.key,
-          agent,
-          feed: feedOf(feeds, agent),
-          live,
-          dark,
-          pointed: pointed === agent.key,
-          point: setPointed,
-          now,
-        }))),
-    ),
-  ];
+    crew.length === 0
+      ? h(Nobody, {})
+      : h('ul', { class: 'agents__list', 'aria-label': 'Agents' }, crew.map((agent) => h(AgentRow, {
+        key: agent.key,
+        agent,
+        feed: feedOf(feeds, agent),
+        live,
+        dark,
+        pointed: pointed === agent.key,
+        point: setPointed,
+        now,
+      }))),
+  );
 }

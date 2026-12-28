@@ -49,6 +49,8 @@ use super::projects::{ProjectRows, SettingsRows};
 use super::radar::RadarRows;
 use super::reports::ReportRows;
 use super::run_changes::RunChangeRows;
+use super::run_list::RunListRows;
+use super::run_marks::RunMarkRows;
 use super::run_orders::RunOrderRows;
 use super::run_pictures::RunPictureRows;
 use super::run_rows::RunRows;
@@ -130,6 +132,8 @@ pub trait Tx:
     + SlotRows
     + WorktreeRows
     + RunRows
+    + RunMarkRows
+    + RunListRows
     + RunStepRows
     + RunWordRows
     + RunChangeRows

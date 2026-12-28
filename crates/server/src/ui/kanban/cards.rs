@@ -16,13 +16,13 @@ use yw_app::use_cases::{
 use yw_domain::claim::Claim;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, MemberId};
-use yw_domain::item::{Hold, ItemState, Stage};
+use yw_domain::item::{ItemState, Stage};
 use yw_domain::label::LabelName;
 use yw_domain::review::ClaimState;
 use yw_domain::run::changes::ChangesTally;
 use yw_domain::run::listener::RunMachine;
 use yw_domain::run::pipeline::PipelinePlace;
-use yw_domain::run::{KeptRun, RunKey, RunStanding, RunState, run_of_claim};
+use yw_domain::run::{KeptRun, RunKey, RunStanding, run_of_claim};
 
 use crate::ui::claims::classify::finished;
 use crate::ui::item::holds::{HoldRow, needs_person};
@@ -34,64 +34,11 @@ use crate::ui::moments::{Moment, moment};
 use crate::ui::queue::listing::{Standing, listed};
 use crate::views::items::SubtaskCountView;
 
-/// Where a card stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum Column {
-    /// It can be claimed now.
-    Ready,
-    /// It cannot be claimed now.
-    Waiting,
-    /// A claim works on it.
-    Working,
-    /// Checks judge the work of a run.
-    Checks,
-    /// Its claim waits in a pull request, or its run has the work reviewed.
-    Review,
-    /// Its claim or its run waits for a person, or its last run answered and the answer waits for one.
-    NeedsYou,
-    /// Its claim is handed over to QA.
-    Qa,
-    /// It is completed.
-    History,
-}
+mod column;
+mod unclaimed;
 
-impl Column {
-    /// The column of an item somebody holds, with the managed run at work on it when there is one.
-    /// What was handed to QA stays there whatever holds it; before that, a hold only a person lifts
-    /// comes first, as nothing moves until they do. A run at work knows better than the claim how
-    /// far it got; one that is over says nothing any more.
-    fn of_claimed(stage: Stage, holds: &[Hold], run: Option<&RunStanding>) -> Self {
-        if stage == Stage::ReadyForQa {
-            Self::Qa
-        } else if holds.iter().any(needs_person) {
-            Self::NeedsYou
-        } else if let Some(at_work) = run.and_then(Self::of_run) {
-            at_work
-        } else if stage == Stage::InReview {
-            Self::Review
-        } else {
-            Self::Working
-        }
-    }
-
-    /// Where a run at work puts its item; `None` for one that is over.
-    const fn of_run(run: &RunStanding) -> Option<Self> {
-        let column = match run.state {
-            RunState::Merged
-            | RunState::Rejected
-            | RunState::Answered
-            | RunState::Failed
-            | RunState::Stopped => return None,
-            _ if run.held_up => Self::NeedsYou,
-            RunState::WaitingForAnswer | RunState::WaitingForPerson => Self::NeedsYou,
-            RunState::Checking | RunState::Rechecking | RunState::WaitingForCi => Self::Checks,
-            RunState::Reviewing | RunState::Publishing => Self::Review,
-            RunState::Preparing | RunState::Implementing => Self::Working,
-        };
-        Some(column)
-    }
-}
+use column::Column;
+use unclaimed::{answered, being_made_ready, last_run, left_for_a_person};
 
 /// A card.
 #[derive(Debug, Serialize)]
@@ -404,68 +351,6 @@ pub(super) fn cards(reading: &Reading<'_>) -> Vec<Card> {
         .chain(completed)
         .filter(|card| seen.insert(card.id))
         .collect()
-}
-
-/// The run being made ready for an item nobody holds: it claims the item only once its worktree
-/// stands. Of several it is the viewer's own, and among those the one started last.
-fn being_made_ready(item: ItemId, reading: &Reading<'_>) -> Option<RunTag> {
-    reading
-        .runs
-        .iter()
-        .filter(|named| {
-            let report = &named.run.report;
-            report.standing.state == RunState::Preparing
-                && report.items.all().iter().any(|of| of.item == item)
-                && named.run.is_at_work(None, reading.now)
-        })
-        .map(|named| (named.holder == *reading.viewer, named))
-        .max_by_key(|(mine, named)| (*mine, named.run.started_at))
-        .map(|(_, named)| unclaimed_run(named, reading))
-}
-
-/// The run whose answer an item nobody holds waits with. The hold that puts it before its person has
-/// to be among its `reasons`: the card is where they lift it.
-fn answered(item: ItemId, reasons: &[Reason], reading: &Reading<'_>) -> Option<RunTag> {
-    let waits = reading.answered.get(&item)?;
-    let is_its_hold =
-        |reason: &Reason| matches!(reason, Reason::Hold { hold, .. } if hold.id == waits.hold);
-    if !reasons.iter().any(is_its_hold) {
-        return None;
-    }
-    let named = reading
-        .runs
-        .iter()
-        .find(|named| named.run.run == waits.run)?;
-    Some(unclaimed_run(named, reading))
-}
-
-/// The hold the last check of an item left for a person, while it stands.
-fn left_for_a_person<'a>(item: ItemId, reading: &Reading<'a>) -> Option<&'a Hold> {
-    reading.qa.get(&item)?.waits.as_ref()
-}
-
-/// The run that worked on an item nobody holds any more: the one started last of those that claimed
-/// it, which a run that ended while it was made ready never did. It stands before a person with what its
-/// work's check left.
-fn last_run(item: ItemId, reading: &Reading<'_>) -> Option<RunTag> {
-    reading
-        .runs
-        .iter()
-        .filter(|named| {
-            let mut items = named.run.report.items.all().iter();
-            items.any(|of| of.item == item && of.claimed_at.is_some())
-        })
-        .max_by_key(|named| named.run.started_at)
-        .map(|named| unclaimed_run(named, reading))
-}
-
-/// The row of a run on an item nobody holds, which says whose it is.
-fn unclaimed_run(named: &NamedRun, reading: &Reading<'_>) -> RunTag {
-    let runner = RunnerTag {
-        holder: PersonView::of(&named.holder),
-        mine: named.holder == *reading.viewer,
-    };
-    RunTag::of(&named.run, Some(runner), reading.now)
 }
 
 /// The card of an item nobody holds.

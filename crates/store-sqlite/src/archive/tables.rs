@@ -98,8 +98,11 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     // The lines a run changed are for the member who runs it.
     ("run_changes", LeftBehind),
     ("run_items", AS_IT_IS),
-    // What a member asked of their machines is for the server those machines listen to.
+    // What a member asked of their machines, `run_orders` below too, is for the server those machines
+    // listen to.
     ("run_listeners", LeftBehind),
+    // What a member keeps of their runs goes along, as the texts they saved do.
+    ("run_marks", AS_IT_IS),
     ("run_orders", LeftBehind),
     ("run_pictures", LeftBehind),
     ("run_question_deliveries", LeftBehind),
