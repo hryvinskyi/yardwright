@@ -186,9 +186,9 @@ pub fn router(
         .route("/v1/heartbeat", post(routes::sessions::heartbeat))
         .route(
             "/v1/items",
-            get(routes::items::list)
-                .post(routes::items::create)
-                .merge(put(routes::items::upsert).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT))),
+            get(routes::items::list).post(routes::items::create).merge(
+                put(routes::item_batches::upsert).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT)),
+            ),
         )
         .route("/v1/ready", get(routes::ready::list))
         .route("/v1/search", get(routes::search::search))
@@ -229,6 +229,12 @@ pub fn router(
         )
         .route("/v1/news", get(routes::news::list))
         .route("/v1/news/read", post(routes::news::read))
+        .route(
+            "/v1/labels",
+            get(routes::labels::list)
+                .put(routes::labels::save)
+                .delete(routes::labels::delete),
+        )
         .route("/v1/texts", get(routes::texts::list))
         .route(
             "/v1/texts/{name}",

@@ -44,6 +44,7 @@ mod init_project;
 mod item_context;
 mod item_history;
 mod item_reports;
+mod labels;
 mod link_items;
 mod list_claims;
 mod list_completed;
@@ -201,6 +202,7 @@ pub use item_context::{
 };
 pub use item_history::{HistoryPage, ItemHistory};
 pub use item_reports::{ItemReport, ItemReports};
+pub use labels::{Labelling, Labels};
 pub use link_items::{LinkItems, LinkItemsInput, LinkMade};
 pub use list_claims::ListClaims;
 pub use list_completed::{CompletedItem, ListCompleted, MAX_COMPLETED};
@@ -360,6 +362,8 @@ pub struct UseCases {
     pub run_pictures: RunPictures,
     /// See [`RunReviewers`].
     pub run_reviewers: RunReviewers,
+    /// See [`Labels`].
+    pub labels: Labels,
     /// See [`SavedTexts`].
     pub saved_texts: SavedTexts,
     /// See [`RunWordsKept`].
@@ -613,6 +617,7 @@ impl UseCases {
             run_changes: RunChangesKept::new(deps),
             run_pictures: RunPictures::new(deps),
             run_reviewers: RunReviewers::new(deps),
+            labels: Labels::new(deps),
             saved_texts: SavedTexts::new(deps),
             run_words: RunWordsKept::new(deps),
             run_listeners: RunListeners::new(deps, asks.clone()),

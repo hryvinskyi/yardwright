@@ -137,6 +137,7 @@ fn state(id: u64, stage: Stage, holds: Vec<Hold>) -> ItemState {
         work_type: None,
         summary: Summary::default(),
         parent: None,
+        labels: BTreeSet::new(),
         rank: Rank::between(None, None).unwrap(),
         holds,
         stage,

@@ -20,6 +20,7 @@ mod events;
 mod files;
 mod grants;
 mod items;
+mod labels;
 mod members;
 mod news;
 mod notes;

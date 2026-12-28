@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::handle::Handle;
 use crate::ids::NoteId;
+use crate::label::LabelColour;
 
 #[test]
 fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_members_act() {
@@ -54,7 +55,43 @@ fn what_was_done_to_a_claim_names_whose_it_was_and_what_yw_did_is_not_told_as_a_
             lifted: None,
         })
     };
+    let label = |change| {
+        EventKind::LabelChanged(LabelChanged {
+            by: member,
+            label: LabelName::parse("bug").unwrap(),
+            change,
+        })
+    };
+    let (gray, red) = (LabelColour::Gray, LabelColour::Red);
+    let defect = LabelName::parse("defect").unwrap();
     for (event, words) in [
+        (
+            label(LabelChange::Created { colour: red }),
+            "created the label bug",
+        ),
+        (
+            label(LabelChange::Renamed { before: defect }),
+            "renamed the label defect to bug",
+        ),
+        (
+            label(LabelChange::Recoloured {
+                before: gray,
+                after: red,
+            }),
+            "changed the label bug from gray to red",
+        ),
+        (
+            label(LabelChange::Deleted { items: 0 }),
+            "deleted the label bug, which no item had",
+        ),
+        (
+            label(LabelChange::Deleted { items: 1 }),
+            "deleted the label bug, which 1 item had",
+        ),
+        (
+            label(LabelChange::Deleted { items: 2 }),
+            "deleted the label bug, which 2 items had",
+        ),
         (checked(QaResult::Passed), "recorded that QA passed"),
         (checked(QaResult::Failed), "recorded that QA failed"),
         (checked(QaResult::Blocked), "recorded that QA is blocked"),

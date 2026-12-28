@@ -13,8 +13,8 @@ use yw_client::api::{
 };
 use yw_client::api::{
     Dropped, Edited, EvidenceRequest, Finished, History, HoldRecorded, HoldRequest, HoldUntil,
-    ItemDetail, ItemsPage, Lifted, LinkRequest, Linked, MoveRequest, Moved, NoteRequest, Noted,
-    PageRequest, Published, QaRecorded, ReasonRequest, SearchFound, SearchRequest,
+    ItemDetail, ItemsPage, Labels, Lifted, LinkRequest, Linked, MoveRequest, Moved, NoteRequest,
+    Noted, PageRequest, Published, QaRecorded, ReasonRequest, SearchFound, SearchRequest,
     SimilarAnswerRequest, StageRequest, Staged, UnlinkRequest, Unlinked,
 };
 use yw_client::api::{
@@ -222,6 +222,14 @@ impl Link {
     pub async fn item(&self, input: KeyInput) -> Result<ItemDetail, Failure> {
         let item = self.resolve(&input.key.key("key")?).await?;
         self.call(self.connection.client.item(item)).await
+    }
+
+    /// The project's labels.
+    ///
+    /// # Errors
+    /// A [`Failure`] of the call.
+    pub async fn labels(&self) -> Result<Labels, Failure> {
+        self.call(self.connection.client.labels()).await
     }
 
     /// Changes an item's fields, for a reason.

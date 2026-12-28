@@ -9,6 +9,7 @@ pub mod files;
 pub mod graph;
 pub mod hook;
 pub mod item;
+pub mod labels;
 pub mod login;
 pub mod messages;
 pub mod news;
@@ -51,6 +52,7 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Follow(args) => news::follow(args, ctx).await,
         Command::Unfollow(args) => news::unfollow(args, ctx).await,
         Command::News(args) => news::news(args, ctx).await,
+        Command::Label(args) => labels::label(args, ctx).await,
         Command::Stage(args) => item::stage(args, ctx).await,
         Command::Qa(args) => item::qa(args, ctx).await,
         Command::Drop(args) => item::drop(args, ctx).await,

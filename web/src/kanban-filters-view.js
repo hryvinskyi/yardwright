@@ -1,12 +1,14 @@
 // @ts-check
 /**
  * What stands above the cards: whether they lie in columns or as a list, the fields that narrow them —
- * whose cards, people, an area, priorities, and words — their order, what the rows of a list stand under,
+ * whose cards, people, an area, labels, priorities, and words — their order, what the rows of a list stand under,
  * and what the board shows at all.
  */
 
 import { personOf } from './kanban-whose.js';
-import { NOBODY, PRIORITIES, addressOf, isAmong, namesIn, narrows, personPressed, pressed } from './kanban-filter.js';
+import { NOBODY, PRIORITIES, UNLABELLED, addressOf, isAmong, labelPressed, labelsIn, namesIn, narrows, personPressed, pressed } from './kanban-filter.js';
+import { Label } from './kanban-label-view.js';
+import { withChosen } from './kanban-labels.js';
 import { COLUMNS_VIEW, GROUPS, SORTS, groupWords, isTheQueues, sortWords } from './kanban-list.js';
 import { Icon } from './kanban-parts.js';
 import { ShowChoice } from './kanban-show-choice.js';
@@ -20,6 +22,9 @@ import { h, useState } from './preact.js';
 
 /** What stands for whose cards are shown when that is everybody's. */
 const ANYONE = 'Anyone';
+
+/** What stands for the labels when cards with any are shown, and with none. */
+const ANY_LABEL = 'Any label';
 
 /**
  * A choice of a few, each with an address of its own.
@@ -134,6 +139,39 @@ function People({ kanban, who, cards }) {
   });
 }
 
+/**
+ * Cards with which labels to show, any of several. One that is chosen stays in the list when the project
+ * has it no more. A project without labels has nothing to choose.
+ * @param {{ kanban: Kanban, label: string, labels: readonly import('./kanban-labels.js').Label[] }} props
+ */
+function Labels({ kanban, label, labels }) {
+  const chosen = labelsIn(label);
+  if (labels.length === 0 && chosen.length === 0) {
+    return null;
+  }
+  const words = (/** @type {string} */ name) => (name === UNLABELLED ? 'No label' : name);
+  const [first, ...others] = chosen;
+  const tick = (/** @type {string} */ name) => ({
+    id: name,
+    name: words(name),
+    on: chosen.includes(name),
+    turn: () => kanban.narrow({ label: labelPressed(label, name) }),
+  });
+  return h(TickList, {
+    about: 'Cards with:',
+    words: first === undefined ? ANY_LABEL : others.length === 0 ? words(first) : `${chosen.length} labels`,
+    on: first !== undefined,
+    groups: [{
+      name: 'Labels',
+      ticks: [
+        tick(UNLABELLED),
+        ...withChosen(labels, chosen.filter((name) => name !== UNLABELLED)).map((one) => ({ ...tick(one.name), drawn: h(Label, { label: one }) })),
+      ],
+    }],
+    reset: first === undefined ? null : { words: ANY_LABEL, pick: () => kanban.narrow({ label: '' }) },
+  });
+}
+
 /** What the rows of the list stand under. @param {{ kanban: Kanban, group: import('./kanban-list.js').GroupBy }} props */
 const Grouping = ({ kanban, group }) => oneOfList({
   label: 'Group the rows',
@@ -180,6 +218,7 @@ function setBehind({ filter, layout, hidden, hiddenParts }) {
   return [
     namesIn(filter.who).length > 0,
     filter.area !== '',
+    filter.label !== '',
     filter.pri !== '',
     asList && layout.group !== COLUMNS_VIEW.group,
     layout.sort !== COLUMNS_VIEW.sort,
@@ -193,12 +232,13 @@ function setBehind({ filter, layout, hidden, hiddenParts }) {
  *   kanban: Kanban,
  *   state: KanbanState,
  *   cards: readonly Card[],
+ *   labels: readonly import('./kanban-labels.js').Label[],
  *   seen: number,
  *   clear: () => void,
  *   page: import('./kanban-on-page.js').PagePorts,
  * }} props
  */
-export function Filters({ kanban, state, cards, seen, clear, page }) {
+export function Filters({ kanban, state, cards, labels, seen, clear, page }) {
   const { filter, layout, hidden, hiddenParts } = state;
   const [more, setMore] = useState(false);
   const areas = [...new Set(cards.flatMap((card) => card.areas.map((area) => area.full)))].sort();
@@ -222,6 +262,7 @@ export function Filters({ kanban, state, cards, seen, clear, page }) {
     }, set === 0 ? 'Filters' : `Filters · ${set} set`),
     h(People, { kanban, who: filter.who, cards }),
     h(Narrow, { label: 'Any area', value: filter.area, options: areas, pick: (area) => kanban.narrow({ area }) }),
+    h(Labels, { kanban, label: filter.label, labels }),
     h(Priorities, { pri: filter.pri, kanban }),
     asList ? h(Grouping, { kanban, group: layout.group }) : null,
     h(Ordering, { kanban, layout }),
@@ -231,7 +272,7 @@ export function Filters({ kanban, state, cards, seen, clear, page }) {
       type: 'search',
       name: 'q',
       value: filter.q,
-      placeholder: 'Number, title, area, person',
+      placeholder: 'Number, title, label…',
       'aria-label': 'Find a card',
       onInput: (/** @type {Event} */ event) => {
         if (event.currentTarget instanceof HTMLInputElement) {

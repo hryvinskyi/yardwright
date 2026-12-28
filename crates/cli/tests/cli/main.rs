@@ -23,6 +23,8 @@ mod files;
 #[cfg(test)]
 mod hook;
 #[cfg(test)]
+mod labels;
+#[cfg(test)]
 mod login;
 #[cfg(test)]
 mod mcp;

@@ -11,7 +11,7 @@ import { NO_FILTER, narrows } from './kanban-filter.js';
 import { focusedLink, itemOf, rowOf } from './kanban-focus.js';
 import { cardActions } from './kanban-menu.js';
 import { needsViewer } from './kanban-next-steps.js';
-import { markedCards, offered } from './kanban-together.js';
+import { offered } from './kanban-together.js';
 
 /** @typedef {import('./palette-commands.js').Command} Command */
 
@@ -61,7 +61,7 @@ function ofCard(board) {
 /** @param {CommandBoard} board @returns {readonly Command[]} */
 function ofMarked({ kanban, writable }) {
   const state = kanban.state();
-  return !writable || state.opened !== null ? [] : offered(markedCards(state)).map(({ act, count }) => ({
+  return !writable || state.opened !== null ? [] : offered(state).map(({ act, count }) => ({
     label: act.label,
     about: plural(count, 'marked card'),
     run: () => kanban.startTogether(act.id),

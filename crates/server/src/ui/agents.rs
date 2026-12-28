@@ -10,8 +10,9 @@ use axum::response::Response;
 use crate::error::ApiError;
 use crate::http::AppState;
 use crate::ui::render::html;
+use crate::ui::screen::Screen;
 use crate::ui::session::PageSession;
-use crate::ui::shell::{self, Here, Screen, ShellView};
+use crate::ui::shell::{self, Here, ShellView};
 use crate::ui::signed_page;
 
 /// The page of the office.

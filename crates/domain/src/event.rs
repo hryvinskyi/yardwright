@@ -23,6 +23,7 @@ use crate::item::{
     HoldText, LiftReason, LinkKind, QaResult, QaSummary, Rank, Reaction, SourceStatus, Stage,
     Title,
 };
+use crate::label::{LabelChange, LabelName};
 use crate::paths::RepoPath;
 use crate::radar::{BranchName, BranchSourceKind, Overlap, OverlapKind, OverlapOrder};
 use crate::repo::RepoId;
@@ -230,6 +231,8 @@ pub enum EventKind {
     QaTold(QaTold),
     /// An item got an issue in the tracker.
     ItemPublished(ItemPublished),
+    /// A member made, renamed, recoloured or deleted a label of the project.
+    LabelChanged(LabelChanged),
 }
 
 impl EventKind {
@@ -315,6 +318,7 @@ impl EventKind {
             Self::EvidenceGiven(_) => "evidence_given",
             Self::QaTold(_) => "qa_told",
             Self::ItemPublished(_) => "item_published",
+            Self::LabelChanged(_) => "label_changed",
         }
     }
 
@@ -382,6 +386,7 @@ impl EventKind {
             | Self::YieldUnescalated(YieldUnescalated { from, to, .. }) => vec![*to, *from],
             Self::MessagePosted(_)
             | Self::SettingsChanged(_)
+            | Self::LabelChanged(_)
             | Self::Acked(_)
             | Self::SlotTaken(_)
             | Self::SlotRenewed(_)
@@ -420,7 +425,8 @@ impl EventKind {
     /// history is — its creation and field changes, its order, holds, notes, files, links, drop, stage
     /// moves, evidence, publication and dependencies, the lifecycle of the claims on it, and every
     /// event its pull requests are read from, so that a pull request reads the same after the
-    /// retention as before. Heartbeat-like kinds (a renewal, slots, footprints, reports) and a
+    /// retention as before. What became of a label is kept with it, as that history goes on naming a
+    /// label the way it was called then. Heartbeat-like kinds (a renewal, slots, footprints, reports) and a
     /// reaction to a note are not.
     pub const fn kept(&self) -> bool {
         match self {
@@ -442,6 +448,7 @@ impl EventKind {
             | Self::EvidenceGiven(_)
             | Self::QaTold(_)
             | Self::ItemPublished(_)
+            | Self::LabelChanged(_)
             | Self::DependencyAdded(_)
             | Self::DependencyRemoved(_)
             | Self::Claimed(_)
@@ -541,6 +548,7 @@ impl EventKind {
             Self::ThreadStarted(e) => vec![e.author],
             Self::MessagePosted(e) => vec![e.author],
             Self::SettingsChanged(e) => vec![Some(e.by)],
+            Self::LabelChanged(e) => vec![Some(e.by)],
             Self::ItemUpdated(e) => vec![Some(e.by)],
             Self::DependencyAdded(e) => vec![Some(e.by)],
             Self::DependencyRemoved(e) => vec![Some(e.by)],
@@ -624,6 +632,7 @@ impl EventKind {
             | Self::GrantRevoked(_)
             | Self::ThreadStarted(_)
             | Self::SettingsChanged(_)
+            | Self::LabelChanged(_)
             | Self::ItemUpdated(_)
             | Self::DependencyAdded(_)
             | Self::DependencyRemoved(_)
@@ -720,6 +729,7 @@ impl EventKind {
             | Self::Granted(_)
             | Self::GrantRevoked(_)
             | Self::SettingsChanged(_)
+            | Self::LabelChanged(_)
             | Self::ItemUpdated(_)
             | Self::DependencyAdded(_)
             | Self::DependencyRemoved(_)
@@ -825,6 +835,7 @@ impl EventKind {
             | Self::ThreadStarted(_)
             | Self::MessagePosted(_)
             | Self::SettingsChanged(_)
+            | Self::LabelChanged(_)
             | Self::ItemUpdated(_)
             | Self::DependencyAdded(_)
             | Self::DependencyRemoved(_)
@@ -1880,6 +1891,19 @@ pub struct QaTold {
     pub hold: Option<HoldId>,
     /// The hold of the outcome before, which ended with it.
     pub lifted: Option<HoldId>,
+}
+
+/// A label of the project was made, renamed, recoloured or deleted. An item's own history says when
+/// one was put on it or taken off by hand; what becomes of the label itself is said here alone, for all
+/// the items that have it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LabelChanged {
+    /// Who did it.
+    pub by: MemberId,
+    /// The label, by the name it has since; one that was deleted, by the name it had.
+    pub label: LabelName,
+    /// What became of it.
+    pub change: LabelChange,
 }
 
 /// An item got an issue in the tracker.

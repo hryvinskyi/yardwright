@@ -678,6 +678,8 @@ mod archive {
              DROP TABLE news_opened; \
              DROP TABLE saved_texts; \
              DROP TABLE item_qa; \
+             DROP TABLE item_labels; \
+             DROP TABLE labels; \
              DROP TRIGGER run_question_member_removed; \
              DROP TRIGGER run_question_channel_changed; \
              DROP TRIGGER run_question_hold_replaced; \

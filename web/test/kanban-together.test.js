@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { filledWith } from '../src/kanban-filled.js';
+import { NO_MARKS } from '../src/kanban-marks.js';
 import { actOf, offered, sorted } from '../src/kanban-together.js';
 import { settle, showing, shown } from './kanban-harness.js';
-import { areaTaken, bob, card, claim, held, run } from './kanban-sample.js';
+import { areaTaken, board, bob, bug, card, claim, held, run, ui } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-together.js').ActId} ActId */
 
@@ -53,10 +54,15 @@ for (const [id, says] of SAYS) {
   });
 }
 
-test('only what can be done with one of the cards is offered, with how many it is done to', () => {
-  const offers = offered([card({ id: 1 }), card({ id: 2 }), card({ id: 3, column: 'working', claim: claim() })]);
-  assert.deepEqual(offers.map(({ act, count }) => [act.id, count]), [['priority', 3], ['hold', 2], ['release', 1], ['to-qa', 1], ['drop', 2]]);
-  assert.deepEqual(offered([]), []);
+test('only what can be done with one of the marked cards is offered, with how many it is done to, and a label once there is one', () => {
+  const read = board([card({ id: 1 }), card({ id: 2 }), card({ id: 3, column: 'working', claim: claim() }), card({ id: 4 })]);
+  const offers = (/** @type {number[]} */ ids, over = {}) => offered({
+    board: { ...read, choices: { ...read.choices, ...over } },
+    marks: { ...NO_MARKS, ids: new Set(ids) },
+  }).map(({ act, count }) => [act.id, count]);
+  assert.deepEqual(offers([1, 2, 3]), [['priority', 3], ['hold', 2], ['release', 1], ['to-qa', 1], ['drop', 2]]);
+  assert.deepEqual(offers([3], { labels: [bug] }), [['priority', 1], ['label', 1], ['release', 1], ['to-qa', 1]]);
+  assert.deepEqual(offers([]), []);
 });
 
 /** @typedef {import('../src/kanban-gateway.js').ChangeOutcome} ChangeOutcome */
@@ -127,6 +133,15 @@ test('an item that has the priority asked for is not asked to change, and stays 
   assert.deepEqual(sent.map(({ path }) => path), ['/items/2']);
   assert.deepEqual(undone(kanban), [[1, 'It is P1 already.']]);
   assert.equal(kanban.state().together?.said, '1 item is P1 now. 1 item stays as it was.');
+  assert.deepEqual(marked(), [1]);
+});
+
+test('a label is added to each item that does not have it, beside those it has', async () => {
+  const { kanban, sent, marked, sent_ } = await asking('label', [card({ id: 1, labels: [bug, ui] }), card({ id: 2, labels: [ui] })]);
+  await sent_([card({ id: 1, labels: [bug, ui] }), card({ id: 2, labels: [bug, ui] })], filledWith([['label', 'bug'], ['reason', 'Sorted']]));
+  assert.deepEqual(sent, [{ method: 'PATCH', path: '/items/2', body: { add_labels: ['bug'], reason: 'Sorted' } }]);
+  assert.deepEqual(undone(kanban), [[1, 'It has bug already.']]);
+  assert.equal(kanban.state().together?.said, '1 item has bug now. 1 item stays as it was.');
   assert.deepEqual(marked(), [1]);
 });
 

@@ -13,6 +13,7 @@ use yw_domain::item::{
     Evidence, EvidenceDigest, Hold, HoldKind, HoldText, ItemState, LinkKind, Listed, NeedsPerson,
     Severity, Stage,
 };
+use yw_domain::label::{Label, LabelColour, LabelFilter, LabelName};
 
 contract!(
     items_are_read_in_queue_order_after_a_position_and_by_what_they_hold,
@@ -52,6 +53,19 @@ fn published(published: bool, prefixes: &[&str]) -> PublishedFilter {
     }
 }
 
+fn labels(names: &[&str]) -> BTreeSet<LabelName> {
+    let names = names.iter().map(|name| LabelName::parse(name).unwrap());
+    names.collect()
+}
+
+fn labelled_with(any: &[&str], none: bool) -> QueueFilter {
+    let any = labels(any);
+    QueueFilter {
+        labels: Some(LabelFilter { any, none }),
+        ..QueueFilter::default()
+    }
+}
+
 fn position(item: &ItemState) -> QueuePosition {
     QueuePosition {
         rank: item.rank.clone(),
@@ -63,8 +77,15 @@ async fn items_are_read_in_queue_order_after_a_position_and_by_what_they_hold(
     store: Arc<dyn Store>,
 ) {
     seed(&store).await;
+    let mut tx = store.begin().await.unwrap();
+    for name in labels(&["bug", "ui"]) {
+        let colour = LabelColour::Gray;
+        tx.put_label(A, &Label { name, colour }).await.unwrap();
+    }
+    tx.commit().await.unwrap();
     let first = ItemState {
         stage: Stage::Open,
+        labels: labels(&["bug"]),
         module: Some(Listed::restore("billing").unwrap()),
         severity: Some(Severity::S2),
         ..state(&store, A, FIRST).await
@@ -74,6 +95,7 @@ async fn items_are_read_in_queue_order_after_a_position_and_by_what_they_hold(
         status: ItemStatus::Claimed,
         stage: Stage::InReview,
         module: Some(Listed::restore("search").unwrap()),
+        labels: labels(&["bug", "ui"]),
         ..state(&store, A, SECOND).await
     };
     save(&store, A, &second).await;
@@ -190,6 +212,22 @@ async fn items_are_read_in_queue_order_after_a_position_and_by_what_they_hold(
                 ..QueueFilter::default()
             },
             vec![FIRST, SECOND, THIRD],
+        ),
+        (
+            "one of the labels",
+            labelled_with(&["bug", "ui"], false),
+            vec![FIRST, SECOND],
+        ),
+        (
+            "one label, or none at all",
+            labelled_with(&["ui"], true),
+            vec![SECOND, THIRD],
+        ),
+        ("no label", labelled_with(&[], true), vec![THIRD]),
+        (
+            "a label no item has",
+            labelled_with(&["docs"], false),
+            vec![],
         ),
         (
             "part of one",

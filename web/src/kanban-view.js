@@ -133,7 +133,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
         writable
           ? h('button', { type: 'button', class: 'btn btn--pri board-new', onClick: () => kanban.ask('new', null) }, 'New item')
           : null,
-        h(Filters, { kanban, state, cards: board.cards, seen: seen.length, clear, page }),
+        h(Filters, { kanban, state, cards: board.cards, labels: board.choices.labels, seen: seen.length, clear, page }),
       ),
       opened === null ? notices : null,
       asList ? null : h(

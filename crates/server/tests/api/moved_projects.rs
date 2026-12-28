@@ -166,7 +166,7 @@ async fn a_claim_on_a_moved_project_is_refused_with_its_address_and_nothing_is_s
 }
 
 #[tokio::test]
-async fn notes_and_news_of_a_moved_project_are_read_there_and_not_changed() {
+async fn notes_labels_and_news_of_a_moved_project_are_read_there_and_not_changed() {
     let team = team().await;
     let world = &team.world;
     let item = format!("/v1/items/{}", team.item);
@@ -179,11 +179,16 @@ async fn notes_and_news_of_a_moved_project_are_read_there_and_not_changed() {
         .await;
     assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
     let note = format!("{item}/notes/{}", made.body["note"]["id"]);
+    let label = json!({"name": "bug"});
+    let kept = world.put(&team.bob, "/v1/labels", label).await;
+    assert_eq!(kept.status, StatusCode::OK, "{}", kept.body);
     team.move_away(None).await;
     let before = team.stored().await;
 
     let shown = world.get(&team.bob, &item).await;
     assert_eq!(shown.body["context"]["notes"][0]["text"], "Half up.");
+    let labels = world.get(&team.bob, "/v1/labels").await;
+    assert_eq!(labels.body["labels"][0]["name"], "bug");
     let news = world.get(&team.bob, "/v1/news").await;
     assert_eq!(news.status, StatusCode::OK, "{}", news.body);
     assert_eq!(news.body["news"][0]["by"], "alice", "{}", news.body);
@@ -205,6 +210,8 @@ async fn notes_and_news_of_a_moved_project_are_read_there_and_not_changed() {
         (Method::DELETE, &note, None),
         (Method::PUT, &agree, None),
         (Method::DELETE, &follow, None),
+        (Method::PUT, "/v1/labels", Some(json!({"name": "ui"}))),
+        (Method::DELETE, "/v1/labels?name=bug", None),
         (
             Method::POST,
             "/v1/news/read",

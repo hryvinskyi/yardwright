@@ -7,8 +7,8 @@
 
 import { addressOf, placeOf } from './kanban-filter.js';
 
-/** @typedef {import('./kanban-filter.js').Session} Session */
-/** @typedef {import('./kanban-filter.js').Spot} Spot */
+/** @typedef {import('./kanban-paths.js').Session} Session */
+/** @typedef {import('./kanban-paths.js').Spot} Spot */
 /** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
 /** @typedef {import('./kanban-store.js').Opened} Opened */
 

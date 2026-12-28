@@ -32,6 +32,8 @@ mod item_qa;
 #[cfg(test)]
 mod items;
 #[cfg(test)]
+mod labels;
+#[cfg(test)]
 mod moved_projects;
 #[cfg(test)]
 mod news;

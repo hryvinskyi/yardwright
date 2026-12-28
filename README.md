@@ -153,7 +153,7 @@ revokes their tokens and releases everything they held at once. With the Claude 
   **holds** keep it waiting (for a person's decision, for another item to be done, merged or deployed, or for a commit
   to reach an environment) and lift when what they wait for happens; **links** say how it relates to another item (`same`,
   `follow_up`, `sibling`, `twin`, `found_at`, `differs`); **notes** are what members wrote on it, which their author can
-  change or delete and everybody can react to; **files** are attached to it or come with a note, up to 10 MB each; and
+  change or delete and everybody can react to; **labels** sort it by words your team chose; **files** are attached to it or come with a note, up to 10 MB each; and
   **evidence** is the text that shows the work is done. A member drops an item nobody claimed. An item's history, every change with who
   made it and why, is kept for good. An importer reports an item's priority, the areas the work will probably
   touch, the tracker's own state, and whether the tracker closed it.
@@ -170,6 +170,10 @@ revokes their tokens and releases everything they held at once. With the Claude 
 - **Dependency.** "This item is blocked by that one", recorded by a person (`yw dep add`) or reported by the importer.
   An item is *blocked* while one of its blockers is neither done nor closed. A cycle is refused. An import replaces only
   the edges it reported, never a person's.
+- **Label.** A word of the project's own for its items, such as `bug` or `needs design`, in one of eight colours. Every
+  member can make, rename, recolour and delete one (`yw label`), and put it on any item. Renaming one renames it on
+  every item, and deleting one takes it off them. yw's labels and those of a GitHub issue are separate: neither is
+  copied to the other.
 - **Subtask.** An item that is part of another one (`yw new --parent`, `yw edit --parent`). It groups work and orders
   nothing: neither of the two waits for the other. Record a dependency where one has to.
 - **Ready work.** The open items you can pick up now: nobody holds them live, nothing unfinished blocks them, and no
@@ -695,7 +699,7 @@ reasoning_effort = "xhigh"
 A run implements the whole item, has the checks judge it, and has it reviewed. A *pipeline* describes another order, in
 a file of your own at `.git/yw/pipelines/<name>.toml`: first a test that has to fail, then the fix; a plan that you
 approve before the work; an answer in place of a pull request; or work without a review. Choose one with
-`yw run 12 --pipeline bug`, on the Kanban screen, or have a label of the GitHub issue choose it:
+`yw run 12 --pipeline bug`, on the Kanban screen, or have a label of the item, in yw or on its GitHub issue, choose it:
 
 ```toml
 [[run.pipelines]]
@@ -1251,10 +1255,13 @@ their limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in
 yw login [--server <url>] [--keychain]          # sign in; the token comes from standard input
 yw whoami                                       # who the stored token signs in as, and where
 yw status                                       # live and stale claims, the areas held, the wide claims
-yw items [--mine] [--holder bob] [--status open|claimed|done|dropped] [--stage open,claimed] [--published|--unpublished] [--parent 40] [--limit 20] [--cursor C]
+yw items [--mine] [--holder bob] [--status open|claimed|done|dropped] [--stage open,claimed] [--published|--unpublished] [--parent 40] [--label bug,none] [--limit 20] [--cursor C]
 yw item 12                                      # one item as an agent reads it: fields, summary, claim, holds, parent and subtasks, links, files, evidence, newest notes
 yw edit 12 --reason "triage" --severity S2 --module billing [--title … --priority 1 --environment production --work-type code --summary …]   # `none` takes a severity, module, environment or work type away
 yw edit 12 --reason "one piece of the refund work" --parent 40   # 12 is part of 40; --parent none takes it out again
+yw edit 12 --reason "triage" --label bug --no-label idea   # put a label of the project on it, take another off; yw new takes --label too
+yw label                                        # the project's labels, their colours, and how many items have each
+yw label "needs design" --colour violet         # make a label, or recolour the one there is; --rename ux renames it, --delete deletes it
 yw move 12 --reason "the audit needs it first" --top   # or --bottom, --before 40, --after 40
 yw hold 12 --text "Finance decides the rule" --needs-person   # or --until-item 40 [--reaches done|merged|deployed:<env>], --until-commit <repo>@<sha> --env <env>
 yw lift 12 <hold id> --reason "Finance decided"      # take a hold off
@@ -1354,9 +1361,10 @@ yw admin slot force-release deploy:prod --reason "the release is cancelled"
 ```
 
 An item is named by its local id (`12`) or its reference (`gh:acme/widgets#42`). The same operations are the MCP tools
-`yw_item`, `yw_edit`, `yw_move`, `yw_hold`, `yw_lift`, `yw_note`, `yw_link`, `yw_unlink`, `yw_stage`, `yw_qa`,
+`yw_item`, `yw_edit`, `yw_labels`, `yw_move`, `yw_hold`, `yw_lift`, `yw_note`, `yw_link`, `yw_unlink`, `yw_stage`, `yw_qa`,
 `yw_drop`, `yw_publish`, `yw_history`, `yw_search`, `yw_new` and `yw_tracker`. Setting a GitHub token is the person's own
-command and has no tool: `yw_tracker_token` only reports and clears it.
+command and has no tool: `yw_tracker_token` only reports and clears it. `yw_labels` only lists the labels: making,
+changing and deleting one is `yw label`.
 
 `yw slot run` passes `SIGTERM` and `SIGHUP` to the command, waits for it, and records the signal as the release's
 exit; it exits with the command's status. Ctrl-C reaches the command from the terminal: the wrapper does not send it
@@ -1447,14 +1455,15 @@ drawn in one frame:
   take them back, and drop them. One form asks once, for one reason. It names the items it leaves out and why, for
   example those another member holds. What the server refuses stays marked, with the refusal beside it.
   The *+* beside *Ready* starts a new item. Above the cards you choose whose to show, any of several people and
-  *Nobody*, of which area and priorities, and in which order: as the queue has them, by priority, by what changed or was
+  *Nobody*, of which area, priorities and labels, and in which order: as the queue has them, by priority, by what changed or was
   created last, or by title, also from the other end. In any order but the queue's, a card dropped inside *Ready* asks
   for its place. *Show* hides the columns you do not need, subtasks, and on every card the details of its run: its step,
   its round, its checks and how much it changed. Your browser keeps that choice for all its tabs. *List* still shows the
   cards of a hidden column, and the board shows the column again while *Needs me* or a search finds a card in it. A
   hidden subtask shows while it waits for you or a search finds it, and an empty column says how many it leaves out.
   A card opens the item in a window over the board. There you also
-  change what the item is part of, its subtasks, what it waits for and its links. *Earlier* and *Later* move a subtask
+  change its labels, what the item is part of, its subtasks, what it waits for and its links. A name typed into the
+  list of labels finds one, or makes it. *Earlier* and *Later* move a subtask
   past the next one that is not finished, which moves it in the queue, and the history says so. You also see the item's
   runs and the last check of its work: what it came to and what it found, who recorded it and when, and whether the work
   changed since. Once a run opened its pull request, the story of the change stands above them: why it is made, what it brings, what was checked and
@@ -1530,9 +1539,10 @@ drawn in one frame:
 - **Settings** (`/ui/settings`): who you are for the project (your name, handle, role and GitHub login, and since when
   you are a member) and how you get a new token; light or dark colours or those of the system, whether the rail is
   folded, whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the editor
-  that opens the files of a run, the browser alerts, your saved texts, and what your machines that
+  that opens the files of a run, the browser alerts, your saved texts, the project's labels, and what your machines that
   [listen](#start-stop-and-resume-runs-from-the-browser) say of themselves: how many more runs each takes, and with
-  which agents. A choice acts at once; a text is kept on the server once you press *Save*. Your browser keeps the
+  which agents. A choice acts at once; a text and a label are kept on the server once you press *Save*,
+  and a label changes for the whole project. Your browser keeps the
   colours, the rail, the key and the editor for all its tabs, and the alerts for one tab. The settings of a machine are
   changed in its `.git/yw/run.toml`.
 - **Keys**: `?` shows the keys of the page you are on. `g` and then a letter goes to a screen: `g` `k` to Kanban, `g` `i`
@@ -1547,7 +1557,7 @@ drawn in one frame:
   in the browser, asks you to sign in even while your session lasts: the browser does not send the session along.
   Signing in with the same token keeps that session, so the pages you have open go on working.
 - **What can be changed**: work items on the Kanban screen, your own runs through a machine of yours that listens, and
-  your saved texts in Settings. The other screens are for watching and finding, and keep the take-over of a silent
+  your saved texts and the project's labels in Settings. The other screens are for watching and finding, and keep the take-over of a silent
   claim, replying in a conversation, acknowledging a message, marking news and the conversations of a list as read,
   answering a run's question, turning question alerts on or off, and signing out.
 - **Live**: the screens follow the event stream and read themselves again, rail included, on every event that changes

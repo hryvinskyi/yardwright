@@ -35,6 +35,8 @@ INSERT INTO item_holds (project_id, id, item_id, kind, text, set_by, set_at, sou
 INSERT INTO item_qa VALUES
     ({p}, ~51, 'blocked', '3f2a91c', 'Two pages, one order', 'Which order?', ~63, ~12, 1021, 1),
     ({p}, ~52, 'passed', NULL, 'The totals agree', NULL, NULL, ~11, 1022, 0);
+INSERT INTO labels VALUES ({p}, 'bug', 'red'), ({p}, 'needs design', 'gray');
+INSERT INTO item_labels VALUES ({p}, ~51, 'needs design'), ({p}, ~51, 'bug'), ({p}, ~52, 'bug');
 INSERT INTO item_notes VALUES
     ({p}, ~62, ~51, ~11, 1021, 'Seen on two pages', 1, 'key-62', 'carol', 1025);
 INSERT INTO note_reactions VALUES

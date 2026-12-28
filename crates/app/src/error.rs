@@ -1,6 +1,7 @@
 //! Why a use case refused or failed, each cause with a stable code. The refusals of one subject
 //! stand in a file of their own.
 
+mod label;
 mod run_orders;
 mod run_pictures;
 mod run_words;
@@ -25,6 +26,7 @@ use yw_domain::import::BatchRefused;
 use yw_domain::item::{
     CreateRefused, ExternalRef, FileRefused, ItemError, ItemStatus, NoteRefused, ParentRefused,
 };
+use yw_domain::label::LabelName;
 use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
 use yw_domain::notify::{AddressError, ConfirmRefused};
 use yw_domain::repo::RepoId;
@@ -44,6 +46,7 @@ use crate::token::TokenPrefix;
 use crate::use_cases::SimilarCandidate;
 use yw_domain::project::ProjectSlug;
 
+pub use label::LabelRefused;
 pub use run_orders::RunOrderRefused;
 pub use run_pictures::RunPictureRefused;
 pub use run_words::RunWordsRefused;
@@ -76,6 +79,9 @@ pub enum Missing {
     /// No text of that name saved by the caller.
     #[error("you have no saved text '{0}'")]
     SavedText(TextName),
+    /// No label of that name in the project.
+    #[error("the project has no label '{0}'")]
+    Label(LabelName),
     /// Nothing of that id the caller asked of a machine of theirs.
     #[error("there is no run order {0} of yours")]
     RunOrder(RunOrderId),
@@ -193,6 +199,9 @@ pub enum AppError {
     /// A text of the caller's is not saved.
     #[error(transparent)]
     SavedText(#[from] SavedTextRefused),
+    /// A label is not saved, or an item does not get the labels it was to have.
+    #[error(transparent)]
+    Label(#[from] LabelRefused),
     /// The run session has no live worktree hold for the item.
     #[error("the run needs a live managed worktree hold for this item")]
     RunWorktreeRequired,
@@ -418,6 +427,7 @@ impl AppError {
             Self::RunWords(refused) => refused.code(),
             Self::RunPicture(refused) => refused.code(),
             Self::SavedText(refused) => refused.code(),
+            Self::Label(refused) => refused.code(),
             Self::Claim(refused) => match refused.reason {
                 ClaimRefused::RunConflict => "run_claim_conflict",
                 ClaimRefused::HeldBy { .. } => "held",

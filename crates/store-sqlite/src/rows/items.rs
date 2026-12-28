@@ -39,6 +39,14 @@ macro_rules! qa_columns {
 }
 pub(super) use qa_columns;
 
+/// The labels of an item, as one JSON array of their names.
+macro_rules! labels_column {
+    () => {
+        ", (SELECT json_group_array(l.label) FROM item_labels l \
+         WHERE l.project_id = items.project_id AND l.item_id = items.id) AS labels"
+    };
+}
+
 /// The items, each beside what the last check of its work came to, when it had one.
 macro_rules! items_checked {
     () => {
@@ -96,6 +104,7 @@ pub(super) const STATE: &str = concat!(
     columns!(),
     ", severity, module, environment, work_type, summary, rank, stage, parent, ",
     qa_columns!(),
+    labels_column!(),
     items_checked!(),
     " WHERE items.project_id = ?1 AND id = ?2"
 );
@@ -104,12 +113,14 @@ pub(super) const STATE: &str = concat!(
 /// order: by rank, then id. Each filter matches every item when its argument is null: the stages
 /// a JSON array of stage names (`?2`), the module (`?3`), the severity (`?4`), the member holding a
 /// claim on it (`?5`), whether it holds a hold (`?6`, 0 or 1), and the place in the queue it comes
-/// after, a rank (`?7`) and an id (`?8`). At most `?9` items.
+/// after, a rank (`?7`) and an id (`?8`). At most `?9` items. The labels an item has one of are a JSON
+/// array of names (`?13`); beside them, `?14` says whether an item with no label matches (0 or 1).
 pub(super) const QUEUE: &str = concat!(
     "SELECT ",
     columns!(),
     ", severity, module, environment, work_type, summary, rank, stage, parent, ",
     qa_columns!(),
+    labels_column!(),
     items_checked!(),
     " WHERE items.project_id = ?1 \
      AND (?2 IS NULL OR stage IN (SELECT value FROM json_each(?2))) \
@@ -123,6 +134,10 @@ pub(super) const QUEUE: &str = concat!(
      AND (?10 IS NULL OR EXISTS (SELECT 1 FROM json_each(?10) p \
           WHERE substr(items.external_ref, 1, length(p.value)) = p.value) = ?11) \
      AND (?12 IS NULL OR parent = ?12) \
+     AND (?13 IS NULL OR EXISTS (SELECT 1 FROM item_labels l WHERE l.project_id = items.project_id \
+          AND l.item_id = items.id AND l.label IN (SELECT value FROM json_each(?13))) \
+          OR (?14 = 1 AND NOT EXISTS (SELECT 1 FROM item_labels l \
+              WHERE l.project_id = items.project_id AND l.item_id = items.id))) \
      ORDER BY rank, id LIMIT ?9"
 );
 
@@ -174,6 +189,7 @@ pub(super) fn state(
         work_type: f.opt_parse("work_type", Listed::restore)?,
         summary: f.parse("summary", Summary::parse)?,
         parent: f.opt_number("parent")?.map(ItemId),
+        labels: f.json("labels")?,
         rank: f.parse("rank", Rank::parse)?,
         holds,
         stage: f.parse("stage", Stage::parse)?,

@@ -145,5 +145,6 @@ const fn field_words(field: ItemField) -> &'static str {
         ItemField::Summary => "Summary",
         ItemField::AreasHint => "Areas",
         ItemField::Parent => "Part of",
+        ItemField::Labels => "Labels",
     }
 }

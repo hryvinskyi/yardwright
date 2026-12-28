@@ -2,17 +2,20 @@
 //! hold, link, pull request, branch, piece of evidence and note. The page's template prints it, and
 //! the Kanban screen's item window reads it as JSON.
 
+use std::collections::BTreeSet;
+
 use serde::Serialize;
 use time::OffsetDateTime;
 
 use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::named::NamedFile;
-use yw_app::records::ItemRecord;
+use yw_app::records::{ItemRecord, KeptLabel};
 use yw_app::use_cases::{EvidenceExcerpt, ItemContext, NamedNote};
 use yw_domain::claim::Claim;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{FileId, ItemId, MemberId, NoteId};
 use yw_domain::item::{FileSize, ItemRepository, ItemStatus, Reaction, Stage};
+use yw_domain::label::{Label, LabelColour, LabelName};
 use yw_domain::radar::Footprint;
 use yw_domain::repo::RepoId;
 
@@ -59,6 +62,8 @@ pub(in crate::ui) struct ItemPageView {
     pub closed_in_tracker: bool,
     /// Its fields, each with the words for a missing value.
     pub fields: Vec<FieldRow>,
+    /// Its labels, by name.
+    pub labels: Vec<LabelTag>,
     /// The areas the work will probably touch.
     pub areas: Vec<AreaView>,
     /// Who created it.
@@ -97,6 +102,15 @@ pub(in crate::ui) struct ItemPageView {
     pub notes_left_out: usize,
     /// Its history.
     pub history: Option<HistoryView>,
+}
+
+/// A label of the item.
+#[derive(Debug, Serialize)]
+pub(in crate::ui) struct LabelTag {
+    /// What it is known by.
+    pub name: LabelName,
+    /// Its colour.
+    pub colour: LabelColour,
 }
 
 /// Who holds the item, or where it stands.
@@ -351,6 +365,7 @@ impl ItemPageView {
                     none: "none named",
                 },
             ],
+            labels: Vec::new(),
             areas: state.areas_hint.iter().map(AreaView::of).collect(),
             created_by: PersonView::of(&context.created_by),
             tracker_author: state.tracker_author.as_ref().map(ToString::to_string),
@@ -411,6 +426,19 @@ impl ItemPageView {
                 .collect(),
             notes_left_out: context.notes_left_out,
             history: None,
+        }
+    }
+
+    /// The page with the labels the item has, of all those of its project.
+    #[must_use]
+    pub fn with_labels(self, has: &BTreeSet<LabelName>, all: Vec<KeptLabel>) -> Self {
+        Self {
+            labels: (all.into_iter())
+                .map(|KeptLabel { label, .. }| label)
+                .filter(|label| has.contains(&label.name))
+                .map(|Label { name, colour }| LabelTag { name, colour })
+                .collect(),
+            ..self
         }
     }
 

@@ -11,6 +11,7 @@ use yw_client::api::{
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId};
 use yw_domain::item::QaStanding;
+use yw_domain::label::LabelName;
 
 use super::files::file_text;
 use super::paging::{next_page_line, page_request};
@@ -61,6 +62,10 @@ fn context_text(text: &mut String, item: ItemId, context: &ItemContext) {
     fields.extend(context.environment.clone());
     fields.extend(context.work_type.clone());
     let _ = write!(text, "\n{}", fields.join(", "));
+    if !context.labels.is_empty() {
+        let names: Vec<&str> = context.labels.iter().map(LabelName::as_str).collect();
+        let _ = write!(text, "\nLabels: {}", names.join(", "));
+    }
     if !context.summary.is_empty() {
         let _ = write!(text, "\nSummary: {}", context.summary);
     }
@@ -215,6 +220,8 @@ pub async fn edit(args: EditArgs, ctx: &Context) -> Result<(), Failure> {
             Some(OrNone(None)) => Some(None),
             None => None,
         },
+        add_labels: args.add_labels.into_iter().collect(),
+        remove_labels: args.remove_labels.into_iter().collect(),
         reason: args.reason,
     };
     let edited = connection

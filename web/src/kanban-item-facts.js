@@ -4,6 +4,7 @@
  * holds, and its history.
  */
 
+import { ItemLabels } from './kanban-label-picker.js';
 import { Anchor, AreaTag, Block, Hidden, Linked, Reference, StateLabel, When, Who } from './kanban-parts.js';
 import { Parent } from './kanban-relations-view.js';
 import { h } from './preact.js';
@@ -28,8 +29,17 @@ const Checked = ({ qa: { label, commit, by, at, summary, note }, open, now }) =>
   h('p', { class: 'checked' }, h(Linked, { text: summary, open }), note === null ? null : h('span', { class: 'faint' }, ` ${note}`)),
 ];
 
-/** @param {{ kanban: import('./kanban-store.js').Kanban, item: Item, card: Card | null, writable: boolean, now: Date }} props */
-export function Facts({ kanban, item, card, writable, now }) {
+/**
+ * @param {{
+ *   kanban: import('./kanban-store.js').Kanban,
+ *   item: Item,
+ *   card: Card | null,
+ *   labels: readonly import('./kanban-labels.js').Label[],
+ *   writable: boolean,
+ *   now: Date,
+ * }} props `labels` are the project's
+ */
+export function Facts({ kanban, item, card, labels, writable, now }) {
   const { holding } = item;
   return h(
     'dl',
@@ -61,6 +71,7 @@ export function Facts({ kanban, item, card, writable, now }) {
         h('span', { class: 'faint' }, h(When, { at: item.created, now })),
       ],
     }),
+    item.labels.length === 0 && !writable ? null : h(Fact, { name: 'Labels', children: h(ItemLabels, { kanban, item, labels, writable }) }),
     item.qa === null ? null : h(Fact, { name: 'QA', children: h(Checked, { qa: item.qa, open: kanban.open, now }) }),
   );
 }

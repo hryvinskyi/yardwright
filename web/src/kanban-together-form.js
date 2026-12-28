@@ -8,7 +8,7 @@
 import { plural } from './amount-text.js';
 import { filledWith } from './kanban-filled.js';
 import { FormDialog } from './kanban-form-dialog.js';
-import { PriorityChoice, Stops, Why } from './kanban-form-parts.js';
+import { Choice, PriorityChoice, Stops, Why } from './kanban-form-parts.js';
 import { Lock, Refusal, entriesOf } from './kanban-form-sending.js';
 import { HoldFields } from './kanban-queue-forms.js';
 import { actOf, markedCards, sorted } from './kanban-together.js';
@@ -40,6 +40,10 @@ const explained = (words) => () => [h('p', { class: 'dim' }, words), h(Why, { id
  */
 const FIELDS = Object.freeze({
   priority: PriorityFields,
+  label: ({ board: { choices } }) => [
+    h(Choice, { id: 'kb-label', name: 'label', label: 'Label', names: choices.labels.map(({ name }) => name), value: '', none: 'Choose…', required: true }),
+    h(Why, { id: 'kb-reason' }),
+  ],
   hold: ({ board, cards }) => h(HoldFields, { board, items: cards.map(({ id }) => id) }),
   lift: () => h(Why, { id: 'kb-reason' }),
   release: () => h('p', { class: 'dim' }, 'Others can take the items and their areas. Work you have not pushed stays in your checkout.'),

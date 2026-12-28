@@ -1,6 +1,7 @@
 //! Turning the raw fields of a request into the values the use cases take, each refusal naming the
 //! field at fault.
 
+use std::collections::BTreeSet;
 use std::fmt::Display;
 
 use serde::Deserialize;
@@ -16,6 +17,7 @@ use yw_domain::ids::{
     ActionId, EventId, FileId, GrantId, HoldId, ItemId, MessageId, NoteId, RunAskId, RunOrderId,
     SessionId, ThreadId,
 };
+use yw_domain::label::LabelName;
 use yw_domain::report::MachineId;
 use yw_domain::run::RunKey;
 use yw_domain::run::listener::RunMachine;
@@ -87,6 +89,17 @@ pub fn parse_unless_blank<T, E: Display>(
     text.filter(|text| !text.trim().is_empty())
         .map(|text| parse(field, text, parse_text))
         .transpose()
+}
+
+/// The labels a field lists by their names.
+///
+/// # Errors
+/// As [`parse`], for a text that is no name of a label.
+pub fn label_names(field: &str, names: &[String]) -> Result<BTreeSet<LabelName>, ApiError> {
+    names
+        .iter()
+        .map(|text| parse(field, text, LabelName::parse))
+        .collect()
 }
 
 /// A number that can be a record's id: ids lie in `1..=i64::MAX`, so anything else names no record.

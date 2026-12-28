@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use super::EventKind;
+use super::{EventKind, LabelChanged};
 use crate::handle::Handle;
 use crate::ids::MemberId;
 use crate::item::QaResult;
+use crate::label::LabelChange;
 
 impl EventKind {
     /// What was done, to be read after the name of who did it: `claimed it`. `names` holds the
@@ -58,6 +59,27 @@ impl EventKind {
                 QaResult::Blocked => "recorded that QA is blocked",
             },
             Self::ItemPublished(_) => "published it",
+            Self::LabelChanged(LabelChanged { label, change, .. }) => {
+                return match change {
+                    LabelChange::Created { .. } => format!("created the label {label}"),
+                    LabelChange::Renamed { before } => {
+                        format!("renamed the label {before} to {label}")
+                    }
+                    LabelChange::Recoloured { before, after } => format!(
+                        "changed the label {label} from {} to {}",
+                        before.as_str(),
+                        after.as_str()
+                    ),
+                    LabelChange::Deleted { items } => {
+                        let had = match items {
+                            0 => "no item had".to_owned(),
+                            1 => "1 item had".to_owned(),
+                            more => format!("{more} items had"),
+                        };
+                        format!("deleted the label {label}, which {had}")
+                    }
+                };
+            }
             Self::DependencyAdded(_) => "added a dependency",
             Self::DependencyRemoved(_) => "removed a dependency",
             Self::Claimed(_) => "claimed it",

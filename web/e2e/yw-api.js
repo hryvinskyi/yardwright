@@ -6,7 +6,8 @@
  * items as an integration does; open a session and claim an item from it, or give areas of a
  * claim up; search the items; record a pull request on a claim; send a session's heartbeat from a
  * checkout on a branch; report what a claim's branch changes as an integration does; take a slot; hold
- * an item back and complete one; add a file to one; save a text for oneself; escalate a work item to the
+ * an item back and complete one; add a file to one; save a text for oneself, and a label for the project,
+ * and label an item; escalate a work item to the
  * project's arbiters; ask a member something on behalf of their run; run on an item as a member's
  * machine does, reporting where the run stands and what its agents did, step by step, and sending the
  * pictures its story names; and listen for what the board asks of that machine, take it and answer it.
@@ -77,7 +78,7 @@ function textUnder(body, key, field) {
 /**
  * @param {string} baseUrl
  * @param {string} token a member's bearer token
- * @param {'PATCH' | 'POST' | 'PUT'} method
+ * @param {'PATCH' | 'POST' | 'PUT' | 'DELETE'} method
  * @param {string} path
  * @param {unknown} payload
  * @param {number} expected the status a success answers
@@ -432,6 +433,41 @@ export async function writeNote(baseUrl, token, itemId, text) {
  */
 export async function saveText(baseUrl, token, name, words) {
   await send(baseUrl, token, 'PUT', `/v1/texts/${encodeURIComponent(name)}`, { words }, 200);
+}
+
+/**
+ * Keeps a label for the project.
+ * @param {string} baseUrl
+ * @param {string} token a member's token
+ * @param {string} name
+ * @param {import('../src/kanban-labels.js').Colour} colour
+ * @returns {Promise<void>}
+ */
+export async function saveLabel(baseUrl, token, name, colour) {
+  await send(baseUrl, token, 'PUT', '/v1/labels', { name, colour }, 200);
+}
+
+/**
+ * Deletes a label of the project, which takes it off its items.
+ * @param {string} baseUrl
+ * @param {string} token a member's token
+ * @param {string} name
+ * @returns {Promise<void>}
+ */
+export async function deleteLabel(baseUrl, token, name) {
+  await send(baseUrl, token, 'DELETE', `/v1/labels?${new URLSearchParams({ name })}`, undefined, 200);
+}
+
+/**
+ * Gives an item labels the project keeps, beside those it has.
+ * @param {string} baseUrl
+ * @param {string} token a member's token
+ * @param {number} itemId
+ * @param {readonly string[]} labels
+ * @returns {Promise<void>}
+ */
+export async function labelItem(baseUrl, token, itemId, labels) {
+  await send(baseUrl, token, 'PATCH', `/v1/items/${itemId}`, { add_labels: labels, reason: 'sorted' }, 200);
 }
 
 /**

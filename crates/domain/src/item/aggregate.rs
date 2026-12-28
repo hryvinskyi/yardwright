@@ -23,6 +23,7 @@ use crate::event::{
     QaTold, StageChanged,
 };
 use crate::ids::{HoldId, ItemId, MemberId, NoteId};
+use crate::label::LabelName;
 use crate::member::ExternalLogin;
 use crate::review::PrRef;
 
@@ -69,6 +70,8 @@ pub struct ItemState {
     pub summary: Summary,
     /// The item it is part of.
     pub parent: Option<ItemId>,
+    /// Its labels.
+    pub labels: BTreeSet<LabelName>,
     /// Its place in the queue.
     pub rank: Rank,
     /// Why it is not ready, in the order the holds were set.
@@ -103,6 +106,8 @@ pub enum ItemField {
     AreasHint,
     /// The item it is part of, written `#40`.
     Parent,
+    /// The labels, by name, written `bug, needs design`.
+    Labels,
 }
 
 /// One field of a change: its value before and after, in text, `None` for no value.
@@ -156,6 +161,8 @@ pub struct ItemChanges {
     pub areas_hint: Option<BTreeSet<QualifiedArea>>,
     /// The item it is part of, which [`may_be_part`](super::may_be_part) decided it may be.
     pub parent: Option<FieldEdit<ItemId>>,
+    /// All the labels it is to have, which [`labelled`](crate::label::labelled) decided it may.
+    pub labels: Option<BTreeSet<LabelName>>,
 }
 
 /// An open item as the queue holds it.
@@ -306,21 +313,22 @@ impl Item {
                 |parent| parent.map(|parent| format!("#{parent}")),
             );
         }
+        if let Some(labels) = changes.labels {
+            swap(
+                &mut recorded,
+                ItemField::Labels,
+                &mut state.labels,
+                labels,
+                |labels| listed(labels, ", "),
+            );
+        }
         if let Some(areas) = changes.areas_hint {
             swap(
                 &mut recorded,
                 ItemField::AreasHint,
                 &mut state.areas_hint,
                 areas,
-                |areas| {
-                    (!areas.is_empty()).then(|| {
-                        areas
-                            .iter()
-                            .map(ToString::to_string)
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                    })
-                },
+                |areas| listed(areas, " "),
             );
         }
         if recorded.is_empty() {
@@ -812,6 +820,12 @@ impl Item {
         self.state.status = ItemStatus::Dropped;
         self.state.stage = Stage::Closed;
     }
+}
+
+/// The values of a set in a row with `between` them, or nothing for an empty set.
+fn listed<T: ToString>(values: &BTreeSet<T>, between: &str) -> Option<String> {
+    let values: Vec<String> = values.iter().map(ToString::to_string).collect();
+    (!values.is_empty()).then(|| values.join(between))
 }
 
 /// Puts `value` into `field`, recording the change when the value differs.

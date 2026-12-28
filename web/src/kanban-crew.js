@@ -3,13 +3,13 @@
  * The agents of a run, to go from one to another: its own and the helpers that one started.
  */
 
-import { pathOf } from './kanban-filter.js';
 import { Anchor } from './kanban-parts.js';
+import { pathOf } from './kanban-paths.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./kanban-entry-view.js').HelperState} HelperState */
 /** @typedef {import('./kanban-feed.js').FeedState} FeedState */
-/** @typedef {import('./kanban-filter.js').Session} Session */
+/** @typedef {import('./kanban-paths.js').Session} Session */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 
 /** @type {Readonly<Record<import('./kanban-steps.js').HelperEnd, HelperState>>} */

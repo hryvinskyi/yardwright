@@ -1,6 +1,8 @@
 //! What a member changes about a work item, with the answer to each change, and the history of the
 //! changes.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -9,6 +11,7 @@ use yw_domain::ids::{FileId, HoldId, ItemId, NoteId};
 use yw_domain::item::{
     Environment, FieldChange, LinkKind, Priority, QaResult, SendingKey, Severity, Stage, Title,
 };
+use yw_domain::label::LabelName;
 use yw_domain::repo::RepoId;
 
 use super::{DependencyChange, HistoryEvent, ItemHold, ItemLink, ItemQa};
@@ -41,6 +44,12 @@ pub struct EditRequest {
     /// The item it is part of; `Some(None)` takes it out of what it is part of.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<Option<ItemId>>,
+    /// The project's labels it gets.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub add_labels: BTreeSet<LabelName>,
+    /// The labels it loses.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub remove_labels: BTreeSet<LabelName>,
     /// Why.
     pub reason: String,
 }
@@ -69,6 +78,9 @@ pub struct EditedFields {
     /// The item it is part of.
     #[serde(default)]
     pub parent: Option<ItemId>,
+    /// Its labels.
+    #[serde(default)]
+    pub labels: BTreeSet<LabelName>,
 }
 
 /// The answer of `PATCH /v1/items/{id}`.

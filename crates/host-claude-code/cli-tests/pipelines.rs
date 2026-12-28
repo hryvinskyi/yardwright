@@ -36,7 +36,7 @@ pub(super) const QUICK: &str = "contract = 1\ntitle = \"No review\"\n\
     [[steps]]\nname = \"write\"\ndoes = \"work\"\n\
     [[steps]]\nname = \"checks\"\ndoes = \"checks\"\n";
 
-/// The row that leads the issues with the label `bug` to the pipeline `quick`.
+/// The row that leads the items with the label `bug` to the pipeline `quick`.
 pub(super) const BUGS_ARE_QUICK: &str = "[[run.pipelines]]\nlabel = 'bug'\nuse = 'quick'\n";
 
 /// Puts `description` where the pipeline `name` of the lab's checkout is described.
@@ -256,7 +256,7 @@ fn a_label_of_the_issue_leads_its_run_to_a_pipeline_in_place_of_the_one_for_ever
 }
 
 #[test]
-fn an_item_without_an_issue_has_no_labels_and_those_of_the_items_beside_it_lead_nowhere() {
+fn the_labels_of_the_items_beside_it_lead_a_run_nowhere() {
     let lab = lab(true);
     describe(&lab, "quick", QUICK);
     every_run(&lab, "pipeline = 'quick'");
@@ -270,6 +270,42 @@ fn an_item_without_an_issue_has_no_labels_and_those_of_the_items_beside_it_lead_
     let local = created["item"]["id"].to_string();
     published_unreviewed(&lab, &lab.yw(&["run", &local, "--related", &beside]));
     assert_eq!(asked_for_labels(&lab), [""; 0]);
+}
+
+#[test]
+fn a_label_in_yw_leads_a_run_too_and_github_is_asked_only_while_its_answer_can_change_the_pipeline()
+{
+    let lab = lab(true);
+    describe(&lab, "quick", QUICK);
+    append(&lab, "[[run.pipelines]]\nlabel = 'bug'\nuse = 'gone'\n");
+    append(&lab, "[[run.pipelines]]\nlabel = 'docs'\nuse = 'quick'\n");
+    for label in ["bug", "docs"] {
+        let made = lab.yw(&["label", label]);
+        assert!(made.status.success(), "{}", text(&made.stderr));
+    }
+    let mark = |item: &str, label: &str| {
+        let marked = lab.yw(&["edit", item, "--label", label, "--reason", "triage"]);
+        assert!(marked.status.success(), "{}", text(&marked.stderr));
+    };
+
+    let second = lab.item(310, "Say what a refund is");
+    mark(&second, "docs");
+    let why = refused(&lab, &second, &lab.yw(&["run", &second]));
+    assert!(why.contains("gh:acme/api#310 can choose"), "{why}");
+    labelled(&lab, 310, "bug\n");
+    let why = refused(&lab, &second, &lab.yw(&["run", &second]));
+    assert!(why.contains("no pipeline gone"), "{why}");
+    assert_eq!(asked_for_labels(&lab).len(), 2);
+
+    let first = lab.item(311, "Skip refunds of zero");
+    mark(&first, "bug");
+    let why = refused(&lab, &first, &lab.yw(&["run", &first]));
+    assert!(why.contains("no pipeline gone"), "{why}");
+    let created = lab.yw(&["new", "Say what a fee is", "--label", "docs", "--json"]);
+    let created: Value = serde_json::from_slice(&created.stdout).unwrap();
+    let local = created["item"]["id"].to_string();
+    published_unreviewed(&lab, &lab.yw(&["run", &local]));
+    assert_eq!(asked_for_labels(&lab).len(), 2, "neither had to be asked");
 }
 
 #[test]

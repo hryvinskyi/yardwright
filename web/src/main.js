@@ -214,7 +214,7 @@ function startScreen(app, look) {
   const ownScreens = {
     '[data-kanban]': (board) => startBoard(board, app, { subscribe, alerts, editors: editorChoice(window), keyHelp, commands, onSignedOut: signedOut }),
     '[data-agents]': (office) => startOffice(office, app, subscribe, look, signedOut),
-    '[data-settings]': (settings) => startSettings(settings, app, { look, sends, editors: editorChoice(window), alerts, showHelp, onSignedOut: signedOut }),
+    '[data-settings]': (settings) => startSettings(settings, app, { subscribe, look, sends, editors: editorChoice(window), alerts, showHelp, onSignedOut: signedOut }),
   };
   /** Wires a page whose regions the server draws. */
   const startServed = () => {

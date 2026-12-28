@@ -21,7 +21,7 @@ const boardOf = (cards) => ({
   writable: true,
   historyDays: 14,
   historyCut: false,
-  choices: { modules: [], environments: [], workTypes: [], severities: [], repositories: [], areas: [], tracker: null },
+  choices: { modules: [], environments: [], workTypes: [], severities: [], repositories: [], areas: [], labels: [], tracker: null },
   taken: [],
   cards,
 });

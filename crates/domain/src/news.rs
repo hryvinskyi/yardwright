@@ -48,6 +48,7 @@ impl EventKind {
             | Self::ThreadStarted(_)
             | Self::MessagePosted(_)
             | Self::SettingsChanged(_)
+            | Self::LabelChanged(_)
             | Self::Acked(_)
             | Self::WideClaimed(_)
             | Self::WideGrantedByAck(_)
@@ -124,6 +125,7 @@ impl EventKind {
             Self::ItemCreated(e) => Some(e.by),
             Self::ItemReopened(e) => Some(e.by),
             Self::SettingsChanged(e) => Some(e.by),
+            Self::LabelChanged(e) => Some(e.by),
             Self::DependencyAdded(e) => Some(e.by),
             Self::DependencyRemoved(e) => Some(e.by),
             Self::Acked(e) => Some(e.by),

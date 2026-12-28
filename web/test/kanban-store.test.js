@@ -420,6 +420,16 @@ test('a change shows once the server made it and the board was read again', asyn
   assert.equal(kanban.state().focus.card, 1);
 });
 
+test('a change that says nothing leaves what the board says as it is', async () => {
+  const { kanban, boards } = await showing([card({ id: 1 })]);
+  kanban.say('An item has at most 20 labels.');
+  const sending = kanban.send('label', { id: 1, label: '#1' }, filledWith([['label', 'bug'], ['given', '']]), [], 'bug');
+  await settle();
+  boards.shift()?.(shown([card({ id: 1 })]));
+  assert.equal((await sending).kind, 'done');
+  assert.equal(kanban.state().said, 'An item has at most 20 labels.');
+});
+
 test('a form opened while the last change was read back stays open', async () => {
   const { kanban, boards } = await showing([card({ id: 1 }), card({ id: 2 })]);
   kanban.move(1, 'working');

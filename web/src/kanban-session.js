@@ -8,10 +8,10 @@ import { nameOn } from './agents-crew.js';
 import { ChangesView, PLAINLY } from './kanban-changes-view.js';
 import { tending } from './kanban-control.js';
 import { Crew, StateMark, helperStateOf } from './kanban-crew.js';
-import { pathOf } from './kanban-filter.js';
 import { named } from './kanban-machine-view.js';
 import { OutputView } from './kanban-output-view.js';
 import { Anchor, Icon, Linked, RunLine, When } from './kanban-parts.js';
+import { pathOf } from './kanban-paths.js';
 import { plain } from './kanban-references.js';
 import { hasAgentAtWork, isAtWork } from './kanban-runs.js';
 import { Steps } from './kanban-session-steps.js';
@@ -24,7 +24,7 @@ import { h, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-feed.js').FeedState} FeedState */
-/** @typedef {import('./kanban-filter.js').Session} Session */
+/** @typedef {import('./kanban-paths.js').Session} Session */
 /** @typedef {import('./kanban-item.js').Item} Item */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 

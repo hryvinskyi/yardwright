@@ -1,10 +1,12 @@
-//! What was told of the items of a list: when each last changed, and its pull requests.
+//! What the card of an item shows besides the item: when it last changed, its pull requests and its
+//! labels.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use time::OffsetDateTime;
 use yw_domain::ids::ItemId;
+use yw_domain::label::LabelName;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -13,16 +15,18 @@ use crate::item_facts::{ReportedPr, foremost_first};
 use crate::ports::Store;
 use crate::work::Work;
 
-/// What was told of an item.
+/// What there is to say of an item in a list.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ItemReport {
     /// When it last changed, as its history tells it; `None` for an item whose history is empty.
     pub changed: Option<OffsetDateTime>,
     /// Its pull requests, the one its work stands in first.
     pub pull_requests: Vec<ReportedPr>,
+    /// Its labels.
+    pub labels: BTreeSet<LabelName>,
 }
 
-/// Reads what was told of items of the caller's project, in one reading whatever their number.
+/// Reads what there is to say of items of the caller's project, in one reading whatever their number.
 pub struct ItemReports {
     store: Arc<dyn Store>,
 }
@@ -35,7 +39,7 @@ impl ItemReports {
         }
     }
 
-    /// What was told of each of `items`; one that nothing was told of is not in the answer.
+    /// What there is to say of each of `items`; one with nothing to say is not in the answer.
     ///
     /// # Errors
     /// [`AppError::Store`] when the store fails.
@@ -52,6 +56,9 @@ impl ItemReports {
         }
         for (item, pulls) in work.pull_requests_of(project, items).await? {
             reports.entry(item).or_default().pull_requests = foremost_first(pulls);
+        }
+        for (item, labels) in work.labels_of(project, items).await? {
+            reports.entry(item).or_default().labels = labels;
         }
         Ok(reports)
     }

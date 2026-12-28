@@ -8,13 +8,14 @@ use serde_json::json;
 
 use yw_client::api::{
     ChangeNoteRequest, EditRequest, HistoryEvent, ItemFile, ItemsQuery, NewFile, NewItem,
-    NoteRequest, PageRequest, UnlinkRequest,
+    NoteRequest, PageRequest, SaveLabelRequest, UnlinkRequest,
 };
 use yw_client::server_url::ServerUrl;
 use yw_client::token::Token;
 use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::ids::{EventId, FileId, ItemId, NoteId};
 use yw_domain::item::{ExternalRef, LinkKind, Reaction, SendingKey};
+use yw_domain::label::{LabelFilter, LabelName};
 
 use crate::support::{World, client, run};
 
@@ -288,13 +289,34 @@ fn revoking_ones_own_token_answers_that_it_is_revoked() {
     );
 }
 
+/// A server that answers every request the same.
+fn answer(status: u16, body: &str) -> String {
+    yw_test_server::fixed_answer(status, "application/json", body).unwrap()
+}
+
+fn refusal(code: &str, message: &str) -> String {
+    format!(r#"{{"error":{{"code":"{code}","message":"{message}"}}}}"#)
+}
+
+/// A server that cannot read a field of the body.
+fn unreading() -> String {
+    answer(400, &refusal("invalid_json", "No."))
+}
+
+/// A server that has none of the routes.
+fn routeless() -> String {
+    answer(404, &refusal("not_found", "There is no such route."))
+}
+
+/// A page of items as a server writes it that knows neither what an item is part of nor labels.
+const ONE_ITEM_WITHOUT_LABELS: &str = r#"{"items":[{"id":7,"ref":null,"title":"Export totals",
+    "status":"open","repo":null,"unlisted_remote":null,"created_by":"alice",
+    "created_at":"2026-03-02T09:00:00Z","stage":"open","severity":null,"module":null,
+    "environment":null,"work_type":null,"holds":[],"link":null}],"next":null,"shrunk":false}"#;
+
 #[test]
 fn a_server_before_subtasks_is_named_too_old_only_where_it_was_asked_about_one() {
-    let answer = |status: u16, body: &str| {
-        yw_test_server::fixed_answer(status, "application/json", body).unwrap()
-    };
-    let refusal = |code: &str| format!(r#"{{"error":{{"code":"{code}","message":"No."}}}}"#);
-    let unread = answer(400, &refusal("invalid_json"));
+    let unread = unreading();
     let parent = ItemId(40);
     let part = NewItem {
         parent: Some(parent),
@@ -323,19 +345,13 @@ fn a_server_before_subtasks_is_named_too_old_only_where_it_was_asked_about_one()
         let plain = old.create_item(&whole).await.unwrap_err();
         assert_eq!(plain.code(), "invalid_json", "{plain:?}");
 
-        let no_method = answer(405, &refusal("method_not_allowed"));
+        let no_method = answer(405, &refusal("method_not_allowed", "No."));
         let unlinked = client(&no_method, "yw_token")
             .unlink(ItemId(42), &link)
             .await;
         assert_eq!(unlinked.unwrap_err().code(), "server_too_old");
 
-        let everything = answer(
-            200,
-            r#"{"items":[{"id":7,"ref":null,"title":"Export totals","status":"open","repo":null,
-                "unlisted_remote":null,"created_by":"alice","created_at":"2026-03-02T09:00:00Z",
-                "stage":"open","severity":null,"module":null,"environment":null,"work_type":null,
-                "holds":[],"link":null}],"next":null,"shrunk":false}"#,
-        );
+        let everything = answer(200, ONE_ITEM_WITHOUT_LABELS);
         let listing = client(&everything, "yw_token");
         let listed = listing.items_page(&subtasks).await;
         assert_eq!(listed.unwrap_err().code(), "server_too_old");
@@ -345,9 +361,57 @@ fn a_server_before_subtasks_is_named_too_old_only_where_it_was_asked_about_one()
 }
 
 #[test]
+fn a_server_before_labels_is_named_too_old_only_where_it_was_asked_about_one() {
+    let bug = || BTreeSet::from([LabelName::parse("bug").unwrap()]);
+    let unread = unreading();
+    let labelled = NewItem {
+        labels: bug(),
+        ..NewItem::new(None, "Rounding".parse().unwrap())
+    };
+    let put_on = EditRequest {
+        add_labels: bug(),
+        ..EditRequest::default()
+    };
+    let taken_off = EditRequest {
+        remove_labels: bug(),
+        ..EditRequest::default()
+    };
+    let no_route = routeless();
+    let saved = SaveLabelRequest {
+        name: LabelName::parse("bug").unwrap(),
+        colour: None,
+        instead_of: None,
+    };
+    // Such a server leaves the filter out, and answers items that say nothing of labels.
+    let everything = answer(200, ONE_ITEM_WITHOUT_LABELS);
+    let with = |labels: &str| ItemsQuery {
+        labels: Some(LabelFilter::parse(labels).unwrap()),
+        ..ItemsQuery::default()
+    };
+    run(async {
+        let old = client(&unread, "yw_token");
+        let without = client(&no_route, "yw_token");
+        let listing = client(&everything, "yw_token");
+        let refused = [
+            old.create_item(&labelled).await.unwrap_err(),
+            old.edit_item(ItemId(42), &put_on).await.unwrap_err(),
+            old.edit_item(ItemId(42), &taken_off).await.unwrap_err(),
+            without.labels().await.unwrap_err(),
+            without.save_label(&saved).await.unwrap_err(),
+            without.delete_label(&saved.name).await.unwrap_err(),
+            listing.items_page(&with("bug")).await.unwrap_err(),
+        ];
+        for error in refused {
+            assert_eq!(error.code(), "server_too_old", "{error:?}");
+        }
+        let unlabelled = listing.items_page(&with("bug,none")).await.unwrap();
+        assert_eq!(unlabelled.items.len(), 1);
+    });
+}
+
+#[test]
 fn a_server_before_changed_notes_and_news_is_named_too_old_by_each_of_their_calls() {
-    let refusal = r#"{"error":{"code":"not_found","message":"There is no such route."}}"#;
-    let url = yw_test_server::fixed_answer(404, "application/json", refusal).unwrap();
+    let url = routeless();
     let (item, note) = (ItemId(42), NoteId(7));
     let change = ChangeNoteRequest {
         text: "Half even.".to_owned(),
@@ -470,13 +534,7 @@ fn an_answer_that_is_not_the_file_asked_for_is_never_taken_for_it() {
 
 #[test]
 fn a_server_before_files_is_named_too_old_by_each_call_about_one() {
-    let refusal = |code: &str, message: &str| {
-        format!(r#"{{"error":{{"code":"{code}","message":"{message}"}}}}"#)
-    };
-    let no_route = refusal("not_found", "There is no such route.");
-    let no_route = yw_test_server::fixed_answer(404, "application/json", &no_route).unwrap();
-    let unread = refusal("invalid_json", "No.");
-    let unread = yw_test_server::fixed_answer(400, "application/json", &unread).unwrap();
+    let (no_route, unread) = (routeless(), unreading());
     let item = ItemId(42);
     let note = |files, key| NoteRequest {
         text: "Half even.".to_owned(),

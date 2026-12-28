@@ -7,13 +7,13 @@
 import { ageText } from './age-text.js';
 import { clockText } from './clock-text.js';
 import { isPlainClick } from './inspect-input.js';
-import { spotAt } from './kanban-filter.js';
+import { spotAt } from './kanban-paths.js';
 import { runFacts, runLabel } from './kanban-runs.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 
-/** Opens the window of an item over the board. @typedef {(item: number, session?: import('./kanban-filter.js').Session | null) => void} Open */
+/** Opens the window of an item over the board. @typedef {(item: number, session?: import('./kanban-paths.js').Session | null) => void} Open */
 
 /** The drawings of the icons, each a path in a 16 by 16 box. */
 const ICONS = Object.freeze({

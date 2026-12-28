@@ -47,8 +47,9 @@ fn a_field_change_is_stored_with_its_author_reason_and_each_fields_old_and_new_v
 
 /// Every kind that is part of an item's history: its field changes, order, holds, notes, files, links,
 /// drops, stage moves, evidence, checks and publication, its dependencies, the lifecycle of the claims on
-/// it, and every event its pull requests are read from.
-const KEPT: [&str; 35] = [
+/// it, and every event its pull requests are read from; and what became of the labels it names.
+const KEPT: [&str; 36] = [
+    "label_changed",
     "item_created",
     "item_updated",
     "item_changed",
@@ -99,7 +100,8 @@ fn an_items_history_is_kept_for_good_and_every_other_kind_is_pruned() {
 }
 
 /// The kinds that name no item.
-const NAME_NONE: [&str; 26] = [
+const NAME_NONE: [&str; 27] = [
+    "label_changed",
     "message_posted",
     "settings_changed",
     "acked",

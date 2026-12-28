@@ -29,7 +29,7 @@ import { createTogether } from './kanban-together-sending.js';
 import { NOT_ASKED } from './kanban-tree-feed.js';
 import { createUploads } from './kanban-uploads.js';
 
-/** @typedef {import('./kanban-filter.js').Session} Session */
+/** @typedef {import('./kanban-paths.js').Session} Session */
 
 /**
  * The item whose window is open: being read, shown, not in this project, or not readable now.

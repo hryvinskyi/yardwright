@@ -19,6 +19,7 @@ import { parseChanges } from './kanban-changes.js';
 import { parseReviewers } from './kanban-reviewers.js';
 import { parseControl } from './kanban-control.js';
 import { parseItem } from './kanban-item.js';
+import { parseLabels } from './kanban-labels.js';
 import { parseAnswer } from './kanban-machine-answer.js';
 import { parseSteps } from './kanban-steps.js';
 import { parseTexts } from './saved-texts.js';
@@ -59,7 +60,7 @@ const MEMBER_HEADER = 'x-page-member';
  * @typedef {object} KanbanGateway
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-cards.js').Board>>} board
  * @property {(id: number, signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-item.js').Item>>} item
- * @property {(whose: import('./kanban-filter.js').Session, side: import('./kanban-feed.js').Side, signal: AbortSignal)
+ * @property {(whose: import('./kanban-paths.js').Session, side: import('./kanban-feed.js').Side, signal: AbortSignal)
  *   => Promise<ReadOutcome<import('./kanban-steps.js').StepPage>>} steps
  * @property {(run: string, signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-changes.js').Changes | null>>} changes
  *   what a run changed; `null` when nothing is kept of it
@@ -71,6 +72,8 @@ const MEMBER_HEADER = 'x-page-member';
  *   what the machine of a run answered to an ask; `null` while it did not
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<readonly import('./saved-texts.js').SavedText[]>>} savedTexts
  *   the texts the viewer saved for themself
+ * @property {(signal: AbortSignal) => Promise<ReadOutcome<readonly import('./kanban-labels.js').ProjectLabel[]>>} labels
+ *   those the project keeps
  * @property {(change: Change) => Promise<ChangeOutcome>} send
  * @property {(to: Upload, content: Blob, signal: AbortSignal) => Promise<ChangeOutcome>} upload
  * @property {(href: string, signal: AbortSignal) => Promise<ReadOutcome<string>>} text what a text file holds
@@ -207,6 +210,7 @@ export function kanbanGateway({ base, token, member, fetchImpl = fetch, timeoutM
     control: (signal) => read('/run-control', parseControl, signal),
     answer: (run, ask, signal) => read(`/runs/${encodeURIComponent(run)}/asks/${ask}`, parseAnswer, signal),
     savedTexts: (signal) => read('/texts', parseTexts, signal),
+    labels: (signal) => read('/labels', parseLabels, signal),
     send: ({ method, path, body }) => ask(path, {
       method,
       type: 'application/json',

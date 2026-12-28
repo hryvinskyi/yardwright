@@ -13,10 +13,11 @@ import { plain } from './kanban-references.js';
 import { changeOf } from './kanban-requests.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
+/** @typedef {import('./kanban-cards.js').Choices} Choices */
 /** @typedef {import('./kanban-filled.js').Filled} Filled */
 /** @typedef {import('./kanban-requests.js').Change} Change */
 /** A card that an action is not done with, and why. @typedef {{ card: Card, why: string }} LeftOut */
-/** @typedef {'priority' | 'hold' | 'lift' | 'release' | 'to-qa' | 'from-qa' | 'drop'} ActId */
+/** @typedef {'priority' | 'label' | 'hold' | 'lift' | 'release' | 'to-qa' | 'from-qa' | 'drop'} ActId */
 
 /**
  * @typedef {object} Act
@@ -25,6 +26,7 @@ import { changeOf } from './kanban-requests.js';
  * @property {(items: string) => string} title of its form, given how many items it is done to
  * @property {string} send the words on the button of its form
  * @property {boolean} [ends] whether it ends the items
+ * @property {(choices: Choices) => boolean} [isThere] whether the project has something to choose for it
  * @property {(card: Card) => string} [picks] what of a card it is about: settled as its form opens, so
  *   that it is done to what the person read; `''` when there is none
  * @property {(card: Card, pick: string) => string | null} leaves why a card is left out; `null` when it is not
@@ -40,7 +42,7 @@ const subjectOf = ({ id, ticket }) => ({ id, label: ticket.label });
 
 /**
  * The change a request of one card makes.
- * @param {Exclude<ActId, 'priority'>} ask
+ * @param {Exclude<ActId, 'priority' | 'label'>} ask
  * @returns {Act['change']}
  */
 const asFor = (ask) => (card, filled) => changeOf(ask, subjectOf(card), filled, []);
@@ -141,6 +143,21 @@ const ACTS = Object.freeze([
     said: (count, filled) => items(`is P${filled.text('priority')} now`, `are P${filled.text('priority')} now`)(count),
   },
   {
+    id: 'label',
+    label: 'Label…',
+    title: (them) => `Add a label to ${them}`,
+    send: 'Add',
+    isThere: ({ labels }) => labels.length > 0,
+    leaves: () => null,
+    already: ({ labels }, filled) => (labels.some(({ name }) => name === filled.text('label')) ? `It has ${filled.text('label')} already.` : null),
+    change: ({ id }, filled) => ({
+      method: 'PATCH',
+      path: `/items/${id}`,
+      body: { add_labels: [filled.text('label')], reason: filled.text('reason') },
+    }),
+    said: (count, filled) => items(`has ${filled.text('label')} now`, `have ${filled.text('label')} now`)(count),
+  },
+  {
     id: 'hold',
     label: 'Hold…',
     title: (them) => `Hold ${them}`,
@@ -237,17 +254,23 @@ export function sorted(act, cards, picks = picksOf(act, cards)) {
 }
 
 /**
- * The actions that can be done with at least one of the cards, each with how many it is done with.
- * @param {readonly Card[]} cards
+ * The actions that can be done with at least one of the marked cards, each with how many it is done with.
+ * @param {Marked} state
  * @returns {readonly { act: Act, count: number }[]}
  */
-export const offered = (cards) => ACTS
-  .map((act) => ({ act, count: sorted(act, cards).takes.length }))
-  .filter(({ count }) => count > 0);
+export function offered(state) {
+  const cards = markedCards(state);
+  return ACTS
+    .filter(({ isThere }) => state.board !== null && isThere?.(state.board.choices) !== false)
+    .map((act) => ({ act, count: sorted(act, cards).takes.length }))
+    .filter(({ count }) => count > 0);
+}
+
+/** A board and which of its cards are marked. @typedef {Pick<import('./kanban-store.js').KanbanState, 'board' | 'marks'>} Marked */
 
 /**
  * The cards of a board that are marked, in the order of the board.
- * @param {{ board: import('./kanban-cards.js').Board | null, marks: import('./kanban-marks.js').Marks }} state
+ * @param {Marked} state
  * @returns {readonly Card[]}
  */
 export const markedCards = ({ board, marks }) => (board?.cards ?? []).filter(({ id }) => marks.ids.has(id));

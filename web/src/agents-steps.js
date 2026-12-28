@@ -3,7 +3,7 @@
  * What the page of the agents knows of the steps of an agent, and where the name of one leads. Pure.
  */
 
-import { pathOf } from './kanban-filter.js';
+import { pathOf } from './kanban-paths.js';
 
 /** @typedef {import('./agents-crew.js').Agent} Agent */
 /** @typedef {import('./agents-store.js').AgentsState} AgentsState */

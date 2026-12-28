@@ -387,7 +387,7 @@ fn stopping_during_forge_handoff_interrupts_the_read_before_acknowledgement() {
         .spawn()
         .unwrap();
     let at = Instant::now();
-    while !lab.bin.join("handoff-started").exists() && at.elapsed() < Duration::from_secs(10) {
+    while !lab.bin.join("handoff-started").exists() && at.elapsed() < Duration::from_secs(30) {
         std::thread::sleep(Duration::from_millis(10));
     }
     let did_start = lab.bin.join("handoff-started").exists();

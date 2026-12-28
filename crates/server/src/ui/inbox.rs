@@ -47,8 +47,9 @@ use crate::ui::links::{LinkContext, TicketView};
 use crate::ui::live::latest_event;
 use crate::ui::moments::{Moment, moment};
 use crate::ui::render::html;
+use crate::ui::screen::Screen;
 use crate::ui::session::{PageSession, UiSession};
-use crate::ui::shell::{self, Here, Loaded, Screen, ShellView};
+use crate::ui::shell::{self, Here, Loaded, ShellView};
 use crate::ui::signed_page;
 
 #[derive(Template)]

@@ -115,7 +115,7 @@ export function useSending({ kanban, ask, subject, pick }, onDone = () => {}) {
 }
 
 /** Whether a request like this one is on its way. @param {Sending} sending */
-const isOnItsWay = ({ kanban, ask, subject, pick }) => kanban.progress(ask, subject?.id ?? null, pick).sending;
+export const isOnItsWay = ({ kanban, ask, subject, pick }) => kanban.progress(ask, subject?.id ?? null, pick).sending;
 
 /**
  * Sends a request that needs no form, unless one like it is on its way; the board says why it was

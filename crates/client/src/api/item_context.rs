@@ -1,5 +1,7 @@
 //! One work item as whoever works on it reads it: its fields and claim, and what is known around it.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -9,6 +11,7 @@ use yw_domain::ids::{HoldId, ItemId, NoteId};
 use yw_domain::item::{
     ExternalRef, HoldKind, ItemStatus, LinkKind, QaResult, QaStanding, Severity, Stage, Title,
 };
+use yw_domain::label::LabelName;
 use yw_domain::radar::BranchName;
 use yw_domain::repo::RepoId;
 use yw_domain::review::PrRef;
@@ -46,6 +49,9 @@ pub struct ItemContext {
     pub environment: Option<String>,
     /// The kind of work it is.
     pub work_type: Option<String>,
+    /// Its labels; none from a server that has no labels.
+    #[serde(default)]
+    pub labels: BTreeSet<LabelName>,
     /// What it is about; empty when nobody wrote it.
     pub summary: String,
     /// The tracker's page for it.

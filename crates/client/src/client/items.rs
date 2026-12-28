@@ -32,13 +32,16 @@ impl Client {
     /// order.
     ///
     /// # Errors
-    /// [`ClientError::ServerTooOld`] from a server that does not know what an item is part of when
-    /// the query asks for the parts of one: it answers every item; [`ClientError`].
+    /// [`ClientError::ServerTooOld`] from a server that does not know what an item is part of, or
+    /// that has no labels, when the query asks for either: it answers every item; [`ClientError`].
     pub async fn items_page(&self, query: &ItemsQuery) -> Result<ItemsPage, ClientError> {
         let page: ItemsPage = self
             .send(self.request(Method::GET, "/v1/items").query(query))
             .await?;
-        let asked = |listed: &ListedItem| query.parent.is_none() || listed.parent == query.parent;
+        let asked = |listed: &ListedItem| {
+            (query.parent.is_none() || listed.parent == query.parent)
+                && (query.labels.as_ref()).is_none_or(|labels| labels.matches(&listed.labels))
+        };
         if !page.items.iter().all(asked) {
             return Err(self.too_old());
         }
@@ -85,8 +88,8 @@ impl Client {
     /// `POST /v1/items`: creates an item, or answers the one its reference already names.
     ///
     /// # Errors
-    /// [`ClientError::ServerTooOld`] from a server that takes no parent when the item names one;
-    /// [`ClientError`].
+    /// [`ClientError::ServerTooOld`] from a server that takes no parent, or no labels, when the item
+    /// names one; [`ClientError`].
     pub async fn create_item(&self, item: &NewItem) -> Result<CreatedItem, ClientError> {
         let request = self.request(Method::POST, "/v1/items").json(item);
         let answer = if item.external_ref.is_some() {
@@ -94,14 +97,14 @@ impl Client {
         } else {
             self.send(request).await
         };
-        self.newer_field(item.parent.is_some(), answer)
+        self.newer_field(item.parent.is_some() || !item.labels.is_empty(), answer)
     }
 
     /// `PATCH /v1/items/{id}`: changes the item's fields, for a reason.
     ///
     /// # Errors
-    /// [`ClientError::ServerTooOld`] from a server that takes no parent when the edit names one;
-    /// [`ClientError`].
+    /// [`ClientError::ServerTooOld`] from a server that takes no parent, or no labels, when the edit
+    /// names one; [`ClientError`].
     pub async fn edit_item(&self, id: ItemId, edit: &EditRequest) -> Result<Edited, ClientError> {
         let answer = self
             .send(
@@ -109,7 +112,9 @@ impl Client {
                     .json(edit),
             )
             .await;
-        self.newer_field(edit.parent.is_some(), answer)
+        let is_newer =
+            edit.parent.is_some() || !edit.add_labels.is_empty() || !edit.remove_labels.is_empty();
+        self.newer_field(is_newer, answer)
     }
 
     /// `POST /v1/items/{id}/move`: moves the item in the queue, for a reason.

@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 use yw_domain::event::Event;
 use yw_domain::ids::{EventId, HoldId, ItemId, MemberId, ProjectId};
 use yw_domain::item::{ExternalRef, Hold, ItemState, ItemStatus, Link, Stage};
+use yw_domain::label::LabelName;
 use yw_domain::review::PrRef;
 
 use super::store::StoreResult;
@@ -220,6 +221,12 @@ pub trait ItemFacts: Send {
         project: ProjectId,
         items: &BTreeSet<ItemId>,
     ) -> StoreResult<BTreeMap<ItemId, OffsetDateTime>>;
+    /// The labels of each of these items, for those that have any.
+    async fn labels_of(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, BTreeSet<LabelName>>>;
     /// Whether `pr` is a pull request of one of the project's items, as
     /// [`pull_requests_of`](Self::pull_requests_of) reads them.
     async fn is_an_items_pull(&mut self, project: ProjectId, pr: &PrRef) -> StoreResult<bool>;

@@ -24,8 +24,9 @@ use crate::ui::areas::inspector::InspectorView;
 use crate::ui::links::{AreaView, PersonView};
 use crate::ui::queue::view::queue_items;
 use crate::ui::render::html;
+use crate::ui::screen::Screen;
 use crate::ui::session::{PageSession, UiSession};
-use crate::ui::shell::{self, Here, Screen, ShellView};
+use crate::ui::shell::{self, Here, ShellView};
 use crate::ui::signed_page;
 use crate::ui::text_query::{RawQuery, TextQuery};
 

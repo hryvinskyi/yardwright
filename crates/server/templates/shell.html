@@ -27,7 +27,7 @@
     {% for hold in shell.rail.worktrees %}<li><span><b>{{ hold.worktree }}</b> · {% call links::person(hold.holder, true) %}{% endcall %}{% if hold.by_agent %}'s agent{% endif %} on <span class="mono">{{ hold.host }}</span> · {% call moments::ago(hold.age) %}{% endcall %}</span><span>{% call links::linked(hold.purpose) %}{% endcall %}{% if let Some(ticket) = hold.ticket %} · for {% call links::ticket(ticket) %}{% endcall %}{% endif %}</span></li>
     {% else %}<li class="faint">None right now</li>
     {% endfor %}</ul></section>
-  <a class="rail__settings" href="{{ crate::ui::shell::Screen::Settings.path() }}"{% if let Some(letter) = crate::ui::shell::Screen::Settings.letter() %} data-go="{{ letter }}" data-go-name="{{ crate::ui::shell::Screen::Settings.label() }}"{% endif %}{% if shell.screen.name() == crate::ui::shell::Screen::Settings.name() %} aria-current="page"{% endif %}>{{ crate::ui::shell::Screen::Settings.label() }}</a>
+  <a class="rail__settings" href="{{ crate::ui::screen::Screen::Settings.path() }}"{% if let Some(letter) = crate::ui::screen::Screen::Settings.letter() %} data-go="{{ letter }}" data-go-name="{{ crate::ui::screen::Screen::Settings.label() }}"{% endif %}{% if shell.screen.name() == crate::ui::screen::Screen::Settings.name() %} aria-current="page"{% endif %}>{{ crate::ui::screen::Screen::Settings.label() }}</a>
   <form class="rail__foot" method="post" action="/ui/logout" data-sign-out="{{ shell.member }}"><input type="hidden" name="csrf" value="{{ shell.csrf }}"><span>Signed in as {{ shell.handle }}</span><button class="btn btn--small" type="submit">Sign out</button></form>
 </aside>
 <main id="main" class="main{% if shell.screen.has_inspector() %} split{% endif %}">

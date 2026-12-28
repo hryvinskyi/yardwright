@@ -17,6 +17,7 @@ use yw_domain::item::{
     Environment, ExternalRef, ItemKey, ItemStatus, LinkKind, Priority, QaResult, Reaches, Reaction,
     Severity, SimilarAnswer, Stage, Title,
 };
+use yw_domain::label::{LabelColour, LabelName};
 use yw_domain::member::{DisplayName, ExternalLogin, Role};
 use yw_domain::message::{Importance, Subject};
 use yw_domain::notify::ChannelKind;
@@ -114,6 +115,9 @@ pub enum Command {
     Unfollow(KeyArgs),
     /// Show what others did to the work items you follow, newest first: what you have not read.
     News(NewsArgs),
+    /// Show the project's labels, or make, change or delete one. `yw new` and `yw edit` put a label
+    /// on a work item.
+    Label(LabelArgs),
     /// Move a claimed work item's work to another stage, for a reason.
     Stage(StageArgs),
     /// Record what the QA check of a work item came to: passed, failed or blocked.
@@ -312,6 +316,10 @@ pub struct ItemsArgs {
     /// Only the items that are part of this one.
     #[arg(long, value_parser = ItemKey::parse)]
     pub parent: Option<ItemKey>,
+    /// Only the items with one of these labels, comma-separated or given again; `none` for the
+    /// items with no label.
+    #[arg(long = "label", value_name = "LABEL", value_parser = parse_label, value_delimiter = ',')]
+    pub labels: Vec<OrNone<LabelName>>,
     /// The page.
     #[command(flatten)]
     pub page: PageArgs,
@@ -358,6 +366,12 @@ pub struct EditArgs {
     /// The item it is part of; `none` takes it out of what it is part of.
     #[arg(long, value_parser = parse_parent)]
     pub parent: Option<OrNone<ItemKey>>,
+    /// A label of the project it gets; give it again for another.
+    #[arg(long = "label", value_name = "LABEL", value_parser = LabelName::parse, value_delimiter = ',')]
+    pub add_labels: Vec<LabelName>,
+    /// A label it loses; give it again for another.
+    #[arg(long = "no-label", value_name = "LABEL", value_parser = LabelName::parse, value_delimiter = ',')]
+    pub remove_labels: Vec<LabelName>,
     /// Why you change it.
     #[arg(long)]
     pub reason: String,
@@ -559,6 +573,24 @@ pub struct NewsArgs {
     pub read: bool,
 }
 
+/// `yw label`.
+#[derive(Debug, Args)]
+pub struct LabelArgs {
+    /// The label to make, change or delete; every label is shown without one.
+    #[arg(value_parser = LabelName::parse)]
+    pub name: Option<LabelName>,
+    /// Its colour: gray, red, orange, green, teal, blue, violet or pink. A new label is gray
+    /// unless you say.
+    #[arg(long, visible_alias = "color", value_parser = LabelColour::parse, requires = "name")]
+    pub colour: Option<LabelColour>,
+    /// The name it gets instead, on every work item that has it.
+    #[arg(long, value_name = "NEW_NAME", value_parser = LabelName::parse, requires = "name")]
+    pub rename: Option<LabelName>,
+    /// Delete it, and take it off every work item that has it.
+    #[arg(long, conflicts_with_all = ["colour", "rename"], requires = "name")]
+    pub delete: bool,
+}
+
 /// `yw stage`.
 #[derive(Debug, Args)]
 pub struct StageArgs {
@@ -708,6 +740,13 @@ fn parse_parent(text: &str) -> Result<OrNone<ItemKey>, String> {
         .map_err(|error| error.to_string())
 }
 
+/// A label, or `none` for no label.
+fn parse_label(text: &str) -> Result<OrNone<LabelName>, String> {
+    LabelName::parse_choice(text)
+        .map(OrNone)
+        .map_err(|error| error.to_string())
+}
+
 /// A commit of a repository, `<repo>@<sha>`.
 fn parse_repo_commit(text: &str) -> Result<(RepoId, CommitSha), String> {
     let (repo, commit) = text
@@ -756,6 +795,9 @@ pub struct NewArgs {
     /// The item it is part of.
     #[arg(long, value_parser = ItemKey::parse)]
     pub parent: Option<ItemKey>,
+    /// A label of the project it has from the start; give it again for another.
+    #[arg(long = "label", value_name = "LABEL", value_parser = LabelName::parse, value_delimiter = ',')]
+    pub labels: Vec<LabelName>,
     /// Publish it in the tracker at once.
     #[arg(long)]
     pub publish: bool,
@@ -856,8 +898,8 @@ pub struct RunArgs {
     /// a name under `run.profiles` in them. `yw run preflight` lists them.
     #[arg(long, value_parser = ProfileName::parse)]
     pub profile: Option<ProfileName>,
-    /// The pipeline the run follows, whatever the run settings and the labels of the issue say. `yw run
-    /// pipelines` lists them.
+    /// The pipeline the run follows, whatever the run settings and the labels of the item say, in yw and
+    /// on its issue. `yw run pipelines` lists them.
     #[arg(long, value_parser = PipelineName::parse)]
     pub pipeline: Option<PipelineName>,
     /// Stay running and continue when you answer the agent in the web interface.

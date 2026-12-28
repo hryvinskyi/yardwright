@@ -21,6 +21,7 @@ use yw_domain::item::{
     ItemStatus, ModuleName, Note, NoteOrigin, Priority, QaOutcome, Rank, Reaction, Severity,
     SourceId, SourceStatus, Stage, Title, claim_opening,
 };
+use yw_domain::label::{Label, LabelFilter};
 use yw_domain::member::Role;
 use yw_domain::message::{Author, Body, Importance, Recipients, SessionLabel, Subject};
 use yw_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
@@ -133,6 +134,17 @@ pub struct QueueFilter {
     pub published: Option<PublishedFilter>,
     /// Only items that are part of this one.
     pub parent: Option<ItemId>,
+    /// Only items told apart by their labels.
+    pub labels: Option<LabelFilter>,
+}
+
+/// A label of a project, as it is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptLabel {
+    /// The label.
+    pub label: Label,
+    /// How many items have it, whatever stage they are at.
+    pub items: u64,
 }
 
 /// Items told apart by whether their reference names an issue of a repository the project

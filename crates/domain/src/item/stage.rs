@@ -143,6 +143,7 @@ const fn row(kind: &EventKind) -> Move {
         | EventKind::ThreadStarted(_)
         | EventKind::MessagePosted(_)
         | EventKind::SettingsChanged(_)
+        | EventKind::LabelChanged(_)
         | EventKind::DependencyAdded(_)
         | EventKind::DependencyRemoved(_)
         | EventKind::Acked(_)

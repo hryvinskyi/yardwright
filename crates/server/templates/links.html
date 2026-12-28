@@ -8,6 +8,8 @@
 
 {% macro area(a, full) %}<a class="area" href="{{ a.href }}" title="{{ a.full }}">{% if full %}{{ a.full }}{% else %}{{ a.label }}{% endif %}</a>{% endmacro %}
 
+{% macro label(l) %}<span class="lbl lc-{{ l.colour.as_str() }}">{{ l.name }}</span>{% endmacro %}
+
 {% macro pull_request(p) %}<span class="ref"><a href="{{ p.main.href }}" title="{{ p.title }}"{% if p.main.outside %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ p.label }}</a>{% if let Some(o) = p.out %}{% call out(o.link, p.title, o.name) %}{% endcall %}{% endif %}</span>{% endmacro %}
 
 {% macro branch(b) %}<span class="br"><a href="{{ b.main.href }}" title="{{ b.label }}"{% if b.main.outside %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ b.label }}</a></span>{% endmacro %}

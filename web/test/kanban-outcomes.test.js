@@ -52,6 +52,14 @@ test('a subtask that was there already is said not to be part of the item it was
   }
 });
 
+test('the labels that an item found has not are named, and none that it has', () => {
+  const item = { id: 9, title: 'Round the tax' };
+  const found = (/** @type {readonly string[]} */ labels) => saidOf('new', SUBJECT, { item, labels, created: false }, [['label', 'bug'], ['label', 'ui']]);
+  assert.equal(found(['bug', 'docs', 'ui']), '“Round the tax” was there already, so nothing was created.');
+  assert.equal(found(['bug']), '“Round the tax” was there already, so nothing was created. It did not get the label ui.');
+  assert.equal(found([]), '“Round the tax” was there already, so nothing was created. It did not get the labels bug and ui.');
+});
+
 test('a link of the same work names the item that was closed; one that closed none says how it stands', () => {
   const link = (/** @type {number | null} */ dropped, existing = false) => saidOf('link', SUBJECT, { dropped, existing }, [['item', '9'], ['kind', 'same']]);
   assert.equal(link(9), 'widgets#9 is closed: it is the same work as widgets#7.');

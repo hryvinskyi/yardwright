@@ -48,6 +48,17 @@ const issued = (issue) => {
 };
 
 /**
+ * What is said of the labels an item that was found was asked to have and has not, after the rest.
+ * @param {readonly string[]} asked
+ * @param {unknown} labels those it has
+ * @returns {string}
+ */
+const withoutLabels = (asked, labels) => {
+  const missing = asked.filter((name) => !list(text)(labels, '$.labels').includes(name));
+  return missing.length === 0 ? '' : ` It did not get the label${missing.length === 1 ? '' : 's'} ${missing.join(' and ')}.`;
+};
+
+/**
  * What is said of the areas a claim waits for, after the rest, by who holds them.
  * @param {unknown} pending
  * @returns {string}
@@ -82,7 +93,7 @@ const SAID = Object.freeze({
       return `“${String(title)}” is created${asked === '' ? '' : ` as part of ${nameOf(asked)}`}.${issued(body.issue)}`;
     }
     const apart = asked === '' || String(body.parent) === asked ? '' : `, and it is not part of ${nameOf(asked)}`;
-    return `“${String(title)}” was there already, so nothing was created${apart}.`;
+    return `“${String(title)}” was there already, so nothing was created${apart}.${withoutLabels(filled.all('label'), body.labels)}`;
   },
   edit: () => 'Saved.',
   note: () => 'Comment added.',
@@ -92,6 +103,8 @@ const SAID = Object.freeze({
   'remove-file': (_, body) => (body.removed === false ? 'The file was gone already.' : 'The file is removed.'),
   follow: ({ label }) => `You follow ${label}. What others do to it is in your News.`,
   unfollow: ({ label }) => `You do not follow ${label} any more.`,
+  label: () => '',
+  'make-label': () => '',
   claim: ({ label }, body) => (body.order === undefined
     ? `You hold ${label}.${awaited(body.pending)}${issued(body.issue)}`
     : asked(body.order, `starts ${label}`)),

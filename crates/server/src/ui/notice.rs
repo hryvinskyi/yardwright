@@ -10,8 +10,9 @@ use crate::error::ApiError;
 use crate::http::AppState;
 use crate::ui::links::LinkedText;
 use crate::ui::render::html;
+use crate::ui::screen::Screen;
 use crate::ui::session::UiSession;
-use crate::ui::shell::{self, Here, Screen, ShellView};
+use crate::ui::shell::{self, Here, ShellView};
 
 /// Why it was not done. The wording of each is the template's.
 #[derive(Debug, Clone, PartialEq, Eq)]

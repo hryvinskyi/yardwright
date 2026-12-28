@@ -153,8 +153,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         }
         None => new_key()?,
     };
-    let Followed { pipeline, programs } =
-        follows.of(&detail.item, &checkout, &settings, ctx).await?;
+    let Followed { pipeline, programs } = follows.of(&detail, &checkout, &settings, ctx).await?;
     let by = if pipeline.is_feature() {
         String::new()
     } else {

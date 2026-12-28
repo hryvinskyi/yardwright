@@ -128,7 +128,7 @@ export function Meta({ card, control, runDetails, now }) {
  *   about: string,
  *   class: string,
  *   children: import('./kanban-parts.js').Children,
- * }} props `about` is the id of the element that says the rest of the card
+ * }} props `about` names the elements that say the rest of the card, by id
  */
 export const TitleLink = ({ card, kanban, row, about, class: drawn, children }) => h('a', {
   class: drawn,

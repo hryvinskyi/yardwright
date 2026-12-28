@@ -3,6 +3,8 @@
 //! `yw_ready` and `yw_items` read. The checks turn the plain values into what the client sends; the
 //! item keys they name are resolved by the caller.
 
+use std::collections::BTreeSet;
+
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 
@@ -11,6 +13,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::item::{
     Environment, ItemKey, LinkKind, Priority, QaResult, Reaches, Severity, Stage, Title,
 };
+use yw_domain::label::LabelName;
 use yw_domain::repo::RepoId;
 
 use super::{ItemKeyInput, invalid};
@@ -56,6 +59,17 @@ pub fn stages(field: &str, names: &[String]) -> Result<Vec<Stage>, Failure> {
         .collect()
 }
 
+/// The labels a list names, each checked.
+///
+/// # Errors
+/// A [`Failure`] naming `field` for a name no label can have.
+pub fn labels(field: &str, names: &[String]) -> Result<BTreeSet<LabelName>, Failure> {
+    names
+        .iter()
+        .map(|name| LabelName::parse(name).map_err(|error| invalid(field, &error.to_string())))
+        .collect()
+}
+
 /// The reason of a change, which every change gives.
 fn reason(text: &str) -> Result<String, Failure> {
     if text.trim().is_empty() {
@@ -91,6 +105,12 @@ pub struct EditInput {
     pub summary: Option<String>,
     /// The item it is part of, by local id or reference; `none` takes it out of what it is part of.
     pub parent: Option<ItemKeyInput>,
+    /// The project's labels it gets, by name; the others it has stay.
+    #[serde(default)]
+    pub add_labels: Vec<String>,
+    /// The labels it loses, by name.
+    #[serde(default)]
+    pub remove_labels: Vec<String>,
     /// Why you change it, in one line.
     pub reason: String,
 }
@@ -147,6 +167,8 @@ impl EditInput {
             work_type: listed(self.work_type.as_ref()),
             summary: self.summary.clone(),
             parent: None,
+            add_labels: labels("add_labels", &self.add_labels)?,
+            remove_labels: labels("remove_labels", &self.remove_labels)?,
             reason: reason(&self.reason)?,
         })
     }

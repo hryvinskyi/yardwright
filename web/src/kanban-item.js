@@ -5,6 +5,7 @@
  */
 
 import { area, branch, hold, linkedText, localPath, moment, person, pullRequest, subtaskCount, ticket } from './kanban-references.js';
+import { label } from './kanban-labels.js';
 import { runMachine, standing } from './kanban-runs.js';
 import { spending } from './kanban-spending.js';
 import { story } from './kanban-story.js';
@@ -149,6 +150,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {Holding} holding
  * @property {import('./kanban-references.js').Named | null} published its issue in the tracker
  * @property {readonly { label: string, value: string | null }[]} details
+ * @property {readonly import('./kanban-labels.js').Label[]} labels by name
  * @property {readonly import('./kanban-references.js').Area[]} areas
  * @property {import('./kanban-references.js').Person} createdBy
  * @property {string | null} trackerAuthor
@@ -341,6 +343,7 @@ export function parseItem(body) {
       const field = record(value, path);
       return { label: text(field.label, `${path}.label`), value: nullable(text)(field.value, `${path}.value`) };
     })(page.fields, '$.page.fields'),
+    labels: list(label)(page.labels, '$.page.labels'),
     areas: list(area)(page.areas, '$.page.areas'),
     createdBy: person(page.created_by, '$.page.created_by'),
     trackerAuthor: nullable(text)(page.tracker_author, '$.page.tracker_author'),

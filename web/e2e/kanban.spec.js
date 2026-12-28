@@ -337,14 +337,15 @@ test('an item like an open one is created once it is said how the two relate', a
   await form.getByLabel('Title').fill(TITLES.queued);
   await form.getByRole('button', { name: 'Create' }).click();
 
-  await expect(form.getByRole('alert')).toContainText('Say how it relates to each');
+  const told = form.getByRole('alert').filter({ hasText: 'Say how it relates to each' });
+  await expect(told).toBeVisible();
   const relation = form.getByRole('group', { name: 'Already open' }).getByLabel(TITLES.queued);
   await relation.selectOption('Follows it up');
   await form.getByRole('button', { name: 'Close' }).click();
   await page.keyboard.press('n');
   await expect(form.getByLabel('Title')).toHaveValue(TITLES.queued);
   await expect(relation).toHaveValue('follow_up');
-  await expect(form.getByRole('alert')).toHaveText('');
+  await expect(told).toHaveCount(0);
   await form.getByRole('button', { name: 'Create' }).click();
 
   await expect(form).toBeHidden();
@@ -558,7 +559,7 @@ test('the form of a new item opened again while it is on its way is locked, and 
   await form.getByLabel('Title').fill('Export orders as CSV');
   await againWhileSending();
   lose();
-  await expect(form.getByRole('alert')).toContainText('nothing is created twice');
+  await expect(form.getByRole('alert').filter({ hasText: 'nothing is created twice' })).toBeVisible();
   await expect(form.getByLabel('Title')).toBeEnabled();
 
   await page.unroute('**/ui/api/items');

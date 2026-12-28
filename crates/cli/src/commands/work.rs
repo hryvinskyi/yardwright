@@ -3,6 +3,7 @@
 
 pub mod branch;
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use time::OffsetDateTime;
@@ -15,6 +16,7 @@ use yw_client::api::{
 };
 use yw_domain::grant::GrantDecision;
 use yw_domain::ids::ItemId;
+use yw_domain::label::LabelName;
 use yw_domain::message::Body;
 use yw_domain::wide::WideReason;
 
@@ -125,6 +127,8 @@ pub async fn items(args: ItemsArgs, ctx: &Context) -> Result<(), Failure> {
             Some(parent) => Some(connection.resolve(parent).await?),
             None => None,
         },
+        labels: (!args.labels.is_empty())
+            .then(|| args.labels.into_iter().map(|given| given.0).collect()),
         holder: if args.mine {
             Some(connection.me.member.handle.clone())
         } else {
@@ -189,6 +193,7 @@ pub async fn new(args: NewArgs, ctx: &Context) -> Result<(), Failure> {
         priority: args.priority,
         repo: args.repo.clone(),
         parent,
+        labels: args.labels.iter().cloned().collect(),
         publish: args.publish,
         answers,
         ..NewItem::new(external_ref, title)
@@ -209,6 +214,9 @@ pub async fn new(args: NewArgs, ctx: &Context) -> Result<(), Failure> {
         if let Some(asked) = parent.filter(|_| !created.created) {
             text.push_str(&found_part_of(asked, created.parent));
         }
+        if !created.created {
+            text.push_str(&found_without(&item.labels, &created.labels));
+        }
         text
     });
     Ok(())
@@ -223,6 +231,18 @@ fn found_part_of(asked: ItemId, parent: Option<ItemId>) -> String {
         }
         None => format!(" It did not become part of #{asked}."),
     }
+}
+
+/// What a creation that found an item says of the labels it was asked to have and has not.
+fn found_without(asked: &BTreeSet<LabelName>, has: &BTreeSet<LabelName>) -> String {
+    let missing: Vec<&str> = asked.difference(has).map(LabelName::as_str).collect();
+    let (label, them) = match missing.len() {
+        0 => return String::new(),
+        1 => ("label", "it"),
+        _ => ("labels", "them"),
+    };
+    let missing = missing.join(", ");
+    format!(" It did not get the {label} {missing}: `yw edit --label` puts {them} on.")
 }
 
 /// The failure, with the similar open items it names listed and the command that answers them,
@@ -282,6 +302,9 @@ fn retry_command(args: &NewArgs, ids: &[String]) -> String {
     );
     flag("repo", args.repo.clone());
     flag("parent", args.parent.as_ref().map(ToString::to_string));
+    for label in &args.labels {
+        flag("label", Some(label.to_string()));
+    }
     if args.publish {
         words.push("--publish".to_owned());
     }
@@ -883,3 +906,6 @@ fn asked_text(asked: &GrantAsked) -> String {
         },
     }
 }
+
+#[cfg(test)]
+mod tests;

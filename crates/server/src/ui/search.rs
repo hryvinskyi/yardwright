@@ -24,10 +24,11 @@ use crate::error::ApiError;
 use crate::http::AppState;
 use crate::ui::links::{LinkContext, places};
 use crate::ui::render::html;
+use crate::ui::screen::Screen;
 use crate::ui::search::index::{Entry, Sources, entries};
 use crate::ui::search::rank::{Group, rank};
 use crate::ui::session::{PageSession, UiSession};
-use crate::ui::shell::{self, Here, Screen, ShellView};
+use crate::ui::shell::{self, Here, ShellView};
 use crate::ui::signed_page;
 
 /// How many hits of one kind the page lists.

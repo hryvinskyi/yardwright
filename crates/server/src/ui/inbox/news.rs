@@ -11,7 +11,7 @@ use crate::ui::inbox::query::ListQuery;
 use crate::ui::links::{PersonView, TicketView};
 use crate::ui::matching::matches;
 use crate::ui::moments::{Moment, moment};
-use crate::ui::shell::Screen;
+use crate::ui::screen::Screen;
 
 /// The news as the tab lists it.
 #[derive(Debug)]

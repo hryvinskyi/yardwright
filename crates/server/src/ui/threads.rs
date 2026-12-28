@@ -23,8 +23,8 @@ use crate::ui::conversation::{Draft, ReplyProblem};
 use crate::ui::inbox;
 use crate::ui::notice::{Problem, notice, refused};
 use crate::ui::render::see_other;
+use crate::ui::screen::Screen;
 use crate::ui::session::{PageSession, UiSession};
-use crate::ui::shell::Screen;
 use crate::ui::signed_page;
 use crate::ui::web_session::web_label;
 

@@ -39,6 +39,7 @@ use super::forge_rows::ForgeRows;
 use super::grants::{AskedGrantRows, GrantRows};
 use super::ingest_rows::TrackerIngestRows;
 use super::items::{ItemAggregateRows, ItemFacts, ItemRows};
+use super::labels::LabelRows;
 use super::members::{MemberRows, TokenRows, UiSessionRows};
 use super::news::NewsRows;
 use super::notes::NoteRows;
@@ -141,6 +142,7 @@ pub trait Tx:
     + ReportRows
     + SettingsRows
     + SavedTextRows
+    + LabelRows
     + UiSessionRows
     + TrackerTokenRows
     + TrackerActionRows

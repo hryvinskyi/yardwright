@@ -11,6 +11,7 @@ use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{ExternalRef, ItemState, ItemStatus, Listed, Severity, Stage};
+use yw_domain::label::LabelFilter;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::named::{NamedItem, Names};
@@ -49,6 +50,8 @@ pub struct ItemListQuery {
     pub published: Option<bool>,
     /// Only items that are part of this one. An item the project does not have has no part.
     pub parent: Option<ItemId>,
+    /// Only items told apart by their labels. A label the project does not have matches no item.
+    pub labels: Option<LabelFilter>,
 }
 
 /// An item as a list shows it.
@@ -140,6 +143,7 @@ impl ListItems {
                     .unwrap_or_default(),
             }),
             parent: query.parent,
+            labels: query.labels,
         };
         let size = page.size.get();
         let after = page.after.as_ref().map(QueueCursor::position);

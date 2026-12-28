@@ -211,6 +211,7 @@ mod contract {
     mod files;
     mod item_index;
     mod item_reads;
+    mod labels;
     mod moved_projects;
     mod news;
     mod notes;

@@ -16,7 +16,7 @@ use crate::support::{API_REMOTE, Setup, make_checkout, status, text};
 const WAIT: Duration = Duration::from_secs(30);
 
 /// The tools the server offers, by name.
-const TOOLS: [&str; 45] = [
+const TOOLS: [&str; 46] = [
     "yw_ack",
     "yw_ask_grant",
     "yw_check",
@@ -32,6 +32,7 @@ const TOOLS: [&str; 45] = [
     "yw_inbox",
     "yw_item",
     "yw_items",
+    "yw_labels",
     "yw_lift",
     "yw_link",
     "yw_move",

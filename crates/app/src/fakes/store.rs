@@ -27,6 +27,7 @@ use yw_domain::item::{
     EnvironmentName, EvidenceDigest, ExternalRef, FilePlace, Hold, HoldKind, ItemState, ItemStatus,
     Link, ModuleName, QaOutcome, Rank, Severity, Stage, Summary, WorkType,
 };
+use yw_domain::label::LabelName;
 use yw_domain::member::ExternalLogin;
 use yw_domain::message::{Ack, Importance, Recipients, SessionLabel, speaks_for};
 use yw_domain::notify::{ChannelKind, NotifySubject};
@@ -47,6 +48,7 @@ mod files;
 mod forge;
 mod index;
 mod ingest;
+mod labels;
 mod news;
 mod notes;
 mod outbox;
@@ -62,6 +64,7 @@ use files::StoredFile;
 use forge::ForgeState;
 use index::IndexState;
 use ingest::IngestState;
+use labels::LabelState;
 use news::NewsState;
 use outbox::OutboxState;
 use run_orders::RunOrdersState;
@@ -163,6 +166,7 @@ struct State {
     pruned_through: BTreeMap<ProjectId, EventId>,
     settings: BTreeMap<ProjectId, SettingsDocument>,
     saved_texts: SavedTextState,
+    labels: LabelState,
     hook_reports: BTreeMap<(ProjectId, ReportDay, MemberId, MachineId), (HostName, DayCounts)>,
     pr_states: BTreeMap<(ProjectId, PrRef), (bool, OffsetDateTime)>,
     ui_sessions: BTreeMap<TokenHash, InProject<UiSessionRecord>>,
@@ -184,6 +188,7 @@ struct ItemParts {
     work_type: Option<WorkType>,
     summary: Summary,
     parent: Option<ItemId>,
+    labels: BTreeSet<LabelName>,
     rank: Rank,
     holds: Vec<Hold>,
     stage: Stage,
@@ -204,6 +209,7 @@ impl ItemParts {
             work_type: None,
             summary: Summary::default(),
             parent: None,
+            labels: BTreeSet::new(),
             rank,
             holds: Vec::new(),
             stage: first_stage(status),
@@ -427,7 +433,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 54] = [
+        let checks: [(&'static str, bool); 55] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -692,6 +698,7 @@ impl State {
                 "a saved text",
                 self.saved_texts.keys().all(|(p, by, _)| member(*p, *by)),
             ),
+            ("a label", self.labels.keys().all(|(p, _)| project(p))),
             (
                 "a reaction",
                 self.reactions.iter().all(|(p, given)| {
@@ -728,6 +735,8 @@ impl State {
                 self.item_parts.iter().all(|((p, i), parts)| {
                     item(*p, *i)
                         && parts.parent.is_none_or(|parent| item(*p, parent))
+                        && (parts.labels.iter())
+                            .all(|label| self.labels.contains_key(&(*p, label.clone())))
                         && parts.holds.iter().all(|hold| member(*p, hold.set_by))
                         && parts.qa.iter().all(|outcome| member(*p, outcome.by))
                 }),
@@ -1266,6 +1275,7 @@ impl ItemAggregateRows for MemoryTx {
             work_type: parts.work_type,
             summary: parts.summary,
             parent: parts.parent,
+            labels: parts.labels,
             rank: parts.rank,
             holds: parts.holds,
             stage: parts.stage,
@@ -1289,6 +1299,7 @@ impl ItemAggregateRows for MemoryTx {
             parts.work_type = state.work_type.clone();
             parts.summary = state.summary.clone();
             parts.parent = state.parent;
+            parts.labels = state.labels.clone();
             parts.rank = state.rank.clone();
             parts.holds = state.holds.clone();
             parts.stage = state.stage;
@@ -1592,6 +1603,7 @@ impl ItemAggregateRows for MemoryTx {
                 && filter
                     .held
                     .is_none_or(|held| held != state.holds.is_empty())
+                && (filter.labels.as_ref()).is_none_or(|wanted| wanted.matches(&state.labels))
                 && filter.published.as_ref().is_none_or(|wanted| {
                     let published = state.external_ref.as_ref().is_some_and(|reference| {
                         let text = reference.to_string();
@@ -1758,6 +1770,19 @@ impl ItemFacts for MemoryTx {
         Ok(kept
             .flat_map(|e| e.kind.items().into_iter().map(|item| (item, e.at)))
             .filter(|(item, _)| items.contains(item))
+            .collect())
+    }
+
+    async fn labels_of(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, BTreeSet<LabelName>>> {
+        let of = |item: &ItemId| self.work.item_parts.get(&(project, *item));
+        Ok(items
+            .iter()
+            .filter_map(|item| Some((*item, of(item)?.labels.clone())))
+            .filter(|(_, labels)| !labels.is_empty())
             .collect())
     }
 

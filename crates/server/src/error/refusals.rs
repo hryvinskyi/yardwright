@@ -11,7 +11,10 @@ use time::format_description::well_known::Rfc3339;
 
 use yw_app::error::Duplicate;
 use yw_app::named::Refusal;
-use yw_app::{AppError, RunOrderRefused, RunPictureRefused, SavedTextRefused, TrackerTokenRefused};
+use yw_app::{
+    AppError, LabelRefused, RunOrderRefused, RunPictureRefused, SavedTextRefused,
+    TrackerTokenRefused,
+};
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
 use yw_domain::delivery::DeliveryRefused;
 use yw_domain::dependency::DependencyRefused;
@@ -23,6 +26,7 @@ use yw_domain::import::BatchRefused;
 use yw_domain::item::{
     AttachedFile, CreateRefused, FileRefused, ItemError, NoteRefused, ParentRefused,
 };
+use yw_domain::label::{LabellingRefused, MOST_LABELS};
 use yw_domain::message::{AckRefused, RecipientsError};
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::saved_text::MOST_TEXTS;
@@ -124,6 +128,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         )
         | AppError::RunWords(_)
         | AppError::SavedText(_)
+        | AppError::Label(LabelRefused::NameTaken { .. } | LabelRefused::Full)
         | AppError::RunNoteChanged
         | AppError::RunReviewChanged
         | AppError::RunMergePending
@@ -184,6 +189,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
             CreateRefused::UnlistedRepository { .. } | CreateRefused::RepositoryDiffers { .. },
         )
         | AppError::UnlistedRepository { .. }
+        | AppError::Label(LabelRefused::Unknown { .. } | LabelRefused::OnItem { .. })
         | AppError::BranchNamedTwice { .. }
         | AppError::RunOrder(RunOrderRefused::Key)
         | AppError::RunAnswerIncomplete
@@ -369,6 +375,7 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         AppError::File(FileRefused::Empty) => details.put("field", "body"),
         AppError::RunOrder(RunOrderRefused::Key) => details.put("field", "run"),
         AppError::SavedText(SavedTextRefused::Full) => details.put("limit", MOST_TEXTS),
+        AppError::Label(refused) => label_details(refused, &mut details),
         AppError::Area(AreaLookupError::Ambiguous { candidates, .. }) => {
             details.put("candidates", candidates);
         }
@@ -447,6 +454,27 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         _ => {}
     }
     details.0
+}
+
+/// What a refusal about labels names: the names there are, how many there may be, or the field of the
+/// request at fault.
+fn label_details(refused: &LabelRefused, details: &mut Details) {
+    match refused {
+        LabelRefused::NameTaken { .. } => {}
+        LabelRefused::Full => details.put("limit", MOST_LABELS),
+        LabelRefused::Unknown { name, labels } => {
+            details.put("label", name);
+            details.put("labels", labels);
+        }
+        LabelRefused::OnItem { refused, is_new } => {
+            let field = match (refused, is_new) {
+                (LabellingRefused::BothWays(_), _) => "remove_labels",
+                (LabellingRefused::TooMany, true) => "labels",
+                (LabellingRefused::TooMany, false) => "add_labels",
+            };
+            details.put("field", field);
+        }
+    }
 }
 
 /// A `details` object being filled.

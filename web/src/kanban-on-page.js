@@ -6,8 +6,8 @@
  */
 
 import { boardCommands } from './kanban-commands.js';
-import { pathOf, spotAt } from './kanban-filter.js';
 import { boardKeyGroup, boardKeys } from './kanban-keys.js';
+import { pathOf, spotAt } from './kanban-paths.js';
 import { useLayoutEffect } from './preact.js';
 
 /** @typedef {import('./kanban-card-parts.js').OpenMenu} OpenMenu */

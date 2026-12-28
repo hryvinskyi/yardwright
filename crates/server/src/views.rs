@@ -42,6 +42,7 @@ use crate::error::ApiError;
 
 pub mod files;
 pub mod items;
+pub mod labels;
 pub mod notify;
 pub mod slots;
 pub mod tracker;

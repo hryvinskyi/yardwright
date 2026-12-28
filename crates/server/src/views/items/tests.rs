@@ -73,6 +73,7 @@ fn answer(notes: Vec<NoteView>, evidence: Vec<EvidenceView>) -> ItemAnswer {
             module: None,
             environment: None,
             work_type: None,
+            labels: BTreeSet::new(),
             summary: Summary::default(),
             link: None,
             holds: Vec::new(),
@@ -208,6 +209,37 @@ fn what_an_item_holds_back_is_left_out_before_its_subtasks_and_those_before_what
         Some(30),
         "the count is of all of them"
     );
+}
+
+#[test]
+fn the_labels_stay_whole_also_in_an_answer_that_is_too_long_with_them() {
+    let long = |chars: usize| "\u{20000}".repeat(chars);
+    let names: Vec<String> = (10..30).map(|n| format!("{n}{}", long(38))).collect();
+    let mut fitted = answer(Vec::new(), evidence(1, 100));
+    fitted.item.title = Title::parse(&long(200)).unwrap();
+    fitted.context.summary = Summary::parse(&long(600)).unwrap();
+    fitted.context.parent = related(1).pop().map(|parent| RelatedView {
+        title: Title::parse(&long(200)).unwrap(),
+        ..parent
+    });
+    fitted.context.qa = Some(QaOutcomeView {
+        result: QaResult::Failed,
+        commit: None,
+        summary: QaSummary::parse(&long(280)).unwrap(),
+        needs_person: None,
+        hold: None,
+        by: handle("bob"),
+        at: datetime!(2026-03-02 09:00:00 UTC),
+        standing: QaStanding::Current,
+    });
+    fitted.context.labels = (names.iter())
+        .map(|name| LabelName::parse(name).unwrap())
+        .collect();
+    fitted.fit(ITEM_ANSWER_LIMIT);
+    assert!(size(&fitted) > ITEM_ANSWER_LIMIT, "{}", size(&fitted));
+    assert_eq!(fitted.context.evidence_left_out, 1);
+    let shown = fitted.context.labels.iter().map(LabelName::as_str);
+    assert!(shown.eq(names.iter().map(String::as_str)));
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! Creating a work item, or finding the one its reference or import key already names; a member's
 //! new work first answers how it relates to each open item similar to it.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use yw_domain::event::{EventKind, ItemCreated};
@@ -10,6 +11,7 @@ use yw_domain::item::{
     ChangeReason, ExternalRef, ItemRepository, ItemStatus, LinkKind, Listed, NameList, Priority,
     SendingKey, Severity, SimilarAnswer, Stage, Summary, Title, decide_create_item,
 };
+use yw_domain::label::LabelName;
 use yw_domain::member::ExternalLogin;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::settings::{ItemLists, ProjectSettings};
@@ -26,6 +28,7 @@ use crate::ports::{
 use crate::publishing::{Held, Hold, IssueState, OnTokenRefused, Plan, Publisher};
 use crate::records::{FollowedBy, ItemRecord, SourceKey};
 use crate::use_cases::common::existing_item;
+use crate::use_cases::labels::{Labelling, labelled};
 use crate::use_cases::link_items::record_link;
 use crate::use_cases::open_queue::OpenQueue;
 use crate::work::Work;
@@ -75,6 +78,8 @@ pub struct CreateItemInput {
     pub summary: Summary,
     /// The item it is part of.
     pub parent: Option<ItemId>,
+    /// Its labels, each one of the project's.
+    pub labels: BTreeSet<LabelName>,
     /// The key of the write that creates it: the item a key was given to is answered as it is, so a
     /// script run twice creates each item once. A script's key only an admin gives.
     pub import_key: Option<SourceKey>,
@@ -103,6 +108,7 @@ impl CreateItemInput {
             work_type: None,
             summary: Summary::default(),
             parent: None,
+            labels: BTreeSet::new(),
             import_key: None,
             repo: None,
             publish: false,
@@ -147,6 +153,8 @@ pub struct CreatedItem {
     pub outcome: CreateOutcome,
     /// The item it is part of: for one found rather than created, what it was part of before.
     pub parent: Option<ItemId>,
+    /// Its labels: for one found rather than created, those it had before.
+    pub labels: BTreeSet<LabelName>,
     /// The new item's issue, when the creation published it or filed its opening; `None` when
     /// the creation does not publish it, and for an item answered as it is.
     pub issue: Option<IssueState>,
@@ -258,7 +266,8 @@ impl CreateItem {
     /// [`AppError::UnlistedRepository`] for a repository the project does not list;
     /// [`AppError::Create`] for a person naming an unlisted repository by reference, or a
     /// reference naming another repository than the one asked for; [`AppError::Item`] for a
-    /// listed field naming what the project's list does not hold; [`crate::TrackerRefused`] when
+    /// listed field naming what the project's list does not hold; [`AppError::Label`] for a label the
+    /// project does not have, and for more than an item may have; [`crate::TrackerRefused`] when
     /// a member's item is published at once and they have no usable token or theirs is paused;
     /// [`AppError::NotFound`] for a parent the project has no item of; [`AppError::Store`] when the
     /// store fails.
@@ -303,6 +312,9 @@ impl CreateItem {
     ) -> Result<CreatedItem, AppError> {
         if matches!(input.similarity, SimilarityCheck::Skip(_)) {
             actor.require_admin()?;
+        }
+        if !input.labels.is_empty() {
+            actor.require_person()?;
         }
         if let Some(found) = self.found(actor, &input).await? {
             return Ok(found);
@@ -351,14 +363,8 @@ impl CreateItem {
         let Some(found) = existing(&mut work, input).await? else {
             return Ok(None);
         };
-        let parent = parent_of(&mut work, actor, found.id).await?;
-        let item = Names::load(&mut work).await?.item(found)?;
-        Ok(Some(CreatedItem {
-            item,
-            outcome: CreateOutcome::Existing,
-            parent,
-            issue: None,
-        }))
+        let found = as_it_is(&mut work, actor, found, CreateOutcome::Existing).await?;
+        Ok(Some(found))
     }
 
     /// The open items similar to `title`, most similar first, as the creator is asked about them.
@@ -405,13 +411,7 @@ impl CreateItem {
             .item(actor.project, item)
             .await?
             .ok_or(AppError::NotFound(Missing::Item(item)))?;
-        let parent = parent_of(&mut work, actor, item).await?;
-        Ok(CreatedItem {
-            item: Names::load(&mut work).await?.item(record)?,
-            outcome: CreateOutcome::Same,
-            parent,
-            issue: None,
-        })
+        as_it_is(&mut work, actor, record, CreateOutcome::Same).await
     }
 
     /// The member's token, read before anything is created, when the new item is a member's local
@@ -498,14 +498,7 @@ impl CreateItem {
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
         if let Some(found) = existing(&mut work, &input).await? {
-            let parent = parent_of(&mut work, actor, found.id).await?;
-            let item = Names::load(&mut work).await?.item(found)?;
-            return Ok(CreatedItem {
-                item,
-                outcome: CreateOutcome::Existing,
-                parent,
-                issue: None,
-            });
+            return as_it_is(&mut work, actor, found, CreateOutcome::Existing).await;
         }
         if let Some(parent) = input.parent {
             existing_item(&mut work, parent).await?;
@@ -517,6 +510,11 @@ impl CreateItem {
         let environment = listed(input.environment.as_deref(), lists)?;
         let work_type = listed(input.work_type.as_deref(), lists)?;
         let made_by_hand = input.external_ref.is_none() && !input.is_scripted();
+        let labelling = Labelling {
+            add: input.labels,
+            remove: BTreeSet::new(),
+        };
+        let labels = labelled(&mut work, None, &labelling).await?;
         let mut item = ItemRecord::new(
             ItemId(self.ids.next()),
             input.external_ref,
@@ -541,6 +539,7 @@ impl CreateItem {
         state.work_type = work_type;
         state.summary = input.summary;
         state.parent = input.parent;
+        state.labels = labels;
         work.save_item_state(actor.project, &state).await?;
         if let Some(key) = &input.import_key {
             work.set_item_import_key(actor.project, item.id, key)
@@ -611,6 +610,7 @@ impl CreateItem {
             item,
             outcome: CreateOutcome::Created,
             parent: input.parent,
+            labels: state.labels,
             issue,
         })
     }
@@ -682,14 +682,24 @@ async fn existing(
     }
 }
 
-/// The item that `item` is part of.
-async fn parent_of(
+/// The item a creation found and did not make, with what it is part of and its labels as they are.
+async fn as_it_is(
     work: &mut Work,
     actor: &Actor,
-    item: ItemId,
-) -> Result<Option<ItemId>, AppError> {
-    let state = work.item_state(actor.project, item).await?;
-    Ok(state.and_then(|state| state.parent))
+    found: ItemRecord,
+    outcome: CreateOutcome,
+) -> Result<CreatedItem, AppError> {
+    let state = work
+        .item_state(actor.project, found.id)
+        .await?
+        .ok_or(AppError::NotFound(Missing::Item(found.id)))?;
+    Ok(CreatedItem {
+        item: Names::load(work).await?.item(found)?,
+        outcome,
+        parent: state.parent,
+        labels: state.labels,
+        issue: None,
+    })
 }
 
 /// A name given for a listed field, as a name of its list.

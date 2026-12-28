@@ -37,8 +37,9 @@ use crate::ui::item::history::HistoryView;
 use crate::ui::item::view::{ItemPageView, Viewer};
 use crate::ui::links::{LinkContext, Place, places};
 use crate::ui::render::html;
+use crate::ui::screen::Screen;
 use crate::ui::session::PageSession;
-use crate::ui::shell::{self, Here, Screen, ShellView};
+use crate::ui::shell::{self, Here, ShellView};
 use crate::ui::signed_page;
 
 /// The most bytes of note text the page holds.
@@ -176,12 +177,15 @@ pub(in crate::ui) async fn show(
         handle: around.viewer,
         is_admin: actor.role.is_admin(),
     };
-    let view = ItemPageView::of(&context, held.claim.as_ref(), &viewer, &links, around.now);
+    let labels = state.app.labels.list(actor).await?;
+    let view = ItemPageView::of(&context, held.claim.as_ref(), &viewer, &links, around.now)
+        .with_labels(&context.state.labels, labels)
+        .with_history(history);
     Ok(Some(Shown {
         following: context.following,
         digest: context.digest()?,
         state: context.state,
-        view: view.with_history(history),
+        view,
     }))
 }
 

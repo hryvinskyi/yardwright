@@ -4,8 +4,10 @@
  * query, so a filtered board can be reloaded, shared and gone back to.
  */
 
+import { labelNamed } from './kanban-labels.js';
 import { COLUMNS_VIEW, layoutOf } from './kanban-list.js';
 import { needsViewer } from './kanban-next-steps.js';
+import { BOARD, pathOf, spotAt } from './kanban-paths.js';
 import { personOf } from './kanban-whose.js';
 
 /**
@@ -14,15 +16,17 @@ import { personOf } from './kanban-whose.js';
  * @property {string} who `me` for the viewer's cards, `needs` for those that wait for the viewer, or the
  *   handles of members with a comma between them, among which `nobody` stands for those nobody holds
  * @property {string} area `repository:area`
+ * @property {string} label names of labels with a comma between them, among which `none` stands for the
+ *   cards without any
  * @property {string} pri priorities, `0` to `4`, with a comma between them
- * @property {string} q words of a title, a number, an area or a person
+ * @property {string} q words of a title, a number, an area, a person or a label
  */
 
 /** @type {readonly (keyof Filter)[]} */
-const FIELDS = ['who', 'area', 'pri', 'q'];
+const FIELDS = ['who', 'area', 'label', 'pri', 'q'];
 
 /** @type {Readonly<Filter>} */
-export const NO_FILTER = Object.freeze({ who: '', area: '', pri: '', q: '' });
+export const NO_FILTER = Object.freeze({ who: '', area: '', label: '', pri: '', q: '' });
 
 /** @type {readonly (keyof import('./kanban-list.js').Layout)[]} */
 const LAYOUT_FIELDS = ['view', 'group', 'sort', 'way'];
@@ -30,80 +34,9 @@ const LAYOUT_FIELDS = ['view', 'group', 'sort', 'way'];
 /** The priorities there are, the soonest first. */
 export const PRIORITIES = Object.freeze(['0', '1', '2', '3', '4']);
 
-/** The board's own path. */
-const BOARD = '/ui/kanban';
-
-/** The path of an item's window, before its id. */
-const ITEMS = `${BOARD}/items/`;
-
-/** What follows the id of an item in the path of a run of it, of a helper of that run, or of another view of the run and a part of that. */
-const SESSION = /^([^/]+)(?:\/runs\/([^/]+)(?:\/agents\/([^/]+)|\/(changes|output)(?:\/([^/]+))?)?)?$/;
-
-/**
- * What of a run the window of an item shows: the steps of its own agent or of a helper of it; what the
- * run changed, from one `file` of that on where it names one; or what its programs printed, the `output`
- * of that number where it names one.
- * @typedef {{ run: string, helper: string | null, shows?: 'changes' | 'output', file?: string, output?: number }} Session
- */
-
-/**
- * What the window of an item shows: the item itself, or what a run of it did.
- * @typedef {{ item: number, session: Session | null }} Spot
- */
-
-/** @param {string | undefined} part of a path @returns {string | null} */
-function named(part) {
-  try {
-    return part === undefined ? null : decodeURIComponent(part);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * What an address says of the views of a run beside its steps.
- * @type {Readonly<Record<string, (part: string | null) => Pick<Session, 'shows' | 'file' | 'output'>>>}
- */
-const VIEWS = Object.freeze({
-  changes: (file) => ({ shows: 'changes', ...(file === null ? {} : { file }) }),
-  output: (part) => {
-    const output = Number(part);
-    return { shows: 'output', ...(Number.isSafeInteger(output) && output > 0 ? { output } : {}) };
-  },
-});
-
-/**
- * What the window that a path opens shows; `null` for any other path.
- * @param {string} path
- * @returns {Spot | null}
- */
-export function spotAt(path) {
-  const [, id, runPart, helperPart, view, part] = (path.startsWith(ITEMS) ? SESSION.exec(path.slice(ITEMS.length)) : null) ?? [];
-  const item = Number(id);
-  if (!Number.isSafeInteger(item) || item <= 0) {
-    return null;
-  }
-  const run = named(runPart);
-  const shown = view === undefined ? {} : VIEWS[view]?.(named(part));
-  return { item, session: run === null ? null : { run, helper: named(helperPart), ...shown } };
-}
-
-/**
- * The path of a window.
- * @param {Spot} spot
- * @returns {string}
- */
-export function pathOf({ item, session }) {
-  const own = session === null ? '' : `/runs/${encodeURIComponent(session.run)}`;
-  const helper = session === null || session.helper === null ? '' : `/agents/${encodeURIComponent(session.helper)}`;
-  const part = session?.file ?? session?.output;
-  const view = session?.shows === undefined ? '' : `/${session.shows}${part === undefined ? '' : `/${encodeURIComponent(part)}`}`;
-  return `${ITEMS}${item}${own}${helper}${view}`;
-}
-
 /**
  * What an address of the board shows: the filters, how the cards lie, and the window that is open.
- * @typedef {{ filter: Filter, layout: import('./kanban-list.js').Layout, spot: Spot | null }} Place
+ * @typedef {{ filter: Filter, layout: import('./kanban-list.js').Layout, spot: import('./kanban-paths.js').Spot | null }} Place
  */
 
 /**
@@ -114,6 +47,29 @@ export function pathOf({ item, session }) {
  */
 export const isAmong = (pri, one) => pri.split(',').includes(one);
 
+/** The names in a list of an address. @param {string} text @returns {readonly string[]} */
+const split = (text) => (text === '' ? [] : text.split(','));
+
+/**
+ * A list of names as an address says it: each once and in their order, and the one that stands for having
+ * none last.
+ * @param {readonly string[]} names
+ * @param {string} none
+ * @returns {string}
+ */
+function joined(names, none) {
+  const once = [...new Set(names.map((one) => one.trim()))].filter((one) => one !== '');
+  return [...once.filter((one) => one !== none).sort(), ...once.filter((one) => one === none)].join(',');
+}
+
+/**
+ * The names of a list once one of them was pressed: it joins the others, or leaves them.
+ * @param {readonly string[]} names
+ * @param {string} name
+ * @returns {readonly string[]}
+ */
+const turned = (names, name) => (names.includes(name) ? names.filter((one) => one !== name) : [...names, name]);
+
 /** What names no member, and stands alone: the viewer's cards, and those that wait for the viewer. */
 const ALONE = Object.freeze(['me', 'needs']);
 
@@ -121,20 +77,14 @@ const ALONE = Object.freeze(['me', 'needs']);
 export const NOBODY = 'nobody';
 
 /** The members a filter names, `nobody` among them. @param {string} who @returns {readonly string[]} */
-export const namesIn = (who) => (who === '' || ALONE.includes(who) ? [] : who.split(','));
+export const namesIn = (who) => (ALONE.includes(who) ? [] : split(who));
 
 /**
  * Whose cards a filter shows, as an address says it: each member once and by name, and `nobody` last.
  * @param {string} text
  * @returns {string}
  */
-function whoOf(text) {
-  if (ALONE.includes(text)) {
-    return text;
-  }
-  const names = [...new Set(text.split(',').map((one) => one.trim()))].filter((one) => one !== '' && !ALONE.includes(one));
-  return [...names.filter((one) => one !== NOBODY).sort(), ...names.filter((one) => one === NOBODY)].join(',');
-}
+const whoOf = (text) => (ALONE.includes(text) ? text : joined(split(text).filter((one) => !ALONE.includes(one.trim())), NOBODY));
 
 /**
  * Whose cards a filter shows once a member was pressed: they join the others, or leave them.
@@ -142,10 +92,21 @@ function whoOf(text) {
  * @param {string} name a member's handle, or `nobody`
  * @returns {string}
  */
-export function personPressed(who, name) {
-  const names = namesIn(who);
-  return whoOf((names.includes(name) ? names.filter((one) => one !== name) : [...names, name]).join(','));
-}
+export const personPressed = (who, name) => joined(turned(namesIn(who), name), NOBODY);
+
+/** What stands among the labels for the cards without any; no label can be called that. */
+export const UNLABELLED = 'none';
+
+/** The labels a filter names, `none` among them. @param {string} label @returns {readonly string[]} */
+export const labelsIn = (label) => split(label);
+
+/**
+ * The labels of a filter once one of them was pressed: it joins the others, or leaves them.
+ * @param {string} label
+ * @param {string} name a label's, or `none`
+ * @returns {string}
+ */
+export const labelPressed = (label, name) => joined(turned(labelsIn(label), name), UNLABELLED);
 
 /** The priorities that pass, as a filter names them. @param {(one: string) => boolean} pass */
 const priorities = (pass) => PRIORITIES.filter(pass).join(',');
@@ -158,7 +119,13 @@ export function placeOf(href) {
   const { pathname, searchParams } = new URL(href);
   const value = (/** @type {keyof Filter} */ field) => searchParams.get(field) ?? '';
   return {
-    filter: { who: whoOf(value('who')), area: value('area'), pri: priorities((one) => isAmong(value('pri'), one)), q: value('q') },
+    filter: {
+      who: whoOf(value('who')),
+      area: value('area'),
+      label: joined(split(value('label')).map(labelNamed), UNLABELLED),
+      pri: priorities((one) => isAmong(value('pri'), one)),
+      q: value('q'),
+    },
     layout: layoutOf((field) => searchParams.get(field) ?? ''),
     spot: spotAt(pathname),
   };
@@ -217,6 +184,27 @@ function belongsTo(card, who) {
 }
 
 /**
+ * Whether a card has one of the labels the filter names, or none where the filter names that.
+ * @param {import('./kanban-cards.js').Card} card
+ * @param {string} label
+ * @returns {boolean}
+ */
+function isLabelled({ labels }, label) {
+  const names = labelsIn(label);
+  return labels.length === 0 ? names.includes(UNLABELLED) : labels.some(({ name }) => names.includes(name));
+}
+
+/** What a person can find a card by. @param {import('./kanban-cards.js').Card} card @returns {readonly string[]} */
+const wordsOf = (card) => [
+  `#${card.id}`,
+  card.ticket.label,
+  card.title,
+  personOf(card)?.handle ?? '',
+  ...card.areas.map((area) => area.full),
+  ...card.labels.map(({ name }) => name),
+];
+
+/**
  * The cards a filter lets through, in their order.
  * @param {readonly import('./kanban-cards.js').Card[]} cards
  * @param {Filter} filter
@@ -227,7 +215,7 @@ export function filtered(cards, filter) {
   return cards.filter((card) =>
     (filter.who === '' || belongsTo(card, filter.who))
     && (filter.area === '' || card.areas.some((area) => area.full === filter.area))
+    && (filter.label === '' || isLabelled(card, filter.label))
     && (filter.pri === '' || isAmong(filter.pri, String(card.priority)))
-    && (words === '' || [`#${card.id}`, card.ticket.label, card.title, personOf(card)?.handle ?? '', ...card.areas.map((area) => area.full)]
-      .some((text) => text.toLowerCase().includes(words))));
+    && (words === '' || wordsOf(card).some((text) => text.toLowerCase().includes(words))));
 }

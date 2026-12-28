@@ -340,6 +340,53 @@ async fn the_board_tells_the_viewers_work_from_another_members_and_what_was_comp
 }
 
 #[tokio::test]
+async fn the_cards_a_window_and_the_page_of_an_item_name_its_labels_and_the_board_their_colours() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    for (name, colour) in [("ui", "teal"), ("bug", "red"), ("docs", "blue")] {
+        let label = json!({"name": name, "colour": colour});
+        desk.change(Method::PUT, "/ui/api/labels", Some(label))
+            .await;
+    }
+    let free = json!({"title": "Export totals", "labels": ["ui", "bug"]});
+    let free = desk.change(Method::POST, "/ui/api/items", Some(free)).await;
+    let free = free["item"]["id"].as_u64().unwrap();
+    let held = world.item(&desk.alice, None, "Search is slow").await;
+    let session = world.session(&desk.bob, "laptop").await;
+    claim(world, &desk.bob, session, held, json!([])).await;
+    let docs = json!({"add_labels": ["docs"], "reason": "the guide says otherwise"});
+    let path = format!("/ui/api/items/{held}");
+    desk.change(Method::PATCH, &path, Some(docs)).await;
+
+    let board = desk.board().await;
+    assert_eq!(
+        board["forms"]["labels"],
+        json!([
+            {"name": "bug", "colour": "red", "items": 1},
+            {"name": "docs", "colour": "blue", "items": 1},
+            {"name": "ui", "colour": "teal", "items": 1},
+        ])
+    );
+    let labels = |item| card(&board, item).unwrap()["labels"].clone();
+    assert_eq!(labels(free), json!(["bug", "ui"]));
+    assert_eq!(labels(held), json!(["docs"]));
+    let window = format!("/ui/api/kanban/items/{free}");
+    let window = desk.change(Method::GET, &window, None).await;
+    assert_eq!(
+        window["page"]["labels"],
+        json!([{"name": "bug", "colour": "red"}, {"name": "ui", "colour": "teal"}])
+    );
+    let page = desk.browser.get(world, &format!("/ui/items/{free}")).await;
+    assert!(
+        page.text.contains(
+            r#"<dt>Labels</dt><dd><span class="lbl lc-red">bug</span><span class="lbl lc-teal">ui</span></dd>"#
+        ),
+        "{}",
+        page.text
+    );
+}
+
+#[tokio::test]
 async fn a_teammates_run_moves_the_card_and_why_it_stopped_where_it_works_and_what_it_took_is_theirs()
  {
     let desk = Desk::new().await;

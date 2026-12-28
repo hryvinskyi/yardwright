@@ -7,9 +7,9 @@
 import { plural } from './amount-text.js';
 import { tending } from './kanban-control.js';
 import { orderOn } from './kanban-orders.js';
-import { pathOf } from './kanban-filter.js';
 import { OrderView } from './kanban-order-view.js';
 import { Anchor, Block, RunLine, When } from './kanban-parts.js';
+import { pathOf } from './kanban-paths.js';
 import { hasAgentAtWork, isAtWork, isHeldUp, isLeftLying } from './kanban-runs.js';
 import { newestStory } from './kanban-story.js';
 import { FoldedStory } from './kanban-story-view.js';

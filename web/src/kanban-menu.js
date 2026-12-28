@@ -6,11 +6,11 @@
  */
 
 import { COLUMNS } from './kanban-columns.js';
-import { pathOf } from './kanban-filter.js';
 import { DROP_IT, planMove } from './kanban-moves.js';
 import { copyPick, partOfPick } from './kanban-new-item.js';
 import { nextSteps } from './kanban-next-steps.js';
 import { Icon } from './kanban-parts.js';
+import { pathOf } from './kanban-paths.js';
 import { ownRun } from './kanban-whose.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
 
@@ -36,7 +36,7 @@ const GAP = 8;
  * @property {(() => void) | null} showMoves turns the menu into the one of the places it can go; `null`
  *   where no menu can open
  * @property {string | null} movesKey the key that shows those places too; `null` while it does something else
- * @property {(item: number, session?: import('./kanban-filter.js').Session | null) => void} copyLink of an
+ * @property {(item: number, session?: import('./kanban-paths.js').Session | null) => void} copyLink of an
  *   item's window
  */
 

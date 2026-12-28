@@ -13,7 +13,7 @@ import { RemoveFile } from './kanban-files.js';
 import { FormDialog } from './kanban-form-dialog.js';
 import { Why } from './kanban-form-parts.js';
 import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
-import { newItem } from './kanban-new-form.js';
+import { useNewItem } from './kanban-new-form.js';
 import { titleOfNew } from './kanban-new-item.js';
 import { HoldItem, LiftHold, Reorder } from './kanban-queue-forms.js';
 import { apart, unlink, useLink, usePartOf, useWait, waitNoMore } from './kanban-relation-forms.js';
@@ -31,6 +31,7 @@ import { h, useRef, useState } from './preact.js';
 /**
  * What the body of a dialog is drawn from.
  * @typedef {object} BodyProps
+ * @property {import('./kanban-store.js').Kanban} kanban
  * @property {Board} board
  * @property {number | null} id of the item it is about; none for a new one
  * @property {Card | null} card its card; none when the board does not show it
@@ -88,11 +89,11 @@ const explained = (words) => () => [words === undefined ? null : h('p', { class:
  * @property {(props: BodyProps) => Fields} useFields a hook, called on every draw of its dialog
  */
 
-/** The requests that open a dialog. @typedef {Exclude<Ask, 'edit' | 'note' | 'edit-note' | 'react' | 'follow' | 'unfollow' | 'withdraw' | 'tell' | 'untell' | 'remark'>} Asking */
+/** The requests that open a dialog. @typedef {Exclude<Ask, 'edit' | 'note' | 'edit-note' | 'react' | 'follow' | 'unfollow' | 'label' | 'make-label' | 'withdraw' | 'tell' | 'untell' | 'remark'>} Asking */
 
 /** @type {Readonly<Record<Asking, Dialog>>} */
 const DIALOGS = Object.freeze({
-  new: { title: (_, pick, cards) => titleOfNew(pick, cards), send: 'Create', wide: true, keeps: true, attaches: true, useFields: newItem },
+  new: { title: (_, pick, cards) => titleOfNew(pick, cards), send: 'Create', wide: true, keeps: true, attaches: true, useFields: useNewItem },
   claim: { title: (label) => `Claim ${label}`, send: 'Claim', useFields: useClaim },
   stop: { title: (label) => `Stop the run of ${label}`, send: 'Stop the run', ends: true, useFields: aboutRun('stop') },
   resume: { title: (label) => `Have the run of ${label} go on`, send: 'Have it go on', useFields: aboutRun('resume') },
@@ -159,7 +160,7 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, ask
   const [draft] = useState(() => kanban.draft(ask, id, pick));
   const { busy, waits, why, left, similar, onTyped, onSubmit } = useSending({ kanban, ask, subject, pick });
   const attaching = kanban.attaching(ask, id, pick);
-  const { fields, stops, title = card?.title } = dialog.useFields({ board, id, card, item, pick, control, looked, brief, draft, similar, attaching });
+  const { fields, stops, title = card?.title } = dialog.useFields({ kanban, board, id, card, item, pick, control, looked, brief, draft, similar, attaching });
   const { over, takes } = useDropZone(dialog.attaches === true ? attaching : null);
 
   /** Keeps what the form says now; the locked fields of a request on its way say nothing. */

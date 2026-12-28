@@ -485,5 +485,12 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             item: ITEM,
             reference: ExternalRef::parse("gh:acme/widgets#42").unwrap(),
         }),
+        EventKind::LabelChanged(LabelChanged {
+            by: ALICE,
+            label: LabelName::parse("defect").unwrap(),
+            change: LabelChange::Renamed {
+                before: LabelName::parse("bug").unwrap(),
+            },
+        }),
     ]
 }

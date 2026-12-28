@@ -17,6 +17,7 @@ use yw_domain::claim::Claim;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, MemberId};
 use yw_domain::item::{Hold, ItemState, Stage};
+use yw_domain::label::LabelName;
 use yw_domain::review::ClaimState;
 use yw_domain::run::changes::ChangesTally;
 use yw_domain::run::listener::RunMachine;
@@ -101,6 +102,8 @@ pub(super) struct Card {
     pub ticket: TicketView,
     /// Its title.
     pub title: String,
+    /// Its labels, by name; the board's forms have their colours.
+    pub labels: BTreeSet<LabelName>,
     /// How soon it should be done, 0 to 4; lower is sooner.
     pub priority: u8,
     /// Its place in the queue, whoever holds it: the smaller is sooner.
@@ -474,6 +477,7 @@ fn open_card(item: &ItemRecord, column: Column, reading: &Reading<'_>) -> Card {
         id: item.id,
         ticket: TicketView::of(item.id, item.external_ref.as_ref(), reading.links),
         title: item.title.as_str().to_owned(),
+        labels: report.map_or_else(BTreeSet::new, |report| report.labels.clone()),
         priority: item.priority.get(),
         place: reading
             .places

@@ -46,8 +46,9 @@ use crate::ui::kanban::runs::RunView;
 use crate::ui::links::{LinkContext, Place, places};
 use crate::ui::queue::listing::listed;
 use crate::ui::render::html;
+use crate::ui::screen::Screen;
 use crate::ui::session::{PageSession, UiSession};
-use crate::ui::shell::{self, Here, Screen, ShellView};
+use crate::ui::shell::{self, Here, ShellView};
 use crate::ui::signed_page;
 use crate::views::reply;
 
@@ -215,6 +216,7 @@ pub async fn board(
     let answered = state.app.answered_items.among(&actor, &runs).await?;
     let subtasks = state.app.subtasks.execute(&actor, &shown).await?;
     let reports = state.app.item_reports.on_items(&actor, &shown).await?;
+    let labels = state.app.labels.list(&actor).await?;
     let links = LinkContext::new(
         me.settings.clone(),
         state.ref_schemes.clone(),
@@ -246,7 +248,7 @@ pub async fn board(
         writable: me.project.moved.is_none(),
         history_days: HISTORY.whole_days(),
         history_cut,
-        forms: Forms::of(&me.settings),
+        forms: Forms::of(&me.settings, labels),
         taken: taken(&status, &me.member.handle, &links),
         cards,
         me: me.member.handle,

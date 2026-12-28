@@ -22,6 +22,7 @@ pub mod ids;
 pub mod import;
 pub mod integration;
 pub mod item;
+pub mod label;
 pub mod member;
 pub mod message;
 pub mod news;

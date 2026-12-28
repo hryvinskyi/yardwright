@@ -22,8 +22,9 @@ use crate::ui::inbox::query::{ListQuery, RawQuery};
 use crate::ui::inbox::summary::waiting_grants;
 use crate::ui::notice::{Problem, notice, refused};
 use crate::ui::render::see_other;
+use crate::ui::screen::Screen;
 use crate::ui::session::{PageSession, UiSession};
-use crate::ui::shell::{self, Here, Screen};
+use crate::ui::shell::{self, Here};
 use crate::ui::signed_page;
 
 /// The fields of the form: the `tab` that was shown, the text `q` it was narrowed to, the

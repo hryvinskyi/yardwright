@@ -25,7 +25,7 @@ export function TogetherBar({ kanban, state }) {
     none ? null : h(
       'div',
       { class: 'acts', role: 'group', 'aria-label': 'Marked cards' },
-      offered(cards).map(({ act, count }) => h(
+      offered(state).map(({ act, count }) => h(
         'button',
         { key: act.id, type: 'button', class: 'btn', onClick: () => kanban.startTogether(act.id) },
         act.label,

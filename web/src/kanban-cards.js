@@ -7,6 +7,7 @@
 
 import { area, hold, moment, person, subtaskCount, ticket } from './kanban-references.js';
 import { tally } from './kanban-changes.js';
+import { coloured, projectLabel } from './kanban-labels.js';
 import { pull } from './kanban-pulls.js';
 import { qa } from './kanban-qa.js';
 import { runMachine, standing } from './kanban-runs.js';
@@ -67,6 +68,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {number} id
  * @property {import('./kanban-references.js').Named} ticket
  * @property {string} title
+ * @property {readonly import('./kanban-labels.js').Label[]} labels by name
  * @property {number} priority 0 to 4; lower is sooner
  * @property {number} place its place in the queue, whoever holds it: the smaller is sooner
  * @property {Date} created
@@ -103,6 +105,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {readonly string[]} severities
  * @property {readonly string[]} repositories
  * @property {readonly string[]} areas each `repository:area`
+ * @property {readonly import('./kanban-labels.js').ProjectLabel[]} labels by name
  * @property {Tracker | null} tracker the tracker the project writes to
  */
 
@@ -195,13 +198,18 @@ const parentTag = (value, path) => {
   return { id: id(raw.id, `${path}.id`), ticket: ticket(raw.ticket, `${path}.ticket`), title: text(raw.title, `${path}.title`) };
 };
 
-/** @type {import('./shape.js').Parse<Card>} */
-const card = (value, path) => {
+/**
+ * A card; the answer names its labels, and the project says their colours.
+ * @param {readonly import('./kanban-labels.js').Label[]} labels the project's
+ * @returns {import('./shape.js').Parse<Card>}
+ */
+const card = (labels) => (value, path) => {
   const raw = record(value, path);
   return {
     id: id(raw.id, `${path}.id`),
     ticket: ticket(raw.ticket, `${path}.ticket`),
     title: text(raw.title, `${path}.title`),
+    labels: coloured(list(text)(raw.labels, `${path}.labels`), labels),
     priority: count(raw.priority, `${path}.priority`),
     place: count(raw.place, `${path}.place`),
     created: moment(raw.created, `${path}.created`),
@@ -258,6 +266,7 @@ const choices = (value, path) => {
     severities: names('severities'),
     repositories: names('repositories'),
     areas: names('areas'),
+    labels: list(projectLabel)(raw.labels, `${path}.labels`),
     tracker: nullable(tracker)(raw.tracker, `${path}.tracker`),
   };
 };
@@ -270,13 +279,14 @@ const choices = (value, path) => {
  */
 export function parseBoard(body) {
   const raw = record(body, '$');
+  const forms = choices(raw.forms, '$.forms');
   return {
     me: text(raw.me, '$.me'),
     writable: flag(raw.writable, '$.writable'),
     historyDays: count(raw.history_days, '$.history_days'),
     historyCut: flag(raw.history_cut, '$.history_cut'),
-    choices: choices(raw.forms, '$.forms'),
+    choices: forms,
     taken: list(takenArea)(raw.taken, '$.taken'),
-    cards: list(card)(raw.cards, '$.cards'),
+    cards: list(card(forms.labels))(raw.cards, '$.cards'),
   };
 }

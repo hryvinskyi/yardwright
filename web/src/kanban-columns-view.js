@@ -10,6 +10,7 @@ import { queuePlace } from './kanban-columns.js';
 import { planMove } from './kanban-moves.js';
 import { needsViewer } from './kanban-next-steps.js';
 import { hiddenHere } from './kanban-hidden-parts.js';
+import { CardLabels } from './kanban-label-view.js';
 import { AreaTag, Icon, Priority, Reference } from './kanban-parts.js';
 import { TO_CHOOSE } from './kanban-queue-forms.js';
 import { h, useState } from './preact.js';
@@ -68,6 +69,7 @@ function CardView({ card, drag, setDrag, ...drawing }) {
     h(
       'div',
       { class: 'card__meta', id: about },
+      h(CardLabels, { labels: card.labels }),
       h(Meta, { card, ...drawing }),
       h(PartOf, { parent: card.parent, open: kanban.open }),
       card.claim === null && card.done === null ? card.areas.slice(0, CARD_AREAS).map((area) => h(AreaTag, { key: area.full, area })) : null,

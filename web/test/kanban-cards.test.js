@@ -5,7 +5,7 @@ import { parseBoard } from '../src/kanban-cards.js';
 import { ContractError } from '../src/shape.js';
 
 const FORMS = {
-  modules: [], environments: [], work_types: [], severities: [], repositories: [], areas: [], tracker: null,
+  modules: [], environments: [], work_types: [], severities: [], repositories: [], areas: [], labels: [{ name: 'bug', colour: 'red', items: 2 }], tracker: null,
 };
 
 /** @param {Record<string, unknown>} over */
@@ -20,6 +20,7 @@ const body = (over) => ({
     id: 7,
     ticket: { label: '#7', title: '#7', main: { href: '/ui/kanban/items/7', outside: false }, out: null, out_name: '' },
     title: 'Round the totals',
+    labels: [],
     priority: 2,
     place: 0,
     created: { iso: '2026-03-01T08:00:00Z' },
@@ -37,6 +38,11 @@ const body = (over) => ({
     pulls: [],
     ...over,
   }],
+});
+
+test('a label of a card has the colour the project gave it, and is gray once the project has it no more', () => {
+  const [card] = parseBoard(body({ labels: ['bug', 'old'] })).cards;
+  assert.deepEqual(card?.labels, [{ name: 'bug', colour: 'red' }, { name: 'old', colour: 'gray' }]);
 });
 
 test('an answer of another shape is refused, naming where it differs', () => {

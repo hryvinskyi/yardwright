@@ -111,7 +111,7 @@ impl ListedRow {
     fn write(&self, rest: &str, out: &mut String) {
         let items = self.label.as_ref().map_or_else(
             || rest.to_owned(),
-            |label| format!("an issue labelled '{label}'"),
+            |label| format!("an item labelled '{label}'"),
         );
         let unfit = self.unfit.as_ref().map_or_else(String::new, |unfit| {
             format!(", which cannot be used: {unfit}")

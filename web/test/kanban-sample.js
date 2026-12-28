@@ -8,6 +8,11 @@ export const bob = { handle: 'bob', initials: 'BO', colour: 2, href: '/ui/claims
 
 export const billing = { label: 'billing', full: 'api:billing', href: '/ui/areas/api:billing' };
 
+/** Two labels of the project. @type {import('../src/kanban-labels.js').Label} */
+export const bug = { name: 'bug', colour: 'red' };
+/** @type {import('../src/kanban-labels.js').Label} */
+export const ui = { name: 'ui', colour: 'teal' };
+
 /** @param {number} id */
 export const ticket = (id) => ({ label: `#${id}`, title: `#${id}`, main: inside(`/ui/kanban/items/${id}`), out: null });
 
@@ -19,6 +24,7 @@ export const card = (over = {}) => ({
   id: 7,
   ticket: ticket(over.id ?? 7),
   title: 'Round the totals',
+  labels: [],
   priority: 2,
   place: 0,
   created: new Date('2026-03-01T08:00:00Z'),
@@ -139,7 +145,7 @@ export const board = (cards) => ({
   historyDays: 14,
   historyCut: false,
   choices: {
-    modules: [], environments: [], workTypes: [], severities: [], repositories: ['api'], areas: ['api:billing'], tracker: null,
+    modules: [], environments: [], workTypes: [], severities: [], repositories: ['api'], areas: ['api:billing'], labels: [], tracker: null,
   },
   taken: [],
   cards,
@@ -157,6 +163,7 @@ export const item = (over = {}) => ({
   holding: { kind: 'words', words: 'Nobody' },
   published: null,
   details: [],
+  labels: [],
   areas: [],
   files: [],
   createdBy: alice,

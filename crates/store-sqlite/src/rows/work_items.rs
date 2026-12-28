@@ -1,26 +1,24 @@
-//! Work items as their aggregate holds them: fields, rank, stage and holds, the links, evidence and
-//! history written on them, and what is computed about them.
+//! Work items as their aggregate holds them: fields, rank, stage and holds, and the links, evidence and
+//! history written on them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
-use time::OffsetDateTime;
 
-use yw_app::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, ReportedPr, pull_requests};
-use yw_app::ports::{ItemAggregateRows, ItemFacts, StoreError, StoreResult};
+use yw_app::ports::{ItemAggregateRows, StoreError, StoreResult};
 use yw_app::records::{GivenEvidence, KeptQa, QueueFilter, QueuePosition, QueuedItem, SourceKey};
-use yw_domain::event::{Event, EventKind};
+use yw_domain::event::Event;
 use yw_domain::ids::{EventId, HoldId, ItemId, MemberId, ProjectId};
 use yw_domain::item::{
     Evidence, EvidenceDigest, ExternalRef, Hold, HoldText, ItemState, Link, LinkKind, Priority,
     QaOutcome, Rank, Stage,
 };
-use yw_domain::review::PrRef;
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, name, nanos};
 use crate::rows::events::event;
+use crate::rows::item_facts::item_ids;
 use crate::rows::items::{QUEUE, STATE, qa_columns, qa_outcome, state};
 
 fn hold(row: &SqliteRow) -> StoreResult<Hold> {
@@ -200,6 +198,26 @@ impl ItemAggregateRows for SqliteTx {
             )
             .await?;
         }
+        self.run(
+            sqlx::query(
+                "DELETE FROM item_labels WHERE project_id = ?1 AND item_id = ?2 \
+                 AND label NOT IN (SELECT value FROM json_each(?3))",
+            )
+            .bind(project)
+            .bind(id)
+            .bind(json(&item.labels)?),
+        )
+        .await?;
+        self.run(
+            sqlx::query(
+                "INSERT INTO item_labels (project_id, item_id, label) \
+                 SELECT ?1, ?2, value FROM json_each(?3) WHERE true ON CONFLICT DO NOTHING",
+            )
+            .bind(project)
+            .bind(id)
+            .bind(json(&item.labels)?),
+        )
+        .await?;
         if let Some(outcome) = &item.qa {
             self.save_qa(project, id, outcome).await?;
         }
@@ -491,6 +509,10 @@ impl ItemAggregateRows for SqliteTx {
             Some(wanted) => Some((json(&wanted.prefixes)?, i64::from(wanted.published))),
             None => None,
         };
+        let labels = match &filter.labels {
+            Some(wanted) => Some((json(&wanted.any)?, i64::from(wanted.none))),
+            None => None,
+        };
         let statement = sqlx::query(QUEUE)
             .bind(project)
             .bind(stages)
@@ -503,7 +525,9 @@ impl ItemAggregateRows for SqliteTx {
             .bind(i64::try_from(limit).unwrap_or(i64::MAX))
             .bind(published.as_ref().map(|(prefixes, _)| prefixes.clone()))
             .bind(published.map(|(_, wanted)| wanted))
-            .bind(filter.parent.map(|parent| int(parent.get())).transpose()?);
+            .bind(filter.parent.map(|parent| int(parent.get())).transpose()?)
+            .bind(labels.as_ref().map(|(any, _)| any.clone()))
+            .bind(labels.map(|(_, none)| none));
         let rows = self.all(statement).await?;
         let mut states = Vec::with_capacity(rows.len());
         for row in &rows {
@@ -641,91 +665,6 @@ impl ItemAggregateRows for SqliteTx {
     }
 }
 
-#[async_trait]
-impl ItemFacts for SqliteTx {
-    async fn pull_requests_of(
-        &mut self,
-        project: ProjectId,
-        items: &BTreeSet<ItemId>,
-    ) -> StoreResult<BTreeMap<ItemId, Vec<ReportedPr>>> {
-        let statement = sqlx::query(
-            "SELECT x.item_id, e.id, e.project_id, e.kind, e.payload, e.at \
-             FROM event_items x JOIN events e ON e.id = x.event_id \
-             WHERE x.project_id = ?1 AND x.item_id IN (SELECT value FROM json_each(?2)) \
-             AND e.kind IN (SELECT value FROM json_each(?3)) ORDER BY x.event_id",
-        )
-        .bind(int(project.get())?)
-        .bind(item_ids(items)?)
-        .bind(json(&PULL_REQUEST_EVENTS)?);
-        let mut kinds: BTreeMap<ItemId, Vec<EventKind>> = BTreeMap::new();
-        for row in &self.all(statement).await? {
-            let item = ItemId(Fields::of(row, "event_items").number("item_id")?);
-            kinds.entry(item).or_default().push(event(row)?.kind);
-        }
-        Ok(kinds
-            .into_iter()
-            .map(|(item, kinds)| (item, pull_requests(&kinds)))
-            .filter(|(_, reported)| !reported.is_empty())
-            .collect())
-    }
-
-    async fn last_changes_of(
-        &mut self,
-        project: ProjectId,
-        items: &BTreeSet<ItemId>,
-    ) -> StoreResult<BTreeMap<ItemId, OffsetDateTime>> {
-        let statement = sqlx::query(
-            "SELECT i.value AS item_id, (SELECT e.at FROM event_items x \
-             JOIN events e ON e.id = x.event_id \
-             WHERE x.project_id = ?1 AND x.item_id = i.value AND e.kept = 1 \
-             ORDER BY x.event_id DESC LIMIT 1) AS at FROM json_each(?2) i",
-        )
-        .bind(int(project.get())?)
-        .bind(item_ids(items)?);
-        let mut changes = BTreeMap::new();
-        for row in &self.all(statement).await? {
-            let fields = Fields::of(row, "event_items");
-            if let Some(at) = fields.opt_time("at")? {
-                changes.insert(ItemId(fields.number("item_id")?), at);
-            }
-        }
-        Ok(changes)
-    }
-
-    async fn is_an_items_pull(&mut self, project: ProjectId, pr: &PrRef) -> StoreResult<bool> {
-        let statement = sqlx::query(
-            "SELECT id, project_id, kind, payload, at FROM events \
-             WHERE project_id = ?1 AND kind IN (SELECT value FROM json_each(?2)) \
-             AND instr(payload, ?3) > 0",
-        )
-        .bind(int(project.get())?)
-        .bind(json(&PULL_REQUEST_EVENTS)?)
-        .bind(json(pr)?);
-        let mut named = BTreeSet::new();
-        for row in &self.all(statement).await? {
-            named.extend(event(row)?.kind.items());
-        }
-        let reported = self.pull_requests_of(project, &named).await?;
-        Ok(reported.values().flatten().any(|pull| pull.pr == *pr))
-    }
-
-    async fn computed_links(
-        &mut self,
-        project: ProjectId,
-        item: ItemId,
-    ) -> StoreResult<ComputedLinks> {
-        let pull_requests = self
-            .pull_requests_of(project, &BTreeSet::from([item]))
-            .await?
-            .remove(&item)
-            .unwrap_or_default();
-        Ok(ComputedLinks {
-            pull_requests,
-            footprints: self.footprints_of(project, item).await?,
-        })
-    }
-}
-
 impl SqliteTx {
     /// The links between two items, either way round.
     async fn links_between(
@@ -745,12 +684,6 @@ impl SqliteTx {
         .bind(int(b.get())?);
         self.all(statement).await?.iter().map(link).collect()
     }
-}
-
-/// The ids of these items as a statement takes a list of them.
-fn item_ids(items: &BTreeSet<ItemId>) -> StoreResult<String> {
-    let ids = items.iter().map(|id| int(id.get()));
-    json(&ids.collect::<StoreResult<Vec<i64>>>()?)
 }
 
 /// The item ids a query read, in its order.

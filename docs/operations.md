@@ -805,7 +805,7 @@ checkpointed.
 | Record | Kept |
 |---|---|
 | A conversation and its messages | 180 days after its last message; while it is about a work item that is still open (not done, not dropped), as long as the item is; while it carries an escalation no arbiter has settled, until one does. The link from a claim to its conversation goes with its conversation |
-| An event of an item's history, kept for good: `item_created`, `item_updated`, `item_changed`, `item_moved`, `hold_set`, `hold_lifted`, `note_added`, `note_changed`, `note_removed`, `file_attached`, `file_removed`, `linked`, `unlinked`, `item_dropped`, `stage_changed`, `evidence_given`, `qa_told`, `item_published`, `dependency_added`, `dependency_removed`, and of a claim `claimed`, `taken_over`, `released`, `released_stale`, `force_released`, `completed`, `completed_by_merge`, `completed_by_close`, `review_started`, `review_ended`, `item_reopened`, `areas_handed_on`, and of a pull request `pr_merged`, `pr_closed`, `pr_dropped` | for good |
+| An event of an item's history, kept for good: `item_created`, `item_updated`, `item_changed`, `item_moved`, `hold_set`, `hold_lifted`, `note_added`, `note_changed`, `note_removed`, `file_attached`, `file_removed`, `linked`, `unlinked`, `item_dropped`, `stage_changed`, `evidence_given`, `qa_told`, `item_published`, `dependency_added`, `dependency_removed`, and of a claim `claimed`, `taken_over`, `released`, `released_stale`, `force_released`, `completed`, `completed_by_merge`, `completed_by_close`, `review_started`, `review_ended`, `item_reopened`, `areas_handed_on`, and of a pull request `pr_merged`, `pr_closed`, `pr_dropped`; and `label_changed`, as the history goes on naming a label the way it was called then | for good |
 | Any other event of the log (a renewal, a grant, a slot, a message, a footprint, a worktree, a report, a reaction to a note, a managed run's state) | 90 days |
 | A note and the reactions to it | until its author deletes it; the history keeps that there was one, not what it said. A snapshot taken before still holds it |
 | A file of an item | until who attached it or an admin removes it; the history keeps what it was called. Its bytes stay longer, see [Files](#files) |
@@ -1085,10 +1085,11 @@ command and no path, and the branch, the profile and the pipeline are the only s
 output names the run and the number of the output, and one for a worktree names the run alone: the machine finds the
 file and the path itself. The item's title and text reach the agent as they do with `yw run`.
 
-Where your `run.toml` leads labels to [pipelines](#give-runs-an-order-of-their-own), a label of the issue chooses among
-those you described. Whoever may set labels in the repository decides that way which steps a run goes through, and with
-which of your commands. They cannot start the run. The labels are read in the repository of the item's issue. Whoever
-files the item names that issue, and it can lie in any repository. Where the settings of the project list its
+Where your `run.toml` leads labels to [pipelines](#give-runs-an-order-of-their-own), a label of the item in yw or of its
+issue chooses among those you described. Every member of the yw project, and whoever may set labels in the repository,
+decides that way which steps a run goes through, and with which of your commands. They cannot start the run. The
+issue's labels are read in the repository of that issue. Whoever files the item names the issue, and it can lie in any
+repository. Where the settings of the project list its
 repositories, a member can name only an issue of those; an integration, which files items with a token of its own, can
 still name any.
 
@@ -1245,7 +1246,7 @@ A run keeps its pool worktree while it waits. Count that when you size the pool.
 Every run goes the same way: one agent does the whole item, the required checks judge it, another agent reviews it. A
 *pipeline* describes another order of steps: for a bug a failing test first, for a large change a plan that you approve
 before anything is changed, for a question an answer and no pull request. You describe it in a file on your machine, and
-choose it when a run starts, in the terminal or in the browser, or by a label of the issue. The usual order is a
+choose it when a run starts, in the terminal or in the browser, or by a label of the item. The usual order is a
 pipeline too: its name is `feature`.
 
 Whatever the pipeline says, these stay as they are: the required checks (`[[run.checks]]`) judge the last work, a
@@ -1310,8 +1311,8 @@ The pipelines of this checkout, from /home/alice/widgets/.git/yw/pipelines
     reproduce (work), red (checks), fix (work), checks, review
   text-only.toml cannot be used: step 'write': a step of checks comes right after each step that does work
 Where the run settings lead, the first that fits
-  an issue labelled 'bug': bug
-  an issue labelled 'docs': text-only, which cannot be used: step 'write': a step of checks comes right after each step that does work
+  an item labelled 'bug': bug
+  an item labelled 'docs': text-only, which cannot be used: step 'write': a step of checks comes right after each step that does work
   every other item: feature
 ```
 
@@ -1489,7 +1490,7 @@ on the board or `yw run stop <run>` does what is missing, and nothing twice.
 pipeline = "careful"               # the pipeline of every run that no label leads elsewhere (default feature)
 
 [[run.pipelines]]
-label = "bug"                      # an issue with this label
+label = "bug"                      # an item with this label, in yw or on its GitHub issue
 use = "bug"                        # follows this pipeline
 
 [[run.pipelines]]
@@ -1498,21 +1499,31 @@ use = "text-only"
 ```
 
 The first of these that says something counts: `--pipeline` or a choice in the browser, the first row whose label the
-issue has, `pipeline`, `feature`. Case does not tell labels apart, and a label stands in one row only.
+item has, `pipeline`, `feature`. Neither case nor the number of spaces between two words tells labels apart, and a
+label stands in one row only.
 
-- **Where the labels come from.** When the run starts, `gh` on your machine reads the labels of the GitHub issue of the
-  item, in the repository of that issue. An item without a GitHub issue has no labels, and the issues of `--related`
-  items do not count. A label that changes later changes nothing for a run that has begun.
-- **When GitHub does not say.** The run does not start, and claims nothing: `the labels of gh:acme/widgets#42 choose its
-  pipeline and could not be read`. `yw run <item> --pipeline <name>` starts it without asking.
-- **Who decides that way.** Everybody who may set labels in the repository, and an issue template can set one for a
-  person who may not. That repository is the one of the item's issue. Whoever files the item names the issue, and it can
+- **Where the labels come from.** An item has the labels its members gave it in yw (`yw edit <item> --label bug`), and
+  those of its GitHub issue. yw copies neither to the other place, and a row counts when its label is in either. The
+  labels of `--related` items do not count. A label that changes later changes nothing for a run that has begun.
+- **When GitHub is asked.** When the run starts, `gh` on your machine reads the labels of the issue in the repository of
+  that issue, but only while they can still change the pipeline:
+
+  | The item | The first row that one of its yw labels fits | GitHub |
+  |---|---|---|
+  | has no GitHub issue | any, or none | is not asked |
+  | has a GitHub issue | the first row of the file | is not asked |
+  | has a GitHub issue | a later row, or none | is asked, as a row before that one may fit |
+
+- **When GitHub does not say.** The run does not start, and claims nothing: `the labels of gh:acme/widgets#42 can choose
+  its pipeline and could not be read`. `yw run <item> --pipeline <name>` starts it without asking.
+- **Who decides that way.** Every member of the yw project, as each may label any item. Also everybody who may set
+  labels in the repository, and an issue template can set one for a person who may not. That repository is the one of the item's issue. Whoever files the item names the issue, and it can
   lie in any repository. Where the settings of the project list its repositories, a member can name only an issue of
   those; an integration can still name any. None of them can change a pipeline: they choose among those you described.
   When a row leads to one without a step of `review`, a label is enough to leave the review out.
 - **In the browser**, the form that starts a run asks *Which pipeline* when the machine names another than `feature`.
   *As the machine decides* follows the rows above. A pipeline you choose there counts as `--pipeline` does, whatever
-  labels the issue has. One that cannot be followed is listed too, and cannot be chosen.
+  labels the item has. One that cannot be followed is listed too, and cannot be chosen.
 - **A run keeps its pipeline.** It goes on by the description it began with, also when you change or remove the file or
   the rows. `--pipeline` is not for `yw run resume`.
 

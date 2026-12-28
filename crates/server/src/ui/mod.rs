@@ -70,6 +70,7 @@ mod render;
 mod return_to;
 mod run_control;
 mod run_feed;
+mod screen;
 mod search;
 mod session;
 mod settings;

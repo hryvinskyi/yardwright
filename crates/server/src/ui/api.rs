@@ -15,8 +15,8 @@
 //! lies in files and environments that agents read; so only somebody signed in to the browser asks,
 //! and what that machine says comes back under `/v1`.
 //!
-//! The door opens only what a person does with a work item and its runs, with the news of the items
-//! they follow and with the texts they save for themself. The routes of an admin, of the tokens and of
+//! The door opens only what a person does with a work item and its runs, with the project's labels,
+//! with the news of the items they follow and with the texts they save for themself. The routes of an admin, of the tokens and of
 //! the integrations are not behind it.
 
 use std::collections::BTreeMap;
@@ -41,7 +41,7 @@ use crate::http::AppState;
 use crate::incoming::let_go_by;
 use crate::routes::files;
 use crate::routes::{
-    claims, dependencies, item_work, items, news, notes, review, run_asks, run_changes,
+    claims, dependencies, item_work, items, labels, news, notes, review, run_asks, run_changes,
     run_reviewers, run_words, texts, threads,
 };
 use crate::ui::kanban;
@@ -107,6 +107,10 @@ pub fn routes(state: AppState) -> Router<AppState> {
         .route("/ui/api/items/{id}/review", post(review::start))
         .route("/ui/api/items/{id}/review/drop", post(review::drop))
         .route("/ui/api/threads", post(write_to))
+        .route(
+            "/ui/api/labels",
+            get(labels::list).put(labels::save).delete(labels::delete),
+        )
         .route("/ui/api/texts", get(texts::list))
         .route(
             "/ui/api/texts/{name}",

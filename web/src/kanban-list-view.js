@@ -8,6 +8,7 @@ import { ageText } from './age-text.js';
 import { clockText } from './clock-text.js';
 import { MarkBox, Meta, MoreButton, OpenCardMenu, PAGE, PartOf, ShowMore, TitleLink, counted } from './kanban-card-parts.js';
 import { columnName } from './kanban-columns.js';
+import { CardLabels } from './kanban-label-view.js';
 import { AreaTag, Hidden, Icon, Priority, Reference } from './kanban-parts.js';
 import { h, useState } from './preact.js';
 
@@ -34,6 +35,7 @@ function Row({ card, group, byColumn, onRow, ...drawing }) {
   const { kanban, opened, marked, now } = drawing;
   const row = `${group}/${card.id}`;
   const about = `row-${encodeURIComponent(row)}`;
+  const labels = `${about}-labels`;
   const here = () => onRow(row);
   return h(
     'div',
@@ -42,12 +44,13 @@ function Row({ card, group, byColumn, onRow, ...drawing }) {
     h(
       'div',
       {},
-      h(TitleLink, { card, kanban, row, about, class: 'row__t', children: [h(Hidden, { children: `${card.ticket.label} ` }), card.title] }),
+      h(TitleLink, { card, kanban, row, about: `${labels} ${about}`, class: 'row__t', children: [h(Hidden, { children: `${card.ticket.label} ` }), card.title] }),
       h(
         'div',
         { class: 'row__m' },
         h(Reference, { named: card.ticket, open: kanban.open }),
         h(PartOf, { parent: card.parent, open: kanban.open }),
+        h(CardLabels, { labels: card.labels, id: labels }),
         card.areas.map((area) => h(AreaTag, { key: area.full, area })),
       ),
     ),

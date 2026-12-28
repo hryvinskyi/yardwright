@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import { filledWith } from '../src/kanban-filled.js';
 import { copyOf, copyPick, copyPicked, parentPicked, partOfPick } from '../src/kanban-new-item.js';
 import { changeOf } from '../src/kanban-requests.js';
-import { item, ticket } from './kanban-sample.js';
+import { bug, item, ticket, ui } from './kanban-sample.js';
 
-test('a copy asks for the same item again: its words, how it is sorted and what it is part of', () => {
+test('a copy asks for the same item again: its words, how it is sorted, its labels and what it is part of', () => {
   const fields = {
     title: 'Round the totals', summary: 'Half up, on each line', priority: 0, severity: 'high', module: 'Billing', environment: null, workType: 'bug',
   };
@@ -15,7 +15,7 @@ test('a copy asks for the same item again: its words, how it is sorted and what 
     changeOf('new', { id: 0, label: '' }, filledWith(copyOf(item({ fields, ...over }))), [])?.body;
 
   const same = { title: 'Round the totals', summary: 'Half up, on each line', priority: 0, severity: 'high', module: 'Billing', work_type: 'bug' };
-  assert.deepEqual(bodyOf({ parent }), { ...same, parent: 40 });
+  assert.deepEqual(bodyOf({ labels: [bug, ui], parent }), { ...same, labels: ['bug', 'ui'], parent: 40 });
   assert.deepEqual(bodyOf({ parent: null }), same);
 });
 

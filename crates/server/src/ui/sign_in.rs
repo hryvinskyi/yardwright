@@ -34,8 +34,8 @@ use crate::ui::look::Look;
 use crate::ui::notice::{Problem, notice};
 use crate::ui::render::{html, see_other};
 use crate::ui::return_to::signed_in_address;
+use crate::ui::screen::Screen;
 use crate::ui::session::{Resolved, SESSION_COOKIE, resolve, same_text};
-use crate::ui::shell::Screen;
 
 /// The cookie that ties a sign-in to the form rendered for it.
 pub const LOGIN_COOKIE: &str = "dibs_login";
