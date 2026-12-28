@@ -403,10 +403,13 @@ impl Trees {
     /// # Errors
     /// [`TreeError`] when git could not be run.
     pub fn has_branch(&self, name: &BranchName) -> Result<bool, TreeError> {
+        let branch = format!("refs/heads/{name}");
+        let kept = run(&self.checkout, ["show-ref", "--verify", "--quiet", &branch])?;
         let asked = ["rev-parse", "--verify", "--quiet", "--symbolic-full-name"];
         let found = run(&self.checkout, asked.into_iter().chain([name.as_str()]))?;
-        let found = String::from_utf8_lossy(&found.stdout);
-        Ok(found.trim_end() == format!("refs/heads/{name}"))
+        // A branch can stand for another one, whose name Git then answers.
+        let is_found = String::from_utf8_lossy(&found.stdout).starts_with("refs/heads/");
+        Ok(kept.status.success() && is_found)
     }
 
     /// The remote a branch published against `base` is pushed to: the one `base` is a branch of,

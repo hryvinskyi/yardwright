@@ -35,8 +35,7 @@ pub enum NotBeside {
 
 /// Whether Git takes this `name` for something else than a branch, on a remote too. The whole name of a
 /// commit is always that commit; what can be the short one of a commit can name a branch as well.
-pub(crate) fn is_no_branch(name: &BranchName) -> bool {
-    let name = name.as_str();
+pub(crate) fn is_no_branch(name: &str) -> bool {
     let is_commit = matches!(name.len(), 40 | 64) && CommitSha::parse(name).is_ok();
     is_commit || name == "HEAD" || name.starts_with("refs/")
 }
@@ -68,13 +67,14 @@ impl Remotes {
     pub fn beside(&self, base: &str, branch: &BranchName) -> Result<String, NotBeside> {
         let of = self.split(base).0;
         let is_told_twice = of.is_some() && self.split(branch.as_str()).0 == of;
-        if is_told_twice || is_no_branch(branch) {
-            return Err(NotBeside::NoBranch(branch.clone()));
-        }
         let named = of
             .as_ref()
             .map_or_else(|| branch.to_string(), |remote| format!("{remote}/{branch}"));
-        let (goes_to, remote) = (published_to(of), published_to(self.split(&named).0));
+        let (remote, name) = self.split(&named);
+        if is_told_twice || is_no_branch(name) {
+            return Err(NotBeside::NoBranch(branch.clone()));
+        }
+        let (goes_to, remote) = (published_to(of), published_to(remote));
         if remote == goes_to {
             return Ok(named);
         }

@@ -101,7 +101,9 @@ pub(super) fn base(base: &str, remotes: &Remotes) -> SetBase {
     let remote = remote.map(|remote| BranchName::parse(&remote)).transpose();
     match (remote, BranchName::parse(branch)) {
         (Ok(Some(remote)), Ok(branch)) => SetBase::Remote { remote, branch },
-        (Ok(None), Ok(branch)) if !is_commit && !is_no_branch(&branch) => SetBase::Local(branch),
+        (Ok(None), Ok(branch)) if !is_commit && !is_no_branch(branch.as_str()) => {
+            SetBase::Local(branch)
+        }
         _ => SetBase::InFile,
     }
 }

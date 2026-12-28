@@ -1111,9 +1111,9 @@ timeouts, the remote of the base, and which label leads to which pipeline.
   what the file says now. Look it over and save again.
 - **When no answer comes**, the page looks into the file whether the change was made. As long as it cannot, nothing can be
   typed into the form: see that the machine listens, then press *Look again*.
-- **When the form says that it is not known whether your profiles were changed**, it shows them as the file has them now.
-  Look them over, and their `timeout` in `run.toml`: the file does not tell what a profile was made of, and no page shows
-  how long its time limits are.
+- **When the form says that it is not known whether your profiles changed their names**, it shows those that took the name
+  of another as the file has them now, and all else as you typed it. Look them over, and their `timeout` in `run.toml`:
+  the file does not tell what a profile was made of, and no page shows how long its time limits are.
 - **When a run is in the way**, nothing is written, and the form names the runs:
   - `describe` cannot be turned off while a run that began with it has no pull request yet, or while yw still works on
     the one it has, for example waits for its checks. Wait until each has opened its pull request and works no more, or

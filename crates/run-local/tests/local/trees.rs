@@ -143,6 +143,10 @@ fn another_base_is_a_branch_of_where_the_first_one_is() {
         &bench.checkout,
         &["update-ref", "refs/remotes/fork/main", "HEAD"],
     );
+    let alias = ["symbolic-ref", "refs/heads/alias", "refs/heads/main"];
+    git(&bench.checkout, &alias);
+    let aliased = BranchName::parse("alias").unwrap();
+    assert_eq!(bench.trees.beside("main", &aliased).unwrap(), "alias");
     let release = BranchName::parse("release/2").unwrap();
     for (base, other) in [
         ("origin/main", "origin/release/2"),
@@ -163,6 +167,7 @@ fn another_base_is_a_branch_of_where_the_first_one_is() {
         ("main", "HEAD"),
         ("main", "v2"),
         ("main", "nowhere"),
+        ("main", "origin/HEAD"),
         ("origin/main", "HEAD"),
         ("origin/main", "refs/heads/release/2"),
         ("origin/main", "origin/release/2"),

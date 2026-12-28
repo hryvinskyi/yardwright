@@ -11,7 +11,7 @@
 
 import { SESSION_ENDED } from './kanban-outcomes.js';
 import { askMachine } from './machine-ask.js';
-import { asksNothing, formOf, isSo, placeOf, stopOf, typedWith, untouched, wantedOf } from './machine-setup-form.js';
+import { asksNothing, formOf, isSo, placeOf, stopOf, wantedOf } from './machine-setup-form.js';
 import { isUntold, movedTo } from './machine-setup-moved.js';
 
 /** @typedef {import('./kanban-control.js').Machine} Machine */
@@ -28,7 +28,7 @@ import { isUntold, movedTo } from './machine-setup-moved.js';
 /**
  * Why a form was not saved: the field at a place cannot be so; the file changed meanwhile; runs would
  * not go on; a file is a link or could not be written; the file is as it was, although it was sent;
- * the file is another since, and does not tell whether the profiles were changed; whether anything was
+ * the file is another since, and does not tell whether names of profiles changed hands; whether anything was
  * saved is not known, and why; the machine was not reached; the file is of no use by now; or in the
  * server's own words.
  * @typedef {{ is: 'field', place: string, why: string }
@@ -75,18 +75,14 @@ function unasked({ typed }, { code, message, details: { field, why } }) {
 
 /**
  * What a change came to by the file that is another since. That can be the file it made: a machine whose
- * answer was lost is asked once more. Profiles that the file does not tell of stand in the form as it has
- * them: asked for again, a swap that was made would be taken back.
+ * answer was lost is asked once more.
  * @param {SetupForm} form as it was sent
  * @param {import('./machine-setup.js').Standing} standing
  * @returns {Came}
  */
 function cameTo(form, standing) {
-  if (isUntold(form, standing)) {
-    const { profiles } = untouched(standing.setup);
-    return { form: movedTo({ ...form, typed: typedWith(form.typed, { profiles }) }, standing), unsaved: { is: 'untold' } };
-  }
-  return isSo(standing, form.typed) ? 'saved' : { form: movedTo(form, standing), unsaved: { is: 'moved' } };
+  const is = isUntold(form, standing) ? 'untold' : 'moved';
+  return is === 'moved' && isSo(standing, form.typed) ? 'saved' : { form: movedTo(form, standing), unsaved: { is } };
 }
 
 /** @param {SetupForm} form as it was sent @param {SetupAnswer} answer @returns {Came} */

@@ -79,7 +79,7 @@ const NotSaved = ({ unsaved, isShown }) => {
     case 'lost':
       return h(Refusal, { why: 'Not saved. The machine did not get the change. Save again.' });
     case 'untold':
-      return h(Refusal, { why: 'It is not known whether your profiles were changed. They stand here as the file has them now. How long their time limits are is told in .git/yw/run.toml on the machine alone. Look this over, then save again what is missing.' });
+      return h(Refusal, { why: 'It is not known whether your profiles changed their names. Those that took the name of another stand here as the file has them now. How long their time limits are is told in .git/yw/run.toml on the machine alone. Look this over, then save again what is missing.' });
     case 'runs_at_work': {
       const { words, advice } = IN_THE_WAY[unsaved.why];
       return h(Refusal, { why: `Not saved. ${words}: ${unsaved.runs.join(', ')}. ${advice}` });

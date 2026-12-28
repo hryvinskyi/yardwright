@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { setupDesk } from '../src/machine-setup-desk.js';
-import { typedWith, withCopyOf, withNewProfile, withProfile } from '../src/machine-setup-form.js';
+import { typedWith, withCopyOf, withNewProfile, withProfile, withoutProfile } from '../src/machine-setup-form.js';
 import { machine } from './kanban-sample.js';
 import { LISTENER, parsed, setup, standing, stands } from './machine-setup-sample.js';
 
@@ -178,7 +178,7 @@ test('profiles that changed places are neither told to be saved nor changed back
   const unlike = { careful, slow: other };
   const swapped = { careful: other, slow: careful };
   const swap = [['slow', 'careful'], ['careful', 'slow']];
-  const own = [['careful', 'careful'], ['slow', 'slow']];
+  const own = [['slow', 'slow'], ['careful', 'careful']];
   const refusedFor = (/** @type {object} */ now) => [answers({ refused: { changed: stands(now, later) } })];
   const silentThen = (/** @type {object} */ now) => [SILENT, answers({ stands: stands(now, later) })];
   /** The names in the form, each with the one it is made of. @param {ReturnType<typeof desk>} at */
@@ -209,29 +209,64 @@ test('profiles that changed places are neither told to be saved nor changed back
   }
 });
 
-test('the names in the file tell whether profiles were made, whoever changed one of them meanwhile', async () => {
+test('what somebody else made of the profiles meanwhile takes nothing of what was typed, but for a name that changed hands and is not told', async () => {
   const { careful, other } = setup().profiles;
   const later = { digest: 'b'.repeat(64) };
   /** @typedef {import('../src/machine-setup-form.js').Typed} Typed */
   const added = (/** @type {Typed} */ typed) => withProfile(withNewProfile(typed), 'p3', { name: 'night' });
   const copied = (/** @type {Typed} */ typed) => withProfile(withCopyOf(typed, 'p1'), 'p3', { name: 'night' });
+  const renamed = (/** @type {Typed} */ typed) => withProfile(added(typed), 'p1', { name: 'quick' });
   const passedOn = (/** @type {Typed} */ typed) => withProfile(withProfile(typed, 'p1', { name: 'slow' }), 'p2', { name: 'last' });
+  const swapped = (/** @type {Typed} */ typed) => withProfile(withProfile(typed, 'p1', { name: 'slow' }), 'p2', { name: 'careful' });
+  const inPlaceOf = (/** @type {Typed} */ typed) => withProfile(withoutProfile(typed, 'p1'), 'p2', { name: 'careful' });
+  const third = { ...careful, reviewer: { ...careful.reviewer, effort: 'low' } };
+  const swap = [['slow', 'careful'], ['careful', 'slow']];
+  const own = [['slow', 'slow'], ['careful', 'careful']];
 
-  for (const [change, profiles, asked] of /** @type {const} */ ([
-    [added, { careful: other, slow: other }, [['careful', 'careful'], ['slow', 'slow'], ['night', null]]],
-    [copied, { careful: other, slow: other }, [['careful', 'careful'], ['night', 'careful'], ['slow', 'slow']]],
-    [passedOn, { careful, slow: careful }, [['slow', 'careful'], ['last', 'slow']]],
-    [passedOn, { slow: careful, last: careful }, [['slow', 'slow'], ['last', null], ['last', 'last']]],
-    [passedOn, { slow: other, last: other }, [['slow', 'slow'], ['last', 'last']]],
-    // Somebody has made one of the names as well: what was typed cannot be told from it.
-    [passedOn, { careful, slow: other, last: careful }, [['careful', 'careful'], ['last', 'last'], ['slow', 'slow']]],
+  for (const [change, before, profiles, came, asked] of /** @type {const} */ ([
+    [added, { careful, slow: other }, { careful: other, slow: other }, 'moved', [['careful', 'careful'], ['slow', 'slow'], ['night', null]]],
+    [copied, { careful, slow: other }, { careful: other, slow: other }, 'moved', [['careful', 'careful'], ['night', 'careful'], ['slow', 'slow']]],
+    [renamed, { careful, slow: other }, { slow: other }, 'moved', [['quick', null], ['slow', 'slow'], ['night', null]]],
+    // One of the names that changed hands is enough to tell, as they are changed together.
+    [swapped, { careful, slow: other }, { careful, slow: third }, 'moved', swap],
+    [swapped, { careful, slow: other }, { careful: third, slow: careful }, 'moved', own],
+    [passedOn, { careful, slow: other }, { slow: careful, last: careful }, 'moved', [['slow', 'slow'], ['last', null], ['last', 'last']]],
+    // A name that nobody passed on tells nothing of the others.
+    [(/** @type {Typed} */ typed) => withoutProfile(swapped(typed), 'p3'), { careful, slow: other, third }, { careful, slow: other }, 'moved', swap],
+    [(/** @type {Typed} */ typed) => withoutProfile(swapped(typed), 'p3'), { careful, slow: careful, third }, { careful, slow: careful }, 'untold', own],
+    [passedOn, { careful, slow: careful }, { slow: careful }, 'untold', [['slow', 'slow'], ['last', null]]],
+    // Where they gainsay each other, or say nothing, the file has those names, and what it had under one that is given up.
+    [passedOn, { careful, slow: other }, { careful, slow: careful }, 'untold', [['slow', 'slow'], ['last', null], ['careful', 'careful']]],
+    [passedOn, { careful, slow: other }, { slow: other, last: other }, 'untold', [['slow', 'slow'], ['last', 'last']]],
+    [inPlaceOf, { careful, slow: careful }, { careful, slow: other }, 'moved', [['careful', 'slow']]],
+    [inPlaceOf, { careful, slow: careful }, { careful }, 'untold', [['careful', 'careful']]],
+    [(/** @type {Typed} */ typed) => added(swapped(typed)), { careful, slow: other }, { careful: third, slow: third }, 'moved', [...swap, ['night', null]]],
   ])) {
-    const at = desk(answers({ stands: stands({ profiles: { careful, slow: other } }) }), SILENT, answers({ stands: stands({ profiles }, later) }));
+    const at = desk(answers({ stands: stands({ profiles: before }) }), SILENT, answers({ stands: stands({ profiles }, later) }));
     await at.one.open(MACHINE);
     at.one.type(LISTENER, change);
     await at.one.save(LISTENER);
-    assert.deepEqual(at.form().form.typed.profiles.map(({ name, was }) => [name, was]), asked);
+    assert.deepEqual([at.form().unsaved?.is, at.form().form.typed.profiles.map(({ name, was }) => [name, was])], [came, asked]);
   }
+});
+
+test('where the file does not tell of a swap, what else was typed stays in the form', async () => {
+  const { careful, other } = setup().profiles;
+  const profiles = { careful, slow: careful, third: other };
+  // One name says that the change was made, and the new one is not there.
+  const third = { ...other, reviewer: { ...careful.reviewer, effort: null } };
+  const later = stands({ profiles: { ...profiles, third } }, { digest: 'b'.repeat(64) });
+  const at = desk(answers({ stands: stands({ profiles }) }), SILENT, answers({ stands: later }));
+  await at.one.open(MACHINE);
+  at.one.type(LISTENER, (typed) => {
+    const swapped = withProfile(withProfile(typed, 'p1', { name: 'slow' }), 'p2', { name: 'careful' });
+    return withProfile(withProfile(withNewProfile(swapped), 'p4', { name: 'night', implementer: { program: '', model: 'example-night', effort: '' } }), 'p3', { reviewer: { program: 'beta', model: '', effort: '' } });
+  });
+  await at.one.save(LISTENER);
+  const { form, unsaved } = at.form();
+  assert.equal(unsaved?.is, 'untold');
+  assert.deepEqual(form.typed.profiles.map(({ name, was }) => [name, was]), [['slow', 'slow'], ['careful', 'careful'], ['third', 'third'], ['night', null]]);
+  assert.equal(form.typed.profiles[3]?.implementer?.model, 'example-night');
 });
 
 test('an agent whose program is not known is not sent to be changed', async () => {
