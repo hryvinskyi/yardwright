@@ -23,8 +23,10 @@ use yw_domain::report::MachineId;
 use yw_domain::slot::Purpose;
 use yw_domain::worktree::{PoolId, WorktreeName};
 use yw_run::RunKey;
+use yw_run_local::Trees;
 
 use super::journal::Journal;
+use super::unfinished_copies::UnfinishedCopies;
 use crate::commands::worktree::pool::Pool;
 use crate::commands::worktree::project::ShellCommands;
 use crate::commands::worktree::rescue::Author;
@@ -111,6 +113,7 @@ impl Lease {
             machine: machine.clone(),
             pool: &pool,
             commands: &ShellCommands,
+            leftovers: &UnfinishedCopies::of(pool.checkout().root()),
             clock: &SystemClock,
             author: Author::of(&connection.me.member),
             notes: &|note| ctx.printer.note(note),
@@ -210,9 +213,14 @@ impl Lease {
         Ok(present)
     }
 
+    /// Gives the worktree back, once what the run copied into it is gone.
+    ///
+    /// # Errors
+    /// The run still holds it: some of that is still there, or the server did not take it back.
     pub(super) async fn release(
         &self,
         connection: &Connection,
+        trees: &Trees,
         ctx: &Context,
     ) -> Result<(), Failure> {
         let pool = self.connected_pool(connection, ctx)?;
@@ -228,6 +236,7 @@ impl Lease {
                     .hold(&self.worktree)
                     .is_some_and(|hold| self.local_hold(&hold))
             {
+                self.clear_copied(trees)?;
                 files.forget_hold(&self.worktree).map_err(local_state)?;
                 files
                     .mark_free(&self.worktree, SystemClock.now())
@@ -239,7 +248,18 @@ impl Lease {
             return Err(lease_lost());
         }
         self.check_pool(&pool)?;
+        self.clear_copied(trees)?;
         release_session(connection, &pool, self.machine.clone(), self.session).await
+    }
+
+    fn clear_copied(&self, trees: &Trees) -> Result<(), Failure> {
+        trees.clear_copied(&self.path).map_err(|error| {
+            tracing::debug!(%error, "the copied files could not be removed from the slot");
+            Failure::refused(
+                "run_cleanup_pending",
+                "The files that run.copy put into the pool worktree could not be removed, so the run still holds it. Resume the run to retry cleanup.",
+            )
+        })
     }
 
     /// Releases an acquisition that may have reached the server before its lease was journaled.
@@ -449,7 +469,11 @@ fn heartbeat_error(error: &ClientError, fallback: &'static str) -> Missed {
         {
             Missed::Unheard(fallback)
         }
-        _ => Missed::Lost(fallback),
+        ClientError::Outdated { .. }
+        | ClientError::Conflict { .. }
+        | ClientError::Refused { .. }
+        | ClientError::ServerTooOld { .. }
+        | ClientError::Unexpected { .. } => Missed::Lost(fallback),
     }
 }
 

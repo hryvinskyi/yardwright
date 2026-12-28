@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use yw_domain::run::tree::{OpenedTree, RunTrees, TreePath};
 use yw_run::RunKey;
 
+use super::super::journal::{Journal, OpenedStage};
 use super::super::order::output_in;
 use super::super::work::opened::{left_of, may_be_left_over, opened_path, told, trees_of};
 use super::attendants::last_words;
@@ -35,6 +36,8 @@ pub(super) struct TreeNews {
     pub aim: TreeAim,
     /// Why it was not done; none when it was.
     pub failed: Option<String>,
+    /// Why not all was cleaned up after a tree that was removed; none when it was.
+    pub uncleaned: Option<String>,
     /// Where files of removed trees are that could not be deleted, those the member was not told of yet.
     pub left: Vec<PathBuf>,
 }
@@ -58,6 +61,8 @@ pub(super) struct Openers {
 struct Opener {
     child: Child,
     aim: TreeAim,
+    /// Whether a tree was open for the run when the process was begun.
+    had_tree: bool,
 }
 
 impl Openers {
@@ -112,6 +117,8 @@ impl Openers {
             TreeAim::Close => &["--close", "--in-turn"],
             TreeAim::Clear => &["--close", "--once-over"],
         };
+        let opened = runs.journal(run).opened();
+        let had_tree = opened.is_some_and(|opened| opened.is_there());
         let begun = output_in(&self.output_of(run))
             .and_then(|output| runs.command(&record.checkout, output))
             .and_then(|mut command| {
@@ -120,7 +127,12 @@ impl Openers {
             });
         match begun {
             Ok(child) => {
-                self.begun.insert(run.clone(), Opener { child, aim });
+                let begun = Opener {
+                    child,
+                    aim,
+                    had_tree,
+                };
+                self.begun.insert(run.clone(), begun);
                 None
             }
             Err(error) => {
@@ -128,6 +140,7 @@ impl Openers {
                 Some(TreeNews {
                     aim,
                     failed: Some("Its process could not be started.".to_owned()),
+                    uncleaned: None,
                     left: Vec::new(),
                 })
             }
@@ -145,7 +158,7 @@ impl Openers {
             let Some(ended) = begun.child.try_wait().transpose() else {
                 continue;
             };
-            let aim = begun.aim;
+            let (aim, had_tree) = (begun.aim, begun.had_tree);
             self.begun.remove(&run);
             let is_done = ended.is_ok_and(|status| status.success());
             let failed = (!is_done).then(|| last_words(&self.output_of(&run)));
@@ -154,8 +167,24 @@ impl Openers {
                 Some(_) | None => Vec::new(),
             };
             left.retain(|place| self.told_left.insert(place.clone()));
-            if aim != TreeAim::Clear || !left.is_empty() {
-                news.push((run.clone(), TreeNews { aim, failed, left }));
+            let may_have_removed = match aim {
+                TreeAim::Open => false,
+                // A tree may have been made while the process waited for its turn.
+                TreeAim::Close => true,
+                // One that found no tree may find the reason of an earlier removal.
+                TreeAim::Clear => had_tree,
+            };
+            let uncleaned = (is_done && may_have_removed)
+                .then(|| uncleaned(&runs.journal(&run)))
+                .flatten();
+            if aim != TreeAim::Clear || !left.is_empty() || uncleaned.is_some() {
+                let news_of = TreeNews {
+                    aim,
+                    failed,
+                    uncleaned,
+                    left,
+                };
+                news.push((run.clone(), news_of));
             }
             if let Some(aim) = self.waiting.remove(&run)
                 && let Some(unbegun) = self.begin(&run, aim, runs)
@@ -191,6 +220,12 @@ impl Openers {
     fn output_of(&self, run: &RunKey) -> PathBuf {
         self.dir.join(format!("{run}-tree"))
     }
+}
+
+/// Why not all was cleaned up after the tree of a run, by its `journal`, once the tree was removed.
+fn uncleaned(journal: &Journal) -> Option<String> {
+    let opened = journal.opened()?;
+    opened.why.filter(|_| opened.stage == OpenedStage::Failed)
 }
 
 /// How the tree at `path` stands while a process with this `aim` runs, or waits for the one before it,

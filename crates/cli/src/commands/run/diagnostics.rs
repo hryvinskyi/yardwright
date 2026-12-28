@@ -100,6 +100,7 @@ struct Checks {
     required: usize,
     before_push: usize,
     views: usize,
+    clean_up: usize,
     stages: BTreeMap<&'static str, Vec<String>>,
 }
 
@@ -315,6 +316,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
                 required: settings.checks.len(),
                 before_push: settings.before_push.len(),
                 views: settings.views.len(),
+                clean_up: settings.clean_up.len(),
                 stages: BTreeMap::from([
                     (
                         "preparation",
@@ -326,6 +328,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
                         names(settings.before_push, |command| command.name),
                     ),
                     ("views", names(settings.views, |view| view.name.to_string())),
+                    ("clean_up", names(settings.clean_up, |command| command.name)),
                 ]),
             },
             Some(settings.worktree),
@@ -349,6 +352,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
                 required: 0,
                 before_push: 0,
                 views: 0,
+                clean_up: 0,
                 stages: BTreeMap::new(),
             },
             None,
@@ -461,12 +465,13 @@ impl Report {
         }
         let _ = writeln!(
             out,
-            "  Checks {} ({} required, {} preparation, {} before push, {} views)",
+            "  Checks {} ({} required, {} preparation, {} before push, {} views, {} clean-up)",
             word(self.checks.finding.status),
             self.checks.required,
             self.checks.preparation,
             self.checks.before_push,
-            self.checks.views
+            self.checks.views,
+            self.checks.clean_up
         );
         for (stage, names) in &self.checks.stages {
             if !names.is_empty() {

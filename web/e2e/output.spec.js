@@ -216,13 +216,16 @@ test('the work is opened in a tree for the member, who goes from it and from a c
   await expect(strip.getByRole('button', { name: 'Remove it' })).toBeHidden();
   machine.trees = { own: null, opened: open };
   await strip.getByRole('button', { name: 'Look again' }).click();
+  const uncleaned = 'When the tree was to go, the clean-up command \'Stop the test services\' failed (exit status: 3).';
   machine.onAsk = (want) => {
     if (want === 'close_tree') {
-      machine.trees = { own: null, opened: { standing: 'closed', why: null } };
+      machine.trees = { own: null, opened: { standing: 'closed', why: uncleaned } };
     }
   };
   await strip.getByRole('button', { name: 'Remove it' }).click();
   await expect(strip).toContainText('Open the work to look at it');
+  await expect(strip).toContainText(uncleaned);
+  await expect(strip.getByRole('button', { name: 'Open the work here' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open src/round.rs in PhpStorm' })).toBeHidden();
   const why = 'The run is over, so no tree is opened for it any more. Its work is in its branch.';
   machine.trees = { own: null, opened: { standing: 'none', why } };

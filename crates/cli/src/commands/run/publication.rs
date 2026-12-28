@@ -7,12 +7,12 @@ use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_run::{
-    Failure as RunFailure, Limit, PrState, PublicationAttempt, PublicationPhase, PublicationTarget,
-    Run, Spent, State, Step, Workplace,
+    Failure as RunFailure, ForgeError, Limit, PrState, PublicationAttempt, PublicationPhase,
+    PublicationTarget, Run, Spent, State, Step, Workplace,
 };
 use yw_run_local::{
-    CheckedPrStatus, Checker, GhForge, Publisher, Rounds, RunSettings, Stage, StageEvent,
-    StageResult, Trees, before_publication,
+    CheckedPrStatus, Checker, GhForge, PublishError, Publisher, Rounds, RunSettings, Stage,
+    StageEvent, StageResult, TreeError, Trees, before_publication,
 };
 
 use super::super::journal::Journal;
@@ -37,7 +37,7 @@ pub(super) fn pending(
 pub(super) fn pending_forge(
     journal: &Journal,
     record: &mut Record,
-    error: yw_run::ForgeError,
+    error: ForgeError,
 ) -> Result<(), Failure> {
     journal.note("publication_pending");
     record.pending = Some(PublicationPending::Notice(PendingNotice::forge(
@@ -147,11 +147,11 @@ pub(super) async fn intent(
                     }
                     PublicationPhase::Create
                 }
-                Err(yw_run_local::TreeError::RemoteStopped) => {
+                Err(TreeError::RemoteStopped) => {
                     record.progress.run = settle(&record.progress.run, Step::Stopped);
                     return checkpoint(journal, record);
                 }
-                Err(yw_run_local::TreeError::RemoteOutOfTime) => {
+                Err(TreeError::RemoteOutOfTime) => {
                     record.progress.run = settle(&record.progress.run, limit_reached(Limit::Time));
                     return checkpoint(journal, record);
                 }
@@ -165,27 +165,34 @@ pub(super) async fn intent(
             };
             record.publication = Some(PublicationAttempt { target, phase });
         }
-        Err(yw_run_local::PublishError::Tree(yw_run_local::TreeError::RemoteStopped)) => {
+        Err(PublishError::Tree(TreeError::RemoteStopped)) => {
             record.progress.run = settle(&record.progress.run, Step::Stopped);
         }
-        Err(yw_run_local::PublishError::Tree(yw_run_local::TreeError::RemoteOutOfTime)) => {
+        Err(PublishError::Tree(TreeError::RemoteOutOfTime)) => {
             record.progress.run = settle(&record.progress.run, limit_reached(Limit::Time));
         }
         Err(error) => {
-            let reason = match error {
-                yw_run_local::PublishError::Policy(_) => {
-                    "the run policy changed or could not be verified"
-                }
-                yw_run_local::PublishError::Tree(error) => error.diagnostic(),
-                yw_run_local::PublishError::Forge(_) => {
-                    "the forge could not verify the publication"
-                }
-            };
-            let step = Step::Failed(RunFailure::WorkChanged(reason.to_owned()));
-            record.progress.run = settle(&record.progress.run, step);
+            record.progress.run = settle(&record.progress.run, not_prepared(error));
         }
     }
     checkpoint(journal, record)
+}
+
+/// How a run ends whose work could not be made ready for the push. Its tree is kept for a person to
+/// look at, unless all that is wrong is what git ignores: the work is committed then.
+fn not_prepared(error: PublishError) -> Step {
+    let why = match error {
+        PublishError::Policy(_) => "the run policy changed or could not be verified".to_owned(),
+        PublishError::Forge(_) => "the forge could not verify the publication".to_owned(),
+        PublishError::Tree(error) => {
+            let why = error.diagnostic().into_owned();
+            if matches!(error, TreeError::NotIgnored { .. }) {
+                return broken(why);
+            }
+            why
+        }
+    };
+    Step::Failed(RunFailure::WorkChanged(why))
 }
 
 /// The commit the run's open pull request shows, which new work replaces: what the run pushed there
@@ -210,7 +217,11 @@ fn updated(record: &Record) -> Option<(PublicationTarget, PrRef)> {
             };
             Some((target, pull.clone()))
         }
-        _ => None,
+        Some(PublicationAttempt {
+            phase: PublicationPhase::Push | PublicationPhase::Create | PublicationPhase::RetryCreate,
+            ..
+        })
+        | None => None,
     }
 }
 
@@ -411,7 +422,7 @@ fn takes_update(
         }
         Ok(now) if now.head != before.head => OTHERS_COMMIT,
         Ok(_) => return Ok(true),
-        Err(yw_run::ForgeError::Retargeted(_)) => OTHER_BRANCHES,
+        Err(ForgeError::Retargeted(_)) => OTHER_BRANCHES,
         Err(error) => {
             pending_forge(journal, record, error)?;
             return Ok(false);
@@ -441,7 +452,7 @@ fn taken_over(
     let why = match clock.account(held, record) {
         Ok(true) => return found(journal, record, pull, false),
         Ok(false) => OTHERS_COMMIT,
-        Err(yw_run::ForgeError::Retargeted(_)) => OTHER_BRANCHES,
+        Err(ForgeError::Retargeted(_)) => OTHER_BRANCHES,
         Err(error) => return pending_forge(journal, record, error),
     };
     stop_publication(journal, record, broken(why.to_owned()), Spent::default())
@@ -543,13 +554,21 @@ fn dispatch(
                 return checkpoint(journal, record);
             }
             Ok(None) => {}
-            Err(yw_run_local::PublishError::Policy(why)) => {
+            Err(PublishError::Policy(why)) => {
                 return stop_publication(
                     journal,
                     record,
                     Step::Failed(RunFailure::WorkChanged(why)),
                     Spent::default(),
                 );
+            }
+            // The tree and its commits are looked at before anything is sent.
+            Err(
+                error @ PublishError::Tree(
+                    TreeError::NotIgnored { .. } | TreeError::Committed { .. },
+                ),
+            ) => {
+                return stop_publication(journal, record, not_prepared(error), Spent::default());
             }
             Err(error) => {
                 tracing::debug!(error = %error, "the publication push could not be confirmed");
@@ -619,10 +638,7 @@ fn dispatch(
         record,
     ) {
         Ok(pull) => found(journal, record, pull, true),
-        Err(
-            error @ (yw_run::ForgeError::CreateRefused { .. }
-            | yw_run::ForgeError::NotDispatched(_)),
-        ) => {
+        Err(error @ (ForgeError::CreateRefused { .. } | ForgeError::NotDispatched(_))) => {
             if let Some(attempt) = &mut record.publication {
                 attempt.phase = PublicationPhase::RetryCreate;
             }
@@ -630,10 +646,19 @@ fn dispatch(
         }
         Err(error) => match clock.account(forge.find_checked(target), record) {
             Ok(Some(pull)) => found(journal, record, pull, false),
-            Err(reconcile @ yw_run::ForgeError::RetryAfter { .. }) => {
+            Err(reconcile @ ForgeError::RetryAfter { .. }) => {
                 pending_forge(journal, record, reconcile)
             }
-            _ => pending(journal, record, format!("creation is uncertain: {error}")),
+            Ok(None)
+            | Err(
+                ForgeError::NotRun { .. }
+                | ForgeError::OutOfTime(_)
+                | ForgeError::NotDispatched(_)
+                | ForgeError::CreateRefused { .. }
+                | ForgeError::Refused { .. }
+                | ForgeError::Retargeted(_)
+                | ForgeError::Unreadable { .. },
+            ) => pending(journal, record, format!("creation is uncertain: {error}")),
         },
     }
 }
@@ -679,7 +704,7 @@ fn found(
     checkpoint(journal, record)
 }
 
-pub(super) fn forge_failure(error: yw_run::ForgeError) -> Failure {
+pub(super) fn forge_failure(error: ForgeError) -> Failure {
     Failure::refused("forge_publication", sentence(&error.to_string()))
         .telling("The forge did not do what the run asked of it.")
 }
@@ -749,6 +774,28 @@ mod before_push {
             let told = format!("{step:?}, needs_push {needs_push}");
             not_accepted(&mut record, step, needs_push);
             assert_eq!(record.publication.is_some(), kept, "{told}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod prepared {
+    use super::*;
+
+    #[test]
+    fn a_tree_is_kept_for_what_happened_in_it_and_not_for_a_copied_file_that_git_would_take() {
+        let not_ignored = TreeError::NotIgnored {
+            files: vec!["config/local.toml".to_owned()],
+            branch: BranchName::parse("alice/work").unwrap(),
+        };
+        let changed = TreeError::WorkChanged("the assigned worktree changed");
+        for (error, is_kept) in [(not_ignored, false), (changed, true)] {
+            let step = not_prepared(PublishError::Tree(error));
+            assert_eq!(
+                matches!(step, Step::Failed(RunFailure::WorkChanged(_))),
+                is_kept,
+                "{step:?}"
+            );
         }
     }
 }

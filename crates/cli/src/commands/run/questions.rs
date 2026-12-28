@@ -6,7 +6,6 @@ use yw_client::api::{HoldRecorded, ReasonRequest, RunNoteKind};
 use yw_domain::item::NoteText;
 use yw_domain::run::step::StepText;
 use yw_run::{Questions, Run, RunKey, Spent, State, Step};
-use yw_run_local::Trees;
 
 use super::super::agents::programs;
 use super::super::journal::Journal;
@@ -16,7 +15,7 @@ use super::caller::Caller;
 use super::claims::{begin_claim, claim, remember_claim};
 use super::destination::checked_work_forge;
 use super::drive::drive;
-use super::layout::{checkout_of, runs_root};
+use super::layout::{checkout_of, run_trees};
 use super::policy::{
     check_recorded_worktree, is_reviewed, pin_policy, require_recorded_worktree, saved_settings,
 };
@@ -115,7 +114,7 @@ pub(super) async fn answer_record(
         return drive(connection, journal, record, &settings, None, ctx, caller).await;
     }
     if !ends {
-        let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
+        let trees = run_trees(&record);
         checked_work_forge(&trees, &settings, &record)?;
         confirm_slot(connection, ctx, &record).await?;
     }

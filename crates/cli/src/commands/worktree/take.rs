@@ -4,8 +4,9 @@
 //! The take offers the server the worktrees this machine can hand out, best first, and asks again
 //! every few seconds while every one is held, as long as the caller waits. Once the server hands one
 //! over, the holder is recorded on this machine before anything touches the tree, and under the
-//! worktree's lock its work is rescued and it is reset — or prepared, when it was never prepared —
-//! then it is marked prepared in its git directory and the record says the reset finished.
+//! worktree's lock it is cleared of what yw itself left unfinished in it, its work is rescued and it
+//! is reset — or prepared, when it was never prepared — then it is marked prepared in its git
+//! directory and the record says the reset finished.
 //!
 //! The same holder asking again (a retried hook, a worktree entered once more) gets its worktree
 //! back untouched; only a reset that the record says never finished is resumed, rescue first. A
@@ -26,7 +27,7 @@
 //! hold open past the deadline.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -144,6 +145,16 @@ impl NotReady {
     }
 }
 
+/// Clears a worktree of what yw itself left unfinished there, which is nobody's work.
+pub trait Leftovers {
+    /// Takes away what is left in the worktree at `dir`; one that holds nothing of the kind is left
+    /// as it is.
+    ///
+    /// # Errors
+    /// Why it could not be cleared, as the end of a sentence.
+    fn clear(&self, dir: &Path) -> Result<(), String>;
+}
+
 /// What a take works with.
 pub struct Taker<'a, P: ProjectCommands> {
     /// The server.
@@ -154,6 +165,8 @@ pub struct Taker<'a, P: ProjectCommands> {
     pub pool: &'a Pool,
     /// The project's commands.
     pub commands: &'a P,
+    /// What clears a worktree before its work is rescued.
+    pub leftovers: &'a dyn Leftovers,
     /// The time.
     pub clock: &'a dyn Clock,
     /// Who a rescue commit is made as.
@@ -421,13 +434,20 @@ impl<P: ProjectCommands> Taker<'_, P> {
     }
 
     /// Saves the worktree's work on a rescue branch when it holds work nothing else keeps; leaves
-    /// alone a worktree that is not a git worktree yet.
+    /// alone a worktree that is not a git worktree yet. What yw left unfinished in it is cleared
+    /// first, even under a rebase or a merge: whoever finishes that would commit it.
     fn rescue(&self, name: &WorktreeName) -> Result<Option<String>, NotReady> {
         if !self.pool.exists(name) {
             return Ok(None);
         }
-        let git = WorktreeGit::new(&self.pool.path(name));
+        let path = self.pool.path(name);
         let broken = |reason: String| NotReady::failed(reason, true);
+        self.leftovers.clear(&path).map_err(|reason| {
+            broken(format!(
+                "what yw left unfinished in it could not be cleared: {reason}"
+            ))
+        })?;
+        let git = WorktreeGit::new(&path);
         if let Some(operation) = git.in_progress().map_err(|error| broken(error.reason()))? {
             return Err(broken(format!(
                 "{operation} is in progress in it; finish or abort it, then run yw worktree prepare {name}"
@@ -574,11 +594,7 @@ impl<P: ProjectCommands> Taker<'_, P> {
 
 /// Starts `yw worktree prepare <name>` from the program's file `exe` in the checkout, in a process
 /// of its own that outlives this one, with nothing of this one's open.
-fn spawn_prepare(
-    exe: &std::path::Path,
-    checkout: &std::path::Path,
-    name: &WorktreeName,
-) -> std::io::Result<()> {
+fn spawn_prepare(exe: &Path, checkout: &Path, name: &WorktreeName) -> std::io::Result<()> {
     let mut command = Command::new(exe);
     command
         .args(["worktree", "prepare", name.as_str()])

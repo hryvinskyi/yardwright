@@ -8,8 +8,10 @@ use tempfile::TempDir;
 
 use yw_domain::radar::BranchName;
 use yw_domain::run::setup::BranchPrefix;
-use yw_run::RunKey;
+use yw_run::{RunKey, Workplace};
 use yw_run_local::{NotBeside, TreeError, Trees};
+
+use crate::opened_trees::{IDENTITY, SUBMODULE};
 
 pub(crate) fn git(dir: &Path, arguments: &[&str]) -> String {
     let output = Command::new("git")
@@ -288,6 +290,54 @@ fn the_work_is_committed_past_the_repositorys_hooks_and_the_tree_tells_when_it_m
 
     fs::write(place.tree.join("refund.rs"), "fn refund() {}\n").unwrap();
     assert!(!bench.trees.is_at(&place.tree, &commit).unwrap());
+}
+
+/// The tree of a run whose commit holds a submodule at `vendor/refunds`, which is checked out there.
+fn with_submodule(bench: &Bench) -> Workplace {
+    let place = bench.trees.make(&key("r-1"), &branch(), "main").unwrap();
+    let remote = bench.remote.to_str().unwrap();
+    let add = ["add", remote, "vendor/refunds"];
+    git(&place.tree, &[&SUBMODULE[..], &add].concat());
+    bench.trees.commit(&place.tree, "Refunds").unwrap();
+    place
+}
+
+#[test]
+fn work_that_no_commit_can_take_out_of_a_submodule_is_not_taken_for_saved() {
+    let bench = Bench::new();
+    let place = with_submodule(&bench);
+    let changed = place.tree.join("vendor/refunds/refund.rs");
+    fs::write(&changed, "fn refund() { zero() }\n").unwrap();
+
+    let rescued = bench.trees.rescue(&place, "Left");
+    assert!(
+        matches!(rescued, Err(TreeError::Refused { .. })),
+        "{rescued:?}"
+    );
+    let held = fs::read_to_string(&changed).unwrap();
+    assert_eq!(held, "fn refund() { zero() }\n");
+}
+
+#[test]
+fn a_staged_move_of_a_submodule_is_committed_though_its_changes_are_to_be_ignored() {
+    let bench = Bench::new();
+    let tree = with_submodule(&bench).tree;
+    let ignore = ["submodule.vendor/refunds.ignore", "all"];
+    git(
+        &tree,
+        &[&["config", "--file", ".gitmodules"][..], &ignore].concat(),
+    );
+    bench.trees.commit(&tree, "Ignored").unwrap();
+    let submodule = tree.join("vendor/refunds");
+    let moved = ["commit", "-q", "--allow-empty", "-m", "Moved"];
+    git(&submodule, &[&IDENTITY[..], &moved].concat());
+    git(&tree, &["add", "--force", "vendor/refunds"]);
+
+    bench.trees.commit(&tree, "Round").unwrap();
+    assert_eq!(
+        git(&tree, &["rev-parse", "HEAD:vendor/refunds"]),
+        git(&submodule, &["rev-parse", "HEAD"])
+    );
 }
 
 #[test]

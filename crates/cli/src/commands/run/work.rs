@@ -20,6 +20,8 @@ mod caller;
 mod ci;
 #[path = "claims.rs"]
 mod claims;
+#[path = "cleaning.rs"]
+pub(super) mod cleaning;
 #[path = "destination.rs"]
 mod destination;
 #[path = "drive.rs"]
@@ -79,6 +81,7 @@ mod watch;
 
 use claims::release_primary;
 use handover::hand_over;
+use layout::run_trees;
 pub(super) use layout::runs_root;
 pub(super) use means::{Ready, checkout_here, ready};
 pub(super) use ordered::{go_on_as_ordered, stop_as_ordered};
@@ -110,7 +113,7 @@ async fn end_here(
         record.told = false;
         checkpoint(journal, record)?;
     }
-    let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
+    let trees = run_trees(record);
     tell(connection, &trees, journal, record, ctx).await?;
     item_files::clear(journal, record);
     checkpoint(journal, record)

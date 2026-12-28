@@ -5,6 +5,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use super::super::checks::append;
+use super::super::diagnostics::settings;
 use super::*;
 use crate::support::canonical;
 
@@ -84,6 +85,120 @@ fn the_work_of_a_run_that_waits_is_opened_once_and_removed_when_it_holds_nothing
     let closed = lab.yw(&["run", "tree", &key, "--close"]);
     assert!(closed.status.success(), "{}", text(&closed.stderr));
     assert!(!tree.exists());
+}
+
+#[test]
+fn an_opened_tree_gets_the_files_that_can_be_copied_and_is_not_ready_while_one_is_missing() {
+    let lab = lab(true);
+    let key = waiting(&lab, 242);
+    write(&lab.api, ".git/info/exclude", ".git-ignored\nconfig/\n");
+    write(&lab.api, "config/local.toml", "key = 1\n");
+    settings(&lab, "copy = ['config/local.toml', 'config/absent.toml']");
+    append(&lab, PREPARES);
+
+    let unready = lab.yw(&["run", "tree", &key]);
+    assert!(!unready.status.success());
+    let missing = "config/absent.toml: it is not in the checkout";
+    let why = text(&unready.stderr);
+    assert!(why.contains(missing), "{why}");
+    let tree = tree(&lab, &key).with_file_name(format!("{key}-open"));
+    let held = |file: &str| fs::read_to_string(tree.join(file)).unwrap();
+    assert_eq!(held("config/local.toml"), "key = 1\n");
+    assert_eq!(held(".git-ignored"), "installed\n");
+    let written = fs::read_to_string(lab.journal(&key).with_file_name("opened.json")).unwrap();
+    let written: Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(written["stage"], "unready");
+    assert!(written["why"].as_str().unwrap().contains(missing));
+
+    write(&lab.api, "config/absent.toml", "");
+    assert_eq!(opened(&lab, &key), canonical(&tree));
+}
+
+/// Has `command`, called stack, clean up after every tree, in place of what did before.
+fn cleans_up(lab: &Lab, command: &str) {
+    let path = lab.api.join(".git/yw/run.toml");
+    let settings = fs::read_to_string(&path).unwrap();
+    let rest = settings.split("[[run.clean_up]]").next().unwrap();
+    let row = format!("[[run.clean_up]]\nname = 'stack'\ncommand = '{command}'\n");
+    fs::write(path, format!("{rest}\n{row}")).unwrap();
+}
+
+#[test]
+fn an_opened_tree_is_cleaned_up_after_and_kept_only_for_what_is_new_in_it() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    ignores(&lab);
+    append(&lab, PREPARES);
+    let key = waiting(&lab, 245);
+    let tree = opened(&lab, &key);
+    let close = || lab.yw(&["run", "tree", &key, "--close"]);
+    let mine = tree.join("tried.rs");
+    fs::write(&mine, "fn tried() {}\n").unwrap();
+    cleans_up(&lab, "touch report.txt");
+    let why = text(&close().stderr);
+    assert!(why.contains("holds changes that are nowhere else"), "{why}");
+    assert!(!tree.join("report.txt").exists());
+    // Nothing cleaned up after it, so it is ready still.
+    assert_eq!(opened(&lab, &key), tree);
+    fs::remove_file(mine).unwrap();
+
+    let kept = close();
+    let why = text(&kept.stderr);
+    assert!(!kept.status.success());
+    let left = "changes appeared in it while the clean-up commands ran";
+    assert!(why.contains(left), "{why}");
+    let _listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    let told = trees(&browser, &key, "trees")["opened"].clone();
+    assert_eq!(told["holds_changes"], true);
+    assert!(told["why"].as_str().unwrap().contains(left), "{told}");
+    fs::remove_file(tree.join("report.txt")).unwrap();
+    assert_eq!(opened(&lab, &key), tree);
+    cleans_up(&lab, "kill -KILL $PPID");
+    assert_eq!(close().status.code(), None);
+    assert_eq!(opened(&lab, &key), tree);
+    let prepared = fs::read_to_string(tree.join(".git-ignored")).unwrap();
+    assert_eq!(prepared, "installed\ninstalled\ninstalled\n");
+
+    cleans_up(&lab, "exit 3");
+    trees(&browser, &key, "close_tree");
+    let told = stands_so(&browser, &key, "closed");
+    let failed = "the clean-up command 'stack' failed (exit status: 3)";
+    assert!(told["why"].as_str().unwrap().contains(failed), "{told}");
+    assert!(!tree.exists());
+
+    assert_eq!(opened(&lab, &key), tree);
+    write(&lab.api, ".git/yw/run.toml", "[run");
+    let closed = close();
+    let said = text(&closed.stdout);
+    assert!(closed.status.success(), "{}", text(&closed.stderr));
+    assert!(said.contains("No clean-up command ran"), "{said}");
+    assert!(!tree.exists());
+}
+
+#[test]
+fn nothing_cleans_up_after_a_tree_that_its_person_locked_until_it_is_unlocked() {
+    let lab = lab(true);
+    let key = waiting(&lab, 246);
+    let tree = opened(&lab, &key);
+    let place = tree.to_str().unwrap();
+    let cleaned = lab.bin.join("cleaned");
+    cleans_up(&lab, &format!("echo >> {}", cleaned.display()));
+    let times = || fs::read_to_string(&cleaned).map_or(0, |lines| lines.lines().count());
+    let close = || lab.yw(&["run", "tree", &key, "--close"]);
+
+    git(&lab.api, &["worktree", "lock", place]);
+    let kept = close();
+    assert!(!kept.status.success());
+    assert_eq!((tree.is_dir(), times()), (true, 0));
+    let why = text(&kept.stderr);
+    let unlocks = format!("git worktree unlock {place}");
+    assert!(why.contains(&unlocks), "{why}");
+
+    git(&lab.api, &["worktree", "unlock", place]);
+    let closed = close();
+    assert!(closed.status.success(), "{}", text(&closed.stderr));
+    assert_eq!((tree.is_dir(), times()), (false, 1));
 }
 
 #[test]

@@ -56,7 +56,7 @@ pub(super) fn check_failure(outcome: CheckedOutcome) -> Step {
         CheckedOutcome::OutOfTime => limit(Limit::Time),
         CheckedOutcome::Stopped => Step::Stopped,
         CheckedOutcome::WorkChanged(why) => Step::Failed(Failure::WorkChanged(why)),
-        CheckedOutcome::NotRun(why) => broken(why),
+        CheckedOutcome::NotRun(why) | CheckedOutcome::NotIgnored(why) => broken(why),
         CheckedOutcome::HeldUp(why) => Step::HeldUp(why),
         CheckedOutcome::Ran(_) => broken("required commands did not prove the work".to_owned()),
     }
@@ -72,7 +72,13 @@ pub(super) fn brought(left: Result<Vec<Conflict>, TreeError>) -> Step {
 }
 
 pub(super) fn tree_failure(error: TreeError) -> Step {
-    Step::Failed(Failure::WorkChanged(error.diagnostic().to_owned()))
+    let why = error.diagnostic().into_owned();
+    // The work is committed then, and nobody has to look at the tree.
+    Step::Failed(if matches!(error, TreeError::NotIgnored { .. }) {
+        Failure::Broken(why)
+    } else {
+        Failure::WorkChanged(why)
+    })
 }
 
 pub(super) fn agent_commit() -> Step {

@@ -61,7 +61,7 @@ const OPENED = {
   closed: ({ why }, { open, isAsking }) => [
     h('p', {}, 'Open the work to look at it and try it: a tree of its own at the last commit, prepared as for a run. The run goes on with its branch as ever.'),
     h(Why, { why }),
-    h('div', { class: 'acts' }, h(Do, { words: why === null ? 'Open the work here' : 'Try again', run: open, disabled: isAsking })),
+    h('div', { class: 'acts' }, h(Do, { words: 'Open the work here', run: open, disabled: isAsking })),
   ],
   opening: ({ path }) => [
     h('p', { class: 'mono files-on__path' }, path),

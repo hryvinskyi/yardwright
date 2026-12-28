@@ -29,17 +29,22 @@ impl Listener<'_> {
     pub(super) fn say_tree_news(&self, run: &RunKey, news: &TreeNews) {
         let left = news.left.iter().map(|path| path.display().to_string());
         let left = left.collect::<Vec<_>>().join(", ");
+        let not_all = news.uncleaned.iter().map(|why| format!(" {why}"));
+        let not_all: String = not_all.collect();
         let went = match (news.aim, &news.failed) {
             (TreeAim::Open, None) => "has a tree open for you.".to_owned(),
             (TreeAim::Open, Some(why)) => format!("has no tree ready for you: {why}"),
-            (TreeAim::Close, None) if left.is_empty() => "has your tree removed.".to_owned(),
+            (TreeAim::Close, None) if left.is_empty() => format!("has your tree removed.{not_all}"),
             (TreeAim::Close, None) => {
                 format!(
-                    "has your tree removed. Files of removed trees could not be deleted: {left}."
+                    "has your tree removed. Files of removed trees could not be deleted: {left}.{not_all}"
                 )
             }
+            (TreeAim::Clear, None) if left.is_empty() => {
+                format!("has its opened tree removed, since it is over.{not_all}")
+            }
             (TreeAim::Clear, None) => {
-                format!("has files of removed trees that could not be deleted: {left}.")
+                format!("has files of removed trees that could not be deleted: {left}.{not_all}")
             }
             (TreeAim::Close | TreeAim::Clear, Some(why)) => format!("keeps your tree: {why}"),
         };

@@ -8,6 +8,15 @@ mod changes;
 mod checks;
 #[cfg(test)]
 #[cfg(unix)]
+mod cleaning;
+#[cfg(test)]
+#[cfg(unix)]
+mod copied_commits;
+#[cfg(test)]
+#[cfg(unix)]
+mod copied_files;
+#[cfg(test)]
+#[cfg(unix)]
 mod forge;
 #[cfg(test)]
 #[cfg(unix)]
@@ -23,6 +32,9 @@ mod publish;
 #[cfg(test)]
 #[cfg(unix)]
 mod rounds;
+#[cfg(test)]
+#[cfg(unix)]
+mod taken_back_trees;
 #[cfg(test)]
 #[cfg(unix)]
 mod trees;

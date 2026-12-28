@@ -6,6 +6,7 @@
 mod branch_name;
 mod changes;
 mod checks;
+mod cleaning;
 mod commands;
 mod environment;
 mod gh;
@@ -36,6 +37,7 @@ mod words;
 pub use branch_name::branch_for;
 pub use changes::changes;
 pub use checks::{Checked, CheckedOutcome, Checker};
+pub use cleaning::{NotCleaned, WhyNotCleaned};
 pub use environment::{Environment, RUN_VAR};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull};
 pub use item_files::ItemFiles;
@@ -46,7 +48,8 @@ pub use pipelines::{PipelineFileError, read_pipeline};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, on_path};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
 pub use rounds::{
-    CaptionedView, HOOKS_SEEN, Progress, Rounds, before_publication, opening_records,
+    CaptionedView, HOOKS_SEEN, Progress, Rounds, before_publication, cleaning_records,
+    opening_records,
 };
 pub use settings::{
     CheckCommand, CiComment, CiSettings, LabelVerifier, LabelledPipeline, PipelineChoice,
@@ -54,7 +57,8 @@ pub use settings::{
 };
 pub use setup::{Catalogue, ChangeRefused, SetupFile};
 pub use trees::{
-    Closed, NotBeside, Remotes, Standing, TreeError, Trees, branch_at, remakes_merges,
+    Closed, CopyError, NotBeside, NotCopied, Remotes, Saved, Standing, TreeError, Trees, Unfit,
+    branch_at, remakes_merges,
 };
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
 pub use views::{Pictures, Side, ViewFiles};

@@ -1716,18 +1716,20 @@ with `PUT /v1/runs/{run}/asks/{ask}`. `want` says what:
 
 `outputs` are 200 at most, in the order of their numbers: the last ones, and among them the one asked for when it is
 older. `stage` is `preparing`, `opening` (a worktree is prepared for the member), `implementing`, `checking`,
-`reviewing` or `publishing`. `stream` is `all`, or `out` and `err` for a program whose answer is kept apart from what
-else it prints. `size` is how many bytes were printed, and `is_kept` is `false` once they are not on the machine any
-more. `ended_at` and `end` are `null` while the program works, and `ended_at` stays `null` when nobody saw it end; `end`
-is `passed`, `failed`, `expected_failure` (it had to fail, and did), `unexpected_pass` (it had to fail, and passed),
-`disturbed` (something other than the work made it fail), `stopped`, `out_of_time` or `unknown`.
-`part` holds 262144 bytes at most, from `from` to `to`; a sign stands for a byte that is no text. Leave it out when
-there is no such output, or its text is not there any more. `own` is the worktree the run works in, or `null`. `opened`
-is the one opened for the member, by its `standing`: `none` (there is none, and none can be opened now; `why` says why,
+`reviewing` or `publishing`. What a command that cleans up after a tree printed has the `program` `clean-up: <name>`,
+with the `stage` `preparing` for the tree of a run and `opening` for one opened for the member. `stream` is `all`, or
+`out` and `err` for a program whose answer is kept apart from what else it prints. `size` is how many bytes were
+printed, and `is_kept` is `false` once they are not on the machine any more. `ended_at` and `end` are `null` while the
+program works, and `ended_at` stays `null` when nobody saw it end; `end` is `passed`, `failed`, `expected_failure` (it
+had to fail, and did), `unexpected_pass` (it had to fail, and passed), `disturbed` (something other than the work made
+it fail), `stopped`, `out_of_time` or `unknown`. `part` holds 262144 bytes at most, from `from` to `to`; a sign stands
+for a byte that is no text. Leave it out when there is no such output, or its text is not there any more. `own` is the
+worktree the run works in, or `null`. `opened` is the one opened for the member, by its `standing`: `none` (there is
+none, and none can be opened now; `why` says why, with the command that did not clean up after the last one before it,
 or that the removal of the last one was cut off, and is `null` while the run has one of its own), `closed` (one can be
-opened; `why` says why the last one did not open, or that its removal was cut off), `opening` and `closing` with the
-`path`, or `open` as above, where `why` says why it is not ready or was not removed. A path is absolute, on one line and
-4096 bytes at most.
+opened; `why` says why the last one did not open, that its removal was cut off, or which command did not clean up after
+it), `opening` and `closing` with the `path`, or `open` as above, where `why` says why it is not ready or was not
+removed. A path is absolute, on one line and 4096 bytes at most.
 
 Both kinds answer `{}`, also when sent again. Refusals: `not_found` when nobody waits for the answer, or it is of the
 other kind; `invalid_request` for an answer that breaks a rule. An ask can be answered, and its answer read, for one

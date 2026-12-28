@@ -10,7 +10,7 @@ use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
 use super::super::journal::record::Record;
 use super::super::report::ReportedWork;
-use super::refusals::{driven, no_run, unwritable};
+use super::refusals::{held, no_run, unwritable};
 use super::telling::describe;
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, sentence};
@@ -23,7 +23,7 @@ pub(super) async fn lock_run(
     ReportedWork::take_in_turn(connection, journal)
         .await
         .map_err(|error| unwritable(key, &error))?
-        .ok_or_else(|| driven(key, journal.driver()))
+        .ok_or_else(|| held(journal))
 }
 
 pub(super) fn read(journal: &Journal, key: &RunKey) -> Result<Record, Failure> {

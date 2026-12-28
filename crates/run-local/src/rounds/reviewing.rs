@@ -35,7 +35,7 @@ impl Rounds<'_> {
             let diff = self
                 .trees
                 .diff(&place.tree, &place.base, at)
-                .map_err(|error| error.diagnostic().to_owned())?;
+                .map_err(|error| error.diagnostic().into_owned())?;
             Ok((records, diff))
         });
         let (records, diff) = match prepared {

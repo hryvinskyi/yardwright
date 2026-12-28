@@ -89,14 +89,15 @@ fn what_would_be_gone_with_an_opened_tree_counts_as_its_changes() {
     assert!(opened.holds_changes(), "a changed file");
 }
 
-const IDENTITY: [&str; 4] = [
+pub(crate) const IDENTITY: [&str; 4] = [
     "-c",
     "user.name=Alice",
     "-c",
     "user.email=alice@example.com",
 ];
 
-const SUBMODULE: [&str; 4] = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+pub(crate) const SUBMODULE: [&str; 4] =
+    ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
 
 /// Has the work of the run hold a submodule, and opens a tree at it in which the submodule is there.
 fn with_submodule() -> Opened {

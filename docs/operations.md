@@ -1062,8 +1062,9 @@ to the machine.
 - **Worktrees opened for you** are at `<checkout>-runs/<run>-open` (see
   [Follow, stop and pick up runs](../README.md#follow-stop-and-pick-up-runs)). When it starts and then every 10 minutes,
   the listener looks for those whose run is over, or whose pull request waits, reads that pull request as `yw run
-  status` does, and removes the worktree once the run is settled. One that holds changes stays, and `yw run tree <run>
-  --close` says so. While it is looked at for the last time it is at `<checkout>-runs/<run>-open-closing`. When the
+  status` does, and removes the worktree once the run is settled, after the commands of
+  [`[[run.clean_up]]`](#a-tree-that-was-opened-for-you). One that holds changes stays, and `yw run tree <run> --close`
+  says so. While it is looked at for the last time it is at `<checkout>-runs/<run>-open-closing`. When the
   process ends then, as with a restart of the machine, the next `yw run tree <run>`, with `--close` or without, moves it
   back first. Files that the system does not let it delete are left at `<checkout>-runs/<run>-open-closed-1`. The
   listener names that directory once, when it removed the worktree or at the next such look, and once more after it was
@@ -1135,7 +1136,8 @@ timeouts, the remote of the base, and which label leads to which pipeline.
 
 While `yw run listen` runs, whoever is signed in to the web pages as you can start, stop and resume runs in that
 checkout, and have them bring their base in. They can also read all that the programs of your runs printed, and have a
-worktree opened for a run, which runs the commands of `[[run.prepare]]`. They can read and change the settings that
+worktree opened for a run and removed again, which copies the files of `copy` and runs the commands of
+`[[run.prepare]]` and `[[run.clean_up]]`. They can read and change the settings that
 [the form shows](#change-how-runs-work-from-the-browser), and such a change holds for every run you start after it, in a
 terminal too. Your yw token is enough to sign in there, and
 it lies in the credential store of every machine you ran `yw login` on. No other member can do it, an admin included,
@@ -1211,6 +1213,180 @@ a required result is absent, stale or unsuccessful. A successful command is only
 verifier. An independent process review, a documentation check and a journal entry each need their
 own evidence if required by the project.
 
+### Give a tree the files git does not keep
+
+A worktree holds only what git keeps. A local configuration file that the checks read, or a folder of private
+fixtures, is not in it. Name them in `copy`, and every tree a run works in gets them from the checkout:
+
+```toml
+[run]
+copy = [".env", "fixtures/private"]
+```
+
+- A row is a path from the top of the checkout: a file, or a folder with all the files in it. A folder that holds no
+  file is not made in the tree. The list holds 50 rows at most, each of 1,024 bytes at most, and no row twice. A row is
+  refused when it is absolute, when it holds `\`, `:` or a part `.` or `..`, and when it leads into git's own
+  directory. A row is a name and never a pattern: `*`, `[` and `]` in it stand for themselves.
+- yw copies them each time it makes a tree ready, before the commands of `[[run.prepare]]`. A tree that `yw run tree`
+  opens for you gets them too, as `run.toml` names them then. A file keeps the permissions it has in the checkout
+  when yw opens it, less what a folder on the way keeps from your group or from everybody else: where the checkout's
+  own folder, or a folder below it, does not let them through, the copy is closed to them too. Only these permissions
+  are compared, not the group that a folder or a file belongs to, and no access list. The folders above the checkout
+  are not looked at: one that is closed there closes the trees of a run as well, which lie beside the checkout, but
+  not a pool of worktrees whose `root` is somewhere else.
+- Only what git ignores is copied. A file that git tracks, or would take into a commit, is refused: have git ignore it
+  first, in `.gitignore` or in `.git/info/exclude`.
+- No link is followed, in the checkout or in the tree, and yw must be able to read every folder on the way to a file.
+  A file in a submodule cannot be copied: it is refused by itself, as in *vendor/lib/key.pem: vendor/lib is a
+  submodule*.
+- A tree gets 1,000 files and 64 MiB at most.
+- Name no path that the `prepare` command of the worktree pool writes. The run replaces that file with the one of the
+  checkout and deletes it before it gives the worktree back, and the pool prepares a worktree only once.
+
+When one file cannot be copied, no agent starts and the run fails with the reason, such as *files of run.copy cannot be
+put into the tree: .env: it is not in the checkout*. yw looks at every row before it writes the first file, so the tree
+then has none of them. Only a file that cannot be read or written when its turn comes leaves the other files in the
+tree, for example because it, or a folder on the way to it, became a link since yw looked. A tree that is opened for
+you gets the files that can be copied, its commands run, and it stays not ready with the same reason.
+
+**An agent reads what is in its tree.** What it reads can reach the provider of its program, the pull request and the
+item. Copy only files whose values are made for tests, and never a secret of production.
+
+A run keeps the list it began with, so you can change `copy` while other runs work. yw 0.9.0 and older refuses a
+`run.toml` with `copy` or `[[run.clean_up]]`, and starts no run with it: update every yw that works in the checkout
+first.
+
+#### What keeps the copied files out of the work
+
+- **Commits.** yw leaves the copied files out of every commit it makes, also when the agent offered them to git with
+  `git add --force`.
+- **A copy under another name.** yw knows a copied file again by its bytes. A new file elsewhere in the tree that holds
+  exactly what a copied file holds, because the agent renamed its folder or made a copy of it, is left out of the
+  commits like the copied file. When git does not ignore it at that place, the run ends as *Git ignores a copied file
+  no more* says below. A file that git tracks already is another case: when the agent writes those bytes over it, yw
+  commits the change like any other, and the check before the push stops the run.
+- **A folder is wholly yw's.** In a tree, everything under a folder that `copy` names counts as copied: a file the agent
+  adds there is left out of the commits too, and when git does not ignore it there, the run ends as the next point
+  says. Have git ignore the whole folder, and name a folder only when none of the work belongs into it.
+- **Git ignores a copied file no more.** The agent, a command of the checks or a merge of the base can change what git
+  ignores. The run then ends after that step: *git does not ignore .env, and no commit takes what stands where run.copy
+  puts its files, or holds what one of them holds*. Its commits are on its branch, without those files, and the message
+  names the branch. The tree is given back. Have git ignore the files on that branch again and go on by hand, or start
+  a new run. A command that also changed something else in the tree, or made a commit, ends the run as every command
+  that changes the tree does, and the run keeps its tree.
+- **Before a push.** yw looks at every commit of the work, also at those the agent or somebody else made past it. One
+  that adds or changes a file at a copied path, or puts the bytes of a copied file into any other file, stops the push:
+  *the commit 4f2a… adds or changes .env, with content that run.copy keeps out of every commit, so nothing was pushed*.
+  The run fails and keeps its tree: take the file out of those commits by hand before anything is pushed.
+- **When the tree goes.** yw deletes the copied files before it removes the tree of a run and before it gives a
+  worktree of the pool back. From a worktree of the pool two more kinds of file go, each with the bytes of a copied
+  file: one that git would take for new, because the pool would commit it to a rescue branch at the next take, and
+  one that git ignores at a place that is new since yw copied the first file into the tree. A file that git would
+  take for new is work and stays when the commit of the branch holds its content too. What stood in the tree before
+  and git still ignores stays as well, such as a file that the `prepare` command of the pool wrote from the same
+  bytes. When the files cannot be deleted from a worktree of the pool, the run keeps it, `yw run status` shows
+  `cleanup pending`, and `yw run resume <run>` tries again.
+
+The bytes are all that yw compares, so these stay outside the rule:
+
+- A copy whose bytes changed, and what an agent wrote into another file from what it read. This is why only test values
+  belong into `copy`.
+- A copy that git ignores in a folder that it ignored as a whole before yw copied the first file, one that the agent
+  wrote over an ignored file that stood in the tree before, one in a repository that was made inside the tree, one in
+  a folder called `.git` that lies in a folder git does not ignore, and one in a submodule. No commit of the work
+  takes it, but a worktree of the pool is given back with it.
+- A copy that git ignores in a tree whose note a program changed. yw notes what stood in a tree in git's own
+  directory of that tree, and a program that runs with your rights can write there. A note that such a program wrote
+  is believed, and a tree whose note it took away counts as one that nothing was copied into. What stands at the
+  note's place and is no file is not believed: nothing counts as having stood in the tree before then, and every
+  copy that git ignores is cleared when the worktree is given back.
+- The bytes of a copied file in a file that git stores in another form. Where the attributes of a path have git change
+  the ends of lines or run a filter before it stores a file, a copied file that the agent wrote over a tracked file
+  there is stored as other bytes, and the check before the push does not know them again.
+- What yw copied earlier, once the file in the checkout holds something else. When you change a file of `copy` while a
+  run is under way and the run copies it anew, the bytes it copied first are known nowhere, in a commit or in a copy
+  that the agent made of them. The same holds for a file that the agent moved when its original in the checkout went
+  away or can no longer be read. A file that yw cannot read is compared with nothing.
+
+And these are taken for copies though they are none:
+
+- A new file of the work that holds exactly what a copied file holds ends the run in the same way. An empty file never
+  does, and neither does content that the commit of the branch already holds.
+- A file with the same bytes that a command of `[[run.prepare]]` or a build wrote into a new folder that git ignores
+  is deleted when a worktree of the pool is given back, also when the branch holds that content. So name no file in
+  `copy` whose content is as common as an empty list.
+
+A worktree of the pool that its run did not give back, because the process was killed and nobody resumed the run before
+its hold ended, still has the copied files when the pool hands it to the next holder. Have the pool's own `reset`
+command delete them if they must not stay there. The part of a file that yw was copying when it was killed is taken
+away at the next take, before the pool rescues what the worktree holds. The next run that takes the worktree goes by
+what stood there before the first run copied its files: it deletes the copies that run left, and a file with the same
+bytes that was put there since.
+
+### Clean up after a tree
+
+The commands of `[[run.prepare]]` can start what outlives the tree: a service, a database of its own, a cache outside
+the tree. Name the commands that take those away in `[[run.clean_up]]`. Replace the example path with a trusted program
+installed outside the checkout.
+
+```toml
+[[run.clean_up]]
+name = "Stop the test services"
+command = "/opt/widgets/bin/stop-services"
+```
+
+A run starts them each time it lets go of a tree: before it removes its own tree, and before it gives a worktree of the
+pool back. That is also so after a preparation that failed.
+
+- `sh` runs them at the top of the tree, in the order of the file, with the environment and the `variables` that the
+  commands of `[[run.prepare]]` get. The copied files are still there.
+- All of them together have 5 minutes. A command that fails does not keep the next one from running, and no command is
+  run again, also not after status 75.
+- A failure keeps no tree. The terminal warns, *The clean-up command 'Stop the test services' failed (exit status: 3)*,
+  and `yw run log <run>` has the same line.
+- After the commands yw takes the tree back to its commit: what they changed, made or committed in it is gone, but
+  for files that git ignores and for changes inside a submodule, which that step does not reach. A command that writes
+  into a submodule takes its changes back itself. Then the copied files go, and then the tree.
+- They run only when the commit of the tree holds all its work. A tree with changes that no commit holds is left as it
+  is, and the log says *nothing cleaned up: the tree holds changes that no commit has*.
+- A run that loses its hold on a worktree of the pool while the commands run takes nothing back there: another holder
+  may work in it by then. The log says *the tree stays as it is: the run may not hold its worktree of the pool any
+  more*.
+- Ctrl-C or `yw run stop` ends the run, but not its clean-up: the terminal says that the run cleans up after its tree.
+  A second Ctrl-C or `yw run stop` ends the commands, and the tree goes all the same. While they run, `yw run stop`
+  waits up to 5 minutes and 10 seconds longer for the run to end.
+- Until the commands end, the run is still held by its process. `yw run resume <run>` answers *Run r-4f2a… cleans up
+  after its tree in process 4242; ask again when that is done.*
+- A run uses the commands it began with, so you can change them while other runs work.
+- Make each command safe to run twice. The same tree is cleaned up after again when its removal failed and the run is
+  resumed.
+
+`yw run log <run>` lists what each command printed as `clean-up: <name>`, among the outputs of `preparing`.
+`yw run preflight` and `yw doctor` name the clean-up commands of the file beside its other commands.
+
+If yw itself is killed while the commands run, look at the tree before you resume the run. What a command left there
+counts as work that no commit holds, so nothing cleans up after the tree until you delete it.
+
+#### A tree that was opened for you
+
+`yw run tree <run> --close`, *Remove it* in the window of the item, and the removal of an opened tree once its run is
+over also run the commands. These things differ:
+
+- The commands are those of `run.toml` as it reads then. When the file is missing or cannot be read, the tree is removed
+  and yw says that no clean-up command ran, and why.
+- yw looks for your changes first. A tree that holds changes that are nowhere else stays, and no command runs.
+- A tree that you locked with `git worktree lock` stays too, and no command runs: *The tree in … was not removed: it is
+  locked.* Run `git worktree unlock <path>` and close it again.
+- The tree is not taken back to its commit afterwards. A change that is in it after the commands, and that git does not
+  ignore, keeps the tree: *changes appeared in it while the clean-up commands ran, and git does not ignore them*. Look
+  at them there. When a command left them, delete them or have the commands leave none, and close the tree again.
+- A tree that stays after the commands ran is not ready any more. `yw run tree <run>` and *Open the work here* prepare
+  it again before you use it.
+
+A command that fails keeps no tree here either. `yw run tree <run> --close` says which one failed, the window of the
+item shows the same reason where the tree was, and the terminal of `yw run listen` has it too. The output is listed
+among those of `opening its tree`.
+
 ### Tell a failure of the machine from a failure of the work
 
 A command can fail for a reason the work has nothing to do with: the machine ran out of memory, or a service the tests
@@ -1231,8 +1407,8 @@ No process renews the claim or the hold on the worktree meanwhile. Two limits fo
   the run cannot go on. The commits it made stay on its branch.
 
 This holds for `[[run.prepare]]`, `[[run.checks]]` and `[[run.before_push]]`. Any other status except 0 means that the
-work does not hold. A command of `[[run.views]]` is run again this way only for a picture that is `needed`
-(see [When there is no picture](#when-there-is-no-picture)).
+work does not hold. A command of `[[run.clean_up]]` is run once, whatever its status. A command of `[[run.views]]` is
+run again this way only for a picture that is `needed` (see [When there is no picture](#when-there-is-no-picture)).
 
 ### Follow the checks on the pull request
 
@@ -1296,6 +1472,7 @@ those of the start. While other runs work, you can change:
 - `pipeline` and `[[run.pipelines]]`;
 - both agents with their profiles, and `[run.profiles]`: a run whose profile you deleted goes on with its agents;
 - `base`, `branch_prefix`, `[run.pull_request]` and the text of `pull_request.md`;
+- `copy` and `[[run.clean_up]]`;
 - `describe`, to turn it on.
 
 They keep what these said when they started. Once you turn `describe` off, a run that began with it does not go on until

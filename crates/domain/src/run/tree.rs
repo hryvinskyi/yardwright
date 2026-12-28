@@ -59,7 +59,8 @@ pub enum OpenedTree {
     },
     /// There is none, and one can be opened.
     Closed {
-        /// Why the last one that was asked for did not open, or that its removal was cut off.
+        /// Why the last one that was asked for did not open, that its removal was cut off, or why not
+        /// all was cleaned up after the last one when it was removed.
         why: Option<RunReason>,
     },
     /// It is being made, and prepared by the project's own commands.

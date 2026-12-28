@@ -1,14 +1,23 @@
 //! The tree made ready for the work, with what comes into its branch.
 
-use yw_run::{Run, Spent, Step, Workplace};
+use std::time::Instant;
+
+use yw_run::{Limit, Run, Spent, Step, Workplace};
 
 use super::Rounds;
-use super::ends::{brought, tree_failure};
+use super::ends::{broken, brought, elapsed, limit, time_left, tree_failure};
+use crate::trees::{CopyError, Unfit};
 
 impl Rounds<'_> {
     /// Makes the tree ready for its work. What comes into the branch comes first, so that the tree is
     /// ready for what it holds then; a tree with conflicts in it is made ready before they are.
     pub(super) fn prepare(&self, place: &Workplace, run: &Run, issues: &[u64]) -> (Step, Spent) {
+        // What an earlier copying that was cut off left would count as work nobody committed.
+        if !self.settings.copy.is_empty()
+            && let Err(error) = self.trees.clear_unfinished_copy(&place.tree)
+        {
+            return (tree_failure(error), Spent::default());
+        }
         let Some(bringing) = run.bringing() else {
             let (failure, spent) = self.make_ready(place, run);
             return (
@@ -43,13 +52,38 @@ impl Rounds<'_> {
             Ok(start) => start,
             Err(error) => return (Some(tree_failure(error)), Spent::default()),
         };
-        self.required(
+        let copying = Instant::now();
+        let copied = self.copy_files(place, run);
+        let copying = Spent::time(elapsed(copying.elapsed()));
+        if copied.is_some() {
+            return (copied, copying);
+        }
+        let (failure, spent) = self.required(
             &self.settings.prepare,
             place,
             run,
             &start,
             None,
             "preparation",
-        )
+        );
+        (failure, copying.plus(spent))
+    }
+
+    /// Why the tree did not get the files that git does not keep; none when it has them.
+    fn copy_files(&self, place: &Workplace, run: &Run) -> Option<Step> {
+        let time = self.trees.time_left(time_left(run));
+        let copy = &self.settings.copy;
+        let copied = self
+            .trees
+            .copy_into(&place.tree, copy, Unfit::StopsAll, time, self.stop);
+        copied.err().map(|error| match error {
+            CopyError::Stopped => Step::Stopped,
+            CopyError::OutOfTime => limit(Limit::Time),
+            CopyError::Refused(_)
+            | CopyError::Many(_)
+            | CopyError::Large(_)
+            | CopyError::Unanswered
+            | CopyError::Unnoted(_) => broken(error.to_string()),
+        })
     }
 }

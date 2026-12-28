@@ -16,6 +16,7 @@ use thiserror::Error;
 use time::Duration;
 
 use yw_domain::run::agents::{ProfileName, Profiles};
+use yw_domain::run::copied::{CopiedPaths, CopiedPathsError};
 use yw_domain::run::setup::{BranchPrefix, BranchPrefixError, TemplateText, TemplateUse};
 use yw_domain::run::view::{ViewName, ViewNameError};
 use yw_domain::settings::parse_duration;
@@ -56,8 +57,15 @@ pub struct RunSettings {
     pub commands: Vec<String>,
     /// The environment variables its commands get beside the ones every run passes on.
     pub variables: Vec<String>,
+    /// The files that git does not keep and every tree of a run gets from the checkout, before
+    /// anything runs in it.
+    #[serde(default, skip_serializing_if = "CopiedPaths::is_empty")]
+    pub copy: CopiedPaths,
     /// Trusted setup commands, run in the assigned tree before starting an agent.
     pub prepare: Vec<CheckCommand>,
+    /// What cleans up after a tree before it goes: whatever `prepare` made that is not in the tree.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clean_up: Vec<CheckCommand>,
     /// What judges the work, in the order it runs: one check at least.
     pub checks: Vec<CheckCommand>,
     /// Trusted external evidence checks, run outside the assigned tree before a push.
@@ -213,6 +221,9 @@ pub enum SettingsError {
         /// The rule for one.
         why: BranchPrefixError,
     },
+    /// The files to copy into a tree cannot be these.
+    #[error("run.copy: {0}")]
+    Copy(#[from] CopiedPathsError),
     /// The wait for the forge's checks is set in a way it cannot follow.
     #[error("run.ci: {0}")]
     Ci(&'static str),
@@ -299,7 +310,11 @@ struct Table {
     #[serde(default)]
     variables: Vec<String>,
     #[serde(default)]
+    copy: Vec<String>,
+    #[serde(default)]
     prepare: Vec<CheckCommand>,
+    #[serde(default)]
+    clean_up: Vec<CheckCommand>,
     #[serde(default)]
     checks: Vec<CheckCommand>,
     #[serde(default)]
@@ -370,7 +385,12 @@ impl RunSettings {
         if table.checks.is_empty() {
             return Err(SettingsError::NoChecks);
         }
-        for stage in [&table.prepare, &table.checks, &table.before_push] {
+        for stage in [
+            &table.prepare,
+            &table.clean_up,
+            &table.checks,
+            &table.before_push,
+        ] {
             check_names(stage)?;
         }
         if table.labels.pr.as_deref().is_some_and(|label| {
@@ -410,7 +430,9 @@ impl RunSettings {
             base,
             commands: table.commands,
             variables: table.variables,
+            copy: CopiedPaths::parse(table.copy)?,
             prepare: table.prepare,
+            clean_up: table.clean_up,
             checks: table.checks,
             before_push: table.before_push,
             views: views::parse(table.views)?,
@@ -448,6 +470,10 @@ mod tests {
 
     #[path = "ci_tests.rs"]
     mod ci_tests;
+    #[path = "clean_up_tests.rs"]
+    mod clean_up_tests;
+    #[path = "copy_tests.rs"]
+    mod copy_tests;
     #[path = "pipeline_tests.rs"]
     mod pipeline_tests;
     #[path = "profile_tests.rs"]

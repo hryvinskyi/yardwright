@@ -18,6 +18,10 @@ use lab::{Lab, Program, git, text, write};
 mod checks;
 #[path = "ci.rs"]
 mod ci;
+#[path = "clean_up.rs"]
+mod clean_up;
+#[path = "copied_files.rs"]
+mod copied_files;
 #[path = "diagnostics.rs"]
 mod diagnostics;
 #[path = "listen.rs"]

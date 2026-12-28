@@ -122,8 +122,9 @@ pub(super) fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunS
 }
 
 /// Gives work already underway what it started with: who does it, what it may take, what it begins
-/// from and how its pull request looks. None of that judges the work, so it can change for another run
-/// while this one works. What the work is checked by, and what a command of it is given, is not here.
+/// from, which files its tree gets, what cleans up after it and how its pull request looks. None of
+/// that judges the work, so it can change for another run while this one works. What the work is checked
+/// by, and which variables a command of it is given, is not here.
 ///
 /// Whether the work is described is kept only by a run that began without it. The commits of one that
 /// began with it bear the title of the item, which the settings may forbid by now.
@@ -137,6 +138,8 @@ fn keep_what_it_started_with(current: &mut RunSettings, policy: &Policy) {
         limits,
         base,
         branch_prefix,
+        copy,
+        clean_up,
         pull_request,
         own_template,
         describe,
@@ -150,6 +153,8 @@ fn keep_what_it_started_with(current: &mut RunSettings, policy: &Policy) {
     current.limits = *limits;
     current.base.clone_from(base);
     current.branch_prefix.clone_from(branch_prefix);
+    current.copy.clone_from(copy);
+    current.clean_up.clone_from(clean_up);
     current.pull_request = *pull_request;
     current.own_template.clone_from(own_template);
     current.describe &= describe;
@@ -203,6 +208,9 @@ fn changed_policy(key: &RunKey) -> Failure {
 
 #[cfg(test)]
 mod tests {
+    use yw_domain::run::copied::CopiedPaths;
+    use yw_run_local::CheckCommand;
+
     use super::super::start::initial_journal::initial;
     use super::*;
 
@@ -222,5 +230,33 @@ mod tests {
             keep_what_it_started_with(&mut current, &policy);
             assert_eq!(current.describe, holds, "{began} {now}");
         }
+    }
+
+    #[test]
+    fn a_run_keeps_the_files_to_copy_that_it_began_with() {
+        let record = initial().persist(|_| Ok(())).unwrap();
+        let mut policy = record.policy.unwrap();
+        let copied = |file: &str| CopiedPaths::parse(vec![file.to_owned()]).unwrap();
+        policy.settings.copy = copied("config/local.toml");
+        let mut current = policy.settings.clone();
+        current.copy = copied("fixtures/private");
+        keep_what_it_started_with(&mut current, &policy);
+        assert_eq!(current, policy.settings);
+    }
+
+    #[test]
+    fn a_run_is_cleaned_up_after_as_when_it_began() {
+        let record = initial().persist(|_| Ok(())).unwrap();
+        let mut policy = record.policy.unwrap();
+        let commands = |command: &str| {
+            let name = "stack".to_owned();
+            let command = command.to_owned();
+            vec![CheckCommand { name, command }]
+        };
+        policy.settings.clean_up = commands("make down");
+        let mut current = policy.settings.clone();
+        current.clean_up = commands("make clean");
+        keep_what_it_started_with(&mut current, &policy);
+        assert_eq!(current, policy.settings);
     }
 }

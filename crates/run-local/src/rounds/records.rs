@@ -36,6 +36,20 @@ pub fn opening_records(records: &Path, run: &Run) -> io::Result<StageRecords> {
     StageRecords::make(records, "opened".to_owned(), OutputStage::Opening, round)
 }
 
+/// Where the commands print to that clean up after the tree of `run`.
+///
+/// # Errors
+/// The directory cannot be made.
+pub fn cleaning_records(records: &Path, run: &Run) -> io::Result<StageRecords> {
+    let round = run.fixes().saturating_add(1);
+    StageRecords::make(
+        records,
+        "cleaning".to_owned(),
+        OutputStage::Preparing,
+        round,
+    )
+}
+
 pub(super) fn step_place<'p>(
     run: &'p Run,
     place: &'p Workplace,

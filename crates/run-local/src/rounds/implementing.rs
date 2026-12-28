@@ -187,12 +187,22 @@ impl Rounds<'_> {
                         progress.tell(report, &self.settings.views);
                         Step::Implemented
                     }
-                    Err(error) => broken(error.diagnostic().to_owned()),
+                    Err(error) => broken(error.diagnostic().into_owned()),
                 }
             }
             Err(step) => step,
         };
         (step, spent)
+    }
+
+    /// `step`, unless it committed work after which git would take what was copied into the tree.
+    pub(super) fn ends_what_shows_copies(&self, step: Step, place: &Workplace) -> Step {
+        if matches!(step, Step::Implemented | Step::BroughtIn)
+            && let Err(error) = self.trees.require_ignored(place)
+        {
+            return tree_failure(error);
+        }
+        step
     }
 
     /// What the implementer reports when its turn ended with a report, or how that turn ended. One

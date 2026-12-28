@@ -11,6 +11,7 @@ use yw_domain::review::PrRef;
 use yw_run::{Forge, ForgeError, Workplace};
 use yw_run_local::{GhForge, Publication, PublishError, Publisher, PushEvidence, TreeError};
 
+use crate::copied_files::paths;
 use crate::trees::{Bench, branch, git, key};
 
 /// `gh` as far as publishing uses it, keeping its one pull request, and the text it was opened
@@ -506,6 +507,92 @@ fn any_outgoing_commit_can_refuse_publication_even_under_a_safe_tip() {
         )
         .is_empty()
     );
+}
+
+/// Has somebody commit `file` past yw in the tree of the work, with what `began` there before.
+fn somebody_commits(publishing: &Publishing, file: &str, began: &[&str]) -> String {
+    let tree = &publishing.place.tree;
+    let no_hooks = ["-c", "core.hooksPath=/dev/null"];
+    if !began.is_empty() {
+        git(tree, &[&no_hooks, began].concat());
+    }
+    let path = tree.join(file);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, "key = 1\n").unwrap();
+    git(tree, &["add", "--force", file]);
+    let commit = ["commit", "-q", "-m", "Add a file"];
+    git(tree, &[&no_hooks, &commit[..]].concat());
+    git(tree, &["rev-parse", "HEAD"])
+}
+
+#[test]
+fn work_is_not_pushed_while_any_of_its_commits_holds_a_copied_file() {
+    let merge = ["merge", "-q", "--no-ff", "--no-commit", "beside"];
+    let copied = "config/local.toml";
+    for (file, began, is_replaced) in [
+        (copied, &[][..], false),
+        (copied, &merge[..], false),
+        (copied, &[][..], true),
+        ("Config/local.toml", &[][..], false),
+    ] {
+        let mut publishing = Publishing::new();
+        let tree = publishing.place.tree.clone();
+        publishing.bench.trees = publishing.bench.trees.clone().with_copied(paths(&[copied]));
+        git(&tree, &["config", "core.ignoreCase", "true"]);
+        let base = publishing.place.base.as_str();
+        let own = branch().to_string();
+        git(&tree, &["switch", "-q", "-c", "beside", base]);
+        somebody_commits(&publishing, "beside.rs", &[]);
+        git(&tree, &["switch", "-q", &own]);
+        let at = somebody_commits(&publishing, file, began);
+        git(&tree, &["rm", "-q", file]);
+        let no_hooks = "core.hooksPath=/dev/null";
+        git(&tree, &["-c", no_hooks, "commit", "-q", "-m", "Without it"]);
+        if is_replaced {
+            let harmless = format!("{own}^{{tree}}");
+            let harmless = git(
+                &tree,
+                &["commit-tree", "-p", base, "-m", "Round", &harmless],
+            );
+            git(&tree, &["replace", &own, &harmless]);
+        }
+
+        let head = CommitSha::parse(&git(&tree, &["rev-parse", "HEAD"])).unwrap();
+        let forge = publishing.forge();
+        let publisher = Publisher::new(&publishing.bench.trees, &forge);
+        let prepared = publisher.prepare(&publishing.place, "origin/main", &head);
+        for refused in [prepared.map(drop), publishing.publish().map(drop)] {
+            let Err(PublishError::Tree(error)) = refused else {
+                panic!("{refused:?}");
+            };
+            let why = error.diagnostic();
+            assert!(why.contains(file) && why.contains(&at), "{why}");
+        }
+        assert_eq!(publishing.creates(), 0);
+        let pushed = ["branch", "--list", own.as_str()];
+        assert_eq!(git(&publishing.bench.remote, &pushed), "");
+    }
+}
+
+#[test]
+fn a_file_that_the_base_holds_at_a_copied_path_keeps_no_work_from_it() {
+    let mut publishing = Publishing::new();
+    publishing.bench.trees = publishing
+        .bench
+        .trees
+        .clone()
+        .with_copied(paths(&["shared.toml"]));
+    publishing.base_moves("shared.toml", "theirs\n");
+    let tree = &publishing.place.tree;
+    git(tree, &["fetch", "-q", "origin"]);
+    let merge = ["merge", "-q", "--no-ff", "--no-commit", "origin/main"];
+    somebody_commits(&publishing, "beside.rs", &merge);
+
+    assert!(matches!(
+        publishing.publish().unwrap(),
+        Publication::Rebased(_)
+    ));
+    assert_eq!(publishing.publish().unwrap(), opened());
 }
 
 #[test]

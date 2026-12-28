@@ -19,7 +19,7 @@ use super::super::wording::spent;
 use super::super::words::{let_go, look, take};
 use super::claims::verify_claims;
 use super::destination::GH;
-use super::layout::{checkout_of, runs_root};
+use super::layout::{checkout_of, run_trees, runs_root};
 use super::policy::{is_reviewed, pin_policy, saved_settings};
 use super::questions::{lift_question, said_beside};
 use super::rescue::rescue_work;
@@ -32,7 +32,8 @@ use super::{ci, publication};
 use crate::context::{Connection, Context};
 use crate::failure::{Failure, sentence};
 
-/// The time that finding the pull request and bringing its branch back may take.
+/// The time that finding the pull request and bringing its branch back may take. A tree that is let
+/// go of in between, and what cleans up after it, takes none of it.
 const TIME: Duration = Duration::from_secs(600);
 
 /// Gives the run what its person said since its pull request became theirs, and what it had written
@@ -93,8 +94,7 @@ pub(super) async fn take_up(
     pin_policy(journal, record, &settings, Some(&programs))?;
     verify_claims(connection, record).await?;
 
-    let trees = Trees::new(&record.checkout, &runs_root(&record.checkout))
-        .with_budget(deadline, Arc::clone(stop));
+    let trees = run_trees(record).with_budget(deadline, Arc::clone(stop));
     let is_the_runs = observed.head == target.head
         || match forge
             .base_merged_by(&target, &observed.head)
@@ -118,9 +118,13 @@ pub(super) async fn take_up(
         .clone()
         .filter(|kept| stands_at(&record.checkout, &target.branch).as_ref() == Some(&kept.head));
     let is_beside = left.as_ref().is_some_and(|kept| kept.on != observed.head);
-    if record.cleanup_pending {
+    let (trees, deadline) = if record.cleanup_pending {
         release_tree(connection, &trees, journal, record, ctx).await?;
-    }
+        let deadline = Instant::now() + TIME;
+        (trees.with_budget(deadline, Arc::clone(stop)), deadline)
+    } else {
+        (trees, deadline)
+    };
     if pooled(record) && record.lease.is_none() {
         take_slot(connection, ctx, journal, record, deadline).await?;
     }
@@ -329,7 +333,7 @@ pub(super) fn not_brought_back(error: yw_run_local::TreeError) -> Failure {
         ))
     };
     Failure::refused("run_branch_not_brought_back", said(&error.to_string()))
-        .telling(said(error.diagnostic()))
+        .telling(said(&error.diagnostic()))
 }
 
 /// Whether work on the run's open pull request ended before it was published.

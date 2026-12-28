@@ -44,6 +44,7 @@ use yw_domain::report::MachineId;
 use yw_domain::slot::Purpose;
 use yw_domain::worktree::{AgentKey, WorktreeName};
 
+use crate::commands::run::unfinished_copies::UnfinishedCopies;
 use crate::commands::worktree::DEFAULT_PURPOSE;
 use crate::commands::worktree::pool::Pool;
 use crate::commands::worktree::project::ShellCommands;
@@ -166,6 +167,7 @@ impl ClientWorktreePool {
                 machine,
                 pool: &self.pool,
                 commands: &ShellCommands,
+                leftovers: &UnfinishedCopies::of(self.pool.checkout().root()),
                 clock: &SystemClock,
                 author: Author::of(&me.member),
                 notes: &note,

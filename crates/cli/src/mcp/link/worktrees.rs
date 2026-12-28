@@ -9,6 +9,7 @@ use yw_domain::report::MachineId;
 use yw_domain::worktree::WorktreeName;
 
 use super::Link;
+use crate::commands::run::unfinished_copies::UnfinishedCopies;
 use crate::commands::worktree::pool::Pool;
 use crate::commands::worktree::project::ShellCommands;
 use crate::commands::worktree::rescue::Author;
@@ -172,6 +173,7 @@ fn take_on_a_thread(
         machine,
         pool,
         commands: &ShellCommands,
+        leftovers: &UnfinishedCopies::of(pool.checkout().root()),
         clock: &SystemClock,
         author,
         notes: &note,

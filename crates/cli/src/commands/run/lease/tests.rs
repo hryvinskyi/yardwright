@@ -10,6 +10,7 @@ use yw_client::api::{NewItem, ReleaseWorktreeRequest, WorktreeRelease};
 use yw_domain::item::Title;
 use yw_domain::worktree::WorktreeName;
 use yw_run::RunKey;
+use yw_run_local::Trees;
 use yw_test_server::TestServer;
 
 use super::lease::{Lease, UNHEARD_LIMIT};
@@ -245,8 +246,9 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
                 .mark_free(&name, time::OffsetDateTime::now_utc())
                 .unwrap();
             let replacement = take(second, &second_key).await.unwrap();
+            let trees = Trees::new(&checkout, &checkout.with_file_name("runs"));
             assert!(again.confirm(&connection, &ctx).await.is_err());
-            again.release(&connection, &ctx).await.unwrap();
+            again.release(&connection, &trees, &ctx).await.unwrap();
             replacement.confirm(&connection, &ctx).await.unwrap();
             server.refuse_response_once("POST", "/v1/worktrees/release");
             let lock = pool.lock(&name, Duration::ZERO).await.unwrap().unwrap();
@@ -257,13 +259,16 @@ fn a_run_reuses_its_prepared_pool_lease_and_cannot_release_a_replacement_holder(
                 result
             };
             let (released, while_locked) =
-                tokio::join!(replacement.release(&connection, &ctx), while_locked);
+                tokio::join!(replacement.release(&connection, &trees, &ctx), while_locked);
             while_locked.unwrap();
             assert!(
                 released.is_err(),
                 "the release was applied but its response was lost"
             );
-            replacement.release(&connection, &ctx).await.unwrap();
+            replacement
+                .release(&connection, &trees, &ctx)
+                .await
+                .unwrap();
 
             server.refuse_response_once("POST", "/v1/worktrees/take");
             assert!(take(first, &first_key).await.is_err());

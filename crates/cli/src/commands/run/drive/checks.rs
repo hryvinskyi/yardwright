@@ -4,13 +4,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use yw_run_local::{CiSettings, GhForge, Trees};
+use yw_run_local::{CiSettings, GhForge};
 
 use super::super::super::journal::record::Record;
 use super::super::super::words::SaidOnServer;
 use super::super::ci;
 use super::super::destination::GH;
-use super::super::layout::runs_root;
+use super::super::layout::run_trees;
 use super::super::tree::{keep_worktree, pooled};
 use super::Stretch;
 use crate::failure::Failure;
@@ -38,8 +38,7 @@ pub(super) async fn wait(
         .checked_add(whole)
         .ok_or_else(|| Failure::config("invalid_run_time", "The CI wait is too large."))?;
     let forge = GhForge::new(Path::new(GH), &record.checkout).with_budget(until, Arc::clone(stop));
-    let trees = Trees::new(&record.checkout, &runs_root(&record.checkout))
-        .with_budget(until, Arc::clone(stop));
+    let trees = run_trees(record).with_budget(until, Arc::clone(stop));
     let follower = ci::Watch {
         forge: &forge,
         trees: &trees,

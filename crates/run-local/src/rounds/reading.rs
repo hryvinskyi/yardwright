@@ -115,7 +115,7 @@ impl Rounds<'_> {
                     error.diagnostic()
                 )),
             }),
-            Err(error) => Some(broken(error.diagnostic().to_owned())),
+            Err(error) => Some(broken(error.diagnostic().into_owned())),
         }
     }
 }

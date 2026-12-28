@@ -15,6 +15,7 @@ use crate::text::{has_control, is_slug, one_line, string_value};
 pub mod agents;
 pub mod ask;
 pub mod changes;
+pub mod copied;
 mod helpers;
 mod kept;
 mod kept_steps;
@@ -44,6 +45,8 @@ use story::PublishedStory;
 
 #[cfg(test)]
 mod agents_tests;
+#[cfg(test)]
+mod copied_tests;
 #[cfg(test)]
 mod listener_tests;
 #[cfg(test)]

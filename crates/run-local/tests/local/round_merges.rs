@@ -3,6 +3,7 @@
 use yw_run::{Assignment, Bringing, Unfinished};
 
 use super::*;
+use crate::copied_files::paths;
 
 /// Puts `text` in `file` on the base, and answers the commit it stands at then.
 pub(super) fn base_gets(factory: &Factory, file: &str, text: &str) -> CommitSha {
@@ -37,6 +38,131 @@ fn taken_up(mut progress: Progress, brings: Bringing) -> Progress {
 fn on_the_forge(factory: &Factory, what: &str) -> String {
     let at = format!("alice/42-refund{what}");
     git(&factory.bench.remote, &["rev-parse", &at])
+}
+
+#[test]
+fn a_tree_made_ready_again_gets_its_files_anew_also_when_their_copying_was_cut_off() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    let checkout = factory.bench.checkout.clone();
+    fs::write(checkout.join(".git/info/exclude"), "config/local.toml\n").unwrap();
+    fs::create_dir(checkout.join("config")).unwrap();
+    let progress = factory.work();
+    let base = base_gets(&factory, "other.rs", "fn other() {}\n");
+    let unfinished = factory.tree().join("config/.yw-copying");
+    fs::create_dir(unfinished.parent().unwrap()).unwrap();
+    fs::write(&unfinished, "key =").unwrap();
+    fs::write(checkout.join("config/local.toml"), "key = 2\n").unwrap();
+    factory.settings.copy = paths(&["config/local.toml"]);
+    factory.settings.prepare = vec![CheckCommand {
+        name: "dependencies".to_owned(),
+        command: "grep -q 2 config/local.toml".to_owned(),
+    }];
+
+    let asked = asked_for(&mut factory, &base, progress);
+    let progress = factory.go_on(asked, |_| {});
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(progress.run.unfinished(), None);
+    assert!(!unfinished.exists());
+}
+
+#[test]
+fn an_agent_does_not_work_on_what_is_said_once_git_would_take_a_copied_file() {
+    let script = RIGHT.replacen("echo 'S", "echo 'key = 1' > local.toml; echo 'S", 1);
+    let mut factory = Factory::new(&script, APPROVE, 0);
+    let trees = factory.bench.trees.clone();
+    factory.bench.trees = trees.with_copied(paths(&["local.toml"]));
+    factory.desk.says_at(State::Checking, "Name the rule.");
+    let ended = factory.work();
+    let State::Failed(Failure::Broken(why)) = ended.run.state() else {
+        panic!("{:?}", ended.run);
+    };
+    assert!(
+        why.contains(
+            "git does not ignore local.toml, and no commit takes what stands where run.copy puts"
+        ),
+        "{why}"
+    );
+    assert_eq!(factory.implementer.calls(), 1);
+}
+
+/// The work is whole in its commits then, and nobody has to look at the tree. What the check itself left
+/// in the tree or committed is no work, so a person looks at that.
+#[test]
+fn a_check_after_which_git_would_take_a_copied_file_ends_the_work_as_the_work_itself_does_unless_it_changed_the_tree()
+ {
+    let script = RIGHT.replacen("echo 'S", "echo 'key = 1' > local.toml; echo 'S", 1);
+    for (changes, wanted) in [
+        ("", "git does not ignore local.toml"),
+        (
+            "; echo '// checked' >> refund.rs",
+            "the assigned worktree has uncommitted changes",
+        ),
+        (
+            "; echo '// checked' >> refund.rs; git -c core.hooksPath=/dev/null commit -qam Checked",
+            "the assigned worktree changed commits during a stage",
+        ),
+    ] {
+        let mut factory = Factory::new(&script, APPROVE, 0);
+        let trees = factory.bench.trees.clone();
+        factory.bench.trees = trees.with_copied(paths(&["local.toml"]));
+        let ignored = factory.bench.checkout.join(".git/info/exclude");
+        fs::write(&ignored, "local.toml\n").unwrap();
+        factory.settings.checks = vec![CheckCommand {
+            name: "tests".to_owned(),
+            command: format!(": > '{}'{changes}", ignored.display()),
+        }];
+        let ended = factory.work();
+        let why = match ended.run.state() {
+            State::Failed(Failure::Broken(why)) if changes.is_empty() => why,
+            State::Failed(Failure::WorkChanged(why)) if !changes.is_empty() => why,
+            state => panic!("'{changes}': {state:?}"),
+        };
+        assert!(why.contains(wanted), "{why}");
+    }
+}
+
+/// A base that stops ignoring a copied file while the run waits, brought in by itself or with a conflict
+/// that the agent settles.
+#[test]
+fn a_merge_that_has_git_ignore_a_copied_file_no_more_leaves_it_out_and_ends_the_work() {
+    for has_conflict in [false, true] {
+        let mut factory = Factory::new(&SETTLES_AT_LAST.replacen("2)", "never)", 1), APPROVE, 0);
+        factory.settings.copy = paths(&["config/local.toml"]);
+        let trees = factory.bench.trees.clone();
+        factory.bench.trees = trees.with_copied(factory.settings.copy.clone());
+        base_gets(&factory, ".gitignore", "config/\n");
+        let progress = factory.work();
+        assert_eq!(*progress.run.state(), published());
+        for dir in [&factory.bench.checkout, &factory.tree()] {
+            fs::create_dir_all(dir.join("config")).unwrap();
+            fs::write(dir.join("config/local.toml"), "key = 1\n").unwrap();
+        }
+        let ignored = factory.bench.checkout.join(".git/info/exclude");
+        fs::write(&ignored, "").unwrap();
+        git(&factory.bench.checkout, &["merge", "-q", "origin/main"]);
+        if has_conflict {
+            base_gets(&factory, "refund.rs", "fn refund() { log() }\n");
+        }
+        let base = base_gets(&factory, ".gitignore", "target/\n");
+
+        let asked = asked_for(&mut factory, &base, progress);
+        let progress = factory.go_on(asked, |_| {});
+        let Some(Unfinished::Failed(Failure::Broken(why))) = progress.run.unfinished() else {
+            panic!("{has_conflict}: {:?}", progress.run);
+        };
+        assert!(why.contains("config/local.toml"), "{why}");
+        assert!(why.contains("alice/42-refund"), "{why}");
+        let held = git(
+            &factory.tree(),
+            &["log", "--format=", "--name-only", "HEAD"],
+        );
+        assert!(
+            held.contains("refund.rs") && !held.contains("config/"),
+            "{held}"
+        );
+        let merged = ["merge-base", "--is-ancestor", base.as_str(), "HEAD"];
+        git(&factory.tree(), &merged);
+    }
 }
 
 /// An agent that leaves the conflict as it is when it is first asked to settle it.

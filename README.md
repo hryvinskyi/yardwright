@@ -615,6 +615,7 @@ base = "origin/main"               # what the branch starts from and the pull re
 branch_prefix = "agents"           # what the names of the branches begin with (default: your handle)
 commands = ["cargo fmt"]           # commands the implementer may run beside the checks' own
 variables = ["DATABASE_URL"]       # environment variables those commands get beside the ones every run passes on
+copy = ["config/local.toml"]       # files that git ignores, put into every tree a run works in (default none)
 describe = false                   # tell in the pull request why the change is made and what it brings (default false)
 
 [run.pull_request]
@@ -632,6 +633,10 @@ command = "cargo clippy --all-targets -- -D warnings"
 [[run.views]]                      # optional: a command that takes a picture of what people see
 name = "cart"
 command = "/opt/widgets/bin/picture /cart.html"
+
+[[run.clean_up]]                   # optional: run each time a run lets go of a tree
+name = "Stop the test services"
+command = "/opt/widgets/bin/stop-services"
 ```
 
 `time` takes whole numbers followed by `d`, `h`, `m` or `s`, with no spaces (`1h30m`). To use Codex for both roles,
@@ -670,7 +675,10 @@ accept, add `[run.ci]`. See [Follow the checks on the pull request](docs/operati
 For a pull request that opens as a draft or follows the repository's template or your own, see
 [Choose how the pull request opens](docs/operations.md#choose-how-the-pull-request-opens). To see on the board what a
 change looks like, before the work and after it, name views:
-[Show what a change looks like](docs/operations.md#show-what-a-change-looks-like). Once the file is there, you can change
+[Show what a change looks like](docs/operations.md#show-what-a-change-looks-like). A tree holds only what git keeps: for
+a local configuration file that the checks read, and for what the preparation starts outside the tree, see
+[Give a tree the files git does not keep](docs/operations.md#give-a-tree-the-files-git-does-not-keep) and
+[Clean up after a tree](docs/operations.md#clean-up-after-a-tree). Once the file is there, you can change
 the agents, the profiles, the pipeline, the base branch and how pull requests look
 [in the browser](docs/operations.md#change-how-runs-work-from-the-browser) too.
 
@@ -886,19 +894,21 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
   What the run has not heard yet waits until you take it back. What it had begun on stays with the run, and cannot be
   taken back. The run still does what it owes the pull request, such as the comment after its checks.
 - **What its programs printed.** `yw run log <run>` ends with a numbered list: each agent, each check and each command
-  of `[[run.prepare]]`, `[[run.checks]]`, `[[run.views]]` and `[[run.before_push]]` that was started, with its stage,
-  its round, how it ended and its size. `yw run log <run> --output <number>` prints one of them as the program printed it.
-  Each start has an output of its own, so a check that failed in the first round can still be read after the third. The
-  outputs stay on the machine that runs the work. `yw run status` and `yw run listen` delete those of a run that is over
-  30 days after its last program ended. The steps stay, and so does the list, which then says `deleted`. A run started
-  by an earlier version of yw has no list.
+  of `[[run.prepare]]`, `[[run.checks]]`, `[[run.views]]`, `[[run.before_push]]` and `[[run.clean_up]]` that was
+  started, with its stage, its round, how it ended and its size. `yw run log <run> --output <number>` prints one of them
+  as the program printed it. Each start has an output of its own, so a check that failed in the first round can still be
+  read after the third. The outputs stay on the machine that runs the work. `yw run status` and `yw run listen` delete
+  those of a run that is over 30 days after its last program ended. The steps stay, and so does the list, which then
+  says `deleted`. A run started by an earlier version of yw has no list.
 - **Looking at the work.** `yw run tree <run>` prints the path of the worktree the run works in. When the run has none
   now, as while its pull request waits for you, it opens one for you at `<checkout>-runs/<run>-open`, at the last commit
-  of the run's branch and on no branch itself, and runs the commands of `[[run.prepare]]` there. The run goes on with
+  of the run's branch and on no branch itself, copies the files of `copy` into it and runs the commands of
+  `[[run.prepare]]` there. The run goes on with
   its branch as ever. When a command fails, the worktree stays, and the next `yw run tree <run>` prepares it again. It
   is not moved when the run commits again: close it and open it anew.
 - **Removing that worktree.** `yw run tree <run> --close` removes it, and names what it could not delete. It stays when
   it holds changes, or commits that no branch or tag has: commit them to a branch or undo them, and close it again.
+  Before it goes, the commands of [`[[run.clean_up]]`](docs/operations.md#a-tree-that-was-opened-for-you) run in it.
   Files that git ignores do not count and go with it. In a submodule, a commit counts when its remote does not have it.
   Once the run is over, `yw run listen` removes the worktree by itself under the same rule. No worktree is opened for a
   run that is over; its work is in its branch.

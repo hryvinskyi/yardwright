@@ -60,6 +60,9 @@ pub enum CheckedOutcome {
     HeldUp(String),
     /// A command changed the assigned tree.
     WorkChanged(String),
+    /// Git would take what was copied into the tree since a command ran. The work is whole in its
+    /// commits; the sentence names the files.
+    NotIgnored(String),
 }
 
 impl CheckedOutcome {
@@ -69,7 +72,14 @@ impl CheckedOutcome {
             Unfinished::OwnTimeUp(_) | Unfinished::OutOfTime => Self::OutOfTime,
             Unfinished::Stopped => Self::Stopped,
             Unfinished::NotRun(error) => Self::NotRun(format!("{what} could not be run: {error}")),
-            Unfinished::WorkChanged(error) => Self::WorkChanged(error.diagnostic().to_owned()),
+            Unfinished::WorkChanged(error) => {
+                let why = error.diagnostic().into_owned();
+                if matches!(error, TreeError::NotIgnored { .. }) {
+                    Self::NotIgnored(why)
+                } else {
+                    Self::WorkChanged(why)
+                }
+            }
         }
     }
 }

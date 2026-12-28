@@ -41,6 +41,7 @@ mod settings;
 mod setup;
 #[cfg(unix)]
 mod steps;
+pub(crate) mod unfinished_copies;
 #[cfg(unix)]
 mod wording;
 #[cfg(unix)]

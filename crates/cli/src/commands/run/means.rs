@@ -100,7 +100,7 @@ impl Means {
                 let why = sentence(&error.to_string());
                 let TreeError::NotBeside(not_beside) = &error else {
                     let unreadable = Failure::config("unreadable_remotes", why);
-                    return unreadable.telling(sentence(error.diagnostic()));
+                    return unreadable.telling(sentence(&error.diagnostic()));
                 };
                 let code = match not_beside {
                     NotBeside::OtherRemote { .. } => "base_of_another_remote",

@@ -36,7 +36,7 @@ mod reviewing;
 use ends::{agent_commit, apply, limit, tree_failure};
 pub use named::CaptionedView;
 pub use progress::Progress;
-pub use records::opening_records;
+pub use records::{cleaning_records, opening_records};
 use records::{records_of, step_place};
 use required::RequiredChecks;
 pub use required::before_publication;
@@ -198,7 +198,15 @@ impl Rounds<'_> {
                     match stage {
                         Stage::Implementing => Some(&self.settings.implementer_profile),
                         Stage::Reviewing => Some(&self.settings.reviewer_profile),
-                        _ => None,
+                        Stage::Workspace
+                        | Stage::Preparing
+                        | Stage::Checking
+                        | Stage::Rechecking
+                        | Stage::BeforePush
+                        | Stage::Publishing
+                        | Stage::Ci
+                        | Stage::Rescuing
+                        | Stage::Cleanup => None,
                     },
                 );
                 if progress.run.state().is_an_agents() {
@@ -271,7 +279,9 @@ impl Rounds<'_> {
                 self.answer(item, assignment, &place, &mut progress, metric)
             }
             State::Implementing(assignment) => {
-                self.implement(item, assignment, &place, &mut progress, issues, metric)
+                let (step, spent) =
+                    self.implement(item, assignment, &place, &mut progress, issues, metric);
+                (self.ends_what_shows_copies(step, &place), spent)
             }
             State::Checking | State::Rechecking => {
                 self.check(&place, &progress.run, &mut checked_head)
@@ -292,7 +302,29 @@ impl Rounds<'_> {
         let result = StageResult::step(&step);
         let heard = match &step {
             Step::Explained { said, .. } => said.as_ref().map(|said| said.key.clone()),
-            _ => None,
+            Step::Assigned(_)
+            | Step::Prepared(_)
+            | Step::Implemented
+            | Step::LeftAsItWas
+            | Step::CutOff
+            | Step::Asked(_)
+            | Step::Answered(_)
+            | Step::Told(_)
+            | Step::TakenUp(_)
+            | Step::BroughtIn
+            | Step::Conflicts(_)
+            | Step::Checked(_)
+            | Step::Reviewed(_)
+            | Step::Recheck
+            | Step::Rebased(_)
+            | Step::Published(_)
+            | Step::AwaitsCi
+            | Step::Unanswered
+            | Step::Merged
+            | Step::Closed
+            | Step::HeldUp(_)
+            | Step::Failed(_)
+            | Step::Stopped => None,
         };
         progress.run.mark_agent_returned();
         progress.run = apply(&progress.run, step, spent);

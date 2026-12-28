@@ -13,16 +13,13 @@ use yw_domain::run::RunReason;
 use yw_domain::run::output::OutputStage;
 use yw_domain::run::tree::{OpenedTree, RunTrees, TreePath};
 use yw_run::RunKey;
-use yw_run_local::{
-    Agents, CheckedOutcome, Checker, Closed, Environment, Place, RunSettings, TreeError, Trees,
-    branch_at, opening_records,
-};
+use yw_run_local::{Closed, RunSettings, TreeError, Trees, branch_at, opening_records};
 
-use super::super::agents::run_variable;
 use super::super::journal::record::Record;
 use super::super::journal::{Journal, Opened, OpenedHold, OpenedStage, Removal};
 use super::super::order::{Refusal, places};
 use super::super::settings::run_file;
+use super::cleaning::run_commands_after;
 use super::found::Found;
 use super::layout::runs_root;
 use super::reviewed::{settle_a_review, waits_for_a_review};
@@ -31,9 +28,18 @@ use super::tree::{linked_tree, pooled};
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 
+#[path = "opened_preparation.rs"]
+mod preparation;
+
+use preparation::prepared;
+
 /// How long another process that has the tree in hand is waited for: one that only looks who has it is
 /// gone at once.
 const PATIENCE: Duration = Duration::from_secs(1);
+
+/// Why a tree is not ready that is there still after the clean-up commands ran in it.
+const CLEANED_UP: &str =
+    "The clean-up commands ran in the tree, so it has to be prepared again before it is used.";
 
 /// The trees in which the work of the run in `journal` can be looked at.
 pub(in crate::commands::run) fn trees_of(journal: &Journal, record: &Record) -> RunTrees {
@@ -57,8 +63,7 @@ pub(in crate::commands::run) fn told(path: &Path) -> Option<TreePath> {
 /// Whether the run is over, or may be once its pull request is looked at, and a tree is open for it or
 /// files are left of one that was removed.
 pub(in crate::commands::run) fn may_be_left_over(journal: &Journal, record: &Record) -> bool {
-    let opened = journal.opened();
-    let is_there = opened.is_some_and(|opened| opened.stage != OpenedStage::Failed);
+    let is_there = journal.opened().is_some_and(|opened| opened.is_there());
     (is_over(record) || waits_for_a_review(record)) && (is_there || !left_of(record).is_empty())
 }
 
@@ -95,7 +100,11 @@ fn opened_of(journal: &Journal, record: &Record) -> OpenedTree {
                 why: half_removed.or(why).and_then(RunReason::of),
             },
             Err(failure) => OpenedTree::None {
-                why: RunReason::of(half_removed.unwrap_or(&failure.message)),
+                why: match (half_removed, why) {
+                    (Some(half_removed), _) => RunReason::of(half_removed),
+                    (None, Some(why)) => RunReason::of(&format!("{why} {}", failure.message)),
+                    (None, None) => RunReason::of(&failure.message),
+                },
             },
         }
     };
@@ -235,8 +244,8 @@ fn trees(record: &Record) -> Trees {
 }
 
 /// Prints where the work of the run `key` can be looked at. When the run has no tree of its own now, one
-/// is opened for it, or prepared again when its preparation did not succeed. With `in_turn` it waits
-/// for as long as another process has that tree in hand.
+/// is opened for it, or prepared again when it is not ready. With `in_turn` it waits for as long as
+/// another process has that tree in hand.
 ///
 /// # Errors
 /// A [`Failure`] when there is no such run, no tree can be opened for it, or it is not ready.
@@ -271,17 +280,27 @@ pub fn open(key: &RunKey, in_turn: bool, ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Who has the opened tree of a run removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Closes {
+    /// Its person, who then knows what is told of the tree before it.
+    Person,
+    /// A look at whether the run is over, which its person may not know of.
+    Look,
+}
+
 /// Removes the tree that is opened for the run `key`. With `in_turn` it waits for as long as another
 /// process has the tree in hand.
 ///
 /// # Errors
 /// A [`Failure`] when there is no such run, or the tree holds what is nowhere else.
 pub fn close(key: &RunKey, in_turn: bool, ctx: &Context) -> Result<(), Failure> {
-    remove(&Found::of(key, ctx)?, in_turn, ctx)
+    remove(&Found::of(key, ctx)?, Closes::Person, in_turn, ctx)
 }
 
 /// Removes the tree that is opened for the run `key` when nothing more happens in the run. Its pull
-/// request is looked at first: it may be merged by now.
+/// request is looked at first: it may be merged by now. When the tree is gone already, what is written
+/// of why not all was cleaned up after it stays.
 ///
 /// # Errors
 /// As [`close`], and when the pull request cannot be looked at.
@@ -292,35 +311,45 @@ pub async fn close_once_over(key: &RunKey, in_turn: bool, ctx: &Context) -> Resu
         run = Found::of(key, ctx)?;
     }
     if is_over(&run.record) {
-        remove(&run, in_turn, ctx)?;
+        remove(&run, Closes::Look, in_turn, ctx)?;
     }
     Ok(())
 }
 
-fn remove(run: &Found, in_turn: bool, ctx: &Context) -> Result<(), Failure> {
+fn remove(run: &Found, closes: Closes, in_turn: bool, ctx: &Context) -> Result<(), Failure> {
     let _hold = hold(run, in_turn)?;
     if is_cut_off(run) {
         clear_unmade(run, &opened_path(&run.record))?;
     }
     let opened = in_hand(&run.journal).filter(|opened| opened.stage != OpenedStage::Failed);
-    let Some(opened) = opened else {
+    let Some(mut opened) = opened else {
         trees(&run.record).clear_away(&opened_path(&run.record));
-        write(run, None)?;
-        closed(run, false, &left_of(&run.record), ctx);
+        let kept = match closes {
+            Closes::Person => None,
+            Closes::Look => run.journal.opened().filter(|opened| !opened.is_there()),
+        };
+        write(run, kept.as_ref())?;
+        closed(run, false, &left_of(&run.record), None, ctx);
         return Ok(());
     };
     let became = match holds_changes(run, &opened) {
-        Ok(true) => Ok(Closed::Stays),
-        Ok(false) => removed(run, &opened),
+        Ok(true) => Ok((Closed::Stays, None)),
+        Ok(false) => removed(run, &mut opened, ctx),
         Err(failure) => Err(failure),
     };
     match became {
-        Ok(Closed::Gone(left)) => {
-            write(run, None)?;
-            closed(run, true, &left, ctx);
+        Ok((Closed::Gone(left), uncleaned)) => {
+            let gone = uncleaned.as_ref().map(|why| Opened {
+                stage: OpenedStage::Failed,
+                why: Some(outside(why, ctx)),
+                removal: None,
+                ..opened
+            });
+            write(run, gone.as_ref())?;
+            closed(run, true, &left, uncleaned.as_ref(), ctx);
             Ok(())
         }
-        Ok(Closed::Stays) => {
+        Ok((Closed::Stays, _)) => {
             // Why is not written: whether it holds changes is looked at each time the tree is told.
             let kept = Opened {
                 removal: None,
@@ -342,12 +371,25 @@ fn remove(run: &Found, in_turn: bool, ctx: &Context) -> Result<(), Failure> {
     }
 }
 
-/// Says that no tree is open for the run now, and where the files are that could not be deleted.
-fn closed(run: &Found, was_open: bool, left: &[PathBuf], ctx: &Context) {
+/// Says that no tree is open for the run now, where the files are that could not be deleted, and what was
+/// not cleaned up after it.
+fn closed(
+    run: &Found,
+    was_open: bool,
+    left: &[PathBuf],
+    uncleaned: Option<&Failure>,
+    ctx: &Context,
+) {
     let key = run.journal.key();
+    let uncleaned = uncleaned.map(|why| why.message.as_str());
     let left: Vec<_> = left.iter().map(|path| path.display().to_string()).collect();
     ctx.printer.show(
-        &serde_json::json!({"run": key, "closed": was_open, "left": left}),
+        &serde_json::json!({
+            "run": key,
+            "closed": was_open,
+            "left": left,
+            "not_cleaned_up": uncleaned,
+        }),
         || {
             let mut said = if was_open {
                 format!("The tree of run {key} is removed.")
@@ -360,6 +402,9 @@ fn closed(run: &Found, was_open: bool, left: &[PathBuf], ctx: &Context) {
                     " Files of removed trees could not be deleted: {left}."
                 ));
             }
+            if let Some(why) = uncleaned {
+                said.push_str(&format!(" {why}"));
+            }
             said
         },
     );
@@ -368,6 +413,12 @@ fn closed(run: &Found, was_open: bool, left: &[PathBuf], ctx: &Context) {
 /// Why something failed, as it is told in the browser: without what must not leave this machine.
 fn elsewhere(failure: &Failure, ctx: &Context) -> String {
     Refusal::of(failure, &places(ctx)).why
+}
+
+/// The same without where the rest of it is said.
+fn outside(failure: &Failure, ctx: &Context) -> String {
+    let told = failure.told.clone();
+    told.unwrap_or_else(|| elsewhere(failure, ctx))
 }
 
 fn holds_changes(run: &Found, opened: &Opened) -> Result<bool, Failure> {
@@ -387,6 +438,31 @@ fn changed(opened: &Opened) -> Failure {
     )
 }
 
+fn changed_meanwhile(opened: &Opened) -> Failure {
+    let path = opened.path.display();
+    Failure::refused(
+        "run_tree_changed",
+        format!(
+            "The tree in {path} stays: changes appeared in it while the clean-up commands ran, and git does not ignore them. Look at them there. When a command left them, delete them or have the commands leave none. Then close the tree again. git worktree remove --force removes it with them."
+        ),
+    )
+}
+
+fn locked(opened: &Opened) -> Failure {
+    let path = opened.path.display();
+    Failure::refused(
+        "run_tree_locked",
+        format!(
+            "The tree in {path} was not removed: it is locked. Unlock it with git worktree unlock {path}, and close it again."
+        ),
+    )
+}
+
+/// Whether git keeps the worktree at `path` because somebody locked it: git has a file for the lock.
+fn is_locked(path: &Path) -> bool {
+    GitDirs::at(path).is_some_and(|dirs| dirs.git_dir().join("locked").exists())
+}
+
 fn kept(path: &Path, error: &TreeError) -> Failure {
     tracing::debug!(%error, "an opened tree could not be removed");
     let path = path.display();
@@ -400,16 +476,101 @@ fn kept(path: &Path, error: &TreeError) -> Failure {
     Failure::refused("run_tree_kept", said)
 }
 
-/// Removes a tree in which no changes were seen.
-fn removed(run: &Found, opened: &Opened) -> Result<Closed, Failure> {
+/// Removes a tree in which no changes were seen, once the project's commands cleaned up after it.
+/// Beside what became of it, why not all of them did. A tree they ran in is not ready any more, which
+/// `opened` says from then on. None run for a tree that git would keep.
+///
+/// # Errors
+/// The tree is still there, also when that is because of what appeared in it while the commands ran.
+fn removed(
+    run: &Found,
+    opened: &mut Opened,
+    ctx: &Context,
+) -> Result<(Closed, Option<Failure>), Failure> {
+    if is_locked(&opened.path) {
+        return Err(locked(opened));
+    }
+    let settings = settings_now(run);
+    let cleans_up = settings
+        .as_ref()
+        .is_ok_and(|settings| !settings.clean_up.is_empty());
+    if cleans_up {
+        // Written before they run: this process may be cut off meanwhile.
+        opened.stage = OpenedStage::Unready;
+        opened.why = Some(CLEANED_UP.to_owned());
+    }
     let closing = Opened {
         removal: Some(Removal::Begun),
         ..opened.clone()
     };
     write(run, Some(&closing))?;
-    trees(&run.record)
+    let uncleaned = match settings {
+        Ok(settings) => clean_up(run, &opened.path, &settings, ctx),
+        Err(failure) => Some(nothing_cleaned_up(failure)),
+    };
+    let closed = trees(&run.record)
         .close(&opened.path, &opened.at)
-        .map_err(|error| kept(&opened.path, &error))
+        .map_err(|error| kept(&opened.path, &error));
+    match (closed, uncleaned) {
+        (Ok(Closed::Stays), uncleaned) if cleans_up => {
+            Err(with(changed_meanwhile(opened), uncleaned, ctx))
+        }
+        (Ok(closed), uncleaned) => Ok((closed, uncleaned)),
+        (Err(failure), uncleaned) => Err(with(failure, uncleaned, ctx)),
+    }
+}
+
+/// Runs the commands that clean up after the opened tree at `path`. Why not all of them did; none when
+/// they did, or there are none.
+fn clean_up(run: &Found, path: &Path, settings: &RunSettings, ctx: &Context) -> Option<Failure> {
+    if settings.clean_up.is_empty() {
+        return None;
+    }
+    let records = opening_records(&run.journal.records(), &run.record.progress.run);
+    let (stop, _heard) = signals();
+    let key = run.journal.key();
+    let uncleaned = run_commands_after(key, path, settings, records, stop, ctx);
+    if uncleaned.is_empty() {
+        return None;
+    }
+    let all: Vec<String> = uncleaned.iter().map(ToString::to_string).collect();
+    Some(Failure::refused(
+        "run_tree_not_cleaned_up",
+        format!("When the tree was to go, {}.", all.join(", ")),
+    ))
+}
+
+fn nothing_cleaned_up(failure: Failure) -> Failure {
+    let said = |why: String| format!("No clean-up command ran for the tree: {why}");
+    Failure {
+        message: said(failure.message),
+        told: failure.told.map(said),
+        ..failure
+    }
+}
+
+/// A failure that tells too why not all was cleaned up.
+fn with(failure: Failure, uncleaned: Option<Failure>, ctx: &Context) -> Failure {
+    let Some(uncleaned) = uncleaned else {
+        return failure;
+    };
+    let told = (failure.told.is_some() || uncleaned.told.is_some()).then(|| {
+        [&failure, &uncleaned]
+            .map(|why| outside(why, ctx))
+            .join(" ")
+    });
+    Failure {
+        message: format!("{} {}", failure.message, uncleaned.message),
+        told,
+        ..failure
+    }
+}
+
+/// The settings of the project's runs as they are now, which hold for a tree opened for a person.
+fn settings_now(run: &Found) -> Result<RunSettings, Failure> {
+    let dirs = GitDirs::at(&run.record.checkout)
+        .ok_or_else(|| unready("The checkout of the run is not there any more."))?;
+    Ok(run_file(&dirs)?.settings)
 }
 
 /// Whether the process that made the tree ended before it was there. Asked by whoever has the tree in
@@ -510,7 +671,8 @@ fn unready(why: impl Into<String>) -> Failure {
     Failure::refused("run_tree_unready", why)
 }
 
-/// Runs the project's own commands that prepare a tree, and writes down whether each succeeded.
+/// Copies the files that git does not keep into a tree and runs the project's own commands that prepare
+/// it, and writes down whether all of that succeeded.
 ///
 /// # Errors
 /// Why the tree is not ready.
@@ -522,10 +684,8 @@ fn prepare(run: &Found, opened: Opened, ctx: &Context) -> Result<(), Failure> {
         ..opened
     };
     write(run, Some(&preparing))?;
-    let prepared = GitDirs::at(&run.record.checkout)
-        .ok_or_else(|| unready("The checkout of the run is not there any more."))
-        .and_then(|dirs| run_file(&dirs))
-        .and_then(|file| prepared(run, &preparing.path, &file.settings, ctx));
+    let prepared =
+        settings_now(run).and_then(|settings| prepared(run, &preparing.path, &settings, ctx));
     let stage = if prepared.is_ok() {
         OpenedStage::Ready
     } else {
@@ -538,56 +698,6 @@ fn prepare(run: &Found, opened: Opened, ctx: &Context) -> Result<(), Failure> {
     };
     write(run, Some(&opened))?;
     prepared
-}
-
-fn prepared(
-    found: &Found,
-    tree: &Path,
-    settings: &RunSettings,
-    ctx: &Context,
-) -> Result<(), Failure> {
-    if settings.prepare.is_empty() {
-        return Ok(());
-    }
-    let run = &found.record.progress.run;
-    let records = opening_records(&found.journal.records(), run).map_err(|error| {
-        unready(format!(
-            "The records of the run cannot be written: {error}."
-        ))
-    })?;
-    let locations = ctx.locations().ok();
-    let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
-    // The run's own log tells of its work, and this is none of it.
-    let (stop, _heard) = signals();
-    // Somebody waits for the tree, and prepares it again when they like.
-    let checker = Checker::new(
-        Environment::new(&own, &settings.variables),
-        Agents::GRACE,
-        stop,
-    )
-    .trying_again_after(Vec::new());
-    let place = Place {
-        run: run.key(),
-        tree,
-        records: &records,
-    };
-    let time = Duration::try_from(settings.limits.time()).unwrap_or_default();
-    match checker.run(&settings.prepare, place, time).outcome {
-        CheckedOutcome::Ran(checks) if checks.passed() => Ok(()),
-        CheckedOutcome::Ran(checks) => {
-            let failed = checks.all().iter().filter(|check| !check.passed);
-            let failed: Vec<&str> = failed.map(|check| check.name.as_str()).collect();
-            let failed = failed.join(", ");
-            Err(unready(format!("What prepares it failed: {failed}.")))
-        }
-        CheckedOutcome::OutOfTime => {
-            Err(unready("What prepares it took longer than a run may take."))
-        }
-        CheckedOutcome::Stopped => Err(unready("Its preparation was stopped.")),
-        CheckedOutcome::NotRun(why)
-        | CheckedOutcome::HeldUp(why)
-        | CheckedOutcome::WorkChanged(why) => Err(unready(why)),
-    }
 }
 
 fn write(run: &Found, opened: Option<&Opened>) -> Result<(), Failure> {

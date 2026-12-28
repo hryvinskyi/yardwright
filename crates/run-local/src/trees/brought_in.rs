@@ -146,7 +146,7 @@ impl Trees {
         issues: &[u64],
     ) -> Result<(), TreeError> {
         let message = commit_message(&bringing.subject(&place.branch), issues);
-        git(&place.tree, ["add", "--all"])?;
+        self.stage(&place.tree)?;
         git(&place.tree, ["commit", "--quiet", "--message", &message])?;
         forget_own_merge(&place.tree)
     }
@@ -157,7 +157,7 @@ fn forget_own_merge(tree: &Path) -> Result<(), TreeError> {
 }
 
 /// The commit that `reference` names in `tree`; none when there is no such name.
-fn named(tree: &Path, reference: &str) -> Result<Option<CommitSha>, TreeError> {
+pub(super) fn named(tree: &Path, reference: &str) -> Result<Option<CommitSha>, TreeError> {
     let found = run(tree, ["rev-parse", "--verify", "--quiet", reference])?;
     if !found.status.success() {
         return Ok(None);

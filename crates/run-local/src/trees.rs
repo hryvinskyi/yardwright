@@ -1,5 +1,6 @@
 //! The tree a run works in: a git worktree of the checkout, on a branch of its own.
 
+use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,21 +13,34 @@ use thiserror::Error;
 
 use yw_domain::commit::{CommitSha, CommitShaError};
 use yw_domain::radar::{BranchName, BranchNameError};
-use yw_domain::run::setup::BranchPrefix;
+use yw_domain::run::copied::CopiedPaths;
 use yw_run::{Bringing, PublicationTarget, RunKey, Workplace};
 
 use crate::supervise::{CaptureError, NEVER, capture};
 
 mod brought_back;
 mod brought_in;
+mod cleared;
+mod copied;
+#[cfg(test)]
+mod copied_tests;
+mod elsewhere;
+mod found_before;
+mod kept_out;
 mod opened;
 mod published;
+mod remade_merges;
 mod remotes;
+mod taken_back;
 
 pub use brought_back::{Standing, branch_at};
+use copied::the_first;
+pub use copied::{CopyError, NotCopied, Unfit};
 pub use opened::Closed;
+pub use remade_merges::remakes_merges;
 pub(crate) use remotes::is_no_branch;
 pub use remotes::{NotBeside, Remotes};
+pub use taken_back::Saved;
 
 /// How many branches one item may have from attempts before this one.
 const MOST_ATTEMPTS: u32 = 100;
@@ -76,6 +90,31 @@ pub enum TreeError {
     /// The worktree no longer matches the state required for this stage.
     #[error("{0}")]
     WorkChanged(&'static str),
+    /// Git would take these for new, though they are no work: they stand where files are copied into the
+    /// tree, or hold the same as one of those under another name.
+    #[error(
+        "git does not ignore {}, and no commit takes what stands where run.copy puts its files, or holds \
+         what one of them holds. The work is whole on the branch {branch}, without them. Have git ignore \
+         them on that branch and go on by hand, or start a new run",
+        the_first(files, ", ")
+    )]
+    NotIgnored {
+        /// The files.
+        files: Vec<String>,
+        /// The branch of the work.
+        branch: BranchName,
+    },
+    /// A commit of the work holds what was copied into the tree.
+    #[error(
+        "the commit {commit} adds or changes {file}, with content that run.copy keeps out of every \
+         commit, so nothing was pushed"
+    )]
+    Committed {
+        /// The file.
+        file: String,
+        /// The commit.
+        commit: CommitSha,
+    },
     /// Git said something in a way that is not understood here.
     #[error("git did not say {0} in a way that can be read")]
     Unreadable(&'static str),
@@ -88,9 +127,11 @@ pub enum TreeError {
 }
 
 impl TreeError {
-    /// A summary that does not repeat command output or private paths.
-    pub const fn diagnostic(&self) -> &'static str {
-        match self {
+    /// A summary that does not repeat command output or private paths. The files that the settings of
+    /// the runs name are none.
+    pub fn diagnostic(&self) -> Cow<'static, str> {
+        let summary = match self {
+            Self::NotIgnored { .. } | Self::Committed { .. } => return self.to_string().into(),
             Self::NotRun(_) => "git could not be run",
             Self::NotMoved(_) => "it cannot be moved from its place",
             Self::NotPutBack { .. } => "it cannot be moved back to its place",
@@ -107,7 +148,8 @@ impl TreeError {
             Self::Unreadable(_) => "git's answer could not be read",
             Self::RemoteOutOfTime => "the remote git operation ran out of time",
             Self::RemoteStopped => "the remote git operation was stopped",
-        }
+        };
+        summary.into()
     }
 }
 
@@ -117,6 +159,8 @@ pub struct Trees {
     checkout: PathBuf,
     root: PathBuf,
     budget: Option<(Instant, Arc<AtomicBool>)>,
+    /// What the trees get from the checkout and no commit of them takes.
+    copied: CopiedPaths,
 }
 
 impl Trees {
@@ -126,6 +170,7 @@ impl Trees {
             checkout: checkout.to_path_buf(),
             root: root.to_path_buf(),
             budget: None,
+            copied: CopiedPaths::default(),
         }
     }
 
@@ -364,162 +409,6 @@ impl Trees {
         })
     }
 
-    /// The remote `base` is a branch of, if it is one, and the branch's name there.
-    fn split<'b>(&self, base: &'b str) -> Result<(Option<String>, &'b str), TreeError> {
-        if !base.contains('/') {
-            return Ok((None, base));
-        }
-        let (remote, branch) = self.remotes()?.split(base);
-        Ok((remote, branch))
-    }
-
-    /// The remotes of the checkout.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot list them.
-    pub fn remotes(&self) -> Result<Remotes, TreeError> {
-        let listed = git(&self.checkout, ["remote"])?;
-        Ok(Remotes::new(listed.lines().map(str::to_owned)))
-    }
-
-    /// The branch `branch` where `base` is one: of the same remote, or of the checkout itself.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot list the remotes, when work against that branch would go to another
-    /// remote than work against `base`, and when the checkout is to have the branch and does not.
-    pub fn beside(&self, base: &str, branch: &BranchName) -> Result<String, TreeError> {
-        let remotes = self.remotes()?;
-        let named = remotes.beside(base, branch)?;
-        // A remote can have got the branch since it was last asked.
-        if remotes.split(&named).0.is_some() || self.has_branch(branch)? {
-            return Ok(named);
-        }
-        Err(NotBeside::NoBranch(branch.clone()).into())
-    }
-
-    /// Whether Git takes `name` for a branch of the checkout. By a name alone it finds tags, branches of
-    /// remotes and marks of its own as well.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git could not be run.
-    pub fn has_branch(&self, name: &BranchName) -> Result<bool, TreeError> {
-        let branch = format!("refs/heads/{name}");
-        let kept = run(&self.checkout, ["show-ref", "--verify", "--quiet", &branch])?;
-        let asked = ["rev-parse", "--verify", "--quiet", "--symbolic-full-name"];
-        let found = run(&self.checkout, asked.into_iter().chain([name.as_str()]))?;
-        // A branch can stand for another one, whose name Git then answers.
-        let is_found = String::from_utf8_lossy(&found.stdout).starts_with("refs/heads/");
-        Ok(kept.status.success() && is_found)
-    }
-
-    /// The remote a branch published against `base` is pushed to: the one `base` is a branch of,
-    /// else `origin`.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot list the remotes.
-    pub fn remote_of(&self, base: &str) -> Result<String, TreeError> {
-        Ok(remotes::published_to(self.split(base)?.0))
-    }
-
-    /// The branch that keeps Git from making any that begins with `prefix`: one of the checkout, or one
-    /// of the remote that work against `base` goes to, as that was last fetched.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot list the remotes or the branches.
-    pub fn in_the_way_of(
-        &self,
-        prefix: &BranchPrefix,
-        base: &str,
-    ) -> Result<Option<BranchName>, TreeError> {
-        let kept = [
-            "refs/heads/".to_owned(),
-            format!("refs/remotes/{}/", self.remote_of(base)?),
-        ];
-        let stems = || {
-            kept.iter()
-                .flat_map(|kept| prefix.stems().map(move |stem| (kept, stem)))
-        };
-        let list = ["for-each-ref".to_owned(), "--format=%(refname)".to_owned()];
-        let list = list
-            .into_iter()
-            .chain(stems().map(|(kept, stem)| format!("{kept}{stem}")));
-        // Git lists what lies under each name as well, and that is in nobody's way.
-        let listed = git(&self.checkout, list)?;
-        let listed: Vec<&str> = listed.lines().collect();
-        let taken = stems().find(|(kept, stem)| listed.contains(&format!("{kept}{stem}").as_str()));
-        Ok(taken.map(|(_, stem)| BranchName::parse(stem)).transpose()?)
-    }
-
-    /// Whether the commit `at` does nothing but join `own` and `brought`, in this order: it holds just
-    /// what Git makes of the two in a run's tree. One whose conflicts an agent settled holds its work.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot say.
-    pub fn joins(
-        &self,
-        at: &CommitSha,
-        own: &CommitSha,
-        brought: &CommitSha,
-    ) -> Result<bool, TreeError> {
-        let commit = ["rev-list", "--parents", "--max-count=1", at.as_str()];
-        if git(&self.checkout, commit)? != format!("{at} {own} {brought}") {
-            return Ok(false);
-        }
-        let merged = merge_tree(git_command(&self.checkout), own, brought)
-            .env("GIT_ATTR_SOURCE", own.as_str())
-            .output()?;
-        self.holds(at, &merged)
-    }
-
-    /// Whether `merge`, at the publication's branch, holds just what Git itself makes of the
-    /// published commit and `brought`. One whose conflict a person settled, or that anything was
-    /// added to, does not.
-    ///
-    /// # Errors
-    /// The commits could not be fetched from the publication's destination, or Git could not merge
-    /// them.
-    pub fn is_plain_merge(
-        &self,
-        base: &str,
-        target: &PublicationTarget,
-        merge: &CommitSha,
-        brought: &CommitSha,
-    ) -> Result<bool, TreeError> {
-        let destination = self.checked_destination(base, target)?;
-        let branch = format!("refs/heads/{}", target.branch);
-        self.fetch(&self.checkout, &destination, &branch)?;
-        let merged = self.within_budget(
-            merging_as_the_forge_does(&self.checkout, &target.head, brought),
-            "merge-tree",
-        )?;
-        self.holds(merge, &merged)
-    }
-
-    /// Whether `merge` holds just what Git `merged` when it made that merge again.
-    fn holds(&self, merge: &CommitSha, merged: &Output) -> Result<bool, TreeError> {
-        match merged.status.code() {
-            Some(0) => {
-                let tree = format!("{merge}^{{tree}}");
-                let held = git(&self.checkout, ["rev-parse", "--verify", "--quiet", &tree])?;
-                Ok(String::from_utf8_lossy(&merged.stdout).trim() == held.trim())
-            }
-            // The two conflict, so whatever settled that is a person's.
-            Some(1) => Ok(false),
-            _ => Err(TreeError::Refused {
-                command: "merge-tree".to_owned(),
-                said: "the merge could not be made again".to_owned(),
-            }),
-        }
-    }
-
-    /// The name of the branch `base` is on the forge.
-    ///
-    /// # Errors
-    /// [`TreeError`] when git cannot list the remotes.
-    pub fn forge_branch<'b>(&self, base: &'b str) -> Result<&'b str, TreeError> {
-        Ok(self.split(base)?.1)
-    }
-
     /// Puts the work of `tree` on top of `base` as it is now. Answers the commit it went onto when
     /// that moved the work, and none when the work was on top of it already. On a conflict the tree
     /// is left as it was before.
@@ -662,15 +551,17 @@ impl Trees {
         Err(TreeError::NoNameLeft(wanted.clone()))
     }
 
-    /// Commits everything in `tree` that is not committed yet, and answers the commit its branch is
-    /// at then. The repository's own hooks do not run: they can be files of the tree, which an
+    /// Commits everything in `tree` that is not committed yet, but for what was copied there and the new
+    /// files elsewhere that are copies of it, and answers the commit its branch is at then. A file that
+    /// git tracks is committed also when it holds now what a copied file holds, and only the check before
+    /// a push stops that. The repository's own hooks do not run: they can be files of the tree, which an
     /// agent may have written, and the project's checks judge the work.
     ///
     /// # Errors
     /// [`TreeError`] when git cannot commit.
     pub fn commit(&self, tree: &Path, message: &str) -> Result<CommitSha, TreeError> {
-        git(tree, ["add", "--all"])?;
-        if !git(tree, ["status", "--porcelain"])?.is_empty() {
+        let places = self.stage(tree)?;
+        if self.is_unsaved(tree, &places, &[])? {
             git(tree, ["commit", "--quiet", "--message", message])?;
         }
         Ok(CommitSha::parse(&git(tree, ["rev-parse", "HEAD"])?)?)
@@ -728,6 +619,12 @@ impl Trees {
     pub(crate) fn clean_head(&self, place: &Workplace) -> Result<CommitSha, TreeError> {
         self.require_branch(place)?;
         if !self.clean(&place.tree)? {
+            // What comes with the base, or a command, can have git ignore a copied file no more. Beside
+            // any other change the work may not be whole in its commits.
+            let places = self.places_in(&place.tree)?;
+            if !self.is_unsaved(&place.tree, &places, &["--ignore-submodules=none"])? {
+                self.require_ignored(place)?;
+            }
             return Err(TreeError::WorkChanged(
                 "the assigned worktree has uncommitted changes",
             ));
@@ -746,7 +643,8 @@ impl Trees {
     }
 
     pub(crate) fn require_at(&self, place: &Workplace, head: &CommitSha) -> Result<(), TreeError> {
-        if self.clean_head(place)? != *head {
+        // Nobody hears of a commit that a command made when what else it left in the tree is told first.
+        if self.head(place)? != *head || self.clean_head(place)? != *head {
             return Err(TreeError::WorkChanged(
                 "the assigned worktree changed commits during a stage",
             ));
@@ -811,19 +709,22 @@ fn git<A: AsRef<OsStr>>(
 ) -> Result<String, TreeError> {
     let arguments: Vec<A> = arguments.into_iter().collect();
     let output = run(dir, &arguments)?;
-    if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout)
-            .trim_end()
-            .to_owned());
-    }
     let command = arguments
         .iter()
         .map(|argument| argument.as_ref().to_string_lossy())
         .find(|argument| !argument.starts_with('-') && !argument.contains('='))
-        .map(std::borrow::Cow::into_owned)
         .unwrap_or_default();
+    let said = answered(&command, output)?;
+    Ok(String::from_utf8_lossy(&said).trim_end().to_owned())
+}
+
+/// What git printed for its `command`.
+fn answered(command: &str, output: Output) -> Result<Vec<u8>, TreeError> {
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
     Err(TreeError::Refused {
-        command,
+        command: command.to_owned(),
         said: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
     })
 }
@@ -836,50 +737,10 @@ fn run<A: AsRef<OsStr>>(dir: &Path, arguments: impl IntoIterator<Item = A>) -> i
         .output()
 }
 
-/// The merge of the two commits as a tree, made without this machine's own ways to merge: the forge
-/// knows neither its merge drivers and attributes nor its settings for renames.
-fn merging_as_the_forge_does(dir: &Path, own: &CommitSha, brought: &CommitSha) -> Command {
-    let no_attributes = if own.as_str().len() == 64 {
-        "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
-    } else {
-        "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-    };
-    let mut command = git_command(dir);
-    command
-        .env("GIT_ATTR_SOURCE", no_attributes)
-        .env("GIT_ATTR_NOSYSTEM", "1")
-        .env("GIT_NO_REPLACE_OBJECTS", "1")
-        .args(["-c", "core.attributesFile=/dev/null"])
-        .args(["-c", "merge.renames=true"])
-        .args(["-c", "merge.renameLimit=7000"])
-        .args(["-c", "merge.directoryRenames=conflict"])
-        .args(["-c", "merge.renormalize=false"]);
-    merge_tree(command, own, brought)
-}
-
-/// `git`, set up as the caller needs it, asked for the merge of the two commits as a tree.
-fn merge_tree(mut git: Command, own: &CommitSha, brought: &CommitSha) -> Command {
-    git.args(["merge-tree", "--write-tree", "--no-messages"])
-        .args([own.as_str(), brought.as_str()])
-        .stdin(Stdio::null());
-    git
-}
-
-/// Whether the Git of this machine merges two commits without a work tree and without the attributes
-/// of the checkout, as [`Trees::is_plain_merge`] has it do: Git 2.41 and newer.
-///
-/// # Errors
-/// Git could not be started.
-pub fn remakes_merges() -> io::Result<bool> {
-    let said = Command::new("git").arg("--version").output()?.stdout;
-    let said = String::from_utf8_lossy(&said);
-    let mut numbers = said
-        .split_whitespace()
-        .nth(2)
-        .unwrap_or_default()
-        .split('.')
-        .map_while(|number| number.parse::<u32>().ok());
-    Ok((numbers.next(), numbers.next()) >= (Some(2), Some(41)))
+/// Whether the repository of `dir` has the `setting` on.
+fn is_set(dir: &Path, setting: &str) -> io::Result<bool> {
+    let set = run(dir, ["config", "--type=bool", "--get", setting])?;
+    Ok(set.stdout.starts_with(b"true"))
 }
 
 /// Git in `dir`, which asks nobody anything. It starts no upkeep of its own behind a fetch, a commit

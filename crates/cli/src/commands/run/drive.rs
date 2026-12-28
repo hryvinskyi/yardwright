@@ -13,7 +13,7 @@ use super::super::journal::record::Record;
 use super::super::words::SaidOnServer;
 use super::caller::Caller;
 use super::destination::checked_work_forge;
-use super::layout::runs_root;
+use super::layout::run_trees;
 use super::policy::{is_reviewed, pin_policy};
 use super::questions::{said_beside, what_is_asked};
 use super::saved::checkpoint;
@@ -106,8 +106,7 @@ async fn drive_once(
         settings,
         caller,
         ctx,
-        trees: Trees::new(&record.checkout, &runs_root(&record.checkout))
-            .with_budget(deadline, Arc::clone(stop)),
+        trees: run_trees(&record).with_budget(deadline, Arc::clone(stop)),
         began,
         deadline,
     };

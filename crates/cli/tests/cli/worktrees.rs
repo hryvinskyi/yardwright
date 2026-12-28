@@ -8,7 +8,9 @@
 //! skipped; a take waits for a release; a take under a deadline starts a preparation in the
 //! background, one at a time, answers at once when it has nothing to offer, and logs the project's
 //! output rather than leaving it on the caller's pipes; a preparation leaves a held worktree alone;
-//! a rescue names the untracked files it committed; and a checkout without a pool says so.
+//! a rescue names the untracked files it committed; what a cut-off copying left is cleared before
+//! anything is rescued, and a worktree that cannot be cleared of it is set aside; and a checkout
+//! without a pool says so.
 //!
 //! A pool's table in a committed `.yw.toml` runs nothing, and the rest of the file still governs;
 //! a pool worktree is marked prepared in its git directory, nothing yw writes lies in its tree,
@@ -563,6 +565,7 @@ fn a_worktree_mid_rebase_is_set_aside_and_the_next_one_is_taken() {
     pool.release("worktree1");
     let git_dir = git(&first, &["rev-parse", "--absolute-git-dir"]);
     fs::create_dir_all(Path::new(git_dir.trim()).join("rebase-merge")).unwrap();
+    write(&first, ".yw-copying", "TOKEN=x\n");
 
     let out = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
     assert_eq!(status(&out), 0);
@@ -571,6 +574,11 @@ fn a_worktree_mid_rebase_is_set_aside_and_the_next_one_is_taken() {
     assert!(said.contains("a rebase is in progress"), "{said}");
     assert!(said.contains("yw worktree prepare worktree1"), "{said}");
     assert!(pool.rescues().is_empty());
+    #[cfg(unix)]
+    assert!(
+        !first.join(".yw-copying").exists(),
+        "whoever finishes the rebase finds no part of a copied file to commit"
+    );
     let listed = pool.listed();
     assert!(
         listed["worktrees"][0]["broken"]["reason"]
@@ -1146,6 +1154,87 @@ fn a_rescue_names_the_untracked_files_it_committed() {
         "{said}"
     );
     assert!(said.contains("before you push the branch"), "{said}");
+}
+
+/// The files a branch holds, as paths of its tree.
+#[cfg(unix)]
+fn files_of(checkout: &Path, branch: &str) -> Vec<String> {
+    git(checkout, &["ls-tree", "-r", "--name-only", branch])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_take_clears_what_a_cut_off_copying_left_and_rescues_the_rest() {
+    let pool = Pool::new(1);
+    write(&pool.checkout.join(".git/info"), "exclude", "local/\n");
+    let path = pool.take("agent-1");
+    pool.release("worktree1");
+    let unfinished = [".yw-copying", "config/.yw-copying", "local/.yw-copying"];
+    for file in unfinished {
+        write(&path, file, "TOKEN=x\n");
+    }
+    write(&path, "notes.txt", "keep me\n");
+
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
+    assert_eq!(status(&out), 0);
+    let rescued = files_of(&pool.checkout, &pool.new_rescue(&[]));
+    assert!(rescued.contains(&"notes.txt".to_owned()), "{rescued:?}");
+    assert!(
+        !rescued.iter().any(|file| file.ends_with(".yw-copying")),
+        "{rescued:?}"
+    );
+    let said = text(&out.stderr);
+    assert!(
+        said.contains("It committed 1 untracked file: notes.txt;"),
+        "{said}"
+    );
+    for file in unfinished {
+        assert!(!path.join(file).exists(), "{file} still stands");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn what_a_cut_off_copying_left_is_no_work_to_rescue() {
+    let pool = Pool::new(1);
+    let path = pool.take("agent-1");
+    pool.release("worktree1");
+    write(&path, "config/.yw-copying", "TOKEN=x\n");
+    pool.take("agent-2");
+    let rescues = pool.rescues();
+    assert!(rescues.is_empty(), "{rescues:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_worktree_that_cannot_be_cleared_of_a_cut_off_copying_is_set_aside_and_not_rescued() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let pool = Pool::new(1);
+    let path = pool.take("agent-1");
+    pool.release("worktree1");
+    write(&path, "config/.yw-copying", "TOKEN=x\n");
+    let folder = path.join("config");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+    if tempfile::tempfile_in(&folder).is_ok() {
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+        eprintln!("skipped: this user writes a directory whose mode refuses writes");
+        return;
+    }
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let rescues = pool.rescues();
+    assert!(rescues.is_empty(), "{rescues:?}");
+    assert_eq!(status(&out), 1);
+    let listed = pool.listed();
+    let reason = listed["worktrees"][0]["broken"]["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("yw left unfinished in it could not be cleared"),
+        "{reason}"
+    );
 }
 
 #[test]

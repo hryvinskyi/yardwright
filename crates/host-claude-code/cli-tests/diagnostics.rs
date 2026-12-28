@@ -27,7 +27,8 @@ fn project_requests(lab: &Lab) -> Vec<String> {
         .collect()
 }
 
-fn settings(lab: &Lab, fields: &str) {
+/// Adds `fields` to the table of runs.
+pub(super) fn settings(lab: &Lab, fields: &str) {
     let path = lab.api.join(".git/yw/run.toml");
     let original = fs::read_to_string(&path).unwrap();
     fs::write(
@@ -43,7 +44,7 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
     let state = lab.root.path().join("fresh-state");
     settings(
         &lab,
-        "reviewer = 'codex'\n[run.implementer_profile]\nmodel = 'example-model'\n[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'\n[[run.views]]\nname = 'cart'\ncommand = 'false'",
+        "reviewer = 'codex'\n[run.implementer_profile]\nmodel = 'example-model'\n[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'\n[[run.views]]\nname = 'cart'\ncommand = 'false'\n[[run.clean_up]]\nname = 'stack'\ncommand = 'false'",
     );
     write(&lab.bin, "codex", "#!/bin/sh\ntouch launched-codex\n");
     fs::set_permissions(lab.bin.join("codex"), fs::Permissions::from_mode(0o700)).unwrap();
@@ -68,6 +69,14 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
         preflight["checks"]["stages"]["views"],
         serde_json::json!(["cart"])
     );
+    assert_eq!(preflight["checks"]["clean_up"], 1);
+    assert_eq!(
+        preflight["checks"]["stages"]["clean_up"],
+        serde_json::json!(["stack"])
+    );
+    let printed = text(&lab.yw(&["run", "preflight"]).stdout);
+    assert!(printed.contains("1 views, 1 clean-up)"), "{printed}");
+    assert!(printed.contains("clean_up stack\n"), "{printed}");
     assert_eq!(preflight["checks"]["status"], "live_only");
     assert_eq!(preflight["dependencies"]["git"]["status"], "verified");
     assert_eq!(
@@ -93,7 +102,8 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
     assert!(lab.calls_of("forge").is_empty());
 }
 
-fn files(lab: &Lab, root: &Path) -> WorktreeState {
+/// What this machine keeps of the pool whose worktrees are in `root`.
+pub(super) fn pool_files(lab: &Lab, root: &Path) -> WorktreeState {
     let key = CredentialKey {
         server: Checkout::discover(&lab.api)
             .unwrap()
@@ -142,7 +152,7 @@ fn a_ready_pool_marker_and_local_heartbeat_are_observed_without_refreshing_them(
         },
     )
     .unwrap();
-    let files = files(&lab, &pool);
+    let files = pool_files(&lab, &pool);
     let ready = status();
     assert_eq!(ready["local"], "ready");
     assert_eq!(ready["availability"]["status"], "live_only");

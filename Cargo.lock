@@ -5281,6 +5281,7 @@ dependencies = [
  "toml",
  "toml_edit",
  "tracing",
+ "unicode-normalization",
  "yw-domain",
  "yw-run",
 ]

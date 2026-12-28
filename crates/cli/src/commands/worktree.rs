@@ -35,6 +35,7 @@ use yw_domain::worktree::{AgentKey, AgentKeyError, Silence, WorktreeName};
 use crate::cli::{
     WorktreeBeatArgs, WorktreeCommand, WorktreePrepareArgs, WorktreeReleaseArgs, WorktreeTakeArgs,
 };
+use crate::commands::run::unfinished_copies::UnfinishedCopies;
 use crate::commands::worktree::pool::Pool;
 use crate::commands::worktree::project::{Output, ProjectCommands, ShellCommands, Site, Step};
 use crate::commands::worktree::rescue::{Author, WorktreeGit};
@@ -179,6 +180,7 @@ async fn take(args: WorktreeTakeArgs, ctx: &Context, ids: &dyn IdGen) -> Result<
         machine,
         pool: &pool,
         commands: &ShellCommands,
+        leftovers: &UnfinishedCopies::of(pool.checkout().root()),
         clock: &SystemClock,
         author: Author::of(member),
         notes: &notes,
