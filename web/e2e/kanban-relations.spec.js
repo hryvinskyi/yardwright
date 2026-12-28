@@ -103,6 +103,7 @@ test('a subtask is moved past the next one that is not finished, and the focus g
   await expect(sheet.getByRole('status').filter({ hasText: 'widgets#6 is now after widgets#8 in the queue.' })).toBeVisible();
   const later = rows.nth(2).getByRole('button', { name: /^Later/ });
   await expect(later).toBeFocused();
+  await expect(later, 'the move before it is read back').not.toHaveAttribute('aria-disabled');
   await later.press('Enter');
   await expect(rows).toHaveText([/old form/, /total/, /receipt/, /postcode/]);
   await expect(rows.last().getByRole('button', { name: /^Later/ })).toHaveCount(0);
