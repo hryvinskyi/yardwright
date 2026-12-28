@@ -984,7 +984,8 @@ test('a list the filters leave empty says so and clears them, and keeps its grou
   await expect(page.locator('[data-card]')).toHaveCount(1);
   await priorities.getByRole('button', { name: 'P1' }).click();
   await expect(page.locator('[data-card]')).toHaveCount(3);
-  await page.getByLabel('Anyone').selectOption('Nobody');
+  await page.getByRole('button', { name: 'Cards of: Anyone' }).click();
+  await page.getByRole('checkbox', { name: 'Nobody' }).check();
   await expect(page.locator('[data-card]')).toHaveCount(1);
 
   await page.getByRole('searchbox', { name: 'Find a card' }).fill('nothing like it');

@@ -7,6 +7,7 @@
 
 import { area, hold, moment, person, subtaskCount, ticket } from './kanban-references.js';
 import { tally } from './kanban-changes.js';
+import { pull } from './kanban-pulls.js';
 import { qa } from './kanban-qa.js';
 import { runMachine, standing } from './kanban-runs.js';
 import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js';
@@ -69,6 +70,7 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {number} priority 0 to 4; lower is sooner
  * @property {number} place its place in the queue, whoever holds it: the smaller is sooner
  * @property {Date} created
+ * @property {Date} changed when it last changed; what the machine of its claim reports by itself is no change
  * @property {ParentTag | null} parent the item it is part of, on the board or not
  * @property {{ done: number, of: number } | null} subtasks how many of its subtasks are done; `null`
  *   when there is none to count
@@ -82,6 +84,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  * @property {boolean} closedInTracker whether the tracker closed it while a claim still holds it
  * @property {import('./kanban-qa.js').Qa | null} qa what the last check of its work came to; `null` when
  *   it was not checked
+ * @property {readonly import('./kanban-pulls.js').Pull[]} pulls its pull requests, the one its work stands
+ *   in first
  */
 
 /**
@@ -201,6 +205,7 @@ const card = (value, path) => {
     priority: count(raw.priority, `${path}.priority`),
     place: count(raw.place, `${path}.place`),
     created: moment(raw.created, `${path}.created`),
+    changed: moment(raw.changed, `${path}.changed`),
     parent: nullable(parentTag)(raw.parent, `${path}.parent`),
     subtasks: nullable(subtaskCount)(raw.subtasks, `${path}.subtasks`),
     areas: list(area)(raw.areas, `${path}.areas`),
@@ -215,6 +220,7 @@ const card = (value, path) => {
     question: flag(raw.question, `${path}.question`),
     closedInTracker: flag(raw.closed_in_tracker, `${path}.closed_in_tracker`),
     qa: nullable(qa)(raw.qa, `${path}.qa`),
+    pulls: list(pull)(raw.pulls, `${path}.pulls`),
   };
 };
 

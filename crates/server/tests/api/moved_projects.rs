@@ -284,6 +284,9 @@ async fn the_pages_of_a_moved_project_sign_a_member_in_show_a_conversation_and_a
         .await;
     assert_eq!(shown.status, StatusCode::OK, "{}", shown.text);
     assert!(shown.text.contains("The totals are off."), "{}", shown.text);
+    let unread = r#"People<span class="k">1</span>"#;
+    assert!(shown.text.contains(unread), "{}", shown.text);
+    assert!(!shown.text.contains("/ui/inbox/read"), "{}", shown.text);
     let board = browser
         .script(&team.world, Method::GET, "/ui/api/kanban", None)
         .await;

@@ -22,6 +22,7 @@ const ICONS = Object.freeze({
   plus: 'M8 3.5v9M3.5 8h9',
   up: 'M3.5 10 8 5.5 12.5 10',
   down: 'M3.5 6 8 10.5 12.5 6',
+  turn: 'M5 13V3.5M2.5 6 5 3.5 7.500 6M11 3v9.5M8.500 10 11 12.500 13.500 10',
   lock: 'M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7M3.5 7h9v6.5h-9z',
   back: 'M10 3.5 5.5 8l4.5 4.5',
   eye: 'M1.8 8S4 4 8 4s6.2 4 6.2 4S12 12 8 12 1.8 8 1.8 8zM8 6.6a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8',
@@ -209,12 +210,3 @@ export const Priority = ({ priority }) => h(
   h(Hidden, { children: 'Priority ' }),
   `P${priority}`,
 );
-
-/**
- * `one` thing, or `n` of `many`.
- * @param {number} n
- * @param {string} one
- * @param {string} [many]
- * @returns {string}
- */
-export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

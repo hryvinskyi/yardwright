@@ -95,14 +95,16 @@ pub trait ThreadRows: Send {
         at: OffsetDateTime,
     ) -> StoreResult<u64>;
     /// Records as read by `reader`, in one statement, every message of these threads that does not
-    /// speak for them and that `written_by` covers; answers how many were not read before. Which
-    /// threads the reader may read is decided by the caller; an id of no thread marks nothing.
+    /// speak for them, that `written_by` covers and that was stored no later than `through`, when
+    /// one is given; answers how many were not read before. Which threads the reader may read is
+    /// decided by the caller; an id of no thread marks nothing.
     async fn mark_read_in(
         &mut self,
         project: ProjectId,
         reader: MemberId,
         threads: &BTreeSet<ThreadId>,
         written_by: WrittenBy,
+        through: Option<MessageId>,
         at: OffsetDateTime,
     ) -> StoreResult<u64>;
 }

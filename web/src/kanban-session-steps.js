@@ -5,14 +5,14 @@
  * with them only while its end is in sight, and says that there are more below otherwise.
  */
 
-import { runningText } from './amount-text.js';
+import { plural, runningText } from './amount-text.js';
 import { helperStateOf } from './kanban-crew.js';
 import { doingWords } from './kanban-doing.js';
 import { doingNow, entriesOf } from './kanban-entries.js';
 import { groupSizes, isNarrowed, ownWordsOf, seenOf } from './kanban-entry-filter.js';
 import { EntryView } from './kanban-entry-view.js';
 import { pathOf } from './kanban-filter.js';
-import { Icon, plural } from './kanban-parts.js';
+import { Icon } from './kanban-parts.js';
 import { useReadingPlace } from './kanban-reading-place.js';
 import { RunWhy } from './kanban-run-view.js';
 import { isAtWork } from './kanban-runs.js';

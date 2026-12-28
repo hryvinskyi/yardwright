@@ -4,8 +4,8 @@
  * them only when the run goes on, the way to have it go on.
  */
 
+import { plural } from './amount-text.js';
 import { GO_ON } from './kanban-moves.js';
-import { plural } from './kanban-parts.js';
 import { outlookOf } from './kanban-remark-sending.js';
 import { roomOfWords } from './kanban-words.js';
 import { h, useLayoutEffect } from './preact.js';

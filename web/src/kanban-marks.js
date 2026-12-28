@@ -1,13 +1,14 @@
 // @ts-check
 /**
  * The cards a person marked, to do one thing with all of them: marking one, a range of those drawn one
- * after another, or all that are drawn. A card loses its mark when a filter leaves it out, when its column
- * is hidden and when somebody finishes it. On a folded shelf, or in a column a phone does not show now, it
+ * after another, or all that are drawn. A card loses its mark when a filter leaves it out, when it or its
+ * column is hidden and when somebody finishes it. On a folded shelf, or in a column a phone does not show now, it
  * keeps it: cards are gathered from all of them, and the form of an action names each one.
  */
 
 import { filtered } from './kanban-filter.js';
 import { shownColumns } from './kanban-hidden-columns.js';
+import { withoutHidden } from './kanban-hidden-parts.js';
 import { focusOn } from './kanban-place.js';
 
 /**
@@ -82,7 +83,7 @@ export const allOf = ({ ids }, places) => ({ ids: new Set([...ids, ...places.map
 /** Whether a card can be marked: with a finished one there is nothing to do. @param {import('./kanban-cards.js').Card} card */
 export const canBeMarked = (card) => card.done === null;
 
-/** What of the board says which marks can stand. @typedef {Pick<import('./kanban-store.js').KanbanState, 'board' | 'filter' | 'layout' | 'hidden'>} Shown */
+/** What of the board says which marks can stand. @typedef {Pick<import('./kanban-store.js').KanbanState, 'board' | 'filter' | 'layout' | 'hidden' | 'hiddenParts'>} Shown */
 
 /**
  * Which of some items can be marked on a board as it is shown. A list shows the cards of every column.
@@ -90,12 +91,12 @@ export const canBeMarked = (card) => card.done === null;
  * @param {Shown} shown
  * @returns {ReadonlySet<number>}
  */
-function markable(ids, { board, filter, layout, hidden }) {
+function markable(ids, { board, filter, layout, hidden, hiddenParts }) {
   if (ids.size === 0 || board === null) {
     return ids;
   }
   const columns = new Set(shownColumns({ board, filter, hidden }).map(({ id }) => id));
-  const seen = new Set(filtered(board.cards, filter)
+  const seen = new Set(withoutHidden(filtered(board.cards, filter), filter, hiddenParts)
     .filter((card) => canBeMarked(card) && (layout.view === 'list' || columns.has(card.column)))
     .map(({ id }) => id));
   return new Set([...ids].filter((id) => seen.has(id)));

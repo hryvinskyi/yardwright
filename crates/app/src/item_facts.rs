@@ -109,6 +109,17 @@ pub fn pull_requests(events: &[EventKind]) -> Vec<ReportedPr> {
     known
 }
 
+/// The pull requests of an item with the one its work stands in first: the open ones, then the merged,
+/// then the closed; those of one state stay in the order they were recorded.
+pub fn foremost_first(mut pulls: Vec<ReportedPr>) -> Vec<ReportedPr> {
+    pulls.sort_by_key(|pull| match pull.state {
+        PrState::Open => 0,
+        PrState::Merged => 1,
+        PrState::Closed => 2,
+    });
+    pulls
+}
+
 /// Gives a pull request the state reported, adding it when it is not known.
 fn set(known: &mut Vec<ReportedPr>, pr: &PrRef, state: PrState) {
     match known.iter_mut().find(|reported| reported.pr == *pr) {

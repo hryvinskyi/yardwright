@@ -341,6 +341,16 @@ pub fn event_in_body(field: &str, number: u64) -> Result<EventId, ApiError> {
         .ok_or_else(|| ApiError::invalid_field(field, &"it names no event"))
 }
 
+/// The message a body names.
+///
+/// # Errors
+/// [`ApiError::invalid_field`] for a number no id can have.
+pub fn message_in_body(field: &str, number: u64) -> Result<MessageId, ApiError> {
+    record_id(number)
+        .map(MessageId)
+        .ok_or_else(|| ApiError::invalid_field(field, &"it names no message"))
+}
+
 /// The item a body names. A number outside the id range names no item.
 ///
 /// # Errors

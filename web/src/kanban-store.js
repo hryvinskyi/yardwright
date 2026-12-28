@@ -59,6 +59,7 @@ import { createUploads } from './kanban-uploads.js';
  * @property {import('./kanban-filter.js').Filter} filter
  * @property {import('./kanban-list.js').Layout} layout
  * @property {import('./kanban-hidden-columns.js').Hidden} hidden the columns the person keeps off the board
+ * @property {import('./kanban-hidden-parts.js').Hidden} hiddenParts what of the cards the person does without
  * @property {Opened | null} opened
  * @property {import('./kanban-feed.js').FeedState | null} feed the steps of the run in the window;
  *   `null` until the item says that the run is the viewer's
@@ -87,6 +88,7 @@ import { createUploads } from './kanban-uploads.js';
  * @property {() => boolean} hidden whether nobody can see the page
  * @property {() => boolean} opensFiles whether the person opens files in an editor from here
  * @property {() => import('./kanban-hidden-columns.js').Hidden} hiddenColumns the columns the person keeps off the board
+ * @property {() => import('./kanban-hidden-parts.js').Hidden} hiddenParts what of the cards the person does without
  * @property {() => string} newKey a name nobody else gives to a sending
  * @property {() => import('./tab-keep.js').Texts} storage where the tab keeps things
  * @property {() => Date} now
@@ -99,7 +101,7 @@ import { createUploads } from './kanban-uploads.js';
  * @template H
  * @param {StoreDeps<H>} deps
  */
-export function createKanban({ gateway, address, timer, hidden, opensFiles, hiddenColumns, newKey, storage, now, onSignedOut }) {
+export function createKanban({ gateway, address, timer, hidden, opensFiles, hiddenColumns, hiddenParts, newKey, storage, now, onSignedOut }) {
   const control = openControlFeed({
     read: gateway.control,
     timer,
@@ -117,6 +119,7 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     stream: 'live',
     ...shownFirst(address.href()),
     hidden: hiddenColumns(),
+    hiddenParts: hiddenParts(),
     feed: null,
     changes: NOTHING_READ,
     reviewers: NOTHING_READ,
@@ -138,7 +141,7 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
   /** @param {Partial<KanbanState>} change */
   const set = (change) => {
     state = { ...state, ...change };
-    if (change.board || change.filter || change.layout || change.hidden) {
+    if (change.board || change.filter || change.layout || change.hidden || change.hiddenParts) {
       state = { ...state, marks: kept(state) };
     }
     if (change.board) {
@@ -332,9 +335,9 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
       reads.run.watch();
     },
 
-    /** The person chose other columns to keep off the board. */
-    columnsChosen() {
-      set({ hidden: hiddenColumns() });
+    /** The person chose something else to keep off the board. */
+    hidingChosen() {
+      set({ hidden: hiddenColumns(), hiddenParts: hiddenParts() });
     },
 
     /** The person looks at where the work of the run in the window is from now on, or no more. @param {boolean} looks */

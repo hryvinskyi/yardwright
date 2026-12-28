@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { Meta } from '../src/kanban-card-parts.js';
 import { RunWhy } from '../src/kanban-run-view.js';
-import { MAC, bob, card, checked, claim, held, itemRun, known, machine, run, standing } from './kanban-sample.js';
+import { MAC, bob, card, checked, claim, held, itemRun, known, machine, named, run, standing } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-cards.js').Card} Card */
 /** @typedef {import('../src/kanban-runs.js').RunState} RunState */
@@ -62,18 +62,35 @@ const CARDS = [
 
 for (const [what, over, said] of CARDS) {
   test(`a card says ${what}`, () => {
-    const texts = textsOf(Meta({ card: card(over), control: nobody, now: NOW }));
+    const texts = textsOf(Meta({ card: card(over), control: nobody, runDetails: true, now: NOW }));
     assert.deepEqual(texts.filter((text) => WAITS.test(text)), said);
   });
 }
 
 test('a card says how much its run changed while anything is left of that', () => {
-  /** @param {number} files */
-  const texts = (files) => textsOf(Meta({
-    card: card({ column: 'working', claim: byRun, run: run({}, { changed: { files, added: files, removed: 0 } }) }), control: nobody, now: NOW,
+  /** @param {number} files @param {boolean} [runDetails] */
+  const texts = (files, runDetails = true) => textsOf(Meta({
+    card: card({ column: 'working', claim: byRun, run: run({}, { changed: { files, added: files, removed: 0 } }) }), control: nobody, runDetails, now: NOW,
   }));
   assert.ok(texts(2).includes('2 files'));
   assert.ok(!texts(0).includes('0 files'));
+  const without = texts(2, false);
+  assert.ok(without.includes('Implementing') && !without.includes('2 files'), 'the person does without the details of runs');
+});
+
+test('a card says how many more pull requests there are, and marks a link that leaves yw', () => {
+  /** @param {import('../src/kanban-pulls.js').Pull[]} pulls */
+  const texts = (...pulls) => textsOf(Meta({ card: card({ column: 'review', claim: claim(), pulls }), control: nobody, runDetails: true, now: NOW }));
+  /** @param {string} number @param {boolean} outside @returns {import('../src/kanban-pulls.js').Pull} */
+  const pull = (number, outside) => {
+    const pr = named(`widgets${number}`, `acme/widgets${number}`);
+    return { pr: { ...pr, main: { ...pr.main, outside } }, state: 'open' };
+  };
+  const known = texts(pull('#57', true));
+  assert.ok(known.includes(' ↗') && !known.some((text) => text.startsWith('+')), 'one of a forge yw knows');
+  const several = texts(pull('#57', false), pull('#58', true));
+  assert.ok(several.includes('+1') && several.includes(' and acme/widgets#58, open'), 'two of them');
+  assert.ok(!several.includes(' ↗'), 'the first leads to the search of yw');
 });
 
 test('only a run that has work left is said to have stopped with its machine', () => {

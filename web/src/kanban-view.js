@@ -5,18 +5,21 @@
  * item and the form asked for. It draws the state it is given; what a person does goes to the store.
  */
 
+import { plural } from './amount-text.js';
+import { AlertSwitch } from './kanban-alerts-view.js';
 import { counted } from './kanban-card-parts.js';
 import { ColumnView, Shelf } from './kanban-columns-view.js';
 import { RequestDialog, hasDialog } from './kanban-dialog.js';
 import { NO_FILTER, filtered, narrows } from './kanban-filter.js';
-import { AlertSwitch, Filters, ViewSwitch } from './kanban-filters-view.js';
+import { Filters, ViewSwitch } from './kanban-filters-view.js';
 import { giveFocus } from './kanban-focus.js';
 import { shownColumns } from './kanban-hidden-columns.js';
-import { FOLDED_AT_FIRST, grouped } from './kanban-list.js';
+import { hiddenHere, withoutHidden } from './kanban-hidden-parts.js';
+import { FOLDED_AT_FIRST, grouped, isTheQueues, ordered } from './kanban-list.js';
 import { ListView } from './kanban-list-view.js';
 import { needsViewer } from './kanban-next-steps.js';
 import { deskOn, useBoardOnPage } from './kanban-on-page.js';
-import { Hidden, plural } from './kanban-parts.js';
+import { Hidden } from './kanban-parts.js';
 import { useKeptFocus, useMenuOfButton } from './kanban-redrawn.js';
 import { RefusedMove, Standing } from './kanban-standing.js';
 import { markedCards } from './kanban-together.js';
@@ -81,28 +84,35 @@ export function KanbanView({ kanban, state, root, page, now }) {
     ];
   }
 
-  const narrowed = narrows(state.filter);
-  const seen = filtered(board.cards, state.filter);
+  const { hidden, hiddenParts, filter, layout } = state;
+  const narrowed = narrows(filter);
+  const passed = filtered(board.cards, filter);
+  const seen = withoutHidden(passed, filter, hiddenParts);
   const clear = () => {
     kanban.narrow(NO_FILTER);
     root.querySelector('input')?.focus();
   };
   /** @type {import('./kanban-card-parts.js').CardDrawing} */
-  const drawing = { kanban, writable, control: state.control, opened: opened?.id ?? null, marked: state.marks.ids, menu, setMenu, actions, now };
-  const asList = state.layout.view === 'list';
-  const { hidden, filter } = state;
+  const drawing = { kanban, writable, control: state.control, opened: opened?.id ?? null, marked: state.marks.ids, menu, setMenu, actions, runDetails: !hiddenParts.has('runs'), now };
+  const asList = layout.view === 'list';
   const shown = shownColumns({ board, filter, hidden });
   const onPhone = shown.find(({ id }) => id === phone) ?? shown[0];
-  const columns = asList ? [] : shown.map((column) => ({
-    column,
-    cards: seen.filter((card) => card.column === column.id),
-    total: board.cards.filter((card) => card.column === column.id).length,
-    narrowed,
-    onPhone: column === onPhone,
-    drag,
-    setDrag,
-    ...drawing,
-  }));
+  const columns = asList ? [] : shown.map((column) => {
+    const isIn = (/** @type {import('./kanban-cards.js').Card} */ card) => card.column === column.id;
+    const cards = ordered(seen.filter(isIn), layout);
+    return {
+      column,
+      cards,
+      total: board.cards.filter(isIn).length,
+      narrowed,
+      left: passed.filter(isIn).length - cards.length,
+      onPhone: column === onPhone,
+      drag,
+      setDrag,
+      asQueued: isTheQueues(layout.sort),
+      ...drawing,
+    };
+  });
   const waiting = board.cards.filter(needsViewer).length;
   const notices = [h(Standing, { kanban, state }), h(RefusedMove, { kanban, state })];
 
@@ -123,7 +133,7 @@ export function KanbanView({ kanban, state, root, page, now }) {
         writable
           ? h('button', { type: 'button', class: 'btn btn--pri board-new', onClick: () => kanban.ask('new', null) }, 'New item')
           : null,
-        h(Filters, { kanban, state, cards: board.cards, seen: seen.length, clear, hideColumns: page.hideColumns }),
+        h(Filters, { kanban, state, cards: board.cards, seen: seen.length, clear, page }),
       ),
       opened === null ? notices : null,
       asList ? null : h(
@@ -146,13 +156,14 @@ export function KanbanView({ kanban, state, root, page, now }) {
     ),
     board.cards.length === 0 ? h(NoItems, { kanban, writable }) : asList
       ? h(ListView, {
-        groups: grouped(seen, state.layout, board.me),
-        totals: new Map(grouped(board.cards, state.layout, board.me).map(({ key, cards }) => [key, cards.length])),
+        groups: grouped(seen, layout, board.me),
+        totals: new Map(grouped(board.cards, layout, board.me).map(({ key, cards }) => [key, cards.length])),
         notes: { 'column-history': historyNote(board) },
         folded,
         setFolded,
-        clear,
-        byColumn: state.layout.group === 'column',
+        none: passed.length > 0 ? hiddenHere(passed.length) : 'No card matches the filters.',
+        clear: narrowed ? clear : null,
+        byColumn: layout.group === 'column',
         onRow: (to) => {
           row.current = to;
         },

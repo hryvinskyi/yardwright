@@ -7,11 +7,11 @@ use super::*;
 
 use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::records::{GivenEvidence, PublishedFilter, QueueFilter, QueuePosition, SourceKey};
-use yw_domain::event::{PrMerged, PrReported, ReviewStarted};
+use yw_domain::event::{Linked, PrMerged, PrReported, Renewed, ReviewStarted};
 use yw_domain::ids::HoldId;
 use yw_domain::item::{
-    Evidence, EvidenceDigest, Hold, HoldKind, HoldText, ItemState, Listed, NeedsPerson, Severity,
-    Stage,
+    Evidence, EvidenceDigest, Hold, HoldKind, HoldText, ItemState, LinkKind, Listed, NeedsPerson,
+    Severity, Stage,
 };
 
 contract!(
@@ -21,6 +21,7 @@ contract!(
     evidence_is_kept_once_per_item_and_digest_and_read_in_the_order_given,
     every_hold_of_a_project_is_read_with_its_item,
     an_items_computed_links_are_the_pull_requests_reported_for_it_and_its_footprints,
+    an_item_last_changed_when_the_newest_event_kept_for_good_that_names_it_happened,
 );
 
 async fn state(store: &Arc<dyn Store>, project: ProjectId, id: ItemId) -> ItemState {
@@ -407,4 +408,56 @@ async fn an_items_computed_links_are_the_pull_requests_reported_for_it_and_its_f
     assert_eq!(links.footprints, [api]);
     let none = tx.computed_links(A, THIRD).await.unwrap();
     assert!(none.pull_requests.is_empty() && none.footprints.is_empty());
+}
+
+async fn an_item_last_changed_when_the_newest_event_kept_for_good_that_names_it_happened(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let linked = |from, to| {
+        EventKind::Linked(Linked {
+            from,
+            to,
+            kind: LinkKind::Sibling,
+            by: ALICE,
+        })
+    };
+    let renewed = |item| {
+        EventKind::Renewed(Renewed {
+            item,
+            member: ALICE,
+            session: ALICE_LAPTOP,
+            host: HostName::parse("laptop").unwrap(),
+            areas: BTreeSet::new(),
+        })
+    };
+    let asked = BTreeSet::from([FIRST, SECOND, THIRD]);
+    let mut tx = store.begin().await.unwrap();
+    for (project, when, kind, expected) in [
+        (A, 20, renewed(THIRD), vec![]),
+        (
+            A,
+            21,
+            linked(FIRST, SECOND),
+            vec![(FIRST, 21), (SECOND, 21)],
+        ),
+        (
+            A,
+            22,
+            linked(SECOND, GADGET),
+            vec![(FIRST, 21), (SECOND, 22)],
+        ),
+        (A, 23, renewed(SECOND), vec![(FIRST, 21), (SECOND, 22)]),
+        (B, 24, linked(FIRST, THIRD), vec![(FIRST, 21), (SECOND, 22)]),
+    ] {
+        tx.append_event(project, at(when), &kind).await.unwrap();
+        let expected: BTreeMap<_, _> =
+            (expected.into_iter().map(|(item, when)| (item, at(when)))).collect();
+        assert_eq!(
+            tx.last_changes_of(A, &asked).await.unwrap(),
+            expected,
+            "after {} at {when} in {project:?}",
+            kind.name()
+        );
+    }
 }

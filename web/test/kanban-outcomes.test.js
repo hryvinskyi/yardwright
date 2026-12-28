@@ -25,6 +25,14 @@ test('a change of stage that moved nothing says that somebody was faster', () =>
   assert.match(saidOf('to-qa', SUBJECT, { from: 'done', to: 'done' }), /Nothing changed/);
 });
 
+test('a move in the queue says which item it goes past, unless it was there already', () => {
+  /** @param {string} place @param {boolean} [moved] */
+  const said = (place, moved = true) => saidOf('reorder', SUBJECT, { moved }, [['place', place]]);
+  assert.equal(said('after:9'), 'widgets#7 is now after widgets#9 in the queue.');
+  assert.equal(said('top'), 'widgets#7 moved in the queue.');
+  assert.equal(said('after:9', false), 'widgets#7 was there already.');
+});
+
 test('a creation that found the item says that it created nothing', () => {
   const item = { id: 9, title: 'Export orders' };
   assert.equal(saidOf('new', SUBJECT, { item, created: true }), '“Export orders” is created.');

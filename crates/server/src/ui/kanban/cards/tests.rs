@@ -253,6 +253,7 @@ impl World {
             asking: &self.asking,
             completed: &self.completed,
             subtasks: &SubtaskOverview::default(),
+            reports: &BTreeMap::new(),
             places: &BTreeMap::new(),
             links: &LinkContext::new(
                 settings,
@@ -359,6 +360,14 @@ fn a_claim_taken_back_from_review_is_working_and_one_not_read_yet_stands_where_i
             (3, Column::Working)
         ]
     );
+}
+
+#[test]
+fn an_item_whose_history_is_empty_changed_last_when_it_was_created() {
+    let mut world = World::new();
+    world.status.ready.ready = vec![ready(1)];
+    let cards = world.cards();
+    assert_eq!(cards[0].changed, moment(NOW - Duration::days(60), NOW));
 }
 
 #[test]

@@ -75,6 +75,7 @@ test('a card names the machine of its run to the member who runs it, and whose r
       priority: 2,
       place: 0,
       created: { iso: '2026-03-01T08:00:00Z' },
+      changed: { iso: '2026-03-01T08:00:00Z' },
       parent: null,
       subtasks: null,
       areas: [],
@@ -85,6 +86,7 @@ test('a card names the machine of its run to the member who runs it, and whose r
       reasons: [],
       question: false,
       closed_in_tracker: false,
+      pulls: [],
     }],
   }).cards[0]?.run;
 

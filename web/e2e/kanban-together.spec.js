@@ -257,7 +257,13 @@ test.describe('on a phone', () => {
     await threeReady(yw);
     await openBoard(page, yw);
     await page.getByRole('button', { name: 'Filters' }).tap();
-    await page.getByRole('button', { name: 'Columns' }).tap();
+    const isWider = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    await page.getByRole('button', { name: 'Cards of: Anyone' }).tap();
+    await expect(page.getByRole('checkbox', { name: 'Nobody' })).toBeInViewport({ ratio: 1 });
+    expect(await isWider(), 'the list of people stays on the page').toBe(false);
+    await page.getByRole('button', { name: 'Cards of: Anyone' }).tap();
+    await page.getByRole('button', { name: 'Show', exact: true }).tap();
+    expect(await isWider(), 'and so does what the board shows').toBe(false);
     await page.getByRole('checkbox', { name: 'Ready', exact: true }).uncheck();
     await expect(link(page, TITLES.working)).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Column' }).getByRole('option').filter({ hasText: 'Ready' })).toHaveCount(0);
@@ -273,14 +279,14 @@ test('a hidden column stays away after a reload, keeps its cards in the list, an
   const column = page.getByRole('region', { name: 'Needs you' });
   await expect(column).toContainText(PRINT);
 
-  await page.getByRole('button', { name: 'Columns' }).click();
+  await page.getByRole('button', { name: 'Show', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Needs you' }).uncheck();
   await page.getByRole('checkbox', { name: 'Checks' }).uncheck();
   await expect(column).toHaveCount(0);
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('checkbox', { name: 'Checks' }), 'the keys of the board wait until the list is closed').toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Columns · 2 hidden' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Show · 2 hidden' })).toBeFocused();
   await page.reload();
   await expect(link(page, EXPORT)).toBeVisible();
   await expect(column).toHaveCount(0);
@@ -292,7 +298,7 @@ test('a hidden column stays away after a reload, keeps its cards in the list, an
   await expect(page.getByRole('region', { name: 'Needs you' })).toContainText(PRINT);
   await page.getByRole('link', { name: 'Board', exact: true }).click();
 
-  await page.getByRole('button', { name: 'Columns · 2 hidden' }).click();
+  await page.getByRole('button', { name: 'Show · 2 hidden' }).click();
   await page.getByRole('button', { name: 'Show all' }).click();
   await expect(column).toContainText(PRINT);
   for (const name of ['Ready', 'Working', 'Checks', 'Review', 'QA', 'Waiting', 'History']) {

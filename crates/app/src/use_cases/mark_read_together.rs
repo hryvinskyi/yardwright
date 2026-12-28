@@ -1,10 +1,10 @@
-//! Marking many messages read at once: every notice yw wrote, or every message about one work
-//! item.
+//! Marking many messages read at once: every notice yw wrote, every message about one work item, or
+//! what a list of conversations showed.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use yw_domain::ids::{ItemId, ThreadId};
+use yw_domain::ids::{ItemId, MessageId, ThreadId};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -16,37 +16,62 @@ use crate::use_cases::readable::readable_summaries;
 use crate::work::Work;
 
 /// Which messages to mark read together.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadTogether {
     /// Every message yw wrote, in every conversation the caller may read.
     FromDibs,
     /// Every message of every conversation filed under this work item that the caller may read.
     Item(ItemId),
+    /// Every message stored no later than `through` in those of these conversations that the caller
+    /// may read. What came after a list was read stays unread.
+    Upto {
+        /// The conversations.
+        threads: BTreeSet<ThreadId>,
+        /// The last message to mark.
+        through: MessageId,
+    },
 }
 
 impl ReadTogether {
     /// The work item whose conversations are looked at; `None` for every conversation.
-    const fn item(self) -> Option<ItemId> {
+    const fn item(&self) -> Option<ItemId> {
         match self {
-            Self::FromDibs => None,
-            Self::Item(item) => Some(item),
+            Self::FromDibs | Self::Upto { .. } => None,
+            Self::Item(item) => Some(*item),
         }
     }
 
     /// Whose messages are marked.
-    const fn written_by(self) -> WrittenBy {
+    const fn written_by(&self) -> WrittenBy {
         match self {
             Self::FromDibs => WrittenBy::Dibs,
-            Self::Item(_) => WrittenBy::Anyone,
+            Self::Item(_) | Self::Upto { .. } => WrittenBy::Anyone,
+        }
+    }
+
+    /// The last message to mark; `None` when there is no such bound.
+    const fn through(&self) -> Option<MessageId> {
+        match self {
+            Self::FromDibs | Self::Item(_) => None,
+            Self::Upto { through, .. } => Some(*through),
+        }
+    }
+
+    /// Whether a conversation is one of those named, when the choice names some.
+    fn names(&self, thread: ThreadId) -> bool {
+        match self {
+            Self::FromDibs | Self::Item(_) => true,
+            Self::Upto { threads, .. } => threads.contains(&thread),
         }
     }
 
     /// Whether a conversation, as the caller sees it, has a message this choice would mark.
-    const fn has_unread(self, summary: &ThreadSummary) -> bool {
-        match self.written_by() {
-            WrittenBy::Dibs => summary.unread_from_dibs > 0,
-            WrittenBy::Anyone => summary.unread > 0,
-        }
+    fn has_unread(&self, summary: &ThreadSummary) -> bool {
+        self.names(summary.thread.id)
+            && match self.written_by() {
+                WrittenBy::Dibs => summary.unread_from_dibs > 0,
+                WrittenBy::Anyone => summary.unread > 0,
+            }
     }
 }
 
@@ -94,6 +119,7 @@ impl MarkReadTogether {
                 actor.member,
                 &threads,
                 which.written_by(),
+                which.through(),
                 now,
             )
             .await?;
@@ -284,6 +310,30 @@ mod tests {
                 .unwrap_err()
                 .code(),
             "forbidden"
+        );
+    }
+
+    #[tokio::test]
+    async fn what_a_list_showed_is_marked_only_where_the_caller_may_read() {
+        let env = Env::new().await;
+        let alice = env.alice.actor.member;
+        let to_bob = notice(&env, 9001, &[env.bob.actor.member], None).await;
+        let to_alice = notice(&env, 9002, &[alice], None).await;
+        let beside = notice(&env, 9003, &[alice], None).await;
+        yw_writes(&env, to_alice, 9004).await;
+        let shown = ReadTogether::Upto {
+            threads: BTreeSet::from([to_bob, to_alice]),
+            through: MessageId(9003),
+        };
+        let marked = MarkReadTogether::new(&env.deps)
+            .execute(&env.alice.actor, shown)
+            .await
+            .unwrap();
+        assert_eq!(marked, 1);
+        assert_eq!(
+            unread(&env, &env.alice.actor).await,
+            [(to_alice, 0, 1), (beside, 0, 1)],
+            "neither what came later nor a conversation the list did not show"
         );
     }
 }

@@ -577,6 +577,8 @@ pub struct ThreadSummary {
     pub last_unread_from: Option<MemberId>,
     /// When its newest message was written.
     pub last_message_at: Option<OffsetDateTime>,
+    /// The message stored in it last.
+    pub last_message: Option<MessageId>,
     /// The highest importance among its messages, read or not.
     pub importance: Importance,
     /// The highest importance among the unread ones: normal when none is unread.

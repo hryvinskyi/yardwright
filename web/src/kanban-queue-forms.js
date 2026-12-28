@@ -23,6 +23,9 @@ const picking = (pick) => ({ currentTarget }) => {
   }
 };
 
+/** What a card dropped into the queue asks for where no place of it is seen: the person chooses one. */
+export const TO_CHOOSE = 'choose';
+
 /** Holding one item back. @param {BodyProps} props */
 export const HoldItem = ({ board, id }) => h(HoldFields, { board, items: id === null ? [] : [id] });
 
@@ -136,7 +139,7 @@ export function Reorder({ board, card, pick }) {
           value: chosen,
           onInput: picking((value) => setPlace(placePicked(value))),
         },
-        chosen === '' ? h('option', { value: '' }, 'Choose again: that item is not ready any more') : null,
+        chosen === '' ? h('option', { value: '' }, place === TO_CHOOSE ? 'Choose a place…' : 'Choose again: that item is not ready any more') : null,
         places.map(({ value, words }) => h('option', { key: value, value }, words)),
       ),
     }),

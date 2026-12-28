@@ -1749,6 +1749,18 @@ impl ItemFacts for MemoryTx {
             .collect())
     }
 
+    async fn last_changes_of(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, OffsetDateTime>> {
+        let kept = (self.work.events.iter()).filter(|e| e.project == project && e.kind.kept());
+        Ok(kept
+            .flat_map(|e| e.kind.items().into_iter().map(|item| (item, e.at)))
+            .filter(|(item, _)| items.contains(item))
+            .collect())
+    }
+
     async fn is_an_items_pull(&mut self, project: ProjectId, pr: &PrRef) -> StoreResult<bool> {
         let events = self.work.events.iter().filter(|e| e.project == project);
         let items = events.flat_map(|e| e.kind.items()).collect();
@@ -2220,6 +2232,7 @@ impl ThreadRows for MemoryTx {
                     last_from: newest_person(&messages),
                     last_unread_from: newest_person(&unread),
                     last_message_at: messages.iter().map(|m| m.created_at).max(),
+                    last_message: messages.iter().map(|m| m.id).max(),
                     importance: highest(&messages),
                     unread_importance: highest(&unread),
                 }
@@ -2337,6 +2350,7 @@ impl ThreadRows for MemoryTx {
         reader: MemberId,
         threads: &BTreeSet<ThreadId>,
         written_by: WrittenBy,
+        through: Option<MessageId>,
         at: OffsetDateTime,
     ) -> StoreResult<u64> {
         let ids: Vec<MessageId> = self
@@ -2345,6 +2359,7 @@ impl ThreadRows for MemoryTx {
             .iter()
             .filter(|((p, _), m)| *p == project && threads.contains(&m.thread))
             .filter(|(_, m)| !written_by.dibs_only() || m.author.is_system())
+            .filter(|(_, m)| through.is_none_or(|through| m.id <= through))
             .filter(|(_, m)| {
                 self.work
                     .threads

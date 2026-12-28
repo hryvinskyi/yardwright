@@ -4,7 +4,8 @@
  * action that is not done with all of them says with how many.
  */
 
-import { Hidden, plural } from './kanban-parts.js';
+import { plural } from './amount-text.js';
+import { Hidden } from './kanban-parts.js';
 import { markedCards, offered } from './kanban-together.js';
 import { h } from './preact.js';
 

@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * How the cards lie on the page: in columns, or as a list whose rows stand in groups and in an
+ * How the cards lie on the page: in columns, or as a list whose rows stand in groups, and in which
  * order. Pure: the groups and orders there are, and the rows of each group.
  */
 
@@ -9,13 +9,14 @@ import { personOf } from './kanban-whose.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {'column' | 'area' | 'person' | 'priority' | 'parent'} GroupBy */
-/** @typedef {'queue' | 'priority' | 'newest' | 'title'} Order */
+/** @typedef {'queue' | 'priority' | 'changed' | 'newest' | 'title'} Order */
 
 /**
  * @typedef {object} Layout
  * @property {'board' | 'list'} view
  * @property {GroupBy} group what the rows of a list stand under
- * @property {Order} sort the order of the rows inside a group
+ * @property {Order} sort the order of the cards inside a column or a group
+ * @property {'' | 'back'} way `back` for that order from its end; the queue has none
  */
 
 /**
@@ -29,7 +30,7 @@ import { personOf } from './kanban-whose.js';
  */
 
 /** The board in columns, and how a list first stands. @type {Readonly<Layout>} */
-export const COLUMNS_VIEW = Object.freeze({ view: 'board', group: 'column', sort: 'queue' });
+export const COLUMNS_VIEW = Object.freeze({ view: 'board', group: 'column', sort: 'queue', way: '' });
 
 /** @param {string} id @param {string} name @returns {Heading} */
 const heading = (id, name) => ({ id, name, ticket: null });
@@ -95,6 +96,7 @@ function byQueue(a, b) {
 const ORDERS = Object.freeze({
   queue: { words: 'Queue order', compare: byQueue },
   priority: { words: 'Priority first', compare: (a, b) => a.priority - b.priority },
+  changed: { words: 'Last changed first', compare: (a, b) => b.changed.getTime() - a.changed.getTime() || b.id - a.id },
   newest: { words: 'Newest first', compare: (a, b) => b.created.getTime() - a.created.getTime() || b.id - a.id },
   title: { words: 'Title A to Z', compare: (a, b) => a.title.localeCompare(b.title) },
 });
@@ -103,13 +105,16 @@ const ORDERS = Object.freeze({
 export const GROUPS = Object.freeze(['column', 'area', 'person', 'priority', 'parent']);
 
 /** @type {readonly Order[]} */
-export const SORTS = Object.freeze(['queue', 'priority', 'newest', 'title']);
+export const SORTS = Object.freeze(['queue', 'priority', 'changed', 'newest', 'title']);
 
 /** The words a person picks a grouping with. @param {GroupBy} group */
 export const groupWords = (group) => GROUPINGS[group].words;
 
 /** The words a person picks an order with. @param {Order} sort */
 export const sortWords = (sort) => ORDERS[sort].words;
+
+/** Whether an order is that of the queue, which a person changes by hand. @param {Order} sort */
+export const isTheQueues = (sort) => sort === 'queue';
 
 /** @param {GroupBy} group @param {string} id of a heading */
 const keyOf = (group, id) => `${group}-${id}`;
@@ -123,26 +128,47 @@ export const FOLDED_AT_FIRST = Object.freeze(COLUMNS.filter((column) => column.s
  * @returns {Layout}
  */
 export function layoutOf(value) {
+  const sort = SORTS.find((one) => one === value('sort')) ?? COLUMNS_VIEW.sort;
   return {
     view: value('view') === 'list' ? 'list' : COLUMNS_VIEW.view,
     group: GROUPS.find((one) => one === value('group')) ?? COLUMNS_VIEW.group,
-    sort: SORTS.find((one) => one === value('sort')) ?? COLUMNS_VIEW.sort,
+    sort,
+    way: isTheQueues(sort) || value('way') !== 'back' ? '' : 'back',
   };
 }
+
+/**
+ * How two cards stand to each other. Those that an order holds equal stay as they came, from its end too.
+ * @param {Pick<Layout, 'sort' | 'way'>} layout
+ * @returns {(a: Card, b: Card) => number}
+ */
+function comparing({ sort, way }) {
+  const { compare } = ORDERS[sort];
+  return way === 'back' ? (a, b) => -compare(a, b) : compare;
+}
+
+/**
+ * The cards of the columns in the order asked for. In the order of the queue each column stands as the
+ * server gave it, as only Ready is a queue.
+ * @param {readonly Card[]} cards
+ * @param {Pick<Layout, 'sort' | 'way'>} layout
+ * @returns {readonly Card[]}
+ */
+export const ordered = (cards, layout) => (isTheQueues(layout.sort) ? cards : [...cards].sort(comparing(layout)));
 
 /**
  * The groups of a list, none of them empty, each with its cards in the order asked for. A card
  * stands under every heading it has.
  * @param {readonly Card[]} cards
- * @param {Pick<Layout, 'group' | 'sort'>} layout
+ * @param {Pick<Layout, 'group' | 'sort' | 'way'>} layout
  * @param {string} me the viewer's handle
  * @returns {readonly Group[]}
  */
-export function grouped(cards, { group, sort }, me) {
+export function grouped(cards, { group, ...order }, me) {
   const { of, rank } = GROUPINGS[group];
   /** @type {Map<string, Heading & { key: string, cards: Card[] }>} */
   const groups = new Map();
-  for (const card of [...cards].sort(ORDERS[sort].compare)) {
+  for (const card of [...cards].sort(comparing(order))) {
     for (const under of of(card)) {
       const key = keyOf(group, under.id);
       const standing = groups.get(key);

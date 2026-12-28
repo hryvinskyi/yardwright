@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
+use time::OffsetDateTime;
 
 use yw_app::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, ReportedPr, pull_requests};
 use yw_app::ports::{ItemAggregateRows, ItemFacts, StoreError, StoreResult};
@@ -666,6 +667,29 @@ impl ItemFacts for SqliteTx {
             .map(|(item, kinds)| (item, pull_requests(&kinds)))
             .filter(|(_, reported)| !reported.is_empty())
             .collect())
+    }
+
+    async fn last_changes_of(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, OffsetDateTime>> {
+        let statement = sqlx::query(
+            "SELECT i.value AS item_id, (SELECT e.at FROM event_items x \
+             JOIN events e ON e.id = x.event_id \
+             WHERE x.project_id = ?1 AND x.item_id = i.value AND e.kept = 1 \
+             ORDER BY x.event_id DESC LIMIT 1) AS at FROM json_each(?2) i",
+        )
+        .bind(int(project.get())?)
+        .bind(item_ids(items)?);
+        let mut changes = BTreeMap::new();
+        for row in &self.all(statement).await? {
+            let fields = Fields::of(row, "event_items");
+            if let Some(at) = fields.opt_time("at")? {
+                changes.insert(ItemId(fields.number("item_id")?), at);
+            }
+        }
+        Ok(changes)
     }
 
     async fn is_an_items_pull(&mut self, project: ProjectId, pr: &PrRef) -> StoreResult<bool> {

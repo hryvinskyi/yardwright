@@ -260,7 +260,7 @@ struct MovedAnswer {
 ///
 /// # Errors
 /// `forbidden` for an integration; `invalid_request` for no place, two places or a missing
-/// reason; `item_not_open` for an item that is not open; `not_found`.
+/// reason; `not_found`.
 pub async fn move_item(
     State(state): State<AppState>,
     Authed(actor): Authed,

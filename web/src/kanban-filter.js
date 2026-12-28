@@ -11,8 +11,8 @@ import { personOf } from './kanban-whose.js';
 /**
  * What narrows the board; an empty text narrows nothing.
  * @typedef {object} Filter
- * @property {string} who `me` for the viewer's cards, `needs` for those that wait for the viewer,
- *   `nobody` for those nobody holds, or a member's handle
+ * @property {string} who `me` for the viewer's cards, `needs` for those that wait for the viewer, or the
+ *   handles of members with a comma between them, among which `nobody` stands for those nobody holds
  * @property {string} area `repository:area`
  * @property {string} pri priorities, `0` to `4`, with a comma between them
  * @property {string} q words of a title, a number, an area or a person
@@ -25,7 +25,7 @@ const FIELDS = ['who', 'area', 'pri', 'q'];
 export const NO_FILTER = Object.freeze({ who: '', area: '', pri: '', q: '' });
 
 /** @type {readonly (keyof import('./kanban-list.js').Layout)[]} */
-const LAYOUT_FIELDS = ['view', 'group', 'sort'];
+const LAYOUT_FIELDS = ['view', 'group', 'sort', 'way'];
 
 /** The priorities there are, the soonest first. */
 export const PRIORITIES = Object.freeze(['0', '1', '2', '3', '4']);
@@ -114,6 +114,39 @@ export function pathOf({ item, session }) {
  */
 export const isAmong = (pri, one) => pri.split(',').includes(one);
 
+/** What names no member, and stands alone: the viewer's cards, and those that wait for the viewer. */
+const ALONE = Object.freeze(['me', 'needs']);
+
+/** What stands among the members for the cards that nobody holds. */
+export const NOBODY = 'nobody';
+
+/** The members a filter names, `nobody` among them. @param {string} who @returns {readonly string[]} */
+export const namesIn = (who) => (who === '' || ALONE.includes(who) ? [] : who.split(','));
+
+/**
+ * Whose cards a filter shows, as an address says it: each member once and by name, and `nobody` last.
+ * @param {string} text
+ * @returns {string}
+ */
+function whoOf(text) {
+  if (ALONE.includes(text)) {
+    return text;
+  }
+  const names = [...new Set(text.split(',').map((one) => one.trim()))].filter((one) => one !== '' && !ALONE.includes(one));
+  return [...names.filter((one) => one !== NOBODY).sort(), ...names.filter((one) => one === NOBODY)].join(',');
+}
+
+/**
+ * Whose cards a filter shows once a member was pressed: they join the others, or leave them.
+ * @param {string} who
+ * @param {string} name a member's handle, or `nobody`
+ * @returns {string}
+ */
+export function personPressed(who, name) {
+  const names = namesIn(who);
+  return whoOf((names.includes(name) ? names.filter((one) => one !== name) : [...names, name]).join(','));
+}
+
 /** The priorities that pass, as a filter names them. @param {(one: string) => boolean} pass */
 const priorities = (pass) => PRIORITIES.filter(pass).join(',');
 
@@ -125,7 +158,7 @@ export function placeOf(href) {
   const { pathname, searchParams } = new URL(href);
   const value = (/** @type {keyof Filter} */ field) => searchParams.get(field) ?? '';
   return {
-    filter: { who: value('who'), area: value('area'), pri: priorities((one) => isAmong(value('pri'), one)), q: value('q') },
+    filter: { who: whoOf(value('who')), area: value('area'), pri: priorities((one) => isAmong(value('pri'), one)), q: value('q') },
     layout: layoutOf((field) => searchParams.get(field) ?? ''),
     spot: spotAt(pathname),
   };
@@ -164,13 +197,12 @@ export const narrows = (filter) => FIELDS.some((field) => filter[field].trim() !
 export const pressed = (pri, pressed) => priorities((one) => isAmong(pri, one) !== (one === pressed));
 
 /**
- * What the words mean that a filter names no member with.
+ * What the words mean that stand alone.
  * @type {Readonly<Record<string, (card: import('./kanban-cards.js').Card) => boolean>>}
  */
 const WHOSE = Object.freeze({
   me: (card) => card.claim?.mine === true,
   needs: needsViewer,
-  nobody: (card) => personOf(card) === null,
 });
 
 /**
@@ -181,7 +213,7 @@ const WHOSE = Object.freeze({
  */
 function belongsTo(card, who) {
   const whose = Object.hasOwn(WHOSE, who) ? WHOSE[who] : undefined;
-  return whose === undefined ? personOf(card)?.handle === who : whose(card);
+  return whose === undefined ? namesIn(who).includes(personOf(card)?.handle ?? NOBODY) : whose(card);
 }
 
 /**

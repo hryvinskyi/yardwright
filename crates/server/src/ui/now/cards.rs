@@ -873,6 +873,7 @@ mod tests {
             last_from: author.map(handle),
             last_unread_from: author.filter(|_| unread > 0).map(handle),
             last_message_at: Some(NOW - ago),
+            last_message: None,
             importance: Importance::Normal,
             awaiting_ack: 0,
         }

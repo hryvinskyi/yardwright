@@ -203,6 +203,7 @@ mod tests {
             last_from: author.map(|(_, name)| handle(name)),
             last_unread_from: author.filter(|_| unread > 0).map(|(_, name)| handle(name)),
             last_message_at: None,
+            last_message: None,
             importance: Importance::Normal,
             awaiting_ack: 0,
         }

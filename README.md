@@ -1446,13 +1446,18 @@ drawn in one frame:
   what can be done with them: change their priority, hold them back or lift the hold, release them, hand them to QA or
   take them back, and drop them. One form asks once, for one reason. It names the items it leaves out and why, for
   example those another member holds. What the server refuses stays marked, with the refusal beside it.
-  The *+* beside *Ready* starts a new item, and *Columns* hides the columns you do not need. Your browser keeps that
-  choice for all its tabs. *List* still shows the cards of a hidden column, and the board shows the column again while
-  *Needs me* or a search finds a card in it.
+  The *+* beside *Ready* starts a new item. Above the cards you choose whose to show, any of several people and
+  *Nobody*, of which area and priorities, and in which order: as the queue has them, by priority, by what changed or was
+  created last, or by title, also from the other end. In any order but the queue's, a card dropped inside *Ready* asks
+  for its place. *Show* hides the columns you do not need, subtasks, and on every card the details of its run: its step,
+  its round, its checks and how much it changed. Your browser keeps that choice for all its tabs. *List* still shows the
+  cards of a hidden column, and the board shows the column again while *Needs me* or a search finds a card in it. A
+  hidden subtask shows while it waits for you or a search finds it, and an empty column says how many it leaves out.
   A card opens the item in a window over the board. There you also
-  change what the item is part of, its subtasks, what it waits for and its links, and you see its runs and the last
-  check of its work: what it came to and what it found, who recorded it and when, and whether the work changed since. Once a run opened
-  its pull request, the story of the change stands above them: why it is made, what it brings, what was checked and
+  change what the item is part of, its subtasks, what it waits for and its links. *Earlier* and *Later* move a subtask
+  past the next one that is not finished, which moves it in the queue, and the history says so. You also see the item's
+  runs and the last check of its work: what it came to and what it found, who recorded it and when, and whether the work
+  changed since. Once a run opened its pull request, the story of the change stands above them: why it is made, what it brings, what was checked and
   where the pull request stands. The team reads it when the run may
   [describe its work](docs/operations.md#describe-the-work-in-the-pull-request). Only you see there why a run of yours
   stopped, and what its agent did: every step as it happens, with a filter, a search and a line
@@ -1463,9 +1468,9 @@ drawn in one frame:
   agent, or a new item you began and did not send stays in that browser tab, through a reload and signing in again too,
   until you press *Cancel* or sign out there. Files you chose for it are not kept. While a machine of yours
   [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have it go on.
-  *List* shows the same cards as rows, under their column, area, person, priority or parent, in the order you choose;
-  the address keeps both, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to card, `Enter` opens one,
-  `m` opens the places it can go to, and `n` starts a new item. `x` marks the card in focus, `Shift` with `j`, `k`, `↑`
+  *List* shows the same cards as rows, under their column, area, person, priority or parent. The address keeps whose
+  cards you chose, the order and the headings, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to
+  card, `Enter` opens one, `m` opens the places it can go to, and `n` starts a new item. `x` marks the card in focus, `Shift` with `j`, `k`, `↑`
   or `↓` marks on from it, and `⌘A` (`Ctrl+A` elsewhere) marks every card shown. While cards are marked, `m` goes to
   the bar under the board, and `Escape` takes the marks away. *Alerts* has your browser call you when a run of yours
   stops by itself, when its pull request is ready for you, when it answered, and when an agent asks you something;
@@ -1502,12 +1507,14 @@ drawn in one frame:
   *Grants* the requests waiting for your agent's decision (every one of them, and a grant request is never counted as a
   conversation), *From yw* what yw reported, one row per ticket, and *News* what others did to the items you follow,
   newest first: opening an item from there marks its row read, and the button above the list marks what the list shows,
-  or, once all of that is read, the older news it leaves out. A row of a conversation says how many of its messages wait
-  for your acknowledgement, read or not, until you give it; Now's Answer card names those conversations too. The
-  inspector shows the conversation and a reply form; opening it marks it read, and the rail's counts drop on that very
-  page. A message that asks for acknowledgement lists who has acknowledged, updated as they do, and offers you an
-  *Acknowledge* button while it still asks (an ended wide claim's announcement no longer does), and a reply can ask
-  everyone to acknowledge it. What yw wrote itself is marked *from yw*.
+  or, once all of that is read, the older news it leaves out. *People* and *From yw* have such a button too: it marks
+  the conversations the list shows, up to the last message that was there when you read the page. A row of a
+  conversation says how many of its messages wait for your acknowledgement, read or not, until you give it; Now's
+  Answer card names those conversations too. The inspector shows the conversation and a reply form; opening it marks it
+  read, and the rail's counts drop on that very page. A message that asks for acknowledgement lists who has
+  acknowledged, updated as they do, and offers you an *Acknowledge* button while it still asks (an ended wide claim's
+  announcement no longer does), and a reply can ask everyone to acknowledge it. What yw wrote itself is marked *from
+  yw*.
 - **Search** (`/ui/search`): finds claims, pull requests, tickets in the queue, branches, areas, people, conversations
   and slots by words from their names, in any order; a number (`42` or `#42`) brings the tickets and pull requests of
   that number first. The rail's search opens a palette: the arrow keys move between hits, Enter opens the hit here,
@@ -1540,9 +1547,9 @@ drawn in one frame:
   in the browser, asks you to sign in even while your session lasts: the browser does not send the session along.
   Signing in with the same token keeps that session, so the pages you have open go on working.
 - **What can be changed**: work items on the Kanban screen, your own runs through a machine of yours that listens, and
-  your saved texts in Settings. The other screens are for watching and finding, and keep the
-  take-over of a silent claim, replying in a conversation, acknowledging a message, marking news as read, answering a
-  run's question, turning question alerts on or off, and signing out.
+  your saved texts in Settings. The other screens are for watching and finding, and keep the take-over of a silent
+  claim, replying in a conversation, acknowledging a message, marking news and the conversations of a list as read,
+  answering a run's question, turning question alerts on or off, and signing out.
 - **Live**: the screens follow the event stream and read themselves again, rail included, on every event that changes
   something they show: claims, their branches, pull requests and grants, tickets, slots, worktrees, where runs stand
   (on Kanban and Agents), and conversations

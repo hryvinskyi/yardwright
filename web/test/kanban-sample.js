@@ -22,6 +22,7 @@ export const card = (over = {}) => ({
   priority: 2,
   place: 0,
   created: new Date('2026-03-01T08:00:00Z'),
+  changed: new Date('2026-03-01T08:00:00Z'),
   parent: null,
   subtasks: null,
   areas: [],
@@ -33,6 +34,7 @@ export const card = (over = {}) => ({
   question: false,
   closedInTracker: false,
   qa: null,
+  pulls: [],
   ...over,
 });
 

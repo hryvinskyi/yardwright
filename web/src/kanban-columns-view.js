@@ -9,7 +9,9 @@ import { MarkBox, Meta, MoreButton, OpenCardMenu, PAGE, PartOf, ShowMore, TitleL
 import { queuePlace } from './kanban-columns.js';
 import { planMove } from './kanban-moves.js';
 import { needsViewer } from './kanban-next-steps.js';
+import { hiddenHere } from './kanban-hidden-parts.js';
 import { AreaTag, Icon, Priority, Reference } from './kanban-parts.js';
+import { TO_CHOOSE } from './kanban-queue-forms.js';
 import { h, useState } from './preact.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
@@ -30,7 +32,9 @@ const CARD_AREAS = 2;
  * @typedef {import('./kanban-card-parts.js').CardDrawing & {
  *   drag: Drag | null,
  *   setDrag: (drag: Drag | null) => void,
- * }} Drawing
+ *   asQueued: boolean,
+ * }} Drawing `asQueued` when the cards of Ready stand as the queue has them, so that a drop there says a
+ *   place in it
  */
 
 /** @param {Drawing & { card: Card }} props */
@@ -99,18 +103,24 @@ function above(list, y, dragged) {
 }
 
 /**
- * The cards of a column, as many as were asked for, with the line where a dragged one would stand.
- * @param {Drawing & { column: Column, cards: readonly Card[], narrowed: boolean, class?: string }} props
+ * What a column says that shows no card.
+ * @param {{ column: Column, narrowed: boolean, left: number }} props `left` is how many subtasks it leaves out
  */
-function Cards({ column, cards, narrowed, class: more = '', ...drawing }) {
+const none = ({ column, narrowed, left }) => (left > 0 ? hiddenHere(left) : narrowed ? 'No card matches the filters.' : column.none);
+
+/**
+ * The cards of a column, as many as were asked for, with the line where a dragged one would stand.
+ * @param {Drawing & { column: Column, cards: readonly Card[], narrowed: boolean, left: number, class?: string }} props
+ */
+function Cards({ column, cards, narrowed, left, class: more = '', ...drawing }) {
   const [limit, setLimit] = useState(PAGE);
-  const { drag } = drawing;
-  const ordering = drag !== null && drag.over === 'ready' && column.id === 'ready' && drag.card.column === 'ready';
+  const { drag, asQueued } = drawing;
+  const ordering = asQueued && drag !== null && drag.over === 'ready' && column.id === 'ready' && drag.card.column === 'ready';
   const line = h('div', { class: 'drop-line', key: 'drop-line' });
   return h(
     'div',
     { class: `col__cards${more}` },
-    cards.length === 0 ? h('p', { class: 'col__none' }, narrowed ? 'No card matches the filters.' : column.none) : null,
+    cards.length === 0 ? h('p', { class: 'col__none' }, none({ column, narrowed, left })) : null,
     cards.slice(0, limit).flatMap((card) => {
       const drawn = h(CardView, { key: card.id, card, ...drawing });
       return ordering && drag.before === card.id ? [line, drawn] : [drawn];
@@ -126,7 +136,7 @@ function Cards({ column, cards, narrowed, class: more = '', ...drawing }) {
  * @param {Column} column
  * @param {Drawing} drawing
  */
-function dropping(column, { kanban, drag, setDrag }) {
+function dropping(column, { kanban, drag, setDrag, asQueued }) {
   if (drag === null) {
     return { mark: '', hint: '', handlers: {} };
   }
@@ -140,7 +150,7 @@ function dropping(column, { kanban, drag, setDrag }) {
     handlers: {
       onDragOver: (/** @type {DragEvent} */ event) => {
         event.preventDefault();
-        const before = event.currentTarget instanceof Element && column.id === 'ready'
+        const before = event.currentTarget instanceof Element && column.id === 'ready' && asQueued
           ? above(event.currentTarget, event.clientY, drag.card.id)
           : null;
         if (!over || before !== drag.before) {
@@ -160,7 +170,7 @@ function dropping(column, { kanban, drag, setDrag }) {
         setDrag(null);
         if (!here || plan.ok) {
           const shown = event.currentTarget instanceof Element ? shownIn(event.currentTarget) : [];
-          const place = queuePlace(kanban.state().board?.cards ?? [], drag.card.id, { above: drag.before, shown });
+          const place = asQueued ? queuePlace(kanban.state().board?.cards ?? [], drag.card.id, { above: drag.before, shown }) : TO_CHOOSE;
           kanban.move(drag.card.id, column.id, place);
         }
       },
@@ -168,10 +178,19 @@ function dropping(column, { kanban, drag, setDrag }) {
   };
 }
 
-/** @typedef {Drawing & { column: Column, cards: readonly Card[], total: number, narrowed: boolean, onPhone: boolean }} ColumnProps */
+/**
+ * @typedef {Drawing & {
+ *   column: Column,
+ *   cards: readonly Card[],
+ *   total: number,
+ *   narrowed: boolean,
+ *   left: number,
+ *   onPhone: boolean,
+ * }} ColumnProps `left` is how many subtasks it leaves out
+ */
 
 /** @param {ColumnProps} props */
-export function ColumnView({ column, cards, total, narrowed, onPhone, ...drawing }) {
+export function ColumnView({ column, cards, total, narrowed, left, onPhone, ...drawing }) {
   const { mark, hint, handlers } = dropping(column, drawing);
   const { kanban, writable } = drawing;
   const hot = column.id === 'needs_you' && cards.length > 0;
@@ -189,7 +208,7 @@ export function ColumnView({ column, cards, total, narrowed, onPhone, ...drawing
         ? h('button', { type: 'button', class: 'col__add', 'aria-label': `Add to ${column.name}`, onClick: () => kanban.ask('new', null) }, h(Icon, { name: 'plus' }))
         : null,
     ),
-    h(Cards, { column, cards, narrowed, ...drawing }),
+    h(Cards, { column, cards, narrowed, left, ...drawing }),
   );
 }
 
@@ -197,7 +216,7 @@ export function ColumnView({ column, cards, total, narrowed, onPhone, ...drawing
  * A shelf under the columns; `note` says which items it holds, when it holds any.
  * @param {ColumnProps & { note: string }} props
  */
-export function Shelf({ column, cards, total, narrowed, onPhone, note, ...drawing }) {
+export function Shelf({ column, cards, total, narrowed, left, onPhone, note, ...drawing }) {
   const [open, setOpen] = useState(false);
   const { mark, hint, handlers } = dropping(column, drawing);
   return h(
@@ -219,6 +238,6 @@ export function Shelf({ column, cards, total, narrowed, onPhone, note, ...drawin
       h('span', { class: 'col__hint', 'aria-hidden': 'true' }, hint),
     )),
     total > 0 && note !== '' ? h('p', { class: 'faint shelf__note' }, note) : null,
-    h(Cards, { column, cards, narrowed, class: ' shelf__cards', ...drawing }),
+    h(Cards, { column, cards, narrowed, left, class: ' shelf__cards', ...drawing }),
   );
 }

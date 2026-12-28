@@ -43,6 +43,7 @@ mod inbox;
 mod init_project;
 mod item_context;
 mod item_history;
+mod item_reports;
 mod link_items;
 mod list_claims;
 mod list_completed;
@@ -199,6 +200,7 @@ pub use item_context::{
     NamedNote,
 };
 pub use item_history::{HistoryPage, ItemHistory};
+pub use item_reports::{ItemReport, ItemReports};
 pub use link_items::{LinkItems, LinkItemsInput, LinkMade};
 pub use list_claims::ListClaims;
 pub use list_completed::{CompletedItem, ListCompleted, MAX_COMPLETED};
@@ -348,6 +350,8 @@ pub struct UseCases {
     pub answered_items: AnsweredItems,
     /// See [`Subtasks`].
     pub subtasks: Subtasks,
+    /// See [`ItemReports`].
+    pub item_reports: ItemReports,
     /// See [`RunSteps`].
     pub run_steps: RunSteps,
     /// See [`RunChangesKept`].
@@ -604,6 +608,7 @@ impl UseCases {
             reported_runs: ReportedRuns::new(deps),
             answered_items: AnsweredItems::new(deps),
             subtasks: Subtasks::new(deps),
+            item_reports: ItemReports::new(deps),
             run_steps: RunSteps::new(deps),
             run_changes: RunChangesKept::new(deps),
             run_pictures: RunPictures::new(deps),

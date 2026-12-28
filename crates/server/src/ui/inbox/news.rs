@@ -6,6 +6,7 @@ use yw_domain::ids::EventId;
 use yw_domain::program::Sender;
 
 use crate::ui::inbox::list::Mailbox;
+use crate::ui::inbox::marking::Marking;
 use crate::ui::inbox::query::ListQuery;
 use crate::ui::links::{PersonView, TicketView};
 use crate::ui::matching::matches;
@@ -21,14 +22,6 @@ pub(crate) struct NewsRows {
     pub(crate) marking: Option<Marking>,
     /// Whether there is older news than was read for the list.
     pub(crate) more: bool,
-}
-
-/// The button that marks more than one piece of news as read: what it says, and the field of its form.
-#[derive(Debug)]
-pub(crate) struct Marking {
-    pub(crate) label: &'static str,
-    pub(crate) field: &'static str,
-    pub(crate) value: String,
 }
 
 /// One piece of news.
@@ -85,8 +78,7 @@ fn marking(rows: &[NewsRow], list: &NewsList, through: EventId) -> Option<Markin
     let narrowed = rows.len() < list.news.len();
     let up_to = |label| Marking {
         label,
-        field: "through",
-        value: through.to_string(),
+        fields: vec![("through", through.to_string())],
     };
     if !narrowed && !list.more {
         return Some(up_to("Mark all as read"));
@@ -97,8 +89,7 @@ fn marking(rows: &[NewsRow], list: &NewsList, through: EventId) -> Option<Markin
     if !unread.is_empty() {
         return Some(Marking {
             label: "Mark these as read",
-            field: "events",
-            value: unread.join(","),
+            fields: vec![("events", unread.join(","))],
         });
     }
     (!narrowed).then(|| up_to("Mark older news as read"))

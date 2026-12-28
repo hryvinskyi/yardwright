@@ -4,9 +4,10 @@
  * on lines, which go to the agent together as one message.
  */
 
+import { plural } from './amount-text.js';
 import { byDirectory, filesLike, foldsWith, shortCommit } from './kanban-changes.js';
 import { FileChange, TalkApart } from './kanban-changes-file.js';
-import { Amount, plural } from './kanban-parts.js';
+import { Amount } from './kanban-parts.js';
 import { RemarkBar } from './kanban-remark-bar.js';
 import { RemarkView, shownOf } from './kanban-remark-view.js';
 import { lineKey } from './kanban-remarks.js';

@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { NO_FILTER, addressOf, filtered, placeOf, pressed, spotAt } from '../src/kanban-filter.js';
+import { NO_FILTER, addressOf, filtered, personPressed, placeOf, pressed, spotAt } from '../src/kanban-filter.js';
 import { COLUMNS_VIEW } from '../src/kanban-list.js';
 import { billing, bob, card, claim, held } from './kanban-sample.js';
 
 const ORIGIN = 'https://yw.example.com';
 
 test('an address opens the board as it was left: the filters, the layout and the open window', () => {
-  const filter = { who: 'bob', area: 'api:billing', pri: '0,1', q: 'round & sum' };
+  const filter = { who: 'alice,bob,nobody', area: 'api:billing', pri: '0,1', q: 'round & sum' };
   /** @type {import('../src/kanban-list.js').Layout} */
-  const layout = { view: 'list', group: 'area', sort: 'newest' };
+  const layout = { view: 'list', group: 'area', sort: 'newest', way: 'back' };
   const run = 'r-0123456789ab';
   /** @type {(import('../src/kanban-filter.js').Session | null)[]} */
   const sessions = [null, { run, helper: null }, { run, helper: 'toolu/1 é' }, { run, helper: null, shows: 'changes' }, { run, helper: null, shows: 'changes', file: 'src/a b#1?.rs' }, { run, helper: null, shows: 'output' }, { run, helper: null, shows: 'output', output: 12 }];
@@ -23,7 +23,7 @@ test('an address opens the board as it was left: the filters, the layout and the
 
 test('a word of an address that means nothing here is left out, and the rest is read', () => {
   const { filter, layout } = placeOf(`${ORIGIN}/ui/kanban?view=wall&group=person&sort=luck&pri=3,9,1,1`);
-  assert.deepEqual(layout, { view: 'board', group: 'person', sort: 'queue' });
+  assert.deepEqual(layout, { view: 'board', group: 'person', sort: 'queue', way: '' });
   assert.equal(filter.pri, '1,3');
 });
 
@@ -32,6 +32,34 @@ test('an output that no program can have is as none named', () => {
   for (const part of ['0', 'last', '1.5', '%']) {
     assert.deepEqual(spotAt(`/ui/kanban/items/7/runs/r-1/output/${part}`), { item: 7, session }, part);
   }
+});
+
+/** @type {[string, string, string][]} */
+const WHOSE = [
+  ['stand by name, each once, and nobody last', 'nobody,bob, alice,,bob', 'alice,bob,nobody'],
+  ['stand without what means something only alone', 'me,bob,needs', 'bob'],
+  ['leave the viewer\'s cards as they are', 'me', 'me'],
+  ['leave what needs the viewer as it is', 'needs', 'needs'],
+];
+
+for (const [how, who, read] of WHOSE) {
+  test(`the people of an address ${how}`, () => {
+    assert.equal(placeOf(`${ORIGIN}/ui/kanban?who=${encodeURIComponent(who)}`).filter.who, read);
+  });
+}
+
+test('a pressed person joins those chosen or leaves them, and takes the place of the viewer\'s cards', () => {
+  assert.equal(personPressed('', 'bob'), 'bob');
+  assert.equal(personPressed('bob,nobody', 'alice'), 'alice,bob,nobody');
+  assert.equal(personPressed('alice,nobody', 'alice'), 'nobody');
+  assert.equal(personPressed('bob', 'bob'), '');
+  assert.equal(personPressed('me', 'bob'), 'bob');
+  assert.equal(personPressed('needs', 'nobody'), 'nobody');
+});
+
+test('the queue is not read from its end', () => {
+  assert.equal(placeOf(`${ORIGIN}/ui/kanban?way=back`).layout.way, '');
+  assert.equal(placeOf(`${ORIGIN}/ui/kanban?sort=title&way=up`).layout.way, '');
 });
 
 test('a pressed priority joins the ones chosen, and leaves them when it is pressed again', () => {
@@ -61,6 +89,9 @@ const NARROWED = [
   ['an area', { area: 'api:billing' }, [1]],
   ['a priority', { pri: '1' }, [1]],
   ['several priorities, any of them', { pri: '1,3' }, [1, 2]],
+  ['several people, any of them', { who: 'alice,bob' }, [2, 3, 4]],
+  ['a member and nobody', { who: 'bob,nobody' }, [1, 3, 4]],
+  ['a person nobody knows', { who: 'zoe' }, []],
   ['nobody, whom completed work is not of', { who: 'nobody' }, [1]],
   ['words of a title, in any case', { q: ' INVOICES ' }, [3]],
   ['a number', { q: '#2' }, [2]],

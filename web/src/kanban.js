@@ -12,6 +12,7 @@ import { refuseDrops } from './kanban-attach-view.js';
 import { addressOf, asksForNew, placeOf } from './kanban-filter.js';
 import { kanbanGateway } from './kanban-gateway.js';
 import { hiddenColumns } from './kanban-hidden-columns.js';
+import { hiddenParts } from './kanban-hidden-parts.js';
 import { createKanban } from './kanban-store.js';
 import { KanbanView } from './kanban-view.js';
 import { PAGE_TIMER } from './page-timer.js';
@@ -54,6 +55,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
   const door = doorOf(app.dataset);
   const wantsNew = asksForNew(location.href);
   const columns = hiddenColumns(window);
+  const parts = hiddenParts(window);
   const kanban = createKanban({
     gateway: kanbanGateway(door),
     address: {
@@ -65,6 +67,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     hidden: () => document.hidden,
     opensFiles: () => editorOf(editors.chosen()) !== null,
     hiddenColumns: columns.hidden,
+    hiddenParts: parts.hidden,
     newKey: () => Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''),
     storage: () => ofPerson(window.sessionStorage, door.member),
     now: () => clock.now(),
@@ -86,6 +89,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     now: () => clock.now(),
     alerts,
     hideColumns: columns.hide,
+    hideParts: parts.hide,
     commandKey: commandKeyOf(window),
     keyHelp,
     commands,
@@ -133,7 +137,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     kanban.editorChosen();
     draw();
   });
-  const leaveColumns = columns.subscribe(kanban.columnsChosen);
+  const leaveHiding = [columns, parts].map(({ subscribe }) => subscribe(kanban.hidingChosen));
   draw();
   if (wantsNew) {
     // The address asks once: read again, it shows the board alone. A board that could not be read keeps
@@ -176,7 +180,7 @@ export function mountKanban(root, app, { clock, subscribe, window, alerts, edito
     clearInterval(ages);
     leaveAlerts();
     leaveEditors();
-    leaveColumns();
+    leaveHiding.forEach((leave) => leave());
     unsubscribe();
     refreshes.stop();
     kanban.stop();

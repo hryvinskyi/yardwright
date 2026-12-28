@@ -53,6 +53,23 @@ impl Page {
         self.text[start..end].to_owned()
     }
 
+    /// The hidden fields of the first form of the page that is sent to `action`, as names and values.
+    pub(crate) fn hidden_fields(&self, action: &str) -> Vec<(&str, &str)> {
+        let (_, form) = self
+            .text
+            .split_once(&format!(r#" action="{action}""#))
+            .unwrap_or_else(|| panic!("no form to {action} in {}", self.text));
+        let (form, _) = form.split_once("</form>").unwrap();
+        form.split(r#"<input type="hidden" name=""#)
+            .skip(1)
+            .map(|input| {
+                let (name, rest) = input.split_once('"').unwrap();
+                let (_, value) = rest.split_once(r#"value=""#).unwrap();
+                (name, value.split_once('"').unwrap().0)
+            })
+            .collect()
+    }
+
     /// The member the page says it was drawn for.
     pub(crate) fn member(&self) -> &str {
         let (_, after) = self

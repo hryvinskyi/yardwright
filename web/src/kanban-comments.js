@@ -4,13 +4,14 @@
  * quote it, react to it, and change or delete their own.
  */
 
+import { plural } from './amount-text.js';
 import { CommentText, EditNoteForm, LostChange } from './kanban-comment-forms.js';
 import { isGone, withEdited } from './kanban-comment-order.js';
 import { FileRow } from './kanban-files.js';
 import { filledWith } from './kanban-filled.js';
 import { entriesOf, pressSends } from './kanban-form-sending.js';
 import { NoteForm } from './kanban-item-forms.js';
-import { Avatar, Block, Hidden, When, plural } from './kanban-parts.js';
+import { Avatar, Block, Hidden, When } from './kanban-parts.js';
 import { plainText, withQuote } from './kanban-quote.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 

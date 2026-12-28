@@ -102,11 +102,13 @@ function GroupView({ group, total, note, folded, fold, ...drawing }) {
  *   notes: Readonly<Record<string, string>>,
  *   folded: ReadonlySet<string>,
  *   setFolded: (folded: ReadonlySet<string>) => void,
- *   clear: () => void,
+ *   none: string,
+ *   clear: (() => void) | null,
  * }} props `totals` and `notes` by the key of a group: how many cards it has without a filter, and
- *   what is worth saying above its rows
+ *   what is worth saying above its rows; `none` is what a list without a row says, and `clear` takes the
+ *   filters away, when there are some
  */
-export function ListView({ groups, totals, notes, folded, setFolded, clear, ...drawing }) {
+export function ListView({ groups, totals, notes, folded, setFolded, none, clear, ...drawing }) {
   const fold = (/** @type {string} */ key) => () => {
     const others = [...folded].filter((one) => one !== key);
     setFolded(new Set(folded.has(key) ? others : [...others, key]));
@@ -115,7 +117,7 @@ export function ListView({ groups, totals, notes, folded, setFolded, clear, ...d
     'div',
     { class: 'list-rows', 'data-rows': 'true' },
     groups.length === 0
-      ? h('p', { class: 'note' }, 'No card matches the filters. ', h('button', { type: 'button', class: 'mini', onClick: clear }, 'Clear filters'))
+      ? h('p', { class: 'note' }, `${none} `, clear === null ? null : h('button', { type: 'button', class: 'mini', onClick: clear }, 'Clear filters'))
       : groups.map((group) => h(GroupView, {
         key: group.key,
         group,

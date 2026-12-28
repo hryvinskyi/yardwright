@@ -5,7 +5,7 @@ import { filledWith } from '../src/kanban-filled.js';
 import { NO_FILTER } from '../src/kanban-filter.js';
 import { NO_MARKS, allOf, stretched, toggled } from '../src/kanban-marks.js';
 import { showing, shown, settle } from './kanban-harness.js';
-import { bob, card, claim } from './kanban-sample.js';
+import { bob, card, claim, ticket } from './kanban-sample.js';
 
 /** Places of cards drawn one under another, each named by its item. @param {...number} ids */
 const drawn = (...ids) => ids.map((id) => ({ key: String(id), id }));
@@ -176,13 +176,25 @@ test('without its marks the board gives the focus to the card the range began at
   assert.deepEqual([marked(kanban.state().marks), kanban.state().focus.card], [[], 2]);
 });
 
+test('a subtask that is hidden loses its mark, in the list too', async () => {
+  /** @type {import('../src/kanban-hidden-parts.js').Hidden} */
+  let hidden = new Set();
+  const parent = { id: 40, ticket: ticket(40), title: 'Refunds' };
+  const { kanban } = await showing([card({ id: 1 }), card({ id: 2, parent })], { hiddenParts: () => hidden });
+  kanban.arrange({ view: 'list' });
+  kanban.markAll(drawn(1, 2));
+  hidden = new Set(['subtasks']);
+  kanban.hidingChosen();
+  assert.deepEqual(marked(kanban.state().marks), [1]);
+});
+
 test('a card of a column that is hidden loses its mark, once the board is shown in columns', async () => {
   /** @type {import('../src/kanban-hidden-columns.js').Hidden} */
   let hidden = new Set();
   const { kanban } = await showing([card({ id: 1 }), card({ id: 2, column: 'checks' }), card({ id: 3, column: 'qa' })], { hiddenColumns: () => hidden });
   kanban.markAll(drawn(1, 2, 3));
   hidden = new Set(['checks']);
-  kanban.columnsChosen();
+  kanban.hidingChosen();
   assert.deepEqual(marked(kanban.state().marks), [1, 3]);
 
   kanban.arrange({ view: 'list' });

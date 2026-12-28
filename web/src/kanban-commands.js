@@ -6,11 +6,11 @@
  * another would take the place of.
  */
 
+import { plural } from './amount-text.js';
 import { NO_FILTER, narrows } from './kanban-filter.js';
 import { focusedLink, itemOf, rowOf } from './kanban-focus.js';
 import { cardActions } from './kanban-menu.js';
 import { needsViewer } from './kanban-next-steps.js';
-import { plural } from './kanban-parts.js';
 import { markedCards, offered } from './kanban-together.js';
 
 /** @typedef {import('./palette-commands.js').Command} Command */

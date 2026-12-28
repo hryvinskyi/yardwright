@@ -5,6 +5,7 @@
  */
 
 import { ageText } from './age-text.js';
+import { plural } from './amount-text.js';
 import { isPlainClick } from './inspect-input.js';
 import { addressOf } from './kanban-filter.js';
 import { CardMenu } from './kanban-menu.js';
@@ -13,7 +14,8 @@ import { canBeMarked } from './kanban-marks.js';
 import { decision, hasRun, reasonText, workLabel } from './kanban-card-work.js';
 import { qaHold } from './kanban-qa.js';
 import { orderLine, orderOn } from './kanban-orders.js';
-import { Amount, Anchor, Avatar, Icon, RunFacts, StateLabel, plural } from './kanban-parts.js';
+import { Amount, Anchor, Avatar, Hidden, Icon, RunFacts, StateLabel } from './kanban-parts.js';
+import { pullWords } from './kanban-pulls.js';
 import { SILENT, UNDECIDED, stateLabel } from './kanban-runs.js';
 import { h } from './preact.js';
 
@@ -40,16 +42,52 @@ export const PAGE = 20;
  * @property {OpenMenu | null} menu
  * @property {(menu: OpenMenu | null) => void} setMenu
  * @property {import('./kanban-menu.js').MenuActions} actions
+ * @property {boolean} runDetails whether the cards say where a run stands and how much it changed
  * @property {Date} now
  */
+
+/**
+ * The pull request the work of a card stands in, and how many more there are.
+ * @param {{ pulls: readonly import('./kanban-pulls.js').Pull[] }} props
+ */
+function Pulls({ pulls }) {
+  const words = pullWords(pulls);
+  if (words === null) {
+    return null;
+  }
+  const { link, repository, number, state, others } = words;
+  return h(
+    'span',
+    { class: 'card__pulls' },
+    h(Anchor, {
+      link,
+      open: null,
+      title: `Pull request ${repository}${number}, ${state}`,
+      children: [
+        h(Hidden, { children: `Pull request ${repository}` }),
+        number,
+        link.outside ? h('span', { 'aria-hidden': 'true' }, ' ↗') : null,
+        h(Hidden, { children: `, ${state}` }),
+      ],
+    }),
+    others.length === 0
+      ? null
+      : h(
+        'span',
+        { title: others.join('\n') },
+        h('span', { 'aria-hidden': 'true' }, `+${others.length}`),
+        h(Hidden, { children: ` and ${others.join(', and ')}` }),
+      ),
+  );
+}
 
 /**
  * What a card says of itself, by what matters most where it stands. What one line says already is not
  * said again: that it is silent, that the viewer has to answer, what a person has to decide, or what the
  * last check came to.
- * @param {{ card: Card, control: import('./kanban-control.js').Known, now: Date }} props
+ * @param {Pick<CardDrawing, 'control' | 'runDetails' | 'now'> & { card: Card }} props
  */
-export function Meta({ card, control, now }) {
+export function Meta({ card, control, runDetails, now }) {
   const { claim, done, run, qa } = card;
   const order = orderOn(card, control);
   const holder = claim?.holder ?? run?.runner?.holder ?? null;
@@ -65,8 +103,9 @@ export function Meta({ card, control, now }) {
     claim?.silent === true ? h(StateLabel, { label: SILENT }) : null,
     work === null || work === SILENT || work === UNDECIDED || answers ? null : h(StateLabel, { label: work }),
     qa === null || qa.label === work ? null : h(StateLabel, { label: qa.label }),
-    run === null || answers ? null : h(RunFacts, { run: run.standing }),
-    run === null || run.changed === null || run.changed.files === 0 || answers ? null : h('span', {}, plural(run.changed.files, 'file'), ' ', h(Amount, run.changed)),
+    run === null || answers || !runDetails ? null : h(RunFacts, { run: run.standing }),
+    run === null || !runDetails || run.changed === null || run.changed.files === 0 || answers ? null : h('span', {}, plural(run.changed.files, 'file'), ' ', h(Amount, run.changed)),
+    h(Pulls, { pulls: card.pulls }),
     order === null ? null : h(StateLabel, { label: orderLine(order, control).label }),
     card.closedInTracker ? h('span', { class: 'tag tag--bad' }, 'Closed in the tracker') : null,
     first === undefined || card.question ? null : h('span', { class: 'card__why' }, `It ${reasonText(first)}`),

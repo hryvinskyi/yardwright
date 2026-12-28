@@ -15,6 +15,7 @@ use yw_app::use_cases::{NewsList, PendingGrantAsk, UnreadNews};
 use yw_domain::ids::{ItemId, ThreadId};
 
 use crate::ui::counted::Counted;
+use crate::ui::inbox::marking::{Marking, Unread};
 use crate::ui::inbox::news::{NewsRows, news};
 use crate::ui::inbox::query::ListQuery;
 use crate::ui::inbox::summary::{
@@ -43,8 +44,10 @@ pub(crate) struct Tab {
     pub(crate) code: &'static str,
     /// What its rows need read.
     pub(crate) reads: Reads,
+    /// Whether a button marks all the conversations it shows as read.
+    pub(crate) marked_together: bool,
     count: fn(&Mailbox<'_>) -> Counted,
-    owns: fn(&Mailbox<'_>, &NamedSummary) -> bool,
+    owns: fn(&NamedSummary, &BTreeSet<ThreadId>) -> bool,
     rows: fn(&Mailbox<'_>, &ListQuery, Option<ThreadId>) -> Body,
 }
 
@@ -53,20 +56,23 @@ pub(crate) static TABS: [Tab; 4] = [
     Tab {
         code: "people",
         reads: Reads::Conversations,
+        marked_together: true,
         count: |mail| count_unread_among_people(mail.threads, mail.waiting).into(),
-        owns: |mail, summary| from_people(summary, mail.waiting),
+        owns: from_people,
         rows: people,
     },
     Tab {
         code: "grants",
         reads: Reads::Conversations,
+        marked_together: false,
         count: |mail| mail.grants.len().into(),
-        owns: |mail, summary| mail.waiting.contains(&summary.thread.record.id),
+        owns: |summary, waiting| waiting.contains(&summary.thread.record.id),
         rows: grants,
     },
     Tab {
         code: "dibs",
         reads: Reads::Items,
+        marked_together: true,
         count: |mail| {
             mail.threads
                 .iter()
@@ -74,12 +80,13 @@ pub(crate) static TABS: [Tab; 4] = [
                 .count()
                 .into()
         },
-        owns: |mail, summary| notice(summary, mail.waiting),
+        owns: notice,
         rows: notices,
     },
     Tab {
         code: "news",
         reads: Reads::News,
+        marked_together: false,
         count: |mail| mail.unread_news.into(),
         owns: |_, _| false,
         rows: |mail, query, _| Body::News(news(mail, query)),
@@ -92,11 +99,17 @@ impl Tab {
         std::ptr::eq(self, &TABS[0])
     }
 
+    /// Whether a conversation is its own; `waiting` are those of the grant requests waiting for the
+    /// viewer's decision.
+    pub(crate) fn owns(&self, summary: &NamedSummary, waiting: &BTreeSet<ThreadId>) -> bool {
+        (self.owns)(summary, waiting)
+    }
+
     /// The tab a conversation belongs to: grant requests waiting for the viewer's decision to
     /// Grants, the conversations from people to People, every other one to From yw.
     pub(crate) fn of(mail: &Mailbox<'_>, summary: &NamedSummary) -> &'static Self {
         TABS.iter()
-            .find(|tab| (tab.owns)(mail, summary))
+            .find(|tab| tab.owns(summary, mail.waiting))
             .unwrap_or(&TABS[0])
     }
 }
@@ -248,6 +261,12 @@ impl Mailbox<'_> {
         (tab.rows)(self, query, selected)
     }
 
+    /// The button that marks as read what `tab`, narrowed to the text `q`, shows of the
+    /// conversations; `None` when it would mark nothing.
+    pub(crate) fn marking(&self, tab: &Tab, q: &str) -> Option<Marking> {
+        Unread::of(tab, q, self.each(), self.waiting).map(|unread| unread.marking(q))
+    }
+
     /// The conversations, each as a list shows it, newest activity first.
     fn each(&self) -> impl Iterator<Item = (&NamedSummary, &ConversationSummary)> {
         self.threads.iter().zip(self.summaries)
@@ -383,7 +402,7 @@ mod tests {
     use yw_domain::forge::ForgeRegistry;
     use yw_domain::handle::Handle;
     use yw_domain::hot_rule::HotRuleRegistry;
-    use yw_domain::ids::MemberId;
+    use yw_domain::ids::{MemberId, MessageId};
     use yw_domain::message::{Author, Importance, Recipients, Subject};
     use yw_domain::ref_scheme::RefSchemeRegistry;
     use yw_domain::settings::{ProjectSettings, SettingsDocument};
@@ -437,6 +456,7 @@ mod tests {
             last_from: (!by_dibs).then(|| Handle::parse("bob").unwrap()),
             last_unread_from: (!by_dibs && unread > 0).then(|| Handle::parse("bob").unwrap()),
             last_message_at: None,
+            last_message: Some(MessageId(id * 10)),
             importance: Importance::Normal,
             awaiting_ack: 0,
         }
@@ -592,5 +612,37 @@ mod tests {
             ["2", "0", "1", "0"],
             "yw's unread message beside a member's read one waits on People, not on From yw; no grant request is listed, only marked as waiting"
         );
+    }
+
+    #[test]
+    fn the_button_of_a_tab_marks_what_it_shows_unread_up_to_the_last_message_of_it() {
+        let mut with_yws_words = thread(5, false, None, 0);
+        with_yws_words.unread = 1;
+        with_yws_words.unread_from_dibs = 1;
+        let threads = [
+            thread(9, false, None, 0),
+            thread(7, true, None, 1),
+            thread(6, true, None, 1),
+            with_yws_words,
+            thread(4, false, None, 1),
+            thread(3, false, None, 1),
+        ];
+        let marks = |tab: usize, q: &str| {
+            with(&threads, &[4], |mail| {
+                Unread::of(&TABS[tab], q, mail.each(), mail.waiting).map(|unread| {
+                    let ids: Vec<u64> = unread.threads.iter().map(|id| id.0).collect();
+                    (ids, unread.through.0, unread.marking(q).label)
+                })
+            })
+        };
+        let all = "Mark all as read";
+        assert_eq!(marks(0, ""), Some((vec![3, 5], 50, all)));
+        assert_eq!(marks(1, ""), None, "a grant request waits for its decision");
+        assert_eq!(marks(2, ""), Some((vec![6, 7], 70, all)));
+        assert_eq!(
+            marks(2, "notice 6"),
+            Some((vec![6], 60, "Mark these as read"))
+        );
+        assert_eq!(marks(0, "notice 9"), None, "read already");
     }
 }

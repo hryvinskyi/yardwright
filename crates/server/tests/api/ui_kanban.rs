@@ -4,6 +4,7 @@
 
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
+use time::Duration;
 
 use yw_domain::member::Role;
 use yw_domain::run::{RunKey, answered_hold_key};
@@ -958,10 +959,48 @@ async fn a_holder_records_and_takes_back_a_pull_request_from_the_browser() {
     desk.change(Method::POST, &at("/claim"), Some(json!({"areas": []})))
         .await;
     let pull = || Some(json!({"pr": "acme/widgets#73"}));
+    let claimed = desk.card(item).await;
+    desk.world.fakes.clock.advance(Duration::minutes(1));
     desk.change(Method::POST, &at("/review"), pull()).await;
-    assert_eq!(desk.card(item).await["column"], "review");
+    let in_review = desk.card(item).await;
+    assert_eq!(in_review["column"], "review");
+    assert_eq!(in_review["pulls"][0]["pr"]["title"], "acme/widgets#73");
+    assert_eq!(in_review["pulls"][0]["state"], "open");
+    assert_ne!(in_review["changed"], claimed["changed"]);
     desk.change(Method::POST, &at("/review/drop"), pull()).await;
-    assert_eq!(desk.card(item).await["column"], "working");
+    let taken_back = desk.card(item).await;
+    assert_eq!(taken_back["column"], "working");
+    assert_eq!(taken_back["pulls"], json!([]));
+}
+
+#[tokio::test]
+async fn a_card_lists_the_open_pull_request_before_one_that_was_closed() {
+    let desk = Desk::new().await;
+    let world = &desk.world;
+    let forge = world.member(&desk.alice, "forge", Role::Importer).await;
+    let item = desk.world.item(&desk.alice, None, "Refund rounding").await;
+    let at = |rest: &str| format!("/ui/api/items/{item}{rest}");
+    desk.change(Method::POST, &at("/claim"), Some(json!({"areas": []})))
+        .await;
+    for pr in ["acme/widgets#73", "acme/widgets#74"] {
+        desk.change(Method::POST, &at("/review"), Some(json!({"pr": pr})))
+            .await;
+    }
+    let closed = json!({"pr": "acme/widgets#73"});
+    let closed = world.post(&forge, "/v1/prs/closed", closed).await;
+    assert_eq!(closed.status, StatusCode::OK, "{}", closed.body);
+    let card = desk.card(item).await;
+    let pulls = card["pulls"].as_array().unwrap();
+    let shown: Vec<_> = (pulls.iter())
+        .map(|pull| (&pull["pr"]["title"], &pull["state"]))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (&json!("acme/widgets#74"), &json!("open")),
+            (&json!("acme/widgets#73"), &json!("closed")),
+        ]
+    );
 }
 
 #[tokio::test]

@@ -98,3 +98,22 @@ fn each_pull_request_takes_the_state_last_reported_of_it_in_the_order_it_was_fir
         assert_eq!(state_of(&events), expected, "{case}");
     }
 }
+
+#[test]
+fn the_pull_request_the_work_stands_in_comes_first() {
+    let first = |events: &[EventKind]| -> Vec<String> {
+        let shown = foremost_first(pull_requests(events)).into_iter();
+        shown.map(|reported| reported.pr.to_string()).collect()
+    };
+    let closed = |number| EventKind::PrClosed(reported(number));
+    assert_eq!(
+        first(&[recorded(&[6, 7, 8, 9]), closed(6), merged(7)]),
+        [
+            "acme/widgets#8",
+            "acme/widgets#9",
+            "acme/widgets#7",
+            "acme/widgets#6"
+        ],
+        "the open ones as they were recorded, then the merged, then the closed"
+    );
+}

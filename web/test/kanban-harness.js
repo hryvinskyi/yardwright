@@ -47,11 +47,13 @@ export function tab() {
  *   keysAfter?: number,
  *   opensFiles?: () => boolean,
  *   hiddenColumns?: () => import('../src/kanban-hidden-columns.js').Hidden,
+ *   hiddenParts?: () => import('../src/kanban-hidden-parts.js').Hidden,
  * }} [given] `change` is how the server answers every change, at once or later, `upload` how it answers
  *   a file, `storage` where the tab keeps things, `keysAfter` the number its keys go on from,
- *   `opensFiles` whether the person opens files in an editor, and `hiddenColumns` those they keep off the board
+ *   `opensFiles` whether the person opens files in an editor, `hiddenColumns` those they keep off the board, and `hiddenParts`
+ *   what of the cards they do without
  */
-export function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: 'ok', body: {} }, upload = stored, storage = () => tab(), keysAfter = 0, opensFiles = () => false, hiddenColumns = () => new Set() } = {}) {
+export function harness({ href = 'https://yw.example.com/ui/kanban', change = { kind: 'ok', body: {} }, upload = stored, storage = () => tab(), keysAfter = 0, opensFiles = () => false, hiddenColumns = () => new Set(), hiddenParts = () => new Set() } = {}) {
   /** @type {((answer: ReadOutcome<import('../src/kanban-cards.js').Board>) => void)[]} */
   const boards = [];
   /** @type {{ id: number, answer: (answer: ReadOutcome<import('../src/kanban-item.js').Item>) => void }[]} */
@@ -116,6 +118,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
     hidden: () => false,
     opensFiles,
     hiddenColumns,
+    hiddenParts,
     newKey: () => {
       keys += 1;
       return String(keys);

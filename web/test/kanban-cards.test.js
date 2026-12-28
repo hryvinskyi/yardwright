@@ -23,6 +23,7 @@ const body = (over) => ({
     priority: 2,
     place: 0,
     created: { iso: '2026-03-01T08:00:00Z' },
+    changed: { iso: '2026-03-01T08:00:00Z' },
     parent: null,
     subtasks: null,
     areas: [],
@@ -33,6 +34,7 @@ const body = (over) => ({
     reasons: [],
     question: false,
     closed_in_tracker: false,
+    pulls: [],
     ...over,
   }],
 });

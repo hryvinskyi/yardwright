@@ -1,21 +1,25 @@
 // @ts-check
 /**
- * What stands above the cards: whether they lie in columns or as a list, the alerts of the board, the
- * fields that narrow the cards — whose cards, a person, an area, priorities, and words — and how the
- * list is arranged, or which columns there are.
+ * What stands above the cards: whether they lie in columns or as a list, the fields that narrow them —
+ * whose cards, people, an area, priorities, and words — their order, what the rows of a list stand under,
+ * and what the board shows at all.
  */
 
 import { personOf } from './kanban-whose.js';
-import { ColumnsChoice } from './kanban-columns-choice.js';
-import { PRIORITIES, addressOf, isAmong, narrows, pressed } from './kanban-filter.js';
-import { COLUMNS_VIEW, GROUPS, SORTS, groupWords, sortWords } from './kanban-list.js';
-import { Hidden } from './kanban-parts.js';
+import { NOBODY, PRIORITIES, addressOf, isAmong, namesIn, narrows, personPressed, pressed } from './kanban-filter.js';
+import { COLUMNS_VIEW, GROUPS, SORTS, groupWords, isTheQueues, sortWords } from './kanban-list.js';
+import { Icon } from './kanban-parts.js';
+import { ShowChoice } from './kanban-show-choice.js';
+import { TickList } from './kanban-tick-list.js';
 import { isPlainClick } from './inspect-input.js';
 import { h, useState } from './preact.js';
 
 /** @typedef {import('./kanban-cards.js').Card} Card */
 /** @typedef {import('./kanban-store.js').Kanban} Kanban */
 /** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
+
+/** What stands for whose cards are shown when that is everybody's. */
+const ANYONE = 'Anyone';
 
 /**
  * A choice of a few, each with an address of its own.
@@ -46,37 +50,6 @@ export function ViewSwitch({ kanban, state }) {
     },
   });
   return h(Segment, { label: 'View', choices: [choice('board', 'Board'), choice('list', 'List')] });
-}
-
-/**
- * Whether the browser calls the person when a run of theirs stops or is ready, and with a sound.
- * @param {{ kanban: Kanban, alerts: import('./kanban-on-page.js').PagePorts['alerts'] }} props
- */
-export function AlertSwitch({ kanban, alerts }) {
-  const { alerts: stand, sound, note } = alerts.state();
-  if (stand === 'unavailable') {
-    return null;
-  }
-  const failed = (/** @type {unknown} */ error) => console.error('yw: the alerts could not be changed', error);
-  return h(
-    'div',
-    { class: 'seg seg--alerts', role: 'group', 'aria-label': 'Browser alerts' },
-    h('button', {
-      type: 'button',
-      'aria-pressed': stand === 'on',
-      title: 'Call me in my browser when a run of mine stops or is ready, or an agent asks me something',
-      onClick: () => {
-        if (stand === 'refused') {
-          kanban.say(note);
-        } else {
-          alerts.toggle().catch(failed);
-        }
-      },
-    }, 'Alerts'),
-    stand === 'on'
-      ? h('button', { type: 'button', 'aria-pressed': sound, title: 'Call me with a sound too', onClick: () => alerts.toggleSound().catch(failed) }, 'Sound')
-      : null,
-  );
 }
 
 /** @param {{ kanban: Kanban, state: KanbanState }} props */
@@ -114,13 +87,13 @@ const oneOfList = ({ label, value, options, words, on, pick }) => h(
 
 /**
  * A filter chosen from a list, which `label` stands for while it narrows nothing.
- * @param {{ label: string, value: string, options: readonly string[], words?: (option: string) => string, pick: (value: string) => void }} props
+ * @param {{ label: string, value: string, options: readonly string[], pick: (value: string) => void }} props
  */
-const Narrow = ({ label, value, options, words = (option) => option, pick }) => oneOfList({
+const Narrow = ({ label, value, options, pick }) => oneOfList({
   label,
   value,
   options: ['', ...options],
-  words: (/** @type {string} */ one) => (one === '' ? label : words(one)),
+  words: (/** @type {string} */ one) => (one === '' ? label : one),
   on: value !== '',
   pick,
 });
@@ -133,29 +106,104 @@ const Priorities = ({ pri, kanban }) => h('div', { class: 'seg seg--pri', role: 
   onClick: () => kanban.narrow({ pri: pressed(pri, one) }),
 }, `P${one}`)));
 
-/** What the rows of the list stand under, and in which order. @param {{ kanban: Kanban, layout: import('./kanban-list.js').Layout }} props */
-const Arrangement = ({ kanban, layout: { group, sort } }) => [
-  oneOfList({ label: 'Group the rows', value: group, options: GROUPS, words: groupWords, on: group !== COLUMNS_VIEW.group, pick: (to) => kanban.arrange({ group: to }) }),
-  oneOfList({ label: 'Order the rows', value: sort, options: SORTS, words: sortWords, on: sort !== COLUMNS_VIEW.sort, pick: (to) => kanban.arrange({ sort: to }) }),
-];
+/**
+ * Whose cards to show, any of several people. One that is chosen stays in the list when no card of theirs
+ * is left.
+ * @param {{ kanban: Kanban, who: string, cards: readonly Card[] }} props
+ */
+function People({ kanban, who, cards }) {
+  const chosen = namesIn(who);
+  const people = new Set([...cards.flatMap((card) => personOf(card)?.handle ?? []), ...chosen]);
+  people.delete(NOBODY);
+  const words = (/** @type {string} */ name) => (name === NOBODY ? 'Nobody' : name);
+  const [first, ...others] = chosen;
+  return h(TickList, {
+    about: 'Cards of:',
+    words: first === undefined ? ANYONE : others.length === 0 ? words(first) : `${chosen.length} people`,
+    on: first !== undefined,
+    groups: [{
+      name: 'Whose cards',
+      ticks: [NOBODY, ...[...people].sort()].map((name) => ({
+        id: name,
+        name: words(name),
+        on: chosen.includes(name),
+        turn: () => kanban.narrow({ who: personPressed(who, name) }),
+      })),
+    }],
+    reset: first === undefined ? null : { words: ANYONE, pick: () => kanban.narrow({ who: '' }) },
+  });
+}
+
+/** What the rows of the list stand under. @param {{ kanban: Kanban, group: import('./kanban-list.js').GroupBy }} props */
+const Grouping = ({ kanban, group }) => oneOfList({
+  label: 'Group the rows',
+  value: group,
+  options: GROUPS,
+  words: groupWords,
+  on: group !== COLUMNS_VIEW.group,
+  pick: (to) => kanban.arrange({ group: to }),
+});
 
 /**
- * What narrows the board, and how its list is arranged, or which columns it has.
+ * The order of the cards, and the same from its end. The queue has no other end: a person changes it by
+ * hand.
+ * @param {{ kanban: Kanban, layout: import('./kanban-list.js').Layout }} props
+ */
+const Ordering = ({ kanban, layout: { sort, way } }) => h(
+  'div',
+  { class: 'ordering' },
+  oneOfList({
+    label: 'Order the cards',
+    value: sort,
+    options: SORTS,
+    words: sortWords,
+    on: sort !== COLUMNS_VIEW.sort,
+    pick: (to) => kanban.arrange({ sort: to, way: '' }),
+  }),
+  isTheQueues(sort) ? null : h('button', {
+    type: 'button',
+    class: `btn btn--icon${way === 'back' ? ' btn--on' : ''}`,
+    'aria-label': 'Reverse the order',
+    title: 'Reverse the order',
+    'aria-pressed': String(way === 'back'),
+    onClick: () => kanban.arrange({ way: way === 'back' ? '' : 'back' }),
+  }, h(Icon, { name: 'turn' })),
+);
+
+/**
+ * How many of the choices behind the button of a narrow window are not what they are at first.
+ * @param {KanbanState} state
+ * @returns {number}
+ */
+function setBehind({ filter, layout, hidden, hiddenParts }) {
+  const asList = layout.view === 'list';
+  return [
+    namesIn(filter.who).length > 0,
+    filter.area !== '',
+    filter.pri !== '',
+    asList && layout.group !== COLUMNS_VIEW.group,
+    layout.sort !== COLUMNS_VIEW.sort,
+    hiddenParts.size > 0 || (!asList && hidden.size > 0),
+  ].filter(Boolean).length;
+}
+
+/**
+ * What narrows the board, how its cards are arranged, and what it shows.
  * @param {{
  *   kanban: Kanban,
  *   state: KanbanState,
  *   cards: readonly Card[],
  *   seen: number,
  *   clear: () => void,
- *   hideColumns: import('./kanban-on-page.js').PagePorts['hideColumns'],
+ *   page: import('./kanban-on-page.js').PagePorts,
  * }} props
  */
-export function Filters({ kanban, state, cards, seen, clear, hideColumns }) {
-  const { filter, layout, hidden } = state;
+export function Filters({ kanban, state, cards, seen, clear, page }) {
+  const { filter, layout, hidden, hiddenParts } = state;
   const [more, setMore] = useState(false);
   const areas = [...new Set(cards.flatMap((card) => card.areas.map((area) => area.full)))].sort();
-  const people = [...new Set(cards.flatMap((card) => personOf(card)?.handle ?? []))].sort();
-  const person = filter.who === 'me' || filter.who === 'needs' ? '' : filter.who;
+  const asList = layout.view === 'list';
+  const set = setBehind(state);
   return h(
     'form',
     {
@@ -168,20 +216,16 @@ export function Filters({ kanban, state, cards, seen, clear, hideColumns }) {
     h(Whose, { kanban, state }),
     h('button', {
       type: 'button',
-      class: 'btn filters__more',
+      class: `btn filters__more${set > 0 ? ' btn--on' : ''}`,
       'aria-expanded': String(more),
       onClick: () => setMore(!more),
-    }, 'Filters', person !== '' || filter.area !== '' || filter.pri !== '' ? h(Hidden, { children: ', some are on' }) : null),
-    h(Narrow, {
-      label: 'Anyone',
-      value: person,
-      options: ['nobody', ...people],
-      words: (one) => (one === 'nobody' ? 'Nobody' : one),
-      pick: (who) => kanban.narrow({ who }),
-    }),
+    }, set === 0 ? 'Filters' : `Filters · ${set} set`),
+    h(People, { kanban, who: filter.who, cards }),
     h(Narrow, { label: 'Any area', value: filter.area, options: areas, pick: (area) => kanban.narrow({ area }) }),
     h(Priorities, { pri: filter.pri, kanban }),
-    layout.view === 'list' ? h(Arrangement, { kanban, layout }) : h(ColumnsChoice, { hidden, hide: hideColumns, say: kanban.say }),
+    asList ? h(Grouping, { kanban, group: layout.group }) : null,
+    h(Ordering, { kanban, layout }),
+    h(ShowChoice, { asList, columns: hidden, parts: hiddenParts, page, say: kanban.say }),
     h('input', {
       class: 'search',
       type: 'search',

@@ -214,6 +214,7 @@ pub async fn board(
     let runs = state.app.reported_runs.on_items(&actor, &with_runs).await?;
     let answered = state.app.answered_items.among(&actor, &runs).await?;
     let subtasks = state.app.subtasks.execute(&actor, &shown).await?;
+    let reports = state.app.item_reports.on_items(&actor, &shown).await?;
     let links = LinkContext::new(
         me.settings.clone(),
         state.ref_schemes.clone(),
@@ -236,6 +237,7 @@ pub async fn board(
         asking: &asking,
         completed: &completed,
         subtasks: &subtasks,
+        reports: &reports,
         places: &places_of(&status),
         links: &links,
         now,

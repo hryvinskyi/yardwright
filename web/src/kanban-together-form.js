@@ -5,11 +5,11 @@
  * closing it only stops it. What was not done stays in it with its reason, and can be sent again.
  */
 
+import { plural } from './amount-text.js';
 import { filledWith } from './kanban-filled.js';
 import { FormDialog } from './kanban-form-dialog.js';
 import { PriorityChoice, Stops, Why } from './kanban-form-parts.js';
 import { Lock, Refusal, entriesOf } from './kanban-form-sending.js';
-import { plural } from './kanban-parts.js';
 import { HoldFields } from './kanban-queue-forms.js';
 import { actOf, markedCards, sorted } from './kanban-together.js';
 import { h, useState } from './preact.js';

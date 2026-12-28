@@ -3,6 +3,7 @@
 use async_trait::async_trait;
 use std::collections::{BTreeMap, BTreeSet};
 
+use time::OffsetDateTime;
 use yw_domain::event::Event;
 use yw_domain::ids::{EventId, HoldId, ItemId, MemberId, ProjectId};
 use yw_domain::item::{ExternalRef, Hold, ItemState, ItemStatus, Link, Stage};
@@ -212,6 +213,13 @@ pub trait ItemFacts: Send {
         project: ProjectId,
         items: &BTreeSet<ItemId>,
     ) -> StoreResult<BTreeMap<ItemId, Vec<ReportedPr>>>;
+    /// When each of these items last changed: the time of the newest event that names it among those
+    /// kept for good ([`EventKind::kept`](yw_domain::event::EventKind::kept)), for those that have one.
+    async fn last_changes_of(
+        &mut self,
+        project: ProjectId,
+        items: &BTreeSet<ItemId>,
+    ) -> StoreResult<BTreeMap<ItemId, OffsetDateTime>>;
     /// Whether `pr` is a pull request of one of the project's items, as
     /// [`pull_requests_of`](Self::pull_requests_of) reads them.
     async fn is_an_items_pull(&mut self, project: ProjectId, pr: &PrRef) -> StoreResult<bool>;

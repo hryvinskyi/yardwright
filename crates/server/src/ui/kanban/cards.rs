@@ -7,10 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use time::OffsetDateTime;
 
+use yw_app::item_facts::ReportedPr;
 use yw_app::records::ItemRecord;
 use yw_app::use_cases::{
-    AnsweredItem, CompletedItem, HeldItem, MAX_COMPLETED, NamedNotReady, NamedQaOutcome, NamedRun,
-    RunQuestion, StatusView, SubtaskOverview,
+    AnsweredItem, CompletedItem, HeldItem, ItemReport, MAX_COMPLETED, NamedNotReady,
+    NamedQaOutcome, NamedRun, RunQuestion, StatusView, SubtaskOverview,
 };
 use yw_domain::claim::Claim;
 use yw_domain::handle::Handle;
@@ -25,8 +26,9 @@ use yw_domain::run::{KeptRun, RunKey, RunStanding, RunState, run_of_claim};
 use crate::ui::claims::classify::finished;
 use crate::ui::item::holds::{HoldRow, needs_person};
 use crate::ui::item::qa::QaRow;
+use crate::ui::item::view::PullRequestRow;
 use crate::ui::kanban::areas::{Way, way};
-use crate::ui::links::{AreaView, LinkContext, PersonView, TicketView};
+use crate::ui::links::{AreaView, LinkContext, PersonView, PullRequestView, TicketView};
 use crate::ui::moments::{Moment, moment};
 use crate::ui::queue::listing::{Standing, listed};
 use crate::views::items::SubtaskCountView;
@@ -105,6 +107,9 @@ pub(super) struct Card {
     pub place: usize,
     /// When it was created.
     pub created: Moment,
+    /// When it last changed, as its history tells it: what its claim's machine reports by itself is no
+    /// change.
+    pub changed: Moment,
     /// The item it is part of, on the board or not.
     pub parent: Option<ParentTag>,
     /// How many of its subtasks are done; none when there is none to count.
@@ -129,6 +134,24 @@ pub(super) struct Card {
     pub closed_in_tracker: bool,
     /// What the last check of its work came to, when it was checked.
     pub qa: Option<QaRow>,
+    /// Its pull requests, the one its work stands in first.
+    pub pulls: Vec<PullTag>,
+}
+
+/// A pull request on a card.
+#[derive(Debug, Serialize)]
+pub(super) struct PullTag {
+    /// The pull request.
+    pub pr: PullRequestView,
+    /// `open`, `merged` or `closed`.
+    pub state: &'static str,
+}
+
+impl PullTag {
+    fn of(reported: &ReportedPr, links: &LinkContext) -> Self {
+        let PullRequestRow { pr, state, .. } = PullRequestRow::of(reported, links);
+        Self { pr, state }
+    }
 }
 
 /// The item another one is part of.
@@ -277,6 +300,8 @@ pub(super) struct Reading<'a> {
     pub completed: &'a [CompletedItem],
     /// How the items of the board belong together.
     pub subtasks: &'a SubtaskOverview,
+    /// What was told of each item.
+    pub reports: &'a BTreeMap<ItemId, ItemReport>,
     /// The place of every item in the queue.
     pub places: &'a BTreeMap<ItemId, usize>,
     /// Where names lead.
@@ -442,6 +467,9 @@ fn unclaimed_run(named: &NamedRun, reading: &Reading<'_>) -> RunTag {
 
 /// The card of an item nobody holds.
 fn open_card(item: &ItemRecord, column: Column, reading: &Reading<'_>) -> Card {
+    let report = reading.reports.get(&item.id);
+    let changed = report.and_then(|report| report.changed);
+    let pulls = report.map_or(&[][..], |report| &report.pull_requests);
     Card {
         id: item.id,
         ticket: TicketView::of(item.id, item.external_ref.as_ref(), reading.links),
@@ -453,6 +481,7 @@ fn open_card(item: &ItemRecord, column: Column, reading: &Reading<'_>) -> Card {
             .copied()
             .unwrap_or(reading.places.len()),
         created: moment(item.created_at, reading.now),
+        changed: moment(changed.unwrap_or(item.created_at), reading.now),
         parent: reading
             .subtasks
             .parents
@@ -474,6 +503,9 @@ fn open_card(item: &ItemRecord, column: Column, reading: &Reading<'_>) -> Card {
         closed_in_tracker: false,
         qa: (reading.qa.get(&item.id))
             .map(|outcome| QaRow::of(outcome, reading.links, reading.now)),
+        pulls: (pulls.iter())
+            .map(|pull| PullTag::of(pull, reading.links))
+            .collect(),
     }
 }
 

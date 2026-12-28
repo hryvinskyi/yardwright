@@ -107,7 +107,13 @@ const SAID = Object.freeze({
     : `${label} waits until that item is done.`),
   lift: ({ label }) => `The hold of ${label} is lifted.`,
   release: ({ label }) => `${label} is free.`,
-  reorder: ({ label }, body) => (body.moved === false ? `${label} was there already.` : `${label} moved in the queue.`),
+  reorder: ({ label }, body, filled, nameOf) => {
+    if (body.moved === false) {
+      return `${label} was there already.`;
+    }
+    const [side = '', other] = filled.text('place').split(':');
+    return other === undefined ? `${label} moved in the queue.` : `${label} is now ${side} ${nameOf(other)} in the queue.`;
+  },
   'to-qa': staged('is in QA.'),
   'from-qa': staged('is in Working again.'),
   'to-work': staged('is in Working again.'),
