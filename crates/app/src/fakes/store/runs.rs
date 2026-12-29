@@ -398,7 +398,7 @@ impl RunStepRows for MemoryTx {
         let steps = kept.into_iter().flatten();
         Ok(steps
             .filter(|step| is_of(step, session))
-            .filter_map(|step| HelperWord::of(&step.body))
+            .filter_map(HelperWord::of)
             .collect())
     }
 }

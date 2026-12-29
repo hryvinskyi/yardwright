@@ -153,7 +153,7 @@ test('who asked for news is told once a read that began after it has ended, and 
 
 test('the end of a helper shows when no step came with it', async () => {
   const { feed, latest, ring } = watching();
-  const helper = { helper: 'h-1', role: 'Explore', title: 'Find the rounding' };
+  const helper = { helper: 'h-1', role: 'Explore', title: 'Find the rounding', left: false };
   await latest().answer(page(1, 1, { helpers: [{ ...helper, end: null }] }));
   ring();
   await latest().answer(page(2, 1, { helpers: [{ ...helper, end: 'done' }] }));

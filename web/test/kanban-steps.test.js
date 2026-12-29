@@ -7,12 +7,17 @@ import { NO_WISH } from '../src/kanban-wishes.js';
 const page = (/** @type {object} */ body) => ({
   steps: [{ seq: 1, at: '2026-03-01T10:00:00.123456789Z', agent: null, ...body }],
   more: false,
-  helpers: [{ helper: 'h-1', role: 'Explore', title: 'Find it', end: null }],
+  helpers: [{ helper: 'h-1', role: 'Explore', title: 'Find it', end: null, left: true }, { helper: 'h-2', role: 'Explore', title: 'Read it', end: 'done' }],
   ended: false,
   full: false,
   removed: false,
   words: null,
   changed: null,
+});
+
+test('a helper whose agent went on in another session before it told how it ended is left', () => {
+  const { helpers } = parseSteps(page({ kind: 'lost' }));
+  assert.deepEqual(helpers.map(({ helper, end, left }) => [helper, end, left]), [['h-1', null, true], ['h-2', 'done', false]]);
 });
 
 test('a step says when it was written down, and a text what is missing from it', () => {

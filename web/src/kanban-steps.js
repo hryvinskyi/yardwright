@@ -74,6 +74,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @property {string} role what kind of helper it is
  * @property {string} title its task in short
  * @property {HelperEnd | null} end how it ended; `null` when nothing said so
+ * @property {boolean} left whether its agent went on in another session before that was told
  */
 
 /**
@@ -261,6 +262,7 @@ const helper = (value, path) => {
     role: text(raw.role, `${path}.role`),
     title: text(raw.title, `${path}.title`),
     end: nullable(oneOf(HELPER_ENDS))(raw.end, `${path}.end`),
+    left: raw.left === undefined ? false : flag(raw.left, `${path}.left`),
   };
 };
 

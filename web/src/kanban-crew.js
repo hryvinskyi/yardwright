@@ -21,12 +21,17 @@ const ENDS = Object.freeze({
   stopped: { words: 'Stopped', atWork: false, bad: false },
 });
 
-/** @param {import('./kanban-steps.js').HelperEnd | null} end @param {boolean} working whether an agent of the run is @returns {HelperState} */
-export function helperStateOf(end, working) {
+/**
+ * How a helper stands, by what is told of it.
+ * @param {Pick<import('./kanban-steps.js').Helper, 'end' | 'left'>} helper
+ * @param {boolean} working whether an agent of the run is
+ * @returns {HelperState}
+ */
+export function helperStateOf({ end, left }, working) {
   if (end !== null) {
     return ENDS[end];
   }
-  return working ? { words: 'At work', atWork: true, bad: false } : { words: 'Did not finish', atWork: false, bad: false };
+  return working && !left ? { words: 'At work', atWork: true, bad: false } : { words: 'Did not finish', atWork: false, bad: false };
 }
 
 /** @param {{ state: HelperState }} props */
@@ -78,11 +83,10 @@ const SessionWords = ({ row: { title, says, state, began }, now }) => [
  *   part: RunPart,
  *   feed: FeedState,
  *   working: boolean,
- *   isHere: boolean,
  *   now: Date,
- * }} props `working` whether an agent of the run is, and `isHere` whether it is among the steps shown
+ * }} props `working` whether an agent of the run is
  */
-export function Crew({ kanban, item, name, run, part, feed, working, isHere, now }) {
+export function Crew({ kanban, item, name, run, part, feed, working, now }) {
   const rows = sessionRows(run, part, working);
   const helpers = chosenOf(run, part).kind === 'unknown' ? [] : feed.helpers;
   const row = useChosenInSight(`${pathOf({ item, part })} ${rows.find(({ on }) => on)?.title ?? ''}`, part.helper === null || helpers.some(({ helper }) => helper === part.helper));
@@ -109,6 +113,6 @@ export function Crew({ kanban, item, name, run, part, feed, working, isHere, now
     rows.length === 0
       ? agent(null, name, { words: working ? 'At work' : 'Not at work', atWork: working, bad: false })
       : rows.map((one) => link(one.part, one.on, h(SessionWords, { row: one, now }), one.full)),
-    helpers.map(({ helper, title, end }) => agent(helper, title, helperStateOf(end, working && isHere))),
+    helpers.map((one) => agent(one.helper, one.title, helperStateOf(one, working))),
   );
 }

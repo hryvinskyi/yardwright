@@ -33,7 +33,8 @@ import { h, useMemo, useState } from './preact.js';
  * @property {boolean} waits whether the run waits for an answer to what it asked
  * @property {Map<number, boolean>} folds which entries a person opened and closed, by their numbers
  * @property {() => void} onUnfold
- * @property {(end: import('./kanban-steps.js').HelperEnd | null) => HelperState} helperState
+ * @property {(end: import('./kanban-steps.js').HelperEnd | null, helper?: string) => HelperState} helperState
+ *   how a helper stands; its name is needed while nothing told how it ended
  * @property {(helper: string) => import('./kanban-references.js').Link} linkTo the steps of a helper
  * @property {import('./kanban-references.js').Link | null} linkToCommands where the commands of the run's
  *   machine are changed; `null` when that takes its files
@@ -286,7 +287,7 @@ const VIEWS = {
     return edit.diff === null ? h(Line, { line }) : h(Fold, { seq, drawing, line, children: h(Patch, { edit, drawing }) });
   },
   helper: ({ at, what: { helper, role, title, end }, drawing: { now, helperState, linkTo, open } }) => {
-    const { words, atWork, bad } = helperState(end?.state ?? null);
+    const { words, atWork, bad } = helperState(end?.state ?? null, helper);
     return h(
       'div',
       { class: 'entry entry--helper' },

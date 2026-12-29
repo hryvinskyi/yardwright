@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 
 use yw_app::ports::{StepPage, StepsOf};
 use yw_domain::item::SendingKey;
-use yw_domain::run::sessions::SessionNumber;
+use yw_domain::run::sessions::{RunSessions, SessionNumber};
 use yw_domain::run::step::{HelperEnd, RunStep, StepId, StepLine};
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::{KeptWords, RunWords, WordPictures};
@@ -141,21 +141,20 @@ struct HelperView {
     title: StepLine,
     /// How it ended; `None` while nothing said so.
     end: Option<HelperEnd>,
+    /// Whether its agent went on in another session before that was told; absent when it did not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    left: bool,
 }
 
-impl From<RunHelper> for HelperView {
-    fn from(told: RunHelper) -> Self {
-        let RunHelper {
-            helper,
-            role,
-            title,
-            end,
-        } = told;
+impl HelperView {
+    /// What is told of a helper of a run with these sessions.
+    fn of(told: RunHelper, sessions: Option<&RunSessions>) -> Self {
         Self {
-            helper,
-            role,
-            title,
-            end,
+            left: told.is_left(sessions),
+            helper: told.helper,
+            role: told.role,
+            title: told.title,
+            end: told.end,
         }
     }
 }
@@ -186,13 +185,15 @@ pub async fn steps(
         )
         .await?;
     let stands = feed.run.report.standing.state;
+    let sessions = feed.run.report.sessions.as_ref();
+    let helpers = feed.helpers.into_iter();
     let now = state.clock.now();
     Ok(reply(
         StatusCode::OK,
         &FeedAnswer {
             steps: feed.steps,
             more: feed.more,
-            helpers: feed.helpers.into_iter().map(HelperView::from).collect(),
+            helpers: helpers.map(|one| HelperView::of(one, sessions)).collect(),
             ended: feed.run.ended_at.is_some(),
             full: feed.run.steps.full,
             removed: feed.run.steps.removed,

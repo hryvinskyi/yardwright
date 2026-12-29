@@ -655,6 +655,7 @@ async function twoSessions(yw) {
     { ...STARTED, session: 1 },
     { ...ran('c-1', 'cargo test'), session: 1 },
     { ...answered('c-1', 'expected 3, was 2', 101), session: 1 },
+    { ...HELPER[0], session: 1 },
     { ...said('It rounds the other way now'), session: 2 },
   ]);
   return `${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`;
@@ -664,7 +665,9 @@ test('one session of a run is read by itself at an address of its own, and is ca
   const run = await twoSessions(yw);
   await signIn(page, yw.url, yw.adminToken);
   await page.goto(run);
-  await expect(parts(page).getByRole('link')).toHaveText([/^All/, /^Session 1/, /^Session 2.*fast.*At work/]);
+  await expect(parts(page).getByRole('link'), 'a helper goes with the session it was started in').toHaveText([
+    /^All/, /^Session 1/, /^Session 2.*fast.*At work/, /^Find where a total is rounded.*Did not finish/,
+  ]);
   await expect(steps(page)).toContainText('It rounds the other way now');
   await steps(page).locator('summary').filter({ hasText: 'cargo test' }).click();
   await expect(steps(page)).toContainText('expected 3, was 2');
@@ -694,9 +697,9 @@ test('one session of a run is read by itself at an address of its own, and is ca
     await expect(form).toHaveCount(0);
   };
   await callIt('First try');
-  await expect(parts(page).getByRole('link')).toHaveText([/^All/, /^First try/, /^Session 2/]);
+  await expect(parts(page).getByRole('link')).toHaveText([/^All/, /^First try/, /^Session 2/, /^Find where/]);
   await callIt('');
-  await expect(parts(page).getByRole('link')).toHaveText([/^All/, /^Session 1/, /^Session 2/]);
+  await expect(parts(page).getByRole('link')).toHaveText([/^All/, /^Session 1/, /^Session 2/, /^Find where/]);
 
   await parts(page).getByRole('link', { name: /^All/ }).click();
   await expect(page).toHaveURL(run);

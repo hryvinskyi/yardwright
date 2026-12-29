@@ -314,7 +314,7 @@ async fn steps_are_read_a_page_at_a_time_from_either_end_and_a_helpers_apart(
         assert_eq!(read, expected, "{whose:?} {page:?}");
     }
     let words = tx.run_helper_words(A, &run.run, None).await.unwrap();
-    let said = steps.iter().filter_map(|step| HelperWord::of(&step.body));
+    let said = steps.iter().filter_map(HelperWord::of);
     assert_eq!(words, said.collect::<Vec<_>>());
     let kept = tx.reported_run(A, &run.run).await.unwrap().unwrap();
     assert!(!kept.steps.removed);
@@ -370,8 +370,9 @@ async fn steps_of_one_session_are_read_apart_and_those_of_no_told_one_are_of_the
             .run_helper_words(A, &run.run, Some(number(session)))
             .await
             .unwrap();
-        let named: Vec<&str> = words.iter().map(|word| word.helper.as_str()).collect();
-        assert_eq!(named, [helper], "{session}");
+        let told = steps.iter().filter_map(HelperWord::of);
+        let told: Vec<_> = told.filter(|word| word.helper.as_str() == helper).collect();
+        assert_eq!(words, told, "{session}");
     }
 }
 

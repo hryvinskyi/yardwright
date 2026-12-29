@@ -184,7 +184,7 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
       h(
         'p',
         { class: 'run__line' },
-        helper === null ? h(RunLine, { run: run.standing, tended }) : [h(StateMark, { state: helperStateOf(helper.end, working && isHere) }), h('span', { class: 'faint' }, `Helper · ${helper.role}`)],
+        helper === null ? h(RunLine, { run: run.standing, tended }) : [h(StateMark, { state: helperStateOf(helper, working) }), h('span', { class: 'faint' }, `Helper · ${helper.role}`)],
         h('span', { class: 'faint' }, h('span', { class: 'mono' }, run.run), ' · started ', h(When, { at: run.started, now }), run.ended === null ? null : [' · ended ', h(When, { at: run.ended, now })]),
       ),
       helper === null ? h(Spent, { run, chosen }) : null,
@@ -209,7 +209,7 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
         state: state.trees,
         ways: { ...desk, look: kanban.findTrees, open: kanban.openTree, close: kanban.closeTree, looksAtFiles: kanban.looksAtFiles },
       }) : null,
-      run.mine && feed !== null && part.shows === undefined ? h(Crew, { kanban, item: item.id, name: nameOn(state.board?.cards ?? [], { id: item.id, title: plain(item.title), ticket: item.ticket }), run, part, feed, working, isHere, now }) : null,
+      run.mine && feed !== null && part.shows === undefined ? h(Crew, { kanban, item: item.id, name: nameOn(state.board?.cards ?? [], { id: item.id, title: plain(item.title), ticket: item.ticket }), run, part, feed, working, now }) : null,
     ),
     run.mine ? views[part.shows ?? 'steps']() : h(Instead, {
       title: `This run is ${run.holder.handle}’s`,

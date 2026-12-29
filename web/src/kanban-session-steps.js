@@ -190,7 +190,9 @@ export function Steps({ kanban, item, run, part, feed, control, live, working, i
     },
   });
 
-  const works = working && (part.helper === null || feed.helpers.some(({ helper, end }) => helper === part.helper && end === null));
+  /** Whether it is known that the agent of a helper is not with it any more. @param {string | undefined} name */
+  const isLeft = (name) => feed.helpers.some(({ helper, left }) => helper === name && left);
+  const works = working && (part.helper === null || feed.helpers.some((one) => one.helper === part.helper && helperStateOf(one, true).atWork));
   const doing = works ? doingNow(entries) : null;
   /** @type {import('./kanban-entry-view.js').Drawing} */
   const drawing = {
@@ -199,7 +201,7 @@ export function Steps({ kanban, item, run, part, feed, control, live, working, i
     waits: run.standing.state === 'waiting_for_answer',
     folds,
     onUnfold: stay,
-    helperState: (end) => helperStateOf(end, working),
+    helperState: (end, helper) => helperStateOf({ end, left: isLeft(helper) }, working),
     at,
     linkToCommands: takesCommandsOf(control, run) ? COMMANDS : null,
     linkToFile: (path) => (feed.changed === null || path.startsWith('/')

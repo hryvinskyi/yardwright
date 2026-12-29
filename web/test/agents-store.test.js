@@ -41,7 +41,7 @@ function page(first) {
       board: async () => (answers === 'ok' ? { kind: 'ok', value: boardOf(cards) } : { kind: answers }),
       steps: async ({ run: key }) => {
         asked.push(key);
-        return { kind: 'ok', value: { steps: [], more: false, helpers: [{ helper: 'h-1', role: 'tester', title: 'Write the tests', end: null }], ended: false, full: false, removed: false, words: null, changed: null } };
+        return { kind: 'ok', value: { steps: [], more: false, helpers: [{ helper: 'h-1', role: 'tester', title: 'Write the tests', end: null, left: false }], ended: false, full: false, removed: false, words: null, changed: null } };
       },
       control: async () => (answers === 'signed-out' ? { kind: answers } : { kind: 'ok', value: { machines, orders: [] } }),
     },

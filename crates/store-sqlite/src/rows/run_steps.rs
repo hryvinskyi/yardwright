@@ -60,6 +60,7 @@ fn helper_word(row: &SqliteRow) -> StoreResult<HelperWord> {
         None => HelperNews::Started {
             role: f.parse("role", StepLine::parse)?,
             title: f.parse("title", StepLine::parse)?,
+            session: session(&f)?.unwrap_or(SessionNumber::FIRST),
         },
     };
     Ok(HelperWord {
@@ -142,7 +143,7 @@ impl RunStepRows for SqliteTx {
         // The primary key gives the same order, and SQLite would walk every step of the run by it.
         let statement = sqlx::query(
             "SELECT helper, body ->> '$.role' AS role, body ->> '$.title' AS title, \
-             body ->> '$.state' AS state FROM run_steps INDEXED BY run_steps_of_helpers \
+             body ->> '$.state' AS state, session FROM run_steps INDEXED BY run_steps_of_helpers \
              WHERE project_id = ?1 AND run = ?2 AND helper IS NOT NULL \
              AND (?3 IS NULL OR COALESCE(session, 1) = ?3) ORDER BY seq",
         )
