@@ -89,7 +89,7 @@ impl Trees {
     }
 
     /// Whether `file` is what was copied, or in a folder that was.
-    fn is_at_a_place(&self, file: &[u8]) -> bool {
+    pub(super) fn is_at_a_place(&self, file: &[u8]) -> bool {
         let file = Path::new(OsStr::from_bytes(file));
         self.copied
             .iter()
@@ -157,7 +157,7 @@ impl Held {
     }
 }
 
-fn id(standing: &Metadata) -> (u64, u64) {
+pub(super) fn id(standing: &Metadata) -> (u64, u64) {
     (standing.dev(), standing.ino())
 }
 

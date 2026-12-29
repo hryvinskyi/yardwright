@@ -65,8 +65,8 @@ pub use settings::{
 };
 pub use setup::{Catalogue, SetupFile};
 pub use trees::{
-    Closed, CopyError, NotBeside, NotCopied, Remotes, Saved, Standing, TreeError, Trees, Unfit,
-    branch_at, remakes_merges,
+    Closed, CopyError, GoneBack, NotBeside, NotCopied, Obstacle, Remotes, Saved, Standing,
+    TreeError, Trees, Unfit, branch_at, remakes_merges,
 };
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
 pub use views::{Pictures, Side, ViewFiles};

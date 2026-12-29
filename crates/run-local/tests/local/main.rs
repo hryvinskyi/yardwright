@@ -20,6 +20,9 @@ mod copied_files;
 mod forge;
 #[cfg(test)]
 #[cfg(unix)]
+mod gone_back_trees;
+#[cfg(test)]
+#[cfg(unix)]
 mod launch;
 #[cfg(test)]
 #[cfg(unix)]

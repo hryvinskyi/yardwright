@@ -352,6 +352,6 @@ pub(super) fn fed(git: &mut Command, command: &str, input: &[u8]) -> Result<Vec<
     answered(command, output?)
 }
 
-fn in_words(file: &[u8]) -> String {
+pub(super) fn in_words(file: &[u8]) -> String {
     shown(Path::new(&*String::from_utf8_lossy(file)))
 }

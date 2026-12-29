@@ -130,7 +130,7 @@ fn read_note(at: &Path) -> io::Result<Option<Vec<u8>>> {
 }
 
 /// Deletes what stands at `place`: a folder with all that is in it, and a link without following it.
-fn take_away(place: &Path) -> io::Result<()> {
+pub(super) fn take_away(place: &Path) -> io::Result<()> {
     match standing_at(place)? {
         Some(standing) if standing.is_dir() => fs::remove_dir_all(place),
         Some(_) => fs::remove_file(place),
@@ -191,7 +191,7 @@ fn not_tracked(said: &[u8]) -> Vec<Vec<u8>> {
 }
 
 /// The directory that git keeps for `tree` alone.
-fn gits_own_of(tree: &Path) -> Result<PathBuf, TreeError> {
+pub(super) fn gits_own_of(tree: &Path) -> Result<PathBuf, TreeError> {
     let ask = ["rev-parse", "--path-format=absolute", "--git-dir"];
     let said = answered("rev-parse", run(tree, ask)?)?;
     let path = said.strip_suffix(b"\n").unwrap_or(&said);
