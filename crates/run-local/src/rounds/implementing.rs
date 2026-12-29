@@ -14,6 +14,7 @@ use super::named::readable;
 use super::{HOOKS_SEEN, Progress, Rounds};
 use crate::metrics::StageMetric;
 use crate::template::pull_request_template;
+use crate::tool_servers::from_checkout;
 
 impl Rounds<'_> {
     /// The agent's work on `assignment`, committed.
@@ -79,11 +80,17 @@ impl Rounds<'_> {
         } else {
             prompt
         };
+        let tool_servers = &self.settings.implementer_profile.tool_servers;
+        let tool_servers = match from_checkout(tool_servers, self.trees.checkout()) {
+            Ok(tool_servers) => tool_servers,
+            Err(error) => return (broken(error.to_string()), Spent::default()),
+        };
         let order = Order {
             prompt: &prompt,
             work: Work::Implement {
                 session: progress.session.as_ref(),
                 commands: &commands,
+                tool_servers: &tool_servers,
             },
             budget: run.limits().budget_left(run.spent()),
             profile: &self.settings.implementer_profile,

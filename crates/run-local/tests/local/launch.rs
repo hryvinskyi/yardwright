@@ -12,6 +12,7 @@ use tempfile::TempDir;
 
 use yw_run::output::{OutputEnd, OutputStage, OutputStream};
 use yw_run::step::{RunStepBody, StepText};
+use yw_run::tools::ToolServer;
 use yw_run::{
     AgentKind, AgentProgram, Answer, Exit, Invocation, Order, Report, RunKey, Said, StepReader,
     StepSink, ToldStep, Work,
@@ -427,7 +428,7 @@ impl AgentProgram for Installed {
         Script("").read(order, exit)
     }
 
-    fn steps(&self, _tree: &Path) -> Box<dyn StepReader> {
+    fn steps(&self, _tree: &Path, _tool_servers: &[ToolServer]) -> Box<dyn StepReader> {
         Box::new(Lines)
     }
 

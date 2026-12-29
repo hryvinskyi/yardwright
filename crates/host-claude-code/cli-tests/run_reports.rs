@@ -11,7 +11,9 @@ use yw_domain::run::step::{RunStep, RunStepBody};
 use yw_domain::run::story::{PublishedStory, Story};
 use yw_domain::run::{ChecksTally, RunReport, RunState};
 
+use super::profiles::configured;
 use super::publication::{says_instead, tells_a_story};
+use super::tool_servers::TRACKER;
 use super::*;
 
 /// The requests that reported the run `key`, oldest first.
@@ -79,6 +81,8 @@ fn in_short(step: &RunStep) -> String {
         RunStepBody::Lost => "lost".to_owned(),
         RunStepBody::HelperStarted { title, .. } => format!("helper: {title}"),
         RunStepBody::HelperEnded { state, .. } => format!("helper {state:?}"),
+        RunStepBody::Called { title, .. } => format!("called: {title}"),
+        RunStepBody::Answered { failed, .. } => format!("answered, failed: {failed}"),
         other => panic!("{other:?}"),
     }
 }
@@ -180,6 +184,31 @@ fn the_server_hears_where_a_run_stands_until_its_pull_request_is_merged() {
     let before = requests_of(&lab, &key);
     lab.yw(&["run", "status"]);
     assert_eq!(requests_of(&lab, &key), before, "nothing new was said");
+}
+
+#[test]
+fn a_run_goes_on_without_a_tool_server_that_did_not_start_and_its_steps_name_it() {
+    let lab = lab(true);
+    configured(&lab, TRACKER);
+    let servers = json!([{"name": "tracker", "status": "failed"}]);
+    let started = json!({
+        "type": "system", "subtype": "init", "cwd": "/work", "mcp_servers": servers,
+    });
+    write(&lab.bin, "prints-implement", &format!("{started}\n"));
+    let item = lab.item(99, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let out = text(&ran.stdout);
+    let why = text(&ran.stderr);
+    assert!(out.contains("waits for you on acme/api#"), "{out}{why}");
+    let told = steps(&lab, &Lab::key(&ran));
+    assert_eq!(
+        told[1..4],
+        [
+            "implementing 1 by Claude Code",
+            "called: Connect the tool server tracker",
+            "answered, failed: true",
+        ]
+    );
 }
 
 #[test]

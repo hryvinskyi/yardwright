@@ -32,6 +32,7 @@ mod setup;
 mod supervise;
 mod tail;
 mod template;
+mod tool_servers;
 mod trees;
 mod verification;
 mod views;

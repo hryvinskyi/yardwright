@@ -12,6 +12,7 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::Value;
 
+use yw_run::tools::ToolServer;
 use yw_run::{
     AgentKind, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
     Order, REVIEW_SCHEMA, Said, StepReader, Work, read_report, read_review,
@@ -218,7 +219,8 @@ impl AgentProgram for Codex {
         }
     }
 
-    fn steps(&self, tree: &Path) -> Box<dyn StepReader> {
+    /// It says nothing of tool servers, and is given none.
+    fn steps(&self, tree: &Path, _tool_servers: &[ToolServer]) -> Box<dyn StepReader> {
         Box::new(Steps::in_tree(tree))
     }
 
@@ -289,6 +291,7 @@ mod tests {
     const IMPLEMENT: Work<'_> = Work::Implement {
         session: None,
         commands: &[],
+        tool_servers: &[],
     };
 
     static NO_OPTIONS: AgentProfile = AgentProfile::DEFAULT;
@@ -455,6 +458,7 @@ mod tests {
             &order(Work::Implement {
                 session: Some(&session),
                 commands: &[],
+                tool_servers: &[],
             }),
             &[],
         );

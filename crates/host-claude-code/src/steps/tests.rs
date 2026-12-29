@@ -26,7 +26,12 @@ fn short(step: &ToldStep) -> String {
 }
 
 fn read(lines: &str) -> Vec<ToldStep> {
-    let mut steps = Steps::in_tree(Path::new("/work/widgets"));
+    read_with(&[], lines)
+}
+
+/// The steps of an agent that was given `tool_servers`.
+fn read_with(tool_servers: &[ToolServer], lines: &str) -> Vec<ToldStep> {
+    let mut steps = Steps::in_tree(Path::new("/work/widgets"), tool_servers);
     lines.lines().flat_map(|line| steps.read(line)).collect()
 }
 
@@ -238,6 +243,40 @@ fn a_tool_nobody_here_knows_is_told_with_all_it_was_given() {
         (ToolKind::Other, "mcp__tracker__search")
     );
     assert!(input.as_ref().unwrap().start().contains("open tickets"));
+}
+
+#[test]
+fn a_tool_server_that_was_not_reached_is_told_once_as_a_call_that_failed() {
+    let server =
+        json!({"name": "tracker", "is": {"program": {"command": "tools", "arguments": []}}});
+    let given: [ToolServer; 1] = [serde_json::from_value(server).unwrap()];
+    let told = [
+        "agent called Other Connect the tool server tracker",
+        "agent failed",
+    ];
+    let of = |status: &str| json!([{"name": "tracker", "status": status, "error": "key-5417"}]);
+    let started = |servers: &Value| json!({"type": "system", "subtype": "init", "cwd": "/work", "mcp_servers": servers});
+    let another = json!([
+        {"name": "tracker", "status": "connected"},
+        {"name": "built-in", "status": "failed"},
+    ]);
+    for (servers, expected) in [
+        (of("connected"), &[][..]),
+        (of("failed"), &told),
+        (of("needs-auth"), &told),
+        // It says so too of one whose tools it knows from before and connects to when they are called.
+        (of("pending"), &[]),
+        // The program passes over a server that it cannot make sense of.
+        (json!([]), &told),
+        (another, &[]),
+    ] {
+        // The line comes again when the agent is woken by what it left at work.
+        let line = started(&servers);
+        let steps = read_with(&given, &format!("{line}\n{line}"));
+        let short: Vec<String> = steps.iter().map(short).collect();
+        assert_eq!(short, expected, "{servers}");
+        assert!(!format!("{steps:?}").contains("key-5417"), "{steps:?}");
+    }
 }
 
 #[test]

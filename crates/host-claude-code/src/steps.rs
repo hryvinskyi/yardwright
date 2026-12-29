@@ -4,8 +4,12 @@
 //! A helper's lines carry its id, and the call that started it. Its start and its end are lines of
 //! the program's own, so the call itself and its answer are no steps. The call that hands over the
 //! closing answer is none either.
+//!
+//! The first line tells how each tool server stands. One that the agent was given and that did not
+//! connect is told as a call that failed, since the program goes on without it and says no more.
 
 use std::collections::HashMap;
+use std::mem;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -15,6 +19,7 @@ use yw_run::step::{
     FileChange, HelperEnd, Plan, PlanEntry, PlanState, RunStepBody, StepId, StepLine, StepText,
     ToolKind,
 };
+use yw_run::tools::{ToolServer, ToolServerName};
 use yw_run::{StepReader, ToldStep};
 
 #[cfg(test)]
@@ -58,6 +63,10 @@ const CLOSING: &str = "StructuredOutput";
 /// The tool an agent writes its plan with.
 const PLAN: &str = "TodoWrite";
 
+/// How a tool server stands that the agent can use, as far as the program knows: one that is `pending`
+/// may still connect, or does so at the first call of a tool that is known from before.
+const IN_REACH: [&str; 2] = ["connected", "pending"];
+
 /// One line. Lines and fields nothing here reads are ignored.
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -75,6 +84,10 @@ enum Line {
 enum Notice {
     Init {
         cwd: PathBuf,
+        /// The tool servers, each with its name and how it stands. One that the program could not
+        /// make sense of is not among them.
+        #[serde(default)]
+        mcp_servers: Value,
     },
     TaskStarted {
         task_id: StepId,
@@ -174,24 +187,45 @@ pub struct Steps {
     started: HashMap<StepId, StepId>,
     /// Who started each helper.
     callers: HashMap<StepId, Option<StepId>>,
+    /// The tool servers the agent was given, but for those told of already.
+    servers: Vec<ToolServerName>,
 }
 
 impl Steps {
-    /// Reads the output of an agent that works in `tree`.
-    pub fn in_tree(tree: &Path) -> Self {
+    /// Reads the output of an agent that works in `tree` and was given `tool_servers`.
+    pub fn in_tree(tree: &Path, tool_servers: &[ToolServer]) -> Self {
         Self {
             tree: vec![tree.to_owned()],
             calls: HashMap::new(),
             started: HashMap::new(),
             callers: HashMap::new(),
+            servers: tool_servers.iter().map(|one| one.name.clone()).collect(),
         }
+    }
+
+    /// The steps that tell of the servers of the agent that it cannot use by what the program says of
+    /// `all` of its servers. The program says it again whenever it wakes the agent, so each is told of
+    /// once.
+    fn not_reached(&mut self, all: &Value) -> Vec<ToldStep> {
+        let is_in_reach = |server: &ToolServerName| {
+            all.as_array().into_iter().flatten().any(|one| {
+                text_of(one, "name") == Some(server.as_str())
+                    && text_of(one, "status").is_some_and(|status| IN_REACH.contains(&status))
+            })
+        };
+        let (in_reach, missing) = mem::take(&mut self.servers)
+            .into_iter()
+            .partition::<Vec<_>, _>(is_in_reach);
+        self.servers = in_reach;
+        let steps = missing.iter().filter_map(unreached).flatten();
+        steps.map(|body| ToldStep { agent: None, body }).collect()
     }
 
     fn notice(&mut self, notice: Notice) -> Vec<ToldStep> {
         match notice {
-            Notice::Init { cwd } => {
+            Notice::Init { cwd, mcp_servers } => {
                 self.tree.push(cwd);
-                Vec::new()
+                self.not_reached(&mcp_servers)
             }
             Notice::TaskStarted {
                 task_id,
@@ -428,6 +462,34 @@ impl StepReader for Steps {
             Ok(Line::Other) | Err(_) => Vec::new(),
         }
     }
+}
+
+/// What the names of all tools of `server` begin with, which is also the rule that allows them.
+pub(crate) fn tools_of(server: &ToolServerName) -> String {
+    format!("mcp__{server}")
+}
+
+/// The call and its failure that tell of a `server` that did not connect. What the program says of the
+/// reason is left out: it can hold an address or the value of a variable.
+fn unreached(server: &ToolServerName) -> Option<[RunStepBody; 2]> {
+    let tool = tools_of(server);
+    let call = StepId::parse(&tool).ok()?;
+    let called = RunStepBody::Called {
+        call: call.clone(),
+        tool: StepLine::of(&tool)?,
+        does: ToolKind::Other,
+        title: StepLine::of(&format!("Connect the tool server {server}"))?,
+        input: None,
+    };
+    let answered = RunStepBody::Answered {
+        call,
+        failed: true,
+        exit: None,
+        output: StepText::of(
+            "The tool server did not connect. The agent works on without its tools.",
+        ),
+    };
+    Some([called, answered])
 }
 
 fn told(agent: Option<StepId>, body: Option<RunStepBody>) -> Vec<ToldStep> {

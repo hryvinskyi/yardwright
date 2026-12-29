@@ -301,9 +301,12 @@ impl<'a> Agents<'a> {
             .spawn()?;
         let ended = match self.sink {
             None => follow(&mut child, time, self.grace, &self.stop),
-            Some(sink) => while_read(out.path(), program.steps(place.tree), sink, || {
-                follow(&mut child, time, self.grace, &self.stop)
-            }),
+            Some(sink) => while_read(
+                out.path(),
+                program.steps(place.tree, order.work.tool_servers()),
+                sink,
+                || follow(&mut child, time, self.grace, &self.stop),
+            ),
         }?;
         let (stdout, stderr) = (out.path().to_owned(), err.path().to_owned());
         for recording in [out, err] {

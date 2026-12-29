@@ -101,9 +101,10 @@ pub trait AgentProgram: AgentKind {
         None
     }
 
-    /// Reads the steps of an agent that works in `tree` out of what the program prints while it
-    /// works.
-    fn steps(&self, _tree: &Path) -> Box<dyn StepReader> {
+    /// Reads the steps of an agent that works in `tree` and was given `tool_servers` out of what the
+    /// program prints while it works. A server that the program says it did not reach is a call that
+    /// failed, since the agent works on without it.
+    fn steps(&self, _tree: &Path, _tool_servers: &[ToolServer]) -> Box<dyn StepReader> {
         Box::new(Silent)
     }
 
@@ -240,6 +241,10 @@ pub enum Work<'a> {
         session: Option<&'a AgentSession>,
         /// The commands it may run, each with any arguments after it.
         commands: &'a [String],
+        /// The tool servers it may use, all of their tools without a question. The program of one is
+        /// a whole path or a name that is looked for on the path of the environment, never a place in
+        /// the tree.
+        tool_servers: &'a [ToolServer],
     },
     /// Read the tree, change nothing, and answer in words, as the one who does the work.
     Answer {
@@ -257,6 +262,15 @@ impl Work<'_> {
         match self {
             Self::Implement { session, .. } | Self::Answer { session } => *session,
             Self::Review => None,
+        }
+    }
+
+    /// The tool servers the agent is given. Work that changes nothing has none: what a tool of theirs
+    /// does is held to no limit of the agent.
+    pub const fn tool_servers(&self) -> &[ToolServer] {
+        match self {
+            Self::Implement { tool_servers, .. } => tool_servers,
+            Self::Answer { .. } | Self::Review => &[],
         }
     }
 }

@@ -4,8 +4,10 @@
 //! The person's own settings stay in force, since they hold the plugin whose hooks guard the run. What
 //! those settings allow is narrowed on the command line, where a refusal wins over any permission:
 //! nothing is asked of a person, no tool server of theirs is started, and an agent is refused a push
-//! and GitHub's own program. A reviewer is given no tool that writes or runs anything, and neither is
-//! an agent that only answers.
+//! and GitHub's own program. The agent that does the work is given the tool servers of its order and
+//! no other, and may use every tool of theirs: what such a tool does is held to none of these limits.
+//! A reviewer is given no tool that writes or runs anything and no tool server, and neither is an
+//! agent that only answers.
 //!
 //! An error is told by `is_error`; `subtype` says `success` for a request the provider refused. The
 //! cost printed is the whole session's, so what an order cost is what it adds to it.
@@ -13,15 +15,16 @@
 use std::path::Path;
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
+use yw_run::tools::{ServerIs, ToolServer};
 use yw_run::{
     AgentKind, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
     Money, Order, REVIEW_SCHEMA, Said, StepReader, Takes, Work, read_report, read_review,
 };
 
 use crate::ClaudeCode;
-use crate::steps::Steps;
+use crate::steps::{Steps, tools_of};
 
 /// What an agent is never allowed, whatever the person's settings allow.
 const REFUSED: [&str; 4] = [
@@ -81,11 +84,10 @@ impl AgentKind for ClaudeCode {
         &["low", "medium", "high", "xhigh", "max"]
     }
 
-    /// No tool servers: its command line names none.
     fn takes(&self) -> Takes {
         Takes {
             environment: true,
-            tool_servers: false,
+            tool_servers: true,
         }
     }
 }
@@ -107,7 +109,7 @@ impl AgentProgram for ClaudeCode {
 
     fn invocation(&self, order: &Order<'_>, options: &[&'static str]) -> Invocation {
         // Without `--verbose` the program refuses to print its work line by line.
-        let mut arguments: Vec<String> = [
+        let mut arguments = [
             "--print",
             "--output-format",
             "stream-json",
@@ -116,9 +118,19 @@ impl AgentProgram for ClaudeCode {
             "none",
             "--strict-mcp-config",
         ]
-        .map(str::to_owned)
+        .map(Argument::from)
         .to_vec();
-        let mut add = |more: &[&str]| arguments.extend(more.iter().map(|&text| text.to_owned()));
+        // The option takes every argument up to the next option, and one always comes after it.
+        if !order.work.tool_servers().is_empty() {
+            arguments.extend([
+                "--mcp-config".into(),
+                Argument::File {
+                    name: "tool-servers.json",
+                    content: described(order.work.tool_servers()).to_string(),
+                },
+            ]);
+        }
+        let mut add = |more: &[&str]| arguments.extend(more.iter().map(|&text| text.into()));
         add(options);
         if let Some(model) = &order.profile.model {
             add(&["--model", model]);
@@ -129,11 +141,6 @@ impl AgentProgram for ClaudeCode {
         if let Some(budget) = order.budget {
             add(&["--max-budget-usd", &dollars(budget)]);
         }
-        let readable: Vec<String> = order
-            .readable
-            .iter()
-            .map(|folder| may_read(folder))
-            .collect();
         let schema = match order.work {
             Work::Implement { .. } | Work::Answer { .. } => IMPLEMENT_SCHEMA,
             Work::Review => REVIEW_SCHEMA,
@@ -142,46 +149,36 @@ impl AgentProgram for ClaudeCode {
             add(&["--resume", &session.id]);
         }
         match order.work {
-            Work::Implement { commands, .. } => {
+            Work::Implement { .. } => {
                 add(&["--permission-mode", "acceptEdits", "--json-schema", schema]);
-                if !commands.is_empty() || !readable.is_empty() {
-                    add(&["--allowedTools"]);
-                    for command in commands {
-                        add(&[&format!("Bash({command})"), &format!("Bash({command} *)")]);
-                    }
-                    for rule in &readable {
-                        add(&[rule]);
-                    }
-                }
                 add(&["--disallowedTools"]);
                 add(&REFUSED);
             }
-            Work::Answer { .. } | Work::Review => {
-                add(&[
-                    "--permission-mode",
-                    "dontAsk",
-                    "--tools",
-                    "Read,Grep,Glob",
-                    "--json-schema",
-                    schema,
-                ]);
-                if !readable.is_empty() {
-                    add(&["--allowedTools"]);
-                    for rule in &readable {
-                        add(&[rule]);
-                    }
-                }
+            Work::Answer { .. } | Work::Review => add(&[
+                "--permission-mode",
+                "dontAsk",
+                "--tools",
+                "Read,Grep,Glob",
+                "--json-schema",
+                schema,
+            ]),
+        }
+        let allowed = allowed(order);
+        if !allowed.is_empty() {
+            add(&["--allowedTools"]);
+            for rule in &allowed {
+                add(&[rule]);
             }
         }
         Invocation {
             program: self.command().to_owned(),
-            arguments: arguments.into_iter().map(Argument::Text).collect(),
+            arguments,
             input: order.prompt.to_owned(),
         }
     }
 
-    fn steps(&self, tree: &Path) -> Box<dyn StepReader> {
-        Box::new(Steps::in_tree(tree))
+    fn steps(&self, tree: &Path, tool_servers: &[ToolServer]) -> Box<dyn StepReader> {
+        Box::new(Steps::in_tree(tree, tool_servers))
     }
 
     fn without_hooks(&self) -> &'static str {
@@ -265,6 +262,46 @@ fn said(order: &Order<'_>, exit: &Exit, printed: Printed) -> Said {
     }
 }
 
+/// The rules for what the agent of `order` may do without a question: its commands, every tool of its
+/// tool servers, and reading the folders it is given.
+fn allowed(order: &Order<'_>) -> Vec<String> {
+    let commands = match order.work {
+        Work::Implement { commands, .. } => commands,
+        Work::Answer { .. } | Work::Review => &[],
+    };
+    let commands = commands.iter();
+    let commands =
+        commands.flat_map(|command| [format!("Bash({command})"), format!("Bash({command} *)")]);
+    let servers = order.work.tool_servers().iter();
+    let servers = servers.map(|server| tools_of(&server.name));
+    let readable = order.readable.iter().map(|folder| may_read(folder));
+    commands.chain(servers).chain(readable).collect()
+}
+
+/// What `servers` are, as the program reads it from a file. It has the names of variables and never
+/// what they hold: the program puts that in the place of `${NAME}`.
+fn described(servers: &[ToolServer]) -> Value {
+    let servers = servers.iter().map(|server| {
+        let is = match &server.is {
+            ServerIs::Program(program) => {
+                json!({ "command": program.command(), "args": program.arguments() })
+            }
+            ServerIs::Address(address) => {
+                let headers = address.headers().iter();
+                let headers = headers.map(|header| {
+                    let value = format!("${{{}}}", header.variable());
+                    (header.name().to_owned(), Value::from(value))
+                });
+                let headers: Map<_, _> = headers.collect();
+                json!({ "type": "http", "url": address.url(), "headers": headers })
+            }
+        };
+        (server.name.to_string(), is)
+    });
+    let servers: Map<_, _> = servers.collect();
+    json!({ "mcpServers": servers })
+}
+
 /// The rule that allows reading below `folder`, an absolute path, and nothing else there: a folder
 /// given with `--add-dir` could be changed too. A path from the root of the disk starts with a second
 /// slash in a rule.
@@ -311,6 +348,7 @@ mod tests {
     const IMPLEMENT: Work<'_> = Work::Implement {
         session: None,
         commands: &[],
+        tool_servers: &[],
     };
 
     static NO_OPTIONS: AgentProfile = AgentProfile::DEFAULT;
@@ -385,6 +423,7 @@ mod tests {
         let on = Work::Implement {
             session: Some(&session),
             commands: &[],
+            tool_servers: &[],
         };
         let answer = read(on, true, include_str!("../unattended/resume.json"));
         assert_eq!(answer.cost, Some(Money::from_micros(595)));
@@ -502,6 +541,7 @@ mod tests {
                 ..order(Work::Implement {
                     session: Some(&session),
                     commands: &commands,
+                    tool_servers: &[],
                 })
             },
             &[],
@@ -533,6 +573,7 @@ mod tests {
         let on = |commands| Work::Implement {
             session: Some(&session),
             commands,
+            tool_servers: &[],
         };
         let allowed = |work, readable: &[&Path]| {
             let order = Order {

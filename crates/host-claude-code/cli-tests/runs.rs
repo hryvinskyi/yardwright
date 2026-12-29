@@ -48,6 +48,8 @@ mod run_files;
 mod run_reports;
 #[path = "run_views.rs"]
 mod run_views;
+#[path = "tool_servers.rs"]
+mod tool_servers;
 #[path = "work_recovery.rs"]
 mod work_recovery;
 

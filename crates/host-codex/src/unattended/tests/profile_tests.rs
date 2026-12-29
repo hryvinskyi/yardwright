@@ -79,6 +79,7 @@ fn the_implementation_schema_distinguishes_questions_from_finished_work() {
         Work::Implement {
             session: Some(&session),
             commands: &[],
+            tool_servers: &[],
         },
     ] {
         assert!(
