@@ -1,12 +1,16 @@
 //! What people and programs outside this repository rely on, read out of the code.
 //!
-//! [`FILE`] lists the keys of the files a person writes, the routes of the API and the codes of its
-//! refusals. It is rendered from the declarations themselves, so a change to one of them is a change to
+//! [`FILE`] lists the keys of the files a person writes, the routes of the API with what each takes, what
+//! the API answers and the codes of its refusals, the tools of agents and the exit statuses of `yw`. It is
+//! rendered from the declarations themselves, so a change to one of them is a change to
 //! that file, and nobody makes it without seeing that somebody else's program may stop working.
 
+mod answers;
 mod keys;
+mod program;
 mod refusals;
 mod routes;
+mod said;
 mod source;
 
 use std::collections::BTreeSet;
@@ -24,8 +28,8 @@ pub const FILE: &str = "docs/surface.txt";
 
 const HEADER: &str = "\
 What people and programs outside this repository rely on. It is rendered from the code by
-`cargo xtask surface` and is not edited by hand. A line that goes away, or a key that becomes required,
-breaks a file or a program somebody has.
+`cargo xtask surface` and is not edited by hand. A line that goes away, a key that becomes required, or one
+of an answer that may now be absent or null, breaks a file or a program somebody has.
 ";
 
 /// Why the surface could not be read out of the code.
@@ -141,6 +145,20 @@ fn read(root: &Path) -> Result<Vec<Part>, SurfaceError> {
         &["crates/app/src", "crates/domain/src", "crates/search/src"],
     )?;
     let server = Source::read(root, &["crates/server/src"])?;
+    let api = Source::read(
+        root,
+        &[
+            "crates/server/src/http.rs",
+            "crates/server/src/versions.rs",
+            "crates/server/src/routes",
+            "crates/server/src/views.rs",
+            "crates/server/src/views",
+            "crates/app/src",
+            "crates/domain/src",
+        ],
+    )?;
+    let agents = Source::read(root, &["crates/cli/src/mcp", "crates/domain/src"])?;
+    let program = Source::read(root, &["crates/cli/src/failure.rs"])?;
 
     let mut pipeline = keys::keys(
         &pipelines,
@@ -176,8 +194,24 @@ fn read(root: &Path) -> Result<Vec<Part>, SurfaceError> {
             lines: routes::routes(&server)?,
         },
         Part {
+            title: "what the API takes",
+            lines: routes::requests(&api)?,
+        },
+        Part {
+            title: "what the API answers",
+            lines: answers::answers(&api, &[&["server", "routes"], &["server", "views"]])?,
+        },
+        Part {
             title: "the codes of refusals",
             lines: codes,
+        },
+        Part {
+            title: "the tools of agents",
+            lines: program::tools(&agents, "Tools")?,
+        },
+        Part {
+            title: "the exit statuses of yw",
+            lines: program::statuses(&program, "Failure", "exit_code")?,
         },
     ])
 }

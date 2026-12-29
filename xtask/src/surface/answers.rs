@@ -1,0 +1,259 @@
+//! The keys of what the API answers.
+
+use std::collections::BTreeSet;
+
+use syn::ext::IdentExt as _;
+use syn::visit::{self, Visit};
+use syn::{Field, Fields, ItemEnum, Macro, Type};
+
+use super::SurfaceError;
+use super::keys::{peeled, words_of};
+use super::said::{Said, Way};
+use super::source::{Declared, Kind, Place, Source, name_of};
+
+/// A line for each key of the types that the modules `within` write as JSON, and of those they hold.
+/// Such a type is called by its module and its name.
+///
+/// # Errors
+/// [`SurfaceError`] when a type is written in a way that is not read here, or a module writes JSON that no
+/// type describes.
+pub fn answers(source: &Source, within: &[&[&str]]) -> Result<BTreeSet<String>, SurfaceError> {
+    let mut told = Told {
+        source,
+        lines: BTreeSet::new(),
+        read: BTreeSet::new(),
+        unread: Vec::new(),
+    };
+    for module in within {
+        let mut loose = Loose(false);
+        for item in source.items_within(module) {
+            loose.visit_item(item);
+        }
+        if loose.0 {
+            let module = module.join("::");
+            return Err(SurfaceError::Unread(format!("a json! answer of {module}")));
+        }
+        for found in source.types_within(module) {
+            told.table_of(found)?;
+        }
+    }
+    while let Some(next) = told.unread.pop() {
+        if told.read.insert((next.place, next.name())) {
+            told.table(next)?;
+        }
+    }
+    Ok(told.lines)
+}
+
+/// Whether JSON is written out by hand.
+struct Loose(bool);
+
+impl<'ast> Visit<'ast> for Loose {
+    fn visit_macro(&mut self, found: &'ast Macro) {
+        let name = found.path.segments.last();
+        self.0 |= name.is_some_and(|name| name.ident == "json");
+        visit::visit_macro(self, found);
+    }
+}
+
+struct Told<'a> {
+    source: &'a Source,
+    lines: BTreeSet<String>,
+    read: BTreeSet<(Place, String)>,
+    unread: Vec<Declared<'a>>,
+}
+
+impl<'a> Told<'a> {
+    fn table(&mut self, of: Declared<'a>) -> Result<(), SurfaceError> {
+        let at = self.name(of);
+        match of.kind {
+            Kind::Struct(table) => {
+                if Said::by(&table.attrs)?.all_names.is_some() {
+                    return Err(SurfaceError::Unread(format!("struct {at}")));
+                }
+                for field in &table.fields {
+                    self.key(&at, field, of.place)?;
+                }
+                Ok(())
+            }
+            Kind::Enum(table) => self.variants(&at, table, of.place),
+        }
+    }
+
+    /// The keys of each variant. Where a key tells the variants apart, the word it has for one stands in
+    /// brackets.
+    fn variants(&mut self, at: &str, table: &ItemEnum, place: Place) -> Result<(), SurfaceError> {
+        let of_all = Said::by(&table.attrs)?;
+        for variant in &table.variants {
+            let name = of_all.variant(&variant.ident.to_string(), &Said::by(&variant.attrs)?)?;
+            let within = if let Some(tag) = &of_all.tag {
+                self.lines.insert(format!("{at}.{tag} = {name}"));
+                format!("{at}({name})")
+            } else if of_all.is_untagged {
+                at.to_owned()
+            } else {
+                format!("{at}.{name}")
+            };
+            let within = match &of_all.content {
+                Some(content) if !matches!(variant.fields, Fields::Unit) => {
+                    format!("{within}.{content}")
+                }
+                Some(_) | None => within,
+            };
+            match &variant.fields {
+                Fields::Unit => {
+                    self.lines.insert(within);
+                }
+                Fields::Named(fields) => {
+                    for field in &fields.named {
+                        self.key(&within, field, place)?;
+                    }
+                }
+                Fields::Unnamed(fields) => {
+                    for field in &fields.unnamed {
+                        let mut key = within.clone();
+                        let (held, _) = peeled(&field.ty, &mut key);
+                        let holds = self.held(held, place)?;
+                        self.lines.insert(format!("{key}{holds}"));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn key(&mut self, at: &str, field: &Field, place: Place) -> Result<(), SurfaceError> {
+        let said = Said::by(&field.attrs)?;
+        let declared = field.ident.as_ref().map(|name| name.unraw().to_string());
+        let Some(name) = said.name.or(declared) else {
+            return Ok(());
+        };
+        let mut key = if said.is_flat {
+            at.to_owned()
+        } else {
+            format!("{at}.{name}")
+        };
+        let (held, is_option) = peeled(&field.ty, &mut key);
+        let holds = self.held(held, place)?;
+        let line = if said.is_flat {
+            let named = name_of(held).unwrap_or_default();
+            let of = holds.strip_prefix(": ").unwrap_or(&named);
+            format!("{key} has the keys of {of}")
+        } else {
+            let absence = match (said.is_left_out, is_option) {
+                (true, _) => " (may be absent)",
+                (false, true) => " (may be null)",
+                (false, false) => "",
+            };
+            format!("{key}{holds}{absence}")
+        };
+        self.lines.insert(line);
+        Ok(())
+    }
+
+    /// What a key says of the type it holds: the words such a value is, or the name of a table, whose keys
+    /// are read too.
+    fn held(&mut self, held: &Type, from: Place) -> Result<String, SurfaceError> {
+        let name = name_of(held).unwrap_or_default();
+        let Some(found) = self.source.declared(&name, Some(from))? else {
+            return Ok(String::new());
+        };
+        let words = words_of(Some(found), Way::Written)?;
+        if !words.is_empty() {
+            return Ok(format!(" = {}", words.join(" | ")));
+        }
+        Ok(if self.table_of(found)? {
+            format!(": {}", self.name(found))
+        } else {
+            String::new()
+        })
+    }
+
+    /// Whether a value of the type is a table, whose keys are then read too.
+    fn table_of(&mut self, of: Declared<'a>) -> Result<bool, SurfaceError> {
+        let is_table = of.has_keys()
+            && Way::Written.is_derived(of.attrs())
+            && Said::by(of.attrs())?.written_as.is_none();
+        if is_table {
+            self.unread.push(of);
+        }
+        Ok(is_table)
+    }
+
+    fn name(&self, of: Declared<'_>) -> String {
+        let module = self.source.module(of.place).last();
+        format!(
+            "{}::{}",
+            module.map(String::as_str).unwrap_or_default(),
+            of.name()
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ROUTES: &str = "crates/server/src/routes/slots.rs";
+    const WITHIN: &[&[&str]] = &[&["server", "routes"]];
+
+    #[test]
+    fn an_answer_has_the_keys_of_its_type_and_names_the_tables_it_holds() {
+        let source = Source::of_files(&[
+            (
+                ROUTES,
+                r#"
+                use yw_domain::hold::{Hold, Mode};
+                #[derive(Serialize)] struct Taken<'a> {
+                    #[serde(rename = "ref")] reference: &'a str,
+                    held: Vec<&'a Hold>,
+                    mode: Option<Mode>,
+                    #[serde(skip_serializing_if = "Option::is_none")] note: Option<String>,
+                    #[serde(flatten)] work: Work,
+                }
+                #[derive(Serialize)] #[serde(tag = "kind", rename_all = "snake_case")]
+                enum Work { GivenUp, Start { item: u64 }, Stop(Hold) }
+                #[derive(Serialize)] #[serde(tag = "kind", content = "payload")]
+                enum Event { Held(Hold) }
+                #[derive(Deserialize)] struct Body { never: u8 }
+                "#,
+            ),
+            (
+                "crates/domain/src/hold.rs",
+                r#"
+                #[derive(Serialize)] struct Hold { id: HoldId }
+                #[derive(Serialize)] struct HoldId(u64);
+                #[derive(Serialize)] #[serde(rename_all = "snake_case")] enum Mode { InPool, Own }
+                #[derive(Serialize)] struct NotAnswered { never: u8 }
+                "#,
+            ),
+        ]);
+        let found: Vec<String> = answers(&source, WITHIN).unwrap().into_iter().collect();
+        assert_eq!(
+            found,
+            [
+                "hold::Hold.id",
+                "slots::Event(Held).payload: hold::Hold",
+                "slots::Event.kind = Held",
+                "slots::Taken has the keys of slots::Work",
+                "slots::Taken.held[]: hold::Hold",
+                "slots::Taken.mode = in_pool | own (may be null)",
+                "slots::Taken.note (may be absent)",
+                "slots::Taken.ref",
+                "slots::Work(given_up)",
+                "slots::Work(start).item",
+                "slots::Work(stop): hold::Hold",
+                "slots::Work.kind = given_up",
+                "slots::Work.kind = start",
+                "slots::Work.kind = stop",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_answer_that_no_type_describes_is_refused_rather_than_left_out() {
+        let text = r#"fn health() -> Response { reply(OK, &serde_json::json!({ "ok": true })) }"#;
+        let refused = answers(&Source::of_files(&[(ROUTES, text)]), WITHIN);
+        assert!(matches!(refused, Err(SurfaceError::Unread(_))));
+    }
+}

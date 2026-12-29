@@ -70,9 +70,11 @@ npm --prefix web run e2e
 - `cargo xtask layers` holds each crate to its row in `xtask/layers.toml`, which names the crates of the workspace it is
   built from. A new edge between two crates is a new name in a row, so it is seen in the review.
 - `cargo xtask surface --check` compares the code with `docs/surface.txt`: the keys of `run.toml` and of a pipeline's
-  file, the routes of the API and the codes of its refusals. When it fails, read the lines it names. A line that goes
-  away, or a key that becomes required, breaks a file or a program somebody has. Then run `cargo xtask surface` and commit
-  the file with the change.
+  file, the routes of the API with the keys each takes, the keys of its answers and the codes of its refusals, the tools
+  of agents with their inputs, and the exit statuses of `yw`. When it fails, read the lines it names. A line that goes
+  away, a key that becomes required, or a key of an answer that may now be absent or null, breaks a file or a program
+  somebody has. Then run `cargo xtask surface` and commit the file with the change. An answer of a route is a type that
+  derives `Serialize`: the check refuses `json!` in the routes, whose keys it cannot read.
 - `yw ratchet` refuses a change that raises a count of `.yw-ratchet.toml`, by the rules of the commit the change starts
   from. See [Keep a count from growing](docs/ratchet.md).
 - `tests/e2e/` runs the built `yw-server` and `yw` as separate processes on an ephemeral port with a temporary database

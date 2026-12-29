@@ -49,9 +49,15 @@ pub mod word_pictures;
 pub mod worktrees;
 
 use axum::Json;
-use serde_json::{Value, json};
+use serde::Serialize;
+
+/// The answer of `GET /health`.
+#[derive(Serialize)]
+pub struct HealthAnswer {
+    ok: bool,
+}
 
 /// `GET /health`: the process answers. It reads nothing and needs no token.
-pub async fn health() -> Json<Value> {
-    Json(json!({ "ok": true }))
+pub async fn health() -> Json<HealthAnswer> {
+    Json(HealthAnswer { ok: true })
 }
