@@ -12,6 +12,7 @@ use time::Duration;
 
 use yw_domain::run::agents::AgentWord;
 use yw_domain::run::questions::Questions;
+use yw_domain::run::sessions::SessionContext;
 use yw_domain::run::tools::{AgentVariable, ToolServer};
 
 use crate::limits::Money;
@@ -345,6 +346,10 @@ pub struct Answer {
     pub cost: Option<Money>,
     /// The command's input and output tokens, with cached input included once.
     pub tokens: Option<u64>,
+    /// How large its session is once the command ended; none when the program does not say.
+    pub context: Option<SessionContext>,
+    /// How many times the program shortened the session during the command to make room.
+    pub shortened: u32,
     /// What it said.
     pub said: Said,
 }

@@ -1,4 +1,5 @@
 use serde_json::json;
+use yw_run::step::Refusal;
 
 use super::*;
 
@@ -292,4 +293,162 @@ fn a_line_nothing_here_understands_tells_of_nothing() {
     ] {
         assert_eq!(read(line), [], "{line}");
     }
+}
+
+/// The line that says that the call `id` was refused.
+fn denied(id: &str, reason: &str) -> String {
+    json!({
+        "type": "system",
+        "subtype": "permission_denied",
+        "tool_use_id": id,
+        "decision_reason_type": reason,
+    })
+    .to_string()
+}
+
+fn refusals(steps: Vec<ToldStep>) -> Vec<Refusal> {
+    let refused = |step: ToldStep| match step.body {
+        RunStepBody::Answered { refused, .. } => refused,
+        _ => None,
+    };
+    steps.into_iter().filter_map(refused).collect()
+}
+
+#[test]
+fn a_refused_call_tells_whether_a_person_can_allow_it() {
+    // One command waited for a permission nobody could give, and two calls failed by themselves.
+    assert_eq!(refusals(recorded()), [Refusal::CanAllow]);
+
+    let hook = "PreToolUse:Edit hook error: The area billing is held by bob.";
+    for (reason, tool, input, said, expected) in [
+        // Another shell's commands are not the ones an agent is given.
+        (
+            Some("asyncAgent"),
+            "PowerShell",
+            json!({ "command": "Get-Date" }),
+            "It requires approval.",
+            Refusal::Unknown,
+        ),
+        (
+            Some("asyncAgent"),
+            "Bash",
+            json!({ "command": "gh pr view 7" }),
+            "It requires approval.",
+            Refusal::Unknown,
+        ),
+        (
+            Some("rule"),
+            "Bash",
+            json!({ "command": "git -C web push" }),
+            "It has been denied.",
+            Refusal::Never,
+        ),
+        (
+            Some("subcommandResults"),
+            "Bash",
+            json!({ "command": "(cd web && git push)" }),
+            "It has been denied.",
+            Refusal::Never,
+        ),
+        (
+            Some("rule"),
+            "Bash",
+            json!({ "command": "gh pr create" }),
+            "It has been denied.",
+            Refusal::Never,
+        ),
+        (
+            Some("rule"),
+            "Bash",
+            json!({ "command": "git stash && echo push" }),
+            "It has been denied.",
+            Refusal::Unknown,
+        ),
+        (
+            Some("weather"),
+            "Bash",
+            json!({ "command": "curl --version" }),
+            "It has been denied.",
+            Refusal::Unknown,
+        ),
+        (
+            None,
+            "Edit",
+            json!({ "file_path": "/work/widgets/fee.py" }),
+            hook,
+            Refusal::Unknown,
+        ),
+    ] {
+        // A helper is refused as its agent is.
+        let helper = Some("t-1");
+        let lines = [
+            Some(call(helper, "t-2", tool, &input)),
+            reason.map(|reason| denied("t-2", reason)),
+            Some(result(helper, "t-2", true, said)),
+        ];
+        let lines: Vec<String> = lines.into_iter().flatten().collect();
+        let steps = read(&lines.join("\n"));
+        assert_eq!(refusals(steps), [expected], "{reason:?} {tool} {input}");
+    }
+    let of_no_reason = json!({
+        "type": "system", "subtype": "permission_denied", "tool_use_id": "t-1",
+    });
+    let steps = read(&format!(
+        "{}\n{of_no_reason}\n{}",
+        call(None, "t-1", "Bash", &json!({ "command": "curl --version" })),
+        result(None, "t-1", true, "It has been denied.")
+    ));
+    assert_eq!(refusals(steps), [Refusal::Unknown]);
+}
+
+#[test]
+fn a_shortened_conversation_is_told_as_a_call_of_the_program() {
+    let steps = read(include_str!("../../unattended/shortened.jsonl"));
+    let call = StepId::parse("00000000-0000-4000-8000-000000000003").unwrap();
+    let told = |body| ToldStep { agent: None, body };
+    let words = "It held about 23838 tokens and now holds about 4991.";
+    assert_eq!(
+        steps,
+        [
+            told(RunStepBody::Called {
+                call: call.clone(),
+                tool: StepLine::parse("Claude Code").unwrap(),
+                does: ToolKind::Other,
+                title: StepLine::parse("Shortened the conversation to make room").unwrap(),
+                input: None,
+            }),
+            told(RunStepBody::Answered {
+                call,
+                failed: false,
+                exit: None,
+                refused: None,
+                output: StepText::of(words),
+            }),
+        ]
+    );
+}
+
+#[test]
+fn a_shortened_conversation_tells_only_the_sizes_the_program_named() {
+    let line = |id: &str, sizes: Value| {
+        json!({
+            "type": "system", "subtype": "compact_boundary", "uuid": id, "compact_metadata": sizes,
+        })
+        .to_string()
+    };
+    for (sizes, words) in [
+        (
+            json!({ "pre_tokens": 23838 }),
+            "It held about 23838 tokens.",
+        ),
+        (json!({}), "The program did not say how much it held."),
+    ] {
+        let steps = read(&line("u-1", sizes));
+        let Some(RunStepBody::Answered { output, .. }) = steps.last().map(|step| &step.body) else {
+            panic!("{steps:?}")
+        };
+        assert_eq!(output.start(), words);
+    }
+    // No call can be named by it.
+    assert_eq!(read(&line("", json!({}))), []);
 }

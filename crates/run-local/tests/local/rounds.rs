@@ -177,6 +177,8 @@ impl AgentProgram for Scripted {
             }),
             cost: Some(Money::from_micros(1000)),
             tokens: None,
+            context: None,
+            shortened: 0,
             said,
         }
     }

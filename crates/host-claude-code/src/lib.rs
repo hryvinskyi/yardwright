@@ -53,8 +53,10 @@
 //! block, so no reply uses it.
 
 pub mod channel;
+mod closing;
 mod event;
 mod input;
+mod refusals;
 mod reply;
 mod steps;
 mod unattended;

@@ -28,3 +28,7 @@ A run ended by `SIGTERM` prints nothing and exits with 143. One that prints its 
 `dump.py`, which prints 142,890 bytes. The agent was asked to run the check, start a helper that reads the code, print the
 dump, fix the sum and write a note. Beside what is said above, the lines of the person's own hooks and of rate limits are
 taken out, the first line keeps only the fields that say what was started, and signatures are replaced.
+
+`shortened.jsonl` is what Claude Code 2.1.358 prints, a line for each event, when a session of 23,838 tokens is gone on
+with by the command `/compact`. The lines of its status and of rate limits are taken out, and so are the ones with the summary
+of the conversation. The other lines keep only the fields that say what was started, what was shortened and what it cost.

@@ -6,7 +6,11 @@
 //! closing answer is none either.
 //!
 //! The first line tells how each tool server stands. One that the agent was given and that did not
-//! connect is told as a call that failed, since the program goes on without it and says no more.
+//! connect is told as a call that failed, since the program goes on without it and says no more. That
+//! the program shortened the conversation is told as a call of its own too.
+//!
+//! A call that was not permitted has a line that says so before its answer, unless a hook refused it:
+//! then only the answer tells.
 
 use std::collections::HashMap;
 use std::mem;
@@ -16,11 +20,14 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use yw_run::step::{
-    FileChange, HelperEnd, Plan, PlanEntry, PlanState, RunStepBody, StepId, StepLine, StepText,
-    ToolKind,
+    FileChange, HelperEnd, Plan, PlanEntry, PlanState, Refusal, RunStepBody, StepId, StepLine,
+    StepText, ToolKind,
 };
 use yw_run::tools::{ToolServer, ToolServerName};
-use yw_run::{StepReader, ToldStep};
+use yw_run::{AgentKind, StepReader, ToldStep};
+
+use crate::ClaudeCode;
+use crate::refusals::{Reason, refusal};
 
 #[cfg(test)]
 mod tests;
@@ -105,6 +112,16 @@ enum Notice {
         #[serde(default)]
         summary: String,
     },
+    /// The conversation was shortened to make room.
+    CompactBoundary {
+        uuid: StepId,
+        #[serde(default)]
+        compact_metadata: Value,
+    },
+    PermissionDenied {
+        tool_use_id: StepId,
+        decision_reason_type: Option<Reason>,
+    },
     #[serde(other)]
     Other,
 }
@@ -160,6 +177,8 @@ struct Call {
     agent: Option<StepId>,
     name: String,
     input: Value,
+    /// Why the program said that it is refused.
+    denied: Option<Reason>,
 }
 
 impl Call {
@@ -167,11 +186,23 @@ impl Call {
     fn tool(&self) -> Option<&'static Tool> {
         TOOLS.iter().find(|tool| tool.name == self.name)
     }
+
+    /// What is known of its refusal; `None` when it was not refused. `failure` is what the agent was
+    /// told when it failed. A refusal by a hook does not say whose hook it was.
+    fn refused(&self, failure: Option<&str>) -> Option<Refusal> {
+        if let Some(reason) = self.denied {
+            let command = text_of(&self.input, "command");
+            return Some(refusal(reason, &self.name, command));
+        }
+        let by_hook = format!("PreToolUse:{} hook error: ", self.name);
+        failure?.starts_with(&by_hook).then_some(Refusal::Unknown)
+    }
 }
 
 /// How a call ended.
 struct Ended {
     failed: bool,
+    refused: Option<Refusal>,
     content: String,
     /// What the program knows of it beside what it told the agent; not printed for a helper's call.
     result: Value,
@@ -275,6 +306,22 @@ impl Steps {
                     }),
                 ),
             },
+            Notice::CompactBoundary {
+                uuid,
+                compact_metadata,
+            } => {
+                let steps = shortened(uuid, &compact_metadata).into_iter().flatten();
+                steps.map(|body| ToldStep { agent: None, body }).collect()
+            }
+            Notice::PermissionDenied {
+                tool_use_id,
+                decision_reason_type,
+            } => {
+                if let Some(call) = self.calls.get_mut(&tool_use_id) {
+                    call.denied = Some(decision_reason_type.unwrap_or(Reason::Other));
+                }
+                Vec::new()
+            }
             Notice::TaskStarted { .. } | Notice::Other => Vec::new(),
         }
     }
@@ -304,6 +351,7 @@ impl Steps {
                         agent: agent.clone(),
                         name,
                         input,
+                        denied: None,
                     };
                     let step = self.called(&id, &call);
                     self.calls.insert(id, call);
@@ -376,9 +424,12 @@ impl Steps {
             let Some(call) = self.calls.remove(&id) else {
                 continue;
             };
+            let failed = is_error == Some(true);
+            let content = words(&content);
             let ended = Ended {
-                failed: is_error == Some(true),
-                content: words(&content),
+                failed,
+                refused: call.refused(failed.then_some(&content)),
+                content,
                 result: tool_use_result.clone(),
                 meta: tool_result_meta.clone(),
             };
@@ -474,21 +525,47 @@ pub(crate) fn tools_of(server: &ToolServerName) -> String {
 fn unreached(server: &ToolServerName) -> Option<[RunStepBody; 2]> {
     let tool = tools_of(server);
     let call = StepId::parse(&tool).ok()?;
+    let title = format!("Connect the tool server {server}");
+    let output = "The tool server did not connect. The agent works on without its tools.";
+    done_by_itself(call, &tool, &title, true, output)
+}
+
+/// The call and its answer that tell that the program shortened the conversation, with the `sizes` it
+/// names. It may leave out how much is left.
+fn shortened(call: StepId, sizes: &Value) -> Option<[RunStepBody; 2]> {
+    let size = |field: &str| sizes.get(field).and_then(Value::as_u64);
+    let output = match (size("pre_tokens"), size("post_tokens")) {
+        (Some(before), Some(after)) => {
+            format!("It held about {before} tokens and now holds about {after}.")
+        }
+        (Some(before), None) => format!("It held about {before} tokens."),
+        (None, _) => "The program did not say how much it held.".to_owned(),
+    };
+    let title = "Shortened the conversation to make room";
+    done_by_itself(call, ClaudeCode.name(), title, false, &output)
+}
+
+/// Something the program did without its agent, as a call of `tool` and its answer.
+fn done_by_itself(
+    call: StepId,
+    tool: &str,
+    title: &str,
+    failed: bool,
+    output: &str,
+) -> Option<[RunStepBody; 2]> {
     let called = RunStepBody::Called {
         call: call.clone(),
-        tool: StepLine::of(&tool)?,
+        tool: StepLine::of(tool)?,
         does: ToolKind::Other,
-        title: StepLine::of(&format!("Connect the tool server {server}"))?,
+        title: StepLine::of(title)?,
         input: None,
     };
     let answered = RunStepBody::Answered {
         call,
-        failed: true,
+        failed,
         exit: None,
         refused: None,
-        output: StepText::of(
-            "The tool server did not connect. The agent works on without its tools.",
-        ),
+        output: StepText::of(output),
     };
     Some([called, answered])
 }
@@ -565,7 +642,7 @@ fn answer(id: StepId, call: &Call, ended: &Ended) -> RunStepBody {
         call: id,
         failed: ended.failed,
         exit,
-        refused: None,
+        refused: ended.refused,
         output,
     }
 }

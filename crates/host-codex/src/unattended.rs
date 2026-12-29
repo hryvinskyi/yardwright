@@ -215,6 +215,8 @@ impl AgentProgram for Codex {
                 .map(|id| AgentSession { id, cost: None }),
             cost: None,
             tokens: told.tokens,
+            context: None,
+            shortened: 0,
             said: said(order, exit, told),
         }
     }
@@ -347,6 +349,9 @@ mod tests {
             matches!(answer.said, Said::Done(report) if report.summary.starts_with("Fixed `add()`"))
         );
         assert_eq!(answer.cost, None);
+        // It counts the tokens of the command, which say nothing of how large the session is.
+        assert!(answer.tokens.is_some());
+        assert_eq!((answer.context, answer.shortened), (None, 0));
         assert_eq!(
             answer.session,
             Some(AgentSession {

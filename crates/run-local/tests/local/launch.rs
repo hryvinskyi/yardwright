@@ -59,6 +59,8 @@ impl AgentProgram for Script {
             session: None,
             cost: None,
             tokens: None,
+            context: None,
+            shortened: 0,
             said: if exit.success {
                 Said::Done(Report {
                     summary: exit.stdout.clone(),

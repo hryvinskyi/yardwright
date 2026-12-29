@@ -196,6 +196,8 @@ mod tests {
                 session: None,
                 cost: None,
                 tokens: None,
+                context: None,
+                shortened: 0,
                 said: Said::Done(yw_run::Report::default()),
             }
         }
