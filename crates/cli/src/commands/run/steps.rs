@@ -101,15 +101,15 @@ impl StepLog {
     }
 
     /// Writes what the run came to since it was `before`. The program of the agent that worked until
-    /// then is over, and the helpers it left at work are over with it, in the session they worked in.
-    /// What is told from here on belongs to the session the run works in `now`.
+    /// then is over once the run has something to tell or goes on in another session, and the helpers it
+    /// left at work are over with it, in the session they worked in. What is told from here on belongs to
+    /// the session the run works in `now`.
     pub fn follow(&self, before: Option<&Record>, now: &Record) {
         let own = own_steps(before, now);
-        if !own.is_empty() {
+        let session = session_of(now);
+        if !own.is_empty() || before.is_some_and(|before| session_of(before) != session) {
             self.add(self.helpers_left());
         }
-        let sessions = now.progress.sessions.as_ref();
-        let session = sessions.map_or(SessionNumber::FIRST, RunSessions::current);
         match &mut *self.held() {
             Held::No => {}
             Held::Unopened(written) => *written = Some(session),
@@ -235,6 +235,12 @@ impl StepLog {
     fn held(&self) -> MutexGuard<'_, Held> {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// The session that the run of `record` works in.
+fn session_of(record: &Record) -> SessionNumber {
+    let sessions = record.progress.sessions.as_ref();
+    sessions.map_or(SessionNumber::FIRST, RunSessions::current)
 }
 
 impl StepSink for StepLog {
@@ -513,13 +519,19 @@ mod tests {
 
     #[test]
     fn a_helper_ends_in_the_session_it_was_left_in_when_its_run_goes_on_in_another() {
-        let dir = TempDir::new().unwrap();
-        let log = held(&dir, &[]);
-        log.told(helper("h-1"));
-        let before = in_session(record(vec![], true), 1, 40);
-        let now = in_session(record(vec![Step::Implemented], true), 2, 40);
-        log.follow(Some(&before), &now);
-        assert_eq!(sessions(&log, 1), [None, Some(2)]);
+        // Whether the run itself has something to tell by then or not.
+        for (came_to, ended) in [
+            (vec![Step::Implemented], &[None, Some(2)][..]),
+            (vec![], &[None]),
+        ] {
+            let dir = TempDir::new().unwrap();
+            let log = held(&dir, &[]);
+            log.told(helper("h-1"));
+            let before = in_session(record(vec![], true), 1, 40);
+            let now = in_session(record(came_to, true), 2, 40);
+            log.follow(Some(&before), &now);
+            assert_eq!(sessions(&log, 1), ended);
+        }
     }
 
     #[test]

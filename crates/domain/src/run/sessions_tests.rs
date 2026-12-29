@@ -66,6 +66,35 @@ fn a_session_travels_with_its_agent_and_without_what_nobody_told_of_it() {
 }
 
 #[test]
+fn the_next_session_is_numbered_one_higher_and_worked_in_and_the_last_a_run_may_have_is_followed_by_none()
+ {
+    let mut sessions = RunSessions::begun(None, agent(None), at(0));
+    let fast = ProfileName::parse("fast").unwrap();
+    let large = agent(Some("one-large"));
+    sessions
+        .begin_next(Some(fast.clone()), large.clone(), at(60))
+        .unwrap();
+    let second = RunSession {
+        number: SessionNumber::new(2).unwrap(),
+        agents: Some(fast),
+        agent: large,
+        began_at: at(60),
+        context: None,
+        shortened: 0,
+    };
+    assert_eq!(sessions.current(), second.number);
+    assert_eq!(sessions.all().len(), 2);
+    assert_eq!(sessions.all().last(), Some(&second));
+
+    while !sessions.are_full() {
+        sessions.begin_next(None, agent(None), at(60)).unwrap();
+    }
+    let full = sessions.clone();
+    assert!(sessions.begin_next(None, agent(None), at(60)).is_err());
+    assert_eq!(sessions, full);
+}
+
+#[test]
 fn sessions_are_numbered_from_1_to_100_with_none_missing_and_the_current_one_among_them() {
     let read = |current: u32, numbers: &[u32]| {
         let session = |number| serde_json::json!({ "number": number, "program": "Agent One", "began_at": "2026-03-01T10:00:00Z" });

@@ -9,13 +9,13 @@ const PLAN: &str = "Skip refunds of zero in refund.rs.";
 const RULE: &str = "Only refunds of exactly zero.";
 
 /// The branch of a script that closes the turn with `summary` and nothing else.
-fn says(summary: &str) -> String {
+pub(super) fn says(summary: &str) -> String {
     format!(
         r#"printf '%s\n' '{{"title":"T","why":"W","changes":["C"],"summary":"{summary}","assumptions":[],"questions":[],"reply":"No network."}}'"#
     )
 }
 
-fn answers(instructions: &str) -> Does {
+pub(super) fn answers(instructions: &str) -> Does {
     Does::Answer {
         instructions: instructions.to_owned(),
     }

@@ -151,8 +151,11 @@ pub(super) async fn take_up(
                     connection,
                     journal,
                     &record.progress.run,
-                    place,
-                    brings,
+                    TakenUp {
+                        place,
+                        said: waits,
+                        brings,
+                    },
                     stop,
                 )
                 .await
@@ -228,27 +231,22 @@ fn coming(
     })
 }
 
-/// The work there is for the agent at `place`, with what its person says now and what it `brings` into
-/// the branch before; none when there is nothing to do.
+/// `up`, whose words are those its person was seen to have said, with what they say now in their
+/// place; none when there is nothing to do.
 async fn work_for(
     connection: &Connection,
     journal: &Journal,
     run: &Run,
-    place: yw_run::Workplace,
-    brings: Option<Bringing>,
+    up: TakenUp,
     stop: &AtomicBool,
 ) -> Result<Option<TakenUp>, Failure> {
-    let said = take(connection, journal, run, stop).await?;
+    let said = take(connection, journal, run, up.said, stop).await?;
     // Stopped, it may lack a picture of what was said, which waits on.
     if stop.load(Ordering::Relaxed) {
         return Ok(None);
     }
-    let is_work = said.is_some() || !run.told().is_empty() || has_base(brings.as_ref());
-    Ok(is_work.then_some(TakenUp {
-        place,
-        said,
-        brings,
-    }))
+    let is_work = said.is_some() || !run.told().is_empty() || has_base(up.brings.as_ref());
+    Ok(is_work.then_some(TakenUp { said, ..up }))
 }
 
 /// Gives the pull request back to its person as it was last published when work on it ended there.

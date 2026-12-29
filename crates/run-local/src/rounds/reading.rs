@@ -32,8 +32,10 @@ impl Rounds<'_> {
             Err(error) => return (tree_failure(error), Spent::default()),
         };
         let word_pictures = self.word_pictures_at_hand(run);
+        let changed = self.files_to_hand_over(run, place);
         let given = Given {
             word_pictures: Some(&word_pictures),
+            handing_over: progress.handing_over(changed.as_deref()),
             ..run.given()
         };
         let prompt = implementer_prompt(item, assignment, &[], given);

@@ -32,7 +32,11 @@ impl Rounds<'_> {
             return (tree_failure(error), Spent::default());
         }
         let commands = self.agent_commands(run);
-        let fills = assignment == Assignment::Item && self.settings.pull_request.template;
+        let changed = self.files_to_hand_over(run, place);
+        let handing_over = progress.handing_over(changed.as_deref());
+        // Only the first work of a session reads the template, and what follows goes on with that text.
+        let begins = assignment == Assignment::Item || handing_over.is_some();
+        let fills = begins && self.settings.pull_request.template;
         let own = self.settings.own_template.as_ref();
         let of_repository = if fills && own.is_none() {
             match pull_request_template(self.trees.checkout(), &place.base) {
@@ -46,10 +50,6 @@ impl Rounds<'_> {
             .filter(|_| fills)
             .map(|own| Template::OfPerson(own.as_str()))
             .or_else(|| of_repository.as_deref().map(Template::OfRepository));
-        // Only the first round reads the template, and the rounds after it go on with that text.
-        if assignment == Assignment::Item {
-            progress.by_template = Some(template.is_some());
-        }
         let views = self.view_names();
         // Work that begins, or goes on with a new step, has nothing of its own to look at yet.
         let pictures = match assignment {
@@ -74,9 +74,13 @@ impl Rounds<'_> {
                 views: &views,
                 pictures: pictures.as_ref(),
                 word_pictures: Some(&word_pictures),
+                handing_over,
                 ..run.given()
             },
         );
+        if begins {
+            progress.by_template = Some(template.is_some());
+        }
         let prompt = if run.was_cut_off() {
             after_a_cut(&prompt)
         } else {

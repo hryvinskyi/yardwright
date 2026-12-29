@@ -4,8 +4,10 @@
 use std::collections::BTreeSet;
 
 use yw_domain::run::listener::RunMachine;
+use yw_domain::run::sessions::RunSessions;
 use yw_domain::run::spending::{Amount, Measure, RunSpending};
 use yw_domain::run::{ChecksTally, RunItem, RunItems, RunReason, RunReport, RunStanding};
+use yw_run_local::wishes_done;
 
 use super::super::journal::record::Record;
 use super::super::journal::{Journal, LastReport, ReportFate};
@@ -100,7 +102,18 @@ pub(super) fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) ->
         spending: Some(spending(record)),
         story: record.published_story(),
         pipeline: run.place_in_pipeline(),
-        sessions: record.progress.sessions.clone(),
+        sessions: sessions(record),
+    })
+}
+
+/// The sessions of the run, with what its person may ask of this yw together with their words: nothing
+/// more once the run is over.
+fn sessions(record: &Record) -> Option<RunSessions> {
+    let sessions = record.progress.sessions.clone()?;
+    Some(if record.known_state().is_over() {
+        sessions
+    } else {
+        sessions.taking(wishes_done())
     })
 }
 
@@ -145,6 +158,7 @@ mod tests {
     use yw_domain::ids::ItemId;
     use yw_domain::report::MachineId;
     use yw_domain::run::RunState;
+    use yw_domain::run::wishes::WishKind;
     use yw_run::{Failure, Money, RunKey, Spent, Step};
 
     use crate::commands::run::journal::record::tests::{attempt, found};
@@ -271,6 +285,16 @@ mod tests {
         let told = news(None, &over, None).unwrap();
         assert_eq!(told.report.sessions, None);
         assert!(news(Some(&told), &over, None).is_none());
+    }
+
+    #[test]
+    fn a_run_that_goes_on_says_which_wishes_this_yw_does_and_one_that_is_over_says_none() {
+        let broken = Step::Failed(Failure::Broken("the disk is full".to_owned()));
+        for (steps, does) in [(vec![], &[WishKind::NewSession][..]), (vec![broken], &[])] {
+            let record = in_session(record(steps, true), 2, 40);
+            let sessions = report(&record, 1, None).unwrap().sessions.unwrap();
+            assert_eq!(*sessions.takes(), does.iter().copied().collect());
+        }
     }
 
     #[test]

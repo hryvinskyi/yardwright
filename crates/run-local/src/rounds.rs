@@ -5,11 +5,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, io};
 
-use time::OffsetDateTime;
-
 use yw_domain::commit::CommitSha;
 use yw_domain::item::SendingKey;
-use yw_run::sessions::RunSessions;
 use yw_run::{ItemBrief, Run, Spent, State, Step, Workplace};
 
 use crate::checks::Checker;
@@ -36,6 +33,7 @@ mod reading;
 mod records;
 mod required;
 mod reviewing;
+mod sessions;
 
 use ends::{agent_commit, apply, limit, tree_failure};
 pub use named::CaptionedView;
@@ -44,6 +42,7 @@ pub use records::{cleaning_records, opening_records};
 use records::{records_of, step_place};
 use required::RequiredChecks;
 pub use required::before_publication;
+pub use sessions::wishes_done;
 
 /// The file yw's hooks leave in a run's records once they ran for it: a program that skips them
 /// says nothing of it, so a run looks for the sign.
@@ -154,15 +153,7 @@ impl Rounds<'_> {
                     run: apply(&progress.run, limit(reached), Spent::default()),
                     ..progress
                 }
-            } else if let Some(said) = next_words(self.words, &progress.run) {
-                // Asking takes a while. Stopped meanwhile, the run leaves the words where they wait.
-                if self.stop.load(Ordering::Relaxed) {
-                    continue;
-                }
-                let key = said.key.clone();
-                progress.run = apply(&progress.run, Step::Told(said), Spent::default());
-                checkpoint(&progress, None)?;
-                self.words.written_down(&key);
+            } else if self.hears_words(&mut progress, &mut |progress| checkpoint(progress, None))? {
                 continue;
             } else if let Some(step) = self.refresh_evidence(&progress.run) {
                 Progress {
@@ -215,7 +206,7 @@ impl Rounds<'_> {
                         | Stage::Cleanup => None,
                     },
                 );
-                self.begin_first_session(&mut progress);
+                self.begin_session(&mut progress);
                 if progress.run.state().is_an_agents() {
                     progress.run.mark_agent_in_flight();
                 }
@@ -242,18 +233,24 @@ impl Rounds<'_> {
         Ok(progress)
     }
 
-    /// Notes the session that the implementer is about to begin, or to go on with where nobody noted
-    /// it yet. An agent whose names cannot be told has none that others are told of.
-    fn begin_first_session(&self, progress: &mut Progress) {
-        if progress.sessions.is_none() && matches!(progress.run.state(), State::Implementing(_)) {
-            let agent = self
-                .settings
-                .implementer_profile
-                .agent_in(self.implementer.program);
-            let agents = self.settings.profile.clone();
-            progress.sessions =
-                agent.map(|agent| RunSessions::begun(agents, agent, OffsetDateTime::now_utc()));
+    /// Has the run hear what its person said since, and `save` it with that. Whether anything was said:
+    /// what the run does next may be other work then, or none.
+    fn hears_words(
+        &self,
+        progress: &mut Progress,
+        save: &mut dyn FnMut(&Progress) -> io::Result<()>,
+    ) -> io::Result<bool> {
+        let Some(said) = next_words(self.words, &progress.run) else {
+            return Ok(false);
+        };
+        // Asking takes a while. Stopped meanwhile, the run leaves the words where they wait.
+        if !self.stop.load(Ordering::Relaxed) {
+            let key = said.key.clone();
+            progress.run = apply(&progress.run, Step::Told(said), Spent::default());
+            save(progress)?;
+            self.words.written_down(&key);
         }
+        Ok(true)
     }
 
     fn refresh_evidence(&self, run: &Run) -> Option<Step> {

@@ -43,6 +43,9 @@ mod round_evidence;
 #[path = "round_merges.rs"]
 mod round_merges;
 
+#[path = "round_sessions.rs"]
+mod round_sessions;
+
 #[path = "round_steps.rs"]
 mod round_steps;
 
@@ -244,10 +247,8 @@ impl Desk {
 
     fn says_with(&self, state: State, text: &str, pictures: WordPictures) {
         let said = SaidToRun {
-            key: SendingKey::parse("w-1").unwrap(),
-            text: RunWords::parse(text).unwrap(),
             pictures,
-            wish: None,
+            ..words(text)
         };
         self.says.replace(Some((state, said)));
     }
@@ -262,6 +263,16 @@ impl Desk {
         } else {
             self.waits.replace(says.take().map(|(_, said)| said));
         }
+    }
+}
+
+/// `text` as its person says it, with nothing beside it.
+fn words(text: &str) -> SaidToRun {
+    SaidToRun {
+        key: SendingKey::parse("w-1").unwrap(),
+        text: RunWords::parse(text).unwrap(),
+        pictures: WordPictures::default(),
+        wish: None,
     }
 }
 
@@ -658,12 +669,7 @@ fn a_question_on_a_published_run_is_answered_in_a_tree_made_ready_again_and_chan
     let head = CommitSha::parse(&git(&factory.tree(), &["rev-parse", "HEAD"])).unwrap();
     factory.began_at = Some(head);
     let place = progress.run.workplace().unwrap().clone();
-    let why = SaidToRun {
-        key: SendingKey::parse("w-1").unwrap(),
-        text: RunWords::parse("Why is the button gone?").unwrap(),
-        pictures: WordPictures::default(),
-        wish: None,
-    };
+    let why = words("Why is the button gone?");
     progress.run = progress
         .run
         .after(

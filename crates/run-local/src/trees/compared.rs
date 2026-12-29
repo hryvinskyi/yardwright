@@ -1,9 +1,13 @@
 //! Two states of a tree compared by git, path by path.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::TreeError;
-use super::kept_out::listed;
+use yw_domain::commit::CommitSha;
+use yw_run::Workplace;
+
+use super::kept_out::{in_words, listed, untracked};
+use super::{TreeError, Trees};
 
 /// What one state has at a path: a mode and an id, both zeros where it has nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,4 +66,29 @@ pub(super) fn changes(
         });
     }
     Ok(changes)
+}
+
+impl Trees {
+    /// The paths of all that the work at `place` changed since the commit it goes from: until the commit
+    /// `until`, or until what stands in the tree now. A new file counts there also before a commit holds
+    /// it, unless git ignores it. A file that moved has both its paths.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot say.
+    pub(crate) fn changed_files(
+        &self,
+        place: &Workplace,
+        until: Option<&CommitSha>,
+    ) -> Result<Vec<String>, TreeError> {
+        let named = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff"];
+        let mut compare = named.to_vec();
+        compare.push(place.base.as_str());
+        compare.extend(until.map(CommitSha::as_str));
+        compare.push("--");
+        let mut files = BTreeSet::from_iter(listed(&place.tree, "diff", &compare)?);
+        if until.is_none() {
+            files.extend(untracked(&place.tree, &[])?);
+        }
+        Ok(files.iter().map(|file| in_words(file)).collect())
+    }
 }

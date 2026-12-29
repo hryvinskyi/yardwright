@@ -17,10 +17,10 @@ use yw_client::api::NewRunWords;
 use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::item::SendingKey;
 use yw_domain::run::RunKey;
-use yw_domain::run::wishes::{ChosenAgents, TakesWithWords, WishKind, WishKinds, WordsWish};
+use yw_domain::run::wishes::{ChosenAgents, TakesWithWords, WishKind, WordsWish};
 use yw_domain::run::words::{PictureKeys, RunWords, SaidToRun, WordPicture};
 use yw_run::Run;
-use yw_run_local::{WordPictureFiles, Words};
+use yw_run_local::{WordPictureFiles, Words, wishes_done};
 
 use self::pictures::ReadPictures;
 use super::binding::Binding;
@@ -31,6 +31,10 @@ use crate::failure::Failure;
 
 /// How long the run's work waits for the server to say whether anything was said.
 const PATIENCE: Duration = Duration::from_secs(5);
+
+/// How many times a run looks for words and finds that others took their place before it had them.
+/// Whoever goes on changing them longer than that is not done with them, and they wait.
+const MOST_LOOKS: usize = 5;
 
 /// What the member wants of the words their run hears.
 pub(super) enum Telling<'a> {
@@ -218,12 +222,12 @@ fn written(words: &str) -> Result<RunWords, Failure> {
     RunWords::parse(words).map_err(|error| Failure::config("invalid_words", format!("{error}.")))
 }
 
-/// What the run on this machine takes with words. It can do no wish: words that go with one wait, as it
-/// would otherwise work on them without it.
+/// What the run on this machine takes with words. Those that go with any other wish wait, as it would
+/// otherwise work on them without it.
 fn taken_here() -> TakesWithWords {
     TakesWithWords {
         pictures: true,
-        wishes: WishKinds::default(),
+        wishes: wishes_done(),
     }
 }
 
@@ -244,8 +248,9 @@ pub(super) async fn look(
     pictured(connection, journal, run, waits, stop).await
 }
 
-/// What waits for `run` and it does not know, which its member can no longer change. Its pictures are
-/// copied here, as [`look`] does.
+/// What waits for `run` and it does not know, which its member can no longer change: the words that
+/// [`look`] has `seen`, or those that wait in their place by now. Its pictures are copied here, as
+/// [`look`] does.
 ///
 /// # Errors
 /// As [`look`].
@@ -253,12 +258,28 @@ pub(super) async fn take(
     connection: &Connection,
     journal: &Journal,
     run: &Run,
+    mut seen: Option<SaidToRun>,
     stop: &AtomicBool,
 ) -> Result<Option<SaidToRun>, Failure> {
     let takes = taken_here();
-    let waits = connection.client.take_run_words(run.key(), &takes, None);
-    let waits = answered(connection, waits).await?;
-    pictured(connection, journal, run, waits, stop).await
+    for _ in 0..MOST_LOOKS {
+        let waits = match seen.take() {
+            Some(waits) => waits,
+            None => match look(connection, journal, run, stop).await? {
+                Some(waits) => waits,
+                None => return Ok(None),
+            },
+        };
+        let taken = connection
+            .client
+            .take_run_words(run.key(), &takes, Some(&waits.key));
+        let taken = answered(connection, taken).await?;
+        if taken.is_some() {
+            // A server that knows no keys gives what waits now, whatever was seen.
+            return pictured(connection, journal, run, taken, stop).await;
+        }
+    }
+    Ok(None)
 }
 
 /// `waits` with a copy of each of its pictures, unless `run` knows it already.
@@ -463,8 +484,11 @@ impl Asking {
         if !self.has_brought(&waits).await || self.is_over(until) {
             return Ok(None);
         }
-        // They may have said something else meanwhile.
-        let taken = self.client.take_run_words(&self.run, &takes, None);
+        // They may have said something else meanwhile, which the next question finds. A server that
+        // knows no keys gives that at once.
+        let taken = self
+            .client
+            .take_run_words(&self.run, &takes, Some(&waits.key));
         let Some(taken) = within(taken).await? else {
             return Ok(None);
         };

@@ -128,7 +128,7 @@ fn a_run_that_a_newer_yw_wrote_down_is_neither_over_nor_at_rest_and_an_order_abo
     let mut desk = desk(state.path());
     let run = RunKey::parse("r-00000000000b").unwrap();
     let head = serde_json::json!({
-        "contract": 2, "run": run, "item": 42, "state": "stopped", "pipeline": "bug", "record": {},
+        "contract": 3, "run": run, "item": 42, "state": "stopped", "pipeline": "bug", "record": {},
     });
     let journal = state
         .path()

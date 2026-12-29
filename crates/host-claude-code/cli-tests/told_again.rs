@@ -580,6 +580,57 @@ fn what_waits_is_said_anew_or_taken_back_by_its_person_and_by_no_agent() {
 }
 
 #[test]
+fn words_said_instead_while_the_run_made_its_tree_are_worked_on_in_the_new_session_asked_for() {
+    let lab = watched("", "");
+    fs::write(lab.bin.join("replies-2"), "Both buttons stay.").unwrap();
+    let item = lab.item(99, "Skip refunds of zero");
+    let key = Lab::key(&lab.yw(&["run", &item]));
+    let pull = lab.item_json(&item)["claim"]["review"]["prs"].clone();
+    let tell = ["--json", "run", "tell", &key, "Keep the old button."];
+    let told = lab.yw(&[&tell[..], &["--new-session"]].concat());
+    assert!(told.status.success(), "{}", text(&told.stdout));
+    let told: serde_json::Value = serde_json::from_slice(&told.stdout).unwrap();
+    fs::write(
+        lab.bin.join("writes-2"),
+        "fn refund() { skip_zero(); keep_buttons() }\n",
+    )
+    .unwrap();
+    let page = lab.server.browser(&lab.alice).unwrap();
+    let words = format!("/ui/api/runs/{key}/words");
+    let instead = json!({"key": "w-2", "text": "Keep both buttons.", "instead_of": told["key"]});
+    lab.server
+        .meanwhile("GET", &format!("/v1/runs/{key}/words"), move || {
+            page.put(&words, &instead).unwrap();
+        });
+
+    resume(&lab, &key);
+    let args = fs::read_to_string(lab.bin.join("implement-args-2")).unwrap();
+    assert!(!args.contains("--resume"), "{args}");
+    let heard = prompt(&lab, 2);
+    assert!(
+        heard.contains("Keep both buttons.") && !heard.contains("Keep the old button."),
+        "{heard}"
+    );
+    assert!(heard.contains("Skipped refunds of zero."), "{heard}");
+    assert_eq!(lab.calls("implement"), 2);
+    assert_eq!(lab.item_json(&item)["claim"]["review"]["prs"], pull);
+    let shown = git(
+        &lab.remote(),
+        &["show", &format!("{}:refund.rs", published(&lab, &item))],
+    );
+    assert!(shown.contains("keep_buttons"), "{shown}");
+    let sessions = kept(&lab, &item, &key).sessions.unwrap();
+    assert_eq!((sessions.current().get(), sessions.all().len()), (2, 2));
+    let answered = RunStepBody::Said {
+        text: StepText::of("Both buttons stay."),
+        review: None,
+    };
+    let steps = lab.server.run_steps(&lab.alice, &key).unwrap();
+    let answered = steps.iter().find(|step| step.body == answered).unwrap();
+    assert_eq!(answered.session, Some(sessions.current()));
+}
+
+#[test]
 fn words_that_ask_for_what_this_yw_cannot_do_wait_and_are_not_worked_on_without_it() {
     let lab = watched("", "");
     let item = lab.item(98, "Skip refunds of zero");
@@ -604,8 +655,8 @@ fn words_that_ask_for_what_this_yw_cannot_do_wait_and_are_not_worked_on_without_
         .unwrap();
     let page = lab.server.browser(&lab.alice).unwrap();
     let of_run = format!("/ui/api/runs/{key}");
-    let wish = json!({"new_session": true});
-    let said = json!({"key": "w-1", "text": "Start over.", "wish": wish});
+    let wish = json!({"agents": {"profile": null}});
+    let said = json!({"key": "w-1", "text": "Go on.", "wish": wish});
     page.put(&format!("{of_run}/words"), &said).unwrap();
 
     assert!(resume(&lab, &key).contains("nothing to go on with"));

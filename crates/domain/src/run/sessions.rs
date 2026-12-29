@@ -142,6 +142,25 @@ pub struct RunSession {
     pub shortened: u32,
 }
 
+impl RunSession {
+    /// One that begins `at` this moment, of which its agent's program told nothing yet.
+    const fn begun(
+        number: SessionNumber,
+        agents: Option<ProfileName>,
+        agent: RunAgent,
+        at: OffsetDateTime,
+    ) -> Self {
+        Self {
+            number,
+            agents,
+            agent,
+            began_at: at,
+            context: None,
+            shortened: 0,
+        }
+    }
+}
+
 const fn is_never(times: &u32) -> bool {
     *times == 0
 }
@@ -216,19 +235,31 @@ impl RunSessions {
     /// Those of a run whose first session begins `at` this moment, with the `agent` that the profile
     /// `agents` names.
     pub fn begun(agents: Option<ProfileName>, agent: RunAgent, at: OffsetDateTime) -> Self {
+        let number = SessionNumber::FIRST;
         Self {
-            current: SessionNumber::FIRST,
-            list: vec![RunSession {
-                number: SessionNumber::FIRST,
-                agents,
-                agent,
-                began_at: at,
-                context: None,
-                shortened: 0,
-            }],
+            current: number,
+            list: vec![RunSession::begun(number, agents, agent, at)],
             takes: WishKinds::default(),
             put_off: None,
         }
+    }
+
+    /// Has the run go on in a new session, which begins `at` this moment with the `agent` that the
+    /// profile `agents` names. The ones before stay as they are.
+    ///
+    /// # Errors
+    /// [`SessionNumberError`] for a run that can have no more of them, whose sessions stay as they are.
+    pub fn begin_next(
+        &mut self,
+        agents: Option<ProfileName>,
+        agent: RunAgent,
+        at: OffsetDateTime,
+    ) -> Result<(), SessionNumberError> {
+        let last = self.list.last().map_or(0, |session| session.number.get());
+        let number = SessionNumber::new(last + 1)?;
+        self.list.push(RunSession::begun(number, agents, agent, at));
+        self.current = number;
+        Ok(())
     }
 
     /// These, on a machine that can do the wishes `takes` names.

@@ -58,7 +58,7 @@ pub use programs::{ProgramError, Programs, choose, choose_explicit, program_in};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
 pub use rounds::{
     CaptionedView, HOOKS_SEEN, Progress, Rounds, before_publication, cleaning_records,
-    opening_records,
+    opening_records, wishes_done,
 };
 pub use run_text::ChangeRefused;
 pub use settings::{
