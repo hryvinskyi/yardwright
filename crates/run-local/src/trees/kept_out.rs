@@ -13,8 +13,9 @@ use yw_domain::run::copied::{CopiedPath, CopiedPaths};
 use yw_run::Workplace;
 
 use super::brought_in::named;
-use super::copied::{UNFINISHED, shown};
+use super::copied::shown;
 use super::elsewhere::held_by;
+use super::placed::UNFINISHED;
 use super::{TreeError, Trees, answered, git, git_command, is_set, run};
 
 impl Trees {

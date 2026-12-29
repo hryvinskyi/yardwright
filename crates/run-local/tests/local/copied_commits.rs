@@ -607,15 +607,17 @@ fn what_stood_in_a_tree_is_not_noted_through_a_link_that_was_left_for_the_note()
 #[test]
 fn a_copying_notes_nothing_as_there_before_where_something_else_stands_at_the_name_of_the_note() {
     let mut wrong = Vec::new();
-    for (left, script, is_copied_before) in [
+    for (left, script, is_copied_before, stays) in [
         (
             "a link that leads nowhere, before the first copying",
             "ln -s nowhere",
+            false,
             false,
         ),
         (
             "a folder, between two copyings",
             "mkdir kept; echo 1 > kept/file; mv kept",
+            true,
             true,
         ),
     ] {
@@ -629,8 +631,13 @@ fn a_copying_notes_nothing_as_there_before_where_something_else_stands_at_the_na
         write(tree, "web/local.toml", "key = 1\n");
 
         copy_into(&bench, tree);
-        let noted = fs::symlink_metadata(gits_own.join(NOTE)).unwrap();
-        if !noted.is_file() {
+        let note = gits_own.join(NOTE);
+        let is_noted = fs::symlink_metadata(&note).unwrap().is_file();
+        if stays && !note.join("file").exists() {
+            wrong.push(format!(
+                "{left}: it was taken away, and nothing stood there until the note did"
+            ));
+        } else if !stays && !is_noted {
             wrong.push(format!("{left}: no file is at the name of the note"));
         }
         write(tree, "api/local.toml", "key = 1\n");

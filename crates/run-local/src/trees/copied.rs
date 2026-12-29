@@ -3,31 +3,26 @@
 //! An agent wrote the branch of the tree, and anything can stand in the checkout. So no link is
 //! followed in either, and what git would take into a commit is not copied.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::{OsStr, OsString};
+use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fmt;
-use std::fs::{self, File, Metadata, Permissions};
+use std::fs::{self, Metadata};
 use std::io;
-use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
-use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use nix::errno::Errno;
-use nix::fcntl::{AtFlags, OFlag, openat, renameat};
-use nix::sys::stat::{Mode, SFlag, fstat, fstatat, mkdirat};
-use nix::unistd::{UnlinkatFlags, unlinkat};
 use thiserror::Error;
 
 use yw_domain::run::copied::{CopiedPath, CopiedPaths, is_gits_own};
 use yw_domain::run::story::plain_line;
 
-use super::cleared::standing_at;
-use super::found_before::{Note, composed};
-use super::{TreeError, Trees, git, git_command};
-use crate::supervise::{CaptureError, capture_into};
+use super::found_before::Note;
+use super::known_to_git::Asking;
+use super::placed::{Placing, UNFINISHED};
+use super::{TreeError, Trees, git};
 
 const MIB: u64 = 1024 * 1024;
 
@@ -36,12 +31,6 @@ const LIMITS: Limits = Limits {
     files: 1000,
     bytes: 64 * MIB,
 };
-
-/// What a file is called in its folder while it is written.
-pub(super) const UNFINISHED: &str = ".yw-copying";
-
-/// How long git may take for one answer, when the run has longer.
-const PATIENCE: Duration = Duration::from_secs(120);
 
 /// How many files an error names.
 const MOST_NAMED: usize = 5;
@@ -173,9 +162,9 @@ impl Trees {
     /// those that the checkout's own folder or one on the way to the file keeps from the group or from
     /// the others. A file that is there already is replaced, and each appears whole or not at all. Before
     /// the first one is written, those are found that cannot be copied; `unfit` says what they mean for
-    /// the others. What stands in the tree and git does not track is noted first, unless something that is
-    /// no note stands at the note's name: [`Self::clear_copied`] leaves what the note names and git still
-    /// ignores.
+    /// the others. Before the first copying into a tree, what stands there and git does not track is noted,
+    /// unless something that is no note stands at the note's name: [`Self::clear_copied`] leaves what the
+    /// note names and git still ignores.
     ///
     /// # Errors
     /// [`CopyError`] when the tree did not get every file.
@@ -191,7 +180,7 @@ impl Trees {
         let Found { files, mut refused } = copying.look(paths, LIMITS)?;
         let files = copying.fit(files, &mut refused)?;
         if !files.is_empty() && (refused.is_empty() || unfit == Unfit::IsLeftOut) {
-            Note::take(tree, &copying)?;
+            Note::take(tree, &copying.git)?;
             refused.extend(copying.put_all(&files)?);
         }
         if refused.is_empty() {
@@ -226,13 +215,34 @@ pub(super) struct Found {
     pub(super) refused: Vec<NotCopied>,
 }
 
+/// The time that a copying is given, unless it is stopped before.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TimeGiven<'a> {
+    began: Instant,
+    time: Duration,
+    pub(super) stop: &'a AtomicBool,
+}
+
+impl TimeGiven<'_> {
+    /// The time that is left.
+    pub(super) fn goes_on(&self) -> Result<Duration, CopyError> {
+        if self.stop.load(Ordering::Relaxed) {
+            return Err(CopyError::Stopped);
+        }
+        let left = self.time.saturating_sub(self.began.elapsed());
+        if left.is_zero() {
+            return Err(CopyError::OutOfTime);
+        }
+        Ok(left)
+    }
+}
+
 /// One copying from a checkout into a tree.
 pub(super) struct Copying<'a> {
     checkout: &'a Path,
     tree: &'a Path,
-    began: Instant,
-    time: Duration,
-    stop: &'a AtomicBool,
+    time: TimeGiven<'a>,
+    git: Asking<'a>,
 }
 
 impl<'a> Copying<'a> {
@@ -242,25 +252,17 @@ impl<'a> Copying<'a> {
         time: Duration,
         stop: &'a AtomicBool,
     ) -> Self {
-        Self {
-            checkout,
-            tree,
+        let time = TimeGiven {
             began: Instant::now(),
             time,
             stop,
+        };
+        Self {
+            checkout,
+            tree,
+            time,
+            git: Asking { tree, time },
         }
-    }
-
-    /// The time that is left.
-    fn goes_on(&self) -> Result<Duration, CopyError> {
-        if self.stop.load(Ordering::Relaxed) {
-            return Err(CopyError::Stopped);
-        }
-        let left = self.time.saturating_sub(self.began.elapsed());
-        if left.is_zero() {
-            return Err(CopyError::OutOfTime);
-        }
-        Ok(left)
     }
 
     /// Looks at everything that `paths` lead to in the checkout, and opens no file.
@@ -281,7 +283,7 @@ impl<'a> Copying<'a> {
             }
         }
         while let Some((path, standing)) = left.pop() {
-            self.goes_on()?;
+            self.time.goes_on()?;
             if let Some(why) = unfit(&path, &standing) {
                 found.refused.push(NotCopied { path, why });
                 continue;
@@ -330,7 +332,7 @@ impl<'a> Copying<'a> {
         if files.is_empty() {
             return Ok(files);
         }
-        let index = self.index()?;
+        let index = self.git.index()?;
         let mut placed = Vec::new();
         for (path, mode) in files {
             let place = place_in(self.tree, &path)
@@ -340,7 +342,7 @@ impl<'a> Copying<'a> {
                 Err(why) => refused.push(NotCopied { path, why }),
             }
         }
-        let ignored = self.ignored(placed.iter().map(|(_, _, place)| place))?;
+        let ignored = self.git.ignored(placed.iter().map(|(_, _, place)| place))?;
         let mut fit = BTreeMap::new();
         for (path, mode, place) in placed {
             if ignored.contains(place.as_os_str().as_bytes()) {
@@ -355,96 +357,19 @@ impl<'a> Copying<'a> {
         Ok(fit)
     }
 
-    /// What the index of the tree names.
-    fn index(&self) -> Result<Index<'a>, CopyError> {
-        let mut command = git_command(self.tree);
-        command.args(["ls-files", "--stage", "-z"]);
-        let answer = self.asked(command, None)?;
-        let answer = answer.filter(|answer| answer.status.success());
-        let answer = answer.ok_or(CopyError::Unanswered)?;
-        Ok(Index::read(self.tree, &answer.stdout))
-    }
-
-    /// Those of `files` that the rules of git ignore in the tree.
-    fn ignored<'p>(
-        &self,
-        files: impl Iterator<Item = &'p PathBuf>,
-    ) -> Result<BTreeSet<Vec<u8>>, CopyError> {
-        let files = files.map(|file| file.as_os_str().as_bytes());
-        // On macOS git may compose the names that it reads from the disk, in a way of its own, and holds its
-        // rules against those. It does the same to an argument, but not to what it is given to read.
-        let (as_arguments, to_read): (Vec<&[u8]>, Vec<&[u8]>) =
-            files.partition(|file| cfg!(target_os = "macos") && !file.is_ascii());
-        let mut ignored = BTreeSet::new();
-        if !to_read.is_empty() {
-            let (_, said) = self.check_ignore(&["-z", "--stdin"], Some(&to_read.join(&0)))?;
-            ignored.extend(said.split(|byte| *byte == 0).map(<[u8]>::to_vec));
-        }
-        for file in as_arguments {
-            let ask = ["--quiet".as_ref(), "--".as_ref(), OsStr::from_bytes(file)];
-            let (is_ignored, _) = self.check_ignore(&ask, None)?;
-            if is_ignored {
-                ignored.insert(file.to_vec());
-            }
-        }
-        Ok(ignored)
-    }
-
-    /// Whether the rules of git ignore anything that it is asked about, and what it says.
-    fn check_ignore(
-        &self,
-        ask: &[impl AsRef<OsStr>],
-        input: Option<&[u8]>,
-    ) -> Result<(bool, Vec<u8>), CopyError> {
-        let mut command = git_command(self.tree);
-        // With the index, git takes each path for a pattern of the files it tracks, and gives no answer
-        // at all when one lies in a submodule.
-        command.args(["check-ignore", "--no-index"]).args(ask);
-        let answer = self.asked(command, input)?;
-        let answer = answer.ok_or(CopyError::Unanswered)?;
-        match answer.status.code() {
-            Some(0) => Ok((true, answer.stdout)),
-            Some(1) => Ok((false, answer.stdout)),
-            _ => Err(CopyError::Unanswered),
-        }
-    }
-
-    /// What came of `command`, which is given `input` to read; none when it gave no answer.
-    pub(super) fn asked(
-        &self,
-        command: Command,
-        input: Option<&[u8]>,
-    ) -> Result<Option<Output>, CopyError> {
-        let left = self.goes_on()?;
-        let deadline = Instant::now() + left.min(PATIENCE);
-        let mut stdout = Vec::new();
-        let take = |piece: &[u8]| {
-            stdout.extend_from_slice(piece);
-            Ok(())
-        };
-        match capture_into(command, input, deadline, self.stop, take) {
-            Ok((status, stderr)) => Ok(Some(Output {
-                status,
-                stdout,
-                stderr,
-            })),
-            Err(failure) => match failure.error {
-                CaptureError::Stopped => Err(CopyError::Stopped),
-                CaptureError::OutOfTime if left <= PATIENCE => Err(CopyError::OutOfTime),
-                CaptureError::OutOfTime | CaptureError::Io(_) | CaptureError::TooLarge => Ok(None),
-            },
-        }
-    }
-
     /// Writes `files` into the tree. Answers those that could not be read or written.
     pub(super) fn put_all(
         &self,
         files: &BTreeMap<PathBuf, u32>,
     ) -> Result<Vec<NotCopied>, CopyError> {
+        let placing = Placing {
+            checkout: self.checkout,
+            tree: self.tree,
+        };
         let mut refused = Vec::new();
         for (path, mode) in files {
-            self.goes_on()?;
-            if let Err(why) = self.put(path, *mode) {
+            self.time.goes_on()?;
+            if let Err(why) = placing.put(path, *mode) {
                 refused.push(NotCopied {
                     path: path.clone(),
                     why,
@@ -452,240 +377,6 @@ impl<'a> Copying<'a> {
             }
         }
         Ok(refused)
-    }
-
-    /// Copies the file at `path`, with those of the rights in `mode` that a copy of it may have now.
-    fn put(&self, path: &Path, mode: u32) -> Result<(), Why> {
-        let name = path.file_name().ok_or(Why::Absent)?;
-        let Source {
-            mut file,
-            rights,
-            folders,
-        } = Source::open(self.checkout, path)?;
-        let folder = self.folder_in_tree(&folders)?;
-        // Whoever may not read the file in the checkout may not read a part of its copy either.
-        let flags =
-            OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
-        let mut copy = openat(&folder, UNFINISHED, flags, Mode::S_IRUSR | Mode::S_IWUSR)
-            .map(File::from)
-            .map_err(|error| Why::Unwritten(error.into()))?;
-        let written = io::copy(&mut file, &mut copy)
-            .and_then(|_| copy.set_permissions(Permissions::from_mode(mode & rights)))
-            .and_then(|()| Ok(renameat(&folder, UNFINISHED, &folder, name)?));
-        written.map_err(|error| {
-            if let Err(error) = unlinkat(&folder, UNFINISHED, UnlinkatFlags::NoRemoveDir) {
-                tracing::debug!(%error, "a part of a copied file could not be deleted");
-            }
-            Why::Unwritten(error)
-        })
-    }
-
-    /// Opens the folder of the tree that the last of `folders` leads to, each in the one before it, and
-    /// makes those that the tree lacks, with the rights that are given. One that the tree has stays as it
-    /// is, open as it may be: git made it for the files of the branch.
-    fn folder_in_tree(&self, folders: &[(OsString, Mode)]) -> Result<File, Why> {
-        let mut folder = File::open(self.tree).map_err(Why::Unwritten)?;
-        let mut at = PathBuf::new();
-        for (part, rights) in folders {
-            at.push(part);
-            match mkdirat(&folder, part.as_os_str(), *rights | Mode::S_IRWXU) {
-                Ok(()) | Err(Errno::EEXIST) => {}
-                Err(error) => return Err(Why::Unwritten(error.into())),
-            }
-            folder = match open_in(&folder, part, OFlag::O_DIRECTORY) {
-                Ok(opened) => opened,
-                Err(_) if kind_in(&folder, part) == Some(SFlag::S_IFLNK) => {
-                    return Err(Why::LinkInTree(at));
-                }
-                Err(error) => return Err(Why::Unwritten(error.into())),
-            };
-        }
-        Ok(folder)
-    }
-}
-
-/// The `path` with each name in it composed. Two paths that a disk may take for one because it does not tell
-/// the forms of a letter apart are the same then; whether it does take them for one, only the disk says.
-fn as_compared(path: &Path) -> PathBuf {
-    let path = composed(path.as_os_str().as_bytes());
-    OsString::from_vec(path.into_owned()).into()
-}
-
-/// How git begins the line of a submodule when it lists an index.
-const SUBMODULE: &[u8] = b"160000 ";
-
-/// What the index of `tree` names.
-pub(super) struct Index<'a> {
-    tree: &'a Path,
-    /// All of it, by the paths as they are compared.
-    entries: BTreeMap<PathBuf, Vec<Entry>>,
-}
-
-struct Entry {
-    /// The path as git has it.
-    path: PathBuf,
-    is_submodule: bool,
-}
-
-impl<'a> Index<'a> {
-    /// Reads what `git ls-files --stage -z` listed.
-    pub(super) fn read(tree: &'a Path, listed: &[u8]) -> Self {
-        let mut entries: BTreeMap<PathBuf, Vec<Entry>> = BTreeMap::new();
-        for line in listed.split(|byte| *byte == 0) {
-            let Some(path) = line.splitn(2, |byte| *byte == b'\t').nth(1) else {
-                continue;
-            };
-            let path = Path::new(OsStr::from_bytes(path));
-            entries.entry(as_compared(path)).or_default().push(Entry {
-                path: path.to_owned(),
-                is_submodule: line.starts_with(SUBMODULE),
-            });
-        }
-        Self { tree, entries }
-    }
-
-    /// Why no file is copied to `place`; none when the index has nothing against it.
-    pub(super) fn forbids(&self, place: &Path) -> Option<Why> {
-        if self.at(place).next().is_some() {
-            return Some(Why::Tracked);
-        }
-        let mut folders = place.ancestors().skip(1);
-        let submodule =
-            folders.find_map(|folder| self.at(folder).find(|entry| entry.is_submodule))?;
-        Some(Why::InSubmodule(submodule.path.clone()))
-    }
-
-    /// The entries that stand at `place`, whatever form of its name git has.
-    fn at(&self, place: &Path) -> impl Iterator<Item = &Entry> {
-        let alike = self.entries.get(&as_compared(place));
-        let alike = alike.into_iter().flatten();
-        alike.filter(move |entry| self.are_one(&entry.path, place))
-    }
-
-    /// Whether the path that git has and `place`, which are the same as they are compared, are one file or
-    /// folder. The disk says so, and neither the system nor a setting of git can: a system that composes no
-    /// name may have the folder of one that does. Where the disk cannot say it, they count as one, so that
-    /// nothing git tracks is written over.
-    fn are_one(&self, gits: &Path, place: &Path) -> bool {
-        if gits == place {
-            return true;
-        }
-        let standing = |path: &Path| standing_at(&self.tree.join(path));
-        match (standing(gits), standing(place)) {
-            (Ok(Some(gits)), Ok(Some(place))) => {
-                (gits.dev(), gits.ino()) == (place.dev(), place.ino())
-            }
-            (Ok(Some(_)), Ok(None)) => false,
-            (Ok(None) | Err(_), _) | (_, Err(_)) => true,
-        }
-    }
-}
-
-/// Whom the folders on a way in the checkout let through, besides their owner.
-struct LetThrough {
-    group: bool,
-    others: bool,
-}
-
-impl LetThrough {
-    /// Takes the way on through a folder with these rights.
-    fn narrow(&mut self, folder: Mode) {
-        self.group &= folder.contains(Mode::S_IXGRP);
-        self.others &= folder.contains(Mode::S_IXOTH);
-    }
-
-    /// What is left of the rights of a folder at the end of the way.
-    fn of_folder(&self, rights: Mode) -> Mode {
-        let mut withheld = Mode::empty();
-        withheld.set(Mode::S_IRWXG, !self.group);
-        withheld.set(Mode::S_IRWXO, !self.others);
-        rights - withheld
-    }
-
-    /// What is left of the rights of a file at the end of the way.
-    fn of_file(&self, rights: u32) -> u32 {
-        let group = if self.group { 0o070 } else { 0 };
-        let others = if self.others { 0o007 } else { 0 };
-        rights & (0o700 | group | others)
-    }
-}
-
-/// A file of the checkout, open to be read.
-struct Source {
-    file: File,
-    /// The rights that a copy of it may have: those it had when it was opened, less what the folders on
-    /// the way to it withhold.
-    rights: u32,
-    /// The names of the folders on the way to it, from the top one, with the rights that a copy of each
-    /// may have.
-    folders: Vec<(OsString, Mode)>,
-}
-
-impl Source {
-    /// Opens the file at `path` part by part, each in the folder that was opened before it: whatever
-    /// takes the place of a part meanwhile, no link leads elsewhere.
-    fn open(checkout: &Path, path: &Path) -> Result<Self, Why> {
-        let mut folder = File::open(checkout).map_err(Why::Unread)?;
-        let mut way = LetThrough {
-            group: true,
-            others: true,
-        };
-        way.narrow(rights_of(&folder)?);
-        let mut folders = Vec::new();
-        let mut at = PathBuf::new();
-        for part in path.parent().into_iter().flatten() {
-            at.push(part);
-            folder = open_in(&folder, part, OFlag::O_DIRECTORY)
-                .map_err(|error| why_not_opened(&folder, part, at.clone(), error))?;
-            let rights = rights_of(&folder)?;
-            folders.push((part.to_owned(), way.of_folder(rights)));
-            way.narrow(rights);
-        }
-        let name = path.file_name().ok_or(Why::Absent)?;
-        // Without O_NONBLOCK the opening of a pipe waits for somebody who writes into it.
-        let file = open_in(&folder, name, OFlag::O_NONBLOCK)
-            .map_err(|error| why_not_opened(&folder, name, path.to_owned(), error))?;
-        let standing = file.metadata().map_err(Why::Unread)?;
-        if standing.is_dir() {
-            Err(Why::Unread(io::ErrorKind::IsADirectory.into()))
-        } else if standing.is_file() {
-            Ok(Self {
-                file,
-                rights: way.of_file(standing.permissions().mode()),
-                folders,
-            })
-        } else {
-            Err(Why::NeitherFileNorFolder)
-        }
-    }
-}
-
-/// The rights of the open `folder`.
-fn rights_of(folder: &File) -> Result<Mode, Why> {
-    let standing = fstat(folder).map_err(|error| Why::Unread(error.into()))?;
-    let everybodys = Mode::S_IRWXU | Mode::S_IRWXG | Mode::S_IRWXO;
-    Ok(Mode::from_bits_truncate(standing.st_mode) & everybodys)
-}
-
-/// Opens `part` of the open `folder` for reading, unless it is a link.
-fn open_in(folder: &File, part: &OsStr, kind: OFlag) -> nix::Result<File> {
-    let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC | kind;
-    openat(folder, part, flags, Mode::empty()).map(File::from)
-}
-
-/// What kind of thing `part` of the open `folder` is; none when that cannot be seen. Systems differ in the
-/// error they give for a link that is not to be followed, so this tells one.
-fn kind_in(folder: &File, part: &OsStr) -> Option<SFlag> {
-    let standing = fstatat(folder, part, AtFlags::AT_SYMLINK_NOFOLLOW).ok()?;
-    Some(SFlag::from_bits_truncate(standing.st_mode) & SFlag::S_IFMT)
-}
-
-/// Why `part` of the open `folder`, which is `at` in the checkout, could not be opened.
-fn why_not_opened(folder: &File, part: &OsStr, at: PathBuf, error: Errno) -> Why {
-    match kind_in(folder, part) {
-        Some(SFlag::S_IFLNK) => Why::Link(at),
-        Some(SFlag::S_IFREG | SFlag::S_IFDIR) | None => Why::Unread(error.into()),
-        Some(_) => Why::NeitherFileNorFolder,
     }
 }
 

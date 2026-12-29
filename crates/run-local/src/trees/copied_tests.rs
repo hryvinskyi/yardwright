@@ -14,7 +14,8 @@ use tempfile::TempDir;
 
 use yw_domain::run::copied::CopiedPaths;
 
-use super::copied::{CopyError, Copying, Index, Limits, Why};
+use super::copied::{CopyError, Copying, Limits, Why};
+use super::known_to_git::Index;
 
 /// A checkout with three files of four bytes each, and a tree with nothing in it.
 fn places() -> (TempDir, PathBuf, PathBuf) {

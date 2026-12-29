@@ -15,7 +15,8 @@ use nix::libc::{O_NOFOLLOW, O_NONBLOCK};
 use unicode_normalization::UnicodeNormalization as _;
 
 use super::cleared::{not_cleared, standing_at};
-use super::copied::{CopyError, Copying};
+use super::copied::CopyError;
+use super::known_to_git::Asking;
 use super::{TreeError, answered, git_command, run};
 
 /// The note's name in the directory that git keeps for the tree: no commit takes it there, and it goes
@@ -68,20 +69,21 @@ impl Note {
 
     /// Notes what stands in `tree` now. A note that is there already stays as it is: what was copied since
     /// may have been copied on by an agent. Where something else stands at its name, nobody can say what
-    /// was copied on before: the note that takes its place names nothing.
-    pub(super) fn take(tree: &Path, copying: &Copying<'_>) -> Result<(), CopyError> {
+    /// was copied on before: a folder stays there, and the note that takes the place of all else names
+    /// nothing.
+    pub(super) fn take(tree: &Path, git: &Asking<'_>) -> Result<(), CopyError> {
         let gits_own = gits_own_of(tree).map_err(unnoted)?;
         let note = gits_own.join(NOTE);
         let entries = match standing_at(&note).map_err(CopyError::Unnoted)? {
-            Some(standing) if standing.is_file() => return Ok(()),
-            // It stays until the note is written: with nothing there, the tree would pass for one that
-            // nothing was copied into.
+            // A folder reads as a note that names nothing, and no file takes its place in one step: with
+            // nothing there in between, the tree would pass for one that nothing was copied into.
+            Some(standing) if standing.is_file() || standing.is_dir() => return Ok(()),
             Some(_) => Vec::new(),
             None => {
                 let mut look = git_command(tree);
                 look.args(EVERY_FILE_GIT_DOES_NOT_TRACK);
                 let unanswered = || CopyError::Unnoted(io::Error::other("git gave no answer"));
-                let said = copying.asked(look, None)?.ok_or_else(unanswered)?;
+                let said = git.asked(look, None)?.ok_or_else(unanswered)?;
                 not_tracked(&answered("status", said).map_err(unnoted)?)
             }
         };
@@ -173,10 +175,6 @@ fn write_whole(unfinished: &Path, note: &Path, entries: &[Vec<u8>]) -> io::Resul
         file.write_all(&[0])?;
     }
     file.sync_all()?;
-    // A file cannot take the place of a folder; all else the renaming replaces by itself.
-    if standing_at(note)?.is_some_and(|standing| standing.is_dir()) {
-        fs::remove_dir_all(note)?;
-    }
     fs::rename(unfinished, note)
 }
 
