@@ -17,7 +17,7 @@ import { h, useLayoutEffect, useRef } from './preact.js';
 /** Why there is nothing to change, and what a person does about it. @typedef {{ words: string, remedy: import('./kanban-start.js').Remedy | null }} Obstacle */
 
 /** The command that brings a machine the newest yw. */
-const UPDATE = 'yw self-update';
+export const UPDATE = 'yw self-update';
 
 /**
  * What is said of a machine that tells nothing.

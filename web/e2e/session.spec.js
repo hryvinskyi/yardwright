@@ -4,16 +4,17 @@
  * runs it goes there from the item and sees new steps without a reload; what they opened stays open;
  * a failed command says so while folded. What the run took stands above. The steps of a helper have
  * an address of their own. What is read keeps its place when older steps come before it and new ones
- * after it. The person goes between their own words, and from a file in a step to all the run changed
- * in it. The steps of an earlier run are still there, and a teammate is told whose run it is and
- * shown none.
+ * after it. Pictures go to the agent with the person's words. The person goes between their own words,
+ * and from a file in a step to all the run changed in it. The steps of an earlier run are still there,
+ * and a teammate is told whose run it is and shown none.
  */
 
 import { expect, test } from './fixtures.js';
+import { DOT, give } from './give-files.js';
 import { expectSameDocument, markDocument } from './same-document.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
-import { claimFrom, heardWords, releaseItem, runOn, sayToRun, sendSteps, startRun, takeWords, tellChanges } from './yw-api.js';
+import { claimFrom, heardWords, oldYwComes, releaseItem, runOn, sayToRun, sendSteps, sendWordPicture, startRun, takeWords, tellChanges } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
 
@@ -304,6 +305,86 @@ test('a change that is being typed outlives a server that does not answer, and o
   await report({ state: 'waiting_for_answer' });
   await tell.getByRole('button', { name: 'Take it back' }).click();
   await expect(tell).toHaveCount(0);
+});
+
+/** Whether a picture came. @param {import('@playwright/test').Locator} picture */
+const isDrawn = (picture) => picture.evaluate((image) => image instanceof HTMLImageElement && image.naturalWidth > 0);
+
+test('pictures go to the agent with words and not without them, and are there after a reload', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'implementing' });
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [STARTED]);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  const field = tell.getByRole('textbox', { name: 'Tell the agent something' });
+  const rows = tell.locator('.pending li');
+  expect(await give(field, 'paste', { files: ['cart.png'] })).toBe(true);
+  await expect(rows).toHaveText([/cart\.png.*waits to be sent/]);
+
+  await field.press('ControlOrMeta+Enter');
+  expect(await field.evaluate((area) => area instanceof HTMLTextAreaElement && area.validity.valueMissing)).toBe(true);
+  await expect(field).toBeFocused();
+  await expect(rows).toHaveText([/cart\.png.*waits to be sent/]);
+
+  await tell.locator('input[type="file"]').setInputFiles({ name: 'total.png', mimeType: 'image/png', buffer: Buffer.from('no picture') });
+  await field.fill('Like this.');
+  await tell.getByRole('button', { name: 'Tell it' }).click();
+  await expect(tell.getByRole('alert')).toContainText('total.png did not reach the server, so nothing is sent.');
+  await expect(rows).toHaveText([/cart\.png/, /total\.png.*not a PNG, JPEG, GIF or WebP picture/]);
+  await expect(field).toHaveValue('Like this.');
+
+  await tell.getByRole('button', { name: 'Take total.png away' }).click();
+  await tell.getByRole('button', { name: 'Tell it' }).click();
+  await expect(tell.getByRole('button', { name: 'Change it' })).toBeVisible();
+  await page.reload();
+  await expect(tell).toContainText('Like this.');
+  await expect.poll(() => isDrawn(tell.getByRole('img', { name: 'cart.png' }))).toBe(true);
+  await expect(tell.getByRole('img')).toHaveCount(1);
+
+  await sendSteps(yw.url, yw.adminToken, RUN, 2, [
+    { kind: 'told', text: { start: 'Like this.' }, pictures: [{ key: 'p-0', name: 'gone.png', kind: 'png', size: 9 }] },
+  ]);
+  await expect(steps(page).locator('.entry').filter({ hasText: 'You said' }), 'one that is not kept any more is named').toContainText('gone.png');
+});
+
+test('a picture is taken out of words that wait only once that is saved, and an old yw is what they wait for until then', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, 'alice-laptop', RUN);
+  await report({ state: 'implementing' });
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [STARTED]);
+  await sendWordPicture(yw.url, yw.adminToken, RUN, 'p-1', 'cart.png', DOT);
+  await sayToRun(yw.url, yw.adminToken, RUN, 'w-1', 'Like this.', undefined, ['p-1']);
+  expect(await oldYwComes(yw.url, yw.adminToken, RUN)).toBe(false);
+
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  const picture = tell.getByRole('img', { name: 'cart.png' });
+  await expect(tell).toContainText('too old to take pictures, so the agent has not heard this.');
+  await expect(tell).toContainText('yw self-update');
+
+  const change = tell.getByRole('button', { name: 'Change it' });
+  const takeAway = tell.getByRole('button', { name: 'Take cart.png away' });
+  await change.click();
+  await takeAway.click();
+  await expect(takeAway).toHaveCount(0);
+  await sendSteps(yw.url, yw.adminToken, RUN, 2, [said('I go on')]);
+  await expect(steps(page)).toContainText('I go on');
+  await expect(takeAway, 'the picture stays out while the page reads what is new').toHaveCount(0);
+  await page.reload();
+  await expect(tell.getByRole('button', { name: 'Save' }), 'the change goes on where it was left').toBeVisible();
+  await expect(takeAway).toHaveCount(0);
+  await tell.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(() => isDrawn(picture)).toBe(true);
+
+  await change.click();
+  await takeAway.click();
+  await tell.getByRole('button', { name: 'Save' }).click();
+  await expect(tell).toContainText('The agent hears it when it is done with what it does now.');
+  await expect(tell).toContainText('Like this.');
+  await expect(picture).toHaveCount(0);
 });
 
 test('the person goes between their own words in a long talk', async ({ page, yw }) => {

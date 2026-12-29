@@ -277,8 +277,12 @@ const CHANGES = Object.freeze({
   resume: ofRun('resume'),
   'bring-in-base': ofRun('bring_in_base'),
   withdraw: (_, filled) => ({ method: 'DELETE', path: `/run-orders/${filled.text('order')}` }),
-  tell: (subject, filled) => ({ makes: true, ...saidToRun(subject, filled) }),
+  tell: (subject, filled) => {
+    const { body, ...change } = saidToRun(subject, filled);
+    return { makes: true, ...change, body: { ...body, pictures: filled.all('picture') } };
+  },
   // It names its key itself: a message without an answer goes again under the same one after a reload too.
+  // It says nothing of pictures, so those of the words it is added to stay with them.
   remark: (subject, filled) => {
     const { body, ...change } = saidToRun(subject, filled);
     return { ...change, body: { ...body, key: filled.text('key') } };
@@ -350,14 +354,6 @@ const CHANGES = Object.freeze({
       path: `/items/${filled.text('from')}/links?${new URLSearchParams({ to: filled.text('to'), kind: filled.text('kind'), reason: filled.text('reason') })}`,
     }),
 });
-
-/**
- * Takes back a file that was sent for something not written yet.
- * @param {number} item
- * @param {number} file
- * @returns {Change}
- */
-export const discardOf = (item, file) => ({ method: 'DELETE', path: `/items/${item}/files/${file}?draft=true` });
 
 /**
  * The change a filled form makes; `null` when it changes nothing.

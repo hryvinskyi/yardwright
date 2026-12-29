@@ -88,9 +88,8 @@ const MEMBER_HEADER = 'x-page-member';
  */
 
 /**
- * Where a file goes: `draft` keeps it for a comment of its sender, and `key` names this sending, so
- * the same one repeated is answered with the file that was stored.
- * @typedef {{ item: number, name: string, key: string, draft: boolean }} Upload
+ * Where a file goes: the method and the path of the request whose body is what it holds.
+ * @typedef {{ method: 'POST' | 'PUT', path: string }} Upload
  */
 
 /**
@@ -228,7 +227,7 @@ export function kanbanGateway({ base, token, member, fetchImpl = fetch, timeoutM
       body: body === undefined ? null : JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     }),
-    upload: async ({ item, name, key, draft }, content, signal) => {
+    upload: async ({ method, path }, content, signal) => {
       /** @type {ArrayBuffer} */
       let body;
       try {
@@ -236,9 +235,8 @@ export function kanbanGateway({ base, token, member, fetchImpl = fetch, timeoutM
       } catch {
         return UNREADABLE;
       }
-      const query = new URLSearchParams({ name, key, ...(draft ? { draft: 'true' } : {}) });
-      return ask(`/items/${item}/files?${query}`, {
-        method: 'POST',
+      return ask(path, {
+        method,
         type: 'application/octet-stream',
         body,
         signal: AbortSignal.any([signal, AbortSignal.timeout(fileTimeoutMs)]),

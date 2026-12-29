@@ -990,6 +990,14 @@ button.ln:focus-visible { outline-offset: -2px; }
 .tell .acts + .tell__head, .tell .hint + .tell__head { margin-top: 10px; }
 .tell__words { max-height: 20vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tell .textarea { max-height: 30vh; }
+.tell :is(.pending, .shots), .tell__chosen { max-height: 24vh; overflow: auto; }
+.tell__chosen { font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.shots { display: flex; flex-wrap: wrap; gap: 8px; }
+.entry .shots { margin-top: 8px; }
+.shot { display: grid; place-items: center; width: 104px; height: 72px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--sunk); overflow: hidden; }
+.shot:hover { border-color: var(--accent); }
+.shot img { width: 100%; height: 100%; object-fit: cover; }
+.shot__name { display: -webkit-box; max-width: 100%; padding: 0 6px; font-size: 12px; color: var(--text-2); overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .entry--told { background: var(--accent-soft); }
 .step.is-here > .entry { outline: 2px solid var(--accent); outline-offset: 1px; }
 .entry__file { color: var(--accent); overflow-wrap: anywhere; }

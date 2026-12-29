@@ -22,7 +22,6 @@ import { createPlace, shownFirst } from './kanban-place.js';
 import { createReads } from './kanban-reads.js';
 import { createRemarkBox } from './kanban-remark-box.js';
 import { createRemarkSending } from './kanban-remark-sending.js';
-import { discardOf } from './kanban-requests.js';
 import { createSaid } from './kanban-said.js';
 import { createSending } from './kanban-sending.js';
 import { createTogether } from './kanban-together-sending.js';
@@ -232,7 +231,7 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
 
   const uploads = createUploads({
     upload: gateway.upload,
-    discard: (item, file) => gateway.send(discardOf(item, file)),
+    send: gateway.send,
     newKey,
     now,
     readBack: () => reads.all(),
@@ -403,6 +402,7 @@ export function createKanban({ gateway, address, timer, hidden, opensFiles, hidd
     progress: requests.progress,
     draft: requests.draft,
     left: requests.left,
+    filesGone: requests.filesGone,
     unmade: requests.unmade,
     keep: requests.keep,
     forget: requests.forget,

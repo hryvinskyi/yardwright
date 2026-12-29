@@ -796,9 +796,31 @@ export async function tellChanges(baseUrl, token, run, head, files, unnamed = 0)
  * @param {string} key the name of this sending
  * @param {string} text
  * @param {string} [insteadOf] the name under which what waits was sent, when this replaces it
+ * @param {readonly string[]} [pictures] the names of the pictures sent for it; left out, those of what it replaces go on
  */
-export async function sayToRun(baseUrl, token, run, key, text, insteadOf) {
-  await send(baseUrl, token, 'PUT', `/v1/runs/${run}/words`, { key, text, instead_of: insteadOf }, 200);
+export async function sayToRun(baseUrl, token, run, key, text, insteadOf, pictures) {
+  await send(baseUrl, token, 'PUT', `/v1/runs/${run}/words`, { key, text, instead_of: insteadOf, pictures }, 200);
+}
+
+/**
+ * Sends a picture for what is going to be said to a run.
+ * @param {string} baseUrl
+ * @param {string} token the bearer token of the member who runs it
+ * @param {string} run
+ * @param {string} key the name of this sending
+ * @param {string} name
+ * @param {Buffer} content
+ */
+export async function sendWordPicture(baseUrl, token, run, key, name, content) {
+  const response = await fetch(`${baseUrl}/v1/runs/${run}/words/pictures/${key}?${new URLSearchParams({ name })}`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' },
+    body: new Uint8Array(content),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (response.status !== 201) {
+    throw new Error(`the picture ${name} was answered ${response.status}`);
+  }
 }
 
 /**
@@ -809,8 +831,20 @@ export async function sayToRun(baseUrl, token, run, key, text, insteadOf) {
  * @returns {Promise<{ key: string, text: string }>}
  */
 export async function takeWords(baseUrl, token, run) {
-  const body = await send(baseUrl, token, 'POST', `/v1/runs/${run}/words/take`, {}, 200);
+  const body = await send(baseUrl, token, 'POST', `/v1/runs/${run}/words/take?pictures=true`, {}, 200);
   return { key: textUnder(body, 'words', 'key'), text: textUnder(body, 'words', 'text') };
+}
+
+/**
+ * Asks for what a member said to their run as a yw does that takes no pictures.
+ * @param {string} baseUrl
+ * @param {string} token the bearer token of the member who runs it
+ * @param {string} run
+ * @returns {Promise<boolean>} whether it was given anything
+ */
+export async function oldYwComes(baseUrl, token, run) {
+  const body = await send(baseUrl, token, 'POST', `/v1/runs/${run}/words/take`, {}, 200);
+  return isRecord(body) && body.words !== null;
 }
 
 /**

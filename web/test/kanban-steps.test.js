@@ -23,11 +23,26 @@ test('a step says when it was written down, and a text what is missing from it',
   assert.deepEqual(cut.steps[0]?.body, { kind: 'answered', call: 'c-1', failed: true, exit: -1, output: { start: 'a', leftOut: 7, end: 'z' } });
 });
 
+const CART = { key: 'p-1', name: 'cart.png', kind: 'png', size: 2048 };
+
 test('what waits to be heard comes with the steps, and says whether it can still be changed', () => {
   assert.equal(parseSteps(page({ kind: 'told', text: { start: 'Keep it' } })).words, null);
   const words = { key: 'w-1', text: 'Keep it', said_at: '2026-03-01T10:00:00Z', taken: true };
   const waiting = parseSteps({ ...page({ kind: 'lost' }), words }).words;
-  assert.deepEqual(waiting, { key: 'w-1', text: 'Keep it', saidAt: new Date('2026-03-01T10:00:00Z'), taken: true });
+  assert.deepEqual(waiting, {
+    key: 'w-1', text: 'Keep it', saidAt: new Date('2026-03-01T10:00:00Z'), taken: true, pictures: [], picturesNotTaken: false,
+  });
+});
+
+test('words to an agent come with their pictures, while they wait and once it heard them', () => {
+  const words = { key: 'w-1', text: 'Like this', said_at: '2026-03-01T10:00:00Z', taken: false, pictures: [CART], pictures_not_taken: true };
+  const { words: waiting, steps } = parseSteps({ ...page({ kind: 'told', text: { start: 'Like this' }, pictures: [CART] }), words });
+  const pictures = [{ key: 'p-1', name: 'cart.png', size: 2048 }];
+  assert.deepEqual([waiting?.pictures, waiting?.picturesNotTaken], [pictures, true]);
+  assert.deepEqual(steps[0]?.body, { kind: 'told', text: { start: 'Like this', leftOut: 0, end: '' }, pictures });
+  assert.deepEqual(parseSteps(page({ kind: 'told', text: { start: 'Keep it' } })).steps[0]?.body, {
+    kind: 'told', text: { start: 'Keep it', leftOut: 0, end: '' }, pictures: [],
+  });
 });
 
 test('a step of another shape is refused with the place it broke at', () => {

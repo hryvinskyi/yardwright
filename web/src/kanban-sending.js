@@ -11,7 +11,7 @@
 import { createDrafts } from './kanban-drafts.js';
 import { alsoFilledWith } from './kanban-filled.js';
 import { leftText } from './kanban-left-text.js';
-import { BROKEN, FILE_GONE, SESSION_ENDED, askedAbout, createdItem, goneIn, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
+import { BROKEN, SESSION_ENDED, askedAbout, createdItem, goneIn, lackingText, refusalText, saidOf, similarIn, unansweredText } from './kanban-outcomes.js';
 import { changeOf } from './kanban-requests.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
@@ -21,7 +21,11 @@ import { changeOf } from './kanban-requests.js';
 /** What a person reads when a form would change nothing. */
 const UNCHANGED = 'Nothing is changed yet.';
 
-/** Why a request was refused, and the similar items to answer about. @typedef {{ why: string, similar: readonly Similar[] }} Refusal */
+/**
+ * Why a request was refused, and the similar items to answer about. `lacking` are the files it named that
+ * neither the server nor the page has any more, by the names the server knew them by.
+ * @typedef {{ why: string, similar: readonly Similar[], lacking?: readonly string[] }} Refusal
+ */
 
 /**
  * How a request about an item goes.
@@ -90,7 +94,7 @@ const keyOf = (ask, id, pick = '') => `${ask} ${id ?? ''} ${OF_PICK.has(ask) ? p
  * @param {string} [pick]
  * @returns {import('./kanban-uploads.js').OfForm}
  */
-const formOf = (ask, id, pick) => ({ ask, item: id, key: keyOf(ask, id, pick) });
+const formOf = (ask, id, pick = '') => ({ ask, item: id, pick, key: keyOf(ask, id, pick) });
 
 /** @param {SendingDeps} deps */
 export function createSending({ deliver, readBack, namesNow, files, newKey, storage, say, redraw, onSignedOut }) {
@@ -159,11 +163,12 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
      * @param {Ask} ask
      * @param {number | null} id
      * @param {string} [pick]
+     * @param {number} [beside] how many files the form has that were not chosen in it
      * @returns {import('./kanban-uploads.js').Attaching}
      */
-    attaching(ask, id, pick) {
+    attaching(ask, id, pick, beside) {
       const form = formOf(ask, id, pick);
-      const chosen = files.ofForm(form, progressOf(form.key).sending);
+      const chosen = files.ofForm(form, progressOf(form.key).sending, beside);
       /**
        * Does it, and notes how many files are chosen then.
        * @template {readonly unknown[]} A
@@ -215,6 +220,15 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
         filesGone: drafts.filesGone(form),
       });
     },
+
+    /**
+     * How many files were chosen in a form on an earlier page, which does not keep them, and in whose place
+     * none was chosen since.
+     * @param {Ask} ask
+     * @param {number | null} id
+     * @param {string} [pick]
+     */
+    filesGone: (ask, id, pick) => drafts.filesGone(formOf(ask, id, pick)),
 
     /**
      * Keeps what is typed into a form until it is made.
@@ -279,10 +293,12 @@ export function createSending({ deliver, readBack, namesNow, files, newKey, stor
           if (OF_WORDS.has(ask)) {
             readBeside(ask);
           }
-          if (answer.code === FILE_GONE) {
-            files.gone(form, goneIn(answer.details));
-          }
-          return refuse(form, { why: refusalText(answer), similar: askedAbout(similar, similarIn(answer.details)) });
+          const lacking = files.gone(form, goneIn(answer));
+          return refuse(form, {
+            why: lacking.length === 0 ? refusalText(answer) : lackingText(lacking.length),
+            similar: askedAbout(similar, similarIn(answer.details)),
+            ...(lacking.length === 0 ? {} : { lacking }),
+          });
         }
         if (answer.kind === 'unknown') {
           readBeside(ask);

@@ -25,6 +25,9 @@ import { h, useLayoutEffect, useRef, useState } from './preact.js';
 /** @type {readonly import('./kanban-requests.js').Similar[]} */
 const NONE = [];
 
+/** @type {readonly string[]} */
+const NONE_LACKING = [];
+
 /**
  * Whether the focus is in a form, or only on what the form stands in: its dialog, which takes a press on
  * no field, or the page.
@@ -49,6 +52,8 @@ function holdsFocus(form) {
  * sent, by what `onTyped` tells of what the person goes on typing. The form is drawn anew after each
  * `input` then, before the browser tells of the `change`: a control whose value the form keeps listens
  * to `input`, or it is set back to what it was.
+ *
+ * `lacking` are the files the last sending named that nobody has any more: the form is to do without them.
  *
  * The focus of the fields goes while they are locked, and comes back with them unless the person
  * moved it elsewhere.
@@ -110,6 +115,7 @@ export function useSending({ kanban, ask, subject, pick }, onDone = () => {}) {
     left: !found.any || sending || refusal !== earlier || done !== found.done ? '' : kanban.left(ask, id, pick, typed > 0),
     onTyped: () => setTyped((times) => times + 1),
     similar,
+    lacking: refusal?.lacking ?? NONE_LACKING,
     onSubmit,
   };
 }

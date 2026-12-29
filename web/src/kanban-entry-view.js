@@ -17,6 +17,7 @@ import { h, useMemo, useState } from './preact.js';
 /** @typedef {import('./kanban-entries.js').What} What */
 /** @typedef {import('./kanban-entries.js').Edit} Edit */
 /** @typedef {import('./kanban-steps.js').StepText} StepText */
+/** @typedef {import('./kanban-steps.js').WordPicture} WordPicture */
 
 /** How a helper stands, in words. @typedef {{ words: string, atWork: boolean, bad: boolean }} HelperState */
 
@@ -32,6 +33,7 @@ import { h, useMemo, useState } from './preact.js';
  * @property {(helper: string) => import('./kanban-references.js').Link} linkTo the steps of a helper
  * @property {(path: string) => import('./kanban-references.js').Link | null} linkToFile all the run changed in a file
  * @property {(output: number) => import('./kanban-references.js').Link} linkToOutput all a program of the run printed
+ * @property {(key: string) => string} pictureAt the address of a picture that the viewer showed the agent
  * @property {number | null} at the entry a person went to, by its number
  * @property {import('./kanban-parts.js').Open} open
  */
@@ -68,6 +70,31 @@ function Words({ text, open }) {
     ...(text.leftOut === 0 ? [] : [h('p', { class: 'cut' }, cutText(text.leftOut)), ...blocksOf(below, open)]),
   );
 }
+
+/**
+ * A picture drawn small, or its name where it does not come: the server keeps it for a while only.
+ * @param {{ picture: WordPicture, href: string }} props
+ */
+function SmallPicture({ picture: { name }, href }) {
+  const [lacking, setLacking] = useState(false);
+  return h(
+    'a',
+    { class: 'shot', href, target: '_blank', rel: 'noopener', title: name },
+    lacking
+      ? h('span', { class: 'shot__name' }, name)
+      : h('img', { src: href, alt: name, width: 104, height: 72, loading: 'lazy', draggable: false, onError: () => setLacking(true) }),
+  );
+}
+
+/**
+ * The pictures that go to an agent with words, in a row; each opens in a tab of its own.
+ * @param {{ pictures: readonly WordPicture[], at: (key: string) => string }} props `at` is the address of one
+ */
+export const WordPictures = ({ pictures, at }) => (pictures.length === 0 ? null : h(
+  'ul',
+  { class: 'shots', 'aria-label': 'Pictures' },
+  pictures.map((picture) => h('li', { key: picture.key }, h(SmallPicture, { picture, href: at(picture.key) }))),
+));
 
 /** What a program printed. @param {{ text: StepText, label: string }} props */
 const Printed = ({ text, label }) => h(
@@ -307,7 +334,13 @@ const VIEWS = {
     now,
     children: [h(Words, { text, open }), waits ? h('a', { class: 'btn btn--pri', href: '/ui/questions' }, 'Answer it') : null],
   }),
-  told: ({ at, what: { text }, drawing: { now, open } }) => h(Box, { name: 'You said', at, now, class: 'entry--told', children: h(Words, { text, open }) }),
+  told: ({ at, what: { text, pictures }, drawing: { now, open, pictureAt } }) => h(Box, {
+    name: 'You said',
+    at,
+    now,
+    class: 'entry--told',
+    children: [h(Words, { text, open }), h(WordPictures, { pictures, at: pictureAt })],
+  }),
   cut: () => h('p', { class: 'entry entry--note' }, 'The agent broke off here, and the run started it again.'),
   lost: () => h('p', { class: 'entry entry--note' }, 'Some steps before this point were not written down.'),
 };

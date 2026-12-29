@@ -12,6 +12,14 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @typedef {{ start: string, leftOut: number, end: string }} StepText
  */
 
+/**
+ * A picture that the viewer showed the agent with their words.
+ * @typedef {object} WordPicture
+ * @property {string} key what names it in its run
+ * @property {string} name
+ * @property {number} size in bytes
+ */
+
 /** @typedef {'read' | 'search' | 'edit' | 'run' | 'web' | 'other'} ToolKind */
 /** @typedef {'added' | 'changed' | 'deleted'} FileChange */
 /** @typedef {'waiting' | 'doing' | 'done'} PlanState */
@@ -30,7 +38,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  *   | { kind: 'helper_ended', helper: string, state: HelperEnd, summary: StepText | null }
  *   | { kind: 'checked', name: string, passed: boolean, hadToFail: boolean, output: StepText, whole: number | null }
  *   | { kind: 'asked', text: StepText }
- *   | { kind: 'told', text: StepText }
+ *   | { kind: 'told', text: StepText, pictures: readonly WordPicture[] }
  *   | { kind: 'cut_off' }
  *   | { kind: 'lost' }} StepBody
  */
@@ -59,6 +67,8 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @property {string} text
  * @property {Date} saidAt
  * @property {boolean} taken whether the run is given them now, when they can no longer be changed
+ * @property {readonly WordPicture[]} pictures those that go with them
+ * @property {boolean} picturesNotTaken whether a yw came for them that takes no pictures, and so was not given them
  */
 
 /**
@@ -83,6 +93,19 @@ const stepText = (value, path) => {
     end: nullable(text)(raw.end, `${path}.end`) ?? '',
   };
 };
+
+/** @type {import('./shape.js').Parse<WordPicture>} */
+const wordPicture = (value, path) => {
+  const raw = record(value, path);
+  return {
+    key: text(raw.key, `${path}.key`),
+    name: text(raw.name, `${path}.name`),
+    size: count(raw.size, `${path}.size`),
+  };
+};
+
+/** Those of words; the server leaves the field out where there are none. @type {import('./shape.js').Parse<readonly WordPicture[]>} */
+const wordPictures = (value, path) => nullable(list(wordPicture))(value, path) ?? [];
 
 /** @type {import('./shape.js').Parse<number>} */
 const wholeNumber = (value, path) => (typeof value === 'number' && value < 0 ? -count(-value, path) : count(value, path));
@@ -164,7 +187,11 @@ const BODIES = {
     whole: raw.whole === undefined ? null : id(raw.whole, `${path}.whole`),
   }),
   asked: (raw, path) => ({ kind: 'asked', text: stepText(raw.text, `${path}.text`) }),
-  told: (raw, path) => ({ kind: 'told', text: stepText(raw.text, `${path}.text`) }),
+  told: (raw, path) => ({
+    kind: 'told',
+    text: stepText(raw.text, `${path}.text`),
+    pictures: wordPictures(raw.pictures, `${path}.pictures`),
+  }),
   cut_off: () => ({ kind: 'cut_off' }),
   lost: () => ({ kind: 'lost' }),
 };
@@ -200,6 +227,8 @@ const waitingWords = (value, path) => {
     text: text(raw.text, `${path}.text`),
     saidAt: instant(raw.said_at, `${path}.said_at`),
     taken: flag(raw.taken, `${path}.taken`),
+    pictures: wordPictures(raw.pictures, `${path}.pictures`),
+    picturesNotTaken: nullable(flag)(raw.pictures_not_taken, `${path}.pictures_not_taken`) ?? false,
   };
 };
 

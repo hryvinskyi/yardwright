@@ -12,7 +12,7 @@ import { doingNow, entriesOf } from './kanban-entries.js';
 import { groupSizes, isNarrowed, ownWordsOf, seenOf } from './kanban-entry-filter.js';
 import { EntryView } from './kanban-entry-view.js';
 import { Icon } from './kanban-parts.js';
-import { pathOf } from './kanban-paths.js';
+import { pathOf, wordPicturePath } from './kanban-paths.js';
 import { useReadingPlace } from './kanban-reading-place.js';
 import { RunWhy } from './kanban-run-view.js';
 import { isAtWork } from './kanban-runs.js';
@@ -197,6 +197,7 @@ export function Steps({ kanban, item, run, session, feed, control, live, working
       ? null
       : { href: pathOf({ item, session: { run: session.run, helper: null, shows: 'changes', file: path } }), outside: false }),
     linkToOutput: (output) => ({ href: pathOf({ item, session: { run: session.run, helper: null, shows: 'output', output } }), outside: false }),
+    pictureAt: (key) => wordPicturePath(session.run, key),
     linkTo: (helper) => ({ href: pathOf({ item, session: { run: session.run, helper } }), outside: false }),
     open: kanban.open,
   };
