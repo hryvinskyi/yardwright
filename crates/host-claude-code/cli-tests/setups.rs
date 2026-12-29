@@ -158,7 +158,10 @@ fn a_machine_shows_how_its_runs_work_and_changes_nothing_it_cannot_put_right() {
     );
     assert_eq!(told["programs"][0]["id"], "claude-code", "{told}");
     let pipelines = told["pipelines"].as_object().unwrap().keys();
-    assert_eq!(pipelines.collect::<Vec<_>>(), ["feature", "quick"]);
+    assert_eq!(
+        pipelines.collect::<Vec<_>>(),
+        ["feature", "plan-first", "quick"]
+    );
     for kept in ["alice", "deploy", "NPM_HOME", "20m", ".git"] {
         assert!(!told.to_string().contains(kept), "{kept}: {told}");
     }

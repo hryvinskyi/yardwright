@@ -138,7 +138,7 @@ impl Crews {
         }
         let names: Vec<&str> = self.left_out.iter().map(PipelineName::as_str).collect();
         Some(format!(
-            "The board can offer {} pipelines of a machine at most. Left out: {}. Those that run.toml leads to come first, then the others by name.",
+            "The board can offer {} pipelines of a machine at most. Left out: {}. Those that come with yw are first, then those that run.toml leads to, then the others by name.",
             MachinePipelines::MAX,
             names.join(", ")
         ))

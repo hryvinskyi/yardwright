@@ -42,17 +42,37 @@ impl PipelineName {
         Self("feature".to_owned())
     }
 
+    /// The pipeline whose work begins when a person approved the plan of it.
+    pub fn plan_first() -> Self {
+        Self("plan-first".to_owned())
+    }
+
+    /// The step of it where the agent says how it will do the work.
+    pub fn plan() -> Self {
+        Self("plan".to_owned())
+    }
+
+    /// The step of it where a person approves that.
+    pub fn agreed() -> Self {
+        Self("agreed".to_owned())
+    }
+
     /// The step of it where the agent does the work.
+    pub fn build() -> Self {
+        Self("build".to_owned())
+    }
+
+    /// The step of the usual pipeline where the agent does the work.
     pub fn work() -> Self {
         Self("work".to_owned())
     }
 
-    /// The step of it where the required checks judge the work.
+    /// The step of either where the required checks judge the work.
     pub fn checks() -> Self {
         Self("checks".to_owned())
     }
 
-    /// The step of it where another agent judges the work.
+    /// The step of either where another agent judges the work.
     pub fn review() -> Self {
         Self("review".to_owned())
     }
@@ -101,7 +121,7 @@ impl PipelineTitle {
 
 string_value!(PipelineTitle, PipelineTitleError);
 
-/// What a machine says of a pipeline that its owner described.
+/// What a machine says of a pipeline of yw or of its owner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PipelineChoice {
