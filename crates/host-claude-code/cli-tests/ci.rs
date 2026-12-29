@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use yw_domain::run::RunState;
 use yw_domain::run::step::{RunStepBody, StepText};
+use yw_domain::run::words::WordPictures;
 
 use super::diagnostics::prepared_slot;
 use super::publication::{STORY, says_instead, tells_a_story};
@@ -394,6 +395,7 @@ fn what_its_person_tells_a_run_while_the_check_runs_is_worked_on_in_the_same_pul
     let steps = lab.server.run_steps(&lab.alice, &key).unwrap();
     let words = RunStepBody::Told {
         text: StepText::of("Keep the old button."),
+        pictures: WordPictures::default(),
     };
     assert_eq!(steps.iter().filter(|step| step.body == words).count(), 1);
     let more = lab.yw(&["run", "tell", &key, "And the label."]);

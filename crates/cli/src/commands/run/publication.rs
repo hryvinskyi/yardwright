@@ -476,13 +476,14 @@ fn verify_before_push(
     );
     let outcome = match &result {
         Ok(_) => StageResult::Passed,
-        Err((step, _)) => StageResult::step(step),
+        Err(stopped) => StageResult::step(&stopped.0),
     };
     record.stage(StageEvent::Finished(
         stage.finished(started.elapsed(), outcome),
     ));
     let spent = match &result {
-        Ok(spent) | Err((_, spent)) => *spent,
+        Ok(spent) => *spent,
+        Err(stopped) => stopped.1,
     };
     record.progress.run.record_stage_spent(spent);
     clock.account((), record);
@@ -495,8 +496,8 @@ fn verify_before_push(
             checkpoint(journal, record)?;
             Ok(true)
         }
-        Err((step, _)) => {
-            not_accepted(record, step, needs_push);
+        Err(stopped) => {
+            not_accepted(record, stopped.0, needs_push);
             checkpoint(journal, record)?;
             Ok(false)
         }

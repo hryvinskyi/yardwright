@@ -11,7 +11,7 @@ use yw_domain::item::SendingKey;
 use yw_domain::paths::RelPath;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
-use yw_domain::run::words::{RunWords, SaidToRun};
+use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 
 use super::*;
 
@@ -109,6 +109,7 @@ fn said(key: &str, text: &str) -> SaidToRun {
     SaidToRun {
         key: SendingKey::parse(key).unwrap(),
         text: RunWords::parse(text).unwrap(),
+        pictures: WordPictures::default(),
     }
 }
 

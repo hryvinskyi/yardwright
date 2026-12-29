@@ -1,12 +1,14 @@
 //! What a member says to a run of theirs while it is under way, kept until the process at the run's
 //! work has written it down. One is kept at a time.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::{Duration, OffsetDateTime};
 
 use super::RunState;
-use crate::item::SendingKey;
+use crate::item::{FileKind, FileName, SendingKey};
 use crate::text::{string_value, written};
 
 /// What a member says: 1 to 8000 characters after trimming, with no control characters but line
@@ -39,6 +41,85 @@ impl RunWords {
 
 string_value!(RunWords, RunWordsError);
 
+/// A picture a member adds to what they say to a run, without its bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WordPicture {
+    /// The key of its sending, which names it in its run.
+    pub key: SendingKey,
+    /// What it is called.
+    pub name: FileName,
+    /// What it holds.
+    pub kind: FileKind,
+    /// How many bytes it holds.
+    pub size: u64,
+}
+
+/// The pictures that go with words said to a run, in the order they were added: at most
+/// [`Self::MOST`], each of them once.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<WordPicture>", into = "Vec<WordPicture>")]
+pub struct WordPictures(Vec<WordPicture>);
+
+/// Why a list is not the pictures of words said to a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error(
+    "what is said to a run takes up to {} pictures, each of them once, and no other files",
+    WordPictures::MOST
+)]
+pub struct WordPicturesError;
+
+impl WordPictures {
+    /// The most pictures that go with the words of one sending.
+    pub const MOST: usize = 10;
+    /// The most pictures one run has, those that no words name yet among them.
+    pub const MOST_OF_RUN: usize = 50;
+
+    /// The pictures of words.
+    ///
+    /// # Errors
+    /// [`WordPicturesError`] for a list too long, one that names a picture twice, and one with a file
+    /// that is no picture.
+    pub fn new(pictures: Vec<WordPicture>) -> Result<Self, WordPicturesError> {
+        let named: BTreeSet<&SendingKey> = pictures.iter().map(|picture| &picture.key).collect();
+        let is_each_once = named.len() == pictures.len();
+        let are_pictures = pictures.iter().all(|picture| picture.kind.is_picture());
+        if pictures.len() > Self::MOST || !is_each_once || !are_pictures {
+            return Err(WordPicturesError);
+        }
+        Ok(Self(pictures))
+    }
+
+    /// Every picture, the one added first first.
+    pub fn all(&self) -> &[WordPicture] {
+        &self.0
+    }
+
+    /// Whether the words go without any.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// How much text tells of them, in bytes.
+    pub(super) fn held(&self) -> usize {
+        let told = |picture: &WordPicture| picture.key.as_str().len() + picture.name.as_str().len();
+        self.0.iter().map(told).sum()
+    }
+}
+
+impl TryFrom<Vec<WordPicture>> for WordPictures {
+    type Error = WordPicturesError;
+
+    fn try_from(pictures: Vec<WordPicture>) -> Result<Self, Self::Error> {
+        Self::new(pictures)
+    }
+}
+
+impl From<WordPictures> for Vec<WordPicture> {
+    fn from(pictures: WordPictures) -> Self {
+        pictures.0
+    }
+}
+
 /// Words said to a run, under the key of their sending: the run knows by it what it heard already.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaidToRun {
@@ -46,6 +127,9 @@ pub struct SaidToRun {
     pub key: SendingKey,
     /// The words.
     pub text: RunWords,
+    /// The pictures that go with them.
+    #[serde(default, skip_serializing_if = "WordPictures::is_empty")]
+    pub pictures: WordPictures,
 }
 
 /// How far words said to a run have come.
@@ -68,6 +152,9 @@ pub struct KeptWords {
     pub said_at: OffsetDateTime,
     /// How far they have come.
     pub stand: WordsStand,
+    /// When a `yw` that takes no pictures came for them; `None` when none did, and when one that takes
+    /// pictures came since.
+    pub too_old_came_at: Option<OffsetDateTime>,
 }
 
 /// How long the process that asked for the words of a run at rest has to write them down and report

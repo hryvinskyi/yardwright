@@ -59,6 +59,7 @@ impl RunWordsKept {
                 said,
                 said_at: now,
                 stand: WordsStand::Waiting,
+                too_old_came_at: None,
             };
             work.save_run_words(actor.project, &kept.run, &words)
                 .await?;

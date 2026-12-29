@@ -12,7 +12,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
 use yw_domain::item::SendingKey;
 use yw_domain::review::PrRef;
-use yw_domain::run::words::{RunWords, SaidToRun};
+use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 use yw_run::{
     AgentKind, AgentProgram, AgentSession, Answer, Exit, Failure, FilesAtHand, Invocation,
     ItemBrief, Limits, Money, Order, Pipeline, Report, Run, Said, Spent, State, Step, TakenUp,
@@ -207,6 +207,7 @@ impl Desk {
         let said = SaidToRun {
             key: SendingKey::parse("w-1").unwrap(),
             text: RunWords::parse(text).unwrap(),
+            pictures: WordPictures::default(),
         };
         self.says.replace(Some((state, said)));
     }
@@ -600,6 +601,7 @@ fn a_question_on_a_published_run_is_answered_in_a_tree_made_ready_again_and_chan
     let why = SaidToRun {
         key: SendingKey::parse("w-1").unwrap(),
         text: RunWords::parse("Why is the button gone?").unwrap(),
+        pictures: WordPictures::default(),
     };
     progress.run = progress
         .run

@@ -11,7 +11,7 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
 use yw_domain::item::SendingKey;
-use yw_domain::run::words::{RunWords, SaidToRun};
+use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
@@ -66,6 +66,7 @@ pub async fn say(
     let said = SaidToRun {
         key: parse_required("key", body.key.as_deref(), SendingKey::parse)?,
         text: parse_required("text", body.text.as_deref(), RunWords::parse)?,
+        pictures: WordPictures::default(),
     };
     let instead_of = body
         .instead_of

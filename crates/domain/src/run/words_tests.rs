@@ -2,9 +2,10 @@ use time::{Duration, OffsetDateTime};
 
 use super::RunState;
 use super::words::{
-    KeptWords, RunWords, SaidToRun, WordsRefused, WordsStand, decide_taking_back, decide_words,
+    KeptWords, RunWords, SaidToRun, WordPicture, WordPictures, WordPicturesError, WordsRefused,
+    WordsStand, decide_taking_back, decide_words,
 };
-use crate::item::SendingKey;
+use crate::item::{FileKind, FileName, SendingKey};
 
 const AT: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
 
@@ -16,6 +17,16 @@ fn said(sending: &str) -> SaidToRun {
     SaidToRun {
         key: key(sending),
         text: RunWords::parse("Keep the old button.").unwrap(),
+        pictures: WordPictures::default(),
+    }
+}
+
+fn picture(sending: &str, kind: FileKind) -> WordPicture {
+    WordPicture {
+        key: key(sending),
+        name: FileName::parse("cart.png").unwrap(),
+        kind,
+        size: 640,
     }
 }
 
@@ -24,6 +35,7 @@ fn kept(sending: &str, stand: WordsStand) -> KeptWords {
         said: said(sending),
         said_at: AT,
         stand,
+        too_old_came_at: None,
     }
 }
 
@@ -127,4 +139,50 @@ fn the_same_sending_again_keeps_nothing_more_whatever_became_of_the_run() {
         let again = decide_words(state, Some(&kept), &said("a"), None, AT);
         assert_eq!(again, Ok(false), "{state:?}");
     }
+}
+
+#[test]
+fn words_take_up_to_ten_pictures_each_of_them_once() {
+    let numbered = |most: usize| -> Vec<WordPicture> {
+        let keys = (0..most).map(|number| format!("p-{number}"));
+        keys.map(|key| picture(&key, FileKind::Png)).collect()
+    };
+    let ten = WordPictures::new(numbered(10)).unwrap();
+    assert_eq!(ten.all(), numbered(10), "in the order they were added");
+    let twice = ["p-1", "p-2", "p-1"].map(|key| picture(key, FileKind::Jpeg));
+    let text = [picture("p-1", FileKind::Text)];
+    for refused in [numbered(11), twice.to_vec(), text.to_vec()] {
+        let answer = WordPictures::new(refused.clone());
+        assert_eq!(answer, Err(WordPicturesError), "{refused:?}");
+    }
+}
+
+#[test]
+fn words_travel_with_their_pictures_and_without_any_as_they_did_before_there_were_some() {
+    let bare = r#"{"key":"w-1","text":"Keep the old button."}"#;
+    assert_eq!(serde_json::to_string(&said("w-1")).unwrap(), bare);
+    assert_eq!(
+        serde_json::from_str::<SaidToRun>(bare).unwrap(),
+        said("w-1")
+    );
+
+    let shown = SaidToRun {
+        pictures: WordPictures::new(vec![picture("p-1", FileKind::Png)]).unwrap(),
+        ..said("w-1")
+    };
+    let mut json = serde_json::to_value(&shown).unwrap();
+    let listed = serde_json::json!([
+        { "key": "p-1", "name": "cart.png", "kind": "png", "size": 640 }
+    ]);
+    assert_eq!(json["pictures"], listed);
+    assert_eq!(
+        serde_json::from_value::<SaidToRun>(json.clone()).unwrap(),
+        shown
+    );
+    let first = json["pictures"][0].clone();
+    json["pictures"].as_array_mut().unwrap().push(first);
+    assert!(
+        serde_json::from_value::<SaidToRun>(json).is_err(),
+        "the same picture twice"
+    );
 }

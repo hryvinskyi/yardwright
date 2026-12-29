@@ -8,6 +8,7 @@ use time::OffsetDateTime;
 
 use super::RunState;
 use super::output::OutputNumber;
+use super::words::WordPictures;
 use crate::text::{has_control, one_line, string_value};
 
 #[cfg(test)]
@@ -476,6 +477,9 @@ pub enum RunStepBody {
     Told {
         /// What they said.
         text: StepText,
+        /// The pictures that went with it.
+        #[serde(default, skip_serializing_if = "WordPictures::is_empty")]
+        pictures: WordPictures,
     },
     /// The agent ended before its answer, and the run starts it again.
     CutOff,
@@ -523,7 +527,8 @@ impl RunStepBody {
         let some = |text: &Option<StepText>| text.as_ref().map_or(0, StepText::held);
         match self {
             Self::Entered { .. } | Self::CutOff | Self::Lost => 0,
-            Self::Said { text } | Self::Asked { text } | Self::Told { text } => text.held(),
+            Self::Said { text } | Self::Asked { text } => text.held(),
+            Self::Told { text, pictures } => text.held() + pictures.held(),
             Self::Thought { text, .. } => some(text),
             Self::Planned { entries } => {
                 let lengths = entries

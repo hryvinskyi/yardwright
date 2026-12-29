@@ -1,6 +1,7 @@
 //! The contract of the runs members' machines report: one per key in a project, kept whole and
 //! replaced whole, found by the items it works on.
 
+use super::word_pictures::{keep_picture, picture};
 use super::*;
 
 use yw_app::ports::{StepPage, StepsOf};
@@ -15,7 +16,7 @@ use yw_domain::run::pipeline::{PipelineName, PipelinePlace};
 use yw_domain::run::spending::{Measure, RunSpending};
 use yw_domain::run::step::{HelperEnd, RunStep, RunStepBody, StepId, StepLine, StepText};
 use yw_domain::run::story::{PublishedStory, Story};
-use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordsStand};
+use yw_domain::run::words::{KeptWords, RunWords, SaidToRun, WordPictures, WordsStand};
 use yw_domain::run::{
     ChecksTally, HelperWord, KeptRun, KeptSteps, RunItem, RunItems, RunKey, RunReason, RunReport,
     RunStanding, RunState,
@@ -258,9 +259,11 @@ fn words(text: &str, said_at: OffsetDateTime, stand: WordsStand) -> KeptWords {
         said: SaidToRun {
             key: SendingKey::parse("w-1").unwrap(),
             text: RunWords::parse(text).unwrap(),
+            pictures: WordPictures::default(),
         },
         said_at,
         stand,
+        too_old_came_at: None,
     }
 }
 
@@ -280,6 +283,27 @@ async fn spoken_to(store: &Arc<dyn Store>, runs: &[KeptRun]) -> Vec<String> {
     let mut found = Vec::new();
     for run in runs {
         if tx.run_words(A, &run.run).await.unwrap().is_some() {
+            found.push(run.run.to_string());
+        }
+    }
+    found
+}
+
+/// Keeps a picture that no words name for each of `runs`.
+async fn show_to(store: &Arc<dyn Store>, runs: &[KeptRun]) {
+    let mut tx = store.begin().await.unwrap();
+    for run in runs {
+        keep_picture(tx.as_mut(), &run.run, &picture("p-1", 3), 11).await;
+    }
+    tx.commit().await.unwrap();
+}
+
+/// The runs of the project with a picture for their agent.
+async fn shown_to(store: &Arc<dyn Store>, runs: &[KeptRun]) -> Vec<String> {
+    let mut tx = store.read().await.unwrap();
+    let mut found = Vec::new();
+    for run in runs {
+        if tx.count_word_pictures(A, &run.run).await.unwrap() > 0 {
             found.push(run.run.to_string());
         }
     }
@@ -361,12 +385,16 @@ async fn what_is_said_to_a_run_is_kept_whole_and_replaced_whole(store: Arc<dyn S
     speak_to(&store, &runs).await;
     let run = &runs[0].run;
     let mut tx = store.begin().await.unwrap();
-    for stand in [
-        WordsStand::Asked(at(12)),
-        WordsStand::Heard(at(13)),
-        WordsStand::Waiting,
+    for (stand, too_old_came_at) in [
+        (WordsStand::Asked(at(12)), None),
+        (WordsStand::Heard(at(13)), None),
+        (WordsStand::Waiting, Some(at(14))),
+        (WordsStand::Waiting, None),
     ] {
-        let changed = words("Keep it.\nAnd say why.", at(12), stand);
+        let changed = KeptWords {
+            too_old_came_at,
+            ..words("Keep it.\nAnd say why.", at(12), stand)
+        };
         tx.save_run_words(A, run, &changed).await.unwrap();
         assert_eq!(tx.run_words(A, run).await.unwrap(), Some(changed));
     }
@@ -409,6 +437,7 @@ async fn steps_past_their_date_go_a_few_runs_at_a_time_and_their_runs_stay(store
         save_steps(&store, run, &[said(1, None)]).await;
     }
     speak_to(&store, &runs).await;
+    show_to(&store, &runs).await;
     change_by(&store, &runs).await;
     let past = StepsPast {
         ended: at(40),
@@ -432,6 +461,10 @@ async fn steps_past_their_date_go_a_few_runs_at_a_time_and_their_runs_stay(store
     assert_eq!(
         spoken_to(&store, &runs).await,
         ["r-ended-lately", "r-silent-lately", "r-spoken-to-lately"]
+    );
+    assert_eq!(
+        shown_to(&store, &runs).await,
+        ["r-ended-lately", "r-silent-lately"]
     );
     assert_eq!(
         with_changes(&store, &runs).await,
@@ -468,12 +501,14 @@ async fn what_only_a_member_may_read_of_their_runs_goes_and_no_other_members(
         save_steps(&store, run, &[said(1, None)]).await;
     }
     speak_to(&store, &runs).await;
+    show_to(&store, &runs).await;
     change_by(&store, &runs).await;
     let mut tx = store.begin().await.unwrap();
     tx.delete_run_steps_of(A, ALICE).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(with_steps(&store, &runs).await, ["r-bobs"]);
     assert_eq!(spoken_to(&store, &runs).await, ["r-bobs"]);
+    assert_eq!(shown_to(&store, &runs).await, ["r-bobs"]);
     assert_eq!(with_changes(&store, &runs).await, ["r-bobs"]);
     assert_eq!(
         with_a_story(&store, &runs).await,

@@ -27,6 +27,10 @@ const RUNS_AT_ONCE: u32 = 20;
 /// waits long.
 const DRAFTS_AT_ONCE: u32 = 10;
 
+/// How many pictures that no words name are deleted in one transaction, so that no other writer waits
+/// long: each may hold as much as a file does.
+const WORD_PICTURES_AT_ONCE: u32 = 5;
+
 /// How long a notification is kept once it was sent, given up or withdrawn.
 pub const NOTIFICATIONS_KEPT: Duration = Duration::days(30);
 
@@ -37,9 +41,9 @@ pub struct PruneReport {
     pub pruned: Vec<(ProjectId, PruneCounts)>,
     /// How many browser sessions past their end went, across every project.
     pub ui_sessions: u64,
-    /// The projects the pass could not apply, or whose steps of runs, orders for runs or files of
-    /// notes never written it could not remove, each with why; everything else was applied all the
-    /// same.
+    /// The projects the pass could not apply, or whose steps of runs, orders for runs, files of notes
+    /// never written or pictures of words never said it could not remove, each with why; everything
+    /// else was applied all the same.
     pub failed: Vec<(ProjectId, AppError)>,
 }
 
@@ -59,7 +63,9 @@ pub struct PruneReport {
 /// request it keeps has as its head; both count in the `pruned` event.
 /// The steps of managed runs past their date ([`yw_domain::retention::StepsPast`]) go too, with what
 /// the pictures of their stories hold, a few runs at a time and without counting in that event: only
-/// the run's own member could read the steps, and the story still says that there were pictures.
+/// the run's own member could read the steps, and the story still says that there were pictures. What
+/// that member said to the agent goes with the steps, and so do the pictures they added to it. One
+/// they added and named in no words goes after a day, as a file sent ahead of a note does.
 /// So do the orders members placed for their machines and the listeners on those, past their own
 /// date ([`yw_domain::retention::RunOrdersPast`]). None of these moves with a project, so those of
 /// one that moved to another server go as well.
@@ -118,7 +124,8 @@ impl Prune {
         for project in every {
             let steps = self.prune_run_steps(project, &cutoffs).await;
             let orders = self.prune_run_orders(project, &cutoffs).await;
-            if let Err(error) = steps.and(orders) {
+            let pictures = self.prune_word_pictures(project, &cutoffs).await;
+            if let Err(error) = steps.and(orders).and(pictures) {
                 report.failed.push((project, error));
             }
         }
@@ -146,6 +153,23 @@ impl Prune {
                 .await?;
             work.commit_quietly().await?;
             if files < u64::from(DRAFTS_AT_ONCE) {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn prune_word_pictures(
+        &self,
+        project: ProjectId,
+        cutoffs: &Cutoffs,
+    ) -> Result<(), AppError> {
+        loop {
+            let mut work = Work::begin_unattended(&*self.store, project).await?;
+            let pictures = work
+                .delete_old_word_pictures(project, cutoffs.drafts, WORD_PICTURES_AT_ONCE)
+                .await?;
+            work.commit_despite_move().await?;
+            if pictures < u64::from(WORD_PICTURES_AT_ONCE) {
                 return Ok(());
             }
         }

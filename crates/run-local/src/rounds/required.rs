@@ -23,22 +23,20 @@ pub fn before_publication(
     records: &Path,
     run: &Run,
     stop: &AtomicBool,
-) -> Result<Spent, (Step, Spent)> {
+) -> Result<Spent, Box<(Step, Spent)>> {
     if stop.load(Ordering::Relaxed) {
-        return Err((Step::Stopped, Spent::default()));
+        return Err(Box::new((Step::Stopped, Spent::default())));
     }
     let (Some(place), Some(head)) = (run.workplace(), run.checked_head()) else {
-        return Err((
-            broken("the approved commit is unavailable".to_owned()),
-            Spent::default(),
-        ));
+        let unavailable = broken("the approved commit is unavailable".to_owned());
+        return Err(Box::new((unavailable, Spent::default())));
     };
     // A resumed attempt may have waited while its tree changed. Check the
     // recorded commit before asking for evidence as well as after each command.
     if !settings.before_push.is_empty()
         && let Err(error) = trees.require_at(place, head)
     {
-        return Err((tree_failure(error), Spent::default()));
+        return Err(Box::new((tree_failure(error), Spent::default())));
     }
     let (failure, spent) = RequiredChecks {
         checker,
@@ -54,10 +52,10 @@ pub fn before_publication(
         "before push",
     );
     if let Some(failure) = failure {
-        return Err((failure, spent));
+        return Err(Box::new((failure, spent)));
     }
     if stop.load(Ordering::Relaxed) {
-        return Err((Step::Stopped, spent));
+        return Err(Box::new((Step::Stopped, spent)));
     }
     Ok(spent)
 }

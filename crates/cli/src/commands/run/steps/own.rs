@@ -2,6 +2,7 @@
 
 use yw_domain::run::RunState;
 use yw_domain::run::step::{RunStepBody, StepLine, StepText};
+use yw_domain::run::words::WordPictures;
 use yw_run::{Expect, Run, State, ToldStep};
 
 use super::super::journal::record::Record;
@@ -31,6 +32,7 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
         said.filter(|said| !was.is_some_and(|was| was.knows(&said.key)))
             .map(|said| RunStepBody::Told {
                 text: StepText::of(said.text.as_str()),
+                pictures: WordPictures::default(),
             }),
     );
     if before.is_some_and(|before| before.progress.replies != now.progress.replies) {
@@ -80,7 +82,7 @@ mod tests {
     use yw_domain::run::pipeline::PipelineName;
     use yw_domain::run::questions::Questions;
     use yw_domain::run::step::{HelperEnd, RunStepBody, StepId, StepLine, StepText};
-    use yw_domain::run::words::{RunWords, SaidToRun};
+    use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
     use yw_run::{Failure, Run, RunKey, Spent, Step, StepSink, ToldStep};
 
     use super::{Record, own_steps};
@@ -187,6 +189,7 @@ mod tests {
         let words = SaidToRun {
             key: SendingKey::parse("w-1").unwrap(),
             text: RunWords::parse("Name the files.").unwrap(),
+            pictures: WordPictures::default(),
         };
         let asked = Questions::approval(&PipelineName::parse("fee").unwrap());
         let all_its_time = Spent::time(time::Duration::HOUR);

@@ -10,7 +10,7 @@ use rand::RngExt as _;
 use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::item::SendingKey;
 use yw_domain::run::RunKey;
-use yw_domain::run::words::{RunWords, SaidToRun};
+use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 use yw_run::Run;
 use yw_run_local::Words;
 
@@ -113,6 +113,7 @@ fn said(words: &str) -> Result<SaidToRun, Failure> {
     Ok(SaidToRun {
         key: SendingKey::from_bytes(rand::rng().random()),
         text,
+        pictures: WordPictures::default(),
     })
 }
 

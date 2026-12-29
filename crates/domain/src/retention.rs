@@ -37,7 +37,8 @@ pub struct StepsPast {
 /// listener once it was last heard.
 pub const RUN_ORDERS_KEPT: Duration = Duration::days(7);
 
-/// How long a file a member sent ahead waits for the note it is for.
+/// How long a file a member sent ahead waits for the note it is for, and a picture for the words to
+/// a run it goes with.
 pub const DRAFTS_KEPT: Duration = Duration::days(1);
 
 /// The moments before which the orders for members' machines, and their listeners, are past their
@@ -67,7 +68,8 @@ pub struct Cutoffs {
     pub run_steps: StepsPast,
     /// The orders for members' machines, and their listeners.
     pub run_orders: RunOrdersPast,
-    /// A file sent ahead of its note before this is past its date: the note was never sent.
+    /// A file sent ahead of its note, or a picture sent ahead of the words to a run, before this is
+    /// past its date: what it was for was never sent.
     pub drafts: OffsetDateTime,
 }
 

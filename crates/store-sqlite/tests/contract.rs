@@ -222,6 +222,7 @@ mod contract {
     mod saved_texts;
     mod tracker;
     mod tracker_tokens;
+    mod word_pictures;
     mod work_items;
 
     const A: ProjectId = ProjectId(1);

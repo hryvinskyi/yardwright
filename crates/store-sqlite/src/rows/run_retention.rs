@@ -8,6 +8,21 @@ use yw_domain::retention::StepsPast;
 use crate::SqliteTx;
 use crate::codec::{Fields, int, nanos};
 
+/// Whether a picture `p` for the agent of the run `runs`, which is past its date, goes with its steps.
+/// While nobody reported the run over, two kinds stay: those of words said since the silence began
+/// (`?3`), as these words do, and those added since then that no words name yet. The runs are chosen and
+/// their pictures deleted by this one condition: a run chosen for a picture that then stayed would be
+/// chosen again without end.
+macro_rules! past_picture {
+    () => {
+        "(runs.ended_at IS NOT NULL \
+          OR (p.words IS NULL AND p.at < ?3) \
+          OR (p.words IS NOT NULL AND NOT EXISTS \
+              (SELECT 1 FROM run_words w WHERE w.project_id = p.project_id AND w.run = p.run \
+               AND w.key = p.words AND w.said_at >= ?3)))"
+    };
+}
+
 /// Deletes what up to `most` runs past their date did, changed and were told, and what their pictures
 /// hold; how many runs lost anything.
 pub(super) async fn delete_past(
@@ -16,7 +31,7 @@ pub(super) async fn delete_past(
     past: &StepsPast,
     most: u32,
 ) -> StoreResult<u64> {
-    let statement = sqlx::query(
+    let statement = sqlx::query(concat!(
         "SELECT run FROM runs WHERE project_id = ?1 \
          AND (ended_at < ?2 OR (ended_at IS NULL AND reported_at < ?3)) \
          AND (EXISTS (SELECT 1 FROM run_steps s \
@@ -28,9 +43,12 @@ pub(super) async fn delete_past(
                          AND p.missing IS NULL) \
               OR EXISTS (SELECT 1 FROM run_words w \
                          WHERE w.project_id = runs.project_id AND w.run = runs.run \
-                         AND (runs.ended_at IS NOT NULL OR w.said_at < ?3))) \
-         ORDER BY run LIMIT ?4",
-    )
+                         AND (runs.ended_at IS NOT NULL OR w.said_at < ?3)) \
+              OR EXISTS (SELECT 1 FROM run_word_pictures p \
+                         WHERE p.project_id = runs.project_id AND p.run = runs.run AND ",
+        past_picture!(),
+        ")) ORDER BY run LIMIT ?4",
+    ))
     .bind(int(project.get())?)
     .bind(nanos(past.ended)?)
     .bind(nanos(past.silent)?)
@@ -49,15 +67,23 @@ pub(super) async fn delete_past(
                 .bind(run.clone());
             tx.run(gone).await?;
         }
-        let words = sqlx::query(
+        for gone in [
+            concat!(
+                "DELETE FROM run_word_pictures AS p WHERE project_id = ?1 AND run = ?2 \
+                 AND EXISTS (SELECT 1 FROM runs WHERE runs.project_id = ?1 AND runs.run = ?2 AND ",
+                past_picture!(),
+                ")",
+            ),
             "DELETE FROM run_words WHERE project_id = ?1 AND run = ?2 AND (said_at < ?3 \
              OR EXISTS (SELECT 1 FROM runs r WHERE r.project_id = ?1 AND r.run = ?2 \
                         AND r.ended_at IS NOT NULL))",
-        )
-        .bind(int(project.get())?)
-        .bind(run)
-        .bind(nanos(past.silent)?);
-        tx.run(words).await?;
+        ] {
+            let gone = sqlx::query(gone)
+                .bind(int(project.get())?)
+                .bind(run.clone())
+                .bind(nanos(past.silent)?);
+            tx.run(gone).await?;
+        }
     }
     Ok(u64::try_from(runs.len()).unwrap_or(u64::MAX))
 }
@@ -72,6 +98,8 @@ pub(super) async fn delete_private_of(
         "DELETE FROM run_steps WHERE project_id = ?1 AND run IN \
          (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
         "DELETE FROM run_words WHERE project_id = ?1 AND run IN \
+         (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
+        "DELETE FROM run_word_pictures WHERE project_id = ?1 AND run IN \
          (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",
         "DELETE FROM run_changes WHERE project_id = ?1 AND run IN \
          (SELECT run FROM runs WHERE project_id = ?1 AND member_id = ?2)",

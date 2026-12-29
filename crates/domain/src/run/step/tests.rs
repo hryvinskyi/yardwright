@@ -1,4 +1,6 @@
 use super::*;
+use crate::item::{FileKind, FileName, SendingKey};
+use crate::run::words::{WordPicture, WordPictures};
 use crate::testing::at;
 
 /// `count` numbered lines.
@@ -117,10 +119,34 @@ fn a_step_travels_as_one_object_that_names_its_kind() {
     .unwrap();
     assert_eq!(lost.body, RunStepBody::Lost);
 
-    let told: RunStep = serde_json::from_str(
-        r#"{"seq":14,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"told","text":{"start":"Keep it."}}"#,
-    )
-    .unwrap();
-    let text = StepText::of("Keep it.");
-    assert_eq!(told.body, RunStepBody::Told { text });
+    let bare = r#"{"seq":14,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"told","text":{"start":"Keep it."}}"#;
+    let told: RunStep = serde_json::from_str(bare).unwrap();
+    let body = RunStepBody::Told {
+        text: StepText::of("Keep it."),
+        pictures: WordPictures::default(),
+    };
+    assert_eq!(told.body, body);
+    assert_eq!(serde_json::to_string(&told).unwrap(), bare);
+}
+
+#[test]
+fn a_step_weighs_what_is_told_of_the_pictures_it_names() {
+    let told = |pictures| RunStep {
+        seq: 14,
+        at: at(0),
+        agent: None,
+        body: RunStepBody::Told {
+            text: StepText::of("Keep it."),
+            pictures: WordPictures::new(pictures).unwrap(),
+        },
+    };
+    let picture = |key: &str| WordPicture {
+        key: SendingKey::parse(key).unwrap(),
+        name: FileName::parse("cart.png").unwrap(),
+        kind: FileKind::Png,
+        size: 640,
+    };
+    let named = told(vec![picture("p-1"), picture("p-22")]).weight();
+    let names = 2 * "cart.png".len() + "p-1".len() + "p-22".len();
+    assert_eq!(named - told(Vec::new()).weight(), bytes(names));
 }

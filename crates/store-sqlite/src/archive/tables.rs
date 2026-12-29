@@ -109,8 +109,9 @@ pub(super) const TABLES: &[(&str, Handling)] = &[
     ("run_question_opt_ins", LeftBehind),
     ("run_question_send_times", LeftBehind),
     // What a run did and why it stopped are for the member who runs it, and an admin exports the
-    // project.
+    // project. So are what that member said to its agent, below, and the pictures they added to it.
     ("run_steps", LeftBehind),
+    ("run_word_pictures", LeftBehind),
     ("run_words", LeftBehind),
     // The machine a run is on goes along: by it the other server finds the one to stop the run. What
     // the run took is for the member who runs it, as its reason is. So may its story be, and it stays

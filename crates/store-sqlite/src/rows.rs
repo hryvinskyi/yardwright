@@ -54,6 +54,7 @@ mod tracker_state;
 mod tracker_tokens;
 mod ui_sessions;
 mod wide_asks;
+mod word_pictures;
 mod work_items;
 mod worktrees;
 

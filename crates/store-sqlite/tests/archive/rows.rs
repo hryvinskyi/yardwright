@@ -142,7 +142,9 @@ INSERT INTO run_orders VALUES
 INSERT INTO run_steps VALUES
     ({p}, 'r-0123456789ab', 1, 1106, NULL, NULL, '{"kind":"lost"}');
 INSERT INTO run_words VALUES
-    ({p}, 'r-0123456789ab', 'w-1', 'Keep the old button.', 1109, NULL, NULL);
+    ({p}, 'r-0123456789ab', 'w-1', 'Keep the old button.', 1109, NULL, NULL, 1110);
+INSERT INTO run_word_pictures VALUES
+    ({p}, 'r-0123456789ab', 'p-1', 'cart.png', 'png', 3, 1109, 'w-1', 0, X'0A0B0C');
 INSERT INTO run_changes VALUES
     ({p}, 'r-0123456789ab', 4, 1, 2, 3, '{}');
 INSERT INTO run_pictures VALUES
