@@ -2,8 +2,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
-use std::fmt::Write as _;
-use std::fs::{File, TryLockError};
 use std::path::Path;
 
 use serde::Serialize;
@@ -11,16 +9,20 @@ use time::OffsetDateTime;
 use yw_client::checkout::Checkout;
 use yw_client::git_dirs::GitDirs;
 use yw_client::locations::Locations;
-use yw_client::worktree_pool::{read_settings, settings_file};
+use yw_domain::run::agents::ProfileName;
 use yw_run::{AgentKind, AgentProfile, Spent};
 use yw_run_local::{
     AgentEnvironments, Environment, ProgramError, RunFile, RunSettings, WorktreeMode,
 };
 
-use super::agents::{executable, select};
-use super::settings::{own_template, pipelines, usable_file};
-use crate::commands::worktree::pool::Pool;
+use super::agents::{Unusable, executable, select};
+use super::settings::{own_template, pipelines, require_pool, usable_file};
 use crate::failure::Failure;
+
+mod pool;
+mod printed;
+
+use pool::{PoolLocal, observe_pool};
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -30,15 +32,30 @@ enum Status {
     LiveOnly,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Finding {
     status: Status,
     code: &'static str,
+    /// What a run that this stops says of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    why: Option<String>,
 }
 
 impl Finding {
     const fn new(status: Status, code: &'static str) -> Self {
-        Self { status, code }
+        Self {
+            status,
+            code,
+            why: None,
+        }
+    }
+
+    /// What ends a run with `failure`.
+    fn stopped(code: &'static str, failure: &Failure) -> Self {
+        Self {
+            why: Some(failure.message.clone()),
+            ..Self::new(Status::Blocked, code)
+        }
     }
 }
 
@@ -56,13 +73,27 @@ struct Profile {
 /// The program of one agent, or why there is none.
 type Selected = Result<&'static dyn AgentKind, ProgramError>;
 
-fn profile(program: Selected, profile: &AgentProfile) -> Profile {
+/// The agent of `role`, which works in `program` by the `options` of the profile `named`, or of every
+/// run when none is.
+fn profile(
+    role: &'static str,
+    program: Selected,
+    options: &AgentProfile,
+    named: Option<&ProfileName>,
+) -> Profile {
     let (host, profile_status, hooks) = match program {
         Ok(program) => {
-            let profile_status = if program.validate_profile(profile).is_ok() {
-                Finding::new(Status::Verified, "profile_options_valid")
-            } else {
-                Finding::new(Status::Blocked, "invalid_profile_options")
+            let profile_status = match program.validate_profile(options) {
+                Ok(()) => Finding::new(Status::Verified, "profile_options_valid"),
+                Err(error) => {
+                    let why = Unusable::Options {
+                        program: program.name(),
+                        role,
+                        profile: named.cloned(),
+                        error,
+                    };
+                    Finding::stopped("invalid_profile_options", &why.into())
+                }
             };
             (
                 Some(program.name()),
@@ -78,18 +109,15 @@ fn profile(program: Selected, profile: &AgentProfile) -> Profile {
                     "host_unavailable"
                 }
             };
-            (
-                None,
-                Finding::new(Status::Blocked, code),
-                Finding::new(Status::Blocked, code),
-            )
+            let finding = Finding::stopped(code, &Unusable::Program(error).into());
+            (None, finding.clone(), finding)
         }
     };
     Profile {
         host,
-        model: profile.model.clone(),
-        reasoning_effort: profile.reasoning_effort.clone(),
-        timeout_ms: profile.timeout.map(time::Duration::whole_milliseconds),
+        model: options.model.clone(),
+        reasoning_effort: options.reasoning_effort.clone(),
+        timeout_ms: options.timeout.map(time::Duration::whole_milliseconds),
         profile: profile_status,
         hooks,
     }
@@ -115,93 +143,12 @@ struct Limits {
     tokens: Option<u64>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum PoolLocal {
-    Absent,
-    Invalid,
-    Unprepared,
-    Exhausted,
-    Stale,
-    Ready,
-}
-
 #[derive(Serialize)]
 struct PoolReport {
     local: PoolLocal,
     availability: Finding,
     use_for_run: Finding,
     mode: Option<WorktreeMode>,
-}
-
-fn observe_pool(
-    dirs: Option<&GitDirs>,
-    checkout: Option<&Checkout>,
-    locations: Option<&Locations>,
-    now: OffsetDateTime,
-) -> PoolLocal {
-    let Some(dirs) = dirs else {
-        return PoolLocal::Absent;
-    };
-    let Some(main) = dirs.main_work_tree() else {
-        return if settings_file(dirs).exists() {
-            PoolLocal::Invalid
-        } else {
-            PoolLocal::Absent
-        };
-    };
-    match read_settings(dirs, &main) {
-        Ok(Some(_)) => {}
-        Ok(None) => return PoolLocal::Absent,
-        Err(_) => return PoolLocal::Invalid,
-    }
-    let Some((checkout, locations)) = checkout.zip(locations) else {
-        return PoolLocal::Invalid;
-    };
-    let Ok(Some((pool, _))) = Pool::find(checkout, locations.state_dir()) else {
-        return PoolLocal::Invalid;
-    };
-    let states = pool.names().into_iter().map(|name| {
-        let files = pool.files();
-        let lock = pool
-            .state()
-            .file(&format!("worktree-{}-{name}.lock", pool.id()));
-        let locked = match File::open(lock) {
-            Ok(file) => matches!(
-                file.try_lock_shared(),
-                Err(TryLockError::WouldBlock | TryLockError::Error(_))
-            ),
-            Err(error) => error.kind() != std::io::ErrorKind::NotFound,
-        };
-        if locked || pool.in_use(&name, now) {
-            return PoolLocal::Exhausted;
-        }
-        let free = files.free_since(&name);
-        let old_beat = files
-            .beat_at(&name)
-            .is_some_and(|at| free.is_none_or(|free| at > free));
-        if old_beat
-            || files
-                .hold(&name)
-                .is_some_and(|hold| free.is_none_or(|free| hold.taken_at > free))
-        {
-            return PoolLocal::Stale;
-        }
-        if pool.is_prepared(&name) && files.broken(&name).is_none() {
-            PoolLocal::Ready
-        } else {
-            PoolLocal::Unprepared
-        }
-    });
-    pool_readiness(states)
-}
-
-fn pool_readiness(states: impl Iterator<Item = PoolLocal>) -> PoolLocal {
-    let states: Vec<PoolLocal> = states.collect();
-    [PoolLocal::Ready, PoolLocal::Stale, PoolLocal::Unprepared]
-        .into_iter()
-        .find(|state| states.contains(state))
-        .unwrap_or(PoolLocal::Exhausted)
 }
 
 /// The agents of a run, by their roles.
@@ -223,14 +170,21 @@ fn roles(file: &RunFile, settings: &RunSettings, lookup: &dyn Fn(&str) -> Option
     };
     let own = |name: &str| lookup(name).map(OsString::from);
     let passed = Environment::new(&own, &settings.variables);
-    let mut implementer = profile(implementer, &settings.implementer_profile);
+    let named = settings.profile.as_ref();
+    let options = &settings.implementer_profile;
+    let mut implementer = profile("implementer", implementer, options, named);
     // The agent that reviews is given no tool servers, and an agent by this file has what it says.
-    if AgentEnvironments::now(file, settings, true, &passed).is_err() {
-        implementer.profile = Finding::new(Status::Blocked, "header_variable_missing");
+    // A header is only sent once the options of the agent are valid, so what is wrong with them stays.
+    if !matches!(implementer.profile.status, Status::Blocked)
+        && let Err(why) = AgentEnvironments::now(file, settings, true, &passed)
+    {
+        let why = Unusable::Given(why).into();
+        implementer.profile = Finding::stopped("header_variable_missing", &why);
     }
+    let options = &settings.reviewer_profile;
     BTreeMap::from([
         ("implementer", implementer),
-        ("reviewer", profile(reviewer, &settings.reviewer_profile)),
+        ("reviewer", profile("reviewer", reviewer, options, named)),
     ])
 }
 
@@ -300,8 +254,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
     );
     let config = match &file {
         Ok(_) => Finding::new(Status::Verified, "settings_valid"),
-        Err(failure) => Finding::new(
-            Status::Blocked,
+        Err(failure) => Finding::stopped(
             match failure.code.as_str() {
                 "no_checkout" => "no_checkout",
                 "no_run_settings" => "no_run_settings",
@@ -310,6 +263,7 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
                 "no_pull_request_template" => "no_pull_request_template",
                 _ => "invalid_run_settings",
             },
+            failure,
         ),
     };
     let (checks, mode, limits) = match file.map(|file| file.settings) {
@@ -377,13 +331,26 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
     );
     let availability = match local {
         PoolLocal::Absent | PoolLocal::Invalid => Finding::new(Status::Blocked, "pool_unavailable"),
-        _ => Finding::new(Status::LiveOnly, "requires_server_ownership"),
+        PoolLocal::Unprepared | PoolLocal::Exhausted | PoolLocal::Stale | PoolLocal::Ready => {
+            Finding::new(Status::LiveOnly, "requires_server_ownership")
+        }
     };
     let use_for_run = match mode {
         Some(WorktreeMode::Standalone) => Finding::new(Status::Verified, "standalone"),
         Some(WorktreeMode::Pool) => match local {
             PoolLocal::Ready => Finding::new(Status::LiveOnly, "requires_run_lease"),
-            _ => Finding::new(Status::Blocked, "run_pool_unavailable"),
+            PoolLocal::Absent
+            | PoolLocal::Invalid
+            | PoolLocal::Unprepared
+            | PoolLocal::Exhausted
+            | PoolLocal::Stale => {
+                let code = "run_pool_unavailable";
+                let refused = |dirs| require_pool(dirs, WorktreeMode::Pool).err();
+                dirs.as_ref().and_then(refused).map_or_else(
+                    || Finding::new(Status::Blocked, code),
+                    |failure| Finding::stopped(code, &failure),
+                )
+            }
         },
         None => Finding::new(Status::Blocked, "run_settings_unavailable"),
     };
@@ -403,104 +370,6 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
     }
 }
 
-const fn word(status: Status) -> &'static str {
-    match status {
-        Status::Verified => "verified",
-        Status::Blocked => "blocked",
-        Status::LiveOnly => "live only",
-    }
-}
-
 fn names<C>(commands: Vec<C>, name: impl Fn(C) -> String) -> Vec<String> {
     commands.into_iter().map(name).collect()
-}
-
-fn write_roles(out: &mut String, indent: &str, roles: &Roles) {
-    for (role, profile) in roles {
-        let _ = writeln!(
-            out,
-            "{indent}{role} {} ({}), hooks {} ({})",
-            profile.host.unwrap_or("unavailable"),
-            word(profile.profile.status),
-            word(profile.hooks.status),
-            profile.hooks.code
-        );
-        let timeout = profile
-            .timeout_ms
-            .map_or_else(|| "run limit".to_owned(), |ms| format!("{ms} ms"));
-        let _ = writeln!(
-            out,
-            "{indent}  model {}, effort {}, timeout {timeout}",
-            profile.model.as_deref().unwrap_or("host default"),
-            profile
-                .reasoning_effort
-                .as_deref()
-                .unwrap_or("host default")
-        );
-    }
-}
-
-impl Report {
-    pub(in crate::commands) fn text(&self) -> String {
-        let mut out = String::new();
-        let _ = writeln!(
-            out,
-            "Run settings {} ({})",
-            word(self.settings.status),
-            self.settings.code
-        );
-        for (name, finding) in &self.dependencies {
-            let _ = writeln!(out, "  {name} {} ({})", word(finding.status), finding.code);
-        }
-        write_roles(&mut out, "  ", &self.profiles);
-        for (name, roles) in &self.named_profiles {
-            let _ = writeln!(out, "  Profile {name}");
-            write_roles(&mut out, "    ", roles);
-        }
-        if let Some(limits) = &self.limits {
-            let budget = limits.budget_micros.map_or_else(
-                || "unlimited".to_owned(),
-                |micros| format!("{}.{:06} USD", micros / 1_000_000, micros % 1_000_000),
-            );
-            let tokens = limits
-                .tokens
-                .map_or_else(|| "unlimited".to_owned(), |tokens| tokens.to_string());
-            let _ = writeln!(
-                out,
-                "  Limits {} ms, {} fix rounds, {budget}, {tokens} tokens",
-                limits.time_ms, limits.fix_rounds
-            );
-        }
-        let _ = writeln!(
-            out,
-            "  Checks {} ({} required, {} preparation, {} before push, {} views, {} clean-up)",
-            word(self.checks.finding.status),
-            self.checks.required,
-            self.checks.preparation,
-            self.checks.before_push,
-            self.checks.views,
-            self.checks.clean_up
-        );
-        for (stage, names) in &self.checks.stages {
-            if !names.is_empty() {
-                let shown = names.join(", ");
-                let _ = writeln!(out, "    {stage} {shown}");
-            }
-        }
-        let local = match self.pool.local {
-            PoolLocal::Absent => "absent",
-            PoolLocal::Invalid => "invalid",
-            PoolLocal::Unprepared => "unprepared",
-            PoolLocal::Exhausted => "locally exhausted",
-            PoolLocal::Stale => "stale local records",
-            PoolLocal::Ready => "locally ready",
-        };
-        let _ = writeln!(
-            out,
-            "  Pool {local}, availability {}, run mode {}",
-            word(self.pool.availability.status),
-            self.pool.use_for_run.code
-        );
-        out
-    }
 }

@@ -205,17 +205,18 @@ fn a_run_goes_on_by_the_pipeline_it_began_with_whatever_became_of_its_file_and_t
     every_run(&lab, "pipeline = 'gone'");
     append(&lab, BUGS_ARE_QUICK);
     append(&lab, "[[run.pipelines]]\nlabel = 'BUG'\nuse = 'gone'\n");
-    let refused = lab.yw(&["run", &item]);
-    assert!(
-        text(&refused.stderr).contains("another row has a label that reads the same as 'BUG'"),
-        "{}",
-        text(&refused.stderr)
-    );
+    let refused = text(&lab.yw(&["run", &item]).stderr);
     let preflight = text(&lab.yw(&["run", "preflight"]).stdout);
     assert!(
         preflight.contains("Run settings blocked (invalid_run_settings)"),
         "{preflight}"
     );
+    for told in [refused, preflight] {
+        assert!(
+            told.contains("another row has a label that reads the same as 'BUG'"),
+            "{told}"
+        );
+    }
     let cut_short = lab.yw(&["run", "answer", &key, "No fee: skip it."]);
     assert!(!cut_short.status.success());
     assert!(!crash.exists(), "{}", text(&cut_short.stderr));
