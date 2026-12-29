@@ -114,15 +114,22 @@ pub enum ToolsError {
     },
 }
 
-/// The table of a tool server. All but its name is read apart, as the library's own words of a value of the
-/// wrong type repeat it.
+/// A tool server, which has either a `command` or a `url`.
+// All but its name is read apart, as the library's own words of a value of the wrong type repeat it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ServerTable {
+    /// What the profiles call it: letters, digits, `-` and `_`, 40 characters at most, no two `_` in a
+    /// row and none at the end. No two servers have the same name.
     name: String,
+    /// The program that is the server, started without a shell.
     command: Option<toml::Value>,
+    /// What the program is given, one argument each. They go with a `command`.
     arguments: Option<toml::Value>,
+    /// The address of the server, which begins with `http://` or `https://`.
     url: Option<toml::Value>,
+    /// The headers it is sent, each with the name of the variable that holds its value. The variable
+    /// stands in the `environment` of the agent or in `variables`. They go with a `url`.
     headers: Option<toml::Value>,
 }
 

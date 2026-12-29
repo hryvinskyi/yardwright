@@ -20,19 +20,15 @@ struct ThreadsQuery {
 }
 
 impl Client {
-    /// `POST /v1/threads`: starts a thread with its first message.
+    /// `POST /v1/threads`: starts a thread with its first message, once however often it is sent.
     ///
     /// # Errors
     /// [`ClientError`].
     pub async fn start_thread(&self, start: &StartThread) -> Result<Started, ClientError> {
-        self.send(
-            self.request(Method::POST, "/v1/threads")
-                .json(&StartThreadBody::of(start)),
-        )
-        .await
+        self.make("/v1/threads", &StartThreadBody::of(start)).await
     }
 
-    /// `POST /v1/threads/{id}/messages`: posts to a thread.
+    /// `POST /v1/threads/{id}/messages`: posts to a thread, once however often it is sent.
     ///
     /// # Errors
     /// [`ClientError`].
@@ -41,11 +37,8 @@ impl Client {
         thread: ThreadId,
         message: &PostMessage,
     ) -> Result<Posted, ClientError> {
-        self.send(
-            self.request(Method::POST, &format!("/v1/threads/{thread}/messages"))
-                .json(message),
-        )
-        .await
+        self.make(&format!("/v1/threads/{thread}/messages"), message)
+            .await
     }
 
     /// `GET /v1/threads`: the threads the caller may read, newest activity first; only those about

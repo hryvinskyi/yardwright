@@ -20,7 +20,13 @@ impl Money {
     /// An amount of dollars, rounded up to a millionth, so that a cost is never taken for less than
     /// it is; nothing for an amount below zero.
     pub fn from_dollars(dollars: f64) -> Self {
-        Self((dollars * 1_000_000.0).ceil() as u64)
+        let micros = (dollars * 1_000_000.0).ceil();
+        if micros > 0.0 {
+            // Written out and read, as a number with a fraction has no checked way to a whole one.
+            Self(format!("{micros:.0}").parse().unwrap_or(u64::MAX))
+        } else {
+            Self(0)
+        }
     }
 
     /// This less `other`, and nothing when `other` is more.

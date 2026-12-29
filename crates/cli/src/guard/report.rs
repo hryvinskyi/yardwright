@@ -587,7 +587,7 @@ pub fn pending(state: &StateDir, timings: &HookTimings, now: OffsetDateTime) -> 
             };
             due.then_some(DayReport { day, counts })
         })
-        .take(HeartbeatReports::MAX)
+        .take(usize::from(HeartbeatReports::MAX))
         .collect()
 }
 

@@ -626,8 +626,8 @@ because it names commands that run as you. A run reads it when it starts and whe
 
 ```toml
 [run]
-implementer = "claude-code"        # the agent that implements; the first one installed when not named
-reviewer = "claude-code"           # the agent that reviews; another installed one when not named, else the implementer
+implementer = "claude-code"        # the agent that implements: claude-code (default), or codex, only where it is named
+reviewer = "claude-code"           # the agent that reviews, the same two (default claude-code, also for codex's work)
 time = "60m"                       # how long the whole run may work (default 60m)
 rounds = 2                         # how many times the work may be sent back for a fix (default 2)
 budget_usd = 10.0                  # what the agents may spend, where the program reports a cost (default 10.0)
@@ -659,6 +659,7 @@ name = "Stop the test services"
 command = "/opt/widgets/bin/stop-services"
 ```
 
+[Every key of the file](docs/run-settings.md) has a page of its own, with what it takes and what holds without it.
 `time` takes whole numbers followed by `d`, `h`, `m` or `s`, with no spaces (`1h30m`). To use Codex for both roles,
 start with this complete file after [setting up the isolated profile](docs/hosts.md#prepare-codex-for-runs).
 
@@ -1383,9 +1384,10 @@ explicitly in each role you want it to take. Automatic selection never picks you
 
 Every command takes `--json` to print its answer as JSON. A command you run gives each sending of a request 5 seconds
 to connect and 20 seconds in all, so a request sent once more may take up to 40 seconds. It sends once more a read
-(`GET`) whose connection timed out opening or was reset, and, only when its connection timed out opening so that nothing
-reached the server, the changes that *Retries* in [docs/api.md](docs/api.md#conventions) lists. Nothing else is sent
-again. The hooks, `yw sync`, `yw mcp` and the checks git's hooks run (`yw check --push`, `yw check --git-range`) keep
+(`GET`) and what makes an item, a hold, a note, a conversation or a message, when the connection timed out opening or was
+reset or the server's store was busy; the server makes such a thing once however often it is sent. The changes that
+*Retries* in [docs/api.md](docs/api.md#conventions) lists it sends once more too, but not after a reset. Nothing else is
+sent again. The hooks, `yw sync`, `yw mcp` and the checks git's hooks run (`yw check --push`, `yw check --git-range`) keep
 their limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in all) and send nothing again.
 
 ```sh

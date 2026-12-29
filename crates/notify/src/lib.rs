@@ -7,7 +7,16 @@
 //! password, an address or the channel's own words. Each is built from configuration values the
 //! caller read; nothing here reads the environment.
 
-#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::string_slice,
+        clippy::wildcard_enum_match_arm,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )
+)]
 
 mod email;
 mod error;

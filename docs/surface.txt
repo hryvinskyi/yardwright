@@ -1,6 +1,6 @@
 What people and programs outside this repository rely on. It is rendered from the code by
-`cargo xtask surface` and is not edited by hand. A line that goes away, or a key that becomes required,
-breaks a file or a program somebody has.
+`cargo xtask surface` and is not edited by hand. A line that goes away, a key that becomes required, or one
+of an answer that may now be absent or null, breaks a file or a program somebody has.
 
 [run.toml]
 run
@@ -229,6 +229,2077 @@ title (required)
 /v1/worktrees/release POST
 /v1/worktrees/take POST
 
+[what the API takes]
+DELETE /v1/items/{id}/dependencies ?blocked_by
+DELETE /v1/items/{id}/files/{file} ?draft
+DELETE /v1/items/{id}/holds/{hold} ?reason
+DELETE /v1/items/{id}/links ?kind
+DELETE /v1/items/{id}/links ?reason
+DELETE /v1/items/{id}/links ?to
+DELETE /v1/labels ?name
+DELETE /v1/runs/{run}/words ?key
+GET /v1/events ?after
+GET /v1/events ?limit
+GET /v1/events/stream ?after
+GET /v1/inbox ?deliverable
+GET /v1/inbox ?unacked
+GET /v1/inbox ?unread
+GET /v1/items ?cursor
+GET /v1/items ?held
+GET /v1/items ?holder
+GET /v1/items ?label
+GET /v1/items ?limit
+GET /v1/items ?module
+GET /v1/items ?parent
+GET /v1/items ?published
+GET /v1/items ?ref
+GET /v1/items ?severity
+GET /v1/items ?stage
+GET /v1/items ?status
+GET /v1/items/{id}/history ?cursor
+GET /v1/items/{id}/history ?limit
+GET /v1/items/{id}/run-question-hold ?run (required)
+GET /v1/items/{id}/run-question-hold ?turn (required)
+GET /v1/news ?unread
+GET /v1/pr-status ?base
+GET /v1/pr-status ?repo
+GET /v1/ready ?cursor
+GET /v1/ready ?limit
+GET /v1/runs/{run}/words ?pictures
+GET /v1/runs/{run}/words ?wishes
+GET /v1/search ?limit
+GET /v1/search ?q
+GET /v1/stats ?from
+GET /v1/stats ?to
+GET /v1/threads ?item
+GET /v1/worktrees ?machine
+PATCH /v1/items/{id} add_labels[]
+PATCH /v1/items/{id} environment
+PATCH /v1/items/{id} module
+PATCH /v1/items/{id} only_from_parent
+PATCH /v1/items/{id} only_from_summary
+PATCH /v1/items/{id} parent
+PATCH /v1/items/{id} priority
+PATCH /v1/items/{id} reason
+PATCH /v1/items/{id} remove_labels[]
+PATCH /v1/items/{id} severity
+PATCH /v1/items/{id} summary
+PATCH /v1/items/{id} title
+PATCH /v1/items/{id} work_type
+PATCH /v1/items/{id}/notes/{note} only_from
+PATCH /v1/items/{id}/notes/{note} text
+POST /v1/admin/members display_name
+POST /v1/admin/members external_login
+POST /v1/admin/members handle
+POST /v1/admin/members role
+POST /v1/admin/slots/{name}/force-release reason
+POST /v1/admin/slots/{name}/force-release session_id
+POST /v1/admin/worktrees/force-release host
+POST /v1/admin/worktrees/force-release member
+POST /v1/admin/worktrees/force-release reason
+POST /v1/admin/worktrees/force-release session_id
+POST /v1/admin/worktrees/force-release worktree
+POST /v1/edit-check branch
+POST /v1/edit-check checkout
+POST /v1/edit-check paths[]
+POST /v1/edit-check repo
+POST /v1/edit-check reserve
+POST /v1/edit-check session_id
+POST /v1/edit-check worktree
+POST /v1/escalations item
+POST /v1/escalations reason
+POST /v1/escalations slot
+POST /v1/escalations thread
+POST /v1/feedback kind
+POST /v1/feedback path
+POST /v1/feedback reason
+POST /v1/feedback refusal
+POST /v1/feedback repo
+POST /v1/feedback tally
+POST /v1/grant-requests area
+POST /v1/grant-requests item
+POST /v1/grants area
+POST /v1/grants item
+POST /v1/grants to
+POST /v1/heartbeat branch
+POST /v1/heartbeat checkout
+POST /v1/heartbeat edits
+POST /v1/heartbeat edits.areas[]
+POST /v1/heartbeat edits.outside
+POST /v1/heartbeat machine
+POST /v1/heartbeat repo
+POST /v1/heartbeat reports
+POST /v1/heartbeat session_id
+POST /v1/items answers[]
+POST /v1/items answers[].item
+POST /v1/items answers[].kind
+POST /v1/items check_similar
+POST /v1/items environment
+POST /v1/items import_key
+POST /v1/items key
+POST /v1/items labels[]
+POST /v1/items module
+POST /v1/items parent
+POST /v1/items priority
+POST /v1/items publish
+POST /v1/items reason
+POST /v1/items ref
+POST /v1/items repo
+POST /v1/items severity
+POST /v1/items summary
+POST /v1/items title
+POST /v1/items work_type
+POST /v1/items/{id}/claim areas[]
+POST /v1/items/{id}/claim branches
+POST /v1/items/{id}/claim kind
+POST /v1/items/{id}/claim session_id
+POST /v1/items/{id}/claim wide
+POST /v1/items/{id}/claim wide.areas[]
+POST /v1/items/{id}/claim wide.reason
+POST /v1/items/{id}/claim-for-run areas[]
+POST /v1/items/{id}/claim-for-run branches
+POST /v1/items/{id}/claim-for-run kind
+POST /v1/items/{id}/claim-for-run run (required)
+POST /v1/items/{id}/claim-for-run session_id
+POST /v1/items/{id}/claim-for-run wide
+POST /v1/items/{id}/claim-for-run wide.areas[]
+POST /v1/items/{id}/claim-for-run wide.reason
+POST /v1/items/{id}/claim/narrow areas[]
+POST /v1/items/{id}/dependencies blocked_by
+POST /v1/items/{id}/done evidence
+POST /v1/items/{id}/done session_id
+POST /v1/items/{id}/drop reason
+POST /v1/items/{id}/evidence evidence
+POST /v1/items/{id}/files (bytes)
+POST /v1/items/{id}/files ?draft
+POST /v1/items/{id}/files ?key
+POST /v1/items/{id}/files ?name
+POST /v1/items/{id}/holds key
+POST /v1/items/{id}/holds source_key
+POST /v1/items/{id}/holds text
+POST /v1/items/{id}/holds until
+POST /v1/items/{id}/holds until.commit
+POST /v1/items/{id}/holds until.environment
+POST /v1/items/{id}/holds until.item
+POST /v1/items/{id}/holds until.kind = until_item | until_commit | needs_person (required)
+POST /v1/items/{id}/holds until.reaches
+POST /v1/items/{id}/holds until.repo
+POST /v1/items/{id}/links kind
+POST /v1/items/{id}/links to
+POST /v1/items/{id}/move after
+POST /v1/items/{id}/move before
+POST /v1/items/{id}/move bottom
+POST /v1/items/{id}/move reason
+POST /v1/items/{id}/move top
+POST /v1/items/{id}/notes files[]
+POST /v1/items/{id}/notes key
+POST /v1/items/{id}/notes publish
+POST /v1/items/{id}/notes run_note
+POST /v1/items/{id}/notes run_note.kind (required)
+POST /v1/items/{id}/notes run_note.run (required)
+POST /v1/items/{id}/notes run_note.turn (required)
+POST /v1/items/{id}/notes source_key
+POST /v1/items/{id}/notes text
+POST /v1/items/{id}/qa commit
+POST /v1/items/{id}/qa needs_person
+POST /v1/items/{id}/qa result
+POST /v1/items/{id}/qa summary
+POST /v1/items/{id}/release-owned claimed_at
+POST /v1/items/{id}/release-owned session_id (required)
+POST /v1/items/{id}/review head
+POST /v1/items/{id}/review more
+POST /v1/items/{id}/review pr
+POST /v1/items/{id}/review/drop pr
+POST /v1/items/{id}/review/run claimed_at (required)
+POST /v1/items/{id}/review/run head (required)
+POST /v1/items/{id}/review/run pr (required)
+POST /v1/items/{id}/review/run run
+POST /v1/items/{id}/review/run/settle base
+POST /v1/items/{id}/review/run/settle claimed_at (required)
+POST /v1/items/{id}/review/run/settle evidence
+POST /v1/items/{id}/review/run/settle merged_at
+POST /v1/items/{id}/review/run/settle pr (required)
+POST /v1/items/{id}/review/run/settle state = merged | closed (required)
+POST /v1/items/{id}/run-question-hold run (required)
+POST /v1/items/{id}/run-question-hold turn (required)
+POST /v1/items/{id}/stage only_from[]
+POST /v1/items/{id}/stage reason
+POST /v1/items/{id}/stage stage
+POST /v1/items/{id}/takeover areas[]
+POST /v1/items/{id}/takeover kind
+POST /v1/items/{id}/takeover reason
+POST /v1/items/{id}/takeover session_id
+POST /v1/me/notify/confirm code
+POST /v1/messages/{id}/deliver session_id
+POST /v1/news/read events[]
+POST /v1/news/read through
+POST /v1/prs/closed pr
+POST /v1/prs/merged base
+POST /v1/prs/merged files[]
+POST /v1/prs/merged head
+POST /v1/prs/merged merged_at
+POST /v1/prs/merged pr
+POST /v1/prs/state head
+POST /v1/prs/state mergeable
+POST /v1/prs/state pr
+POST /v1/run-orders/{id}/end listener
+POST /v1/run-orders/{id}/end refused
+POST /v1/run-orders/{id}/take listener
+POST /v1/run-orders/{id}/take run
+POST /v1/run-questions/{item}/{run}/{turn}/answer answer (required)
+POST /v1/runs/{run}/steps steps[]
+POST /v1/runs/{run}/steps steps[].agent
+POST /v1/runs/{run}/steps steps[].at (required)
+POST /v1/runs/{run}/steps steps[].call
+POST /v1/runs/{run}/steps steps[].change = added | changed | deleted
+POST /v1/runs/{run}/steps steps[].diff
+POST /v1/runs/{run}/steps steps[].diff.end
+POST /v1/runs/{run}/steps steps[].diff.left_out
+POST /v1/runs/{run}/steps steps[].diff.start (required)
+POST /v1/runs/{run}/steps steps[].does = read | search | edit | run | web | other
+POST /v1/runs/{run}/steps steps[].entries
+POST /v1/runs/{run}/steps steps[].exit
+POST /v1/runs/{run}/steps steps[].failed
+POST /v1/runs/{run}/steps steps[].had_to_fail
+POST /v1/runs/{run}/steps steps[].helper
+POST /v1/runs/{run}/steps steps[].input
+POST /v1/runs/{run}/steps steps[].input.end
+POST /v1/runs/{run}/steps steps[].input.left_out
+POST /v1/runs/{run}/steps steps[].input.start (required)
+POST /v1/runs/{run}/steps steps[].kind = entered | said | thought | planned | called | answered | edited | helper_started | helper_ended | checked | asked | told | cut_off | lost (required)
+POST /v1/runs/{run}/steps steps[].name
+POST /v1/runs/{run}/steps steps[].output
+POST /v1/runs/{run}/steps steps[].output.end
+POST /v1/runs/{run}/steps steps[].output.left_out
+POST /v1/runs/{run}/steps steps[].output.start (required)
+POST /v1/runs/{run}/steps steps[].passed
+POST /v1/runs/{run}/steps steps[].path
+POST /v1/runs/{run}/steps steps[].pictures
+POST /v1/runs/{run}/steps steps[].program
+POST /v1/runs/{run}/steps steps[].refused = can_allow | never | unknown
+POST /v1/runs/{run}/steps steps[].review
+POST /v1/runs/{run}/steps steps[].review.decision = approve | revise (required)
+POST /v1/runs/{run}/steps steps[].review.findings[] (required)
+POST /v1/runs/{run}/steps steps[].review.findings[].line (required)
+POST /v1/runs/{run}/steps steps[].review.findings[].path (required)
+POST /v1/runs/{run}/steps steps[].review.findings[].text (required)
+POST /v1/runs/{run}/steps steps[].review.findings[].text.end
+POST /v1/runs/{run}/steps steps[].review.findings[].text.left_out
+POST /v1/runs/{run}/steps steps[].review.findings[].text.start (required)
+POST /v1/runs/{run}/steps steps[].review.left_out
+POST /v1/runs/{run}/steps steps[].role
+POST /v1/runs/{run}/steps steps[].round
+POST /v1/runs/{run}/steps steps[].seq (required)
+POST /v1/runs/{run}/steps steps[].session
+POST /v1/runs/{run}/steps steps[].state = done | failed | stopped
+POST /v1/runs/{run}/steps steps[].state = preparing | implementing | checking | rechecking | reviewing | publishing | waiting_for_ci | waiting_for_answer | waiting_for_person | merged | rejected | answered | failed | stopped
+POST /v1/runs/{run}/steps steps[].summary
+POST /v1/runs/{run}/steps steps[].summary.end
+POST /v1/runs/{run}/steps steps[].summary.left_out
+POST /v1/runs/{run}/steps steps[].summary.start (required)
+POST /v1/runs/{run}/steps steps[].task
+POST /v1/runs/{run}/steps steps[].task.end
+POST /v1/runs/{run}/steps steps[].task.left_out
+POST /v1/runs/{run}/steps steps[].task.start (required)
+POST /v1/runs/{run}/steps steps[].text
+POST /v1/runs/{run}/steps steps[].text.end
+POST /v1/runs/{run}/steps steps[].text.left_out
+POST /v1/runs/{run}/steps steps[].text.start (required)
+POST /v1/runs/{run}/steps steps[].title
+POST /v1/runs/{run}/steps steps[].took_ms
+POST /v1/runs/{run}/steps steps[].tool
+POST /v1/runs/{run}/steps steps[].whole
+POST /v1/runs/{run}/steps steps[].wish
+POST /v1/runs/{run}/steps steps[].wish.agents
+POST /v1/runs/{run}/steps steps[].wish.agents.profile
+POST /v1/runs/{run}/steps steps[].wish.new_session
+POST /v1/runs/{run}/words/heard key
+POST /v1/runs/{run}/words/take ?key
+POST /v1/runs/{run}/words/take ?pictures
+POST /v1/runs/{run}/words/take ?wishes
+POST /v1/sessions agent
+POST /v1/sessions host
+POST /v1/sessions label
+POST /v1/sessions push
+POST /v1/slots/{name}/heartbeat run_id
+POST /v1/slots/{name}/offer/deliver session_id
+POST /v1/slots/{name}/offer/deliver until
+POST /v1/slots/{name}/release exit
+POST /v1/slots/{name}/release exit.code
+POST /v1/slots/{name}/release exit.conclusion
+POST /v1/slots/{name}/release exit.signal
+POST /v1/slots/{name}/release run_id
+POST /v1/slots/{name}/run-finished conclusion
+POST /v1/slots/{name}/run-finished sha
+POST /v1/slots/{name}/run-finished workflow
+POST /v1/slots/{name}/take item
+POST /v1/slots/{name}/take mode
+POST /v1/slots/{name}/take purpose
+POST /v1/slots/{name}/take session_id
+POST /v1/slots/{name}/take sha
+POST /v1/slots/{name}/take workflow
+POST /v1/slots/{name}/takeover purpose
+POST /v1/slots/{name}/takeover reason
+POST /v1/slots/{name}/takeover session_id
+POST /v1/threads ack_required
+POST /v1/threads body
+POST /v1/threads importance
+POST /v1/threads item
+POST /v1/threads key
+POST /v1/threads label
+POST /v1/threads subject
+POST /v1/threads to[]
+POST /v1/threads to_project
+POST /v1/threads/read from
+POST /v1/threads/read item
+POST /v1/threads/{id}/messages ack_required
+POST /v1/threads/{id}/messages body
+POST /v1/threads/{id}/messages importance
+POST /v1/threads/{id}/messages key
+POST /v1/threads/{id}/messages label
+POST /v1/tracker/comments body
+POST /v1/tracker/comments key
+POST /v1/tracker/comments number
+POST /v1/tracker/comments repo
+POST /v1/tracker/labels checked_sha
+POST /v1/tracker/labels event = delivered | closed
+POST /v1/tracker/labels event_ref
+POST /v1/tracker/labels item
+POST /v1/tracker/labels label
+POST /v1/tracker/labels number
+POST /v1/tracker/labels pr
+POST /v1/tracker/labels repo
+POST /v1/tracker/labels run
+POST /v1/worktrees/beat beats[]
+POST /v1/worktrees/beat beats[].agent
+POST /v1/worktrees/beat beats[].branch
+POST /v1/worktrees/beat beats[].holder_session
+POST /v1/worktrees/beat beats[].seen_at
+POST /v1/worktrees/beat beats[].worktree
+POST /v1/worktrees/beat machine
+POST /v1/worktrees/beat pool
+POST /v1/worktrees/beat repo
+POST /v1/worktrees/beat session_id
+POST /v1/worktrees/release agent
+POST /v1/worktrees/release holder_session
+POST /v1/worktrees/release machine
+POST /v1/worktrees/release pool
+POST /v1/worktrees/release session_id
+POST /v1/worktrees/release worktree
+POST /v1/worktrees/take agent
+POST /v1/worktrees/take item
+POST /v1/worktrees/take learned_item
+POST /v1/worktrees/take machine
+POST /v1/worktrees/take names[]
+POST /v1/worktrees/take pool
+POST /v1/worktrees/take purpose
+POST /v1/worktrees/take session_id
+PUT /v1/admin/settings arbiters[]
+PUT /v1/admin/settings area_deps.<name>[]
+PUT /v1/admin/settings areas[]
+PUT /v1/admin/settings areas[].name (required)
+PUT /v1/admin/settings areas[].paths[]
+PUT /v1/admin/settings contracts[]
+PUT /v1/admin/settings contracts[].consumers[]
+PUT /v1/admin/settings contracts[].paths[]
+PUT /v1/admin/settings edit_policy = require-claim | advise
+PUT /v1/admin/settings free_areas_at[]
+PUT /v1/admin/settings grant_after
+PUT /v1/admin/settings heartbeat_every
+PUT /v1/admin/settings hot[]
+PUT /v1/admin/settings hot[].area
+PUT /v1/admin/settings hot[].kind (required)
+PUT /v1/admin/settings hot[].note
+PUT /v1/admin/settings hot[].paths[]
+PUT /v1/admin/settings hot[].recipe
+PUT /v1/admin/settings idle_area_after
+PUT /v1/admin/settings lists
+PUT /v1/admin/settings lists.environments[]
+PUT /v1/admin/settings lists.modules[]
+PUT /v1/admin/settings lists.work_types[]
+PUT /v1/admin/settings pr_status
+PUT /v1/admin/settings pr_status.context
+PUT /v1/admin/settings pr_status.describe_holder
+PUT /v1/admin/settings pr_status.enabled
+PUT /v1/admin/settings protected_refs[]
+PUT /v1/admin/settings protected_refs[].pushers[]
+PUT /v1/admin/settings protected_refs[].ref (required)
+PUT /v1/admin/settings raised_per_hour
+PUT /v1/admin/settings release_after
+PUT /v1/admin/settings repos[]
+PUT /v1/admin/settings repos[].area_deps.<name>[]
+PUT /v1/admin/settings repos[].areas[]
+PUT /v1/admin/settings repos[].areas[].name (required)
+PUT /v1/admin/settings repos[].areas[].paths[]
+PUT /v1/admin/settings repos[].contracts[]
+PUT /v1/admin/settings repos[].contracts[].consumers[]
+PUT /v1/admin/settings repos[].contracts[].paths[]
+PUT /v1/admin/settings repos[].hot[]
+PUT /v1/admin/settings repos[].hot[].area
+PUT /v1/admin/settings repos[].hot[].kind (required)
+PUT /v1/admin/settings repos[].hot[].note
+PUT /v1/admin/settings repos[].hot[].paths[]
+PUT /v1/admin/settings repos[].hot[].recipe
+PUT /v1/admin/settings repos[].id (required)
+PUT /v1/admin/settings repos[].pr_status
+PUT /v1/admin/settings repos[].pr_status.context
+PUT /v1/admin/settings repos[].pr_status.describe_holder
+PUT /v1/admin/settings repos[].pr_status.enabled
+PUT /v1/admin/settings repos[].protected_refs[]
+PUT /v1/admin/settings repos[].protected_refs[].pushers[]
+PUT /v1/admin/settings repos[].protected_refs[].ref (required)
+PUT /v1/admin/settings repos[].remote (required)
+PUT /v1/admin/settings slots[]
+PUT /v1/admin/settings slots[].commands[]
+PUT /v1/admin/settings slots[].commands[].matches (required)
+PUT /v1/admin/settings slots[].commands[].unless
+PUT /v1/admin/settings slots[].freezes[]
+PUT /v1/admin/settings slots[].group
+PUT /v1/admin/settings slots[].max_hold
+PUT /v1/admin/settings slots[].max_wait
+PUT /v1/admin/settings slots[].name (required)
+PUT /v1/admin/settings slots[].note
+PUT /v1/admin/settings slots[].offer_for
+PUT /v1/admin/settings slots[].run_only
+PUT /v1/admin/settings stale_after
+PUT /v1/admin/settings tracker
+PUT /v1/admin/settings tracker.board (required)
+PUT /v1/admin/settings tracker.board.number (required)
+PUT /v1/admin/settings tracker.board.owner (required)
+PUT /v1/admin/settings tracker.board.owner_type (required)
+PUT /v1/admin/settings tracker.close
+PUT /v1/admin/settings tracker.close.on
+PUT /v1/admin/settings tracker.columns
+PUT /v1/admin/settings tracker.columns.claimed
+PUT /v1/admin/settings tracker.columns.in_review
+PUT /v1/admin/settings tracker.columns.published
+PUT /v1/admin/settings tracker.columns.ready_for_qa
+PUT /v1/admin/settings tracker.default_repo (required)
+PUT /v1/admin/settings tracker.fields
+PUT /v1/admin/settings tracker.fields.environment
+PUT /v1/admin/settings tracker.fields.module
+PUT /v1/admin/settings tracker.fields.severity
+PUT /v1/admin/settings tracker.fields.work_type
+PUT /v1/admin/settings tracker.kind (required)
+PUT /v1/admin/settings tracker.publish
+PUT /v1/admin/settings tracker.publish.min_severity
+PUT /v1/admin/settings tracker.publish.when
+PUT /v1/admin/settings tracker.reader (required)
+PUT /v1/admin/settings tracker.repos[]
+PUT /v1/admin/settings yield_escalates_after
+PUT /v1/items complete
+PUT /v1/items items[]
+PUT /v1/items items[].areas_hint[]
+PUT /v1/items items[].blocked_by[]
+PUT /v1/items items[].blocker
+PUT /v1/items items[].closed
+PUT /v1/items items[].priority
+PUT /v1/items items[].ref
+PUT /v1/items items[].source_status
+PUT /v1/items items[].title
+PUT /v1/items source
+PUT /v1/items/{id}/footprint base
+PUT /v1/items/{id}/footprint base_at
+PUT /v1/items/{id}/footprint base_sha
+PUT /v1/items/{id}/footprint branch
+PUT /v1/items/{id}/footprint paths[]
+PUT /v1/items/{id}/footprint repo
+PUT /v1/items/{id}/footprint truncated
+PUT /v1/labels colour
+PUT /v1/labels instead_of
+PUT /v1/labels name
+PUT /v1/me/notify/{kind} address
+PUT /v1/run-listeners/{checkout} agents
+PUT /v1/run-listeners/{checkout} lacks[]
+PUT /v1/run-listeners/{checkout} machine
+PUT /v1/run-listeners/{checkout} names_files
+PUT /v1/run-listeners/{checkout} pipelines
+PUT /v1/run-listeners/{checkout} repository
+PUT /v1/run-listeners/{checkout} resting[]
+PUT /v1/run-listeners/{checkout} room
+PUT /v1/run-listeners/{checkout} shows_setup
+PUT /v1/run-listeners/{checkout} takes_commands
+PUT /v1/run-listeners/{checkout}/asks/{ask} answer
+PUT /v1/runs/{run} checks
+PUT /v1/runs/{run} checks.passed
+PUT /v1/runs/{run} checks.total
+PUT /v1/runs/{run} held_up
+PUT /v1/runs/{run} items[]
+PUT /v1/runs/{run} items[].claimed_at
+PUT /v1/runs/{run} items[].item
+PUT /v1/runs/{run} machine
+PUT /v1/runs/{run} pipeline
+PUT /v1/runs/{run} reason
+PUT /v1/runs/{run} round
+PUT /v1/runs/{run} seq
+PUT /v1/runs/{run} sessions
+PUT /v1/runs/{run} spending
+PUT /v1/runs/{run} spending.cost_micros
+PUT /v1/runs/{run} spending.cost_micros.limit
+PUT /v1/runs/{run} spending.cost_micros.partial
+PUT /v1/runs/{run} spending.cost_micros.taken
+PUT /v1/runs/{run} spending.fixes
+PUT /v1/runs/{run} spending.fixes.limit
+PUT /v1/runs/{run} spending.fixes.partial
+PUT /v1/runs/{run} spending.fixes.taken
+PUT /v1/runs/{run} spending.time_ms
+PUT /v1/runs/{run} spending.time_ms.limit
+PUT /v1/runs/{run} spending.time_ms.partial
+PUT /v1/runs/{run} spending.time_ms.taken
+PUT /v1/runs/{run} spending.tokens
+PUT /v1/runs/{run} spending.tokens.limit
+PUT /v1/runs/{run} spending.tokens.partial
+PUT /v1/runs/{run} spending.tokens.taken
+PUT /v1/runs/{run} state
+PUT /v1/runs/{run} story
+PUT /v1/runs/{run}/asks/{ask} files
+PUT /v1/runs/{run}/asks/{ask} outputs
+PUT /v1/runs/{run}/asks/{ask} part
+PUT /v1/runs/{run}/asks/{ask} trees
+PUT /v1/runs/{run}/changes changes
+PUT /v1/runs/{run}/pictures/{sha256} (bytes)
+PUT /v1/runs/{run}/words instead_of
+PUT /v1/runs/{run}/words key
+PUT /v1/runs/{run}/words pictures[]
+PUT /v1/runs/{run}/words text
+PUT /v1/runs/{run}/words wish
+PUT /v1/runs/{run}/words/pictures/{key} (bytes)
+PUT /v1/runs/{run}/words/pictures/{key} ?name
+PUT /v1/texts/{name} instead_of
+PUT /v1/texts/{name} words
+PUT /v1/tracker/token (bytes)
+
+[what the API answers]
+admin::DeletedAnswer.messages
+admin::DeletedAnswer.thread_id
+admin::EnrolledAnswer.member: views::MemberView
+admin::EnrolledAnswer.token
+admin::LeftSlots.held[]
+admin::LeftSlots.offered[]
+admin::LeftSlots.waited[]
+admin::ReleasedAnswer.claim: views::ClaimView
+admin::ReleasedAnswer.item: views::ItemNameView
+admin::RemovedAnswer.member: views::MemberView
+admin::RemovedAnswer.released[]: views::ItemNameView
+admin::RemovedAnswer.removed_at (may be null)
+admin::RemovedAnswer.slots: admin::LeftSlots
+admin::RemovedAnswer.tokens_revoked
+admin::RemovedAnswer.ui_sessions_ended
+admin::RemovedAnswer.worktrees
+admin::SettingsAnswer.changed
+admin::SettingsAnswer.settings: document::SettingsDocument
+admin::SettingsAnswer.warnings[]
+admin::TokenAnswer.token: views::TokenView
+aggregate::FieldChange.after (may be null)
+aggregate::FieldChange.before (may be null)
+aggregate::FieldChange.field = title | priority | severity | module | environment | work_type | summary | areas_hint | parent | labels
+ask::MachineAnswer.files: tree_files::TreeFiles
+ask::MachineAnswer.outputs
+ask::MachineAnswer.part (may be null)
+ask::MachineAnswer.trees: tree::RunTrees
+ask::RunWant(close_tree)
+ask::RunWant(files).sought (may be absent)
+ask::RunWant(open_tree)
+ask::RunWant(outputs).part: output::WantedOutput (may be null)
+ask::RunWant(trees)
+ask::RunWant.want = close_tree
+ask::RunWant.want = files
+ask::RunWant.want = open_tree
+ask::RunWant.want = outputs
+ask::RunWant.want = trees
+claims::AnnouncedView.acked_by_dibs = holder | untouched | in_review | idle | waited (may be null)
+claims::AnnouncedView.areas[]
+claims::AnnouncedView.message_id
+claims::AnnouncedView.thread_id
+claims::AnnouncedView.to
+claims::ClaimAnswer.announced[]: claims::AnnouncedView
+claims::ClaimAnswer.blocked_by[]: views::ItemNameView
+claims::ClaimAnswer.claim: views::ClaimView
+claims::ClaimAnswer.dropped_areas[]
+claims::ClaimAnswer.inside_wide[]: claims::InsideWideView
+claims::ClaimAnswer.issue: tracker::IssueView (may be absent)
+claims::ClaimAnswer.item: views::ItemNameView
+claims::ClaimAnswer.outcome
+claims::ClaimAnswer.pending[]: claims::PendingNoteView
+claims::ClaimAnswer.similar_closed[]: claims::SimilarClosedView
+claims::EndedAnswer.claim: views::ClaimView
+claims::EndedAnswer.item: views::ItemNameView
+claims::HandedOverView.area
+claims::HandedOverView.holder
+claims::HandedOverView.to: views::ItemNameView
+claims::InsideWideView.area
+claims::InsideWideView.holder
+claims::InsideWideView.item: views::ItemNameView
+claims::InsideWideView.message_id (may be null)
+claims::NarrowAnswer.areas[]
+claims::NarrowAnswer.claim: views::ClaimView
+claims::NarrowAnswer.handed_over[]: claims::HandedOverView
+claims::NarrowAnswer.item: views::ItemNameView
+claims::PendingNoteView.area
+claims::PendingNoteView.asked
+claims::PendingNoteView.holder
+claims::PendingNoteView.item: views::ItemNameView
+claims::SimilarClosedView.item: views::ItemNameView
+claims::SimilarClosedView.pull_requests[]: items::PullRequestView
+claims::TakeOverAnswer.announced[]: claims::AnnouncedView
+claims::TakeOverAnswer.claim: views::ClaimView
+claims::TakeOverAnswer.dropped_areas[]
+claims::TakeOverAnswer.item: views::ItemNameView
+claims::TakeOverAnswer.previous_holder
+claims::TakeOverAnswer.thread_id
+dependencies::ChangeAnswer.blocked_by: views::ItemView
+dependencies::ChangeAnswer.changed
+dependencies::ChangeAnswer.item: views::ItemView
+document::AreaDocument.name
+document::AreaDocument.paths[]
+document::BoardDocument.number
+document::BoardDocument.owner
+document::BoardDocument.owner_type
+document::CloseDocument.on (may be absent)
+document::ColumnsDocument.claimed (may be absent)
+document::ColumnsDocument.in_review (may be absent)
+document::ColumnsDocument.published (may be absent)
+document::ColumnsDocument.ready_for_qa (may be absent)
+document::CommandDocument.matches
+document::CommandDocument.unless (may be absent)
+document::ContractDocument.consumers[] (may be absent)
+document::ContractDocument.paths[]
+document::FieldsDocument.environment (may be absent)
+document::FieldsDocument.module (may be absent)
+document::FieldsDocument.severity (may be absent)
+document::FieldsDocument.work_type (may be absent)
+document::HotRuleDocument.area (may be absent)
+document::HotRuleDocument.kind
+document::HotRuleDocument.note (may be absent)
+document::HotRuleDocument.paths[]
+document::HotRuleDocument.recipe (may be absent)
+document::ListsDocument.environments[] (may be absent)
+document::ListsDocument.modules[] (may be absent)
+document::ListsDocument.work_types[] (may be absent)
+document::PrStatusDocument.context (may be absent)
+document::PrStatusDocument.describe_holder (may be absent)
+document::PrStatusDocument.enabled (may be absent)
+document::ProtectedRefDocument.pushers[]
+document::ProtectedRefDocument.ref
+document::PublishDocument.min_severity (may be absent)
+document::PublishDocument.when (may be absent)
+document::RepoDocument.area_deps.<name>[] (may be absent)
+document::RepoDocument.areas[]: document::AreaDocument (may be absent)
+document::RepoDocument.contracts[]: document::ContractDocument (may be absent)
+document::RepoDocument.hot[]: document::HotRuleDocument (may be absent)
+document::RepoDocument.id
+document::RepoDocument.pr_status: document::PrStatusDocument (may be absent)
+document::RepoDocument.protected_refs[]: document::ProtectedRefDocument (may be absent)
+document::RepoDocument.remote
+document::SettingsDocument.arbiters[] (may be absent)
+document::SettingsDocument.area_deps.<name>[] (may be absent)
+document::SettingsDocument.areas[]: document::AreaDocument (may be absent)
+document::SettingsDocument.contracts[]: document::ContractDocument (may be absent)
+document::SettingsDocument.edit_policy = require-claim | advise (may be absent)
+document::SettingsDocument.free_areas_at[] (may be absent)
+document::SettingsDocument.grant_after (may be absent)
+document::SettingsDocument.heartbeat_every (may be absent)
+document::SettingsDocument.hot[]: document::HotRuleDocument (may be absent)
+document::SettingsDocument.idle_area_after (may be absent)
+document::SettingsDocument.lists: document::ListsDocument (may be absent)
+document::SettingsDocument.pr_status: document::PrStatusDocument (may be absent)
+document::SettingsDocument.protected_refs[]: document::ProtectedRefDocument (may be absent)
+document::SettingsDocument.raised_per_hour (may be absent)
+document::SettingsDocument.release_after (may be absent)
+document::SettingsDocument.repos[]: document::RepoDocument (may be absent)
+document::SettingsDocument.slots[]: document::SlotDocument (may be absent)
+document::SettingsDocument.stale_after (may be absent)
+document::SettingsDocument.tracker: document::TrackerDocument (may be absent)
+document::SettingsDocument.yield_escalates_after (may be absent)
+document::SlotDocument.commands[]: document::CommandDocument (may be absent)
+document::SlotDocument.freezes[] (may be absent)
+document::SlotDocument.group (may be absent)
+document::SlotDocument.max_hold (may be absent)
+document::SlotDocument.max_wait (may be absent)
+document::SlotDocument.name
+document::SlotDocument.note (may be absent)
+document::SlotDocument.offer_for (may be absent)
+document::SlotDocument.run_only (may be absent)
+document::TrackerDocument.board: document::BoardDocument
+document::TrackerDocument.close: document::CloseDocument (may be absent)
+document::TrackerDocument.columns: document::ColumnsDocument (may be absent)
+document::TrackerDocument.default_repo
+document::TrackerDocument.fields: document::FieldsDocument (may be absent)
+document::TrackerDocument.kind
+document::TrackerDocument.publish: document::PublishDocument (may be absent)
+document::TrackerDocument.reader
+document::TrackerDocument.repos[]
+edit_check::CheckAnswer.verdicts[]: views::PathVerdictView
+escalation::EscalationSubject.item
+escalation::EscalationSubject.slot
+escalation::EscalationSubject.thread
+escalations::EscalatedAnswer.escalation: escalations::EscalationView
+escalations::EscalationView.arbiters[]
+escalations::EscalationView.message_id
+escalations::EscalationView.reached[]
+escalations::EscalationView.thread_id
+event::Acked.by
+event::Acked.message
+event::Acked.thread
+event::AreaPassing.area
+event::AreaPassing.from
+event::AreaPassing.to
+event::AreasHandedOn.areas[]
+event::AreasHandedOn.item
+event::AreasHandedOn.member
+event::AreasHandedOn.state
+event::AreasReturned.areas[]
+event::AreasReturned.item
+event::AreasReturned.member
+event::AuthoredNote.by
+event::AuthoredNote.item
+event::AuthoredNote.note
+event::BranchRecorded.branch
+event::BranchRecorded.item
+event::BranchRecorded.member
+event::BranchRecorded.repo
+event::BranchRecorded.source = pull_request | worktree | named | checkout
+event::ClaimNarrowed.areas[]
+event::ClaimNarrowed.item
+event::ClaimNarrowed.member
+event::Claimed.areas[]
+event::Claimed.host
+event::Claimed.item
+event::Claimed.member
+event::Claimed.session
+event::Completed.item
+event::Completed.member
+event::CompletedByClose.item
+event::CompletedByClose.member
+event::CompletedByMerge.item
+event::CompletedByMerge.member
+event::DependencyAdded.blocked_by
+event::DependencyAdded.by
+event::DependencyAdded.item
+event::DependencyRemoved.blocked_by
+event::DependencyRemoved.by
+event::DependencyRemoved.item
+event::Escalated.by
+event::Escalated.by_dibs
+event::Escalated.subject: escalation::EscalationSubject
+event::EventKind(acked).payload: event::Acked
+event::EventKind(area_handed_over).payload: event::AreaPassing
+event::EventKind(areas_handed_on).payload: event::AreasHandedOn
+event::EventKind(areas_returned).payload: event::AreasReturned
+event::EventKind(branch_recorded).payload: event::BranchRecorded
+event::EventKind(claim_narrowed).payload: event::ClaimNarrowed
+event::EventKind(claimed).payload: event::Claimed
+event::EventKind(completed).payload: event::Completed
+event::EventKind(completed_by_close).payload: event::CompletedByClose
+event::EventKind(completed_by_merge).payload: event::CompletedByMerge
+event::EventKind(dependency_added).payload: event::DependencyAdded
+event::EventKind(dependency_removed).payload: event::DependencyRemoved
+event::EventKind(escalated).payload: event::Escalated
+event::EventKind(evidence_given).payload: event::EvidenceGiven
+event::EventKind(feedback_given).payload: event::FeedbackGiven
+event::EventKind(file_attached).payload: event::HandledFile
+event::EventKind(file_removed).payload: event::HandledFile
+event::EventKind(footprint_changed).payload: event::FootprintChanged
+event::EventKind(force_released).payload: event::ForceReleased
+event::EventKind(grant_revoked).payload: event::GrantRevoked
+event::EventKind(granted).payload: event::Granted
+event::EventKind(hold_lifted).payload: event::HoldLifted
+event::EventKind(hold_set).payload: event::HoldSet
+event::EventKind(hook_reported).payload: event::HookReported
+event::EventKind(item_changed).payload: event::ItemChanged
+event::EventKind(item_created).payload: event::ItemCreated
+event::EventKind(item_dropped).payload: event::ItemDropped
+event::EventKind(item_moved).payload: event::ItemMoved
+event::EventKind(item_published).payload: event::ItemPublished
+event::EventKind(item_reopened).payload: event::ItemReopened
+event::EventKind(item_updated).payload: event::ItemUpdated
+event::EventKind(label_changed).payload: event::LabelChanged
+event::EventKind(linked).payload: event::Linked
+event::EventKind(member_removed).payload: event::MemberRemoved
+event::EventKind(message_posted).payload: event::MessagePosted
+event::EventKind(note_added).payload: event::NoteAdded
+event::EventKind(note_changed).payload: event::AuthoredNote
+event::EventKind(note_reacted).payload: event::NoteReacted
+event::EventKind(note_removed).payload: event::AuthoredNote
+event::EventKind(overlap_found).payload: event::OverlapFound
+event::EventKind(overlap_ordered).payload: event::OverlapOrdered
+event::EventKind(pr_closed).payload: event::PrReported
+event::EventKind(pr_dropped).payload: event::PrReported
+event::EventKind(pr_head_changed).payload: event::PrHeadChanged
+event::EventKind(pr_merged).payload: event::PrMerged
+event::EventKind(pr_state_reported).payload: event::PrStateReported
+event::EventKind(pruned).payload: event::Pruned
+event::EventKind(qa_told).payload: event::QaTold
+event::EventKind(released).payload: event::Released
+event::EventKind(released_stale).payload: event::ReleasedStale
+event::EventKind(renewed).payload: event::Renewed
+event::EventKind(reserved).payload: event::Reserved
+event::EventKind(review_ended).payload: event::ReviewEnded
+event::EventKind(review_started).payload: event::ReviewStarted
+event::EventKind(run_moved).payload: event::RunMoved
+event::EventKind(settings_changed).payload: event::SettingsChanged
+event::EventKind(slot_expired).payload: event::SlotMember
+event::EventKind(slot_force_released).payload: event::SlotForceReleased
+event::EventKind(slot_left).payload: event::SlotMember
+event::EventKind(slot_offer_lapsed).payload: event::SlotMember
+event::EventKind(slot_offered).payload: event::SlotMember
+event::EventKind(slot_queued).payload: event::SlotQueued
+event::EventKind(slot_released).payload: event::SlotReleased
+event::EventKind(slot_renewed).payload: event::SlotMember
+event::EventKind(slot_resumed).payload: event::SlotMember
+event::EventKind(slot_stall_taken_over).payload: event::SlotStallTakenOver
+event::EventKind(slot_stalled).payload: event::SlotMember
+event::EventKind(slot_taken).payload: event::SlotTaken
+event::EventKind(stage_changed).payload: event::StageChanged
+event::EventKind(taken_over).payload: event::TakenOver
+event::EventKind(thread_deleted).payload: event::ThreadDeleted
+event::EventKind(thread_started).payload: event::ThreadStarted
+event::EventKind(unlinked).payload: event::Unlinked
+event::EventKind(wait_withdrawn).payload: event::WaitWithdrawn
+event::EventKind(wide_claimed).payload: event::WideClaimed
+event::EventKind(wide_granted_by_ack).payload: event::WideGrantedByAck
+event::EventKind(worktree_released).payload: event::WorktreeReleased
+event::EventKind(worktree_taken).payload: event::WorktreeTaken
+event::EventKind(yield_requested).payload: event::AreaPassing
+event::EventKind(yield_unescalated).payload: event::YieldUnescalated
+event::EventKind.kind = acked
+event::EventKind.kind = area_handed_over
+event::EventKind.kind = areas_handed_on
+event::EventKind.kind = areas_returned
+event::EventKind.kind = branch_recorded
+event::EventKind.kind = claim_narrowed
+event::EventKind.kind = claimed
+event::EventKind.kind = completed
+event::EventKind.kind = completed_by_close
+event::EventKind.kind = completed_by_merge
+event::EventKind.kind = dependency_added
+event::EventKind.kind = dependency_removed
+event::EventKind.kind = escalated
+event::EventKind.kind = evidence_given
+event::EventKind.kind = feedback_given
+event::EventKind.kind = file_attached
+event::EventKind.kind = file_removed
+event::EventKind.kind = footprint_changed
+event::EventKind.kind = force_released
+event::EventKind.kind = grant_revoked
+event::EventKind.kind = granted
+event::EventKind.kind = hold_lifted
+event::EventKind.kind = hold_set
+event::EventKind.kind = hook_reported
+event::EventKind.kind = item_changed
+event::EventKind.kind = item_created
+event::EventKind.kind = item_dropped
+event::EventKind.kind = item_moved
+event::EventKind.kind = item_published
+event::EventKind.kind = item_reopened
+event::EventKind.kind = item_updated
+event::EventKind.kind = label_changed
+event::EventKind.kind = linked
+event::EventKind.kind = member_removed
+event::EventKind.kind = message_posted
+event::EventKind.kind = note_added
+event::EventKind.kind = note_changed
+event::EventKind.kind = note_reacted
+event::EventKind.kind = note_removed
+event::EventKind.kind = overlap_found
+event::EventKind.kind = overlap_ordered
+event::EventKind.kind = pr_closed
+event::EventKind.kind = pr_dropped
+event::EventKind.kind = pr_head_changed
+event::EventKind.kind = pr_merged
+event::EventKind.kind = pr_state_reported
+event::EventKind.kind = pruned
+event::EventKind.kind = qa_told
+event::EventKind.kind = released
+event::EventKind.kind = released_stale
+event::EventKind.kind = renewed
+event::EventKind.kind = reserved
+event::EventKind.kind = review_ended
+event::EventKind.kind = review_started
+event::EventKind.kind = run_moved
+event::EventKind.kind = settings_changed
+event::EventKind.kind = slot_expired
+event::EventKind.kind = slot_force_released
+event::EventKind.kind = slot_left
+event::EventKind.kind = slot_offer_lapsed
+event::EventKind.kind = slot_offered
+event::EventKind.kind = slot_queued
+event::EventKind.kind = slot_released
+event::EventKind.kind = slot_renewed
+event::EventKind.kind = slot_resumed
+event::EventKind.kind = slot_stall_taken_over
+event::EventKind.kind = slot_stalled
+event::EventKind.kind = slot_taken
+event::EventKind.kind = stage_changed
+event::EventKind.kind = taken_over
+event::EventKind.kind = thread_deleted
+event::EventKind.kind = thread_started
+event::EventKind.kind = unlinked
+event::EventKind.kind = wait_withdrawn
+event::EventKind.kind = wide_claimed
+event::EventKind.kind = wide_granted_by_ack
+event::EventKind.kind = worktree_released
+event::EventKind.kind = worktree_taken
+event::EventKind.kind = yield_requested
+event::EventKind.kind = yield_unescalated
+event::EvidenceGiven.by
+event::EvidenceGiven.digest
+event::EvidenceGiven.item
+event::EvidenceGiven.run_checks (may be absent)
+event::FeedbackGiven.about: report::Feedback
+event::FeedbackGiven.member
+event::FeedbackGiven.reason
+event::FootprintChanged.branch
+event::FootprintChanged.item
+event::FootprintChanged.member
+event::FootprintChanged.paths
+event::FootprintChanged.repo
+event::FootprintChanged.truncated
+event::ForceReleased.by (may be null)
+event::ForceReleased.item
+event::ForceReleased.member
+event::GrantRevoked.area
+event::GrantRevoked.by (may be null)
+event::GrantRevoked.cause = revoked | grantor_left | grantee_left
+event::GrantRevoked.from
+event::GrantRevoked.grant
+event::GrantRevoked.item
+event::GrantRevoked.to
+event::Granted.area
+event::Granted.asked_at (may be absent)
+event::Granted.decided = holder | untouched | in_review | idle | waited
+event::Granted.from
+event::Granted.grant
+event::Granted.item
+event::Granted.to
+event::HandledFile.by
+event::HandledFile.file
+event::HandledFile.item
+event::HandledFile.name
+event::HoldLifted.by (may be null)
+event::HoldLifted.hold
+event::HoldLifted.item
+event::HoldLifted.reason: hold::LiftReason
+event::HoldSet.by
+event::HoldSet.hold
+event::HoldSet.item
+event::HoldSet.kind: hold::HoldKind
+event::HoldSet.text
+event::HookReported has the keys of report::DayCounts
+event::HookReported.day
+event::HookReported.host
+event::HookReported.member
+event::ItemChanged.by
+event::ItemChanged.changes[]: aggregate::FieldChange
+event::ItemChanged.item
+event::ItemChanged.reason
+event::ItemCreated.by
+event::ItemCreated.external_ref (may be null)
+event::ItemCreated.item
+event::ItemCreated.parent (may be absent)
+event::ItemCreated.similar_unchecked (may be absent)
+event::ItemCreated.title
+event::ItemDropped.by
+event::ItemDropped.into (may be null)
+event::ItemDropped.item
+event::ItemDropped.reason (may be null)
+event::ItemMoved.after
+event::ItemMoved.before
+event::ItemMoved.by
+event::ItemMoved.item
+event::ItemMoved.reason
+event::ItemPublished.item
+event::ItemPublished.reference
+event::ItemReopened.by
+event::ItemReopened.item
+event::ItemUpdated.by
+event::ItemUpdated.from_tracker (may be absent)
+event::ItemUpdated.item
+event::LabelChanged.by
+event::LabelChanged.change: label::LabelChange
+event::LabelChanged.label
+event::Linked.by
+event::Linked.from
+event::Linked.kind = same | follow_up | sibling | twin | found_at | differs
+event::Linked.to
+event::MemberRemoved.by (may be null)
+event::MemberRemoved.member
+event::MessagePosted.author (may be null)
+event::MessagePosted.message
+event::MessagePosted.thread
+event::NoteAdded.by
+event::NoteAdded.from_tracker (may be absent)
+event::NoteAdded.item
+event::NoteAdded.note
+event::NoteAdded.publish
+event::NoteReacted.by
+event::NoteReacted.given
+event::NoteReacted.item
+event::NoteReacted.note
+event::NoteReacted.reaction = agree | done | looking | thanks
+event::OverlapFound.items[]
+event::OverlapFound.kind = same_file | contract | main_moved
+event::OverlapFound.paths[]
+event::OverlapFound.pr (may be null)
+event::OverlapOrdered has the keys of OverlapOrder
+event::OverlapOrdered.changed
+event::OverlapOrdered.items[]
+event::OverlapOrdered.kind = same_file | contract | main_moved
+event::PrHeadChanged.head
+event::PrHeadChanged.pr
+event::PrMerged.delivered (may be absent)
+event::PrMerged.item
+event::PrMerged.member
+event::PrMerged.pr
+event::PrReported.item
+event::PrReported.member
+event::PrReported.pr
+event::PrStateReported.mergeable
+event::PrStateReported.pr
+event::Pruned.counts: retention::PruneCounts
+event::QaTold.by
+event::QaTold.commit (may be null)
+event::QaTold.hold (may be null)
+event::QaTold.item
+event::QaTold.lifted (may be null)
+event::QaTold.needs_person (may be null)
+event::QaTold.result = passed | failed | blocked
+event::QaTold.summary
+event::Released.item
+event::Released.member
+event::ReleasedStale.item
+event::ReleasedStale.last_seen
+event::ReleasedStale.member
+event::Renewed.areas[]
+event::Renewed.host
+event::Renewed.item
+event::Renewed.member
+event::Renewed.session
+event::Reserved.areas[]
+event::Reserved.item
+event::Reserved.member
+event::Reserved.paths[]
+event::ReviewEnded.by (may be absent)
+event::ReviewEnded.item
+event::ReviewEnded.member
+event::ReviewStarted.item
+event::ReviewStarted.member
+event::ReviewStarted.prs[]
+event::RunMoved.held_up
+event::RunMoved.items[]
+event::RunMoved.member
+event::RunMoved.run
+event::RunMoved.state = preparing | implementing | checking | rechecking | reviewing | publishing | waiting_for_ci | waiting_for_answer | waiting_for_person | merged | rejected | answered | failed | stopped
+event::SettingsChanged.by
+event::SlotForceReleased.by (may be null)
+event::SlotForceReleased.cause = admin | slot_removed | member_removed
+event::SlotForceReleased.member
+event::SlotForceReleased.slot
+event::SlotMember.member
+event::SlotMember.slot
+event::SlotQueued.member
+event::SlotQueued.purpose
+event::SlotQueued.slot
+event::SlotReleased.exit: state::RunExit (may be null)
+event::SlotReleased.member
+event::SlotReleased.slot
+event::SlotStallTakenOver.member
+event::SlotStallTakenOver.previous
+event::SlotStallTakenOver.purpose
+event::SlotStallTakenOver.slot
+event::SlotTaken.member
+event::SlotTaken.purpose
+event::SlotTaken.slot
+event::StageChanged.by
+event::StageChanged.from = open | claimed | in_review | ready_for_qa | closed
+event::StageChanged.from_tracker (may be absent)
+event::StageChanged.item
+event::StageChanged.reason
+event::StageChanged.to = open | claimed | in_review | ready_for_qa | closed
+event::TakenOver.areas[]
+event::TakenOver.host
+event::TakenOver.item
+event::TakenOver.member
+event::TakenOver.previous
+event::TakenOver.session
+event::ThreadDeleted.by (may be null)
+event::ThreadDeleted.thread
+event::ThreadStarted.author (may be null)
+event::ThreadStarted.item (may be null)
+event::ThreadStarted.thread
+event::Unlinked.by
+event::Unlinked.from
+event::Unlinked.kind = same | follow_up | sibling | twin | found_at | differs
+event::Unlinked.reason
+event::Unlinked.to
+event::WaitWithdrawn.area
+event::WaitWithdrawn.from
+event::WaitWithdrawn.reason = stale | narrowed | handed_on | returned | holder_changed | ended
+event::WaitWithdrawn.to
+event::WideClaimed.areas[]
+event::WideClaimed.item
+event::WideClaimed.member
+event::WideGrantedByAck.area
+event::WideGrantedByAck.by
+event::WideGrantedByAck.decided = holder | untouched | in_review | idle | waited
+event::WideGrantedByAck.grant
+event::WideGrantedByAck.item
+event::WideGrantedByAck.to
+event::WorktreeReleased.by (may be null)
+event::WorktreeReleased.cause = released | silent | session_ended | member_removed
+event::WorktreeReleased.holder = session | agent
+event::WorktreeReleased.host
+event::WorktreeReleased.member
+event::WorktreeReleased.purpose
+event::WorktreeReleased.worktree
+event::WorktreeTaken.holder = session | agent
+event::WorktreeTaken.host
+event::WorktreeTaken.member
+event::WorktreeTaken.purpose
+event::WorktreeTaken.worktree
+event::YieldUnescalated.area
+event::YieldUnescalated.from
+event::YieldUnescalated.reason = no_arbiters
+event::YieldUnescalated.to
+events::EventsAnswer.events[]: views::EventView
+events::EventsAnswer.next (may be null)
+files::AttachedAnswer.existing
+files::AttachedAnswer.file: files::FileView
+files::FileView.at
+files::FileView.by
+files::FileView.id
+files::FileView.kind
+files::FileView.media_type
+files::FileView.name
+files::FileView.note (may be absent)
+files::FileView.size
+files::FilesAnswer.digest
+files::FilesAnswer.files[]: files::FileView
+files::RemovedAnswer.removed
+grants::AskAnswer.area
+grants::AskAnswer.decided = holder | untouched | in_review | idle | waited (may be null)
+grants::AskAnswer.grant_id (may be null)
+grants::AskAnswer.holder (may be null)
+grants::AskAnswer.holder_item: views::ItemNameView (may be null)
+grants::AskAnswer.item: views::ItemNameView
+grants::AskAnswer.left_to_holder
+grants::AskAnswer.outcome
+grants::AskAnswer.thread_id (may be null)
+grants::GrantAnswer.created
+grants::GrantAnswer.grant: views::GrantView
+grants::GrantAnswer.item: views::ItemNameView
+grants::RevokedAnswer.grant: views::GrantView
+hold::HoldKind(needs_person): hold::NeedsPerson
+hold::HoldKind(until_commit): hold::UntilCommit
+hold::HoldKind(until_item): hold::UntilItem
+hold::HoldKind.kind = needs_person
+hold::HoldKind.kind = until_commit
+hold::HoldKind.kind = until_item
+hold::LiftReason(deployed).commit
+hold::LiftReason(deployed).environment
+hold::LiftReason(deployed).repo
+hold::LiftReason(item_completed).item
+hold::LiftReason(item_dropped).item
+hold::LiftReason(member).reason
+hold::LiftReason(pr_merged).item
+hold::LiftReason(pr_merged).pr
+hold::LiftReason.cause = deployed
+hold::LiftReason.cause = item_completed
+hold::LiftReason.cause = item_dropped
+hold::LiftReason.cause = member
+hold::LiftReason.cause = pr_merged
+hold::UntilCommit.commit
+hold::UntilCommit.environment
+hold::UntilCommit.repo
+hold::UntilItem.item
+hold::UntilItem.reaches
+item_batches::DroppedHintView.area
+item_batches::DroppedHintView.reason = malformed | undeclared | ambiguous
+item_batches::RefusalView.code
+item_batches::RefusalView.message
+item_batches::RefusedEdgeView.blocked_by
+item_batches::RefusedEdgeView.item
+item_batches::RefusedEdgeView.message
+item_batches::RefusedEdgeView.reason
+item_batches::UpsertAnswer.closed[]
+item_batches::UpsertAnswer.edges_added
+item_batches::UpsertAnswer.edges_removed
+item_batches::UpsertAnswer.items[]: item_batches::UpsertedView
+item_batches::UpsertAnswer.refused_edges[]: item_batches::RefusedEdgeView
+item_batches::UpsertedView.dropped_hints[]: item_batches::DroppedHintView
+item_batches::UpsertedView.id (may be null)
+item_batches::UpsertedView.outcome
+item_batches::UpsertedView.ref
+item_batches::UpsertedView.refusal: item_batches::RefusalView (may be absent)
+item_qa::QaAnswer.existing
+item_qa::QaAnswer.item
+item_qa::QaAnswer.outcome: items::QaOutcomeView
+item_work::DependencyView.blocked_by: views::ItemView
+item_work::DependencyView.changed
+item_work::DependencyView.item: views::ItemView
+item_work::DroppedAnswer.item
+item_work::EditedAnswer.changes[]: aggregate::FieldChange
+item_work::EditedAnswer.item: item_work::EditedView
+item_work::EditedView.environment (may be null)
+item_work::EditedView.id
+item_work::EditedView.labels[]
+item_work::EditedView.module (may be null)
+item_work::EditedView.parent (may be null)
+item_work::EditedView.priority
+item_work::EditedView.severity = S1 | S2 | S3 | S4 (may be null)
+item_work::EditedView.stage = open | claimed | in_review | ready_for_qa | closed
+item_work::EditedView.summary
+item_work::EditedView.title
+item_work::EditedView.work_type (may be null)
+item_work::EvidenceAnswer.item
+item_work::EvidenceAnswer.recorded
+item_work::FoundQuestionHold.hold (may be null)
+item_work::HoldAnswer(dependency).dependency: item_work::DependencyView
+item_work::HoldAnswer(hold).existing
+item_work::HoldAnswer(hold).hold: items::HoldView
+item_work::HoldAnswer.recorded = dependency
+item_work::HoldAnswer.recorded = hold
+item_work::LiftedAnswer.hold
+item_work::LiftedAnswer.item
+item_work::LinkAnswer.dropped (may be null)
+item_work::LinkAnswer.existing
+item_work::LinkAnswer.link: items::LinkView
+item_work::MovedAnswer.item
+item_work::MovedAnswer.moved
+item_work::PublishedAnswer.issue: tracker::IssueView
+item_work::PublishedAnswer.item: views::ItemView
+item_work::PublishedAnswer.outcome
+item_work::StageAnswer.from = open | claimed | in_review | ready_for_qa | closed
+item_work::StageAnswer.item
+item_work::StageAnswer.to = open | claimed | in_review | ready_for_qa | closed
+item_work::UnlinkedAnswer.removed
+items::ContextView.environment (may be null)
+items::ContextView.evidence[]: items::EvidenceView
+items::ContextView.evidence_left_out
+items::ContextView.files[]: files::FileView
+items::ContextView.files_left_out
+items::ContextView.footprints[]: items::FootprintView
+items::ContextView.footprints_left_out
+items::ContextView.holds[]: items::HoldView
+items::ContextView.holds_back[]: items::RelatedView
+items::ContextView.holds_back_left_out
+items::ContextView.holds_left_out
+items::ContextView.labels[]
+items::ContextView.link (may be null)
+items::ContextView.links[]: items::LinkView
+items::ContextView.links_left_out
+items::ContextView.module (may be null)
+items::ContextView.notes[]: items::NoteView
+items::ContextView.notes_left_out
+items::ContextView.parent: items::RelatedView (may be null)
+items::ContextView.pull_requests[]: items::PullRequestView
+items::ContextView.pull_requests_left_out
+items::ContextView.qa: items::QaOutcomeView (may be null)
+items::ContextView.severity = S1 | S2 | S3 | S4 (may be null)
+items::ContextView.stage = open | claimed | in_review | ready_for_qa | closed
+items::ContextView.subtask_count: items::SubtaskCountView (may be null)
+items::ContextView.subtasks[]: items::RelatedView
+items::ContextView.subtasks_left_out
+items::ContextView.summary
+items::ContextView.waits_for[]: items::RelatedView
+items::ContextView.waits_for_left_out
+items::ContextView.work_type (may be null)
+items::CreatedAnswer.created
+items::CreatedAnswer.issue: tracker::IssueView (may be absent)
+items::CreatedAnswer.item: views::ItemView
+items::CreatedAnswer.labels[]
+items::CreatedAnswer.outcome
+items::CreatedAnswer.parent (may be null)
+items::EvidenceView.at
+items::EvidenceView.by
+items::EvidenceView.head
+items::EvidenceView.size
+items::FootprintView.branch
+items::FootprintView.path_count
+items::FootprintView.repo
+items::FootprintView.truncated
+items::HistoryPageView.events[]: views::EventView
+items::HistoryPageView.next (may be null)
+items::HistoryPageView.shrunk
+items::HoldView has the keys of hold::HoldKind
+items::HoldView.id
+items::HoldView.set_at
+items::HoldView.text
+items::ItemAnswer.claim: views::ClaimView (may be null)
+items::ItemAnswer.context: items::ContextView
+items::ItemAnswer.digest
+items::ItemAnswer.item: views::ItemView
+items::ItemsAnswer.items[]: views::ItemView
+items::ItemsPageView.items[]: items::ListedItemView
+items::ItemsPageView.next (may be null)
+items::ItemsPageView.shrunk
+items::LinkView.at
+items::LinkView.from
+items::LinkView.kind = same | follow_up | sibling | twin | found_at | differs
+items::LinkView.to
+items::ListedItemView has the keys of views::ItemView
+items::ListedItemView.environment (may be null)
+items::ListedItemView.holds[]
+items::ListedItemView.labels[]
+items::ListedItemView.link (may be null)
+items::ListedItemView.module (may be null)
+items::ListedItemView.parent (may be null)
+items::ListedItemView.severity = S1 | S2 | S3 | S4 (may be null)
+items::ListedItemView.stage = open | claimed | in_review | ready_for_qa | closed
+items::ListedItemView.work_type (may be null)
+items::NoteView.at
+items::NoteView.author
+items::NoteView.edited_at (may be absent)
+items::NoteView.files[]: files::FileView (may be absent)
+items::NoteView.id
+items::NoteView.published
+items::NoteView.reactions[]: items::ReactionView (may be absent)
+items::NoteView.text
+items::NoteView.tracker_author (may be absent)
+items::PullRequestView.deployed_to[] (may be absent)
+items::PullRequestView.merge_commit (may be absent)
+items::PullRequestView.pr
+items::PullRequestView.state
+items::QaOutcomeView.at
+items::QaOutcomeView.by
+items::QaOutcomeView.commit (may be null)
+items::QaOutcomeView.hold (may be null)
+items::QaOutcomeView.needs_person (may be null)
+items::QaOutcomeView.result = passed | failed | blocked
+items::QaOutcomeView.standing = current | other_commit | went_back
+items::QaOutcomeView.summary
+items::ReactionView.by[]
+items::ReactionView.reaction = agree | done | looking | thanks
+items::ReadyPageView.excluded[]: views::ExcludedItemView
+items::ReadyPageView.excluded_left_out
+items::ReadyPageView.next (may be null)
+items::ReadyPageView.ready[]: views::ReadyItemView
+items::ReadyPageView.shrunk
+items::RelatedView.closed
+items::RelatedView.id
+items::RelatedView.ref (may be null)
+items::RelatedView.status = open | claimed | done | dropped
+items::RelatedView.title
+items::SimilarItemView.id
+items::SimilarItemView.ref (may be null)
+items::SimilarItemView.score
+items::SimilarItemView.stage = open | claimed | in_review | ready_for_qa | closed
+items::SimilarItemView.status = open | claimed | done | dropped
+items::SimilarItemView.summary
+items::SimilarItemView.title
+items::SubtaskCountView.done
+items::SubtaskCountView.of
+label::LabelChange(created).colour = gray | red | orange | green | teal | blue | violet | pink
+label::LabelChange(deleted).items
+label::LabelChange(recoloured).after = gray | red | orange | green | teal | blue | violet | pink
+label::LabelChange(recoloured).before = gray | red | orange | green | teal | blue | violet | pink
+label::LabelChange(renamed).before
+label::LabelChange.did = created
+label::LabelChange.did = deleted
+label::LabelChange.did = recoloured
+label::LabelChange.did = renamed
+labels::DeletedAnswer.items
+labels::LabelView.colour = gray | red | orange | green | teal | blue | violet | pink
+labels::LabelView.items
+labels::LabelView.name
+labels::LabelsAnswer.labels[]: labels::LabelView
+me::MeAnswer.member: views::MemberView
+me::MeAnswer.project: me::ProjectView
+me::MeAnswer.repos[]: me::RepoView
+me::MeAnswer.settings: document::SettingsDocument
+me::MovedView.at
+me::MovedView.to (may be absent)
+me::ProjectView.moved: me::MovedView (may be absent)
+me::ProjectView.slug
+me::RepoView.id
+me::RepoView.remote (may be null)
+members::MembersAnswer.members[]: views::MemberView
+messages::AckedAnswer.ack: views::AckView
+messages::AckedAnswer.announcement_ended (may be absent)
+messages::AckedAnswer.created
+messages::AckedAnswer.granted[]: views::GrantView
+messages::DeliveredAnswer.delivery: views::DeliveryView
+messages::StatusAnswer.message: views::MessageView
+messages::StatusAnswer.recipients[]: views::RecipientStatusView
+messages::StatusAnswer.thread: views::ThreadView
+news::FollowAnswer.following
+news::NewsAnswer.more
+news::NewsAnswer.news[]: news::NewsView
+news::NewsAnswer.through (may be null)
+news::NewsView.by (may be null)
+news::NewsView.event: views::EventView
+news::NewsView.item: views::ItemNameView
+news::NewsView.other: views::ItemNameView (may be null)
+news::NewsView.read
+notes::ChangedAnswer.changed
+notes::ChangedAnswer.note: notes::MadeNoteView
+notes::MadeNoteView.at
+notes::MadeNoteView.edited_at (may be absent)
+notes::MadeNoteView.id
+notes::MadeNoteView.published
+notes::MadeNoteView.text
+notes::NoteAnswer.existing
+notes::NoteAnswer.note: notes::MadeNoteView
+notes::ReactedAnswer.changed
+notes::ReactedAnswer.given
+notes::RemovedAnswer.removed
+notify::ChannelLineView.address (may be absent)
+notify::ChannelLineView.expires_at (may be absent)
+notify::ChannelLineView.kind = slack | telegram | email
+notify::ChannelLineView.offered
+notify::ChannelLineView.state
+notify::ChannelSetView.bot (may be absent)
+notify::ChannelSetView.code (may be absent)
+notify::ChannelSetView.expires_at
+notify::ChannelSetView.state
+notify::ConfirmAnswer.kind = slack | telegram | email
+notify::ConfirmAnswer.state
+notify::ListAnswer.channels[]: notify::ChannelLineView
+output::OutputPlace.after
+output::OutputPlace.before
+output::OutputPlace.end
+output::WantedOutput.number
+output::WantedOutput.place: output::OutputPlace
+place::FieldRefused.field
+place::FieldRefused.why
+radar::ClaimsAnswer.claims[]: radar::LiveClaimView
+radar::FootprintAnswer.changed (may be absent)
+radar::FootprintAnswer.reason (may be absent)
+radar::FootprintAnswer.stored
+radar::LiveClaimView.branches.<name>
+radar::LiveClaimView.holder
+radar::LiveClaimView.item
+radar::LiveClaimView.state
+report::DayCounts.counts.<name>
+report::DayCounts.durations[]: report::HookDurations
+report::Feedback(conflict).area (may be null)
+report::Feedback(conflict).repo
+report::Feedback(false_refusal).refusal
+report::Feedback(false_refusal).tally = held_by | needs_claim | needs_slot | frozen | needs_permission | unreachable | push_needs_permission | push_frozen | switched_off (may be null)
+report::Feedback.kind = conflict
+report::Feedback.kind = false_refusal
+report::HookDurations.agent
+report::HookDurations.buckets
+report::HookDurations.event
+reports::ConflictingView.prs[]
+reports::ConflictingView.reports
+reports::DurationView.agent
+reports::DurationView.buckets
+reports::DurationView.event
+reports::DurationView.member (may be absent)
+reports::DurationView.p95_ms (may be null)
+reports::DurationView.runs
+reports::FeedbackAnswer.feedback: report::Feedback
+reports::FeedbackEntryView has the keys of report::Feedback
+reports::FeedbackEntryView.at
+reports::FeedbackEntryView.member
+reports::FeedbackEntryView.reason
+reports::FeedbackView.conflicts
+reports::FeedbackView.entries[]: reports::FeedbackEntryView
+reports::FeedbackView.false_refusals
+reports::GrantsView.acknowledged.<name>
+reports::GrantsView.by.<name>
+reports::GrantsView.revoked
+reports::GrantsView.waits.<name>: reports::WaitsView
+reports::MemberDayView.counts.<name>
+reports::MemberDayView.day
+reports::MemberDayView.member
+reports::OrdersView.by.<name>
+reports::OrdersView.changed
+reports::PrStateAnswer.recorded
+reports::StatsAnswer.claims
+reports::StatsAnswer.conflicting_prs: reports::ConflictingView
+reports::StatsAnswer.conflicts_resolved: reports::WaitsView
+reports::StatsAnswer.escalations
+reports::StatsAnswer.escalations_by_dibs
+reports::StatsAnswer.feedback: reports::FeedbackView
+reports::StatsAnswer.from
+reports::StatsAnswer.grants: reports::GrantsView
+reports::StatsAnswer.hook_durations[]: reports::DurationView
+reports::StatsAnswer.hook_durations_by_member[]: reports::DurationView
+reports::StatsAnswer.orders: reports::OrdersView
+reports::StatsAnswer.reported.<name>
+reports::StatsAnswer.reported_days[]: reports::MemberDayView
+reports::StatsAnswer.slot_waits: reports::WaitsView
+reports::StatsAnswer.stalls
+reports::StatsAnswer.takeovers
+reports::StatsAnswer.to
+reports::StatsAnswer.truncated
+reports::WaitsView.count
+reports::WaitsView.max_seconds (may be null)
+reports::WaitsView.median_seconds (may be null)
+retention::PruneCounts.events
+retention::PruneCounts.forge_statuses
+retention::PruneCounts.messages
+retention::PruneCounts.threads
+retention::PruneCounts.tracker_writes
+review::AcknowledgedAnswer.acknowledged
+review::PrStatusAnswer.context
+review::PrStatusAnswer.description
+review::PrStatusAnswer.enabled
+review::PrStatusAnswer.state = success | failure
+review::ReportAnswer.claim (may be absent)
+review::ReportAnswer.claims[]: review::SettledView (may be absent)
+review::ReportAnswer.item (may be absent)
+review::ReportAnswer.matched
+review::ReviewAnswer.claim: views::ClaimView
+review::ReviewAnswer.item: views::ItemNameView
+review::ReviewClaimView.branches.<name>
+review::ReviewClaimView.holder
+review::ReviewClaimView.item: views::ItemNameView
+review::ReviewClaimView.more
+review::ReviewClaimView.prs[]
+review::ReviewClaimView.since
+review::ReviewClaimsAnswer.claims[]: review::ReviewClaimView
+review::SettledAnswer.completed
+review::SettledView.claim
+review::SettledView.item
+routes::HealthAnswer.ok
+run_asks::Asked.ask
+run_asks::Read.answer: ask::MachineAnswer (may be null)
+run_changes::ChangesAnswer.changes (may be null)
+run_listeners::GivenAsk has the keys of ask::RunWant
+run_listeners::GivenAsk.id
+run_listeners::GivenAsk.run
+run_listeners::GivenOrder has the keys of run_listeners::OrderedWork
+run_listeners::GivenOrder.id
+run_listeners::GivenSetupAsk has the keys of setup::SetupWant
+run_listeners::GivenSetupAsk.id
+run_listeners::ListenerAnswer.answered[]
+run_listeners::ListenerAnswer.asks[]: run_listeners::GivenAsk
+run_listeners::ListenerAnswer.setup_asks[]: run_listeners::GivenSetupAsk
+run_listeners::ListenerAnswer.taken[]: run_listeners::GivenOrder
+run_listeners::ListenerAnswer.waiting[]: run_listeners::GivenOrder
+run_listeners::OrderedWork(bring_in_base).run
+run_listeners::OrderedWork(resume).run
+run_listeners::OrderedWork(start).areas[]
+run_listeners::OrderedWork(start).base (may be absent)
+run_listeners::OrderedWork(start).item
+run_listeners::OrderedWork(start).pipeline (may be absent)
+run_listeners::OrderedWork(start).profile (may be absent)
+run_listeners::OrderedWork(start).run (may be absent)
+run_listeners::OrderedWork(start).seen
+run_listeners::OrderedWork(stop).run
+run_listeners::OrderedWork.kind = bring_in_base
+run_listeners::OrderedWork.kind = resume
+run_listeners::OrderedWork.kind = start
+run_listeners::OrderedWork.kind = stop
+run_questions::QuestionView.answer (may be null)
+run_questions::QuestionView.item
+run_questions::QuestionView.question
+run_questions::QuestionView.run
+run_questions::QuestionView.turn
+run_questions::QuestionsView.questions[]: run_questions::QuestionView
+run_questions::Saved.ok
+run_reviewers::CommentView.at
+run_reviewers::CommentView.author (may be null)
+run_reviewers::CommentView.cut
+run_reviewers::CommentView.text
+run_reviewers::CommentView.url
+run_reviewers::ReviewersView.more
+run_reviewers::ReviewersView.pr (may be null)
+run_reviewers::ReviewersView.status
+run_reviewers::ReviewersView.talks[]: run_reviewers::TalkView
+run_reviewers::TalkView.comments[]: run_reviewers::CommentView
+run_reviewers::TalkView.line (may be null)
+run_reviewers::TalkView.path
+run_reviewers::TalkView.quote
+run_reviewers::TalkView.settled
+run_reviewers::TalkView.side
+run_setups::Asked.ask
+run_setups::Read.answer: setup::SetupAnswer (may be null)
+run_steps::StepsAnswer.after
+run_steps::StepsAnswer.full
+run_words::Waiting.words: words::SaidToRun (may be null)
+runs::Capabilities.pool
+runs::Capabilities.sessions
+runs::TakenAnswer.seq
+runs::TakenAnswer.taken
+runs::TakenAnswer.wanted[] (may be absent)
+search::SearchAnswerView.items[]: items::SimilarItemView
+search::SearchAnswerView.meaning
+search::SearchAnswerView.shrunk
+sessions::EndedAnswer.released[]: worktrees::OwnHoldView
+sessions::HeartbeatAnswer.refreshed[]
+sessions::HeartbeatAnswer.reported[]
+sessions::HeartbeatAnswer.reports_accepted[]
+setup::OfferedProgram.efforts[]
+setup::OfferedProgram.id
+setup::OfferedProgram.is_explicit
+setup::OfferedProgram.models[] (may be absent)
+setup::OfferedProgram.name
+setup::OwnTemplate.absent
+setup::OwnTemplate.in_file
+setup::OwnTemplate.text
+setup::RunSetup.base: setup::SetBase
+setup::RunSetup.branch_prefix (may be null)
+setup::RunSetup.implementer: setup::SetAgent
+setup::RunSetup.pipeline (may be null)
+setup::RunSetup.profiles.<name>: setup::SetProfile
+setup::RunSetup.pull_request: setup::SetPullRequest
+setup::RunSetup.reviewer: setup::SetAgent
+setup::SetAgent.effort (may be absent)
+setup::SetAgent.has_tool_servers (may be absent)
+setup::SetAgent.has_variables (may be absent)
+setup::SetAgent.is_timed
+setup::SetAgent.model (may be absent)
+setup::SetAgent.program: setup::SetProgram
+setup::SetBase.in_file
+setup::SetBase.local
+setup::SetBase.remote.branch
+setup::SetBase.remote.remote
+setup::SetProfile.implementer: setup::SetAgent (may be null)
+setup::SetProfile.reviewer: setup::SetAgent (may be null)
+setup::SetProgram.any
+setup::SetProgram.named
+setup::SetProgram.unknown
+setup::SetPullRequest.describe
+setup::SetPullRequest.draft
+setup::SetPullRequest.own_template: setup::OwnTemplate
+setup::SetPullRequest.template = none | repository | own
+setup::SetupAnswer.closed = no_file | unusable | commands
+setup::SetupAnswer.files: tree_files::TreeFiles
+setup::SetupAnswer.not_opened
+setup::SetupAnswer.refused: setup::SetupRefusal
+setup::SetupAnswer.sealed
+setup::SetupAnswer.stands: setup::StandingSetup
+setup::SetupRefusal.changed: setup::StandingSetup
+setup::SetupRefusal.field: place::FieldRefused
+setup::SetupRefusal.linked
+setup::SetupRefusal.not_written
+setup::SetupRefusal.runs_at_work.runs[]
+setup::SetupRefusal.runs_at_work.why = described | led_by_an_older_yw
+setup::SetupWant(change).key
+setup::SetupWant(change).seen
+setup::SetupWant(change).wanted
+setup::SetupWant(files).sought (may be absent)
+setup::SetupWant(read)
+setup::SetupWant(sealed).sealed
+setup::SetupWant.want = change
+setup::SetupWant.want = files
+setup::SetupWant.want = read
+setup::SetupWant.want = sealed
+setup::StandingSetup.described[]
+setup::StandingSetup.digest
+setup::StandingSetup.made[]
+setup::StandingSetup.pipelines
+setup::StandingSetup.programs[]: setup::OfferedProgram
+setup::StandingSetup.setup: setup::RunSetup
+slots::EndedAnswer.released: slots::HoldView
+slots::EndedAnswer.slot: slots::SlotView
+slots::ForcedAnswer.holder
+slots::ForcedAnswer.released: slots::HoldView
+slots::ForcedAnswer.slot: slots::SlotView
+slots::ForcedAnswer.thread_id (may be null)
+slots::HoldView.expires_at
+slots::HoldView.holder
+slots::HoldView.host
+slots::HoldView.item (may be null)
+slots::HoldView.last_seen
+slots::HoldView.liveness: state::Liveness
+slots::HoldView.purpose
+slots::HoldView.session_id
+slots::HoldView.slot
+slots::HoldView.stalled
+slots::HoldView.taken_at
+slots::OfferView.member
+slots::OfferView.purpose
+slots::OfferView.slot
+slots::OfferView.until
+slots::PendingOfferView.slot
+slots::PendingOfferView.until
+slots::RunFinishedAnswer.matched
+slots::SlotAnswer.slot: slots::SlotView
+slots::SlotView.freezes[]
+slots::SlotView.group (may be null)
+slots::SlotView.hold: slots::HoldView (may be null)
+slots::SlotView.max_hold
+slots::SlotView.max_wait
+slots::SlotView.name
+slots::SlotView.note (may be null)
+slots::SlotView.offer: slots::OfferView (may be null)
+slots::SlotView.offer_for
+slots::SlotView.queue[]: slots::WaiterView
+slots::SlotView.run_only
+slots::SlotsAnswer.slots[]: slots::SlotView
+slots::TakeAnswer.outcome
+slots::TakeAnswer.position (may be null)
+slots::TakeAnswer.run_id (may be null)
+slots::TakeAnswer.slot: slots::SlotView
+slots::TakeOverAnswer.previous: slots::HoldView
+slots::TakeOverAnswer.slot: slots::SlotView
+slots::TakeOverAnswer.thread_id
+slots::WaiterView.last_seen
+slots::WaiterView.member
+slots::WaiterView.purpose
+slots::WaiterView.since
+slots::WaiterView.slot
+state::Liveness(run).run
+state::Liveness(session)
+state::Liveness(until_run).sha
+state::Liveness(until_run).workflow
+state::Liveness.mode = run
+state::Liveness.mode = session
+state::Liveness.mode = until_run
+state::RunExit.code
+state::RunExit.conclusion
+state::RunExit.signal
+status::EscalationView.about
+status::EscalationView.arbiters[]
+status::EscalationView.at
+status::EscalationView.by
+status::EscalationView.message_id
+status::EscalationView.raised_by_dibs
+status::EscalationView.subject: escalation::EscalationSubject
+status::EscalationView.thread_id
+status::HoldView.area
+status::HoldView.holder
+status::HoldView.item
+status::StatusAnswer.escalations[]: status::EscalationView
+status::StatusAnswer.holds[]: status::HoldView
+status::StatusAnswer.integration_silent_since (may be null)
+status::StatusAnswer.live[]: views::HeldItemView
+status::StatusAnswer.overlaps[]: views::OverlapView
+status::StatusAnswer.ready: views::ReadyView
+status::StatusAnswer.slots[]: slots::SlotView
+status::StatusAnswer.stale[]: views::HeldItemView
+status::StatusAnswer.wide[]: status::WideClaimView
+status::StatusAnswer.worktrees[]: worktrees::OwnPoolView
+status::WideAreaView.area
+status::WideAreaView.holder (may be null)
+status::WideAreaView.item (may be null)
+status::WideAreaView.state
+status::WideClaimView has the keys of views::HeldItemView
+status::WideClaimView.areas[]: status::WideAreaView
+texts::TextView.name
+texts::TextView.words
+texts::TextsAnswer.texts[]: texts::TextView
+threads::InboxAnswer.deliverable[]: views::DeliverableView (may be absent)
+threads::InboxAnswer.grant_asks[]: views::GrantAskView
+threads::InboxAnswer.offers[]: slots::PendingOfferView
+threads::InboxAnswer.threads[]: views::ThreadSummaryView
+threads::InboxAnswer.unacked[]: views::UnackedView (may be absent)
+threads::InboxAnswer.unread_conversations: views::UnreadConversationsView
+threads::MarkedAnswer.newly_read
+threads::PostedAnswer.existing
+threads::PostedAnswer.message: views::MessageView
+threads::PostedAnswer.no_session_at_work[]: views::NoSessionAtWorkView
+threads::StartedAnswer.existing
+threads::StartedAnswer.message: views::MessageView
+threads::StartedAnswer.no_session_at_work[]: views::NoSessionAtWorkView
+threads::StartedAnswer.thread: views::ThreadView
+threads::ThreadAnswer.messages[]: views::MessageView
+threads::ThreadAnswer.thread: views::ThreadView
+threads::ThreadsAnswer.threads[]: views::ThreadSummaryView
+tracker::ActionAnswer.action: tracker::ActionView
+tracker::ActionItemView.id
+tracker::ActionItemView.ref (may be null)
+tracker::ActionTargetView.number
+tracker::ActionTargetView.repo
+tracker::ActionView.attempts
+tracker::ActionView.author (may be null)
+tracker::ActionView.id
+tracker::ActionView.item: tracker::ActionItemView (may be null)
+tracker::ActionView.kind
+tracker::ActionView.reason (may be null)
+tracker::ActionView.state
+tracker::ActionView.target: tracker::ActionTargetView (may be null)
+tracker::ActionView.updated_at
+tracker::ClearAnswer.removed
+tracker::IssueView = pending
+tracker::IssueView.number (may be null)
+tracker::IssueView.ref
+tracker::ListAnswer.members[]: tracker::TokenLineView
+tracker::PassStopView.at
+tracker::PassStopView.reason
+tracker::PassStopView.resumes_at (may be null)
+tracker::PassView.cursors.<name>
+tracker::PassView.last_ended_at (may be null)
+tracker::PassView.stopped: tracker::PassStopView (may be null)
+tracker::PassView.unread[]
+tracker::PausedView.member
+tracker::PausedView.until
+tracker::StatusAnswer.token: tracker::TokenStatusView
+tracker::StatusView.context
+tracker::StatusView.description
+tracker::StatusView.repo
+tracker::StatusView.sha
+tracker::StatusView.state
+tracker::StatusView.written_at
+tracker::TokenLineView.handle
+tracker::TokenLineView.login (may be null)
+tracker::TokenLineView.state
+tracker::TokenLineView.usable
+tracker::TokenStatusView.last_used_at (may be null)
+tracker::TokenStatusView.login (may be null)
+tracker::TokenStatusView.refused_at (may be null)
+tracker::TokenStatusView.refused_reason (may be null)
+tracker::TokenStatusView.scopes[] (may be null)
+tracker::TokenStatusView.set_at (may be null)
+tracker::TokenStatusView.state
+tracker::TrackerAnswer.tracker: tracker::TrackerStatusView
+tracker::TrackerStatusView.actions.<name>
+tracker::TrackerStatusView.needs_attention[]: tracker::ActionView
+tracker::TrackerStatusView.passes.<name>: tracker::PassView
+tracker::TrackerStatusView.paused[]: tracker::PausedView
+tracker::TrackerStatusView.statuses[]: tracker::StatusView
+tracker::TrackerStatusView.writes[]: tracker::WritesView
+tracker::WritesView.last_hour
+tracker::WritesView.member
+tree::OpenedTree(closed).why (may be null)
+tree::OpenedTree(closing).path
+tree::OpenedTree(none).why (may be null)
+tree::OpenedTree(open).at
+tree::OpenedTree(open).holds_changes
+tree::OpenedTree(open).is_ready
+tree::OpenedTree(open).path
+tree::OpenedTree(open).why (may be null)
+tree::OpenedTree(opening).path
+tree::OpenedTree.standing = closed
+tree::OpenedTree.standing = closing
+tree::OpenedTree.standing = none
+tree::OpenedTree.standing = open
+tree::OpenedTree.standing = opening
+tree::RunTrees.opened: tree::OpenedTree
+tree::RunTrees.own (may be null)
+tree_files::TreeFiles.names[]
+tree_files::TreeFiles.whole
+version::VersionAnswer.latest_client (may be null)
+version::VersionAnswer.min_client (may be null)
+version::VersionAnswer.sending_keys
+version::VersionAnswer.server
+views::AckView.at
+views::AckView.member
+views::AckView.message
+views::AckView.thread
+views::ClaimView.areas[]
+views::ClaimView.branch_sources.<name> = pull_request | worktree | named | checkout
+views::ClaimView.branches.<name>
+views::ClaimView.claimed_at
+views::ClaimView.holder
+views::ClaimView.host
+views::ClaimView.item
+views::ClaimView.kind
+views::ClaimView.last_seen
+views::ClaimView.pending.<name>: views::PendingView
+views::ClaimView.renewed_at
+views::ClaimView.review: views::ReviewView (may be null)
+views::ClaimView.run (may be absent)
+views::ClaimView.session_id
+views::ClaimView.state
+views::ClaimView.wide: views::WideScopeView (may be null)
+views::DeliverableView.ack_grants
+views::DeliverableView.awaiting_ack
+views::DeliverableView.message: views::MessageView
+views::DeliverableView.thread: views::ThreadView
+views::DeliveryView.at
+views::DeliveryView.session_id
+views::DeliveryView.subject
+views::EventView has the keys of event::EventKind
+views::EventView.at
+views::EventView.id
+views::EventView.members.<name>
+views::EventView.message: views::MessageView (may be absent)
+views::ExcludedItemView.item: views::ItemView
+views::ExcludedItemView.link (may be null)
+views::ExcludedItemView.reasons[]: views::NotReadyView
+views::GrantAskView.area
+views::GrantAskView.asked_at
+views::GrantAskView.asker
+views::GrantAskView.holder_item: views::ItemNameView
+views::GrantAskView.item: views::ItemNameView
+views::GrantAskView.left_to_holder
+views::GrantAskView.message_id
+views::GrantAskView.thread_id
+views::GrantView.area
+views::GrantView.created_at
+views::GrantView.decided = holder | untouched | in_review | idle | waited
+views::GrantView.from
+views::GrantView.id
+views::GrantView.item
+views::GrantView.to
+views::HeldItemView.claim: views::ClaimView
+views::HeldItemView.item: views::ItemView
+views::HolderView.holder
+views::HolderView.item
+views::HolderView.item_ref (may be null)
+views::ItemNameView.id
+views::ItemNameView.link (may be null)
+views::ItemNameView.ref (may be null)
+views::ItemNameView.title
+views::ItemView.areas_hint[]
+views::ItemView.closed
+views::ItemView.created_at
+views::ItemView.created_by
+views::ItemView.id
+views::ItemView.priority
+views::ItemView.ref (may be null)
+views::ItemView.repo (may be null)
+views::ItemView.source (may be null)
+views::ItemView.source_status (may be null)
+views::ItemView.status = open | claimed | done | dropped
+views::ItemView.title
+views::ItemView.tracker_author (may be absent)
+views::ItemView.unlisted_remote (may be null)
+views::MemberView.display_name
+views::MemberView.external_login (may be null)
+views::MemberView.handle
+views::MemberView.role = admin | member | importer
+views::MessageView.ack_required
+views::MessageView.acks[]: views::RecipientAckView (may be absent)
+views::MessageView.author
+views::MessageView.body
+views::MessageView.created_at
+views::MessageView.id
+views::MessageView.importance = normal | high | urgent
+views::MessageView.label
+views::MessageView.system
+views::MessageView.thread
+views::NoSessionAtWorkView.holds_live_claim
+views::NoSessionAtWorkView.member
+views::NotReadyView(area_held).area
+views::NotReadyView(area_held).holder
+views::NotReadyView(area_held).item: views::ItemNameView
+views::NotReadyView(blocked_by).items[]: views::ItemNameView
+views::NotReadyView(claimed).holder
+views::NotReadyView(held).holds[]
+views::NotReadyView.reason = area_held
+views::NotReadyView.reason = blocked_by
+views::NotReadyView.reason = claimed
+views::NotReadyView.reason = held
+views::OverlapItemView has the keys of views::ItemNameView
+views::OverlapItemView.holder
+views::OverlapOrderView.because = in_review | priority | older
+views::OverlapOrderView.first
+views::OverlapOrderView.tied
+views::OverlapView.items[]: views::OverlapItemView
+views::OverlapView.kind = same_file | contract | main_moved
+views::OverlapView.order: views::OverlapOrderView (may be null)
+views::OverlapView.paths[]
+views::OverlapView.pr (may be null)
+views::PathVerdictView has the keys of views::VerdictView
+views::PathVerdictView.path
+views::PathVerdictView.repo
+views::PendingView.asked_at (may be null)
+views::PendingView.escalated_at (may be null)
+views::PendingView.from
+views::ReadyItemView.item: views::ItemView
+views::ReadyItemView.link (may be null)
+views::ReadyItemView.stale_holder (may be null)
+views::ReadyView.excluded[]: views::ExcludedItemView
+views::ReadyView.ready[]: views::ReadyItemView
+views::RecipientAckView.acked_at (may be null)
+views::RecipientAckView.member
+views::RecipientStatusView.acked_at (may be null)
+views::RecipientStatusView.member
+views::RecipientStatusView.read_at (may be null)
+views::ReviewView.more
+views::ReviewView.prs[]
+views::ReviewView.since
+views::SessionView.agent
+views::SessionView.host
+views::SessionView.label
+views::SessionView.last_seen
+views::SessionView.push
+views::SessionView.session_id
+views::ThreadSummaryView.awaiting_ack
+views::ThreadSummaryView.importance = normal | high | urgent
+views::ThreadSummaryView.last_message_at (may be null)
+views::ThreadSummaryView.last_unread_from (may be null)
+views::ThreadSummaryView.messages
+views::ThreadSummaryView.thread: views::ThreadView
+views::ThreadSummaryView.unread
+views::ThreadSummaryView.unread_from_dibs
+views::ThreadSummaryView.unread_from_people
+views::ThreadView.author
+views::ThreadView.created_at
+views::ThreadView.id
+views::ThreadView.item (may be null)
+views::ThreadView.subject
+views::ThreadView.system
+views::ThreadView.to[]
+views::ThreadView.to_project
+views::TokenView.created_at
+views::TokenView.member
+views::TokenView.prefix
+views::TokenView.revoked_at (may be null)
+views::UnackedView.message: views::MessageView
+views::UnackedView.thread: views::ThreadView
+views::UnreadConversationsView.from_dibs
+views::UnreadConversationsView.from_people
+views::VerdictView(allowed)
+views::VerdictView(allowed_with_note).note (may be null)
+views::VerdictView(allowed_with_note).recipe (may be absent)
+views::VerdictView(allowed_with_note).rule
+views::VerdictView(allowed_with_note).touched_by[]: views::HolderView
+views::VerdictView(granted).area
+views::VerdictView(granted).by (may be null)
+views::VerdictView(held_by).area
+views::VerdictView(held_by).claim (may be absent)
+views::VerdictView(held_by).escalates_at (may be absent)
+views::VerdictView(held_by).holder (may be null)
+views::VerdictView(held_by).item
+views::VerdictView(held_by).item_ref (may be null)
+views::VerdictView(held_by).prs[] (may be absent)
+views::VerdictView(held_by).reason
+views::VerdictView(held_by).waiting: views::HolderView (may be absent)
+views::VerdictView(needs_claim)
+views::VerdictView.verdict = allowed
+views::VerdictView.verdict = allowed_with_note
+views::VerdictView.verdict = granted
+views::VerdictView.verdict = held_by
+views::VerdictView.verdict = needs_claim
+views::WideScopeView.areas[]
+views::WideScopeView.reason
+word_pictures::RemovedAnswer.removed
+word_pictures::SentAnswer.picture: words::WordPicture
+words::SaidToRun.key
+words::SaidToRun.pictures (may be absent)
+words::SaidToRun.text
+words::SaidToRun.wish (may be absent)
+words::WordPicture.key
+words::WordPicture.kind = png | jpeg | gif | webp | text | other
+words::WordPicture.name
+words::WordPicture.size
+worktrees::BeatAnswer.kept[]: worktrees::KeptView
+worktrees::BeatAnswer.unknown[]: worktrees::BeatenView
+worktrees::BeatenView.agent (may be null)
+worktrees::BeatenView.holder_session
+worktrees::BeatenView.worktree
+worktrees::BoardHoldView.holder = session | agent
+worktrees::BoardHoldView.host
+worktrees::BoardHoldView.item (may be null)
+worktrees::BoardHoldView.member
+worktrees::BoardHoldView.purpose
+worktrees::BoardHoldView.since
+worktrees::BoardHoldView.worktree
+worktrees::ForcedAnswer.released[]: worktrees::BoardHoldView
+worktrees::ForcedAnswer.thread_id (may be null)
+worktrees::KeptView.agent (may be null)
+worktrees::KeptView.holder_session
+worktrees::KeptView.item (may be null)
+worktrees::KeptView.worktree
+worktrees::ListAnswer.board[]: worktrees::BoardHoldView
+worktrees::ListAnswer.pools[]: worktrees::OwnPoolView
+worktrees::OwnHoldView.agent (may be null)
+worktrees::OwnHoldView.holder = session | agent
+worktrees::OwnHoldView.host
+worktrees::OwnHoldView.item (may be null)
+worktrees::OwnHoldView.last_seen
+worktrees::OwnHoldView.purpose
+worktrees::OwnHoldView.session
+worktrees::OwnHoldView.session_id
+worktrees::OwnHoldView.taken_at
+worktrees::OwnHoldView.worktree
+worktrees::OwnPoolView.holds[]: worktrees::OwnHoldView
+worktrees::OwnPoolView.machine
+worktrees::OwnPoolView.pool
+worktrees::ReleasedAnswer.released: worktrees::OwnHoldView
+worktrees::TakeAnswer.again
+worktrees::TakeAnswer.held[]: worktrees::OwnHoldView
+worktrees::TakeAnswer.outcome
+worktrees::TakeAnswer.worktree (may be null)
+
 [the codes of refusals]
 ack_not_required
 already_escalated
@@ -410,3 +2481,209 @@ wide_and_held
 wide_overlap
 worktree_names_invalid
 worktree_not_held
+
+[the tools of agents]
+yw_ack
+yw_ack message (required)
+yw_ask_grant
+yw_ask_grant area (required)
+yw_ask_grant key (required)
+yw_check
+yw_check paths[] (required)
+yw_claim
+yw_claim areas[]
+yw_claim branch
+yw_claim debt
+yw_claim key (required)
+yw_claim wide
+yw_claim wide.areas[] (required)
+yw_claim wide.reason (required)
+yw_done
+yw_done evidence
+yw_done key (required)
+yw_drop
+yw_drop key (required)
+yw_drop reason (required)
+yw_edit
+yw_edit add_labels[]
+yw_edit environment
+yw_edit key (required)
+yw_edit module
+yw_edit parent
+yw_edit priority
+yw_edit reason (required)
+yw_edit remove_labels[]
+yw_edit severity
+yw_edit summary
+yw_edit title
+yw_edit work_type
+yw_escalate
+yw_escalate item
+yw_escalate reason (required)
+yw_escalate slot
+yw_escalate thread
+yw_feedback
+yw_feedback kind (required)
+yw_feedback path
+yw_feedback reason (required)
+yw_feedback refusal
+yw_grant
+yw_grant area (required)
+yw_grant key (required)
+yw_grant to (required)
+yw_history
+yw_history cursor
+yw_history key (required)
+yw_history limit
+yw_hold
+yw_hold environment
+yw_hold key (required)
+yw_hold needs_person
+yw_hold reaches
+yw_hold text (required)
+yw_hold until_commit
+yw_hold until_item
+yw_inbox
+yw_inbox unacked
+yw_inbox unread
+yw_item
+yw_item key (required)
+yw_items
+yw_items cursor
+yw_items holder
+yw_items label[]
+yw_items limit
+yw_items mine
+yw_items parent
+yw_items published
+yw_items stage[]
+yw_items status = open | claimed | done | dropped
+yw_labels
+yw_lift
+yw_lift hold (required)
+yw_lift key (required)
+yw_lift reason (required)
+yw_link
+yw_link key (required)
+yw_link kind (required)
+yw_link other (required)
+yw_move
+yw_move after
+yw_move before
+yw_move bottom
+yw_move key (required)
+yw_move reason (required)
+yw_move top
+yw_narrow
+yw_narrow areas[] (required)
+yw_narrow key (required)
+yw_new
+yw_new answers[]
+yw_new answers[].item (required)
+yw_new answers[].kind (required)
+yw_new environment
+yw_new labels[]
+yw_new module
+yw_new parent
+yw_new priority
+yw_new publish
+yw_new ref
+yw_new repo
+yw_new severity
+yw_new summary
+yw_new title (required)
+yw_new work_type
+yw_note
+yw_note key (required)
+yw_note publish
+yw_note text (required)
+yw_notify
+yw_notify action (required)
+yw_notify address
+yw_notify channel
+yw_notify code
+yw_publish
+yw_publish key (required)
+yw_qa
+yw_qa commit
+yw_qa key (required)
+yw_qa needs_person
+yw_qa result (required)
+yw_qa summary (required)
+yw_read
+yw_read dibs (as yw)
+yw_read item
+yw_read thread
+yw_read yw
+yw_ready
+yw_ready cursor
+yw_ready limit
+yw_release
+yw_release key (required)
+yw_review
+yw_review drop
+yw_review head
+yw_review key (required)
+yw_review more
+yw_review pr (required)
+yw_revoke_grant
+yw_revoke_grant grant (required)
+yw_search
+yw_search limit
+yw_search q (required)
+yw_send
+yw_send ack_required
+yw_send body (required)
+yw_send importance = normal | high | urgent
+yw_send item
+yw_send project
+yw_send subject
+yw_send thread
+yw_send to[]
+yw_slot_leave
+yw_slot_leave slot (required)
+yw_slot_release
+yw_slot_release slot (required)
+yw_slot_take
+yw_slot_take item
+yw_slot_take purpose (required)
+yw_slot_take slot (required)
+yw_slot_take wait_seconds
+yw_slots
+yw_stage
+yw_stage if_stage[]
+yw_stage key (required)
+yw_stage reason (required)
+yw_stage stage (required)
+yw_status
+yw_takeover
+yw_takeover areas[]
+yw_takeover key (required)
+yw_takeover kind = feature | debt
+yw_takeover reason
+yw_thread
+yw_thread thread (required)
+yw_tracker
+yw_tracker action (required)
+yw_tracker id
+yw_tracker_token
+yw_tracker_token action (required)
+yw_unlink
+yw_unlink key (required)
+yw_unlink kind (required)
+yw_unlink other (required)
+yw_unlink reason (required)
+yw_worktree_release
+yw_worktree_release agent
+yw_worktree_release name
+yw_worktree_take
+yw_worktree_take item
+yw_worktree_take purpose (required)
+yw_worktree_take wait_seconds
+yw_worktrees
+
+[the exit statuses of yw]
+1 refused
+2 config
+3 unreachable
+any passed

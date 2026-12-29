@@ -32,14 +32,20 @@ impl ViewCommand {
     const TIMEOUT: Duration = Duration::minutes(5);
 }
 
-/// A view as the file describes it.
+/// A command that takes a picture of how something looks.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ViewTable {
+    /// What it is called: 1 to 40 lowercase letters, digits and `-`, a letter or a digit first. No two
+    /// views have the same name.
     name: String,
+    /// The command, run by `sh` at the top of the tree. It leaves a PNG file at the path in
+    /// `YW_VIEW_FILE`.
     command: String,
+    /// Whether the run waits for a person when there is no picture after the work.
     #[serde(default)]
     needed: bool,
+    /// How long the command may take. `5m` when not set.
     timeout: Option<String>,
 }
 

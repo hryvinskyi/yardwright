@@ -127,7 +127,10 @@ impl Occurrence {
 }
 
 fn byte_at(lines: &[(usize, &str)], line: i32, column: i32, encoding: i32) -> Result<usize> {
-    let &(offset, text) = lines.get(line as usize).ok_or(Error::Artifact)?;
+    let &(offset, text) = usize::try_from(line)
+        .ok()
+        .and_then(|line| lines.get(line))
+        .ok_or(Error::Artifact)?;
     let target = usize::try_from(column).map_err(|_| Error::Artifact)?;
     if encoding == 1 && text.is_char_boundary(target) {
         return Ok(offset + target);
@@ -250,7 +253,7 @@ impl Graph {
             if key & 7 != 2 || size > 16 * 1024 * 1024 {
                 return Err(Error::Artifact);
             }
-            let mut chunk = vec![0; size as usize];
+            let mut chunk = vec![0; usize::try_from(size).map_err(|_| Error::Artifact)?];
             read.read_exact(&mut chunk)?;
             hash.update(&chunk);
             match key >> 3 {

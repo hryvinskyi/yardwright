@@ -116,6 +116,53 @@ async fn a_conversation_started_again_under_its_key_is_the_one_already_started()
 }
 
 #[tokio::test]
+async fn a_message_sent_again_under_its_key_is_the_one_already_posted() {
+    let env = Env::new().await;
+    let app = UseCases::new(&env.deps);
+    let (alice, bob) = (&env.alice.actor, &env.bob.actor);
+    let label = || SessionLabel::parse("web").unwrap();
+    let asks = || StartThreadInput {
+        subject: Subject::parse("Refunds").unwrap(),
+        to: Addressees::Members(vec![Handle::parse("alice").unwrap()]),
+        item: None,
+        label: label(),
+        body: Body::parse("Half up?").unwrap(),
+        importance: Importance::Normal,
+        ack_required: false,
+    };
+    let thread = app.start_thread.execute(bob, asks()).await.unwrap();
+    let elsewhere = app.start_thread.execute(bob, asks()).await.unwrap();
+    let says = |thread, body: &str| PostMessageInput {
+        thread,
+        label: label(),
+        body: Body::parse(body).unwrap(),
+        importance: Importance::High,
+        ack_required: false,
+    };
+    let (thread, elsewhere) = (thread.thread.record.id, elsewhere.thread.record.id);
+    let sent = key("a-1");
+    let post = &app.post_message;
+    let first = says(thread, "Half even.");
+    let first = post.execute_sent(alice, first, &sent).await.unwrap();
+    assert!(!first.existing);
+    let before = env.events().await.len();
+
+    let again = says(thread, "Something else.");
+    let again = post.execute_sent(alice, again, &sent).await.unwrap();
+    assert_eq!((again.message, again.existing), (first.message, true));
+    assert_eq!(env.kinds_after(before).await, []);
+    for (case, who, thread, key) in [
+        ("another member's sending", bob, thread, &sent),
+        ("another conversation", alice, elsewhere, &sent),
+        ("another sending", alice, thread, &key("a-2")),
+    ] {
+        let other = says(thread, "Half even.");
+        let other = post.execute_sent(who, other, key).await.unwrap();
+        assert!(!other.existing, "{case}");
+    }
+}
+
+#[tokio::test]
 async fn no_script_gives_a_key_that_stands_for_a_members_sending() {
     let env = Env::new().await;
     let app = UseCases::new(&env.deps);

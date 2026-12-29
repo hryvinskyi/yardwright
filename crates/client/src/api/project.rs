@@ -38,6 +38,10 @@ pub struct Versions {
     /// The client the server recommends.
     #[serde(default)]
     pub latest_client: Option<semver::Version>,
+    /// Whether everything a member makes takes the key of its sending; `false` from a server that does
+    /// not say.
+    #[serde(default)]
+    pub sending_keys: bool,
 }
 
 /// `GET /v1/me`: the caller, their project, its repositories and its settings.

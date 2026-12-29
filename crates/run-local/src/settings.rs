@@ -126,12 +126,15 @@ pub struct PullRequestSettings {
     pub template: bool,
 }
 
-/// The table of how a run opens its pull request.
+/// How a run opens its pull request.
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PullRequestTable {
+    /// Whether it opens as a draft, which a person marks ready for review.
     #[serde(default)]
     draft: bool,
+    /// Which template the agent's account of the work fills: `true` for the repository's, `"own"` for
+    /// yours in `.git/yw/pull_request.md`. It needs `describe = true`. None when not set.
     template: Option<TemplateValue>,
 }
 
@@ -166,13 +169,14 @@ pub enum WorktreeMode {
     Pool,
 }
 
-/// One check: a command that succeeds when the work holds.
+/// A command of a stage, which succeeds when it exits with status 0.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckCommand {
-    /// What a person calls it.
+    /// What a person calls it. No two commands of a stage have the same name.
     pub name: String,
-    /// The command, run by `sh` in the stage's working directory.
+    /// The command, run by `sh` at the top of the tree. One of `before_push` runs in a private directory
+    /// outside it.
     pub command: String,
 }
 
@@ -299,66 +303,114 @@ struct File {
     run: Option<Table>,
 }
 
+/// How a run works.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Table {
+    /// The name of the program that does the work. When none is named, yw takes an installed one, but
+    /// never one that has to be set up for runs first.
     implementer: Option<String>,
+    /// The name of the program that reviews. When none is named, yw takes one as for the implementer,
+    /// and another than the implementer's where it can.
     reviewer: Option<String>,
+    /// The options of the agent that does the work.
     #[serde(default)]
     implementer_profile: ProfileTable,
+    /// The options of the agent that reviews.
     #[serde(default)]
     reviewer_profile: ProfileTable,
+    /// The tool servers that a profile can give its agent.
     #[serde(default)]
     tool_servers: Vec<ServerTable>,
+    /// Other agents to choose for one run, 20 profiles at most. A name has 1 to 40 lowercase letters,
+    /// digits, `-` and `_`, and begins with a letter or a digit.
     #[serde(default)]
     profiles: BTreeMap<ProfileName, RolesTable>,
-    /// Read apart, as only a run that starts needs it.
+    /// The pipeline of every run that no label leads elsewhere. `feature` when none is named.
+    // Read apart, as only a run that starts needs it.
     pipeline: Option<toml::Value>,
-    /// Read apart too.
+    /// Which label leads to which pipeline. The first row whose label the item has counts.
+    // Read apart too.
     pipelines: Option<toml::Value>,
+    /// Where a run gets its worktree: `standalone` makes one for the run, unless the checkout has a
+    /// pool, and `pool` takes one from the pool or starts no run. `standalone` when not set.
     #[serde(default)]
     worktree: WorktreeMode,
+    /// How long the whole run may work, like `1h30m`. `60m` when not set.
     time: Option<String>,
+    /// How many times the work may be sent back for a fix. 2 when not set.
     rounds: Option<u32>,
+    /// What the agents may spend in dollars, where their program reports a cost. 10 when not set.
     budget_usd: Option<f64>,
+    /// How many tokens both agents may use together, those read from a cache counted once. No limit when
+    /// not set.
     tokens: Option<u64>,
+    /// What the branch starts from and the pull request goes into. `origin/main` when not set.
     base: Option<String>,
+    /// What the names of the branches begin with, 100 bytes at most and without a `/` at the end. Your
+    /// handle when not set.
     branch_prefix: Option<String>,
+    /// The commands that the agent that does the work may run beside those of the checks. It may add
+    /// arguments to them.
     #[serde(default)]
     commands: Vec<String>,
+    /// The names of the variables of your terminal that every command of a run gets beside the ones all
+    /// runs pass on. The agents get them too, unless yw keeps their program apart from your own setup.
     #[serde(default)]
     variables: Vec<String>,
+    /// The files and folders that git ignores and every tree of a run gets from the checkout, by their
+    /// paths from its top. 50 at most.
     #[serde(default)]
     copy: Vec<String>,
+    /// What makes a tree ready before an agent starts in it.
     #[serde(default)]
     prepare: Vec<CheckCommand>,
+    /// What is run each time a run lets go of a tree, for what `prepare` started or made outside it.
     #[serde(default)]
     clean_up: Vec<CheckCommand>,
+    /// What judges the work, in the order it is run. One at least.
     #[serde(default)]
     checks: Vec<CheckCommand>,
+    /// What judges the work once more before the branch is pushed, run outside the tree.
     #[serde(default)]
     before_push: Vec<CheckCommand>,
+    /// What takes a picture of how something looks, before the work and after it. 12 at most.
     #[serde(default)]
     views: Vec<ViewTable>,
+    /// Whether each commit refers to the GitHub issues of the run's items, as `Refs #42`.
     #[serde(default)]
     refs: bool,
+    /// The labels of the pull request, and of issues whose delivery or closing is proven.
     #[serde(default)]
     labels: RunLabels,
+    /// Whether the pull request and its commits tell the title of the item and the agent's account of
+    /// the work, to everybody who can read the repository, and whether every member of the project can
+    /// read the story of the change.
     #[serde(default)]
     describe: bool,
+    /// How the pull request opens.
     #[serde(default)]
     pull_request: PullRequestTable,
+    /// How the run waits for the checks on its open pull request. Without this table it does not wait.
     ci: Option<CiTable>,
 }
 
+/// The options of one agent.
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProfileTable {
+    /// The model. The program's own choice when not set.
     model: Option<String>,
+    /// How much the model reasons, in a word the program knows, like `high`. The program's own choice
+    /// when not set.
     reasoning_effort: Option<String>,
+    /// How long one turn of the agent may take, like `30m`, within the time left in the run. Only that
+    /// time when not set.
     timeout: Option<String>,
-    /// Read apart, as the library's own words of a value of the wrong type repeat it.
+    /// Variables for this agent alone, each with its value in quotes.
+    // Read apart, as the library's own words of a value of the wrong type repeat it.
     environment: Option<toml::Value>,
+    /// The names of the tool servers it can use. Only an agent that does the work has any.
     tool_servers: Option<Vec<String>>,
 }
 

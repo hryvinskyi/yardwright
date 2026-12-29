@@ -720,6 +720,7 @@ mod migrations {
             names,
             [
                 "messages_asking_ack",
+                "messages_by_source_key",
                 "messages_by_thread",
                 "messages_by_thread_time",
                 "messages_raised",

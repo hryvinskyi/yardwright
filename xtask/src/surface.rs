@@ -1,12 +1,19 @@
 //! What people and programs outside this repository rely on, read out of the code.
 //!
-//! [`FILE`] lists the keys of the files a person writes, the routes of the API and the codes of its
-//! refusals. It is rendered from the declarations themselves, so a change to one of them is a change to
+//! [`FILE`] lists the keys of the files a person writes, the routes of the API with what each takes, what
+//! the API answers and the codes of its refusals, the tools of agents and the exit statuses of `yw`. It is
+//! rendered from the declarations themselves, so a change to one of them is a change to
 //! that file, and nobody makes it without seeing that somebody else's program may stop working.
+//!
+//! [`SETTINGS`] tells people what each key of `run.toml` says, in the words of its declaration.
 
+mod answers;
+mod described;
 mod keys;
+mod program;
 mod refusals;
 mod routes;
+mod said;
 mod source;
 
 use std::collections::BTreeSet;
@@ -16,16 +23,19 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+use described::Within;
 use keys::{Form, Words};
 use source::Source;
 
 /// The rendered file, relative to the repository's root.
 pub const FILE: &str = "docs/surface.txt";
+/// The page of the keys of `run.toml`, relative to the repository's root.
+pub const SETTINGS: &str = "docs/run-settings.md";
 
 const HEADER: &str = "\
 What people and programs outside this repository rely on. It is rendered from the code by
-`cargo xtask surface` and is not edited by hand. A line that goes away, or a key that becomes required,
-breaks a file or a program somebody has.
+`cargo xtask surface` and is not edited by hand. A line that goes away, a key that becomes required, or one
+of an answer that may now be absent or null, breaks a file or a program somebody has.
 ";
 
 /// Why the surface could not be read out of the code.
@@ -62,6 +72,11 @@ pub enum SurfaceError {
         "{0} is written in a way that cargo xtask surface does not read; teach it in xtask/src/surface/"
     )]
     Unread(String),
+    /// A key or a table that a person writes has no documentation.
+    #[error(
+        "{0} is not described; say in a doc comment on it what a person has to know to write it"
+    )]
+    Undescribed(String),
 }
 
 /// One line that the code and the file do not both have.
@@ -83,6 +98,9 @@ pub enum Change {
         /// The line.
         line: String,
     },
+    /// [`SETTINGS`] does not tell of the keys what the code does.
+    #[error("{SETTINGS} tells of the keys of run.toml in other words than the code")]
+    Settings,
 }
 
 /// One part of the surface: its title and its lines.
@@ -91,44 +109,94 @@ struct Part {
     lines: BTreeSet<String>,
 }
 
-/// Renders the surface into [`FILE`] and answers what changed in it.
+/// Renders the surface into [`FILE`] and [`SETTINGS`], and answers what changed in them.
 ///
 /// # Errors
-/// [`SurfaceError`] when the code cannot be read or the file cannot be written.
+/// [`SurfaceError`] when the code cannot be read or a file cannot be written.
 pub fn write(root: &Path) -> Result<Vec<Change>, SurfaceError> {
-    let (found, rendered) = compare(root)?;
-    let path = root.join(FILE);
-    fs::write(&path, rendered).map_err(|error| SurfaceError::File { path, error })?;
-    Ok(found)
+    let compared = compare(root)?;
+    for (file, rendered) in [(FILE, compared.surface), (SETTINGS, compared.settings)] {
+        let path = root.join(file);
+        fs::write(&path, rendered).map_err(|error| SurfaceError::File { path, error })?;
+    }
+    Ok(compared.changes)
 }
 
-/// How the code and [`FILE`] differ.
+/// How the code differs from [`FILE`] and [`SETTINGS`].
 ///
 /// # Errors
-/// [`SurfaceError`] when the code or the file cannot be read.
+/// [`SurfaceError`] when the code or a file cannot be read.
 pub fn changes(root: &Path) -> Result<Vec<Change>, SurfaceError> {
-    Ok(compare(root)?.0)
+    Ok(compare(root)?.changes)
 }
 
-fn compare(root: &Path) -> Result<(Vec<Change>, String), SurfaceError> {
-    let rendered = render(&read(root)?);
-    let path = root.join(FILE);
-    let held = match fs::read_to_string(&path) {
-        Ok(held) => held,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(SurfaceError::File { path, error }),
-    };
-    Ok((between(&held, &rendered), rendered))
+/// What the code renders, and how the files differ from it.
+struct Compared {
+    changes: Vec<Change>,
+    surface: String,
+    settings: String,
 }
 
-fn read(root: &Path) -> Result<Vec<Part>, SurfaceError> {
-    let settings = Source::read(
+fn compare(root: &Path) -> Result<Compared, SurfaceError> {
+    let run = Source::read(
         root,
         &[
             "crates/run-local/src/settings.rs",
             "crates/run-local/src/settings",
         ],
     )?;
+    let surface = render(&read(root, &run)?);
+    let settings = described::page(&run, TABLES, TAKEN)?;
+    let mut changes = between(&held(root, FILE)?, &surface);
+    if held(root, SETTINGS)? != settings {
+        changes.push(Change::Settings);
+    }
+    Ok(Compared {
+        changes,
+        surface,
+        settings,
+    })
+}
+
+/// What a rendered file holds: nothing when there is none.
+fn held(root: &Path, file: &str) -> Result<String, SurfaceError> {
+    let path = root.join(file);
+    match fs::read_to_string(&path) {
+        Ok(held) => Ok(held),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(SurfaceError::File { path, error }),
+    }
+}
+
+/// The tables of `run.toml` that no other one leads to by its type.
+const TABLES: &[Within] = &[
+    Within {
+        at: "run",
+        named: "Table",
+    },
+    Within {
+        at: "run.pipelines[]",
+        named: "LabelledPipeline",
+    },
+];
+
+/// What the keys take that are read apart from the rest of `run.toml`.
+const TAKEN: &[described::Taken] = &[
+    ("Table", "pipeline", "a text"),
+    ("Table", "pipelines", "tables, each `[[run.pipelines]]`"),
+    (
+        "PullRequestTable",
+        "template",
+        "`true`, `false` or `\"own\"`",
+    ),
+    ("ProfileTable", "environment", "a table of texts"),
+    ("ServerTable", "command", "a text"),
+    ("ServerTable", "arguments", "a list of texts"),
+    ("ServerTable", "url", "a text"),
+    ("ServerTable", "headers", "a table of texts"),
+];
+
+fn read(root: &Path, settings: &Source) -> Result<Vec<Part>, SurfaceError> {
     let pipelines = Source::read(
         root,
         &[
@@ -141,6 +209,20 @@ fn read(root: &Path) -> Result<Vec<Part>, SurfaceError> {
         &["crates/app/src", "crates/domain/src", "crates/search/src"],
     )?;
     let server = Source::read(root, &["crates/server/src"])?;
+    let api = Source::read(
+        root,
+        &[
+            "crates/server/src/http.rs",
+            "crates/server/src/versions.rs",
+            "crates/server/src/routes",
+            "crates/server/src/views.rs",
+            "crates/server/src/views",
+            "crates/app/src",
+            "crates/domain/src",
+        ],
+    )?;
+    let agents = Source::read(root, &["crates/cli/src/mcp", "crates/domain/src"])?;
+    let program = Source::read(root, &["crates/cli/src/failure.rs"])?;
 
     let mut pipeline = keys::keys(
         &pipelines,
@@ -159,7 +241,7 @@ fn read(root: &Path) -> Result<Vec<Part>, SurfaceError> {
         Part {
             title: "run.toml",
             lines: keys::keys(
-                &settings,
+                settings,
                 &[
                     Form::new("", "File"),
                     Form::new("run.pipelines[].", "LabelledPipeline"),
@@ -176,8 +258,24 @@ fn read(root: &Path) -> Result<Vec<Part>, SurfaceError> {
             lines: routes::routes(&server)?,
         },
         Part {
+            title: "what the API takes",
+            lines: routes::requests(&api)?,
+        },
+        Part {
+            title: "what the API answers",
+            lines: answers::answers(&api, &[&["server", "routes"], &["server", "views"]])?,
+        },
+        Part {
             title: "the codes of refusals",
             lines: codes,
+        },
+        Part {
+            title: "the tools of agents",
+            lines: program::tools(&agents, "Tools")?,
+        },
+        Part {
+            title: "the exit statuses of yw",
+            lines: program::statuses(&program, "Failure", "exit_code")?,
         },
     ])
 }

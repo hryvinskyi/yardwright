@@ -1177,6 +1177,7 @@ mod tests {
             server: semver::Version::new(0, 5, 0),
             min_client: None,
             latest_client: Some(semver::Version::new(0, 5, 0)),
+            sending_keys: true,
         };
         let at = OffsetDateTime::UNIX_EPOCH + Duration::days(3);
         state.remember_versions(&versions, at).unwrap();

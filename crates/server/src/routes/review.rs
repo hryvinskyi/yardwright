@@ -131,8 +131,18 @@ pub async fn start_run(
         .await?;
     Ok(reply(
         StatusCode::OK,
-        &serde_json::json!({"acknowledged": true}),
+        &AcknowledgedAnswer { acknowledged: true },
     ))
+}
+
+#[derive(Serialize)]
+struct AcknowledgedAnswer {
+    acknowledged: bool,
+}
+
+#[derive(Serialize)]
+struct SettledAnswer {
+    completed: bool,
 }
 
 #[derive(Deserialize)]
@@ -193,10 +203,7 @@ pub async fn settle_run(
             },
         )
         .await?;
-    Ok(reply(
-        StatusCode::OK,
-        &serde_json::json!({"completed": completed}),
-    ))
+    Ok(reply(StatusCode::OK, &SettledAnswer { completed }))
 }
 
 /// The body of `POST /v1/items/{id}/review/drop`.

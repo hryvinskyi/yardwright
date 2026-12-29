@@ -370,6 +370,21 @@ pub struct CreatedItem {
     pub issue: Option<Issue>,
 }
 
+impl CreatedItem {
+    /// The same answer to a call that may have been sent twice: the item is the one it created, unless
+    /// it was answered the same work.
+    pub(crate) fn by_this_call(self) -> Self {
+        if self.outcome == Some(CreateOutcome::Same) {
+            return self;
+        }
+        Self {
+            created: true,
+            outcome: self.outcome.map(|_| CreateOutcome::Created),
+            ..self
+        }
+    }
+}
+
 /// An item's issue in the project's tracker, as an answer names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]

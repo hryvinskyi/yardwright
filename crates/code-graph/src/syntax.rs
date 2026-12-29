@@ -279,8 +279,9 @@ fn name_node(mut node: Node<'_>) -> Node<'_> {
             "generic_function" => "function",
             "generic_type" => "type",
             "qualified_name" | "namespace_name" | "variable_name" => {
-                let Some(inner) =
-                    node.named_child(node.named_child_count().saturating_sub(1) as u32)
+                let Some(inner) = u32::try_from(node.named_child_count().saturating_sub(1))
+                    .ok()
+                    .and_then(|last| node.named_child(last))
                 else {
                     break;
                 };

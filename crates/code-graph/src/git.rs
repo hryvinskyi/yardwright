@@ -293,7 +293,7 @@ impl Repo {
                 if stamp(&current, &absolute)? != *s || stamp(&file.metadata()?, &absolute)? != *s {
                     return Err(Error::Moved);
                 }
-                let mut bytes = Vec::with_capacity(current.len() as usize);
+                let mut bytes = Vec::with_capacity(usize::try_from(current.len()).unwrap_or(0));
                 file.take(MAX_FILE + 1).read_to_end(&mut bytes)?;
                 if bytes.len() as u64 != current.len() {
                     return Err(Error::Moved);
@@ -350,7 +350,7 @@ impl Batch {
             std::io::copy(&mut self.output.by_ref().take(size), &mut std::io::sink())?;
             None
         } else {
-            let mut bytes = vec![0; size as usize];
+            let mut bytes = vec![0; usize::try_from(size).map_err(|_| Error::Git)?];
             self.output.read_exact(&mut bytes)?;
             Some(bytes)
         };

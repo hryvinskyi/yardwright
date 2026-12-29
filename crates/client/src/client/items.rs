@@ -85,17 +85,19 @@ impl Client {
             .await
     }
 
-    /// `POST /v1/items`: creates an item, or answers the one its reference already names.
+    /// `POST /v1/items`: creates an item, or answers the one its reference already names. One without a
+    /// reference is created once however often it is sent.
     ///
     /// # Errors
     /// [`ClientError::ServerTooOld`] from a server that takes no parent, or no labels, when the item
     /// names one; [`ClientError`].
     pub async fn create_item(&self, item: &NewItem) -> Result<CreatedItem, ClientError> {
-        let request = self.request(Method::POST, "/v1/items").json(item);
         let answer = if item.external_ref.is_some() {
-            self.send_repeatable(request).await
+            self.send_repeatable(self.request(Method::POST, "/v1/items").json(item))
+                .await
         } else {
-            self.send(request).await
+            let made = self.make("/v1/items", item).await;
+            made.map(CreatedItem::by_this_call)
         };
         self.newer_field(item.parent.is_some() || !item.labels.is_empty(), answer)
     }
@@ -129,17 +131,23 @@ impl Client {
         .await
     }
 
-    /// `POST /v1/items/{id}/holds`: holds the item, or records the dependency waiting until
-    /// another item is done means.
+    /// `POST /v1/items/{id}/holds`: holds the item, once however often it is sent, or records the
+    /// dependency waiting until another item is done means.
     ///
     /// # Errors
     /// [`ClientError`].
     pub async fn hold(&self, id: ItemId, hold: &HoldRequest) -> Result<HoldRecorded, ClientError> {
-        self.send(
-            self.request(Method::POST, &format!("/v1/items/{id}/holds"))
-                .json(hold),
-        )
-        .await
+        let path = format!("/v1/items/{id}/holds");
+        if hold.is_dependency() {
+            let request = self.request(Method::POST, &path).json(hold);
+            return self.send_repeatable(request).await;
+        }
+        if hold.key.is_some() {
+            let request = self.request(Method::POST, &path).json(hold);
+            return self.exchange(request, Repeat::Made).await;
+        }
+        let made = self.make(&path, hold).await;
+        made.map(HoldRecorded::by_this_call)
     }
 
     /// `DELETE /v1/items/{id}/holds/{hold}`: lifts one of the item's holds, for a reason.
@@ -159,23 +167,24 @@ impl Client {
         .await
     }
 
-    /// `POST /v1/items/{id}/notes`: adds a note to the item. One with a key is sent again when its
-    /// answer is lost, and answered by the note the first one made.
+    /// `POST /v1/items/{id}/notes`: adds a note to the item, once however often it is sent. One that
+    /// comes with a key is answered by the note made under it before.
     ///
     /// # Errors
     /// [`ClientError::ServerTooOld`] from a server that keeps no files when the note shows some or
     /// has a key; `file_gone` for files that no longer wait for a note; [`ClientError`].
     pub async fn note(&self, id: ItemId, note: &NoteRequest) -> Result<Noted, ClientError> {
-        let request = self
-            .request(Method::POST, &format!("/v1/items/{id}/notes"))
-            .json(note);
-        let repeat = if note.key.is_some() {
-            Repeat::Keyed
-        } else {
-            Repeat::Once
-        };
-        let is_newer = !note.files.is_empty() || note.key.is_some();
-        self.newer_field(is_newer, self.exchange(request, repeat).await)
+        let path = format!("/v1/items/{id}/notes");
+        if note.key.is_some() {
+            let request = self.request(Method::POST, &path).json(note);
+            return self.newer_field(true, self.exchange(request, Repeat::Keyed).await);
+        }
+        let made: Result<Noted, _> = self.make(&path, note).await;
+        let made = made.map(|noted| Noted {
+            existing: false,
+            ..noted
+        });
+        self.newer_field(!note.files.is_empty(), made)
     }
 
     /// `POST /v1/items/{id}/stage`: moves a claimed item's work to another stage, for a reason.

@@ -6,7 +6,7 @@ use syn::visit::{self, Visit};
 use syn::{Arm, Block, Expr, ExprCall, ItemImpl, Pat, Stmt, Type, TypePath};
 
 use super::SurfaceError;
-use super::source::{Source, is_for, text};
+use super::source::{Kind, Source, is_for, text};
 
 /// The method that answers the code of a refusal.
 const CODE: &str = "code";
@@ -88,10 +88,13 @@ impl Refusal<'_> {
             variants.extend(variant(arm));
         }
         let mut held = Names::default();
-        let of = self.source.enumeration(&self.name)?;
-        for declared in of.iter().flat_map(|of| &of.variants) {
-            if variants.iter().any(|name| declared.ident == name) {
-                held.visit_fields(&declared.fields);
+        if let Some(of) = self.source.declared(&self.name, None)?
+            && let Kind::Enum(of) = of.kind
+        {
+            for declared in &of.variants {
+                if variants.iter().any(|name| declared.ident == name) {
+                    held.visit_fields(&declared.fields);
+                }
             }
         }
         let known = self.left_to.len();

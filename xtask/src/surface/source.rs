@@ -5,14 +5,83 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use syn::{
-    Attribute, Block, Expr, ImplItem, Item, ItemEnum, ItemImpl, ItemStruct, Lit, Meta, Type,
+    Attribute, Block, Expr, Fields, ImplItem, ImplItemFn, Item, ItemEnum, ItemFn, ItemImpl,
+    ItemStruct, Lit, Meta, Type, UseTree,
 };
 
 use super::SurfaceError;
 
 /// The items of some files, those of their inline modules among them and those of their tests left out.
 pub struct Source {
+    files: Vec<SourceFile>,
+}
+
+struct SourceFile {
+    /// The directory of its crate, then the modules down to its own.
+    module: Vec<String>,
     items: Vec<Item>,
+}
+
+/// One of the files, which says what a name written in it stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Place(usize);
+
+/// The declaration of a type.
+#[derive(Clone, Copy)]
+pub struct Declared<'a> {
+    /// The file it is in.
+    pub place: Place,
+    /// What it declares.
+    pub kind: Kind<'a>,
+}
+
+/// What the declaration of a type declares.
+#[derive(Clone, Copy)]
+pub enum Kind<'a> {
+    /// A struct.
+    Struct(&'a ItemStruct),
+    /// An enum.
+    Enum(&'a ItemEnum),
+}
+
+impl<'a> Declared<'a> {
+    fn of(place: Place, item: &'a Item) -> Option<Self> {
+        let kind = if let Item::Struct(found) = item {
+            Kind::Struct(found)
+        } else if let Item::Enum(found) = item {
+            Kind::Enum(found)
+        } else {
+            return None;
+        };
+        Some(Self { place, kind })
+    }
+
+    /// Its name.
+    pub fn name(&self) -> String {
+        match self.kind {
+            Kind::Struct(found) => found.ident.to_string(),
+            Kind::Enum(found) => found.ident.to_string(),
+        }
+    }
+
+    /// Its attributes.
+    pub fn attrs(&self) -> &'a [Attribute] {
+        match self.kind {
+            Kind::Struct(found) => &found.attrs,
+            Kind::Enum(found) => &found.attrs,
+        }
+    }
+
+    /// Whether a value of it can hold named values.
+    pub fn has_keys(&self) -> bool {
+        match self.kind {
+            Kind::Struct(found) => matches!(found.fields, Fields::Named(_)),
+            Kind::Enum(found) => found
+                .variants
+                .iter()
+                .any(|variant| !matches!(variant.fields, Fields::Unit)),
+        }
+    }
 }
 
 impl Source {
@@ -25,57 +94,131 @@ impl Source {
         for place in places {
             files_in(&root.join(place), &mut files)?;
         }
-        let mut items = Vec::new();
+        let mut read = Vec::new();
         for path in files {
             let text = fs::read_to_string(&path).map_err(|error| unreadable(&path, error))?;
+            let module = module_of(path.strip_prefix(root).unwrap_or(&path));
             let file =
                 syn::parse_file(&text).map_err(|error| SurfaceError::NotRust { path, error })?;
-            keep(file.items, &mut items);
+            read.push(SourceFile::new(module, file.items));
         }
-        Ok(Self { items })
+        Ok(Self { files: read })
     }
 
     /// Every item.
-    pub fn items(&self) -> &[Item] {
-        &self.items
+    pub fn items(&self) -> impl Iterator<Item = &Item> {
+        self.files.iter().flat_map(|file| &file.items)
     }
 
-    /// The struct of that name, if there is one.
+    /// The items of the files whose modules are `within` this one, the directory of its crate first.
+    pub fn items_within(&self, within: &[&str]) -> impl Iterator<Item = &Item> {
+        self.files
+            .iter()
+            .filter(|file| file.is_within(within))
+            .flat_map(|file| &file.items)
+    }
+
+    /// The types declared `within` this module, the directory of its crate first.
+    pub fn types_within(&self, within: &[&str]) -> impl Iterator<Item = Declared<'_>> {
+        self.types(|file| file.is_within(within))
+    }
+
+    /// The module of a file, the directory of its crate first.
+    pub fn module(&self, Place(at): Place) -> &[String] {
+        self.files.get(at).map_or(&[], |file| &file.module)
+    }
+
+    /// The type that `name` stands for in the file `from`: one declared there, else the one it imports,
+    /// else the only one of that name anywhere. `None` when the files declare no such type.
+    ///
+    /// # Errors
+    /// [`SurfaceError::Twice`] when it can be either of two.
+    pub fn declared(
+        &self,
+        name: &str,
+        from: Option<Place>,
+    ) -> Result<Option<Declared<'_>>, SurfaceError> {
+        let among = |is_there: &dyn Fn(Place) -> bool, name: &str| {
+            let found = self
+                .types(|_| true)
+                .filter(|found| is_there(found.place) && found.name() == name);
+            one(name, found)
+        };
+        let Some(place) = from else {
+            return among(&|_| true, name);
+        };
+        if let Some(own) = among(&|at| at == place, name)? {
+            return Ok(Some(own));
+        }
+        let is_module = |path: &[String]| self.files.iter().any(|file| file.module == path);
+        let file = self.files.get(place.0);
+        let imported = file.and_then(|file| file.imported(name, is_module));
+        match imported {
+            None => among(&|_| true, name),
+            Some(Imported { path: None, .. }) => Ok(None),
+            Some(Imported {
+                path: Some(path),
+                name,
+            }) => {
+                let is_there = |at| path.iter().all(|part| self.module(at).contains(part));
+                match among(&is_there, &name)? {
+                    Some(found) => Ok(Some(found)),
+                    // It is told on from a module that does not declare it.
+                    None => among(&|_| true, &name),
+                }
+            }
+        }
+    }
+
+    fn types<'a>(
+        &'a self,
+        is_read: impl Fn(&SourceFile) -> bool,
+    ) -> impl Iterator<Item = Declared<'a>> {
+        self.files
+            .iter()
+            .enumerate()
+            .filter(move |(_, file)| is_read(file))
+            .flat_map(|(at, file)| {
+                file.items
+                    .iter()
+                    .filter_map(move |item| Declared::of(Place(at), item))
+            })
+    }
+
+    /// The free function `name` of the module that ends in `module`.
     ///
     /// # Errors
     /// [`SurfaceError::Twice`] when there are two.
-    pub fn structure(&self, name: &str) -> Result<Option<&ItemStruct>, SurfaceError> {
-        one(
-            name,
-            self.items.iter().filter_map(|item| {
-                if let Item::Struct(found) = item
-                    && found.ident == name
+    pub fn function(
+        &self,
+        module: &str,
+        name: &str,
+    ) -> Result<Option<(Place, &ItemFn)>, SurfaceError> {
+        let files = self.files.iter().enumerate();
+        let found = files
+            .filter(|(_, file)| file.module.last().is_some_and(|last| last == module))
+            .flat_map(|(at, file)| file.items.iter().map(move |item| (Place(at), item)))
+            .filter_map(|(place, item)| {
+                if let Item::Fn(found) = item
+                    && found.sig.ident == name
                 {
-                    Some(found)
+                    Some((place, found))
                 } else {
                     None
                 }
-            }),
-        )
+            });
+        one(&format!("{module}::{name}"), found)
     }
 
-    /// The enum of that name, if there is one.
-    ///
-    /// # Errors
-    /// [`SurfaceError::Twice`] when there are two.
-    pub fn enumeration(&self, name: &str) -> Result<Option<&ItemEnum>, SurfaceError> {
-        one(
-            name,
-            self.items.iter().filter_map(|item| {
-                if let Item::Enum(found) = item
-                    && found.ident == name
-                {
-                    Some(found)
-                } else {
-                    None
-                }
-            }),
-        )
+    /// The methods that the type `of` has itself, outside of every trait, each with its file.
+    pub fn methods(&self, of: &str) -> impl Iterator<Item = (Place, &ImplItemFn)> {
+        self.own_of(of).filter_map(|(place, item)| {
+            if let ImplItem::Fn(found) = item {
+                Some((place, found))
+            } else {
+                None
+            }
+        })
     }
 
     /// The body of the method `method` of the type `of`, if it has one.
@@ -83,15 +226,10 @@ impl Source {
     /// # Errors
     /// [`SurfaceError::Twice`] when there are two.
     pub fn method(&self, of: &str, method: &str) -> Result<Option<&Block>, SurfaceError> {
-        let found = self.own_of(of).filter_map(|item| {
-            if let ImplItem::Fn(found) = item
-                && found.sig.ident == method
-            {
-                Some(&found.block)
-            } else {
-                None
-            }
-        });
+        let found = self
+            .methods(of)
+            .filter(|(_, found)| found.sig.ident == method)
+            .map(|(_, found)| &found.block);
         one(&format!("{of}::{method}"), found)
     }
 
@@ -117,7 +255,7 @@ impl Source {
 
     /// The text that the free constant `name` is, if it is one.
     pub fn text_named(&self, name: &str) -> Option<String> {
-        self.items.iter().find_map(|item| {
+        self.items().find_map(|item| {
             if let Item::Const(found) = item
                 && found.ident == name
             {
@@ -129,7 +267,7 @@ impl Source {
     }
 
     fn constants_of(&self, of: &str) -> impl Iterator<Item = (String, &Expr)> {
-        self.own_of(of).filter_map(|item| {
+        self.own_of(of).filter_map(|(_, item)| {
             if let ImplItem::Const(found) = item {
                 Some((found.ident.to_string(), &found.expr))
             } else {
@@ -139,21 +277,105 @@ impl Source {
     }
 
     /// What the type `of` declares itself, outside of every trait.
-    fn own_of(&self, of: &str) -> impl Iterator<Item = &ImplItem> {
-        self.items
+    fn own_of(&self, of: &str) -> impl Iterator<Item = (Place, &ImplItem)> {
+        self.files
             .iter()
-            .filter_map(move |item| {
+            .enumerate()
+            .flat_map(|(at, file)| file.items.iter().map(move |item| (Place(at), item)))
+            .filter_map(move |(place, item)| {
                 if let Item::Impl(block) = item
                     && block.trait_.is_none()
                     && is_for(block, of)
                 {
-                    Some(&block.items)
+                    Some(block.items.iter().map(move |item| (place, item)))
                 } else {
                     None
                 }
             })
             .flatten()
     }
+}
+
+/// What a file imports a name from.
+struct Imported {
+    /// The modules on the way to it, the directory of its crate first; `None` when it is of a crate from
+    /// elsewhere.
+    path: Option<Vec<String>>,
+    /// The name it has there.
+    name: String,
+}
+
+impl SourceFile {
+    fn new(module: Vec<String>, found: Vec<Item>) -> Self {
+        let mut items = Vec::new();
+        keep(found, &mut items);
+        Self { module, items }
+    }
+
+    fn is_within(&self, within: &[&str]) -> bool {
+        self.module.len() >= within.len() && self.module.iter().zip(within).all(|(a, b)| a == b)
+    }
+
+    /// What the file imports as `name`, where `is_module` says which modules the files have.
+    fn imported(&self, name: &str, is_module: impl Fn(&[String]) -> bool) -> Option<Imported> {
+        self.items.iter().find_map(|item| {
+            let Item::Use(found) = item else {
+                return None;
+            };
+            let (mut path, name) = named_in(&found.tree, name)?;
+            let is_up = |part: &String| part == "super";
+            let up = path.iter().take_while(|part| is_up(part)).count();
+            let first = path.first()?.clone();
+            let mut below = self.module.clone();
+            below.push(first.clone());
+            let path = if first == "crate" {
+                path.splice(..1, self.module.first().cloned());
+                Some(path)
+            } else if first == "self" || up > 0 {
+                let above = self.module.len().saturating_sub(up);
+                let kept = self.module.iter().take(above).cloned();
+                let kept: Vec<String> = kept.collect();
+                path.splice(..up.max(1), kept);
+                Some(path)
+            } else if is_module(&below) {
+                path.splice(..1, below);
+                Some(path)
+            } else {
+                first.strip_prefix("yw_").map(|own| {
+                    path.splice(..1, [own.replace('_', "-")]);
+                    path
+                })
+            };
+            Some(Imported { path, name })
+        })
+    }
+}
+
+/// The way to what `tree` imports as `name`, and the name it has there.
+fn named_in(tree: &UseTree, name: &str) -> Option<(Vec<String>, String)> {
+    match tree {
+        UseTree::Path(path) => {
+            let (mut way, found) = named_in(&path.tree, name)?;
+            way.insert(0, path.ident.to_string());
+            Some((way, found))
+        }
+        UseTree::Name(own) => (own.ident == name).then(|| (Vec::new(), name.to_owned())),
+        UseTree::Rename(other) => {
+            (other.rename == name).then(|| (Vec::new(), other.ident.to_string()))
+        }
+        UseTree::Group(group) => group.items.iter().find_map(|tree| named_in(tree, name)),
+        UseTree::Glob(_) => None,
+    }
+}
+
+/// The module of the file at `path`: the directory of its crate, then the modules down to its own.
+fn module_of(path: &Path) -> Vec<String> {
+    path.with_extension("")
+        .iter()
+        .filter_map(OsStr::to_str)
+        .filter(|part| !["crates", "src", "lib", "main", "mod"].contains(part))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Whether `block` is an `impl` of the type called `name`.
@@ -181,7 +403,8 @@ pub fn text(expr: &Expr) -> Option<String> {
     }
 }
 
-fn number(expr: &Expr) -> Option<String> {
+/// The number an expression is, when it is a literal one.
+pub fn number(expr: &Expr) -> Option<String> {
     if let Expr::Lit(literal) = expr
         && let Lit::Int(number) = &literal.lit
     {
@@ -191,10 +414,7 @@ fn number(expr: &Expr) -> Option<String> {
     }
 }
 
-fn one<'a, T>(
-    name: &str,
-    mut found: impl Iterator<Item = &'a T>,
-) -> Result<Option<&'a T>, SurfaceError> {
+fn one<T>(name: &str, mut found: impl Iterator<Item = T>) -> Result<Option<T>, SurfaceError> {
     let first = found.next();
     if found.next().is_some() {
         return Err(SurfaceError::Twice(name.to_owned()));
@@ -262,8 +482,62 @@ fn is_of_tests(attrs: &[Attribute]) -> bool {
 impl Source {
     /// The items of one file's text.
     pub fn of(text: &str) -> Self {
-        let mut items = Vec::new();
-        keep(syn::parse_file(text).unwrap().items, &mut items);
-        Self { items }
+        Self::of_files(&[("", text)])
+    }
+
+    /// The items of the texts of some files, each with the path it is at.
+    pub fn of_files(files: &[(&str, &str)]) -> Self {
+        let read = |(path, text): &(&str, &str)| {
+            SourceFile::new(
+                module_of(Path::new(path)),
+                syn::parse_file(text).unwrap().items,
+            )
+        };
+        Self {
+            files: files.iter().map(read).collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_what_the_file_that_writes_it_means_by_it() {
+        let source = Source::of_files(&[
+            (
+                "crates/server/src/routes/slots.rs",
+                "use crate::views::slots::HoldView; use yw_domain::item::{Kept as Held}; \
+                 use time::Date; use wait::Wait; struct TakeBody { own: u8 }",
+            ),
+            ("crates/server/src/routes/slots/wait.rs", "struct Wait;"),
+            (
+                "crates/server/src/routes/trees.rs",
+                "struct TakeBody; struct Wait;",
+            ),
+            ("crates/server/src/views/slots.rs", "struct HoldView;"),
+            ("crates/server/src/views/items.rs", "struct HoldView;"),
+            ("crates/domain/src/item/hold.rs", "struct Kept;"),
+            ("crates/domain/src/claim.rs", "struct Kept; struct Date;"),
+        ]);
+        let slots = source
+            .types_within(&["server", "routes", "slots"])
+            .next()
+            .unwrap()
+            .place;
+        let module = |name| {
+            let found = source.declared(name, Some(slots)).unwrap();
+            found.map(|found| source.module(found.place).join("/"))
+        };
+        assert_eq!(module("TakeBody").unwrap(), "server/routes/slots");
+        assert_eq!(module("HoldView").unwrap(), "server/views/slots");
+        assert_eq!(module("Held").unwrap(), "domain/item/hold");
+        assert_eq!(module("Wait").unwrap(), "server/routes/slots/wait");
+        assert_eq!(module("Date"), None, "that of another crate");
+        assert!(matches!(
+            source.declared("HoldView", None),
+            Err(SurfaceError::Twice(_))
+        ));
     }
 }

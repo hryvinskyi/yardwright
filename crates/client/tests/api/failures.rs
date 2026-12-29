@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use yw_client::api::{
-    ChangeNoteRequest, EditRequest, HistoryEvent, ItemFile, ItemsQuery, NewFile, NewItem,
-    NoteRequest, PageRequest, SaveLabelRequest, UnlinkRequest,
+    ChangeNoteRequest, CreateOutcome, EditRequest, HistoryEvent, HoldRecorded, HoldRequest,
+    HoldUntil, ItemFile, ItemFilter, ItemsQuery, NewFile, NewItem, NoteRequest, PageRequest,
+    PostMessage, Recipients, SaveLabelRequest, StartThread, UnlinkRequest,
 };
 use yw_client::server_url::ServerUrl;
 use yw_client::token::Token;
@@ -16,6 +17,7 @@ use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::ids::{EventId, FileId, ItemId, NoteId};
 use yw_domain::item::{ExternalRef, LinkKind, Reaction, SendingKey};
 use yw_domain::label::{LabelFilter, LabelName};
+use yw_domain::message::Importance;
 use yw_fake_endpoints::{FakeHttp, HttpAnswer};
 
 use crate::support::{World, client, run};
@@ -122,26 +124,136 @@ fn without_a_persons_options_a_reset_connection_is_not_tried_again() {
 }
 
 #[test]
-fn a_request_whose_repeat_would_do_it_twice_is_never_sent_again() {
+fn what_a_repeat_would_find_there_already_is_not_sent_again_after_a_reset() {
     let world = World::new();
-    let local = NewItem::new(None, "Rounding".parse().unwrap());
-    let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
-    let error = run(person_client(&resetting, &world.bob.token).create_item(&local)).unwrap_err();
-    assert!(matches!(error, ClientError::Network { .. }), "{error:?}");
-    assert_eq!(world.server.requests_to("/v1/items"), 0);
-
+    let person = || {
+        let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
+        person_client(&resetting, &world.bob.token)
+    };
     let named = NewItem::new(
         Some(ExternalRef::parse("gh:acme/api#4").unwrap()),
         "Rounding".parse().unwrap(),
     );
-    let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
-    let error = run(person_client(&resetting, &world.bob.token).create_item(&named)).unwrap_err();
+    let error = run(person().create_item(&named)).unwrap_err();
     assert!(
         matches!(error, ClientError::Network { .. }),
-        "an item named by a reference is not sent again after a reset either, so it is never \
-         answered as one that already existed: {error:?}"
+        "it would be answered as one that already existed: {error:?}"
     );
     assert_eq!(world.server.requests_to("/v1/items"), 0);
+
+    let dependency = HoldRequest {
+        until: HoldUntil::UntilItem {
+            item: ItemId(2),
+            reaches: "done".to_owned(),
+        },
+        text: "After the sort".to_owned(),
+        key: None,
+    };
+    let error = run(person().hold(ItemId(1), &dependency)).unwrap_err();
+    assert!(
+        matches!(error, ClientError::Network { .. }),
+        "it would be answered as a dependency that changed nothing: {error:?}"
+    );
+    assert_eq!(world.server.requests_to("/v1/items/1/holds"), 0);
+}
+
+#[test]
+fn what_a_person_makes_is_sent_again_when_its_answer_is_lost_and_made_once() {
+    let world = World::new();
+    let bob = world.client(&world.bob);
+    // A person whose first sending reaches the server and whose first answer is lost.
+    let person = || {
+        let losing = yw_test_server::losing_first_answer(&world.server.url()).unwrap();
+        person_client(&losing, &world.bob.token)
+    };
+    run(async {
+        let new = NewItem::new(None, "Rounding".parse().unwrap());
+        let made = person().create_item(&new).await.unwrap();
+        assert!(made.created, "this call created it");
+        assert!(matches!(made.outcome, None | Some(CreateOutcome::Created)));
+        assert_eq!(bob.items(&ItemFilter::default()).await.unwrap().len(), 1);
+        let item = made.item.id;
+
+        let note = NoteRequest {
+            text: "Half even.".to_owned(),
+            publish: false,
+            files: Vec::new(),
+            key: None,
+        };
+        assert!(!person().note(item, &note).await.unwrap().existing);
+        let hold = HoldRequest {
+            until: HoldUntil::NeedsPerson {},
+            text: "Finance decides".to_owned(),
+            key: None,
+        };
+        let held = person().hold(item, &hold).await.unwrap();
+        assert!(matches!(
+            held,
+            HoldRecorded::Hold {
+                existing: false,
+                ..
+            }
+        ));
+        let context = bob.item(item).await.unwrap().context.unwrap();
+        assert_eq!((context.notes.len(), context.holds.len()), (1, 1));
+
+        let start = StartThread {
+            subject: "Refunds".parse().unwrap(),
+            to: Recipients::Project,
+            item: None,
+            label: "laptop/cli".parse().unwrap(),
+            body: "Half up?".parse().unwrap(),
+            importance: Importance::Normal,
+            ack_required: false,
+        };
+        let thread = person().start_thread(&start).await.unwrap().thread.id;
+        assert_eq!(bob.threads(None).await.unwrap().threads.len(), 1);
+        let reply = PostMessage {
+            label: "laptop/cli".parse().unwrap(),
+            body: "Half even.".parse().unwrap(),
+            importance: Importance::Normal,
+            ack_required: false,
+        };
+        person().post_message(thread, &reply).await.unwrap();
+        assert_eq!(bob.thread(thread).await.unwrap().messages.len(), 2);
+    });
+    let sent = |path: &str| world.server.requests_to(path);
+    assert_eq!(
+        (sent("/v1/items"), sent("/v1/threads")),
+        (3, 3),
+        "two made, one read"
+    );
+}
+
+#[test]
+fn a_server_that_does_not_look_at_keys_is_sent_what_a_person_makes_once() {
+    let older = FakeHttp::start(HttpAnswer::new(200, r#"{"server":"0.9.0"}"#)).unwrap();
+    let resetting = yw_test_server::resetting_first_connection(&older.url()).unwrap();
+    let new = NewItem::new(None, "Rounding".parse().unwrap());
+    let error = run(person_client(&resetting, "yw_token").create_item(&new)).unwrap_err();
+    assert!(matches!(error, ClientError::Network { .. }), "{error:?}");
+    assert_eq!(
+        older.requests().len(),
+        1,
+        "it was asked for its version alone"
+    );
+}
+
+#[test]
+fn a_server_that_refuses_a_key_is_sent_the_same_without_one() {
+    let refusing = FakeHttp::start(HttpAnswer::new(500, "")).unwrap();
+    refusing.then_answer(HttpAnswer::new(
+        422,
+        r#"{"error":{"code":"invalid_json","message":"unknown field `key`"}}"#,
+    ));
+    let new = NewItem::new(None, "Rounding".parse().unwrap());
+    let _ = run(person_client(&refusing.url(), "yw_token").create_item(&new));
+    let named: Vec<bool> = refusing
+        .requests()
+        .iter()
+        .map(|request| String::from_utf8_lossy(&request.body).contains("\"key\""))
+        .collect();
+    assert_eq!(named, [true, false]);
 }
 
 #[test]
@@ -242,14 +354,9 @@ fn a_change_a_busy_store_refused_is_sent_once_more_when_its_repeat_changes_nothi
         "sent once more, not until it works"
     );
 
-    let unnamed = NewItem::new(None, "Rounding".parse().unwrap());
-    let error = run(person.create_item(&unnamed)).unwrap_err();
+    let error = run(person.publish(ItemId(7))).unwrap_err();
     assert_eq!(error.code(), "store_busy");
-    assert_eq!(
-        server.requests().len(),
-        3,
-        "a repeat could make a second item"
-    );
+    assert_eq!(server.requests().len(), 3, "any other change is sent once");
 }
 
 // Only Linux keeps a connection unopened while the queue it waits in is full: it drops the
@@ -516,26 +623,16 @@ fn a_note_with_a_key_is_sent_again_when_its_answer_is_lost_and_written_once() {
         let item = NewItem::new(None, "Rounding".parse().unwrap());
         bob.create_item(&item).await.unwrap().item.id
     });
-    let written = |key: Option<&str>| {
-        let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
-        let sending = person_client(&resetting, &world.bob.token);
-        let note = NoteRequest {
-            text: "Half even.".to_owned(),
-            publish: false,
-            files: Vec::new(),
-            key: key.map(|key| SendingKey::parse(key).unwrap()),
-        };
-        run(async { sending.note(item, &note).await })
-    };
-    assert!(written(None).is_err(), "it may have been written");
-    let kept = written(Some("n-1")).unwrap();
-    let again = NoteRequest {
+    let note = NoteRequest {
         text: "Half even.".to_owned(),
         publish: false,
         files: Vec::new(),
         key: Some(SendingKey::parse("n-1").unwrap()),
     };
-    let again = run(async { bob.note(item, &again).await }).unwrap();
+    let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
+    let sending = person_client(&resetting, &world.bob.token);
+    let kept = run(async { sending.note(item, &note).await }).unwrap();
+    let again = run(async { bob.note(item, &note).await }).unwrap();
     assert_eq!((again.note.id, again.existing), (kept.note.id, true));
 }
 

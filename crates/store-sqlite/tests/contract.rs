@@ -178,7 +178,7 @@ mod contract {
         an_ended_session_is_not_seen_until_it_is_opened_again,
         a_removed_member_is_kept_with_the_first_time_they_were_removed,
         a_deleted_thread_takes_everything_that_refers_to_its_messages,
-        a_conversations_key_finds_it_is_held_once_in_a_project_and_goes_with_it,
+        the_key_of_a_conversation_or_a_message_finds_it_is_held_once_in_a_project_and_goes_with_it,
         a_claims_conversation_keeps_its_claim_and_when_a_moved_base_was_last_told,
         a_claim_has_one_conversation_and_a_conversation_one_claim,
         a_claims_conversation_goes_with_its_thread,
@@ -4448,7 +4448,7 @@ mod contract {
         );
     }
 
-    async fn a_conversations_key_finds_it_is_held_once_in_a_project_and_goes_with_it(
+    async fn the_key_of_a_conversation_or_a_message_finds_it_is_held_once_in_a_project_and_goes_with_it(
         store: Arc<dyn Store>,
     ) {
         seed(&store).await;
@@ -4479,8 +4479,26 @@ mod contract {
         );
         assert_eq!(tx.thread_by_source_key(A, &key("s-2")).await.unwrap(), None);
 
+        let said = message(91, first.id, ALICE, 62);
+        let another = message(92, second.id, ALICE, 63);
+        for record in [&said, &another] {
+            tx.insert_message(A, record).await.unwrap();
+        }
+        tx.set_message_source_key(A, said.id, &key("s-1"))
+            .await
+            .unwrap();
+        assert!(is_duplicate(
+            tx.set_message_source_key(A, another.id, &key("s-1")).await
+        ));
+        let found = tx.message_by_source_key(A, &key("s-1")).await.unwrap();
+        assert_eq!(found, Some(said));
+        let elsewhere = tx.message_by_source_key(B, &key("s-1")).await.unwrap();
+        assert_eq!(elsewhere, None, "a key counts in its own project");
+
         tx.delete_thread(A, first.id).await.unwrap();
         assert_eq!(tx.thread_by_source_key(A, &key("s-1")).await.unwrap(), None);
+        let gone = tx.message_by_source_key(A, &key("s-1")).await.unwrap();
+        assert_eq!(gone, None);
         tx.set_thread_source_key(A, second.id, &key("s-1"))
             .await
             .unwrap();

@@ -78,19 +78,29 @@ impl From<CiComment> for String {
     }
 }
 
+/// How a run waits for GitHub's checks on the commit it published.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CiTable {
+    /// How long one commit is waited for. `2h` when not set.
     timeout: Option<String>,
+    /// How often GitHub is asked. `30s` when not set.
     every: Option<String>,
+    /// The checks that must have accepted the commit, beside every other that started.
     #[serde(default)]
     required: Vec<String>,
+    /// The checks whose refusal is yours to settle, never the agent's.
     #[serde(default)]
     person: Vec<String>,
+    /// Whether the base is brought into the pull request when only checks of `person` refuse the commit
+    /// and the newest commit of the base passes them. It needs a name in `person`, and Git 2.41 or newer.
     #[serde(default)]
     bring_in_base: bool,
+    /// How many times refused and cancelled jobs run again on one commit. 0 when not set.
     #[serde(default)]
     reruns: u32,
+    /// What is said on the pull request once for each accepted commit: one line that names the commit as
+    /// `{commit}`. Nothing when not set.
     comment: Option<String>,
 }
 

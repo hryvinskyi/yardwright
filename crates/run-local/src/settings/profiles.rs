@@ -68,13 +68,19 @@ impl Role {
     }
 }
 
-/// The table of one profile.
+/// Other agents for one run. It has one key at least. A role with neither a program nor options here keeps
+/// the agent of `[run]`. Any other gets only the options said here, and the program of `[run]` when none is
+/// named.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RolesTable {
+    /// The name of the program that does the work.
     implementer: Option<String>,
+    /// The name of the program that reviews.
     reviewer: Option<String>,
+    /// The options of the agent that does the work.
     implementer_profile: Option<ProfileTable>,
+    /// The options of the agent that reviews.
     reviewer_profile: Option<ProfileTable>,
 }
 

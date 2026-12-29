@@ -22,13 +22,14 @@ pub enum PipelineChoice {
     ByLabels,
 }
 
-/// A row of the file that leads the items with a label to a pipeline.
+/// Which pipeline the runs of items with a label follow.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LabelledPipeline {
-    /// The label, of the item in yw or of its issue on GitHub: one that reads the same is the same.
+    /// The label, of the item in yw or of its issue on GitHub. Neither case nor the number of spaces tells
+    /// two labels apart.
     pub label: IssueLabel,
-    /// The pipeline.
+    /// The name of the pipeline: `feature`, or that of a file `.git/yw/pipelines/<name>.toml`.
     #[serde(rename = "use")]
     pub pipeline: PipelineName,
 }

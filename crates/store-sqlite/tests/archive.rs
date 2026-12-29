@@ -671,6 +671,8 @@ mod archive {
              ALTER TABLE event_items DROP COLUMN done_by; \
              DROP INDEX threads_by_source_key; \
              ALTER TABLE threads DROP COLUMN source_key; \
+             DROP INDEX messages_by_source_key; \
+             ALTER TABLE messages DROP COLUMN source_key; \
              DROP TABLE file_contents; \
              DROP TABLE item_files; \
              DROP TABLE note_reactions; \

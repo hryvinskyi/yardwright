@@ -2,7 +2,16 @@
 //! order and the ends of the lines stay as the person wrote them. It knows no file by its name: whoever
 //! asks says which one it is about.
 
-#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::string_slice,
+        clippy::wildcard_enum_match_arm,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )
+)]
 
 mod cut;
 mod place;

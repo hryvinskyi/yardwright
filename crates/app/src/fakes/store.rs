@@ -140,6 +140,7 @@ struct State {
     threads: BTreeMap<(ProjectId, ThreadId), ThreadRecord>,
     thread_keys: BTreeMap<(ProjectId, SourceKey), ThreadId>,
     messages: BTreeMap<(ProjectId, MessageId), MessageRecord>,
+    message_keys: BTreeMap<(ProjectId, SourceKey), MessageId>,
     claim_threads: BTreeMap<(ProjectId, ThreadId), ClaimThread>,
     reads: BTreeMap<(ProjectId, MemberId, MessageId), OffsetDateTime>,
     acks: BTreeMap<(ProjectId, MessageId, MemberId), Ack>,
@@ -2180,6 +2181,30 @@ impl ThreadRows for MemoryTx {
         Ok(())
     }
 
+    async fn message_by_source_key(
+        &mut self,
+        project: ProjectId,
+        key: &SourceKey,
+    ) -> StoreResult<Option<MessageRecord>> {
+        let id = self.work.message_keys.get(&(project, key.clone()));
+        Ok(id.and_then(|id| self.work.messages.get(&(project, *id)).cloned()))
+    }
+
+    async fn set_message_source_key(
+        &mut self,
+        project: ProjectId,
+        message: MessageId,
+        key: &SourceKey,
+    ) -> StoreResult<()> {
+        let slot = (project, key.clone());
+        let held = self.work.message_keys.get(&slot);
+        if held.is_some_and(|held| *held != message) {
+            return Err(StoreError::Duplicate);
+        }
+        self.work.message_keys.insert(slot, message);
+        Ok(())
+    }
+
     async fn message(
         &mut self,
         project: ProjectId,
@@ -2313,6 +2338,8 @@ impl ThreadRows for MemoryTx {
         let work = &mut self.work;
         work.messages
             .retain(|(p, id), _| !(*p == project && gone.contains(id)));
+        work.message_keys
+            .retain(|(p, _), id| !(*p == project && gone.contains(id)));
         work.reads
             .retain(|(p, _, id), _| !(*p == project && gone.contains(id)));
         work.acks
