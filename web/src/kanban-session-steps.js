@@ -6,6 +6,7 @@
  */
 
 import { plural, runningText } from './amount-text.js';
+import { takesCommandsOf } from './kanban-control.js';
 import { helperStateOf } from './kanban-crew.js';
 import { doingWords } from './kanban-doing.js';
 import { doingNow, entriesOf } from './kanban-entries.js';
@@ -27,6 +28,9 @@ import { h, useEffect, useRef, useState } from './preact.js';
 
 /** How near the first step older ones are asked for, in pixels. */
 const NEAR_START = 400;
+
+/** Where a person changes the commands of their machines. @type {import('./kanban-references.js').Link} */
+const COMMANDS = Object.freeze({ href: '/ui/settings#settings-machines', outside: false });
 
 /** How often the running clock is worded again, in milliseconds. */
 const TICK_MS = 1000;
@@ -193,6 +197,7 @@ export function Steps({ kanban, item, run, session, feed, control, live, working
     onUnfold: stay,
     helperState: (end) => helperStateOf(end, working),
     at,
+    linkToCommands: takesCommandsOf(control, run) ? COMMANDS : null,
     linkToFile: (path) => (feed.changed === null || path.startsWith('/')
       ? null
       : { href: pathOf({ item, session: { run: session.run, helper: null, shows: 'changes', file: path } }), outside: false }),

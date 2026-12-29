@@ -200,6 +200,7 @@ export const itemRun = (over = {}) => ({
   standing: standing({ state: 'waiting_for_person' }),
   machine: MAC,
   spending: null,
+  agentSession: null,
   reason: null,
   story: null,
   started: new Date('2026-03-01T09:30:00Z'),

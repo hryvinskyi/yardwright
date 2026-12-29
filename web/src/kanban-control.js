@@ -204,6 +204,15 @@ export function tending({ machines }, { run, machine: works }) {
 }
 
 /**
+ * Whether the commands of a run are changed from the browser: its machine listens, and takes that.
+ * @param {Control} control
+ * @param {Pick<RunTag, 'machine'>} run
+ * @returns {boolean}
+ */
+export const takesCommandsOf = ({ machines }, { machine: works }) =>
+  machines.some((one) => one.id === works?.id && one.takesCommands);
+
+/**
  * The cards, each run on them with what its machine says of it.
  * @param {readonly Card[]} cards
  * @param {Control} control

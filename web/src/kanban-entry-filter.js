@@ -22,6 +22,7 @@ const GROUP_OF_TOOL = Object.freeze({ read: 'files', search: 'files', edit: 'fil
 const GROUP_OF = Object.freeze({
   state: null,
   said: 'messages',
+  review: 'messages',
   thought: 'messages',
   plan: 'messages',
   edit: 'files',
@@ -54,6 +55,7 @@ const wordsOfEdit = ({ path, diff }) => [path, ...wordsOf(diff)];
 const WORDS = {
   state: () => [],
   said: ({ text }) => wordsOf(text),
+  review: ({ review }) => review.findings.flatMap(({ path, line, text }) => [`${path}:${line}`, ...wordsOf(text)]),
   thought: ({ text }) => wordsOf(text),
   plan: ({ entries }) => entries.map(({ text }) => text),
   call: ({ tool, title, input, answer, edits }) => [tool, title, ...wordsOf(input), ...wordsOf(answer?.output), ...edits.flatMap(wordsOfEdit)],

@@ -5,10 +5,13 @@
  * person wrote has its marks drawn; what a tool was given or printed is shown as it is.
  */
 
-import { lengthText, sizeText } from './amount-text.js';
+import { lengthText } from './amount-text.js';
 import { formatted } from './formatted.js';
 import { isUnderWay, linesChanged } from './kanban-entries.js';
-import { Anchor, Hidden, Icon, When, blocksOf } from './kanban-parts.js';
+import { At, Box, FileName, cutText } from './kanban-entry-parts.js';
+import { refusalWords } from './kanban-entry-words.js';
+import { Anchor, Hidden, Icon, Linked, blocksOf } from './kanban-parts.js';
+import { ReviewFound } from './kanban-review-found.js';
 import { stateWords } from './kanban-runs.js';
 import { h, useMemo, useState } from './preact.js';
 
@@ -31,6 +34,8 @@ import { h, useMemo, useState } from './preact.js';
  * @property {() => void} onUnfold
  * @property {(end: import('./kanban-steps.js').HelperEnd | null) => HelperState} helperState
  * @property {(helper: string) => import('./kanban-references.js').Link} linkTo the steps of a helper
+ * @property {import('./kanban-references.js').Link | null} linkToCommands where the commands of the run's
+ *   machine are changed; `null` when that takes its files
  * @property {(path: string) => import('./kanban-references.js').Link | null} linkToFile all the run changed in a file
  * @property {(output: number) => import('./kanban-references.js').Link} linkToOutput all a program of the run printed
  * @property {(key: string) => string} pictureAt the address of a picture that the viewer showed the agent
@@ -46,9 +51,6 @@ import { h, useMemo, useState } from './preact.js';
 
 /** @param {StepText} text */
 const isEmpty = ({ start, leftOut }) => start.trim() === '' && leftOut === 0;
-
-/** @param {number} bytes */
-const cutText = (bytes) => `… ${sizeText(bytes)} left out …`;
 
 /** @param {string} text */
 const typed = (text) => [{ text, link: null }];
@@ -110,17 +112,6 @@ const LINES = Object.freeze({ '+': 'is-add', '-': 'is-del', '@': 'is-hunk' });
 const patchLines = (text) => text.trimEnd().split('\n')
   .map((line, at) => h('span', { key: at, class: LINES[line.charAt(0)] }, line));
 
-/**
- * The name of a file, which leads to all the run changed in it where the run told of its changes.
- * @param {{ path: string, drawing: Drawing }} props
- */
-function FileName({ path, drawing: { linkToFile, open } }) {
-  const link = linkToFile(path);
-  return link === null
-    ? h('span', { class: 'mono' }, path)
-    : h(Anchor, { link, open, class: 'mono entry__file', title: `What the run changed in ${path}`, children: path });
-}
-
 /** The change made to a file. @param {{ edit: Edit, drawing: Drawing }} props */
 function Patch({ edit: { path, change, diff }, drawing }) {
   return diff === null || isEmpty(diff)
@@ -152,15 +143,14 @@ function checkWords(passed, hadToFail) {
   return passed ? ' passed' : ' did not pass';
 }
 
-/** @param {{ at: Date, now: Date }} props */
-const At = ({ at, now }) => h('span', { class: 'entry__at' }, h(When, { at, now }));
-
 /**
- * An entry that is one line, and the rest of it under that line for whoever opens it.
+ * An entry that is one line, and the rest of it under that line for whoever opens it. One that is or comes
+ * to be `unfolded` is open until a person closes it.
  * @param {{ seq: number, drawing: Drawing, line: Children, class?: string, unfolded?: boolean, children: Children }} props
  */
 function Fold({ seq, drawing: { folds, onUnfold }, line, class: kind = '', unfolded = false, children }) {
-  const [open, setOpen] = useState(() => folds.get(seq) ?? unfolded);
+  const [chosen, setChosen] = useState(() => folds.get(seq));
+  const open = chosen ?? unfolded;
   return h(
     'details',
     { class: `entry entry--fold ${kind}`, open },
@@ -168,7 +158,7 @@ function Fold({ seq, drawing: { folds, onUnfold }, line, class: kind = '', unfol
       onClick: (/** @type {MouseEvent} */ event) => {
         event.preventDefault();
         folds.set(seq, !open);
-        setOpen(!open);
+        setChosen(!open);
         if (!open) {
           onUnfold();
         }
@@ -181,14 +171,6 @@ function Fold({ seq, drawing: { folds, onUnfold }, line, class: kind = '', unfol
 /** An entry with nothing under its line. @param {{ line: Children, class?: string }} props */
 const Line = ({ line, class: kind = '' }) => h('p', { class: `entry entry--line ${kind}` }, line);
 
-/** @param {{ name: string, at: Date, now: Date, class?: string, children: Children }} props */
-const Box = ({ name, at, now, class: kind = '', children }) => h(
-  'div',
-  { class: `entry entry--box ${kind}` },
-  h('div', { class: 'entry__head' }, h('b', {}, name), h(At, { at, now })),
-  children,
-);
-
 /** @type {Readonly<Record<import('./kanban-steps.js').ToolKind, IconName>>} */
 const SIGNS = Object.freeze({ read: 'eye', search: 'find', edit: 'pen', run: 'shell', web: 'globe', other: 'tool' });
 
@@ -200,6 +182,9 @@ function Outcome({ call, at, working }) {
   const { answer, ended, edits } = call;
   if (ended === null) {
     return h('span', { class: 'entry__end' }, working && isUnderWay(call) ? 'running' : 'did not finish');
+  }
+  if (answer !== null && answer.refused !== null) {
+    return h('span', { class: 'entry__end is-bad' }, 'Not allowed');
   }
   if (answer?.failed === true) {
     return h('span', { class: 'entry__end is-bad' }, answer.exit === null ? 'failed' : `failed · exit ${answer.exit}`);
@@ -218,13 +203,17 @@ function CallEntry({ seq, at, what, drawing }) {
     h(At, { at, now: drawing.now }),
   ];
   const printed = answer !== null && !isEmpty(answer.output) ? answer.output : null;
-  return input === null && printed === null && edits.length === 0
+  const refused = answer?.refused ?? null;
+  const why = refused === null ? [] : refusalWords(refused, drawing.linkToCommands);
+  return why.length === 0 && input === null && printed === null && edits.length === 0
     ? h(Line, { line })
     : h(Fold, {
       seq,
       drawing,
       line,
+      unfolded: refused === 'can_allow',
       children: [
+        why.length === 0 ? null : h('p', { class: 'hint' }, h(Linked, { text: why, open: drawing.open })),
         input === null ? null : h(Printed, { text: input, label: 'What it was given' }),
         edits.map((edit, place) => h(Patch, { key: place, edit, drawing })),
         printed === null || (edits.length > 0 && answer?.failed === false) ? null : h(Printed, { text: printed, label: 'What it printed' }),
@@ -251,6 +240,7 @@ const VIEWS = {
       : h('p', { class: 'entry entry--state' }, stateWords(state), by, h(At, { at, now }));
   },
   said: ({ at, what: { text }, drawing: { now, open } }) => h('div', { class: 'entry' }, h(Words, { text, open }), h(At, { at, now })),
+  review: ({ at, what: { review }, drawing }) => h(ReviewFound, { at, review, drawing }),
   thought: ({ seq, at, what: { text, tookMs }, drawing }) => {
     const took = tookMs === null ? null : lengthText(tookMs);
     const line = [

@@ -23,6 +23,7 @@
  * What a person reads as one thing. A call has ended once `ended` says when.
  * @typedef {{ kind: 'state', state: import('./kanban-runs.js').RunState, round: number, program: string | null }
  *   | { kind: 'said', text: StepText }
+ *   | { kind: 'review', review: import('./kanban-steps.js').Review }
  *   | { kind: 'thought', text: StepText | null, tookMs: number | null }
  *   | { kind: 'plan', entries: Body<'planned'>['entries'] }
  *   | {
@@ -32,7 +33,7 @@
  *     title: string,
  *     input: StepText | null,
  *     ended: Date | null,
- *     answer: { failed: boolean, exit: number | null, output: StepText } | null,
+ *     answer: Omit<Body<'answered'>, 'kind' | 'call'> | null,
  *     edits: readonly Edit[],
  *     left: boolean,
  *   }
@@ -125,7 +126,7 @@ function reading(helper) {
   /** @type {{ [K in StepBody['kind']]: (body: Body<K>, step: Step) => void }} */
   const read = {
     entered: ({ state, round, program }, step) => divide(step, { kind: 'state', state, round, program }),
-    said: ({ text }, step) => add(step, { kind: 'said', text }),
+    said: ({ text, review }, step) => add(step, review === null ? { kind: 'said', text } : { kind: 'review', review }),
     thought: ({ text, tookMs }, step) => {
       if (text !== null || tookMs !== null) {
         add(step, { kind: 'thought', text, tookMs });
@@ -137,8 +138,8 @@ function reading(helper) {
       { kind: 'call', tool, does, title, input, ended: null, answer: null, edits: [], left: false },
       `call ${call}`,
     ),
-    answered: ({ call, failed, exit, output }, step) => {
-      amend(`call ${call}`, 'call', (what) => ({ ...what, ended: step.at, answer: { failed, exit, output } }));
+    answered: ({ call, failed, exit, refused, output }, step) => {
+      amend(`call ${call}`, 'call', (what) => ({ ...what, ended: step.at, answer: { failed, exit, refused, output } }));
     },
     edited: ({ call, path, change, diff }, step) => {
       const edit = { path, change, diff };

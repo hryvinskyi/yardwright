@@ -26,13 +26,28 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
 /** @typedef {'done' | 'failed' | 'stopped'} HelperEnd */
 
 /**
+ * Why a call was refused: its person can allow such a call before a run begins, no setting allows it, or
+ * the agent's program does not tell what refused it.
+ * @typedef {'can_allow' | 'never' | 'unknown'} Refusal
+ */
+
+/** What a reviewer decided: the work may be published, or it goes back. @typedef {'approve' | 'revise'} ReviewDecision */
+
+/** What a reviewer found at a line of a file. @typedef {{ path: string, line: number, text: StepText }} Finding */
+
+/**
+ * What a reviewer decided and found, and how many more findings there were than are kept.
+ * @typedef {{ decision: ReviewDecision, findings: readonly Finding[], leftOut: number }} Review
+ */
+
+/**
  * What happened in a step.
  * @typedef {{ kind: 'entered', state: import('./kanban-runs.js').RunState, round: number, program: string | null }
- *   | { kind: 'said', text: StepText }
+ *   | { kind: 'said', text: StepText, review: Review | null }
  *   | { kind: 'thought', text: StepText | null, tookMs: number | null }
  *   | { kind: 'planned', entries: readonly { text: string, state: PlanState }[] }
  *   | { kind: 'called', call: string, tool: string, does: ToolKind, title: string, input: StepText | null }
- *   | { kind: 'answered', call: string, failed: boolean, exit: number | null, output: StepText }
+ *   | { kind: 'answered', call: string, failed: boolean, exit: number | null, refused: Refusal | null, output: StepText }
  *   | { kind: 'edited', call: string | null, path: string, change: FileChange, diff: StepText | null }
  *   | { kind: 'helper_started', helper: string, role: string, title: string, task: StepText }
  *   | { kind: 'helper_ended', helper: string, state: HelperEnd, summary: StepText | null }
@@ -118,6 +133,26 @@ const CHANGES = ['added', 'changed', 'deleted'];
 const PLAN_STATES = ['waiting', 'doing', 'done'];
 /** @type {readonly HelperEnd[]} */
 const HELPER_ENDS = ['done', 'failed', 'stopped'];
+/** @type {readonly Refusal[]} */
+const REFUSALS = ['can_allow', 'never', 'unknown'];
+/** @type {readonly ReviewDecision[]} */
+const DECISIONS = ['approve', 'revise'];
+
+/** @type {import('./shape.js').Parse<Finding>} */
+const finding = (value, path) => {
+  const raw = record(value, path);
+  return { path: text(raw.path, `${path}.path`), line: id(raw.line, `${path}.line`), text: stepText(raw.text, `${path}.text`) };
+};
+
+/** @type {import('./shape.js').Parse<Review>} */
+const review = (value, path) => {
+  const raw = record(value, path);
+  return {
+    decision: oneOf(DECISIONS)(raw.decision, `${path}.decision`),
+    findings: list(finding)(raw.findings, `${path}.findings`),
+    leftOut: nullable(count)(raw.left_out, `${path}.left_out`) ?? 0,
+  };
+};
 
 /**
  * How each kind of step is parsed.
@@ -130,7 +165,11 @@ const BODIES = {
     round: count(raw.round, `${path}.round`),
     program: nullable(text)(raw.program, `${path}.program`),
   }),
-  said: (raw, path) => ({ kind: 'said', text: stepText(raw.text, `${path}.text`) }),
+  said: (raw, path) => ({
+    kind: 'said',
+    text: stepText(raw.text, `${path}.text`),
+    review: nullable(review)(raw.review, `${path}.review`),
+  }),
   thought: (raw, path) => ({
     kind: 'thought',
     text: nullable(stepText)(raw.text, `${path}.text`),
@@ -156,6 +195,7 @@ const BODIES = {
     call: text(raw.call, `${path}.call`),
     failed: flag(raw.failed, `${path}.failed`),
     exit: nullable(wholeNumber)(raw.exit, `${path}.exit`),
+    refused: nullable(oneOf(REFUSALS))(raw.refused, `${path}.refused`),
     output: stepText(raw.output, `${path}.output`),
   }),
   edited: (raw, path) => ({

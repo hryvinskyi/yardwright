@@ -6,6 +6,7 @@
 
 import { area, branch, hold, linkedText, localPath, moment, person, pullRequest, subtaskCount, ticket } from './kanban-references.js';
 import { label } from './kanban-labels.js';
+import { currentSession } from './kanban-context.js';
 import { runMachine, standing } from './kanban-runs.js';
 import { spending } from './kanban-spending.js';
 import { story } from './kanban-story.js';
@@ -93,6 +94,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  *   machine said which one it is
  * @property {import('./kanban-spending.js').Spending | null} spending what it took so far, when the
  *   viewer runs it and the machine said that
+ * @property {import('./kanban-context.js').AgentSession | null} agentSession the session its agent works
+ *   in, when the viewer runs it and the machine said that
  * @property {string | null} reason why it stopped or waits, when the viewer runs it
  * @property {import('./kanban-story.js').Story | null} story what the change it published is about, when
  *   the viewer is told that
@@ -287,6 +290,7 @@ const run = (value, path) => {
     standing: standing(raw, path),
     machine: nullable(runMachine)(raw.machine, `${path}.machine`),
     spending: nullable(spending)(raw.spending, `${path}.spending`),
+    agentSession: nullable(currentSession)(raw.sessions, `${path}.sessions`),
     reason: nullable(text)(raw.reason, `${path}.reason`),
     story: nullable(story)(raw.story, `${path}.story`),
     started: moment(raw.started_at, `${path}.started_at`),
