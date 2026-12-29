@@ -25,7 +25,8 @@ import { h } from './preact.js';
  * @typedef {Beside & {
  *   form: import('./machine-setup-form.js').SetupForm,
  *   type: (change: (typed: Typed) => Typed) => void,
- * }} Filling
+ *   hasTools: boolean,
+ * }} Filling `hasTools` is whether the page has a form for what the agents of that machine are given
  */
 
 /** The id of what stands at a place. @param {Pick<Beside, 'id'>} filling @param {string} place */

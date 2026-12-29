@@ -97,7 +97,7 @@ function profilesMoved(typed, before, now) {
   /** @type {readonly TypedProfile[]} */
   const mine = typed.flatMap(goesOn);
   const late = now.profiles.filter(({ name }) => profileOf(name, before) === null && !mine.some(({ was }) => was === name));
-  return late.reduce((all, one) => withOne(all, asInFile(one)), mine);
+  return late.reduce((all, one) => withOne(all, asInFile(one), typed), mine);
 }
 
 /**

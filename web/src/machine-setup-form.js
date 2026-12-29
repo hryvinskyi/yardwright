@@ -78,9 +78,10 @@ const nextKey = (profiles) => `p${Math.max(0, ...profiles.map(({ key }) => Numbe
  * The profiles with one more, last.
  * @param {readonly TypedProfile[]} profiles
  * @param {Omit<TypedProfile, 'key'>} profile
+ * @param {readonly TypedProfile[]} [gone] profiles that are there no more, whose keys the new one does not get either
  * @returns {readonly TypedProfile[]}
  */
-export const withOne = (profiles, profile) => [...profiles, { key: nextKey(profiles), ...profile }];
+export const withOne = (profiles, profile, gone = []) => [...profiles, { key: nextKey([...profiles, ...gone]), ...profile }];
 
 /** A profile of which nothing was typed. @param {FileProfile} profile @returns {Omit<TypedProfile, 'key'>} */
 export const asInFile = ({ name, implementer, reviewer }) => ({ was: name, name, implementer, reviewer });

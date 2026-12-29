@@ -33,7 +33,7 @@ test('what agents are given is read agent by agent, and what only the file shows
 });
 
 test('why nothing is shown or changed is read, and a place without what it has no need of', () => {
-  const runs = [{ run: 'r-1', why: 'holds_variable' }, { run: 'r-2', why: 'led_by_an_older_yw' }];
+  const runs = [{ run: 'r-1', why: 'holds_variable' }, { run: 'r-2', why: 'holds_server' }, { run: 'r-3', why: 'led_by_an_older_yw' }];
   for (const [answer, read] of /** @type {const} */ ([
     ['not_understood', { kind: 'closed', why: 'not_understood' }],
     [{ tools: { closed: 'no_file' } }, { kind: 'closed', why: 'no_file' }],

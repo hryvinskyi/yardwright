@@ -3,7 +3,7 @@
  * Changing how the runs of a machine work, in a real browser against the real server; the machine is
  * played by the calls it makes. A profile is copied, changed and deleted, and the form that starts a run
  * offers what the machine names then. What an agent is given beside its work is said to stay with it, or to go with its
- * profile. What a pull request looks like is chosen, and is there after a
+ * profile, by the file, as this machine has no form for that. What a pull request looks like is chosen, and is there after a
  * reload; no template can be chosen for a text that is not told. When the file changed meanwhile, or the
  * machine stopped listening, what was typed stays and the page says what happened. A refused field says
  * why and takes the focus, also in a profile that was folded, and a profile never folds by itself. A change nobody answered is looked after, and one that was made is told as
@@ -60,13 +60,13 @@ test('a profile that was copied, changed and saved is what a run can be started 
   };
 
   const form = await openForm(page, yw);
-  const stay = 'Its variables are set in “Agent tools…” and stay.';
+  const stay = 'Its variables are set in .git/yw/run.toml on that machine and stay.';
   await expect(role(form, 'Work').first()).toContainText(stay);
   await profile(form, 'careful').locator('summary').click();
   await expect(role(profile(form, 'careful'), 'Review')).toContainText(stay);
   await profile(form, 'night').locator('summary').click();
   await form.getByRole('button', { name: 'Delete night' }).click();
-  await expect(form.getByText('Saving deletes the profile night with the variables and tool servers that “Agent tools…” sets for it.')).toBeVisible();
+  await expect(form.getByText('Saving deletes the profile night with the variables and tool servers that .git/yw/run.toml on that machine sets for it.')).toBeVisible();
   await form.getByRole('button', { name: 'Copy careful' }).click();
   const copy = profile(form, 'A new profile');
   await expect(copy.getByRole('textbox', { name: 'Name' })).toBeFocused();

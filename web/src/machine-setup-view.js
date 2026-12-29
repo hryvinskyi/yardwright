@@ -43,9 +43,10 @@ const Why = ({ unsaved, isShown }) => {
 
 /**
  * What is open for a machine.
- * @param {{ id: string, listener: string, card: Card, desk: SetupDesk }} props
+ * @param {{ id: string, listener: string, card: Card, desk: SetupDesk, hasTools: boolean }} props `hasTools` is whether
+ *   the page has a form for what the agents of that machine are given
  */
-export function MachineSetup({ id, listener, card, desk }) {
+export function MachineSetup({ id, listener, card, desk, hasTools }) {
   const close = () => desk.close(listener);
   if (card.kind !== 'form') {
     return h(NoForm, {
@@ -61,8 +62,9 @@ export function MachineSetup({ id, listener, card, desk }) {
   const filling = {
     id,
     form,
-    says: fileSays(form),
+    says: fileSays(form, hasTools),
     refused,
+    hasTools,
     type: (/** @type {(typed: import('./machine-setup-form.js').Typed) => import('./machine-setup-form.js').Typed} */ change) => desk.type(listener, change),
   };
   return h(MachineForm, {

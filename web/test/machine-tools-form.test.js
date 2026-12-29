@@ -256,6 +256,13 @@ test('when the file changed meanwhile, what was typed goes on, and all else is w
       { servers: null, agents: [{ agent: quickAgent, environment: null, servers: ['docs'] }] },
     ],
     ['a server that was given here is gone', typedInto({}, gives(QUICK, 'r2')), { servers: { rows: [TRACKER] } }, { servers: null, agents: [] }],
+    ['a server that was given here is gone, and another is new, which nobody gave', typedInto({}, gives(QUICK, 'r2')), { servers: { rows: [TRACKER, FILES] } }, { servers: null, agents: [] }],
+    [
+      'a server that was taken away here is gone, and the file gives the agent a new one, which stays',
+      typedInto(agents({ ...usual, servers: ['docs'] }, review, quick), gives(USUAL, 'r2', false)),
+      { servers: { rows: [TRACKER, FILES] }, ...agents({ ...usual, servers: ['files'] }, review, quick) },
+      { servers: null, agents: [] },
+    ],
     [
       'a renamed server says something else in the file, and what was typed of it stays',
       typedInto({}, says('r1', { name: 'issues' })),

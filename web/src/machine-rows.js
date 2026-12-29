@@ -27,8 +27,15 @@
 /** A key that no row of these has. @param {readonly { key: string }[]} rows */
 const nextKey = (rows) => `r${Math.max(0, ...rows.map(({ key }) => Number(key.slice(1)))) + 1}`;
 
-/** The rows with one more, last. @template {object} W @param {readonly Row<W>[]} rows @param {W & { was: number | null }} row @returns {readonly Row<W>[]} */
-export const withLast = (rows, row) => [...rows, { ...row, key: nextKey(rows) }];
+/**
+ * The rows with one more, last.
+ * @template {object} W
+ * @param {readonly Row<W>[]} rows
+ * @param {W & { was: number | null }} row
+ * @param {readonly { key: string }[]} [gone] rows that are there no more, whose keys the new one does not get either
+ * @returns {readonly Row<W>[]}
+ */
+export const withLast = (rows, row, gone = []) => [...rows, { ...row, key: nextKey([...rows, ...gone]) }];
 
 /**
  * The rows of a list that nothing was typed into.
@@ -64,7 +71,8 @@ function whereNow({ knownBy }, before, now) {
 /**
  * The rows as the person has them once the list changed. One they did not type into says what the file says
  * now, and is gone with it; one they did keeps their words. A row they added that the file got meanwhile is
- * that one, and any other new row of the file is there too, last.
+ * that one, and any other new row of the file is there too, last. Its key is not that of a row that is gone, by
+ * which other parts of the form may still name that one.
  * @template {object} W
  * @param {Likeness<W>} likeness
  * @param {readonly Row<W>[]} typed
@@ -89,6 +97,6 @@ export function rowsMoved(likeness, typed, before, now) {
       return rows;
     }
     const added = rows.find((row) => row.was === null && isAdded(row, words));
-    return added === undefined ? withLast(rows, { ...words, was: at }) : rows.map((row) => (row === added ? { ...row, was: at } : row));
+    return added === undefined ? withLast(rows, { ...words, was: at }, typed) : rows.map((row) => (row === added ? { ...row, was: at } : row));
   }, /** @type {readonly Row<W>[]} */ (mine));
 }
