@@ -83,7 +83,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @property {Date} saidAt
  * @property {boolean} taken whether the run is given them now, when they can no longer be changed
  * @property {readonly WordPicture[]} pictures those that go with them
- * @property {boolean} picturesNotTaken whether a yw came for them that takes no pictures, and so was not given them
+ * @property {boolean} picturesNotTaken whether a yw came for them that does not take all that goes with them, and so was not given them
  */
 
 /**
@@ -236,7 +236,11 @@ const BODIES = {
   lost: () => ({ kind: 'lost' }),
 };
 
-const KINDS = /** @type {StepBody['kind'][]} */ (Object.keys(BODIES));
+/** @type {readonly StepBody['kind'][]} */
+const KINDS = [
+  'entered', 'said', 'thought', 'planned', 'called', 'answered', 'edited', 'helper_started', 'helper_ended', 'checked',
+  'asked', 'told', 'cut_off', 'lost',
+];
 
 /** @type {import('./shape.js').Parse<Step>} */
 const step = (value, path) => {

@@ -77,12 +77,35 @@ export function roomOfWords({ standing, ended }, { taken }, claim) {
 }
 
 /**
- * Whether words wait because the yw that came for them takes no pictures, and a newer one would still be
- * given them.
+ * Whether words wait because the yw that came for them does not take all that goes with them, and a newer
+ * one would still be given them.
  * @param {RoomOfWords} room
  * @param {Pick<WaitingWords, 'picturesNotTaken'>} words
  */
 export const isKeptFromOldYw = (room, { picturesNotTaken }) => picturesNotTaken && room !== 'taken' && !isTooLate(room);
+
+/**
+ * What to do about words that wait for a newer yw. A process keeps the yw it began with, also after an
+ * update, and to stop a run that has no pull request yet ends it: a run at work hears the words once it did
+ * its part and goes on in a new process. Words that were changed keep what else was asked for with them, so
+ * a way without the update is to say them anew.
+ * @param {Pick<WaitingWords, 'pictures'>} words
+ * @param {RoomOfWords} room
+ * @param {boolean} isDriven whether a process is at the run
+ * @returns {string}
+ */
+export function oldYwText({ pictures }, room, isDriven) {
+  const [lacks, anew] = pictures.length > 0
+    ? ['to take pictures', 'say it again without the picture']
+    : ['for what was asked with it', 'say it again on its own'];
+  const why = `The yw that runs this is too old ${lacks}, so the agent has not heard this.`;
+  if (room === 'held') {
+    return `${why} It waits for your answer first. Update yw there before you answer, and it hears this after the answer. If yw waits for the answer in a terminal, end that yw with Ctrl-C before the update. You can also take this back.`;
+  }
+  return isDriven
+    ? `${why} The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and the agent hears this. You can also take this back and ${anew}.`
+    : `${why} Update it there, or take this back and ${anew}.`;
+}
 
 /**
  * The names of the pictures that stand in a form, as the server knows them: those of the words it changes

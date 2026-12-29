@@ -46,7 +46,7 @@ import { h, useMemo, useState } from './preact.js';
 /**
  * An entry of one kind, as its view is given it.
  * @template {What['kind']} K
- * @typedef {{ seq: number, at: Date, what: Extract<What, { kind: K }>, drawing: Drawing }} Props
+ * @typedef {{ seq: number, at: Date, what: import('./kanban-entries.js').WhatOf<K>, drawing: Drawing }} Props
  */
 
 /** @param {StepText} text */
@@ -342,6 +342,6 @@ const VIEWS = {
  */
 export function EntryView(props) {
   /** @type {(props: Props<K>) => Children} */
-  const view = VIEWS[/** @type {K} */ (props.what.kind)];
+  const view = VIEWS[props.what.kind];
   return h('div', { class: `step${props.drawing.at === props.seq ? ' is-here' : ''}`, 'data-seq': String(props.seq) }, h(view, props));
 }

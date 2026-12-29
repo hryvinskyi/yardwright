@@ -670,6 +670,7 @@ a.sq:hover { transform: scale(1.2); }
 .run__line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .run__why { overflow-wrap: anywhere; }
 .run__note { display: grid; gap: 2px; padding-left: 10px; border-left: 2px solid var(--line-2); font-size: 13px; overflow-wrap: anywhere; }
+.run__note .prose { white-space: pre-wrap; }
 .run__note .faint { font-size: 12px; }
 .run__facts, .agent__facts > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .run__command { white-space: nowrap; }
@@ -1319,13 +1320,17 @@ button.ln:focus-visible { outline-offset: -2px; }
 .question h2 a { color: var(--accent); }
 .question h2 a:hover { text-decoration: underline; }
 .question h2 .mono, .question__foot { color: var(--text-2); font-weight: 400; font-size: 12px; }
-.question__text { white-space: pre-wrap; margin: 14px 0; }
+.question__text { margin: 14px 0; }
+.question__numbered { display: flex; gap: .4em; }
+.question__numbered > :first-child { flex: none; }
+.question__numbered .fmt { min-width: 0; }
 .question label, .question__asked { font-weight: 500; }
 .question .choices { margin: 14px 0; }
 .question .choices legend { font-size: inherit; overflow-wrap: anywhere; }
 .question .choice { font-weight: 400; }
 .question textarea { display: block; width: 100%; margin: 6px 0 10px; padding: 10px; border: 1px solid var(--line-2); border-radius: 7px; color: var(--text); background: var(--bg); resize: vertical; font: 400 1rem/1.5 var(--sans); }
 .question__reply { border-top: 1px solid var(--line); padding-top: 14px; }
+.question__reply .question__text { white-space: pre-wrap; }
 .question__reply strong { color: var(--ok); }
 
 .question h2:target { scroll-margin-top: 9rem; }

@@ -168,6 +168,15 @@ export const waitsForPerson = (run) => WAITING.has(run.state) || isHeldUp(run);
 export const hasAgentAtWork = (run, tended = 'unknown') => AGENTS_WORK.has(run.state) && !isHeldUp(run) && tended !== 'resting';
 
 /**
+ * Whether a process is at the run: it has work left, waits for nobody, and its machine does not say that
+ * nothing carries it.
+ * @param {Standing} run
+ * @param {Tended} tended
+ * @returns {boolean}
+ */
+export const isDriven = (run, tended) => isAtWork(run) && !waitsForPerson(run) && tended !== 'resting';
+
+/**
  * Whether the run can be stopped now.
  * @param {Standing} run
  * @returns {boolean}

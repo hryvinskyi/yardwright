@@ -425,6 +425,7 @@ test('a picture is taken out of words that wait only once that is saved, and an 
   const tell = page.getByRole('group', { name: 'Tell the agent' });
   const picture = tell.getByRole('img', { name: 'cart.png' });
   await expect(tell).toContainText('too old to take pictures, so the agent has not heard this.');
+  await expect(tell, 'the run at work stays on the old yw').toContainText('Once the pull request waits for you, have it go on');
   await expect(tell).toContainText('yw self-update');
 
   const change = tell.getByRole('button', { name: 'Change it' });

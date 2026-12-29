@@ -1,0 +1,155 @@
+// @ts-check
+/**
+ * The form in which a person says something to the agent of a run, or changes what waits to be heard, with
+ * the pictures that go with it.
+ */
+
+import { filesOfRun } from './files-place.js';
+import { ChosenFiles, KeptFiles, PickFiles, useDropZone } from './kanban-attach-view.js';
+import { PICTURE_KINDS } from './kanban-attaching.js';
+import { filledWith } from './kanban-filled.js';
+import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
+import { LONGEST, heldOf, picturesOf, startOf } from './kanban-words.js';
+import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { WritingBar } from './writing-bar.js';
+
+/** @typedef {import('./kanban-item.js').Run} Run */
+/** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
+
+/**
+ * @typedef {object} TellProps
+ * @property {import('./kanban-store.js').Kanban} kanban
+ * @property {import('./kanban-item.js').Item} item
+ * @property {Run} run
+ */
+
+/** What a request about the words of a run is made of. @param {TellProps} props @param {import('./kanban-requests.js').Ask} ask */
+export const about = ({ kanban, item, run }, ask) => ({
+  kanban,
+  ask,
+  subject: { id: item.id, label: item.ticket.label },
+  pick: run.run,
+});
+
+/**
+ * The form. What waited when it was opened to change it is replaced, with the pictures that were left of it;
+ * when the run took that meanwhile, the new words are said on their own.
+ * @param {TellProps & { instead: WaitingWords | null, close: (() => void) | null }} props
+ */
+export function Write({ instead, close, ...props }) {
+  const { kanban, item, run } = props;
+  const form = useRef(/** @type {HTMLFormElement | null} */ (null));
+  const field = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
+  const button = useRef(/** @type {HTMLButtonElement | null} */ (null));
+  const [begun] = useState(() => {
+    const typed = filledWith(kanban.draft('tell', item.id, run.run));
+    return { text: startOf(typed, instead), held: heldOf(typed, instead) };
+  });
+  const [held, setHeld] = useState(begun.held);
+  const { kept, stayBehind } = picturesOf(held, instead);
+  const { busy, waits, why, left, lacking, onTyped, onSubmit } = useSending(about(props, 'tell'));
+
+  /** Keeps what stands in the form, without the pictures that go out of it now. @param {readonly string[]} [out] their keys */
+  const keep = (out = []) => {
+    if (form.current !== null) {
+      const entries = entriesOf(form.current).filter(([name, value]) => name !== 'picture' || !out.includes(value));
+      kanban.keep('tell', item.id, entries, run.run);
+    }
+  };
+  /** @param {readonly string[]} out the keys of the pictures that go out of the form */
+  const takeOut = (out) => {
+    keep(out);
+    setHeld((before) => before.filter((key) => !out.includes(key)));
+    onTyped();
+  };
+  const chosen = kanban.attaching('tell', item.id, run.run, kept.length);
+  /**
+   * Does it, and keeps the form with it: a picture can be all that a person changes, and the form has to
+   * know by then which words they change.
+   * @template {readonly unknown[]} A
+   * @template R
+   * @param {(...given: A) => R} act
+   */
+  const keptWith = (act) => (/** @type {A} */ ...given) => {
+    keep();
+    return act(...given);
+  };
+  const attaching = { ...chosen, add: keptWith(chosen.add), paste: keptWith(chosen.paste), take: keptWith(chosen.take) };
+  const { over, takes } = useDropZone(attaching);
+  useLayoutEffect(() => {
+    if (lacking.some((key) => held.includes(key))) {
+      takeOut(lacking);
+    }
+  }, [lacking]);
+  useLayoutEffect(() => {
+    // The form can come back by itself, while the person writes somewhere else: they do not when the
+    // focus is on what holds the form.
+    if (close !== null && document.activeElement?.contains(field.current) === true) {
+      field.current?.focus();
+      field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
+    }
+  }, []);
+  return h(
+    'form',
+    {
+      class: `reply${over ? ' is-over' : ''}`,
+      ref: form,
+      ...takes,
+      onSubmit,
+      onInput: () => {
+        keep();
+        onTyped();
+      },
+    },
+    h(Lock, {
+      busy,
+      waits,
+      children: [
+        h('input', { type: 'hidden', name: 'run', value: run.run }),
+        h('input', { type: 'hidden', name: 'instead_of', value: instead !== null && !instead.taken ? instead.key : '' }),
+        kept.map(({ key }) => h('input', { key, type: 'hidden', name: 'picture', value: key })),
+        h('textarea', {
+          ref: field,
+          class: 'textarea',
+          name: 'text',
+          rows: 2,
+          required: true,
+          maxLength: LONGEST,
+          placeholder: 'Tell the agent something',
+          'aria-label': 'Tell the agent something',
+          'aria-describedby': 'kb-tell-hint',
+          defaultValue: begun.text,
+          'data-sends': true,
+          ...filesOfRun(run.run, run.machine?.id ?? null),
+        }),
+      ],
+    }),
+    h(KeptFiles, { files: kept, locked: busy, take: (key) => takeOut([key]), button }),
+    h(ChosenFiles, { attaching, button }),
+    stayBehind
+      ? h('p', { class: 'hint', role: 'status' }, 'The words you were changing do not wait any more. This goes on its own, without their pictures.')
+      : null,
+    h(Left, { words: left }),
+    h(Refusal, { why }),
+    h(
+      'div',
+      { class: 'acts' },
+      h('button', { type: 'submit', class: 'btn btn--pri', disabled: busy }, close === null ? 'Tell it' : 'Save'),
+      close === null
+        ? null
+        : h('button', {
+          type: 'button',
+          class: 'btn',
+          onClick: () => {
+            kanban.forget('tell', item.id, run.run);
+            close();
+          },
+        }, 'Cancel'),
+      h(WritingBar, { field, disabled: busy }),
+      h(PickFiles, { attaching, words: 'Add a picture', button, accept: PICTURE_KINDS.join(',') }),
+      h('span', { class: 'hint', id: 'kb-tell-hint' }, run.standing.state === 'waiting_for_person'
+        ? 'It works on that in the same pull request, once you have the run go on.'
+        : 'It hears you between two pieces of its work.'),
+    ),
+  );
+}

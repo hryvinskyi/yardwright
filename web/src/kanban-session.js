@@ -138,7 +138,7 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
         now,
       }),
       session.helper === null && feed?.isRead === true && state.board?.writable === true
-        ? h(Tell, { key: `tell ${session.run}`, kanban, item, run, words: feed.words, claim, now })
+        ? h(Tell, { key: `tell ${session.run}`, kanban, item, run, tended, words: feed.words, claim, now })
         : null,
     ],
     changes: () => h(ChangesView, {

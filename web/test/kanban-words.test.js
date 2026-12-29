@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { filledWith } from '../src/kanban-filled.js';
-import { chosenFor, heldOf, isChangeOf, isKeptFromOldYw, isSaid, notAmong, picturesOf, roomOfWords, roomToSay, startOf, typedBeside } from '../src/kanban-words.js';
+import { chosenFor, heldOf, isChangeOf, isKeptFromOldYw, isSaid, notAmong, oldYwText, picturesOf, roomOfWords, roomToSay, startOf, typedBeside } from '../src/kanban-words.js';
 import { standing } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-runs.js').RunState} RunState */
@@ -115,6 +115,27 @@ test('words are said to wait for a newer yw while that still helps', () => {
   assert.deepEqual(rooms.filter((one) => isKeptFromOldYw(one, { picturesNotTaken: true })), ['waits', 'held', 'rests']);
   assert.equal(isKeptFromOldYw('waits', { picturesNotTaken: false }), false);
 });
+
+/** @type {[string, readonly import('../src/kanban-steps.js').WordPicture[], import('../src/kanban-words.js').RoomOfWords, boolean, { picture: boolean, when: string | undefined }][]} */
+const OLD_YW = [
+  ['a picture, of a run at work', [CART], 'waits', true, { picture: true, when: 'Once the pull request waits for you' }],
+  ['a picture, of a run that no process is at', [CART], 'rests', false, { picture: true, when: undefined }],
+  ['a picture, of an agent that waits for an answer', [CART], 'held', false, { picture: true, when: 'before you answer' }],
+  ['no picture, of a run at work', [], 'waits', true, { picture: false, when: 'Once the pull request waits for you' }],
+  ['no picture, of a run that no process is at', [], 'rests', false, { picture: false, when: undefined }],
+];
+
+for (const [what, pictures, room, isDriven, tells] of OLD_YW) {
+  test(`words that wait for a newer yw, with ${what}, tell only what holds for them`, () => {
+    const says = oldYwText({ pictures }, room, isDriven);
+    assert.match(says, /too old/);
+    const when = /Once the pull request waits for you|before you answer/.exec(says)?.[0];
+    assert.deepEqual({ picture: /picture/.test(says), when }, tells);
+    assert.match(says, /take (it|this) back/);
+    assert.doesNotMatch(says, /\bchange/i, 'a change keeps what else was asked for, and is refused before the answer');
+    assert.doesNotMatch(says, /\bstop/i, 'a run without a pull request would end for good');
+  });
+}
 
 test('a picture chosen for a change before a reload was never sent, so the change goes on without it', () => {
   const change = form('Like this.', 'w-1', ['p-1', 'p-2']);

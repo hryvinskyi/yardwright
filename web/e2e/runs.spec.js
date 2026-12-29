@@ -171,13 +171,13 @@ test('the name of a run is everybody’s, and the note about it its member’s a
 
   await runs.getByRole('button', { name: 'Write a note' }).click();
   await expect(runs).toContainText('agents do not read it');
-  await runs.getByLabel('Your note about the run').fill('Ask carol about the format');
+  await runs.getByLabel('Your note about the run').fill('Ask carol about the format\nThen the total');
   await page.reload();
-  await expect(runs.getByLabel('Your note about the run'), 'what was typed outlives a reload').toHaveValue('Ask carol about the format');
+  await expect(runs.getByLabel('Your note about the run'), 'what was typed outlives a reload').toHaveValue('Ask carol about the format\nThen the total');
   await runs.getByRole('button', { name: 'Save' }).click();
   await expect(runs.getByRole('button', { name: 'Change the note' })).toBeFocused();
   await page.reload();
-  await expect(runs).toContainText('Ask carol about the format');
+  expect(await runs.getByText('Ask carol about the format').innerText(), 'its lines stay').toBe('Ask carol about the format\nThen the total');
   await expect(runs).toContainText('Small fix');
   await page.goto(`${yw.url}/ui/kanban/items/${asks}/runs/${ASKS}`);
   await expect(page.locator('.session__name')).toHaveText('Small fix');

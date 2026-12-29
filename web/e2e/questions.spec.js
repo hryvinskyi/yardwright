@@ -71,6 +71,36 @@ test('what an agent offers to choose from is answered by a choice, and what it l
   await expect(page.locator('.question__reply .question__text')).toHaveText('1. None\n\nEuro.', { useInnerText: true });
 });
 
+test('what an agent asks is shown with its marks drawn and its number, and the answers as they are typed', async ({ yw, page }) => {
+  const { queued, working } = await seedWidgets(yw);
+  const asked = '1. Which **rate** applies?\n   a) The **published** one\n2. Which `currency` does each row have, and what is written in a row that has none of its own because it was made before there were any?';
+  await ask(yw, queued, 'r-first', `Run r-first asks:\n${asked}\n\nAnswer with: yw run answer r-first "<your answer>"\n\nQuestion turn 1.`);
+  await ask(yw, working, 'r-other', 'Is `round()` **exact**? See https://example.com/a*b*c.');
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/questions`);
+  const first = page.locator('.question').filter({ hasText: 'r-first' });
+  const other = page.locator('.question').filter({ hasText: 'r-other' });
+  await expect(other.locator('strong')).toHaveText('exact');
+  await expect(other.locator('code')).toHaveText('round()');
+  await expect(other.getByRole('link', { name: 'https://example.com/a*b*c', exact: true })).toHaveAttribute('href', 'https://example.com/a*b*c');
+
+  await expect(first.getByRole('group', { name: '1. Which rate applies?' }).locator('strong')).toHaveText('rate');
+  const second = first.locator('.question__asked');
+  await expect(second).toHaveText(/^2\.\s+Which currency does each row have/, { useInnerText: true });
+  const number = second.getByText('2.', { exact: true });
+  expect(await number.evaluate((element) => {
+    const words = document.createRange();
+    words.selectNodeContents(element);
+    return words.getClientRects().length;
+  }), 'the number keeps its point beside it').toBe(1);
+  await expect(first.locator('code')).toHaveText('currency');
+  await expect(first.locator('ol')).toHaveCount(0);
+  await first.getByRole('radio', { name: 'The **published** one' }).check();
+  await first.getByLabel('In your own words').fill('In `EUR`.');
+  await first.getByRole('button', { name: 'Send answer' }).click();
+  await expect(first.locator('.question__reply .question__text')).toHaveText('1. The **published** one\n\nIn `EUR`.', { useInnerText: true });
+});
+
 test('own words chosen and not written are asked for with the choices kept, and another choice does without them', async ({ yw, page }) => {
   const { queued } = await seedWidgets(yw);
   const asked = '1. Which rate?\n   a) The published one\n2. Which currency?\n   a) Euro';
