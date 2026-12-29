@@ -23,10 +23,14 @@ pub enum WhyInTheWay {
     /// It works in a tree of its own, and there is to be a pool, whose worktrees every run has to work in.
     /// Like one that compares, it publishes nothing while there is a pool.
     OwnTree,
-    /// An agent of it began with a variable that is not to be given any more. While it is gone, the run
-    /// does not go on once it is interrupted or has waited for a person. A process at work ends it and
-    /// publishes as ever.
+    /// An agent of it began with a variable that is to be gone, or that is to be empty while the run sends
+    /// it in a header. While that is so, the run does not go on once it is interrupted or has waited for a
+    /// person. A process at work ends it and publishes as ever.
     HoldsVariable,
+    /// An agent of it began with a tool server that it sends a header, and that is to have another address,
+    /// other headers or no place in the file. The run stops as one that holds a variable does, until the
+    /// server is again what it was.
+    HoldsServer,
 }
 
 /// The runs in the way of a change, one at least, each with why it is.

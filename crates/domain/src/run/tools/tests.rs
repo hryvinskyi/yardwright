@@ -2,6 +2,7 @@
 //! and which runs it stops.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::slice::from_ref;
 
 use serde_json::json;
 
@@ -644,6 +645,10 @@ fn an_answer_that_shows_nothing_says_why() {
             ToolsRefusal::RunsAtWork(removed(&["r-1"], &[]).unwrap_err()),
             json!({ "runs_at_work": { "runs": [{ "run": "r-1", "why": "holds_variable" }] } }),
         ),
+        (
+            ToolsRefusal::RunsAtWork(moved().unwrap_err()),
+            json!({ "runs_at_work": { "runs": [{ "run": "r-1", "why": "holds_server" }] } }),
+        ),
     ] {
         assert_eq!(on_the_wire(&Refused(refusal)), json!({ "refused": told }));
     }
@@ -696,27 +701,85 @@ fn held(profile: Option<&str>, names: &[&str]) -> AgentVariables {
     BTreeMap::from([(agent(profile, RunRole::Implementer), names)])
 }
 
+/// What a run holds whose agents began with these `variables` and this server, when there is one.
+fn holds(variables: &AgentVariables, server: Option<&ToolServer>) -> HeldByRun {
+    let agents = variables.iter().map(|(agent, variables)| {
+        let held = HeldByAgent {
+            variables: variables.clone(),
+            servers: server.cloned().into_iter().collect(),
+        };
+        (agent.clone(), held)
+    });
+    agents.collect()
+}
+
+/// A file with these `variables`, none of them empty, and these `servers`.
+fn has(variables: AgentVariables, servers: &[ToolServer]) -> FileGives {
+    FileGives {
+        filled: variables.clone(),
+        variables,
+        servers: servers.to_vec(),
+    }
+}
+
+/// The server `name` at `url` that is sent a header with each of these variables.
+fn docs(name: &str, url: &str, variables: &[&str]) -> ToolServer {
+    let headers = variables.iter().map(|variable| {
+        let header = format!("X-{variable}");
+        (header, (*variable).to_owned())
+    });
+    let address = ServerAddress::parse(url.to_owned(), headers.collect());
+    ToolServer {
+        name: name.parse().unwrap(),
+        is: ServerIs::Address(address.unwrap()),
+    }
+}
+
 fn keys(runs: &[&str]) -> BTreeSet<RunKey> {
     runs.iter().map(|run| run.parse().unwrap()).collect()
+}
+
+/// Why the change from `before` to `after` stops a run that holds this, when it does.
+fn why(holds: &HeldByRun, before: FileGives, after: FileGives) -> Option<WhyInTheWay> {
+    let run: RunKey = "r-1".parse().unwrap();
+    let runs = BTreeMap::from([(run.clone(), holds.clone())]);
+    let made = GivenChange { before, after }.made_despite(&runs, &BTreeSet::new());
+    let stopped = made.err()?;
+    assert_eq!(stopped.all().keys().collect::<Vec<_>>(), [&run]);
+    stopped.all().get(&run).copied()
 }
 
 /// What comes of taking `LOG_LEVEL` from the agent of `fast` beside these `runs`, which hold it, for a
 /// person who named the runs `despite`.
 fn removed(runs: &[&str], despite: &[&str]) -> Result<BTreeSet<RunKey>, RunsInTheWay> {
-    let change = VariablesChange {
-        before: held(Some("fast"), &["LOG_LEVEL"]),
-        after: BTreeMap::new(),
+    let level = held(Some("fast"), &["LOG_LEVEL"]);
+    let change = GivenChange {
+        before: has(level.clone(), &[]),
+        after: FileGives::default(),
     };
     let runs = keys(runs).into_iter();
-    let runs = runs.map(|run| (run, held(Some("fast"), &["LOG_LEVEL"])));
+    let runs = runs.map(|run| (run, holds(&level, None)));
     change.made_despite(&runs.collect(), &keys(despite))
+}
+
+/// What comes of moving the server that the run `r-1` sends a header to another address.
+fn moved() -> Result<BTreeSet<RunKey>, RunsInTheWay> {
+    let began = docs("docs", "https://tools.example.com/mcp", &["KEY"]);
+    let now = docs("docs", "https://other.example.com/mcp", &["KEY"]);
+    let key = held(None, &["KEY"]);
+    let change = GivenChange {
+        before: has(key.clone(), from_ref(&began)),
+        after: has(key.clone(), &[now]),
+    };
+    let runs = BTreeMap::from([("r-1".parse().unwrap(), holds(&key, Some(&began)))]);
+    change.made_despite(&runs, &BTreeSet::new())
 }
 
 #[test]
 fn a_change_stands_in_the_way_of_a_run_whose_agent_loses_a_variable_that_it_began_with() {
     let fast = Some("fast");
     // What the run holds, what the file says before the change and after it, and whether that stops the run.
-    for (holds, before, after, is_in_the_way) in [
+    for (began, before, after, is_in_the_way) in [
         (
             held(fast, &["A"]),
             held(fast, &["A", "B"]),
@@ -756,14 +819,81 @@ fn a_change_stands_in_the_way_of_a_run_whose_agent_loses_a_variable_that_it_bega
             false,
         ),
     ] {
-        let change = VariablesChange { before, after };
-        let run: RunKey = "r-1".parse().unwrap();
-        let runs = BTreeMap::from([(run.clone(), holds)]);
-        let made = change.made_despite(&runs, &BTreeSet::new());
-        let stopped = made.err().map(|runs| runs.all().clone());
-        let named = BTreeMap::from([(run, WhyInTheWay::HoldsVariable)]);
-        assert_eq!(stopped, is_in_the_way.then_some(named), "{change:?}");
+        let case = format!("{before:?} {after:?}");
+        let stopped = why(&holds(&began, None), has(before, &[]), has(after, &[]));
+        let expected = is_in_the_way.then_some(WhyInTheWay::HoldsVariable);
+        assert_eq!(stopped, expected, "{case}");
     }
+}
+
+#[test]
+fn a_change_that_empties_a_variable_stops_the_run_that_sends_it_in_a_header_and_no_other() {
+    let names = || held(None, &["KEY", "LEVEL"]);
+    let server = docs("docs", "https://tools.example.com/mcp", &["KEY"]);
+    let file = |filled: &[&str]| FileGives {
+        variables: names(),
+        filled: held(None, filled),
+        servers: vec![server.clone()],
+    };
+    let sends = holds(&names(), Some(&server));
+    // What the run holds, which variables are not empty before the change and after it, and whether it stops
+    // the run.
+    for (began, before, after, is_in_the_way) in [
+        (&sends, &["KEY", "LEVEL"][..], &["LEVEL"][..], true),
+        (&sends, &["KEY", "LEVEL"], &["KEY"], false),
+        (&sends, &["LEVEL"], &["LEVEL"], false),
+        (&holds(&names(), None), &["KEY", "LEVEL"], &["LEVEL"], false),
+    ] {
+        let stopped = why(began, file(before), file(after));
+        let expected = is_in_the_way.then_some(WhyInTheWay::HoldsVariable);
+        assert_eq!(stopped, expected, "{before:?} {after:?}");
+    }
+}
+
+#[test]
+fn a_change_stops_a_run_when_the_file_no_longer_has_the_address_that_the_run_sends_a_header() {
+    use WhyInTheWay::{HoldsServer, HoldsVariable};
+    const URL: &str = "https://tools.example.com/mcp";
+    const OTHER: &str = "https://other.example.com/mcp";
+    let docs_at = |url, variables: &[&str]| docs("docs", url, variables);
+    let began = docs_at(URL, &["KEY"]);
+    let tracker = ServerProgram::parse("./bin/tracker-tools".to_owned(), vec![]).unwrap();
+    let tracker = ToolServer {
+        name: "tracker".parse().unwrap(),
+        is: ServerIs::Program(tracker),
+    };
+    let key = held(None, &["KEY"]);
+    // The server of the run, those of the file before the change and after it, and why it stops the run.
+    for (server, before, after, expected) in [
+        (
+            &began,
+            &began,
+            vec![docs_at(OTHER, &["KEY"])],
+            Some(HoldsServer),
+        ),
+        (
+            &began,
+            &began,
+            vec![docs_at(URL, &["ID", "KEY"])],
+            Some(HoldsServer),
+        ),
+        (&began, &began, vec![], Some(HoldsServer)),
+        (&began, &began, vec![docs("manual", URL, &["KEY"])], None),
+        // It was at another address before, and the change does not bring it back.
+        (&began, &docs_at(OTHER, &["KEY"]), vec![], None),
+        // Nothing is sent to it.
+        (&docs_at(URL, &[]), &docs_at(URL, &[]), vec![], None),
+        (&tracker, &tracker, vec![], None),
+    ] {
+        let run = holds(&key, Some(server));
+        let before = has(key.clone(), from_ref(before));
+        let stopped = why(&run, before, has(key.clone(), &after));
+        assert_eq!(stopped, expected, "{server:?} {after:?}");
+    }
+    // Of two reasons the variable is told, as nothing goes on without it wherever the server is.
+    let run = holds(&key, Some(&began));
+    let both = why(&run, has(key, &[began]), FileGives::default());
+    assert_eq!(both, Some(HoldsVariable));
 }
 
 #[test]
@@ -776,17 +906,18 @@ fn a_variable_is_taken_away_all_the_same_when_every_run_that_holds_it_was_named(
 /// The runs that a change is in the way of, with why each is. The change takes `LOG_LEVEL` from the agent of
 /// `fast` when it is `taking` it, and gives the file its first key of all this when it `begins`.
 fn stopped(taking: bool, begins: bool, despite: &[&str]) -> Result<BTreeSet<RunKey>, RunsInTheWay> {
-    let level = || held(Some("fast"), &["LOG_LEVEL"]);
+    let level = held(Some("fast"), &["LOG_LEVEL"]);
+    let gives = has(level.clone(), &[]);
     let change = ToolsChange {
-        variables: VariablesChange {
-            before: level(),
-            after: if taking { BTreeMap::new() } else { level() },
+        given: GivenChange {
+            before: gives.clone(),
+            after: if taking { FileGives::default() } else { gives },
         },
         has_first_key: begins,
     };
     let holding = keys(&["r-1", "r-2"]).into_iter();
     let runs = UnfinishedAgents {
-        holding: holding.map(|run| (run, level())).collect(),
+        holding: holding.map(|run| (run, holds(&level, None))).collect(),
         // Nothing written of the last one says what its agents were given.
         led_by_an_older_yw: keys(&["r-2", "r-3"]),
     };

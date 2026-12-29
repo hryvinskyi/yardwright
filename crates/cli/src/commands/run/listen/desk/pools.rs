@@ -12,7 +12,7 @@ use super::super::super::lease::holds;
 use super::super::super::setup::{Beside, PoolAsk, PoolDone, ServerSays, Setups, Told, unusable};
 use super::super::decide::Here;
 use super::Desk;
-use super::setups::ProjectRuns;
+use super::project_runs::ProjectRuns;
 use crate::commands::worktree::machine;
 use crate::context::{Connection, Context};
 use crate::failure::Failure;

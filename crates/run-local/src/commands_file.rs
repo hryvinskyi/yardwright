@@ -19,12 +19,12 @@ use yw_domain::run::copied::CopiedPath;
 use yw_settings_text::{edited, has_windows_ends, sha256_of};
 
 use crate::run_text::{ChangeRefused, Changed, Tables};
-use crate::settings::{CheckCommand, RunFile, RunSettings, SettingsError};
+use crate::settings::{CheckCommand, FileText, RunFile, RunSettings, SettingsError};
 
 /// The commands of a machine with the text they stand in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandsFile {
-    text: String,
+    text: FileText,
     said: BTreeMap<CommandsPart, Said>,
     /// The parts whose key is in the text, whether it says anything or not.
     keys: BTreeSet<CommandsPart>,
@@ -127,14 +127,14 @@ impl CommandsFile {
                 .collect(),
             standing: standing(&settings),
             digest: CommandsDigest::parse(&digest).map_err(|error| form(&error))?,
-            text,
+            text: text.into(),
             said,
         })
     }
 
     /// The text of the run settings.
     pub fn text(&self) -> &str {
-        &self.text
+        self.text.as_str()
     }
 
     /// What tells whether the commands are still these.
@@ -166,8 +166,8 @@ impl CommandsFile {
             self.can_be(*part, wanted)?;
         }
         parts.retain(|part, wanted| !self.says(*part, wanted));
-        let ends_as_on_windows = has_windows_ends(&self.text);
-        let text = edited(&self.text, |document| {
+        let ends_as_on_windows = has_windows_ends(self.text());
+        let text = edited(self.text(), |document| {
             editing::edit(document, &parts, ends_as_on_windows)
         })
         .map_err(ChangeRefused::of_text)?;
@@ -234,7 +234,7 @@ impl CommandsFile {
             keys: &keys,
             within: &[],
         };
-        let rest = |file: &Self| Tables::of(&file.text).map(|tables| tables.without(&changed));
+        let rest = |file: &Self| Tables::of(file.text()).map(|tables| tables.without(&changed));
         parts.iter().all(|(part, wanted)| next.says(*part, wanted))
             && rest(self).is_some_and(|before| rest(next) == Some(before))
     }

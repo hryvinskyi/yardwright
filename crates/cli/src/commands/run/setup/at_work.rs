@@ -6,7 +6,7 @@ use yw_domain::run::commands::UnfinishedRuns;
 use yw_domain::run::setup::{
     FieldRefused, RunSetup, SetupPlace, SetupRefusal, WantedSetup, WorkInTheWay,
 };
-use yw_domain::run::tools::{AgentPlace, AgentVariables, UnfinishedAgents, VariablesChange};
+use yw_domain::run::tools::{AgentPlace, GivenChange, HeldByRun, UnfinishedAgents};
 use yw_run::RunKey;
 use yw_run_local::{CommandsFile, RunSettings, WorktreeMode};
 
@@ -20,8 +20,8 @@ pub(in super::super) struct AtWork {
     pub(in super::super) to_be_described: BTreeSet<RunKey>,
     /// Those that wait with an open pull request that has one.
     pub(in super::super) described: BTreeSet<RunKey>,
-    /// The variables that the agents of each began with. One of which nothing written says that is not here.
-    pub(in super::super) holding: BTreeMap<RunKey, AgentVariables>,
+    /// What the agents of each began with. One of which nothing written says that is not here.
+    pub(in super::super) holding: BTreeMap<RunKey, HeldByRun>,
 }
 
 impl AtWork {
@@ -48,35 +48,44 @@ impl AtWork {
         Ok(())
     }
 
-    /// Whether every run still finds the variables that its agents began with after the `change`, by which
-    /// the setup becomes the `wanted` one.
+    /// Whether every run still finds what its agents began with after the `change`, by which the setup
+    /// becomes the `wanted` one. No such change is one of the tool servers.
     ///
     /// # Errors
     /// The refusal of the field that takes one away, which names the runs that hold it. It names no
     /// variable: the answer goes through the server.
-    pub(super) fn keep_variables(
+    pub(super) fn keep_what_they_hold(
         &self,
-        change: &VariablesChange,
+        change: &GivenChange,
         wanted: &WantedSetup,
     ) -> Result<(), FieldRefused> {
-        let mut by_field: BTreeMap<SetupPlace, AgentVariables> = BTreeMap::new();
-        for (agent, names) in &change.before {
-            let had = by_field.entry(field_of(agent, wanted)).or_default();
-            had.insert(agent.clone(), names.clone());
+        let mut by_field: BTreeMap<SetupPlace, BTreeSet<&AgentPlace>> = BTreeMap::new();
+        for agent in change.before.variables.keys() {
+            let agents = by_field.entry(field_of(agent, wanted)).or_default();
+            agents.insert(agent);
         }
-        for (field, before) in by_field {
-            let after = change.after.clone();
-            let change = VariablesChange { before, after };
-            if let Err(stopped) = change.made_despite(&self.holding, &BTreeSet::new()) {
+        for (field, agents) in by_field {
+            let holding = self.held_by(&agents);
+            if let Err(stopped) = change.made_despite(&holding, &BTreeSet::new()) {
                 let runs: Vec<&str> = stopped.all().keys().map(RunKey::as_str).collect();
                 let why = format!(
-                    "an agent of {} began with a variable that this takes away: take the variable out in “Agent tools…” first, or let the run end",
+                    "an agent of {} began with a variable that this takes away: take the variable out first, in .git/yw/run.toml or in “Agent tools…”, or let the run end",
                     runs.join(", ")
                 );
                 return Err(FieldRefused::new(field, &why));
             }
         }
         Ok(())
+    }
+
+    /// What these `agents` of each run began with.
+    fn held_by(&self, agents: &BTreeSet<&AgentPlace>) -> BTreeMap<RunKey, HeldByRun> {
+        let runs = self.holding.iter().map(|(run, held)| {
+            let held = held.iter().filter(|(agent, _)| agents.contains(agent));
+            let held = held.map(|(agent, held)| (agent.clone(), held.clone()));
+            (run.clone(), held.collect())
+        });
+        runs.collect()
     }
 }
 

@@ -16,7 +16,7 @@ use yw_domain::run::setup::{
     FieldRefused, OfferedProgram, OwnTemplate, ProgramId, RunSetup, SetBase, SetPullRequest,
     SetupAnswer, SetupClosed, SetupDigest, SetupPlace, SetupRefusal, StandingSetup, WantedSetup,
 };
-use yw_domain::run::tools::VariablesChange;
+use yw_domain::run::tools::GivenChange;
 use yw_run::AgentKind;
 use yw_run_local::{
     Catalogue, ChangeRefused, MachineProgram, NotBeside, RunFile, SetupFile, Trees,
@@ -190,11 +190,11 @@ impl Setups {
         self.is_free(file, &next)?;
         self.has_base(file, &next)?;
         runs.go_on(file.setup(), next.setup())?;
-        let variables = VariablesChange {
-            before: file.variables().clone(),
-            after: next.variables().clone(),
+        let given = GivenChange {
+            before: file.gives().clone(),
+            after: next.gives().clone(),
         };
-        runs.keep_variables(&variables, wanted)?;
+        runs.keep_what_they_hold(&given, wanted)?;
         let made = found.made.and(key);
         self.write(file, &next, &made)?;
         let news = format!(

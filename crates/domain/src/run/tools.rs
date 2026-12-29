@@ -20,7 +20,9 @@ use super::machine_want::MachineWant;
 use crate::item::SendingKey;
 use crate::text::{is_sha256, string_value};
 
-pub use in_the_way::{AgentVariables, ToolsChange, UnfinishedAgents, VariablesChange};
+pub use in_the_way::{
+    AgentVariables, FileGives, GivenChange, HeldByAgent, HeldByRun, ToolsChange, UnfinishedAgents,
+};
 pub use place::{
     AgentPlace, RowRefused, ToolsFault, ToolsField, ToolsFieldRefused, ToolsPart, ToolsPlace,
 };

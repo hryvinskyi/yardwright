@@ -81,7 +81,9 @@ impl Rounds<'_> {
             prompt
         };
         let tool_servers = &self.settings.implementer_profile.tool_servers;
-        let tool_servers = match from_checkout(tool_servers, self.trees.checkout()) {
+        let path = self.agents.path();
+        let checkout = self.trees.checkout();
+        let tool_servers = match from_checkout(tool_servers, checkout, path.as_deref()) {
             Ok(tool_servers) => tool_servers,
             Err(error) => return (broken(error.to_string()), Spent::default()),
         };

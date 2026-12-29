@@ -2,8 +2,9 @@
 //! which are other agents for its two roles, and the pipelines.
 
 use std::collections::BTreeMap;
+use std::{iter, mem};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use yw_domain::run::agents::{ProfileName, Profiles};
 use yw_domain::run::setup::{RunRole, TemplateUse};
@@ -32,7 +33,7 @@ pub struct RunFile {
 }
 
 /// The agents of a profile; `None` for a role it leaves as it is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Roles {
     pub(crate) implementer: Option<Role>,
     pub(crate) reviewer: Option<Role>,
@@ -48,7 +49,7 @@ impl Roles {
 }
 
 /// The agent a profile gives a role.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Role {
     /// The program; `None` for the one the role has without the profile.
     pub(crate) program: Option<String>,
@@ -125,11 +126,11 @@ impl RunFile {
         let file: File = toml::from_str(text)
             .map_err(|error| SettingsError::Form(error.message().to_owned()))?;
         let mut table = file.run.ok_or(SettingsError::NoChecks)?;
-        let profiles = std::mem::take(&mut table.profiles);
+        let profiles = mem::take(&mut table.profiles);
         if profiles.len() > Profiles::MAX {
             return Err(SettingsError::ManyProfiles);
         }
-        let servers = tools::servers(std::mem::take(&mut table.tool_servers))?;
+        let servers = tools::servers(mem::take(&mut table.tool_servers))?;
         let mut environments = BTreeMap::new();
         let mut read = |place: AgentPlace, options: ProfileTable| {
             let (options, environment) = options.parse(&place, &servers)?;
@@ -143,7 +144,7 @@ impl RunFile {
         let profiles = profiles.collect::<Result<_, SettingsError>>()?;
         let mut usual = |role, options: &mut ProfileTable| {
             let profile = None;
-            read(AgentPlace { profile, role }, std::mem::take(options))
+            read(AgentPlace { profile, role }, mem::take(options))
         };
         let implementer = usual(RunRole::Implementer, &mut table.implementer_profile)?;
         let reviewer = usual(RunRole::Reviewer, &mut table.reviewer_profile)?;
@@ -220,7 +221,7 @@ impl RunFile {
     /// by the profile of the run, as [`Self::environment`] finds them: a role that a profile leaves has
     /// those of the usual agent.
     pub fn variables(&self) -> AgentVariables {
-        let profiles = std::iter::once(None).chain(self.profiles().map(Some));
+        let profiles = iter::once(None).chain(self.profiles().map(Some));
         profiles
             .flat_map(|profile| {
                 [RunRole::Implementer, RunRole::Reviewer].map(|role| (profile, role))

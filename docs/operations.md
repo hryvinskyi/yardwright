@@ -1119,8 +1119,8 @@ pool](#change-the-worktree-pool-from-the-browser). Everything else is changed in
   that you rename or copy keeps them, one that a profile begins to name gets those that `[run]` gives the same role, as
   far as its program takes them, and they go when the profile stops naming the agent. The form says that they are there,
   and never what they are.
-- **A program that takes no variables or no tool servers** is refused for an agent that has some. Take them out in
-  *Agent tools…* first, or name another program.
+- **A program that takes no variables or no tool servers** is refused for an agent that has some. Take them out first,
+  in `run.toml` or in *Agent tools…*, or name another program.
 - **Another program for `[run]`.** A profile that names a model and no program would ask the new program for that model.
   The form refuses the change at the model of the profile: name its program or another model there first.
 - **For which runs.** Those that begin next, also the ones you start in a terminal. A run at work and an interrupted one
@@ -1139,7 +1139,8 @@ pool](#change-the-worktree-pool-from-the-browser). Everything else is changed in
     changes. Wait until those runs are over, or stop them.
   - An agent or a profile cannot be taken away while an agent of an unfinished run holds a
     [variable](#a-run-that-already-began) that would go with it. The form says so at the agent or the profile, and names
-    the runs. Let them end, or take the variable out in *Agent tools…*, which can save it all the same.
+    the runs. Let them end, or take the variable out first, in `run.toml` or in *Agent tools…*, which can save it all the
+    same.
 
   A run that only waits for you with its open pull request does not keep `describe` on. The form names it, since that run
   cannot be resumed until `describe` is on again.
@@ -1284,12 +1285,17 @@ profile does not name has what the agent of `[run]` has.
 **When a run is in the way**, nothing is written at first. The form names the runs and offers *Save anyway*:
 
 - *An agent of these runs has a variable that this change takes away.* A run at work ends and publishes as ever. One
-  that was interrupted or waits for you does not go on until the variable is back in the file, with any value.
+  that was interrupted or waits for you does not go on until the variable is back in the file, with any value. A
+  variable that such a run sends in a header is in this list also when the change only empties it, and the run goes on
+  once it has a value.
+- *An agent of these runs sends a header to a tool server* that the change removes, or gives another address or other
+  headers. A run at work ends and publishes as ever. One that was interrupted or waits for you does not go on until a
+  server with that address and those headers is back in the file, under any name.
 - *An older yw leads these runs.* A run at work that yw 0.9.0 or older leads cannot read the file once the first
   variable or tool server is in it. When such a run comes to publish, it ends without a pull request, and its work stays
   on its branch.
 
-Another value, one more variable and every change of the tool servers are in the way of no other run.
+Any other value, one more variable, and any other change of the tool servers are in the way of no other run.
 
 | The page says | What it means, and what to do |
 |---|---|
@@ -1623,7 +1629,8 @@ The next run has them. When its agent uses a tool, you see that in the steps of 
 |---|---|
 | `name` of a server | Letters `A` to `Z` and `a` to `z`, digits, `-` and `_`; 40 characters at most, no two `_` in a row and none at the end. No two servers have the same name. |
 | `command` or `url` | Each server has exactly one of them. `arguments` go with a `command`, `headers` with a `url`. |
-| `command` | A program, started without a shell. A name alone is looked for on `PATH`, and a path that does not begin with `/` starts at the main checkout. |
+| `command` | A program, started without a shell. A name alone is looked for in the directories that `PATH` names by a whole path, and a path that does not begin with `/` starts at the main checkout. |
+| `arguments` | Texts, each given to the program as one argument. The relative path of a file in the main checkout [becomes its whole path](#what-a-tool-server-can-do). |
 | `url` | Begins with `http://` or `https://`, and holds no name and no password. Without `https://` the headers are sent unencrypted. |
 | `headers` | The name of each header, and the variable whose whole value is sent in it. A word such as `Bearer` is therefore part of the value. |
 | `environment` | Names of letters, digits and `_`, no digit first, 100 bytes at most. Each value is a text in quotes on one line, and can be empty. |
@@ -1668,9 +1675,19 @@ change your files, use the network, and run `git push`. yw's hooks see what the 
 The agent calls every tool of a server it is given without a question to you. So give an agent only servers you trust,
 and those that only read where that is enough.
 
-A path such as `./bin/tracker-tools` means the file in the main checkout, never the one in the tree of the run, which
-the agent can write over. That holds for `command` alone. The program is started in the tree, so a relative path among
-the `arguments` leads into the tree: write whole paths there.
+The program is started in the tree of the run, where the agent can write over every file. So yw gives it whole paths,
+each time it starts the agent:
+
+| In the file | What is started |
+|---|---|
+| `command = "./bin/tracker-tools"` | The file of the main checkout. |
+| `command = "sh"` | The program of that name in the first directory that has it, of those that `PATH` names by a whole path. A relative or empty part of `PATH`, such as `./bin`, leads into the tree and is passed over. |
+| `arguments = ["tools/server.sh"]` | The file of the main checkout, when it has one there. The argument needs a `/` or a `.` in it to be taken for a path. |
+
+Any other argument is given to the program as you wrote it, and what it then reads by a relative path comes from the
+tree: a plain word such as `serve`, a directory such as `.` or `docs`, a path inside an option such as
+`--config=tools/server.json`, and a file that the main checkout does not have. What a file of the checkout loads by
+itself is not looked at either. Write whole paths wherever the program is to read a file that the agent must not write.
 
 #### Where the values are kept
 
@@ -1697,23 +1714,38 @@ on, and a run at work not before then.
 
 When you remove a variable, a run at work ends and publishes as ever. One that was interrupted or waits for you does not
 go on until the variable is back in `environment`, with any value; only one that a header is sent with cannot be empty.
+
+A header goes only to the address that the file names for it. When you change the `url` or the `headers` of a server, or
+remove the server, a run that was interrupted or waits for you, and that sends it a header, does not go on until the file
+has a server with the old address and headers again, under any name. So a new token never reaches the old address. A
+server that is a program, or that is sent no header, can change or go: the run keeps the one it began with.
+
 The work of the run stays as it is meanwhile. To give up such a run, stop it with `yw run stop <run>`.
+
+A run that is just starting reads the file once more before it begins. When it lacks something of this by then, the run
+does not begin, and answers `run_policy_changed`: start it again.
 
 `variables` under `[run]` is another setting: a change of that list, also of one name more for a header, stops [every
 unfinished run](#follow-the-checks-on-the-pull-request) from publishing or going on. Make it when no run is under way.
 
 #### When an agent does not get them
 
-`yw run preflight` says that something is wrong, and `yw --json run preflight` adds a code for each agent. The whole
-sentence comes from `yw run <item>`, which does not start then, and from `yw run listen`. When the file cannot be used,
-`yw run pipelines` prints the sentence too, and starts nothing.
+`yw run preflight` and `yw doctor` say what is wrong and start nothing: the reason stands under the line it is about, in
+the words that `yw run <item>` and `yw run listen` would use. With `--json` it is in `why`, beside `status` and `code`.
+When an agent has more than one fault, the options that its program does not take are told first.
 
 | What you see | What it is | What to do |
 |---|---|---|
-| `Run settings blocked (invalid_run_settings)` | The file breaks a rule. | Run `yw run pipelines`: it names the key, as in *run.implementer_profile: tool_servers names 'trackr': there is no tool server of this name*. |
-| The `implementer` is `(blocked)`, with the code `header_variable_missing`. A run says *The header Authorization of the tool server docs is sent with what the variable DOCS_AUTHORIZATION holds, and its agent has none or an empty one* | Nothing would be sent in the header. | Export the variable in this terminal and name it in `variables`, or set it in `environment`. An empty value in `environment` wins over the terminal: remove it. |
-| An agent is `(blocked)`, with the code `invalid_profile_options`. A run says *environment is unsupported by the selected program*, or the same of `tool_servers` | The program takes no variables or no tool servers. | Remove the key from the profile the message names, or choose another program there. |
+| `Run settings blocked (invalid_run_settings)` | The file breaks a rule. | Read the line under it. It names the key, as in *run.implementer_profile: tool_servers names 'trackr': there is no tool server of this name*. |
+| An `implementer` is `(blocked, header_variable_missing)`, and under it stands *Nothing would be sent in the header Authorization of the tool server docs*, and why: | Nothing is sent without a value. | See the next three rows. |
+| *the variable DOCS_AUTHORIZATION in environment of run.implementer_profile is empty* | An empty value in `environment` wins over the terminal. | Write the value there. For a run that has not begun, you can also remove the variable there, export it in the terminal and name it in `variables`. |
+| *variables of run.toml names DOCS_AUTHORIZATION, and the terminal that yw was started in has none or an empty one* | The variable was not exported before yw started. | Export it in that terminal, and start `yw run` or `yw run listen` again. |
+| *its agent has no variable of the name that stands there* | What stands in `headers` is named neither in `environment` nor in `variables`. It is not repeated, as it can be the secret itself, typed in the place of a name. | Write the name of a variable into `headers`, and name that variable in one of the two. |
+| An agent is `(blocked, invalid_profile_options)`, and under it stands *environment is unsupported by the selected program*, or the same of `tool_servers` | The program takes no variables or no tool servers. | Remove the key from the profile the message names, or choose another program there. |
 | *The run began with the variable LOG_LEVEL for its agent, and run.implementer_profile of run.toml does not have it any more; put it back there.* | The variable was removed after the run began. | Put it back into the table that is named, with any value, and resume the run. |
+| *The run began with the tool server docs, which it sends a header, and run.toml has no server with the same address and headers any more; put them back there.* | The address or the headers of the server were changed after the run began, or it was removed. | Put a server with the old `url` and `headers` back, under any name, and resume the run. Or stop the run. |
+| A run failed with *the tool server tracker cannot be started: no directory that PATH names by its whole path has its program* | `PATH` has a relative or empty part, and yw starts no program that only the tree of the run could have. | Take that part out of `PATH` in the terminal in which you start yw, or put the program into a directory that `PATH` names by a whole path. For a new run you can write the whole path into `command`. |
+| A run failed with *the tool server tracker cannot be started: the whole path of its program or of a file among its arguments cannot be used* | The path of the checkout, or of a directory of `PATH`, has `${` or a character that is no text. | Work in a checkout at another path. |
 | In the steps of the run, *Connect the tool server tracker* failed: *The tool server did not connect. The agent works on without its tools.* | For example, the program did not start, the address did not answer, or it refused the header. yw does not tell the reason, since that can hold a password. The run goes on. | Start the program by hand with the same arguments, or call the address. Put it right, and stop the run if it cannot do without the tools. |
 | The agent does not use a tool, and no step says that its server failed | The server may still have been connecting when the agent began: that is not told. | See what the [agent's program](hosts.md#running-a-host-unattended) does with a server that is slow to start. |
 
@@ -1975,8 +2007,8 @@ those of the start. While other runs work, you can change:
 - `[run.ci]` and the limits of a run;
 - `pipeline` and `[[run.pipelines]]`;
 - both agents with their profiles, `[[run.tool_servers]]`, and `[run.profiles]`: a run whose profile you deleted goes on
-  with its agents. Only a variable that `environment` gave one of them has to
-  [stay in the file](#a-run-that-already-began);
+  with its agents. Only a variable that `environment` gave one of them, and the address and the headers of a tool server
+  that is sent a header, have to [stay in the file](#a-run-that-already-began);
 - `base`, `branch_prefix`, `[run.pull_request]` and the text of `pull_request.md`;
 - `copy` and `[[run.clean_up]]`;
 - `describe`, to turn it on.

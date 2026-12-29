@@ -80,39 +80,88 @@ fn a_variable_that_the_file_has_no_more_is_told_by_the_table_it_was_in() {
     }
 }
 
+/// A file that gives the agent at work these variables and the server `docs`, which is at `url` and is sent
+/// what stands in the place of a variable, `sent`. The terminal's variables `passed_on` go to every command.
+fn with_docs(url: &str, sent: &str, environment: &str, passed_on: &str) -> RunFile {
+    file(&format!(
+        "variables = [{passed_on}]\n\
+         [[run.tool_servers]]\nname = \"docs\"\nurl = \"{url}\"\n\
+         headers = {{ Authorization = \"{sent}\" }}\n\
+         [run.implementer_profile]\ntool_servers = [\"docs\"]\n\
+         environment = {{ {environment} }}"
+    ))
+}
+
+const URL: &str = "https://tools.example.com/mcp";
+
 #[test]
 fn a_header_is_filled_by_what_the_person_gave_the_agent_or_had_passed_on_and_by_nothing_else() {
-    // The environment of the agent, the variables passed on, what the terminal has, and whether there
-    // is something to send.
+    const IN_TABLE: Option<&[&str]> = Some(&["DOCS_KEY", "environment of run.implementer_profile"]);
+    const IN_TERMINAL: Option<&[&str]> = Some(&["DOCS_KEY", "export"]);
+    // The environment of the agent, the variables passed on, what the terminal has, and what the person
+    // is told when there is nothing to send: the way that helps where the variable is named.
     let rows = [
-        ("DOCS_KEY = \"k\"", "", None, true),
-        ("DOCS_KEY = \"\"", "'DOCS_KEY'", Some("k"), false),
-        ("", "'DOCS_KEY'", Some("k"), true),
-        ("", "'DOCS_KEY'", Some(""), false),
-        ("", "'DOCS_KEY'", None, false),
+        ("DOCS_KEY = \"k\"", "", None, None),
+        ("DOCS_KEY = \"\"", "'DOCS_KEY'", Some("k"), IN_TABLE),
+        ("", "'DOCS_KEY'", Some("k"), None),
+        ("", "'DOCS_KEY'", Some(""), IN_TERMINAL),
+        ("", "'DOCS_KEY'", None, IN_TERMINAL),
         // The program may get it for itself, and an address would get the key of the program.
-        ("", "", Some("k"), false),
+        (
+            "",
+            "",
+            Some("k"),
+            Some(
+                &[
+                    "environment of run.implementer_profile",
+                    "variables of run.toml",
+                ][..],
+            ),
+        ),
     ];
-    for (environment, passed_on, terminal, is_filled) in rows {
-        let file = file(&format!(
-            "variables = [{passed_on}]\n\
-             [[run.tool_servers]]\nname = \"docs\"\nurl = \"https://tools.example.com/mcp\"\n\
-             headers = {{ Authorization = \"DOCS_KEY\" }}\n\
-             [run.implementer_profile]\ntool_servers = [\"docs\"]\n\
-             environment = {{ {environment} }}"
-        ));
+    for (environment, passed_on, terminal, told) in rows {
+        let file = with_docs(URL, "DOCS_KEY", environment, passed_on);
         let own = |name: &str| terminal.filter(|_| name == "DOCS_KEY").map(OsString::from);
         let settings = &file.settings;
         let terminal = Environment::new(&own, &settings.variables);
         let given = AgentEnvironments::now(&file, settings, true, &terminal);
-        let case = format!("{environment:?} {passed_on:?}");
-        match given {
-            Ok(_) => assert!(is_filled, "{case}"),
-            Err(NotGiven::Header { variable, .. }) => {
-                assert!(!is_filled, "{case}");
-                assert_eq!(variable.as_str(), "DOCS_KEY");
-            }
-            Err(NotGiven::Gone { .. }) => panic!("{case}: the file has it"),
+        let why = given.err().map(|why| why.to_string());
+        let case = format!("{environment:?} {passed_on:?}: {why:?}");
+        assert_eq!(why.is_some(), told.is_some(), "{case}");
+        let parts = told
+            .into_iter()
+            .flat_map(|told| ["Authorization", "docs"].iter().chain(told));
+        for part in parts {
+            assert!(
+                why.as_ref().is_some_and(|why| why.contains(part)),
+                "{part}: {case}"
+            );
         }
     }
+}
+
+#[test]
+fn a_secret_that_was_typed_in_the_place_of_a_variable_is_not_repeated() {
+    let file = with_docs(URL, "ghp_abc123", "", "");
+    let terminal = Environment::new(&silent, &[]);
+    let given = AgentEnvironments::now(&file, &file.settings, true, &terminal);
+    let why = given.unwrap_err();
+    let told = format!("{why} {why:?}");
+    assert!(told.contains("Authorization"), "{told}");
+    assert!(!told.contains("ghp_abc123"), "{told}");
+}
+
+#[test]
+fn what_a_header_holds_now_is_not_sent_to_the_address_that_the_file_had_before() {
+    let settings = began(&with_docs(URL, "DOCS_KEY", "DOCS_KEY = \"old\"", ""), None);
+    let moved = with_docs(
+        "https://other.example.com/mcp",
+        "DOCS_KEY",
+        "DOCS_KEY = \"new\"",
+        "",
+    );
+    let terminal = Environment::new(&silent, &[]);
+    let given = AgentEnvironments::now(&moved, &settings, true, &terminal);
+    let why = given.unwrap_err().to_string();
+    assert!(why.contains("the tool server docs"), "{why}");
 }

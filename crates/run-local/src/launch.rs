@@ -114,6 +114,11 @@ impl<'a> Agents<'a> {
         }
     }
 
+    /// Where an agent looks for the programs it starts: no agent is given a path of its own.
+    pub(crate) fn path(&self) -> Option<OsString> {
+        (self.environment.operator())("PATH")
+    }
+
     /// Tells `sink` every step of the agents while they work.
     #[must_use]
     pub fn telling(mut self, sink: &'a dyn StepSink) -> Self {

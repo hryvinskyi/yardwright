@@ -85,12 +85,14 @@ fn holding(root: &Path, dir: &Path, text: &str, found: &mut Vec<String>) {
 #[test]
 fn what_a_variable_holds_is_found_with_its_agent_and_in_the_settings_and_nowhere_else() {
     let lab = given(lab(true));
+    let reviewer = "[run.reviewer_profile]\nenvironment = { LOG_LEVEL = \"info-7731\" }";
+    configured(&lab, reviewer);
     let item = lab.item(301, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
     let printed = [text(&ran.stdout), text(&ran.stderr)].concat();
     assert!(printed.contains("waits for you on acme/api#"), "{printed}");
     assert_eq!(level(&lab, "implement", 1), VALUE);
-    assert_eq!(level(&lab, "review", 1), "none");
+    assert_eq!(level(&lab, "review", 1), "info-7731");
 
     assert!(!printed.contains(VALUE), "{printed}");
     let mut found = Vec::new();
@@ -101,6 +103,24 @@ fn what_a_variable_holds_is_found_with_its_agent_and_in_the_settings_and_nowhere
     assert!(requests.iter().any(|request| request.contains(&item)));
     let telling = requests.iter().find(|request| request.contains(VALUE));
     assert_eq!(telling, None);
+}
+
+#[test]
+fn a_run_begins_with_what_its_variable_holds_when_it_is_written_down() {
+    let lab = given(lab(true));
+    // It asks git where its pull request goes once it has read the settings, and before it is written down.
+    let later = lab.bin.join("later");
+    fs::write(&later, with(&lab, GIVEN).replace(VALUE, "warn")).unwrap();
+    let changes = format!(
+        "if [ \"$3 $4\" = 'remote get-url' ] && [ -f '{0}' ]; then mv '{0}' '{1}'; fi\n",
+        later.display(),
+        lab.api.join(".git/yw/run.toml").display()
+    );
+    before_git(&lab, &changes);
+    let item = lab.item(308, "Skip refunds of zero");
+    succeeds(&lab, &["run", &item]);
+    assert!(!later.exists());
+    assert_eq!(level(&lab, "implement", 1), "warn");
 }
 
 #[test]

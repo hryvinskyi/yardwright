@@ -2,9 +2,8 @@
 //! machine as the settings have it, and what may be told elsewhere when one cannot.
 
 use std::collections::BTreeMap;
+use std::env::split_paths;
 use std::ffi::{OsStr, OsString};
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use yw_client::git_dirs::GitDirs;
@@ -13,7 +12,7 @@ use yw_domain::run::agents::ProfileName;
 use yw_run::{AgentIsolation, AgentIsolationError, AgentProgram, ProfileError};
 use yw_run_local::{
     AgentEnvironments, Environment, NotGiven, ProgramError, Programs, RunFile, RunSettings,
-    choose_explicit,
+    choose_explicit, program_in,
 };
 
 use crate::context::Context;
@@ -40,7 +39,7 @@ pub(super) enum Unusable {
         program: &'static str,
         error: AgentIsolationError,
     },
-    /// An agent lacks a variable.
+    /// An agent lacks a variable, or the address that one is sent to.
     Given(NotGiven),
 }
 
@@ -71,6 +70,9 @@ impl Unusable {
             Self::Given(NotGiven::Gone { .. }) => {
                 "A variable of the run's agent is not in the run settings any more.".to_owned()
             }
+            Self::Given(NotGiven::Server { server }) => format!(
+                "The address and the headers that the tool server {server} had when the run began are not in the run settings any more."
+            ),
             Self::Given(NotGiven::Header { server, .. }) => format!(
                 "Nothing would be sent in a header of the tool server {server}: its variable is not set there, or is empty."
             ),
@@ -136,7 +138,7 @@ impl Proofs {
 /// What the variables hold by `file` that a run by `settings`, `reviewed` or not, gives its agents.
 ///
 /// # Errors
-/// [`Unusable::Given`] when one of them lacks a variable.
+/// [`Unusable::Given`] when one of them lacks something of it.
 pub(super) fn environments(
     file: &RunFile,
     settings: &RunSettings,
@@ -229,12 +231,7 @@ pub(super) fn select(
 
 /// Whether `command` can be started from a directory of `path`.
 pub(super) fn executable(path: Option<&OsStr>, command: &str) -> bool {
-    path.is_some_and(|path| {
-        std::env::split_paths(path).any(|dir| {
-            fs::metadata(dir.join(command))
-                .is_ok_and(|entry| entry.is_file() && entry.permissions().mode() & 0o111 != 0)
-        })
-    })
+    path.is_some_and(|path| program_in(split_paths(path), command).is_some())
 }
 
 /// How `program` is kept apart from the person's own setup, proven now; nothing for one that needs
@@ -274,6 +271,8 @@ pub(super) fn run_variable(
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
 

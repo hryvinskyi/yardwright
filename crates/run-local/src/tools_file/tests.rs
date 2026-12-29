@@ -1,3 +1,5 @@
+use std::iter;
+
 use serde_json::{Value, json};
 
 use yw_domain::run::pipeline::MachinePipelines;
@@ -195,8 +197,6 @@ fn a_page_is_told_the_servers_and_what_every_agent_that_the_file_names_is_given(
         "made": [],
     });
     assert_eq!(told(&file), expected);
-    let printed = format!("{file:?}");
-    assert!(printed.contains("LOG_LEVEL") && !printed.contains("trace"));
 }
 
 #[test]
@@ -240,12 +240,14 @@ fn what_is_beyond_the_bounds_of_the_form_is_shown_and_changed_in_the_file_alone(
     let many: String = (0..=bounds::MAX_SERVERS).map(name).collect();
     let many = read(&holding(["debug".to_owned()].into_iter(), &many));
     assert_eq!(shown(&many), (true, false, false));
-    let short = std::iter::repeat_n(String::new(), bounds::MAX_VARIABLES + 1);
+    let short = iter::repeat_n(String::new(), bounds::MAX_VARIABLES + 1);
     let short = read(&holding(short, TRACKER));
     assert_eq!(shown(&short), (false, true, false));
     // Every value is short enough by itself, and all of them are too much for one answer.
     let full = || "x".repeat(bounds::MAX_VALUE_BYTES);
-    let all = std::iter::repeat_n(full(), bounds::MAX_BYTES / bounds::MAX_VALUE_BYTES + 1);
+    let all = iter::repeat_n(full(), bounds::MAX_BYTES / bounds::MAX_VALUE_BYTES + 1);
+    let no_servers = read(&holding(all.clone(), ""));
+    assert_eq!(shown(&no_servers), (false, true, false));
     let all = read(&holding(all, TRACKER));
     assert_eq!(shown(&all), (true, true, false));
 
@@ -254,16 +256,25 @@ fn what_is_beyond_the_bounds_of_the_form_is_shown_and_changed_in_the_file_alone(
         &variables(&[(Some(0), "V0", "")]),
         &Value::Null,
     )]);
-    for (file, wanted, place) in [
-        (&many, servers(&[]), json!({"part": "servers"})),
+    let tracker = program(None, "tracker", "./bin/t", &[]);
+    for (file, wanted, place, why) in [
+        (&many, servers(&[]), json!({"part": "servers"}), "in_file"),
         (
             &short,
             value,
             json!({"part": "agents", "row": 0, "field": "variable"}),
+            "in_file",
         ),
-        (&all, servers(&[]), json!({"part": "servers"})),
+        (&all, servers(&[]), json!({"part": "servers"}), "in_file"),
+        // The list is shown as it is empty, and the first server in it would be shown no more.
+        (
+            &no_servers,
+            servers(&[tracker]),
+            json!({"part": "form"}),
+            "large",
+        ),
     ] {
-        assert_eq!(refused(file, &wanted), (place, json!("in_file")));
+        assert_eq!(refused(file, &wanted), (place, json!(why)));
     }
     // What is shown is changed beside it.
     let other = variables(&[(Some(0), "V0", "trace")]);
@@ -444,6 +455,32 @@ Authorization = \"DOCS_KEY\" # of the team
 name = \"tracker\"
 command = \"./bin/tracker-tools\"
 ";
+    let sparse = "\
+[[run.tool_servers]]
+name = \"docs\"
+url = \"https://docs.example.com/mcp\"
+headers = {} # public, needs none
+
+[[run.tool_servers]]
+name = \"mail\"
+command = \"./bin/mail-tools\"
+arguments = [] # it needs none
+
+[[run.tool_servers]]
+name = \"search\"
+command = \"./bin/search\"
+arguments = [\"serve\" , \"--quiet\" ]
+
+[[run.tool_servers]]
+name = \"tracker\"
+command = \"./bin/tracker-tools\"
+arguments = [\"--quiet\" , \"--all\" ]
+
+[[run.tool_servers]]
+name = \"status\"
+url = \"https://docs.example.com/mcp\"
+headers = {} # open to all
+";
     let docs = |was| address(was, "docs", &[("Authorization", "DOCS_KEY")]);
     let tracker = |was| program(was, "tracker", "./bin/tracker-tools", &[]);
     let (first, second) = headed.split_once("\n[[").unwrap();
@@ -486,6 +523,20 @@ command = \"./bin/tracker-tools\"
             "tool_servers = [\n    { name = \"tracker\", command = \"./bin/tracker-tools\", arguments = [\"--quiet\"] }, # the old one\n]\n".to_owned(),
             servers(&[docs(None), tracker(Some(0))]),
             "tool_servers = [\n    { name = \"docs\", url = \"https://docs.example.com/mcp\", headers = { Authorization = \"DOCS_KEY\" } },\n    { name = \"tracker\", command = \"./bin/tracker-tools\" }, # the old one\n]\n".to_owned(),
+        ),
+        // Of two servers one word each is another, and what says nothing or is spaced oddly stays.
+        (
+            sparse.to_owned(),
+            servers(&[
+                address(Some(0), "docs", &[]),
+                program(Some(1), "mail", "./bin/mail-tools", &[]),
+                program(Some(2), "search", "./bin/search", &["serve", "--quiet"]),
+                program(Some(3), "tracker", "./bin/other-tools", &["--quiet", "--all"]),
+                address(Some(4), "health", &[]),
+            ]),
+            sparse
+                .replace("./bin/tracker-tools", "./bin/other-tools")
+                .replace("status", "health"),
         ),
         // The profile gives the role an agent of which nothing is named, and not the usual one.
         (

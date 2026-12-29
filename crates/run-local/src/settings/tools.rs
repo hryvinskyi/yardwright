@@ -1,17 +1,25 @@
-//! What the file gives agents beside their work: environment variables, and tool servers.
+//! The tool servers that the file describes and gives agents, and why agents cannot be given what it says.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use thiserror::Error;
 
 use yw_domain::run::setup::RunRole;
 use yw_domain::run::tools::{
     AgentVariable, ServerAddress, ServerIs, ServerProgram, ToolServer, ToolServerName, ToolsFault,
-    ToolsField, VariableValue,
+    ToolsField,
 };
 
-/// Why agents cannot be given what the file says. What a variable was to hold is never in it.
+// What is to stand under the keys of a server.
+const TEXT: &str = "a text in quotes";
+const TEXTS: &str = "a list of texts in quotes";
+const HEADERS: &str =
+    "a table that names a variable for each header, like { Authorization = \"DOCS_KEY\" }";
+
+/// Why agents cannot be given what the file says. What can be a password is never in it: what a variable
+/// was to hold, and what a server is reached or started with.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ToolsError {
     /// The variables of an agent are no table.
@@ -75,6 +83,16 @@ pub enum ToolsError {
     /// Two servers have one name.
     #[error("run.tool_servers: two servers are named '{0}'")]
     SameServer(ToolServerName),
+    /// Something of a server is not of the kind that it has to be.
+    #[error("run.tool_servers: {key} of the server '{server}' is to be {kind}")]
+    Kind {
+        /// The server.
+        server: ToolServerName,
+        /// The key.
+        key: &'static str,
+        /// What is to stand under it.
+        kind: &'static str,
+    },
     /// A server is to be reached in two ways, or in none.
     #[error("run.tool_servers: the server '{0}' has either a command or a url, and not both")]
     HowReached(ToolServerName),
@@ -96,98 +114,16 @@ pub enum ToolsError {
     },
 }
 
-/// The environment variables that the file gives an agent, with what they hold. A value can be a
-/// password: this is not serialized, and what is printed of it hides the values.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct AgentEnvironment(BTreeMap<AgentVariable, VariableValue>);
-
-impl AgentEnvironment {
-    /// What the table `agent` says of the variables of its agent.
-    ///
-    /// # Errors
-    /// [`ToolsError`] naming the table and the variable, and never what it was to hold.
-    pub(super) fn read(agent: &str, said: Option<toml::Value>) -> Result<Self, ToolsError> {
-        let variables = match said {
-            None => return Ok(Self::default()),
-            Some(toml::Value::Table(variables)) => variables,
-            Some(_) => {
-                let agent = agent.to_owned();
-                return Err(ToolsError::NoTable { agent });
-            }
-        };
-        let variables = variables.into_iter().map(|(name, value)| {
-            let agent = || agent.to_owned();
-            let variable = match AgentVariable::parse(&name) {
-                Ok(variable) => variable,
-                Err(why) => {
-                    return Err(ToolsError::Variable {
-                        agent: agent(),
-                        variable: name,
-                        why,
-                    });
-                }
-            };
-            let Some(text) = value.as_str() else {
-                return Err(ToolsError::NoText {
-                    agent: agent(),
-                    variable,
-                });
-            };
-            match VariableValue::parse(text) {
-                Ok(value) => Ok((variable, value)),
-                Err(why) => Err(ToolsError::Value {
-                    agent: agent(),
-                    variable,
-                    why,
-                }),
-            }
-        });
-        Ok(Self(variables.collect::<Result<_, _>>()?))
-    }
-
-    /// The names of the variables.
-    pub(crate) fn names(&self) -> impl Iterator<Item = &AgentVariable> {
-        self.0.keys()
-    }
-
-    /// The variables with what they hold.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (&AgentVariable, &VariableValue)> {
-        self.0.iter()
-    }
-
-    /// Those of the variables that `names` names.
-    ///
-    /// # Errors
-    /// The first of the names that is not among the variables.
-    pub(crate) fn only(&self, names: &BTreeSet<AgentVariable>) -> Result<Self, AgentVariable> {
-        let named = names.iter().map(|name| {
-            let value = self.0.get(name).ok_or_else(|| name.clone())?;
-            Ok((name.clone(), value.clone()))
-        });
-        named.collect::<Result<_, _>>().map(Self)
-    }
-
-    /// What the `variable` holds; `None` when the agent is not given it.
-    pub fn value(&self, variable: &AgentVariable) -> Option<&VariableValue> {
-        self.0.get(variable)
-    }
-}
-
-impl FromIterator<(AgentVariable, VariableValue)> for AgentEnvironment {
-    fn from_iter<I: IntoIterator<Item = (AgentVariable, VariableValue)>>(variables: I) -> Self {
-        Self(variables.into_iter().collect())
-    }
-}
-
-/// The table of a tool server.
+/// The table of a tool server. All but its name is read apart, as the library's own words of a value of the
+/// wrong type repeat it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ServerTable {
     name: String,
-    command: Option<String>,
-    arguments: Option<Vec<String>>,
-    url: Option<String>,
-    headers: Option<BTreeMap<String, String>>,
+    command: Option<toml::Value>,
+    arguments: Option<toml::Value>,
+    url: Option<toml::Value>,
+    headers: Option<toml::Value>,
 }
 
 impl ServerTable {
@@ -199,19 +135,40 @@ impl ServerTable {
                 return Err(ToolsError::ServerName { name, why });
             }
         };
-        let is = match (self.command, self.url) {
-            (Some(_), None) if self.headers.is_some() => return Err(ToolsError::Headers(name)),
-            (None, Some(_)) if self.arguments.is_some() => return Err(ToolsError::Arguments(name)),
+        let command = read(&name, "command", TEXT, self.command)?;
+        let arguments = read(&name, "arguments", TEXTS, self.arguments)?;
+        let url = read(&name, "url", TEXT, self.url)?;
+        let headers: Option<BTreeMap<_, _>> = read(&name, "headers", HEADERS, self.headers)?;
+        let is = match (command, url) {
+            (Some(_), None) if headers.is_some() => return Err(ToolsError::Headers(name)),
+            (None, Some(_)) if arguments.is_some() => return Err(ToolsError::Arguments(name)),
             (Some(command), None) => {
-                program(&name, command, self.arguments.unwrap_or_default()).map(ServerIs::Program)
+                program(&name, command, arguments.unwrap_or_default()).map(ServerIs::Program)
             }
             (None, Some(url)) => {
-                address(&name, url, self.headers.unwrap_or_default()).map(ServerIs::Address)
+                address(&name, url, headers.unwrap_or_default()).map(ServerIs::Address)
             }
             (Some(_), Some(_)) | (None, None) => return Err(ToolsError::HowReached(name)),
         };
         Ok(ToolServer { is: is?, name })
     }
+}
+
+/// What is `said` under the `key` of a `server`, where that is of the `kind` that `T` is.
+fn read<T: DeserializeOwned>(
+    server: &ToolServerName,
+    key: &'static str,
+    kind: &'static str,
+    said: Option<toml::Value>,
+) -> Result<Option<T>, ToolsError> {
+    let said = said.map(|said| {
+        said.try_into().map_err(|_| ToolsError::Kind {
+            server: server.clone(),
+            key,
+            kind,
+        })
+    });
+    said.transpose()
 }
 
 fn program(

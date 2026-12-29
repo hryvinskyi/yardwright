@@ -243,3 +243,20 @@ pub struct ToolServer {
     /// How it is reached.
     pub is: ServerIs,
 }
+
+impl ToolServer {
+    /// What is sent to it with every request; nothing to a program.
+    pub fn headers(&self) -> &[ServerHeader] {
+        match &self.is {
+            ServerIs::Program(_) => &[],
+            ServerIs::Address(address) => address.headers(),
+        }
+    }
+
+    /// Whether what its headers hold by a file may go to its address by that file: one of the `servers`
+    /// there, whatever it is called, has the same address and the same headers. Nothing is asked of a
+    /// server that is sent no header.
+    pub fn keeps_its_address_in(&self, servers: &[Self]) -> bool {
+        self.headers().is_empty() || servers.iter().any(|server| server.is == self.is)
+    }
+}

@@ -11,8 +11,7 @@ use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::Pipeline;
 use yw_run_local::{
-    AgentEnvironments, GhForge, NotBeside, PipelineChoice, Pipelines, Programs, RunFile,
-    RunSettings, TreeError, Trees,
+    GhForge, NotBeside, PipelineChoice, Pipelines, Programs, RunFile, RunSettings, TreeError, Trees,
 };
 
 use super::super::agents::{Proofs, Unusable, environments, programs};
@@ -46,7 +45,6 @@ pub(in crate::commands::run) fn checkout_here(
 pub(super) struct Means {
     pub(super) checkout: PathBuf,
     pub(super) settings: RunSettings,
-    pub(super) environments: AgentEnvironments,
     pub(super) destination: Destination,
     pub(super) follows: Follows,
 }
@@ -85,8 +83,9 @@ impl Means {
         let mut settings = chosen(&file, profile)?;
         settings.own_template = own_template;
         require_pool(&dirs, settings.worktree)?;
-        // Whether its pipeline has a review is not known yet.
-        let environments = environments(&file, &settings, true, ctx)?;
+        // What the agents are given is read anew when the run begins. Whether its pipeline has a review is
+        // not known yet.
+        environments(&file, &settings, true, ctx)?;
         let descriptions = Descriptions::of(&dirs);
         let follows = match pipelines.choice(pipeline) {
             PipelineChoice::Known(name) => {
@@ -117,7 +116,6 @@ impl Means {
         Ok(Self {
             checkout,
             settings,
-            environments,
             destination,
             follows,
         })

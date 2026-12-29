@@ -1,10 +1,12 @@
-//! What a person has the agents of a run given of environment variables, read from the run file as it is
-//! at that moment.
+//! What a person has the agents of a run given, read from the run file as it is at that moment, and what a
+//! run that began holds of it.
 
 use thiserror::Error;
 
 use yw_domain::run::setup::RunRole;
-use yw_domain::run::tools::{AgentVariable, ServerIs, ToolServer, ToolServerName, VariableName};
+use yw_domain::run::tools::{
+    AgentVariable, FileGives, HeldByAgent, HeldByRun, ToolServer, ToolServerName, VariableName,
+};
 
 use crate::environment::Environment;
 use crate::settings::{AgentEnvironment, RunFile, RunSettings};
@@ -32,19 +34,58 @@ pub enum NotGiven {
         /// The variable.
         variable: AgentVariable,
     },
-    /// Nothing would be sent in a header of a tool server.
+    /// The file does not have the address any more that a header is sent to. What the header holds is read
+    /// anew, and may be meant for another address by now.
     #[error(
-        "the header {header} of the tool server {server} is sent with what the variable {variable} \
-         holds, and its agent has none or an empty one; set it in the environment of the agent, or \
-         name it in variables of run.toml and export it"
+        "the run began with the tool server {server}, which it sends a header, and run.toml has no server \
+         with the same address and headers any more; put them back there"
     )]
+    Server {
+        /// The server, as it was called.
+        server: ToolServerName,
+    },
+    /// Nothing would be sent in a header of a tool server.
+    #[error("nothing would be sent in the header {header} of the tool server {server}: {why}")]
     Header {
         /// The server.
         server: ToolServerName,
         /// The header.
         header: String,
-        /// The variable that is to hold its value.
+        /// Why not.
+        why: NoValue,
+    },
+}
+
+/// Why there is nothing to send in a header, with the way that helps a run which has begun too: it goes on
+/// with the names of the variables it began with.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum NoValue {
+    /// The person gave the agent the variable, and it is empty.
+    #[error("the variable {variable} in environment of {table} is empty; write its value there")]
+    Empty {
+        /// The table of the agent.
+        table: String,
+        /// The variable.
+        variable: AgentVariable,
+    },
+    /// The variable is passed on from the terminal, which has none or an empty one.
+    #[error(
+        "variables of run.toml names {variable}, and the terminal that yw was started in has none or an \
+         empty one; export it there and start yw again"
+    )]
+    NotExported {
+        /// The variable.
         variable: VariableName,
+    },
+    /// The agent has no variable of the name that stands there. That can be the secret itself, typed in the
+    /// place of a name, so it is not repeated.
+    #[error(
+        "its agent has no variable of the name that stands there; name one in environment of {table} or in \
+         variables of run.toml"
+    )]
+    NotNamed {
+        /// The table of the agent.
+        table: String,
     },
 }
 
@@ -54,7 +95,7 @@ impl AgentEnvironments {
     /// not `reviewed`. `passed` is what the commands of the run get of the terminal.
     ///
     /// # Errors
-    /// [`NotGiven`] for the first variable that an agent lacks.
+    /// [`NotGiven`] for the first thing that an agent lacks.
     pub fn now(
         file: &RunFile,
         settings: &RunSettings,
@@ -68,11 +109,18 @@ impl AgentEnvironments {
             };
             let profile = settings.profile.as_ref();
             let says = file.environment(profile, role).cloned().unwrap_or_default();
+            let table = file.table_of(profile, role);
             let environment = says.only(&options.environment).map_err(|variable| {
-                let table = file.table_of(profile, role);
+                let table = table.clone();
                 NotGiven::Gone { table, variable }
             })?;
-            has_every_header(&options.tool_servers, &environment, passed)?;
+            for server in &options.tool_servers {
+                if !server.keeps_its_address_in(file.tool_servers()) {
+                    let server = server.name.clone();
+                    return Err(NotGiven::Server { server });
+                }
+                has_every_header(server, &table, &environment, passed)?;
+            }
             Ok(environment)
         };
         Ok(Self {
@@ -86,36 +134,93 @@ impl AgentEnvironments {
     }
 }
 
-/// Whether an agent with this `environment` has something to send in every header of its `servers`. What
-/// its program gets for itself does not count: an address would be sent the key of the program.
+impl RunFile {
+    /// What it has for the agents of runs that go on by it.
+    pub fn gives(&self) -> FileGives {
+        let variables = self.variables();
+        let filled = variables.iter().map(|(agent, names)| {
+            let environment = self.environment(agent.profile.as_ref(), agent.role);
+            let is_filled = |name: &&AgentVariable| {
+                let value = environment.and_then(|environment| environment.value(name));
+                value.is_some_and(|value| !value.as_str().is_empty())
+            };
+            let names = names.iter().filter(is_filled).cloned().collect();
+            (agent.clone(), names)
+        });
+        FileGives {
+            filled: filled.collect(),
+            variables,
+            servers: self.tool_servers().to_vec(),
+        }
+    }
+}
+
+impl RunSettings {
+    /// What the agents of a run by these settings began with. The reviewer has nothing in a run that is not
+    /// `reviewed`.
+    pub fn held(&self, reviewed: bool) -> HeldByRun {
+        let agents = self.variables(reviewed).into_iter();
+        let agents = agents.map(|(agent, variables)| {
+            let options = match agent.role {
+                RunRole::Implementer => &self.implementer_profile,
+                RunRole::Reviewer => &self.reviewer_profile,
+            };
+            let servers = options.tool_servers.clone();
+            (agent, HeldByAgent { variables, servers })
+        });
+        agents.collect()
+    }
+}
+
+/// Whether the agent of the table `table` with this `environment` has something to send in every header of
+/// its `server`. What its program gets for itself does not count: an address would be sent the key of the
+/// program.
 fn has_every_header(
-    servers: &[ToolServer],
+    server: &ToolServer,
+    table: &str,
     environment: &AgentEnvironment,
     passed: &Environment<'_>,
 ) -> Result<(), NotGiven> {
-    for server in servers {
-        let headers = match &server.is {
-            ServerIs::Program(_) => &[],
-            ServerIs::Address(address) => address.headers(),
+    for header in server.headers() {
+        let sent = is_sent(header.variable(), table, environment, passed);
+        sent.map_err(|why| NotGiven::Header {
+            server: server.name.clone(),
+            header: header.name().to_owned(),
+            why,
+        })?;
+    }
+    Ok(())
+}
+
+/// Whether the `variable` of a header holds something. One that the person gave the agent wins over that of
+/// the terminal, also when it is empty.
+fn is_sent(
+    variable: &VariableName,
+    table: &str,
+    environment: &AgentEnvironment,
+    passed: &Environment<'_>,
+) -> Result<(), NoValue> {
+    if let Ok(own) = AgentVariable::parse(variable.as_str())
+        && let Some(value) = environment.value(&own)
+    {
+        return if value.as_str().is_empty() {
+            let table = table.to_owned();
+            Err(NoValue::Empty {
+                table,
+                variable: own,
+            })
+        } else {
+            Ok(())
         };
-        for header in headers {
-            let variable = header.variable();
-            let own = AgentVariable::parse(variable.as_str()).ok();
-            let own = own.and_then(|own| environment.value(&own));
-            let is_filled = match own {
-                Some(value) => !value.as_str().is_empty(),
-                None => passed
-                    .named(variable.as_str())
-                    .is_some_and(|value| !value.is_empty()),
-            };
-            if !is_filled {
-                return Err(NotGiven::Header {
-                    server: server.name.clone(),
-                    header: header.name().to_owned(),
-                    variable: variable.clone(),
-                });
-            }
-        }
+    }
+    if !passed.names(variable.as_str()) {
+        let table = table.to_owned();
+        return Err(NoValue::NotNamed { table });
+    }
+    let value = passed.named(variable.as_str());
+    if value.is_none_or(|value| value.is_empty()) {
+        let variable = variable.clone();
+        return Err(NoValue::NotExported { variable });
     }
     Ok(())
 }

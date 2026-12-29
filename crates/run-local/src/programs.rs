@@ -2,7 +2,9 @@
 //! other than the implementer whenever another is installed, so the work is read with other eyes.
 
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::PathBuf;
 
 use thiserror::Error;
 
@@ -155,13 +157,24 @@ pub(crate) fn unnamed<P>(
     other.or_else(|| installed.next())
 }
 
-/// Whether `command` is a file in one of the directories of `path`.
-pub fn on_path(path: Option<&OsStr>, command: &str) -> bool {
-    path.is_some_and(|path| std::env::split_paths(path).any(|dir| dir.join(command).is_file()))
+/// The program `command` in the first of the `directories` that has it: a file that can be started.
+pub fn program_in(
+    directories: impl IntoIterator<Item = PathBuf>,
+    command: &str,
+) -> Option<PathBuf> {
+    let mut files = directories
+        .into_iter()
+        .map(|directory| directory.join(command));
+    files.find(|file| {
+        fs::metadata(file)
+            .is_ok_and(|entry| entry.is_file() && entry.permissions().mode() & 0o111 != 0)
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs::Permissions;
+
     use yw_run::{AgentKind, Answer, Exit, Invocation, Order, Said};
 
     use super::*;
@@ -268,13 +281,19 @@ mod tests {
     }
 
     #[test]
-    fn a_command_is_installed_when_a_directory_of_the_path_holds_it() {
-        let empty = tempfile::tempdir().unwrap();
-        let holding = tempfile::tempdir().unwrap();
-        std::fs::write(holding.path().join("one"), "").unwrap();
-        let path = std::env::join_paths([empty.path(), holding.path()]).unwrap();
-        assert!(on_path(Some(&path), "one"));
-        assert!(!on_path(Some(&path), "two"));
-        assert!(!on_path(None, "one"));
+    fn a_program_is_the_first_file_of_its_name_that_can_be_started() {
+        let [closed, holding, later] = [0o644, 0o755, 0o755].map(|mode| {
+            let folder = tempfile::tempdir().unwrap();
+            let file = folder.path().join("one");
+            fs::write(&file, "").unwrap();
+            fs::set_permissions(file, Permissions::from_mode(mode)).unwrap();
+            folder
+        });
+        let directories = || [&closed, &holding, &later].map(|folder| folder.path().to_owned());
+        assert_eq!(
+            program_in(directories(), "one"),
+            Some(holding.path().join("one"))
+        );
+        assert_eq!(program_in(directories(), "two"), None);
     }
 }
