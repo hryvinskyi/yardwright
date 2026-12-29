@@ -12,7 +12,7 @@ import { Choice, Field, FilesStay, Publish, Sorting, Stops } from './kanban-form
 import { LabelsField } from './kanban-label-picker.js';
 import { copyOf, copyPicked, parentPicked } from './kanban-new-item.js';
 import { opensIssue } from './kanban-publishing.js';
-import { ANSWER } from './kanban-requests.js';
+import { ANSWER, LONGEST_DESCRIPTION } from './kanban-requests.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 import { LongText } from './writing-bar.js';
 
@@ -156,6 +156,7 @@ function NewItem({ kanban, board: { choices }, board, pick, draft, similar, atta
       label: 'What has to be true when it is done',
       rows: 4,
       value: kept.text('summary'),
+      maxLength: LONGEST_DESCRIPTION,
     }),
     h(NewFiles, { attaching, left: copyPicked(pick) === null ? 0 : brief.item?.files.length ?? 0 }),
     h(Sorting, {

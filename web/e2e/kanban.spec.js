@@ -592,6 +592,21 @@ test('a form says when the project opens an issue by itself', async ({ page, yw 
   await expect(tick).toBeChecked();
 });
 
+test('the form of an item with an issue says that the issue keeps its text, and of one without says nothing', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  await withTracker(page, { always: false, severities: ['S1'] });
+  await openBoard(page, yw.url, yw.memberToken, `/ui/kanban/items/${seeded.queued}`);
+  const window = page.getByRole('dialog', { name: 'Item widgets#3' });
+  const edit = part(window, 'Description').getByRole('button', { name: 'Edit' });
+  await edit.click();
+  await expect(window.getByLabel('Description')).toHaveAccessibleDescription('The issue keeps its own title and text: yw does not change them.');
+
+  await page.unroute('**/ui/api/kanban/items/*');
+  await page.reload();
+  await edit.click();
+  await expect(window.getByLabel('Description')).toHaveAccessibleDescription('');
+});
+
 test('the window takes a comment and an edit, and shows both', async ({ page, yw }) => {
   const seeded = await seedWidgets(yw);
   await openBoard(page, yw.url, yw.memberToken, `/ui/kanban/items/${seeded.queued}`);

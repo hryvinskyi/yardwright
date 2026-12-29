@@ -68,11 +68,11 @@ const OF_PICK = new Set(/** @type {const} */ ([
 ]));
 
 /**
- * The requests that are refused because the words they are about, of a comment or to an agent, are
- * others by now, or gone: what the window shows is read again then.
+ * The requests that are refused because the words they are about, of a description, of a comment or to an
+ * agent, are others by now, or gone: what the window shows is read again then.
  * @type {ReadonlySet<Ask>}
  */
-const OF_WORDS = new Set(/** @type {const} */ (['edit-note', 'delete-note', 'react', 'tell', 'untell', 'remark']));
+const OF_WORDS = new Set(/** @type {const} */ (['edit', 'edit-note', 'delete-note', 'react', 'tell', 'untell', 'remark']));
 
 /**
  * The request a form is about. Each hold of an item is lifted by a request of its own, and so are its

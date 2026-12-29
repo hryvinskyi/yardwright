@@ -524,6 +524,19 @@ test('a form that changes nothing is not sent', async () => {
   assert.deepEqual(sent, []);
 });
 
+test('an item is read again at once when somebody changed its description meanwhile', async () => {
+  const { kanban, items } = await showing([card({ id: 1 })], {
+    change: { kind: 'refused', code: 'item_edited_meanwhile', message: 'Changed.', details: {} },
+  });
+  kanban.open(1);
+  items[0]?.answer(withRuns(1, {}));
+  await settle();
+  const fields = { title: 'A', summary: '', priority: 2, severity: null, module: null, environment: null, workType: null };
+  const read = items.length;
+  await kanban.send('edit', { id: 1, label: '#1', fields }, filledWith([['title', 'A'], ['summary', 'Half up.'], ['priority', '2']]), []);
+  assert.deepEqual(items.slice(read).map(({ id }) => id), [1]);
+});
+
 test('what was typed outlives a closed form, a refusal and an answer that never came, and goes once it is made', async () => {
   /** @type {[string, string][]} */
   const typed = [['text', 'See the log'], ['publish', 'yes']];

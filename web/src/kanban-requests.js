@@ -21,9 +21,16 @@ import { marksPath } from './run-marks.js';
  */
 
 /**
- * The item a request is about: its id, its short name, and, for an edit, its fields as the form
- * was opened with them.
- * @typedef {{ id: number, label: string, fields?: import('./kanban-item.js').Fields }} Subject
+ * The item a request is about.
+ * @typedef {object} Subject
+ * @property {number} id
+ * @property {string} label its short name
+ * @property {import('./kanban-item.js').Fields} [fields] for an edit, its fields as the form was opened
+ *   with them
+ * @property {string} [summaryBegunFrom] for an edit, the description its person began from or read since, as
+ *   it is stored: trimmed as a form's words are, one that begins with a mark only the browser takes for a
+ *   blank would never be the stored one again. `''` when the item had none; the one in `fields` when it is
+ *   not named.
  */
 
 /** An open item that looks like the one being created. @typedef {{ id: number, title: string }} Similar */
@@ -37,6 +44,9 @@ import { marksPath } from './run-marks.js';
 
 /** The start of the name of the field that answers how an item relates to a similar one. */
 export const ANSWER = 'answer-';
+
+/** The most a description holds, as a field counts it: never more than the server takes. */
+export const LONGEST_DESCRIPTION = 8000;
 
 /**
  * The optional fields of an item, by their name in a form and in a request, that hold a value.
@@ -207,11 +217,19 @@ const CHANGES = Object.freeze({
       ...answered(similar.map((item) => [String(item.id), filled.text(`${ANSWER}${item.id}`)])),
     },
   }),
-  edit: (subject, filled) => {
-    const changes = subject.fields === undefined ? {} : edited(filled, subject.fields);
+  edit: ({ id, fields, summaryBegunFrom = fields?.summary ?? '' }, filled) => {
+    const changes = fields === undefined ? {} : edited(filled, { ...fields, summary: summaryBegunFrom });
     return Object.keys(changes).length === 0
       ? null
-      : { method: 'PATCH', path: `/items/${subject.id}`, body: { ...changes, reason: filled.text('reason') } };
+      : {
+        method: 'PATCH',
+        path: `/items/${id}`,
+        body: {
+          ...changes,
+          ...('summary' in changes ? { only_from_summary: summaryBegunFrom } : {}),
+          reason: filled.text('reason'),
+        },
+      };
   },
   note: ({ id }, filled) => ({
     makes: true,

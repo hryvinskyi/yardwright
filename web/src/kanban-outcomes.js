@@ -208,6 +208,9 @@ export const FILE_GONE = 'file_gone';
  */
 export const goneIn = ({ files }) => (files === undefined ? [] : list(parseId)(files, '$.files'));
 
+/** What a person reads when the description they changed is not the one they began from any more. */
+export const DESCRIBED_MEANWHILE = 'The description was changed after you began. Read what it says now, then save again.';
+
 /** The refusal of a start whose item says something else than the person who asked read. */
 export const ITEM_CHANGED = 'run_item_changed';
 
@@ -228,6 +231,7 @@ const REFUSALS = Object.freeze({
     ? 'The server does not have some of the files any more. Send the comment again, and they go with it.'
     : 'The server does not have one of the files any more. Send the comment again, and the file goes with it.'),
   note_edited_meanwhile: () => 'This comment was changed after you began. Read what it says now, then save again.',
+  item_edited_meanwhile: () => DESCRIBED_MEANWHILE,
   project_moved: () => 'This project moved to another server. Here it can only be read.',
 });
 

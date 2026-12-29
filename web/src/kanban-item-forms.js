@@ -8,8 +8,11 @@ import { ChosenFiles, PickFiles, useDropZone } from './kanban-attach-view.js';
 import { filledWith, formValues, touched } from './kanban-filled.js';
 import { Field, FilesStay, Publish, Sorting, Why } from './kanban-form-parts.js';
 import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
+import { DESCRIBED_MEANWHILE } from './kanban-outcomes.js';
+import { Formatted } from './kanban-parts.js';
 import { opensIssue } from './kanban-publishing.js';
 import { isReferenced } from './kanban-references.js';
+import { LONGEST_DESCRIPTION } from './kanban-requests.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 import { LongText, WritingBar } from './writing-bar.js';
 
@@ -17,18 +20,51 @@ import { LongText, WritingBar } from './writing-bar.js';
 
 /**
  * Whether giving an item this severity opens its issue in the tracker: the project's rule is asked
- * again then, and it opens one for any item somebody holds.
+ * again then, and it opens one for any item somebody holds. An item that has its issue gets no other.
  * @param {Board} board
  * @param {import('./kanban-item.js').Item} item
  * @param {string} severity
  * @returns {boolean}
  */
 const opensOnSave = ({ choices: { tracker } }, item, severity) => tracker !== null
+  && item.published === null
   && !isReferenced(item.ticket)
   && (item.holding.kind === 'held' || opensIssue(tracker, severity));
 
+/** What a draft calls the description its person began from. */
+const BEGUN_FROM = 'only_from_summary';
+
 /**
- * Changing an item's own words and fields, in its window.
+ * How a form of an item opens: the fields of the item, what was typed into the form before, and the
+ * description that was begun from, which may not be the item's any more. That one is taken as it is
+ * stored: a form's words are trimmed.
+ * @param {import('./kanban-item.js').Fields} fields
+ * @param {import('./kanban-filled.js').Entries} typed
+ */
+const openedWith = (fields, typed) => ({
+  fields,
+  draft: filledWith(typed),
+  began: typed.find(([name]) => name === BEGUN_FROM)?.[1] ?? fields.summary,
+});
+
+/**
+ * What an item says to do by now, for a person who began from something else.
+ * @param {{ text: import('./kanban-references.js').LinkedText | null, open: import('./kanban-parts.js').Open }} props
+ */
+const Meanwhile = ({ text, open }) => h(
+  'div',
+  { class: 'callout' },
+  h('p', {}, h('b', {}, 'It was changed meanwhile.'), text === null ? ' Now it has no description.' : ' Now it says:'),
+  text === null
+    ? null
+    : h('div', { class: 'brief__text', role: 'group', 'aria-label': 'What it says now', tabIndex: 0 }, h(Formatted, { text, open })),
+);
+
+/**
+ * Changing an item's own words and fields, in its window. The description is changed from the one that
+ * stood there when the form was opened: when somebody changed it since, the form shows what it says now,
+ * and only the save after a refusal puts the person's words in place of what is shown. A person who leaves
+ * the description alone is told nothing of that, and overwrites nothing.
  * @param {{
  *   kanban: import('./kanban-store.js').Kanban,
  *   board: Board,
@@ -38,13 +74,17 @@ const opensOnSave = ({ choices: { tracker } }, item, severity) => tracker !== nu
  */
 export function EditForm({ kanban, board, item, close }) {
   const form = useRef(/** @type {HTMLFormElement | null} */ (null));
-  const [opened] = useState({ fields: item.fields, draft: filledWith(kanban.draft('edit', item.id)) });
-  const subject = { id: item.id, label: item.ticket.label, fields: opened.fields };
-  const { busy, waits, why, onSubmit } = useSending({ kanban, ask: 'edit', subject }, close);
-  const { fields, draft } = opened;
+  const [{ fields, draft, began }] = useState(() => openedWith(item.fields, kanban.draft('edit', item.id)));
+  const [read, setRead] = useState(/** @type {string | null} */ (null));
+  const from = read ?? began;
+  const subject = { id: item.id, label: item.ticket.label, fields, summaryBegunFrom: from };
+  const { busy, waits, why, left, onTyped, onSubmit } = useSending({ kanban, ask: 'edit', subject }, close);
   const stored = formValues(fields);
+  const { summary: says } = item.fields;
   const [severity, setSeverity] = useState(draft.all('severity')[0] ?? stored.severity ?? '');
   const value = (/** @type {string} */ name) => draft.all(name)[0] ?? stored[name] ?? '';
+  const [described, setDescribed] = useState(value('summary').trim());
+  const isUnsaved = Object.entries(stored).some(([name, now]) => value(name) !== now.trim());
 
   useLayoutEffect(() => {
     const first = form.current?.querySelector(':is(input, button):enabled');
@@ -52,6 +92,12 @@ export function EditForm({ kanban, board, item, close }) {
       first.focus();
     }
   }, []);
+  // The refusal can come before the item is read again: what it says is taken as read once both are here.
+  useLayoutEffect(() => {
+    if (why === DESCRIBED_MEANWHILE) {
+      setRead(says);
+    }
+  }, [why, says]);
 
   return h(
     'form',
@@ -61,7 +107,12 @@ export function EditForm({ kanban, board, item, close }) {
       onSubmit,
       onInput: () => {
         if (form.current !== null) {
-          kanban.keep('edit', item.id, touched(entriesOf(form.current), fields));
+          const entries = entriesOf(form.current);
+          const typed = touched(entries, { ...fields, summary: from });
+          const describes = typed.some(([name]) => name === 'summary');
+          kanban.keep('edit', item.id, describes ? [...typed, [BEGUN_FROM, from]] : typed);
+          setDescribed(filledWith(entries).text('summary'));
+          onTyped();
         }
       },
     },
@@ -81,7 +132,20 @@ export function EditForm({ kanban, board, item, close }) {
             defaultValue: value('title'),
           }),
         }),
-        h(LongText, { id: 'kb-edit-summary', name: 'summary', label: 'Description', rows: 6, value: value('summary') }),
+        h(LongText, {
+          id: 'kb-edit-summary',
+          name: 'summary',
+          label: 'Description',
+          rows: 6,
+          value: value('summary'),
+          maxLength: LONGEST_DESCRIPTION,
+          hint: item.published === null ? undefined : 'The issue keeps its own title and text: yw does not change them.',
+        }),
+        h(
+          'div',
+          { role: 'status' },
+          !busy && says !== began && described !== from.trim() ? h(Meanwhile, { text: item.summary, open: kanban.open }) : null,
+        ),
         h(Sorting, { id: 'kb-edit', board, value, onSeverity: setSeverity }),
         severity !== stored.severity && opensOnSave(board, item, severity)
           ? h('p', { class: 'hint' }, 'Saving opens an issue in the tracker, with the title and description.')
@@ -89,6 +153,7 @@ export function EditForm({ kanban, board, item, close }) {
         h(Why, { id: 'kb-edit-reason', value: value('reason') }),
       ],
     }),
+    h(Left, { words: isUnsaved ? left : '' }),
     h(Refusal, { why }),
     h(
       'div',

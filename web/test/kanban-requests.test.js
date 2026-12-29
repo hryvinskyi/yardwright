@@ -111,7 +111,23 @@ test('an edit sends only what the person changed, and clears a field they emptie
   assert.deepEqual(changeOf('edit', SUBJECT, filledWith(other), []), {
     method: 'PATCH',
     path: '/items/7',
-    body: { summary: 'To the cent, always.', module: null, reason: 'Clearer' },
+    body: { summary: 'To the cent, always.', only_from_summary: 'To the cent.', module: null, reason: 'Clearer' },
+  });
+});
+
+test('a changed description names the one it was begun from as that is stored, also when there was none; a change of another field names none', () => {
+  const entries = filledWith([['title', FIELDS.title], ['summary', 'Half up.'], ['priority', '2'], ['module', 'billing']]);
+  for (const summaryBegunFrom of ['\uFEFFTo the cent.', '']) {
+    assert.equal(changeOf('edit', { ...SUBJECT, summaryBegunFrom }, entries, [])?.body?.only_from_summary, summaryBegunFrom);
+  }
+  const renamed = filledWith([['title', 'Round them'], ['summary', FIELDS.summary], ['priority', '2'], ['module', 'billing'], ['reason', 'Shorter']]);
+  assert.deepEqual(changeOf('edit', SUBJECT, renamed, [])?.body, { title: 'Round them', reason: 'Shorter' });
+});
+
+test('the description the form was opened with goes in place of the one its person read since', () => {
+  const entries = filledWith([['title', FIELDS.title], ['summary', FIELDS.summary], ['priority', '2'], ['module', 'billing'], ['reason', 'As it was']]);
+  assert.deepEqual(changeOf('edit', { ...SUBJECT, summaryBegunFrom: 'To ten cents.' }, entries, [])?.body, {
+    summary: 'To the cent.', only_from_summary: 'To ten cents.', reason: 'As it was',
   });
 });
 
