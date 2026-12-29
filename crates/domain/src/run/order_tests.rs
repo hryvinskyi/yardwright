@@ -342,6 +342,7 @@ fn run(member: MemberId, state: RunState, claimed: Option<i64>) -> KeptRun {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         },
         started_at: PLACED,
         reported_at: PLACED,

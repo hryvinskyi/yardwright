@@ -1,0 +1,216 @@
+//! The sessions of a run: the talks its own agent has over the work, one after another in one tree,
+//! as the run's machine tells them to the member who runs it.
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use time::OffsetDateTime;
+
+use super::agents::{ProfileName, RunAgent};
+use super::spending::Amount;
+
+/// The number of a session in its run: 1 for the first, and one more for each that began after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "u32", into = "u32")]
+pub struct SessionNumber(u32);
+
+/// Why a number is not that of a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("a session's number is 1 to {}", SessionNumber::MAX)]
+pub struct SessionNumberError;
+
+impl SessionNumber {
+    /// The number of the session a run begins with.
+    pub const FIRST: Self = Self(1);
+
+    /// The highest number, and so the most sessions of one run: every report names them all.
+    pub const MAX: u32 = 100;
+
+    /// The number `number`.
+    ///
+    /// # Errors
+    /// [`SessionNumberError`] for 0 and for one above [`Self::MAX`].
+    pub const fn new(number: u32) -> Result<Self, SessionNumberError> {
+        if number == 0 || number > Self::MAX {
+            return Err(SessionNumberError);
+        }
+        Ok(Self(number))
+    }
+
+    /// The number itself.
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl TryFrom<u32> for SessionNumber {
+    type Error = SessionNumberError;
+
+    fn try_from(number: u32) -> Result<Self, Self::Error> {
+        Self::new(number)
+    }
+}
+
+impl From<SessionNumber> for u32 {
+    fn from(number: SessionNumber) -> Self {
+        number.0
+    }
+}
+
+/// How much of what its model can hold a session takes, in tokens, as the agent's program tells it.
+/// The program may tell of more than the window holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "ContextFields", into = "ContextFields")]
+pub struct SessionContext {
+    used: Amount,
+    window: Amount,
+}
+
+/// Why two amounts are no context of a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("the window of a session's context is not 0")]
+pub struct SessionContextError;
+
+impl SessionContext {
+    /// The context that takes `used` of `window`.
+    ///
+    /// # Errors
+    /// [`SessionContextError`] for a window that holds nothing.
+    pub fn new(used: Amount, window: Amount) -> Result<Self, SessionContextError> {
+        if u64::from(window) == 0 {
+            return Err(SessionContextError);
+        }
+        Ok(Self { used, window })
+    }
+
+    /// How much is taken.
+    pub const fn used(self) -> Amount {
+        self.used
+    }
+
+    /// How much the model holds.
+    pub const fn window(self) -> Amount {
+        self.window
+    }
+}
+
+/// A context as it travels.
+#[derive(Serialize, Deserialize)]
+struct ContextFields {
+    used: Amount,
+    window: Amount,
+}
+
+impl TryFrom<ContextFields> for SessionContext {
+    type Error = SessionContextError;
+
+    fn try_from(fields: ContextFields) -> Result<Self, Self::Error> {
+        Self::new(fields.used, fields.window)
+    }
+}
+
+impl From<SessionContext> for ContextFields {
+    fn from(context: SessionContext) -> Self {
+        Self {
+            used: context.used,
+            window: context.window,
+        }
+    }
+}
+
+/// One session of a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunSession {
+    /// Its number.
+    pub number: SessionNumber,
+    /// The profile its agent was chosen by; `None` for the usual agent of the machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agents: Option<ProfileName>,
+    /// Its agent.
+    #[serde(flatten)]
+    pub agent: RunAgent,
+    /// When it began.
+    #[serde(with = "time::serde::rfc3339")]
+    pub began_at: OffsetDateTime,
+    /// How large it is; `None` when the agent's program does not tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<SessionContext>,
+    /// How many times the agent's program shortened it by itself. The program can tell that and not
+    /// how large the session is.
+    #[serde(default, skip_serializing_if = "is_never")]
+    pub shortened: u32,
+}
+
+const fn is_never(times: &u32) -> bool {
+    *times == 0
+}
+
+/// The sessions of a run: one at least, numbered from 1 with none missing, and which of them the run
+/// works in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "SessionsFields", into = "SessionsFields")]
+pub struct RunSessions {
+    current: SessionNumber,
+    list: Vec<RunSession>,
+}
+
+/// Why a list is not the sessions of a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error(
+    "a run has 1 to {} sessions, numbered from 1 with none missing, and the current one is among them",
+    SessionNumber::MAX
+)]
+pub struct RunSessionsError;
+
+impl RunSessions {
+    /// The sessions of a run that works in the one numbered `current`.
+    ///
+    /// # Errors
+    /// [`RunSessionsError`] for an empty list, one that does not count from 1 with none missing, and
+    /// a current session that is not in it.
+    pub fn new(current: SessionNumber, list: Vec<RunSession>) -> Result<Self, RunSessionsError> {
+        let is_counted = list
+            .iter()
+            .map(|session| session.number.get())
+            .eq((1..).take(list.len()));
+        let has_current = list.iter().any(|session| session.number == current);
+        if is_counted && has_current {
+            Ok(Self { current, list })
+        } else {
+            Err(RunSessionsError)
+        }
+    }
+
+    /// The number of the session the run works in.
+    pub const fn current(&self) -> SessionNumber {
+        self.current
+    }
+
+    /// Every session, the first one first.
+    pub fn all(&self) -> &[RunSession] {
+        &self.list
+    }
+}
+
+/// The sessions as they travel.
+#[derive(Serialize, Deserialize)]
+struct SessionsFields {
+    current: SessionNumber,
+    list: Vec<RunSession>,
+}
+
+impl TryFrom<SessionsFields> for RunSessions {
+    type Error = RunSessionsError;
+
+    fn try_from(fields: SessionsFields) -> Result<Self, Self::Error> {
+        Self::new(fields.current, fields.list)
+    }
+}
+
+impl From<RunSessions> for SessionsFields {
+    fn from(sessions: RunSessions) -> Self {
+        Self {
+            current: sessions.current,
+            list: sessions.list,
+        }
+    }
+}

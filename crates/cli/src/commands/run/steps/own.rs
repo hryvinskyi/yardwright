@@ -36,7 +36,7 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
     );
     if before.is_some_and(|before| before.progress.replies != now.progress.replies) {
         let reply = StepText::said(&now.progress.reply);
-        steps.extend(reply.map(|text| RunStepBody::Said { text }));
+        steps.extend(reply.map(|text| RunStepBody::Said { text, review: None }));
     }
     let stands = |record: &Record| {
         let round = record.progress.run.fixes().saturating_add(1);
@@ -171,6 +171,7 @@ mod tests {
     fn told_replies(before: &Record, now: &Record) -> usize {
         let said = RunStepBody::Said {
             text: StepText::of(REPLY),
+            review: None,
         };
         let steps = own_steps(Some(before), now);
         steps.iter().filter(|step| step.body == said).count()

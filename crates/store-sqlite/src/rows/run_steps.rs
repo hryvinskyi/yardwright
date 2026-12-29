@@ -34,6 +34,7 @@ fn step(row: &SqliteRow) -> StoreResult<RunStep> {
         seq: f.number("seq")?,
         at: f.time("at")?,
         agent: f.opt_parse("agent", StepId::parse)?,
+        session: None,
         body: f.json("body")?,
     })
 }

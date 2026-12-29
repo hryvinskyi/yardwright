@@ -75,7 +75,7 @@ fn in_short(step: &RunStep) -> String {
             let words = format!("{} {round}", state.as_str().unwrap());
             words + &program.collect::<String>()
         }
-        RunStepBody::Said { text } => format!("said: {}", text.start()),
+        RunStepBody::Said { text, .. } => format!("said: {}", text.start()),
         RunStepBody::Checked { name, passed, .. } => format!("{name}: {passed}"),
         RunStepBody::Asked { text } => format!("asked: {}", text.start()),
         RunStepBody::Lost => "lost".to_owned(),

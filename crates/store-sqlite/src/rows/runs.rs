@@ -91,6 +91,7 @@ fn kept(row: &SqliteRow, items: Vec<RunItem>) -> StoreResult<KeptRun> {
             spending: f.opt_json("spending")?,
             story: f.opt_json("story")?,
             pipeline: f.opt_json("pipeline")?,
+            sessions: None,
         },
         started_at: f.time("started_at")?,
         reported_at: f.time("reported_at")?,

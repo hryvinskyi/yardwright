@@ -282,6 +282,7 @@ impl Lines {
             seq: self.last + 1,
             at,
             agent,
+            session: None,
             body,
         };
         let mut line = serde_json::to_vec(&step).map_err(io::Error::other)?;
@@ -369,7 +370,7 @@ mod tests {
         let text = StepText::of(text);
         ToldStep {
             agent: None,
-            body: RunStepBody::Said { text },
+            body: RunStepBody::Said { text, review: None },
         }
     }
 
@@ -385,7 +386,7 @@ mod tests {
     fn read(log: &StepLog, after: u64, most: usize, most_bytes: u64) -> Vec<(u64, String)> {
         let steps = log.after(after, most, most_bytes).unwrap();
         let words = steps.into_iter().map(|step| match step.body {
-            RunStepBody::Said { text } => (step.seq, text.start().to_owned()),
+            RunStepBody::Said { text, .. } => (step.seq, text.start().to_owned()),
             RunStepBody::Lost => (step.seq, String::new()),
             other => panic!("{other:?}"),
         });

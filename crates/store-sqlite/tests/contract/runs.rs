@@ -88,6 +88,7 @@ pub(super) fn over(name: &str, items: &[ItemId], started: i64) -> KeptRun {
                 )
                 .unwrap(),
             ),
+            sessions: None,
         },
         started_at: at(started),
         reported_at: at(started + 1),
@@ -142,6 +143,7 @@ async fn a_run_is_kept_whole_and_replaced_whole(store: Arc<dyn Store>) {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         },
         ended_at: None,
         ..first
@@ -189,13 +191,14 @@ fn step(seq: u64, agent: Option<&str>, body: RunStepBody) -> RunStep {
         seq,
         at: at(100),
         agent: agent.map(|agent| StepId::parse(agent).unwrap()),
+        session: None,
         body,
     }
 }
 
 fn said(seq: u64, agent: Option<&str>) -> RunStep {
     let text = StepText::of("Rounded the bill");
-    step(seq, agent, RunStepBody::Said { text })
+    step(seq, agent, RunStepBody::Said { text, review: None })
 }
 
 /// Keeps the run with these steps of it.

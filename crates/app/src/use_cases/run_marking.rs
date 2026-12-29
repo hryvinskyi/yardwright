@@ -112,6 +112,7 @@ mod tests {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         };
         let runs = ReportedRuns::new(&env.deps);
         runs.report(&env.bob.actor, key(), report).await.unwrap();

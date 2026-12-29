@@ -52,6 +52,7 @@ fn run(name: &str, member: MemberId, ended: i64, shared: bool) -> KeptRun {
                 shared,
             }),
             pipeline: None,
+            sessions: None,
         },
         started_at: at(1),
         reported_at: at(ended),

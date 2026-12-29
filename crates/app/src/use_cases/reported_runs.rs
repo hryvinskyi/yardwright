@@ -234,6 +234,7 @@ mod tests {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         }
     }
 

@@ -160,7 +160,7 @@ impl Steps {
         match item.what {
             What::AgentMessage { text } if is_an_object(&text) => Vec::new(),
             What::AgentMessage { text } => StepText::said(&text)
-                .map(|text| RunStepBody::Said { text })
+                .map(|text| RunStepBody::Said { text, review: None })
                 .into_iter()
                 .collect(),
             What::Reasoning { text } => StepText::said(&text)
@@ -179,6 +179,7 @@ impl Steps {
                 call,
                 failed: status == Status::Failed || exit_code.is_some_and(|exit| exit != 0),
                 exit: exit_code,
+                refused: None,
                 output: StepText::of(&aggregated_output),
             }],
             What::FileChange { changes, status } => changes
@@ -195,12 +196,14 @@ impl Steps {
                 call,
                 failed: status == Status::Failed,
                 exit: None,
+                refused: None,
                 output: StepText::of(&words(&result, &error)),
             }],
             What::WebSearch { .. } => vec![RunStepBody::Answered {
                 call,
                 failed: false,
                 exit: None,
+                refused: None,
                 output: StepText::of(""),
             }],
             What::TodoList { items } => planned(items),

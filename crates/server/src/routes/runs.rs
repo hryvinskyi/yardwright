@@ -203,6 +203,7 @@ impl ReportBody {
             spending: self.spending.map(SpendingBody::spending).transpose()?,
             story: self.story.map(story).transpose()?,
             pipeline: self.pipeline.map(pipeline).transpose()?,
+            sessions: None,
         })
     }
 }

@@ -292,7 +292,7 @@ impl Steps {
         blocks(turn.message.content)
             .filter_map(|block| match block {
                 Block::Text { text } => {
-                    StepText::said(&text).map(|text| RunStepBody::Said { text })
+                    StepText::said(&text).map(|text| RunStepBody::Said { text, review: None })
                 }
                 Block::Thinking { thinking } => {
                     let text = StepText::said(&thinking);
@@ -485,6 +485,7 @@ fn unreached(server: &ToolServerName) -> Option<[RunStepBody; 2]> {
         call,
         failed: true,
         exit: None,
+        refused: None,
         output: StepText::of(
             "The tool server did not connect. The agent works on without its tools.",
         ),
@@ -564,6 +565,7 @@ fn answer(id: StepId, call: &Call, ended: &Ended) -> RunStepBody {
         call: id,
         failed: ended.failed,
         exit,
+        refused: None,
         output,
     }
 }

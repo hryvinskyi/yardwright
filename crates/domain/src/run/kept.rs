@@ -76,15 +76,16 @@ impl KeptRun {
         self.turned_seq != before.map_or(0, |kept| kept.turned_seq)
     }
 
-    /// The run as `viewer` may read it: why it stopped, which machine it works on, what it took, how
-    /// far its steps go, since when it waits and a story that is not shared are for the member who runs
-    /// it alone.
+    /// The run as `viewer` may read it: why it stopped, which machine it works on, what it took, its
+    /// sessions, how far its steps go, since when it waits and a story that is not shared are for the
+    /// member who runs it alone.
     #[must_use]
     pub fn as_read_by(mut self, viewer: MemberId) -> Self {
         if viewer != self.member {
             self.report.reason = None;
             self.report.machine = None;
             self.report.spending = None;
+            self.report.sessions = None;
             self.report.story = self.report.shared_story().cloned();
             self.steps = KeptSteps::default();
             self.turned_seq = 0;

@@ -99,6 +99,7 @@ pub(super) fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) ->
         spending: Some(spending(record)),
         story: record.published_story(),
         pipeline: run.place_in_pipeline(),
+        sessions: None,
     })
 }
 

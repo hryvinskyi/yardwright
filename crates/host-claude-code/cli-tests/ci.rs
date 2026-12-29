@@ -193,6 +193,7 @@ fn a_refusal_the_agent_cannot_answer_is_not_sent_round_again() {
     let steps = lab.server.run_steps(&lab.alice, &Lab::key(&ran)).unwrap();
     let reply = RunStepBody::Said {
         text: StepText::of("Receipts are made elsewhere."),
+        review: None,
     };
     assert_eq!(steps.iter().filter(|step| step.body == reply).count(), 1);
 }

@@ -177,6 +177,7 @@ async fn seed_run(store: &Arc<dyn Store>) {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         },
         started_at: at(1),
         reported_at: at(1),

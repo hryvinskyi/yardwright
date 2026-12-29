@@ -172,6 +172,7 @@ mod tests {
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         };
         let bob = &env.bob.actor;
         let runs = ReportedRuns::new(&env.deps);
@@ -180,6 +181,7 @@ mod tests {
             seq: 1,
             at: env.deps.clock.now(),
             agent: None,
+            session: None,
             body: RunStepBody::Lost,
         };
         let steps = RunSteps::new(&env.deps);
@@ -209,6 +211,7 @@ mod tests {
             seq,
             at: env.deps.clock.now(),
             agent: None,
+            session: None,
             body: RunStepBody::Lost,
         };
         let others = (2..=last).map(lost).collect();

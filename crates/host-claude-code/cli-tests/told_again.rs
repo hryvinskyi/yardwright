@@ -105,6 +105,7 @@ fn a_question_is_answered_and_leaves_the_pull_request_and_the_wait_for_its_check
     for reply in ["The button had no use.", "The label stays."] {
         let answer = RunStepBody::Said {
             text: StepText::of(reply),
+            review: None,
         };
         assert_eq!(steps.iter().filter(|step| step.body == answer).count(), 1);
     }

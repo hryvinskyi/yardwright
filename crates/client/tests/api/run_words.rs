@@ -39,6 +39,7 @@ fn reported(member: &Client) -> RunKey {
         spending: None,
         story: None,
         pipeline: None,
+        sessions: None,
     };
     run(member.report_run(&run_key, &report)).unwrap();
     run_key

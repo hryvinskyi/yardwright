@@ -38,6 +38,7 @@ fn after_reasons(
             spending: None,
             story: None,
             pipeline: None,
+            sessions: None,
         };
         let run = RunKey::parse("r-1").unwrap();
         kept = Some(KeptRun::reported(kept.as_ref(), run, ALICE, told, at(0)));
