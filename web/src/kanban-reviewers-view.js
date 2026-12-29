@@ -25,7 +25,7 @@ export const talkKey = ({ path, side, line, comments }) => comments[0]?.url ?? `
  */
 export const TalkView = ({ talk: { settled, comments, quote }, now, where = '', add }) => h(
   'details',
-  { class: 'talk', open: !settled },
+  { class: 'review-talk', open: !settled },
   h(
     'summary',
     {},
@@ -35,9 +35,9 @@ export const TalkView = ({ talk: { settled, comments, quote }, now, where = '', 
   ),
   comments.map((comment) => h(
     'div',
-    { key: comment.url, class: 'talk__said' },
-    h('p', { class: 'talk__who' }, h('b', {}, writerOf(comment)), ' ', h('span', { class: 'faint' }, h(When, { at: comment.at, now })), ' ', h(Outside, { out: { href: comment.url, name: 'the tracker' }, title: `The comment of ${writerOf(comment)}` })),
-    h('p', { class: 'talk__text' }, comment.text, comment.cut ? '… The rest is on the tracker.' : ''),
+    { key: comment.url, class: 'review-talk__said' },
+    h('p', { class: 'review-talk__who' }, h('b', {}, writerOf(comment)), ' ', h('span', { class: 'faint' }, h(When, { at: comment.at, now })), ' ', h(Outside, { out: { href: comment.url, name: 'the tracker' }, title: `The comment of ${writerOf(comment)}` })),
+    h('p', { class: 'review-talk__text' }, comment.text, comment.cut ? '… The rest is on the tracker.' : ''),
   )),
   add === null ? null : h('div', { class: 'acts' }, h('button', { type: 'button', class: 'mini', onClick: add }, 'Add to the remarks')),
 );

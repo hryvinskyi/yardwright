@@ -4,7 +4,8 @@
  * message appears live, the conversation keeping itself current without the page's change notice
  * and over the page's one event stream; a message posted while a conversation opens in place shows
  * once it is open; opening an unread conversation counts it read on the rail and in the list
- * without a reload; on the page answering a refused reply, a message that arrives live takes its
+ * without a reload; a message is never wider than its panel;
+ * on the page answering a refused reply, a message that arrives live takes its
  * rendered form without a GET of the address the reply was posted to; a reference in a message
  * that arrives live becomes a link
  * without a reload while a half-written reply stays in the form; a recipient acknowledges an urgent
@@ -236,6 +237,25 @@ test('Escape on a tick of the reply keeps the conversation open and what was typ
   await page.keyboard.press('Escape');
   await expect(reply).toHaveCount(0);
   await expectSameDocument(page);
+});
+
+test('a message is no wider than its panel, on a phone and on a wide screen', async ({ page, yw }) => {
+  const threadId = await startThread(yw.url, yw.adminToken, {
+    subject: 'Rounding rules',
+    to: ['bob'],
+    body: `May I touch the rounding of ${'x'.repeat(300)}?`,
+  });
+
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/inbox/${threadId}`);
+  await expect(messages(page).getByText('May I touch the rounding of')).toBeVisible();
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const over = await page
+      .locator('[data-region="inspector"]')
+      .evaluate((panel) => panel.scrollWidth - panel.clientWidth);
+    expect(over, `at ${width} nothing is wider than the panel`).toBeLessThanOrEqual(0);
+  }
 });
 
 test('a reference in a message that arrives live becomes a link, and a half-written reply stays', async ({

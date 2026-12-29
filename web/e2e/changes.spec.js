@@ -209,8 +209,8 @@ test('what a reviewer said stands at its line and is sent to the agent with what
   await page.goto(`${window}/changes`);
   await expect(page.getByText('Reviewers of acme/widgets#12: 2 conversations open.')).toBeVisible();
   const fees = page.getByRole('region', { name: FEES.path });
-  await expect(fees.locator('.dl--added').first().locator('+ .talk')).toContainText('Is a <b>part</b> of a day free?');
-  await expect(fees.locator('.talk').filter({ hasText: 'Split this file.' }).getByRole('button', { name: 'Add to the remarks' })).toHaveCount(0);
+  await expect(fees.locator('.dl--added').first().locator('+ .review-talk')).toContainText('Is a <b>part</b> of a day free?');
+  await expect(fees.locator('.review-talk').filter({ hasText: 'Split this file.' }).getByRole('button', { name: 'Add to the remarks' })).toHaveCount(0);
 
   await fees.getByRole('button', { name: 'Remark on added line 11: let fee = rate * days;' }).click();
   await fees.getByRole('textbox', { name: 'Remark on line 11' }).fill('Read the contract.');

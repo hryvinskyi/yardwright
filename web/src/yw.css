@@ -929,13 +929,13 @@ button.ln:focus-visible { outline-offset: -2px; }
 .remark__where code { font: 400 12px var(--mono); }
 .remark .acts { display: flex; flex-wrap: wrap; gap: 8px 10px; }
 .remark .mini { color: var(--accent); }
-.talk { position: sticky; left: 52px; width: min(620px, 100cqw - 64px); margin: 6px 12px 8px 52px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font: 400 13px/1.45 var(--sans); }
-.talk summary { cursor: pointer; overflow-wrap: anywhere; }
-.talk code { font: 400 12px var(--mono); }
-.talk__said { margin-top: 8px; }
-.talk__text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.talk .acts { margin-top: 8px; }
-.talk .mini { color: var(--accent); }
+.review-talk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; position: sticky; left: 52px; width: min(620px, 100cqw - 64px); margin: 6px 12px 8px 52px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); font: 400 13px/1.45 var(--sans); }
+.review-talk summary { cursor: pointer; overflow-wrap: anywhere; }
+.review-talk code { font: 400 12px var(--mono); }
+.review-talk__said { margin-top: 8px; }
+.review-talk__text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-talk .acts { margin-top: 8px; }
+.review-talk .mini { color: var(--accent); }
 .reviewers { padding: 8px 12px; font-size: 13px; color: var(--text-2); }
 .reviewers .mini { color: var(--accent); }
 .k--said { color: var(--accent); }
@@ -1057,7 +1057,7 @@ button.ln:focus-visible { outline-offset: -2px; }
   .dfile__head { top: 0; }
   .ln { padding: 0 6px 0 2px; }
   .dl, .diff:not(.diff--wrap) .dl { grid-template-columns: 44px minmax(0, 1fr); }
-  :is(.remark, .talk) { left: 12px; width: calc(100cqw - 24px); margin-left: 12px; }
+  :is(.remark, .review-talk) { left: 12px; width: calc(100cqw - 24px); margin-left: 12px; }
   :is(.board, .agents-page) :is(.input, .textarea, .search) { font-size: 16px; }
 }
 /* End of screen: kanban */
