@@ -3679,6 +3679,11 @@ On deploy:
 
 Words that a browser tab of 0.8.0 kept unsent are not found after the upgrade: send them first.
 
+**0.9.1, a conversation in the Inbox is shown whole again.** Since 0.8.0 the messages of a conversation were moved to the
+right and cut at the edge of their panel. Only the server's pages change, so upgrading the server is enough. There is no
+migration: going back to 0.9.0 needs only its image. A 0.9.0 client works with it as before, and a client of 0.9.1 does
+the same as one of 0.9.0.
+
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
 that migrated the schema means restoring the snapshot taken before the upgrade onto the older release; what changed
