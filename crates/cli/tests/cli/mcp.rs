@@ -264,6 +264,24 @@ fn local_code_tools_and_direct_commands_share_the_checkout_without_signing_in() 
     assert_eq!(impact.ok()["changes"][0]["kind"], "body");
     assert_eq!(impact.ok()["changes"], json(&["impact"])["changes"]);
     assert_eq!(mcp.finish(), Some(0));
+    crate::support::write(
+        &repo,
+        "refs.json",
+        r#"[{"id":"Delivery#route","path":"lib.rs","symbol":"send","part":"definition"}]"#,
+    );
+    let report = json(&["code", "check-anchors", "refs.json", "--base", "HEAD"]);
+    assert_eq!(report["all_unchanged"], false);
+    assert_eq!(report["checks"][0]["reference"]["id"], "Delivery#route");
+    assert_eq!(report["checks"][0]["verdict"], "changed");
+    let staged = json(&[
+        "code",
+        "check-anchors",
+        "refs.json",
+        "--base",
+        "HEAD",
+        "--staged",
+    ]);
+    assert_eq!(staged["all_unchanged"], true);
 }
 
 #[test]

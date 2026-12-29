@@ -5,7 +5,7 @@ use crate::{Error, Result, hash};
 use bindings::{Bindings, last_name, receiver};
 use std::collections::BTreeMap;
 use std::path::Path;
-use tree_sitter::{Node, Parser};
+use tree_sitter::{Node, Parser, Tree};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Language {
@@ -129,17 +129,32 @@ fn test_attribute(node: Node<'_>, src: &str) -> bool {
 
 impl Parsers {
     pub fn parse(&mut self, lang: Language, path: &str, data: &[u8]) -> Result<Facts> {
+        self.analyze(lang, path, data).map(|(facts, _)| facts)
+    }
+
+    pub(crate) fn analyze(
+        &mut self,
+        lang: Language,
+        path: &str,
+        data: &[u8],
+    ) -> Result<(Facts, Option<Tree>)> {
         let Ok(src) = std::str::from_utf8(data) else {
-            return Ok(Facts {
-                issue: Some("invalid_utf8"),
-                ..Facts::default()
-            });
+            return Ok((
+                Facts {
+                    issue: Some("invalid_utf8"),
+                    ..Facts::default()
+                },
+                None,
+            ));
         };
         if src.contains('\0') {
-            return Ok(Facts {
-                issue: Some("binary"),
-                ..Facts::default()
-            });
+            return Ok((
+                Facts {
+                    issue: Some("binary"),
+                    ..Facts::default()
+                },
+                None,
+            ));
         }
         let parser = match self.0.entry(lang) {
             std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
@@ -188,7 +203,7 @@ impl Parsers {
                 test,
             },
         );
-        Ok(visitor.facts)
+        Ok((visitor.facts, Some(tree)))
     }
 }
 

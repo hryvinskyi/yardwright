@@ -70,6 +70,41 @@ package versions, conditional compilation and framework wiring can change the re
 mark candidates for review. They do not prove that a test ran or covered that change. The graph never changes
 a work item, claim or required check.
 
+## Check code cited by a note
+
+Use the commit you reviewed as the base. Put the references in a JSON file such as `citations.json`. Give several
+entries the same `id` when one paragraph relies on several declarations. An Obsidian block address works as an ID.
+
+```json
+[
+  {"id":"Delivery.md#^timing","path":"src/mail.rs","symbol":"Mail::send","part":"signature"},
+  {"id":"Delivery.md#^timing","path":"src/queue.rs","symbol":"enqueue","part":"definition"}
+]
+```
+
+```sh
+yw code check-anchors citations.json --base v1.2.0
+yw --json code check-anchors citations.json --base v1.2.0 --rev HEAD
+```
+
+The default comparison uses files on disk. Use `--staged` to inspect the Git index. The command reads the
+selected source files without building a database or writing to the notes. It accepts up to 4,096 entries in
+a 2 MiB file. Use an exact path from the Git root and a function name or a qualified method name.
+
+- `signature` checks the declaration up to the body. `definition` includes the implementation and requires a body.
+- A unique match on both sides gives `unchanged` or `changed`. The report includes both source locations and
+  fingerprints. References to a different method in the same file are checked independently.
+- `missing` means a declaration present at the base is absent from the selected input. Check the path and the
+  Git view before deciding whether the declaration was removed.
+- `uncertain` means the base could not be established or the comparison lacks evidence. Examples include
+  ambiguous names, unsupported languages, incomplete parses and an abstract method without an implementation.
+
+The command reports each entry in input order. For automation, read `all_unchanged` in the JSON report.
+A successful exit means the comparison ran. Review each paragraph with a changed, missing or uncertain entry.
+Rust and PHP comparisons ignore ordinary spacing between tokens and preserve literal contents. Other supported
+languages compare the selected bytes. This check covers the local declaration. Imports, dispatch, dependencies
+and configuration can change behavior while the declaration stays the same.
+
 ## Keep the index small
 
 ```sh

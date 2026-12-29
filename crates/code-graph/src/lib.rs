@@ -1,11 +1,13 @@
 //! Local code navigation over a checkout and its Git revisions.
 
+mod anchors;
 mod git;
 mod query;
 mod scip;
 mod store;
 mod syntax;
 
+pub use anchors::{Anchor, AnchorCheck, AnchorReport, Evidence, Part, Verdict};
 pub use git::Census;
 use git::Repo;
 pub use query::{Change, Edge, Exploration, Impact, Limits, Neighborhood, Symbol};
@@ -38,6 +40,8 @@ pub enum Error {
     Query,
     #[error("The semantic index does not match the requested revision, sources or encoding.")]
     Artifact,
+    #[error("Supply a JSON list of up to 4096 code references with an id, path, symbol and part.")]
+    Anchors,
 }
 pub type Result<T> = std::result::Result<T, Error>;
 

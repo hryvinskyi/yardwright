@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 use tempfile::TempDir;
-use yw_code_graph::{Graph, Limits, Neighborhood, View};
+use yw_code_graph::{Anchor, Evidence, Graph, Limits, Neighborhood, Part, Verdict, View};
 
 struct Checkout {
     temp: TempDir,
@@ -652,4 +652,145 @@ fn verified_scip_resolves_an_alias_at_utf16_offsets_and_invalid_replacements_rol
     let fresh = c.graph.explore(&next, "send", Limits::default()).unwrap();
     assert!(fresh.index.semantic.is_empty());
     assert!(fresh.result.edges.is_empty());
+}
+
+fn reference(path: &str, symbol: &str, part: Part) -> Anchor {
+    Anchor {
+        id: "Delivery.md#^entry".into(),
+        path: path.into(),
+        symbol: symbol.into(),
+        part,
+    }
+}
+
+#[test]
+fn anchors_distinguish_signatures_implementations_and_formatting() {
+    for (path, source) in [
+        (
+            "client.rs",
+            r#"struct Mail; impl Mail { fn send(n: i32) { if n > 1 { log("a b"); } } fn other(){log("x");} }"#,
+        ),
+        (
+            "client.php",
+            r#"<?php class Mail { function send(int $n) { if ($n > 1) { log("a b"); } } function other(){log("x");} }"#,
+        ),
+    ] {
+        let c = Checkout::new();
+        c.write(path, source);
+        let base = c.commit();
+        let citations = [
+            reference(path, "Mail::send", Part::Definition),
+            reference(path, "Mail::send", Part::Signature),
+        ];
+        let compare = |text: &str, expected: [Verdict; 2]| {
+            c.write(path, text);
+            let report = c
+                .graph
+                .check_anchors(&base, &View::Working, &citations)
+                .unwrap();
+            assert_eq!(
+                report.checks.iter().map(|r| r.verdict).collect::<Vec<_>>(),
+                expected,
+                "{path} {text}"
+            );
+            assert_eq!(report.all_unchanged, expected == [Verdict::Unchanged; 2]);
+        };
+        compare(
+            &source
+                .replace("send(", "\n    send ( ")
+                .replace(" > 1", "  >  1")
+                .replace("log(\"x\")", "other()"),
+            [Verdict::Unchanged; 2],
+        );
+        compare(
+            &source.replace("a b", "a  b"),
+            [Verdict::Changed, Verdict::Unchanged],
+        );
+        compare(
+            &source.replace("> 1", "> 2"),
+            [Verdict::Changed, Verdict::Unchanged],
+        );
+        compare(
+            &source.replace("log(", "audit("),
+            [Verdict::Changed, Verdict::Unchanged],
+        );
+        compare(
+            &source.replace("i32", "i64").replace("int ", "float "),
+            [Verdict::Changed; 2],
+        );
+        compare(&source.replace("send(", "deliver("), [Verdict::Missing; 2]);
+        compare(&source.replace("send(", "send(("), [Verdict::Uncertain; 2]);
+        fs::remove_file(c.root.join(path)).unwrap();
+        let absent = c
+            .graph
+            .check_anchors(&base, &View::Working, &citations)
+            .unwrap();
+        assert_eq!(absent.checks[0].verdict, Verdict::Missing);
+        let staged = c
+            .graph
+            .check_anchors(&base, &View::Staged, &citations)
+            .unwrap();
+        assert!(staged.all_unchanged);
+        assert!(!c.temp.path().join("state").exists());
+    }
+}
+
+#[test]
+fn an_uncertain_anchor_never_clears_a_review() {
+    let c = Checkout::new();
+    c.write("lib.rs", "trait Port {fn call(&self);} fn run() {}");
+    c.write("main.py", "def route(): pass\n");
+    c.write("main.ts", "export const save = (n: number) => n + 1;");
+    c.write("config.ini", "mode=1");
+    let base = c.commit();
+    c.write(
+        "lib.rs",
+        "trait Port {fn call(&self);} fn run() {} mod child{ fn run() {} }",
+    );
+    c.write("main.ts", "export const save = (n: number) => n + 2;");
+    let refs = [
+        reference("lib.rs", "Port::call", Part::Definition),
+        reference("lib.rs", "run", Part::Signature),
+        reference("config.ini", "mode", Part::Definition),
+        reference("main.py", "route", Part::Definition),
+        reference("main.ts", "save", Part::Signature),
+        reference("main.ts", "save", Part::Definition),
+        reference("main.ts", "absent", Part::Definition),
+    ];
+    let report = c.graph.check_anchors(&base, &View::Working, &refs).unwrap();
+    assert!(!report.all_unchanged);
+    assert_eq!(
+        report.checks.iter().map(|r| r.verdict).collect::<Vec<_>>(),
+        [
+            Verdict::Uncertain,
+            Verdict::Uncertain,
+            Verdict::Uncertain,
+            Verdict::Unchanged,
+            Verdict::Unchanged,
+            Verdict::Changed,
+            Verdict::Uncertain
+        ]
+    );
+    assert!(matches!(
+        report.checks[1].after,
+        Evidence::Uncertain {
+            reason: "ambiguous_declaration"
+        }
+    ));
+    c.write("main.py", &" ".repeat(2 * 1024 * 1024 + 1));
+    let unavailable = c
+        .graph
+        .check_anchors(&base, &View::Working, &refs[3..4])
+        .unwrap();
+    assert_eq!(unavailable.checks[0].verdict, Verdict::Uncertain);
+    assert!(c.graph.check_anchors(&base, &View::Working, &[]).is_err());
+    assert!(
+        c.graph
+            .check_anchors(
+                &base,
+                &View::Working,
+                &[reference("../other.py", "run", Part::Definition)]
+            )
+            .is_err()
+    );
 }

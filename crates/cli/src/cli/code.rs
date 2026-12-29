@@ -1,4 +1,5 @@
 use clap::{Args, Subcommand};
+use std::path::PathBuf;
 use yw_code_graph::{Limits, View};
 
 #[derive(Debug, Subcommand)]
@@ -38,11 +39,20 @@ pub enum CodeCommand {
     Status(Source),
     /// Keep only this view and compact the cache. Drops other cached views and their SCIP data.
     Prune(Source),
+    /// Compare the functions and methods cited in a JSON list against a reviewed commit.
+    CheckAnchors {
+        references: PathBuf,
+        /// Git revision used when the references were reviewed.
+        #[arg(long)]
+        base: String,
+        #[command(flatten)]
+        source: Source,
+    },
     /// Verify a SCIP file against a build manifest and use its resolved occurrences at that commit.
     ImportScip {
-        artifact: std::path::PathBuf,
+        artifact: PathBuf,
         #[arg(long)]
-        manifest: std::path::PathBuf,
+        manifest: PathBuf,
     },
     /// Offer local yw_explore and yw_impact tools to a trusted client over stdio.
     Mcp,

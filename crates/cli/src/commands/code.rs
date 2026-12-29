@@ -6,7 +6,10 @@ use crate::output::Printer;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use yw_client::locations::Locations;
-use yw_code_graph::{Census, Error, Graph, Impact, Index, Neighborhood, Symbol};
+use yw_code_graph::{
+    Anchor, AnchorReport, Census, Error, Evidence, Graph, Impact, Index, Neighborhood, Part,
+    Symbol, Verdict,
+};
 
 pub fn run(
     op: CodeOperation,
@@ -51,6 +54,17 @@ pub fn run(
                     )
                 });
             }
+            CodeCommand::CheckAnchors {
+                references,
+                base,
+                source,
+            } => {
+                let anchors = Anchor::read(&references).map_err(failure)?;
+                let report = graph
+                    .check_anchors(&base, &source.view(), &anchors)
+                    .map_err(failure)?;
+                printer.show(&report, || checks(&report));
+            }
             CodeCommand::ImportScip { artifact, manifest } => {
                 let result = graph.import_scip(&artifact, &manifest).map_err(failure)?;
                 printer.show(&result, || {
@@ -86,6 +100,43 @@ pub fn run(
         }
     }
     Ok(())
+}
+
+fn checks(report: &AnchorReport) -> String {
+    let mut out = format!(
+        "Reviewed {}\nSelected {} · snapshot {:.12}\n",
+        report.base.revision, report.current.revision, report.current.snapshot
+    );
+    for check in &report.checks {
+        let label = match check.verdict {
+            Verdict::Unchanged => "unchanged",
+            Verdict::Changed => "changed",
+            Verdict::Missing => "missing",
+            Verdict::Uncertain => "uncertain",
+        };
+        let a = &check.reference;
+        let part = match a.part {
+            Part::Signature => "signature",
+            Part::Definition => "definition",
+        };
+        let detail = |e: &Evidence| match e {
+            Evidence::Matched { line, column, .. } => format!("{line}:{column}"),
+            Evidence::Missing { reason } | Evidence::Uncertain { reason } => reason.to_string(),
+        };
+        let _ = writeln!(
+            out,
+            "{label}  {}  {}  {}  {part}  {} → {}",
+            a.id,
+            a.path,
+            a.symbol,
+            detail(&check.before),
+            detail(&check.after)
+        );
+    }
+    out.push_str(
+        "This compares the cited syntax. Changes to other code can still affect behavior.",
+    );
+    out
 }
 
 fn index(

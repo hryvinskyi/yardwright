@@ -3,7 +3,7 @@ use crate::syntax::Language;
 use crate::{Error, Result, View};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -95,9 +95,11 @@ pub struct Census {
     pub excluded_directories: &'static [&'static str],
     #[serde(skip)]
     pub(crate) files: BTreeMap<String, Entry>,
+    #[serde(skip)]
+    pub(crate) unreadable: BTreeSet<String>,
 }
 
-fn allowed(name: &str) -> bool {
+pub(crate) fn allowed(name: &str) -> bool {
     name.len() <= 1024
         && !name.is_empty()
         && !name.contains('\\')
@@ -199,6 +201,7 @@ impl Repo {
             View::Revision(_) => output(&self.root, &["ls-tree", "-rz", "--full-tree", &rev])?,
         };
         let mut files = BTreeMap::new();
+        let mut unreadable = BTreeSet::new();
         let mut languages = BTreeMap::new();
         let (mut unsupported, mut excluded) = (0, 0);
         for raw in listing.split(|b| *b == 0).filter(|r| !r.is_empty()) {
@@ -215,6 +218,7 @@ impl Repo {
                     let a = fields.next().ok_or(Error::Git)?;
                     let b = fields.next().ok_or(Error::Git)?;
                     if !mode.starts_with("100") {
+                        unreadable.insert(path.to_owned());
                         excluded += 1;
                         continue;
                     }
@@ -241,6 +245,9 @@ impl Repo {
                 Source::Blob(id.to_owned())
             } else {
                 let Some(meta) = safe_file(&self.root, path)? else {
+                    if fs::symlink_metadata(self.root.join(path)).is_ok() {
+                        unreadable.insert(path.to_owned());
+                    }
                     excluded += 1;
                     continue;
                 };
@@ -266,6 +273,7 @@ impl Repo {
             excluded,
             unsupported,
             files,
+            unreadable,
             max_file_bytes: MAX_FILE,
             excluded_directories: SKIP,
         })
