@@ -85,7 +85,7 @@ function CodeField({ id, listener, desk }) {
   return h(Field, {
     id,
     label: `Code from the terminal of ${LISTEN}`,
-    hint: 'The code is another one each time the command starts. Whoever has it and your token can change what the runs there execute, so give it to nobody.',
+    hint: 'The code is another one each time the command starts. Whoever has it and your token changes what the runs there execute and reads what their agents are given, passwords too, so give it to nobody.',
     children: [
       h('input', {
         id,

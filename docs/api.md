@@ -1657,8 +1657,9 @@ orders of steps a run there can follow. Each is `{ "fit": … }` with its title,
 `"unfit"` when its description breaks a rule: which one is told on the machine alone, by `yw run pipelines`. Left out,
 the machine does not say, and no run can be asked for with a pipeline. `shows_setup` is `true` when the checkout answers
 `setup_asks`; left out, it does not, and none is placed. `takes_commands` is `true` when it also opens those that are
-[sealed](#sealed-asks); left out, it does not, and the settings offer no form of its commands and none of its
-worktree pool. A checkout that sends nothing for 45 seconds does not count as listening. Answers
+[sealed](#sealed-asks); left out, it does not, and the settings offer no form of its commands, none of what
+its agents are given and none of its worktree pool. A checkout that sends nothing for 45 seconds does not count as
+listening. Answers
 
 ```json
 { "waiting": [{ "id": 7, "kind": "start", "item": 42, "areas": ["web:orders"], "seen": "9f2c…",
@@ -1773,7 +1774,8 @@ The answer to `read` and `change` is `{ "answer": … }` with one of three. `sta
 ```json
 { "answer": { "stands": {
     "setup": {
-      "implementer": { "program": { "named": "some-agent" }, "effort": "high", "is_timed": false },
+      "implementer": { "program": { "named": "some-agent" }, "effort": "high", "is_timed": false,
+                       "has_variables": true, "has_tool_servers": true },
       "reviewer": { "program": "any", "is_timed": true },
       "profiles": { "thorough": { "implementer": null,
                                   "reviewer": { "program": "unknown", "model": "large", "is_timed": false } } },
@@ -1789,15 +1791,18 @@ The answer to `read` and `change` is `{ "answer": … }` with one of three. `sta
 ```
 
 A `program` is `"any"` (none is named), `{ "named": … }` or `"unknown"` (the file names something that is no program yw
-runs). `is_timed` says that a time limit is set for the agent. `pipeline` is `null` when what the file says of pipelines
-cannot be used. `base` is `{ "remote": … }`, `{ "local": "main" }` for a branch of the checkout itself, or `"in_file"` for
-anything else. `own_template` is `"absent"`, `{ "text": … }` or `"in_file"` (a file is there that is not read). `digest` is
-a SHA-256 of the setup and of what the file says of its agents, 64 lowercase hexadecimal digits: it also changes with
-their time limits and with a program told as `"unknown"`. `is_explicit` of a program is `true` when a run works in it
-only where it is named, and `false` when the machine can choose it for an agent that names none. `described` names the
-runs that wait with an open pull request which has a description. They do not go on while `describe` is off. `made` lists
-the `key` of each of the last 16 changes that the machine made, the newest at the end. A page that got no answer to its
-change learns from it whether that one was made: the setup does not tell, as it does not show what a profile was made of.
+runs). `is_timed` says that a time limit is set for the agent. `has_variables` says that the file gives it environment
+variables, and `has_tool_servers` that it gives it tool servers; each is left out when it does not. What they are is
+told [under the seal](#sealed-asks) alone. `pipeline` is `null` when what the file says of pipelines cannot be used.
+`base` is `{ "remote": … }`, `{ "local": "main" }` for a branch of the checkout itself, or `"in_file"` for anything
+else. `own_template` is `"absent"`, `{ "text": … }` or `"in_file"` (a file is there that is not read). `digest` is a
+SHA-256 of the setup and of what the file says of its agents, 64 lowercase hexadecimal digits: it also changes with
+their time limits, the names of their variables, their tool servers, and a program told as `"unknown"`, but not with
+what a variable holds. `is_explicit` of a program is `true` when a run works in it only where it is named, and `false`
+when the machine can choose it for an agent that names none. `described` names the runs that wait with an open pull
+request which has a description. They do not go on while `describe` is off. `made` lists the `key` of each of the last
+16 changes that the machine made, the newest at the end. A page that got no answer to its change learns from it whether
+that one was made: the setup does not tell, as it does not show what a profile was made of.
 
 `closed` says that there is nothing to show or change: `"no_file"`, or `"unusable"` when `run.toml` cannot be used.
 `refused` says why nothing was changed, and answers a `change` alone:
@@ -1826,9 +1831,9 @@ field that breaks its rule.
 
 #### Sealed asks
 
-What runs execute in a checkout, and its pool of worktrees, pass the server sealed: only the member's page and the
-listener open them. The server judges the length and the characters of a sealed text and nothing else. It keeps it in
-memory as it keeps the other asks, and writes it to no database and no log.
+What runs execute in a checkout, what their agents are given, and its pool of worktrees pass the server sealed: only the
+member's page and the listener open them. The server judges the length and the characters of a sealed text and nothing
+else. It keeps it in memory as it keeps the other asks, and writes it to no database and no log.
 
 ```json
 { "id": 54, "want": "sealed", "sealed": "--_-AQIDBAUGBwj_Vx6_KsHn2IJfVgAmNiwwi7k76w2T2uVfXCRgnZSg3Bs9cos0RADUrVI_NGkYgQALY1us0BzYJE4Sv3ACCmxPZ9Fb" }
@@ -1877,8 +1882,8 @@ answer arrives, and somebody else can send it once more: do nothing for it again
 `yw run listen` keeps the last 16 answers, and says `not_opened` to an older ask. A page takes an answer without a seal
 for no word on what became of a change, and asks for that under the seal.
 
-**Under the seal** a body is JSON. An ask says what it is `about`, which is `commands` or `pool`, and what is wanted.
-One about the commands:
+**Under the seal** a body is JSON. An ask says what it is `about`, which is `commands`, `tools` or `pool`, and what is
+wanted. One about the commands:
 
 ```json
 { "about": "commands", "want": "change", "key": "5f0c2a9e7b1d4c36",
@@ -1932,6 +1937,71 @@ The `why` of a field is `empty`, `long`, `character` (one that cannot stand ther
 same, or has the same name), `many` (too many rows), `none_left` (`checks` needs one), `was` (no such row, or another
 one is made of it), `in_file` (the part is changed in the file alone) or, for a row of `copy`, `{ "path": … }` with
 `empty`, `long`, `absolute`, `character`, `part` (`.`, `..` or nothing between two `/`) or `gits_own`.
+
+**About what agents are given.** An ask `about` `tools` concerns the [variables and tool servers of
+agents](operations.md#give-an-agent-variables-and-tool-servers). It is a `read` or a `change` as above, with `gives_up`
+and `despite` of the same meaning, and its keys count in the same list:
+
+```json
+{ "about": "tools", "want": "change", "key": "5f0c2a9e7b1d4c36",
+  "seen": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "wanted": {
+    "servers": [
+      { "was": 0, "name": "tracker",
+        "is": { "program": { "command": "./bin/tracker-tools", "arguments": ["--read-only"] } } },
+      { "was": null, "name": "docs",
+        "is": { "address": { "url": "https://tools.example.com/mcp",
+                             "headers": [{ "name": "Authorization", "variable": "DOCS_AUTHORIZATION" }] } } }],
+    "agents": [
+      { "agent": { "role": "implementer" },
+        "environment": [{ "was": null, "name": "LOG_LEVEL", "value": "debug" }],
+        "servers": ["tracker", "docs"] },
+      { "agent": { "profile": "thorough", "role": "reviewer" }, "environment": [], "servers": null }] },
+  "despite": ["r-000000000001"] }
+```
+
+`servers` of `wanted` holds all tool servers in their order, and `null` leaves them as they are. `agents` holds the
+agents that change. `role` is `implementer` or `reviewer`, and `profile` is left out for the agents of `[run]`.
+`environment` holds all variables of the agent, and its `servers` the names of all its tool servers. Both are required,
+and `null` leaves them as they are; for a `reviewer`, `servers` has to be `null`. `was` is as above. `wanted` has 64 KiB
+at most.
+
+The answer is `"not_understood"` as above, or `{ "tools": … }` with one of three. `stands` says what agents are given
+now:
+
+```json
+{ "tools": { "stands": {
+    "servers": { "rows": [
+      { "name": "tracker", "is": { "program": { "command": "./bin/tracker-tools", "arguments": ["--read-only"] } } }] },
+    "agents": [
+      { "agent": { "role": "implementer" },
+        "environment": { "rows": [{ "name": "LOG_LEVEL", "value": "debug" }] }, "servers": ["tracker"] },
+      { "agent": { "role": "reviewer" }, "environment": { "rows": [] }, "servers": null,
+        "takes_no_variables": "Other Agent" }],
+    "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "made": ["5f0c2a9e7b1d4c36"] } } }
+```
+
+`servers` and each `environment` are there with their `rows`, or as `"in_file"` when they are beyond [the bounds of the
+form](operations.md#change-what-agents-are-given-from-the-browser). `takes_no_variables` and `takes_no_servers` name the
+program of an agent that takes none, and are left out for any other. `digest` is a SHA-256, 64 lowercase hexadecimal
+digits, of all that the file says of these, the values and what is told as `"in_file"` included. `closed` is `"no_file"`
+or `"unusable"`, which also means that all of it is longer than 64 KiB. `refused` says why nothing was changed:
+
+| `refused` | Means |
+|---|---|
+| `{ "changed": … }` | It is not what `seen` tells any more. Holds what `stands` holds. |
+| `{ "field": { "place": { "part": "servers", "row": 1, "field": "header", "item": 0 }, "why": "twice" } }` | This cannot be so. `part` is `servers`, `agents` or `form`, which is all of it. `row` counts from 0 in the part as it is wanted. `field` is `was`, `name`, `command`, `argument`, `url`, `header` or `header_variable` of a server, and `was`, `variable`, `value` or `server` of an agent. `item` counts from 0 the argument, header, variable or server of that row. What is left out means the whole. |
+| `{ "runs_at_work": { "runs": [{ "run": "r-000000000001", "why": "holds_variable" }] } }` | The change is in the way of these runs, and `despite` did not name them all. The list holds every run in the way, the named ones too. `why` is `holds_variable` (an agent of the run began with a variable that the change takes away) or `led_by_an_older_yw` (its yw knows neither variables nor tool servers of agents). |
+| `"linked"` | A file to write is a link. |
+| `"not_written"` | The file could not be written. |
+
+The `why` of a field is `empty`, `long`, `character` (one that cannot stand there), `twice`, `many`, `large` (all of it
+is longer than 64 KiB), `reserved` (a variable that no agent is given), `two_underscores`, `expands` (it has `${`),
+`home_directory` (it begins with `~`), `no_address`, `sign_in` (a name or a password in an address), `no_server` (no
+tool server has this name), `not_for_reviewer`, `not_taken` (the program of the agent does not take it), `no_agent` (the
+file has no such agent), `was` (no such row, or another one is made of it) or `in_file` (it is changed in the file
+alone).
 
 **About the pool.** An ask `about` `pool` concerns the [pool of worktrees](../README.md#worktree-pools) of the checkout.
 It is a `read` or a `change` as above, with `gives_up` and `despite` of the same meaning:
@@ -3616,7 +3686,7 @@ with the same browser since, it is answered `401`, and the page says that its se
 | `GET /ui/api/runs/{run}/asks/{ask}` | `answer`: what the machine said, or `null` while it said nothing. `not_found` once the ask is a minute old. |
 | `POST /ui/api/run-listeners/{checkout}/asks` | Asks a checkout of the viewer's that listens how its runs work: `{ "want": "read" }`; or to have them work otherwise: `{ "want": "change", "key": "…", "seen": "…", "wanted": { … } }`, as under *Runs asked for in the browser*; or for something that only the checkout opens: `{ "want": "sealed", "sealed": "…" }`, as under [Sealed asks](#sealed-asks). Each kind has its own fields and none of the others'. The body holds 768 KiB at most. Answers `201` with `ask`, the id its answer is read under. A `sealed` is placed also when the checkout takes no commands, which then says so itself. Refusals: `nobody_listens`, `run_setup_unsupported`, `body_too_large`, and `invalid_request` with the `field`, which is `sealed` for a text that is no sealed one and repeats nothing of it. For a field of `wanted` that is `wanted.` and the way to it, such as `wanted.profiles.0.name`, and `why` says the reason alone. |
 | `GET /ui/api/run-listeners/{checkout}/asks/{ask}` | `answer`: what the checkout said, or `null` while it said nothing. `not_found` once the ask is a minute old, and for another member's. |
-| `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room`, `resting`, `lacks`, `agents`, `pipelines`, `shows_setup`, whether it can be asked how its runs work, and `takes_commands`, whether it opens [sealed asks](#sealed-asks) about what they execute and the pool they work in. `agents`: the agents a run can be started with, first those of a run that names no profile, each with its `profile` (`null` for those), the `implementer` and the `reviewer` (`program`, `model`, `effort`), `unreviewed` and `why`, the reason when no run can work with them. It is empty when the machine does not say. With a `why`, `implementer`, `reviewer` and `unreviewed` are `null`. Without one, a `reviewer` that is `null` means that nobody reviews: `unreviewed` then says why a run that has a review cannot start, or is `null` when no run there has one. With a `reviewer`, `unreviewed` is `null`. `pipelines`, by name: each with its `name`, and with the `title` of one a run can follow, or with `why` none can; the other of the two is `null`. It is empty when the machine does not say. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`, `bring_in_base`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
+| `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room`, `resting`, `lacks`, `agents`, `pipelines`, `shows_setup`, whether it can be asked how its runs work, and `takes_commands`, whether it opens [sealed asks](#sealed-asks) about what they execute, what their agents are given and the pool they work in. `agents`: the agents a run can be started with, first those of a run that names no profile, each with its `profile` (`null` for those), the `implementer` and the `reviewer` (`program`, `model`, `effort`), `unreviewed` and `why`, the reason when no run can work with them. It is empty when the machine does not say. With a `why`, `implementer`, `reviewer` and `unreviewed` are `null`. Without one, a `reviewer` that is `null` means that nobody reviews: `unreviewed` then says why a run that has a review cannot start, or is `null` when no run there has one. With a `reviewer`, `unreviewed` is `null`. `pipelines`, by name: each with its `name`, and with the `title` of one a run can follow, or with `why` none can; the other of the two is `null`. It is empty when the machine does not say. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`, `bring_in_base`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
 | `POST /ui/api/run-orders` | Asks a machine of the viewer's: `{ "kind": "start", "item": 42, "areas": ["web:orders"], "listener": "…", "seen": "…" }` with the `digest` of the item as the member read it in `seen` and, when it is not to start from the branch the machine's settings name, a `base`, for the agents of a profile its name in `profile`, and for a run that follows a pipeline of your choice its name in `pipeline`; or `{ "kind": "stop", "run": "r-…" }`, or the same with `resume` or `bring_in_base`. A field it does not know is refused. Answers `201` with `order`, as above. Refusals: `nobody_listens`, `run_profile_unknown` (the machine names no such profile), `run_pipeline_unknown` (the machine offers no such pipeline, or its description does not fit), `run_order_open` (the same is asked already, or the run is asked to stop), `run_over`, `run_item_held`, `run_at_work`, `run_item_changed` (the item says something else than what `seen` names), `item_closed`, `unknown_area`, `ambiguous_area`, `not_found`. |
 | `DELETE /ui/api/run-orders/{id}` | Takes a request back, or puts away one that came to nothing. `run_order_taken` while its machine carries it out. |
 | `GET /ui/api/texts`, `PUT` and `DELETE /ui/api/texts/{name}` | What the same route under `/v1` answers (see [Saved texts](#saved-texts)). A page asks for the texts when the viewer types `@` in a field of several lines, unless it read them in the last 30 seconds and its tab was in sight since. Settings reads them when it opens, when its tab is shown again and after each change. |

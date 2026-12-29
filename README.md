@@ -697,7 +697,12 @@ a local configuration file that the checks read, and for what the preparation st
 the agents, the profiles, the pipeline, the base branch and how pull requests look
 [in the browser](docs/operations.md#change-how-runs-work-from-the-browser) too, and with a code from the machine's
 terminal [the commands, the variables and the copied
-files](docs/operations.md#change-the-commands-of-runs-from-the-browser).
+files](docs/operations.md#change-the-commands-of-runs-from-the-browser) and [what agents are
+given](docs/operations.md#change-what-agents-are-given-from-the-browser).
+
+An agent can be given environment variables of its own (`environment` of its profile) and tool servers (MCP), which
+`[[run.tool_servers]]` describes and `tool_servers` of the implementer's profile names. See [Give an agent variables and
+tool servers](docs/operations.md#give-an-agent-variables-and-tool-servers).
 
 ### Name agents to choose from
 
@@ -715,13 +720,15 @@ reasoning_effort = "xhigh"
 - A profile takes `implementer`, `reviewer`, `implementer_profile` and `reviewer_profile`, with the values they have
   under `[run]`. It needs one of them at least.
 - A role the profile does not name keeps the agent `[run]` gives it, with that agent's settings.
-- A role the profile names gets only what the profile says of it: the `model`, `reasoning_effort` and `timeout` under
-  `[run]` do not carry over.
+- A role the profile names gets only what the profile says of it: the `model`, `reasoning_effort`, `timeout`,
+  `environment` and `tool_servers` under `[run]` do not carry over.
 - The checks, the limits and everything else stay those of `[run]`.
 
 `yw run preflight` lists the profiles and says which of them no run can work with. Choose one with
 `yw run 12 --profile thorough`, or on the Kanban screen under *Which agents*. A run keeps its agents when it is resumed,
-also when you changed or deleted the profile meanwhile.
+also when you changed or deleted the profile meanwhile. One thing it needs from the file each time: the values of the
+variables that `environment` gave its agents. When one of these variables is gone, the run does not go on until you [put
+it back](docs/operations.md#a-run-that-already-began).
 
 ### Give a run another order of steps
 
@@ -1013,7 +1020,9 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
 - **Change the commands that runs execute there** with *Commands…*, in the same place. The machine offers it when you
   start `yw run listen --commands-from-browser`, and asks for the code that its terminal then shows: see [Change the
   commands of runs from the browser](docs/operations.md#change-the-commands-of-runs-from-the-browser). *Worktrees…*
-  beside it does the same for the [pool of worktrees](docs/operations.md#change-the-worktree-pool-from-the-browser).
+  beside it does the same for the [pool of worktrees](docs/operations.md#change-the-worktree-pool-from-the-browser), and
+  *Agent tools…* for the [variables and tool servers of
+  agents](docs/operations.md#change-what-agents-are-given-from-the-browser).
 - **Resume** with *Have it go on…*, for a run its machine holds up and for one that nothing works on, as after a restart
   of the machine. It does what `yw run resume` does.
 - **What a run took** stands above its steps: the time of its work, the cost, the tokens and the fix rounds, each with its
@@ -1064,8 +1073,9 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   Closing the browser ends neither.
 
 One checkout has one listener. Only you see your machines and your requests, and only you can ask them for anything.
-Whoever has your yw token can sign in as you and ask them too, for all but the commands of `run.toml` and the pool of
-worktrees: see [Who can start a run on your machine](docs/operations.md#who-can-start-a-run-on-your-machine).
+Whoever has your yw token can sign in as you and ask them too, for all but the commands of `run.toml`, what it gives
+agents and the pool of worktrees: see [Who can start a run on your
+machine](docs/operations.md#who-can-start-a-run-on-your-machine).
 
 ### Read the results in a script
 
@@ -1084,19 +1094,22 @@ listens, it waits out a server that does not answer.
 - **Codex** uses a private home, its own ChatGPT sign-in and only the approved yw hooks. Its implementer
   uses `workspace-write` and each reviewer uses `read-only`. The host gets a fixed system path, user identity,
   yw state and configuration locations and the run ID. It does not inherit your personal MCP servers or
-  the extra variables for checks. Sandbox write restrictions still allow reading files outside the tree.
+  the extra variables for checks, and takes neither `environment` nor `tool_servers`: a run whose profile gives it one
+  of them does not start. Sandbox write restrictions still allow reading files outside the tree.
 - **Claude Code** runs with your own Claude Code settings, which hold yw's plugin, and with
   `--permission-mode acceptEdits` and `--permission-prompts none`: it edits files, runs the checks' commands, those of
-  `commands` and whatever your own permission settings allow, and does nothing that would ask a person. It starts none of your MCP
-  servers (`--strict-mcp-config`). `git push` and `gh` are refused whatever your settings allow. A reviewer gets only
-  `Read`, `Grep` and `Glob`. When the item has files, both roles may also read the folder of their copies, and that folder
-  alone outside the tree.
+  `commands` and whatever your own permission settings allow, and does nothing that would ask a person. It starts none
+  of your own MCP servers (`--strict-mcp-config`), only those that `tool_servers` of its profile names, and calls their
+  tools without a question. `git push` and `gh` are refused to the agent whatever your settings allow, but not to a
+  [tool server](docs/operations.md#what-a-tool-server-can-do). A reviewer gets only `Read`, `Grep` and `Glob`. When the
+  item has files, both roles may also read the folder of their copies, and that folder alone outside the tree.
 - **Environment.** Claude Code and the checks get only `HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TERM`,
   `LANG`, `LC_ALL`, `LC_CTYPE`, the `XDG_*_HOME` directories and `XDG_RUNTIME_DIR`, `YW_CONFIG_DIR`, `YW_STATE_DIR`,
   and the ones `variables` names. Claude Code also gets `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`,
-  `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL`; the checks do not. No GitHub token comes through
-  the environment, and git started with it finds no credential helper and no SSH command. These are variables, and
-  `HOME` is yours: code that an allowed command runs can set them aside and reach the credentials stored there.
+  `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL`, and the `environment` of its profile; the checks do
+  not. No GitHub token comes through the environment, and git started with it finds no credential helper and no SSH
+  command. These are variables, and `HOME` is yours: code that an allowed command runs can set them aside and reach the
+  credentials stored there.
 - **The hooks must run.** yw's hooks guard the agent as they guard a session of yours. yw starts the agent with
   `YW_RUN=<run>`, and a hook that runs leaves a sign for the run. When the
   implementer said it was done and none of yw's hooks ran, the run fails and says how to give the program yw's hooks:
@@ -1382,7 +1395,7 @@ yw run tell <run> --take-back                   # take back what it has not hear
 yw run bring-in-base <run>                      # merge the base into the branch of a run whose pull request waits for you
 yw run watch <run>                              # pick up browser answers on the run's machine
 yw run listen [--at-once 3]                     # start, stop and resume runs here as you ask on the Kanban screen
-yw run listen --commands-from-browser           # the same, with a code that opens the commands and the pool
+yw run listen --commands-from-browser           # the same, with a code for the commands, agent tools and the pool
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
 yw hook <host> <event>                          # answer an agent host's hook
 yw doctor                                       # the agent hosts this build supports
@@ -1594,8 +1607,9 @@ drawn in one frame:
   colours, the rail, the key and the editor for all its tabs, and the alerts for one tab. *Change…* at a machine
   [changes how runs work there](docs/operations.md#change-how-runs-work-from-the-browser), in its `.git/yw/run.toml`,
   and with a code from the machine's terminal *Commands…*
-  [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser) and *Worktrees…*
-  [the pool they work in](docs/operations.md#change-the-worktree-pool-from-the-browser).
+  [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser), *Worktrees…*
+  [the pool they work in](docs/operations.md#change-the-worktree-pool-from-the-browser) and *Agent tools…*
+  [what their agents are given](docs/operations.md#change-what-agents-are-given-from-the-browser).
 - **Keys**: `?` shows the keys of the page you are on. `g` and then a letter goes to a screen: `g` `k` to Kanban, `g` `i`
   to Inbox. No such key acts while you write in a field. A keyboard set to another alphabet works too: a letter counts by
   its place then.

@@ -470,8 +470,10 @@ Keep your usual `HOME` and `CODEX_HOME` in the shell that starts yw.
 
 Use the [two-role example](../README.md#runs-a-work-item-taken-to-a-pull-request). Run `yw run preflight`
 in the target checkout. The live checks happen when starting the run and before launching each agent.
-If the profile changes, restore the original settings and review the hooks again. A new profile or
-changed executable can require a new run. Do not approve hooks from the worktree to fix a refusal.
+A run gives an agent in Codex neither [variables nor tool
+servers](operations.md#give-an-agent-variables-and-tool-servers): with `environment` or `tool_servers` in its profile,
+the run does not start. If the profile changes, restore the original settings and review the hooks again. A new profile
+or changed executable can require a new run. Do not approve hooks from the worktree to fix a refusal.
 
 The implementer uses a writable workspace and a structured report: a title, why the change is made, what it brings,
 a summary, its questions and assumptions, and a reply to those who run it.
@@ -525,6 +527,12 @@ the command that made it.
 - **A refused tool is not a failure.** Either host tells its agent and goes on, and exits `0`. Claude Code lists what it
   refused in `permission_denials`; Codex shows a command of status `failed`.
 - **A variable of the starting process reaches the hooks and the shell** of both hosts, in a resumed session too.
+- **Claude Code waits for the tool servers it is started with.** With `-p` and `--mcp-config` it gives them [30 seconds
+  to connect](https://code.claude.com/docs/en/headless) before its first turn, and then works without those that did
+  not. A server at an address whose list of tools it knows from before is not waited for. yw starts it this way with the
+  [tool servers of a run](operations.md#give-an-agent-variables-and-tool-servers). For a server that is slower to start,
+  give the agent more time in milliseconds, with `environment = { MCP_TIMEOUT = "60000" }` in the implementer's
+  profile.
 - **Codex skips hooks nobody approved, and says nothing.** It exits `0` as if there were none. A project's own
   `.codex/hooks.json` is not read at all in a project that is not trusted, which every new directory is. Hooks approved
   in the person's own `~/.codex/hooks.json` run. So a caller that relies on the hooks must see a sign of them, not
