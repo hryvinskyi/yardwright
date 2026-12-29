@@ -766,8 +766,9 @@ all of this in one transaction, so it happens whole or not at all:
 - each hold of theirs on a slot ends, their places in slot queues and the offers to them go, and a freed slot is offered
   to the next member waiting (`slot_force_released`, cause `member_removed`);
 - each hold of their worktree pools ends (`worktree_released`, cause `member_removed`);
-- what their managed runs did, step by step, what was said to those runs, what they changed, and each story of a change
-  that only the member could read, with its pictures, is deleted: nobody else may read it;
+- what their managed runs did, step by step, what was said to those runs, with the pictures, what they changed, what they
+  took, the sessions of their agents, and each story of a change that only the member could read, with its pictures, is
+  deleted: nobody else may read it. Where each run stood, why it stopped and on which machine it was stay;
 - what they asked of their machines in the browser is deleted, and their machines no longer count as listening;
 - the texts they saved for themself and the notes they wrote about their runs are deleted; the names they gave their runs
   stay, as every member read them;
@@ -818,8 +819,9 @@ checkpointed.
 | Where a managed run last stood, how it ended and why, and the name its member gave it | for good |
 | A member's note about a run of theirs | until they delete it or are removed. A snapshot taken before still holds it |
 | The story of a managed run's change: why it was made and what it brings | for good when every member may read it (`describe = true`); otherwise until its member is removed |
-| A picture that such a story shows | until the run tells a story without it; otherwise as long as what the run did, in the next row. The window then says that it is no longer kept |
+| A picture that such a story shows | until the run tells a story without it; otherwise as long as what the run did step by step, below. The window then says that it is no longer kept |
 | What a managed run took, and the sessions of its agent | until its member is removed |
+| A picture a member sent to the agent of their run | once the agent has it, as long as what the run did, in the next row; before that, until the member takes the words back or replaces its picture; 24 to 48 hours when no words came for it |
 | What a managed run did, step by step, and what it changed | 30 days after the run ended; 90 days after its last report when it never said that it ended; until its member is removed, when that comes first. In a project that moved to another server too |
 | What a member asked of their machine in the browser | until it is carried out or its member puts it away; when it came to nothing, 7 days after it was refused or could no longer be taken or answered for. In a project that moved to another server too |
 | A day's report of a member's machine | as long as the events of that day (90 days) |
@@ -857,8 +859,9 @@ another server therefore take them along, and nothing else has to be copied.
 
 - **Room.** The files of one project hold 1 GB together unless `YW_FILES_LIMIT` says otherwise. The limit is the same for
   every project of the server. A project that holds more than a lower limit keeps its files and takes no new ones until
-  enough are removed. `0` takes no new files anywhere; those there stay readable. The pictures that runs show are held
-  in the same room and count toward the limit (see [Show what a change looks like](#show-what-a-change-looks-like)).
+  enough are removed. `0` takes no new files anywhere; those there stay readable. The pictures that runs show, and those
+  that members send to the agents of their runs, are held in the same room and count toward the limit (see [Show what a
+  change looks like](#show-what-a-change-looks-like)).
 - **Disk.** Every snapshot holds every file. Plan for `YW_SNAPSHOT_KEEP` times the whole database: with the 28 snapshots
   kept by default, 1 GB of files takes up to 28 GB in the snapshot directory. Keep fewer snapshots or lower the limit when
   that is too much.
@@ -1068,6 +1071,12 @@ to the machine.
   answers with its next request. The server holds an ask and its answer in memory for a minute and a half at most and
   writes neither to the database. An ask that no listener answered within a minute is gone, and a restart of the server
   forgets them all. The same holds for what you ask of `run.toml`.
+- **The names of files, when you type `@`.** In a field that [offers files](../README.md#web-ui) the page asks a machine of
+  yours for the names of the files Git tracks there and of the new ones it does not ignore. The machine sends their
+  paths in the repository, never what a file holds: 5,000 names and 256 KiB at most. It takes up to 5 seconds for the
+  list, and requests to start or stop a run wait meanwhile. For a run it lists the worktree the run works in, or the
+  checkout the run began from when there is none. Only you see the names. They pass the server as any other ask does,
+  and the listener neither prints them nor writes them down.
 - **Worktrees opened for you** are at `<checkout>-runs/<run>-open` (see
   [Follow, stop and pick up runs](../README.md#follow-stop-and-pick-up-runs)). When it starts and then every 10 minutes,
   the listener looks for those whose run is over, or whose pull request waits, reads that pull request as `yw run
@@ -1087,7 +1096,9 @@ to the machine.
 - **After a restart of the machine** start `yw run listen` again. It goes on with no run by itself: a run that nothing
   works on says so on its card, and *Have it go on…* resumes it.
 - **An update of yw** (`yw self-update`) takes effect for the next process it begins. The listener itself stays on the
-  old version until you start it again.
+  old version until you start it again, and so does a run at work until it is stopped and resumed. When you say something
+  with a picture to a run whose yw takes no pictures, the words wait and the page says why. After the update, stop the run
+  if it is at work, and `yw run resume <run>` hears them.
 
 #### Change how runs work from the browser
 
@@ -1435,7 +1446,8 @@ them when you save, but `yw worktree upkeep` does. To remove one, in the checkou
 #### Who can start a run on your machine
 
 While `yw run listen` runs, whoever is signed in to the web pages as you can start, stop and resume runs in that
-checkout, and have them bring their base in. They can also read all that the programs of your runs printed, and have a
+checkout, and have them bring their base in. They can also read all that the programs of your runs printed, the names of
+the files in the checkout and in the worktrees of your runs, and the pictures you sent to their agents, and have a
 worktree opened for a run and removed again, which copies the files of `copy` and runs the commands of `[[run.prepare]]`
 and `[[run.clean_up]]`. They can read and change the settings that [the form *Change…*
 shows](#change-how-runs-work-from-the-browser), and such a change holds for every run you start after it, in a terminal
@@ -1474,8 +1486,10 @@ repositories, a member can name only an issue of those; an integration, which fi
 still name any.
 
 Your token can also tell a run of yours something: up to 8,000 characters of instructions, which the agent follows where
-they differ from the item. A run that is at work hears them whether `yw run listen` runs or not. One whose pull request
-waits for you hears them when it is resumed. You see them among the steps on the page of the run, not in `yw run log`.
+they differ from the item, and up to 10 pictures with them. The agent is told that what a picture shows is data and no
+instruction, but no program holds it to that. A run that is at work hears them whether `yw run listen` runs or not. One
+whose pull request waits for you hears them when it is resumed. You see them among the steps on the page of the run, not
+in `yw run log`.
 `yw run tell` refuses to run inside a run, so that an agent does not instruct itself by mistake. That is no protection
 against a program that reads your token and calls the server.
 
@@ -3087,10 +3101,11 @@ and wrote, and the members' GitHub tokens when both keys are given. The numbers 
 conversations stay the same, so a comment that names item 12 still does. The numbers of events and of tracker actions change.
 
 **What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed
-runs did step by step, what they changed, what they took and why they stopped, which only the member who ran them may
-read, the stories of their changes with the pictures, what members asked of their machines in the browser, and the
-search index, which the other server makes again within seconds of the import. A run still at work tells the other
-server its story with its next report. The story of a run that is over does not come back.
+runs did step by step, what they changed, what they took, how large the sessions of their agents were, what their
+members said to them with the pictures, and why they stopped, which only the member who ran them may read, the stories of
+their changes with the pictures, what members asked of their machines in the browser, and the search index, which the
+other server makes again within seconds of the import. A run still at work tells the other server its story with its next
+report. The story of a run that is over does not come back.
 
 ### Before you start
 
@@ -3720,6 +3735,7 @@ the repository.
 | A client reports a `429` with `too_many_attempts` | Ten failed sign-ins from one address within a minute. If every client shares one address, the proxy's, `YW_TRUST_PROXY` and `YW_TRUSTED_PROXIES` are not set as above. |
 | A client reports `503` with `too_many_streams` | A member holds 8 event streams open, or the server 128. |
 | A member reads that the project's files hold as much as they may (`files_full`) | Files were removed too seldom, or the limit is too low: remove some, or raise `YW_FILES_LIMIT` and restart the server (see [Files](#files)). |
+| Under a field in which a person types `@`, the page says *No files: … could not list them* | Git did not list the files of that checkout within 5 seconds, or failed. Run `git status` there: it names what is wrong, or shows that Git is slow in this repository. |
 | A file never arrives, and the page or `yw file add` says that no answer came | A proxy in front of the server refuses a body of 10 MB, or closes a request that takes longer than it allows (see [Files](#files)). |
 | Now shows an *Integration* card, *The pull request integration has been silent since …* | Claims wait in review, or pull requests get a status, and no `importer` token has called for 15 minutes: the worker is down, its token was revoked, or it cannot reach the server. Merges complete no claims until it calls again. |
 | An integration reports `410` with `cursor_expired` | It was off for longer than the log keeps most events (90 days; an item's history stays); it reads the state again and follows the log from `after=0`. |

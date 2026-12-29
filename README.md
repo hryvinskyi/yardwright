@@ -145,11 +145,12 @@ revokes their tokens and releases everything they held at once. With the Claude 
 - **Member.** A person with a handle (`alice`) and a role: `admin` (also manages members, tokens and settings),
   `member`, or `importer`, a bot that feeds items in from an outside tracker and takes part in nothing else.
 - **Work item.** A unit of work: a title, a summary, a priority (0 is soonest, 4 latest), a severity (`S1` to `S4`),
-  and a module, an environment and a work type from the lists the project's settings name. It is named by its local id
-  (`12`) or, when it has one, a reference into an outside tracker, written `scheme:value` (`gh:acme/widgets#42`; a `gh`
-  reference is kept in lower case, so every spelling of one ticket names one item). Its **status** is `open`, `claimed`,
-  `done` or `dropped`, and its **stage** is finer: `open`, `claimed`, `in_review`, `ready_for_qa` or `closed`. Its place
-  in the queue is its **order**, which a member changes with `yw move`. Around it:
+  and a module, an environment and a work type from the lists the project's settings name. The summary describes the
+  work in up to 8,000 characters. The web pages call it *Description* and draw the [marks](#web-ui) in it. An item is
+  named by its local id (`12`) or, when it has one, a reference into an outside tracker, written `scheme:value`
+  (`gh:acme/widgets#42`; a `gh` reference is kept in lower case, so every spelling of one ticket names one item). Its
+  **status** is `open`, `claimed`, `done` or `dropped`, and its **stage** is finer: `open`, `claimed`, `in_review`,
+  `ready_for_qa` or `closed`. Its place in the queue is its **order**, which a member changes with `yw move`. Around it:
   **holds** keep it waiting (for a person's decision, for another item to be done, merged or deployed, or for a commit
   to reach an environment) and lift when what they wait for happens; **links** say how it relates to another item (`same`,
   `follow_up`, `sibling`, `twin`, `found_at`, `differs`); **notes** are what members wrote on it, which their author can
@@ -889,6 +890,7 @@ yw run resume r-3f9c0a1b2d4e                    # go on with a run that stopped 
 yw run answer r-3f9c0a1b2d4e "No fee."          # answer what its agent asked, and go on
 yw run tell r-3f9c0a1b2d4e "Keep the button."   # tell its agent something while it works, from any machine of yours
 yw run tell r-3f9c0a1b2d4e --instead "Keep it." # say this in place of what it has not heard yet; --take-back takes that back
+yw run tell r-3f9c0a1b2d4e "Like this." --picture cart.png   # show it a picture with the words
 yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label evidence
 ```
 
@@ -901,6 +903,17 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
   come before the item where the two differ, and the reviewer reads them too. One thing waits at a time: until the run
   hears it, `--instead` replaces it and `--take-back` takes it back. A run that waits for your answer hears nothing else
   until you give it. An agent that works in a run cannot use `yw run tell`: what a run is told comes from you.
+- **Showing the agent a picture.** `--picture <file>` sends a picture with your words, and can be given up to 10 times.
+  yw takes PNG, JPEG, GIF and WebP pictures of up to 10 MB each, and tells them by what the file holds, not by its name.
+  With `--instead`, the pictures of the words you replace stay unless you name others with `--picture`. A run takes up to
+  50 pictures from you in all. It copies them to its machine before it hears your words, and until then the words wait
+  and can still be changed. When `yw run resume` cannot get the copies, it starts no agent, and your words go on
+  waiting:
+  - `run_word_pictures_unread`: the server did not give a picture. Try again.
+  - `run_word_pictures_unwritable`: the copies could not be kept on the machine. The message says why. Settle that, then
+    try again.
+
+  When the server does not have a picture any more, the agent hears your words and is told which picture is missing.
 - **More work on an open pull request.** When the pull request waits for you, tell the run what to change, then have it go
   on: `yw run resume <run>`. The run checks its branch out again and works in the same session, on the same pull request.
   You can also only ask something: the agent answers, and the pull request stays as it is. When the work is cut short, the
@@ -953,7 +966,8 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
 
 A run's journal is under the state directory (see [Configuring a client](#configuring-a-client)), in `runs/`.
 While a run is at work, `yw` tells the server its state, whether the machine holds it up, its round, how many checks
-passed and why it stopped. The team sees all but the reason on the Kanban screen, and you alone see the reason. Once
+passed, why it stopped, what it took and how large the session of its agent is. The team sees the first four on the
+Kanban screen, and you alone see the rest. Once
 the pull request is open, the server also hears why the change is made, what it brings and which checks passed, and gets
 the pictures of the views the change shows. The team sees that with `describe = true`, and otherwise you alone do. The
 run never waits for the server to hear this: the server hears the latest state once it answers again. A run in a pool
@@ -1029,17 +1043,32 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   limit where it has one. A cost or a number of tokens reads *at least* when a program did not report all of it, and
   *unknown* when none reported any. Only you see it. It is brought up to date when the run comes to its next stage: what
   an agent takes is added when it is done.
+- **How full the agent's session is** stands beside it as *Context*: `41% of 1M tokens` is what the implementer read for
+  its last message, of what its model can hold. The reviewer and the helpers work in sessions of their own, which do not
+  count. The program tells the size at the end of a piece of work, so there is none during the first one. *shortened
+  once* after it means that the program shortened the session by itself to make room. *not told by its program* stands
+  there for Codex, which does not say how large its session is. Only you see this too.
+- **What a review came to** is one entry of the steps, *Review*: *Approved* or *Asked for changes*, and each finding
+  under its file and line. The name of the file leads to what the run changed in it. A long review keeps its first
+  findings, and says how many more there were.
+- **An action marked *Not allowed*** was refused to the agent, which went on without it. See
+  [What an agent of a run may do](#what-an-agent-of-a-run-may-do).
 - **Tell the agent something** under its steps, in *What the agent does*; `Ctrl` or `⌘` with `Enter` sends it, or
   `Enter` alone once you choose so in *Settings*. This works for a run in a terminal too, with nothing listening.
   *Change it* and *Take it back* work until the run asks for your words. From then on they are among the steps. What you
   typed and did not send stays in sight. When the pull request waits for you, *Have it go on…* gives the agent your
   words. For this the run's machine has to listen. Once you complete or release the item, such an agent hears nothing
   more, and *Put it away* removes what still waits for it.
+- **Show the agent a picture** with your words: paste it, drop it on the field, or press *Add a picture*. What a picture can be
+  is the same as for [`yw run tell`](#follow-stop-and-pick-up-runs). Pictures do not go without words. *Change it* also
+  adds pictures to what waits and takes them away. Pictures you chose and did not send are gone after a reload, and the
+  page then says how many there were. When the yw that runs the work is too old to take pictures, your words wait, and
+  the page names the command that updates it.
 - **Remark on a line** it changed, under *Changes*: press the number of the line. From the keyboard, `Tab` goes from file
   to file, the up and down arrows from line to line, and `Enter` opens the remark. *Send to the agent* sends all your
   remarks as one message, each with its file, line and words; when something waits for the agent already, they are added
-  to it. Remarks you did not send stay in that browser tab until you sign out there, through a reload too, and stay with
-  their line when the run commits again.
+  to it, and the pictures that go with it stay. Remarks you did not send stay in that browser tab until you sign out
+  there, through a reload too, and stay with their line when the run commits again.
 - **What reviewers say on GitHub** at the lines of the pull request stands at the same lines under *Changes*, for a
   repository the project's `tracker` table names. It is read from GitHub each time you open *Changes*, and when you press
   *Read again*. *Add to the remarks* adds a conversation to your remark on that line, where you can change it. When the
@@ -1101,8 +1130,21 @@ listens, it waits out a server that does not answer.
   `commands` and whatever your own permission settings allow, and does nothing that would ask a person. It starts none
   of your own MCP servers (`--strict-mcp-config`), only those that `tool_servers` of its profile names, and calls their
   tools without a question. `git push` and `gh` are refused to the agent whatever your settings allow, but not to a
-  [tool server](docs/operations.md#what-a-tool-server-can-do). A reviewer gets only `Read`, `Grep` and `Glob`. When the
-  item has files, both roles may also read the folder of their copies, and that folder alone outside the tree.
+  [tool server](docs/operations.md#what-a-tool-server-can-do). A reviewer gets only `Read`, `Grep` and `Glob`. Outside
+  the tree both roles may read the copies of the item's files and of the pictures you sent with your words, and the
+  [pictures of the views](docs/operations.md#show-what-a-change-looks-like) that the work named. They may read nothing
+  else there, unless your own Claude Code settings allow it.
+- **An action that is *Not allowed*.** yw starts the agents so that they never ask you for a permission. The program
+  refuses what is not allowed, tells the agent, and the agent goes on without it. You cannot allow one action while the
+  agent works. Under the action the page says what you can do:
+  - *Add the command in “Commands…”*: the command is not among those the agent may run. Add it only when you would let
+    every later run execute it, and only once the run is over: one that is at work while its commands change
+    [ends without a pull request](docs/operations.md#follow-the-checks-on-the-pull-request). Add it
+    [in the browser](docs/operations.md#change-the-commands-of-runs-from-the-browser), or to `commands` in `run.toml`.
+  - *No setting allows this*: a `git push` or a `gh` command. The run pushes and opens the pull request itself.
+  - Nothing: the program did not say what refused it. It can be a rule of your own settings, or a hook.
+
+  Codex does not mark such actions: a command that its sandbox stopped looks like any other command that failed.
 - **Environment.** Claude Code and the checks get only `HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TERM`,
   `LANG`, `LC_ALL`, `LC_CTYPE`, the `XDG_*_HOME` directories and `XDG_RUNTIME_DIR`, `YW_CONFIG_DIR`, `YW_STATE_DIR`,
   and the ones `variables` names. Claude Code also gets `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`,
@@ -1391,6 +1433,7 @@ yw run tree <run> [--close]                     # where its work can be looked a
 yw run stop <run>                               # end its agent or check; `yw run resume <run>` has it go on
 yw run answer <run> "No fee."                   # answer what a run's agent asked, and go on with the run
 yw run tell <run> "Keep the button."            # tell a run's agent something while it works; `-` reads it from standard input
+yw run tell <run> "Like this." --picture a.png  # with a picture, 10 at most
 yw run tell <run> --take-back                   # take back what it has not heard yet; `--instead "…"` replaces it
 yw run bring-in-base <run>                      # merge the base into the branch of a run whose pull request waits for you
 yw run watch <run>                              # pick up browser answers on the run's machine
@@ -1418,6 +1461,10 @@ An item is named by its local id (`12`) or its reference (`gh:acme/widgets#42`).
 `yw_drop`, `yw_publish`, `yw_history`, `yw_search`, `yw_new` and `yw_tracker`. Setting a GitHub token is the person's own
 command and has no tool: `yw_tracker_token` only reports and clears it. `yw_labels` only lists the labels: making,
 changing and deleting one is `yw label`.
+
+`--summary` of `yw new` and `yw edit` takes up to 8,000 characters. `yw edit` puts the summary you give in place of the
+one that is there, also when somebody changed that one after you read it: read the item again with `yw item` before you
+replace a long one.
 
 `yw slot run` passes `SIGTERM` and `SIGHUP` to the command, waits for it, and records the signal as the release's
 exit; it exits with the command's status. Ctrl-C reaches the command from the terminal: the wrapper does not send it
@@ -1492,7 +1539,9 @@ drawn in one frame:
   member holds the item.
   From here you create an item, a subtask or a copy of
   an item, and change one: claim and release it, hold it and lift a hold, change its place in the queue, record a pull
-  request on your claim, hand it to QA and take it back, edit it and drop it. You comment on it, quote and react to a
+  request on your claim, hand it to QA and take it back, edit it and drop it. When somebody else changed the
+  description while you wrote yours, theirs is not overwritten: the form shows what it says by then above your text, and
+  your text replaces it only when you save again after that. You comment on it, quote and react to a
   comment, change or delete one of your own. Drop, paste or pick files to add them to the item, to a comment or to a new
   item: a picture opens large, a short text is shown, and anything else is saved. *Follow* the item to read in Inbox what others do to it. You can also
   write to the member who holds it. Drag a card, or open its menu: both ask for the same thing, and a form names it before anything
@@ -1528,9 +1577,10 @@ drawn in one frame:
   agent started has its own steps and its own address. *Changes* shows the files the run changed, in one column or side
   by side, and the name of a file in a step opens it there. *Output* shows all that the run's agents and checks printed,
   and *Files on* your machine leads to its worktree and into your editor. A comment, a message to the holder or to an
-  agent, or a new item you began and did not send stays in that browser tab, through a reload and signing in again too,
-  until you press *Cancel* or sign out there. Files you chose for it are not kept. While a machine of yours
-  [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have it go on.
+  agent, a new item or a change of an item you began and did not send stays in that browser tab, through a reload and
+  signing in again too, until you press *Cancel* or sign out there. Files you chose for it are not kept. While a machine
+  of yours [listens](#start-stop-and-resume-runs-from-the-browser), you also start a run from here, stop yours and have
+  it go on.
   *List* shows the same cards as rows, under their column, area, person, priority or parent. The address keeps whose
   cards you chose, the order and the headings, so you can send it. The arrow keys or `h` `j` `k` `l` go from card to
   card, `Enter` opens one, `m` opens the places it can go to, and `n` starts a new item. `x` marks the card in focus, `Shift` with `j`, `k`, `↑`
@@ -1590,6 +1640,21 @@ drawn in one frame:
   that number first. The rail's search opens a palette: the arrow keys move between hits, Enter opens the hit here,
   and `⌘Enter` (`Ctrl+Enter` elsewhere) opens its page outside, in a new tab. The palette also does things: it goes to a
   screen, starts a new item, and on Kanban it does what the menu of the open item, or of the card in focus, does.
+- **Marks**: a description, a comment and what you tell an agent can hold marks. Type them, or use the buttons over the
+  field: *Bold*, *Italic*, *Code*, *List* and *Numbered list*. `⌘B` and `⌘I` (`Ctrl+B` and `Ctrl+I` elsewhere) do the
+  same as the first two. Pressed on text that has the marks, they take them off. *Preview* beside *Write* shows a
+  description as others will read it. The pages draw these marks, also in messages and in what agents write:
+
+  | You type | The page shows |
+  |---|---|
+  | `**total**`, `*total*`, `~~total~~` | bold, italic, struck through |
+  | `` `total` `` | code within a line |
+  | three backticks on a line before the code and on one after it | a block of code |
+  | `- one`, `1. one`, `- [ ] one`, `- [x] one` at the beginning of a line | a list, a numbered list, an open and a ticked box |
+  | `# Steps`, `> They said` at the beginning of a line | a heading, a quote |
+  | `[the guide](https://example.com/guide)` | a link |
+
+  Tables and HTML stay as you typed them. A picture from another address becomes a link to it.
 - **Saved texts**: save what you write often under a name in *Settings*, such as `bug-report`. Then type `@` and the
   first letters of the name in a comment, a message, a description, an answer or any other field of several lines, but
   for the words of a saved text itself: your texts with such a name stand under the field. `Enter`, `Tab` or a click
@@ -1597,6 +1662,21 @@ drawn in one frame:
   for the field is not put in: the list says by how many characters. You can keep 100 texts of up to 8000 characters. No
   other member sees them; whoever runs the server can read them there, and they move with the project when it moves to
   another server.
+- **Files by `@`**: under your saved texts the same `@` offers up to 10 files, as a machine of yours that
+  [listens](#start-stop-and-resume-runs-from-the-browser) has them. What you choose goes in as its path in backticks,
+  such as `` `src/fees.rs` ``, or as the path alone after a backtick you typed.
+  - **Where.** In what you tell an agent and in a remark on a line these are the files of the run. In a description and
+    a comment they are those of the repositories that the item's areas are in, and in a new item those of its
+    *Repository*. Answers, messages and other fields offer your texts alone.
+  - **Finding one.** Type a part of its name or its path. Names that begin with what you typed come first, and among
+    files that fit equally well those that changed last. When the repository has more files than the list takes, 5,000 at
+    most, type three letters: the machine then looks among all of them.
+  - **When there are none**, a line under the field says why. Where nothing listens on your machine, or none of your
+    machines listens for the repository, run `yw run listen` in its checkout. Where the yw there is too old, run
+    `yw self-update` there and start the listening again. An item without areas offers files only while your machines
+    listen for one repository, and an item with areas in several only while they listen for one of those.
+
+  [What a machine tells of its files](docs/operations.md#runs-asked-for-in-the-browser) are their names alone.
 - **Settings** (`/ui/settings`): who you are for the project (your name, handle, role and GitHub login, and since when
   you are a member) and how you get a new token; light or dark colours or those of the system, whether the rail is
   folded, whether `Enter` or `⌘Enter` (`Ctrl+Enter` elsewhere) sends a comment, an answer or a message, the editor

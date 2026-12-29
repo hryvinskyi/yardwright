@@ -499,6 +499,7 @@ the command that made it.
 | Cost | `total_cost_usd`, also when the budget ran out | none; `turn.completed` counts tokens |
 | The size of the session | the `usage` of its messages, and `contextWindow` in the last `result` event | none |
 | The session was shortened | a `system` event of subtype `compact_boundary` | none |
+| Why a tool was refused | a `system` event of subtype `permission_denied` | none |
 | Budget | `--max-budget-usd`, passed by the cost of the request that reaches it | none |
 | The session's id | chosen with `--session-id`, or `session_id` of the answer | `thread_id` of the first event; it cannot be chosen |
 | Going on | `--resume <id>` | `codex exec resume <id>` |
@@ -581,7 +582,8 @@ the command that made it.
 In a review, and in a step that [only answers](operations.md#have-the-agent-answer-first), either host has no way to
 write. How far it can read differs:
 
-- **Claude Code** reads the tree and, when the item has files, the folder of their copies. A review also reads the
+- **Claude Code** reads the tree and the folders that yw names to it: that of the copies of the item's files, when it
+  has some, and that of the copies of the pictures the person sent with their words to the run. A review also reads the
   folder of the run's [pictures](operations.md#show-what-a-change-looks-like), when the work named a view that has one.
   It refuses any other file (2.1.358, `--permission-mode dontAsk`), unless your own Claude Code settings allow reading
   it.
@@ -615,7 +617,15 @@ write. How far it can read differs:
    `crates/cli/src/hosts.rs`. It carries out three kinds of `Work`: `Implement` changes the tree, `Answer` reads it in
    the implementer's session, and `Review` reads it in a session of its own. `steps` returns what reads the steps of a
    run out of what the program prints; without it the browser shows none of the agent's. `optional` names the options
-   that older versions of the program do not have.
+   that older versions of the program do not have. Three things are told only when the program tells them, and are never
+   guessed:
+   - **How large the session is.** `context` of the `Answer`: the tokens the session holds and those its model can hold.
+     Without it the page says *not told by its program*.
+   - **How often the session was shortened.** `shortened` of the `Answer`: the times in this command alone, 0 when the
+     program does not say.
+   - **Why a call was refused.** `refused` of the step that answers the call: `CanAllow` when the person can allow it
+     beforehand, `Never` when no setting can, `Unknown` when the program refused it and does not say why. Without it the
+     page shows the call as one that failed.
 6. Register it: one entry in `crates/cli/src/hosts.rs`. Nothing else in yw changes — not the domain, the server,
    the store or the client; the server stores a session's `agent` label and never interprets it.
 7. Package it under `integrations/<host>/`: the host's hook and MCP configuration, and a `workflow.toml` naming the

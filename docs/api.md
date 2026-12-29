@@ -14,7 +14,7 @@ members `alice` and `bob`.
   names are case-insensitive: `gh:Acme/Widgets#42` and `gh:acme/widgets#42` are one reference, and a `gh` value of
   another shape is refused (`invalid_request`). A reference of another scheme is kept as written.
 - **Caching.** Every answer carries `Cache-Control: no-store` unless its route sets its own.
-- **Limits.** A request body is at most 128 KiB; an import batch (`PUT /v1/items`) at most 2 MiB and 500 items, the steps of a run (`POST /v1/runs/{run}/steps`) at most 2 MiB and 100 steps, what a run changed (`PUT /v1/runs/{run}/changes`) at most 2 MiB, a picture of a run's story (`PUT /v1/runs/{run}/pictures/{sha256}`) 5 MiB, and a [file](#files-of-an-item) 10 MB. A request is answered within 10 seconds or refused with `timeout`
+- **Limits.** A request body is at most 128 KiB; an import batch (`PUT /v1/items`) at most 2 MiB and 500 items, the steps of a run (`POST /v1/runs/{run}/steps`) at most 2 MiB and 100 steps, what a run changed (`PUT /v1/runs/{run}/changes`) at most 2 MiB, a picture of a run's story (`PUT /v1/runs/{run}/pictures/{sha256}`) 5 MiB, and a [file](#files-of-an-item) or a picture for the words to a run (`PUT /v1/runs/{run}/words/pictures/{key}`) 10 MB. A request is answered within 10 seconds or refused with `timeout`
   (the event stream is bounded only until its answer starts, and a file or a picture has 2 minutes to arrive). A message body is at most 16 KiB.
 - **Client versions.** The `yw` client sends `User-Agent: yw/<version>`. When the server sets `YW_MIN_CLIENT`
   (see [operations](operations.md#client-versions)), a client older than it is answered
@@ -50,7 +50,8 @@ members `alice` and `bob`.
 
   A file may take 130 seconds, and is sent once more in both cases: its `key` has the server answer with the file the
   first sending stored. So is a note with files, which `yw note --attach` sends with a `key`. For these two, `existing`
-  says that a sending before this one made it, which may be the first one of the same command.
+  says that a sending before this one made it, which may be the first one of the same command. A picture for the words to
+  a run is sent in the same way: its `key` stands in the address, and `200` in place of `201` says that it was there.
 
   Nothing else is sent again, and nothing else but a read is sent again after a reset, so that an answer never reports as
   unchanged what a lost first sending changed. The program's hooks, its background sync, its tool server, the
@@ -127,7 +128,7 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_asks`, `run_words_wait`, `run_words_heard`, `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `item_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known) |
+| `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `files_unsupported` (the checkout listens with a yw that does not name its files), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_asks`, `run_words_wait`, `run_words_heard`, `too_many_pictures` (`limit`), `picture_gone` (`pictures`, their keys), `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `item_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known) |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large`, `file_too_large` (`limit`, in bytes) |
 | `415` | `unsupported_media_type` |
@@ -213,6 +214,9 @@ cause of an internal failure and answers `internal`.
 | `DELETE /v1/runs/{run}/words` | people | Take it back. |
 | `POST /v1/runs/{run}/words/take` | people | Read what was said to a run of yours, as the run. |
 | `POST /v1/runs/{run}/words/heard` | people | Say that the run has written it down. |
+| `PUT /v1/runs/{run}/words/pictures/{key}` | people | Send a picture for the agent of a run of yours, ahead of the words that name it. |
+| `GET /v1/runs/{run}/words/pictures/{key}` | people | Read what such a picture holds. |
+| `DELETE /v1/runs/{run}/words/pictures/{key}` | people | Take back one that no words name. |
 | `PUT /v1/runs/{run}/asks/{ask}` | people | Answer what you asked in the browser of the machine a run of yours works on. |
 | `PUT /v1/run-listeners/{checkout}` | people | Say that a checkout of yours listens, and read what you asked of it in the browser. |
 | `DELETE /v1/run-listeners/{checkout}` | people | Say that it listens no more. |
@@ -1482,7 +1486,15 @@ lowercase hexadecimal digits:
     "pull": "acme/widgets#7",
     "shared": true
   },
-  "pipeline": { "name": "bug", "step": "reproduce", "number": 1, "of": 5 }
+  "pipeline": { "name": "bug", "step": "reproduce", "number": 1, "of": 5 },
+  "sessions": {
+    "current": 2,
+    "list": [
+      { "number": 1, "agents": "fast", "program": "Agent One", "model": "one-large", "began_at": "2026-03-01T10:00:00Z",
+        "context": { "used": 410000, "window": 1000000 }, "shortened": 1 },
+      { "number": 2, "program": "Agent One", "began_at": "2026-03-01T10:00:00Z" }
+    ]
+  }
 }
 ```
 
@@ -1499,6 +1511,7 @@ lowercase hexadecimal digits:
 | `spending` | What the run took so far: `time_ms`, the time of its work in milliseconds; `cost_micros`, the cost of its agents in millionths of a US dollar; `tokens`, those the agents read and wrote; `fixes`, how many times the work went back to the agent. All four are required in it. Each has `taken`, a whole number, `partial`, `true` when part of it is not known (`false` by default), and `limit`, left out when there is none. A number above 9007199254740991 is kept as that one. `yw` adds what an agent takes when that agent is done. Leave `spending` out or `null` when it is not known. Only the member who runs it can read it back. |
 | `story` | What the change is about, once it is on a pull request. `title`, at most 200 characters, may be empty. `why`, the reason for the change, has at most 400. `changes` are at most 5 things a person who uses the project gets, of at most 200 characters each. `checks` name at most 6 of the checks that passed, of at most 100 characters each, and `more_checks` counts the others (0 by default). `title`, `changes`, `checks` and `pull`, the pull request as `<owner>/<name>#<number>`, are required in it, and so is a `why` or at least one of the `changes`. `views` show what the change looks like, at most 6, each with a `name` of its own, 1 to 40 lowercase letters, digits and `-`, and a `caption` of at most 120 characters. `before` is the picture from before the change, left out or `null` when there is none. It has either `after`, the picture of the change, or `missing`, why there is none, in at most 120 characters. A picture is a PNG file: its `sha256` in 64 lowercase hexadecimal digits, `width` and `height` in pixels, 1 to 20,000 each, `size` in bytes, 5 MiB at most, and `commit`, the one it was taken of. `no_views` says in at most 200 characters why there is nothing to see. Leave both out when nobody said. Each text is one line of plain text and holds no character that a reader is not shown. With `shared` every member of the project can read the story; without it (`false` by default) only the member who runs it can. Leave `story` out or `null` when there is none: each report replaces the story of the one before. |
 | `pipeline` | Where the run stands in its pipeline, the order of steps that the owner of its machine described: `name`, what the pipeline is called; `step`, what the step is called; `number`, which step it is, counted from 1; `of`, how many steps there are, at most 12. All four are required in it. A name is 1 to 40 lowercase letters, digits and `-`, and begins with a letter or a digit. Leave `pipeline` out or `null` for a run that follows the usual order: each report replaces the place of the one before. Every member of the project can read it, so everybody sees the names that the owner of the machine gave the pipeline and its steps. |
+| `sessions` | The sessions of the run's own agent, the one that does the work: `current`, the number of the one it works in, and `list`, 1 to 100 of them, numbered from 1 with none missing. Each has its `number`, its `program` (one line of 1 to 40 characters) and `began_at`. Left out when they are not known are `agents`, the profile that the agents of the session are from (1 to 40 lowercase letters, digits, `-` and `_`), and the `model` and the `effort` (1 to 200 letters, digits and `-._/:` each). `context` says how large the session is, in tokens: `used`, and `window`, how many the model can hold, 1 at least. Leave it out when the program does not tell. `shortened` counts how many times the program made the session shorter to make room, and is left out at 0. Leave `sessions` out or `null` when nothing is known: each report replaces those of the one before. A change of them alone appends no event. Only the member who runs it can read them back. |
 
 The first report makes the run the caller's. The answer is `{ "seq": 7, "taken": true }`: the number of the report the
 server keeps, and whether that is the one just sent. When the story names pictures the server does not have, `wanted`
@@ -1549,22 +1562,23 @@ be repeated. An empty `steps` only asks how far the server is. The server keeps 
 of them. `full` is `true` once it turned a step away for that: it takes no more.
 
 Every step has `seq`, from 1 and one more each time, `at`, and `agent`, the helper that did it or `null` for the run's
-own agent. `kind` says what else it holds:
+own agent. `session` is the number of the session it belongs to, one of `sessions` in the report. Left out, it is the
+first. `kind` says what else a step holds:
 
 | `kind` | Holds |
 |---|---|
 | `entered` | `state` and `round`, as in a report; `program`, the program that works in that state, or `null` |
-| `said` | `text` |
+| `said` | `text`; and `review`, what the text came to when it is a reviewer's answer, left out when it is none |
 | `thought` | `text` and `took_ms`, each `null` when the program does not tell |
 | `planned` | `entries`, 1 to 50 of `{ text, state }`: `waiting`, `doing` or `done` |
 | `called` | `call`, `tool`, `does` (`read`, `search`, `edit`, `run`, `web`, `other`), `title`, `input` or `null` |
-| `answered` | `call`, `failed`, `exit` or `null`, `output` |
+| `answered` | `call`, `failed`, `exit` or `null`, `output`; and `refused`, why the call was not allowed, left out when it was: `can_allow` (the person who runs the agent can allow it beforehand), `never` (no setting allows it) or `unknown` (the program does not tell what refused it) |
 | `edited` | `call`, the call that changed the file and that ends with this step, or `null`; `path`, `change` (`added`, `changed`, `deleted`), `diff` or `null` |
 | `helper_started` | `helper`, `call` or `null`, `role`, `title`, `task` |
 | `helper_ended` | `helper`, `state` (`done`, `failed`, `stopped`), `summary` or `null` |
 | `checked` | `name`; `passed`, whether the command ended as it had to; `had_to_fail`, left out when it had to succeed; `output`; and `whole`, the number of the output on the machine that holds all of it, left out when there is none |
 | `asked` | `text` |
-| `told` | `text`: what the member who runs it said to the agent |
+| `told` | `text`: what the member who runs it said to the agent; and `pictures`, those that went with it, each with its `key`, `name`, `kind` and `size`, left out when there are none |
 | `cut_off` | nothing: the agent ended before its answer, and the run starts it again |
 | `lost` | nothing: steps before this one were not written down |
 
@@ -1572,6 +1586,18 @@ A name of a call or a helper is 1 to 128 visible ASCII characters. `program`, `t
 an entry's `text` are one line of 1 to 500 characters. Every other text is `{ "start", "left_out", "end" }`, 16 KiB at
 most: `left_out` counts the bytes missing after `start`, and `end` is what follows them, absent when it is not known. Both
 are absent when nothing is missing.
+
+A `review` holds what a reviewer decided and found:
+
+```json
+{ "decision": "revise",
+  "findings": [{ "path": "src/round.rs", "line": 12, "text": { "start": "It rounds twice" } }],
+  "left_out": 3 }
+```
+
+`decision` is `approve` or `revise`. Each of the `findings`, 100 at most, names a file by its path in the repository and
+a `line` from 1, and has a `text` of the same shape, 2 KiB at most. The paths and texts of all findings take 16 KiB at
+most together. `left_out` counts the findings after those, and is absent at 0.
 
 **What a run changed.** The same machine sends, after each commit, what the work changes from the commit it started from
 to its last one, with `PUT /v1/runs/{run}/changes`:
@@ -1609,7 +1635,9 @@ the run has it:
 ```
 
 `key` names this sending, 1 to 64 lowercase letters, digits or dashes: sent again with the same key, the words are kept
-once. `text` is 1 to 8,000 characters. One thing waits at a time. To replace it, add its key as `instead_of`.
+once. `text` is 1 to 8,000 characters. One thing waits at a time. To replace it, add its key as `instead_of`. `pictures`
+lists the keys of the pictures that go with the words, sent as under *Pictures for a run* below: 10 at most, each once.
+Left out, the pictures of the words that `instead_of` names stay; `[]` takes them away.
 `DELETE /v1/runs/{run}/words?key=<key>` takes it back, and answers the same when nothing waits. Both answer `{}`.
 
 | Refusal | When | `PUT` | `DELETE` |
@@ -1618,6 +1646,7 @@ once. `text` is 1 to 8,000 characters. One thing waits at a time. To replace it,
 | `run_words_wait` | Other words wait. | yes | no |
 | `run_asks` | The agent waits for an answer, which is what to give it then. | yes | no |
 | `run_over` | The run ended. | yes | no |
+| `picture_gone` | A picture in `pictures` is not there, or went with words the run was given. `details.pictures` lists the keys of all such. Nothing changes. | yes | no |
 
 Words that a run was given and never wrote down can be taken back once it ended. While its pull request waits for people,
 they can be taken back or replaced a minute after the run was given them.
@@ -1627,7 +1656,48 @@ they can be taken back or replaced a minute after the run was given them.
 The process at the run's work asks with `POST /v1/runs/{run}/words/take` between two pieces of its work. The answer is
 `{ "words": { "key": "4f0c2b7a91d3", "text": "Keep the old button." } }`, or `{ "words": null }`. It is the same until
 `POST /v1/runs/{run}/words/heard` with `{ "key": "4f0c2b7a91d3" }` says that the run has written them down. A key that
-nothing waits under is answered `{}` too. All five are `not_found` for another member's run.
+nothing waits under is answered `{}` too.
+
+Add `?pictures=true` to both the `GET` and the `take` when you hand the agent the pictures too. The words then have
+`pictures`, each as the server answered its sending, left out when there are none:
+
+```json
+{ "words": { "key": "w-1", "text": "Like this.",
+             "pictures": [{ "key": "p-1", "name": "cart total.png", "kind": "png", "size": 204800 }] } }
+```
+
+Without `pictures=true`, words that have a picture are answered as `{ "words": null }`: they go on waiting and can be
+changed, and the page tells the member that the yw at the run's work takes no pictures.
+
+**Pictures for a run.** A picture is sent ahead of the words that name it, with
+`PUT /v1/runs/{run}/words/pictures/{key}?name=cart%20total.png`. The body is what the file holds, as it is. `key` and
+`name` follow the rules of a [file](#files-of-an-item). The answer is `201`:
+
+```json
+{ "picture": { "key": "p-1", "name": "cart total.png", "kind": "png", "size": 204800 } }
+```
+
+`kind` is `png`, `jpeg`, `gif` or `webp`, told from what the picture holds. Sent again under its key, the picture is
+answered with `200` and kept once, also when the run ended meanwhile. A picture that no words name is deleted by the
+first daily pass a day or more after it came. One that waits with its words is deleted at once when these are taken back
+or replaced by words without it. One the run heard of is deleted with the steps of the run, and goes with no other
+words: send it again under a new key.
+
+| Refusal | Means |
+|---|---|
+| `409 run_over` | The run ended. |
+| `409 too_many_pictures` | The run has 50 pictures already, those that no words name included. |
+| `409 files_full` | The project has no room for it: such a picture counts there like a file. |
+| `413 file_too_large` | It is longer than 10 MB. |
+| `422 not_a_picture` | It is no PNG, JPEG, GIF or WebP picture, whatever its name says. |
+| `422 invalid_request` | `details.field` is `run`, `key`, `name` or `body` (it is empty, or the key was given to a picture of another name or size). |
+| `503 too_many_uploads` | No turn came within 10 seconds. The turns are shared with the files of items. |
+
+`GET` at the same address, without `name`, answers what the picture holds, under the headers of a
+[file](#files-of-an-item), and is `too_many_downloads` when no turn came. `DELETE` takes back a picture that no words
+name and answers `{ "removed": true }`, or `false` when there is none or words name it.
+
+All eight are `not_found` for another member's run, an admin's request included.
 
 Only the member who runs it reads the steps, in the browser. No event tells of them. Refusals: `invalid_request` for a key
 of another form, a body without `steps`, more than 100 of them, and an `at` outside the years 1678 to 2261; `invalid_json`
@@ -1649,11 +1719,11 @@ No route under `/v1` places such a request. `yw run listen` on the machine reads
                           "reviewer": { "ready": { "program": "Other Agent", "effort": "high" } } } },
     "profiles": { "thorough": { "unready": "Other Agent is not installed." } } },
   "pipelines": { "plan": { "fit": "A plan first" }, "bug": "unfit" },
-  "shows_setup": true, "takes_commands": true }
+  "shows_setup": true, "takes_commands": true, "names_files": true }
 ```
 
-All fields but `lacks`, `agents`, `pipelines`, `shows_setup` and `takes_commands` are required. `room` is how many more
-runs may begin there. `resting` names at most 50 runs of that machine that should be at work while no process is.
+All fields but `lacks`, `agents`, `pipelines`, `shows_setup`, `takes_commands` and `names_files` are required. `room`
+is how many more runs may begin there. `resting` names at most 50 runs of that machine that should be at work while no process is.
 `lacks` names what the machine misses to open a pull request: `forge_tool` when `gh` is not installed, `forge_sign_in`
 when it is not signed in; left out, nothing. `agents` says who does the work of a run there: `usual` for a run that
 names no profile, and `profiles`, 20 at most, by name. Each is `ready` or `unready`. `ready` holds the `implementer`:
@@ -1666,7 +1736,8 @@ orders of steps a run there can follow. Each is `{ "fit": … }` with its title,
 the machine does not say, and no run can be asked for with a pipeline. `shows_setup` is `true` when the checkout answers
 `setup_asks`; left out, it does not, and none is placed. `takes_commands` is `true` when it also opens those that are
 [sealed](#sealed-asks); left out, it does not, and the settings offer no form of its commands, none of what
-its agents are given and none of its worktree pool. A checkout that sends nothing for 45 seconds does not count as
+its agents are given and none of its worktree pool. `names_files` is `true` when it answers asks for `files`; left out,
+it does not, and none is placed. A checkout that sends nothing for 45 seconds does not count as
 listening. Answers
 
 ```json
@@ -1710,6 +1781,7 @@ with `PUT /v1/runs/{run}/asks/{ask}`. `want` says what:
 | `trees` | `trees` |
 | `open_tree` | `trees`, once a worktree is on its way for the member, or is prepared once more |
 | `close_tree` | `trees`, once that worktree is being removed, or is to be when the commands that prepare it have ended |
+| `files` | `files`: the names of the files the work of the run is in. The ask's `sought`, 1 to 200 characters on one line, is a part of the paths wanted; without it all are. |
 
 ```json
 { "outputs": [{ "number": 4, "program": "unit", "stage": "checking", "round": 1, "stream": "all", "size": 18,
@@ -1734,7 +1806,19 @@ printed, and `is_kept` is `false` once they are not on the machine any more. `en
 program works, and `ended_at` stays `null` when nobody saw it end; `end` is `passed`, `failed`, `expected_failure` (it
 had to fail, and did), `unexpected_pass` (it had to fail, and passed), `disturbed` (something other than the work made
 it fail), `stopped`, `out_of_time` or `unknown`. `part` holds 262144 bytes at most, from `from` to `to`; a sign stands
-for a byte that is no text. Leave it out when there is no such output, or its text is not there any more. `own` is the
+for a byte that is no text. Leave it out when there is no such output, or its text is not there any more.
+
+The answer to `files` has this shape:
+
+```json
+{ "files": { "names": ["src/task.rs", "docs/a mask.md"], "whole": false } }
+```
+
+`names` are paths in the repository, the ones to offer first at the beginning: 5,000 at most, and 256 KiB together.
+`whole` is `false` when there are more than these. No name with `whole` `true` says that nothing fits, and no name with
+`whole` `false` that the machine could not make the list.
+
+In `trees`, `own` is the
 worktree the run works in, or `null`. `opened` is the one opened for the member, by its `standing`: `none` (there is
 none, and none can be opened now; `why` says why, with the command that did not clean up after the last one before it,
 or that the removal of the last one was cut off, and is `null` while the run has one of its own), `closed` (one can be
@@ -1748,8 +1832,10 @@ minute. The server keeps both in memory, 16 of one member at most, the oldest gi
 minute after that, and never writes them to the database.
 
 `setup_asks` lists what the member asks of how runs work in the checkout, the oldest first, until each is answered with
-`PUT /v1/run-listeners/{checkout}/asks/{ask}`. `want` is `read`, `change` with three more fields, or `sealed` with one,
-which [Sealed asks](#sealed-asks) describes. In a `change`, `key` is the name
+`PUT /v1/run-listeners/{checkout}/asks/{ask}`. `want` is `read`, `change` with three more fields, `sealed` with one,
+which [Sealed asks](#sealed-asks) describes, or `files`, which can have a `sought`. An ask for `files` is about the files
+of the checkout and is otherwise the same as for a run. Its answer is `{ "answer": { "files": … } }` with the same
+`names` and `whole`. In a `change`, `key` is the name
 the page gives to the change, 1 to 64 lowercase letters, digits or dashes: write it down once the change is made, and
 when one with that `key` was made already, answer `stands` and make it no second time, whatever the setup says by then.
 `seen` is the `digest` of the setup the member was shown: change nothing when another one stands. `wanted` is what they
@@ -3599,6 +3685,7 @@ there is refused.
 | `GET /ui/items/{id}` | One work item, read-only: its fields and stage, whether it is published, the claim that holds it, its summary, holds, links, pull requests, branches, evidence, files and notes, and its history, newest first, a page at a time (`?cursor=`, the cursor the history route answers), with what it is part of, its subtasks, what it waits for and what it holds back. Reached from the title in the inspector of a claim, a ticket and a search hit. An address that names no item of the project answers `404` with the whole page saying so. |
 | `GET /ui/files/{item}/{file}` | What a file of an item or of its notes holds, as `GET /v1/items/{id}/files/{file}` serves it. It needs a live session and does not prolong it. |
 | `GET /ui/runs/{run}/pictures/{sha256}` | A picture that the story of a run names, as `image/png`, under the headers of such a file. Its `Content-Disposition` names no file, so that the page that links to it does. It needs a live session and does not prolong it. A picture of a story the viewer may not read, one the story does not name and one the server does not have are all `not_found`. |
+| `GET /ui/runs/{run}/words/pictures/{key}` | A picture that the viewer sent to the agent of their run, as `GET /v1/runs/{run}/words/pictures/{key}` serves it. It needs a live session and does not prolong it. |
 | `GET /ui/areas` | Areas: the project's areas by repository. |
 | `GET /ui/areas/{repo}:{area}` | Areas, with that area, written as yw writes it (`api:billing`), in the inspector. |
 | `GET /ui/inbox` | Inbox: the conversations. People lists those from people: holding a message a member wrote, or one waiting for your acknowledgement; Grants, the grant requests waiting for your decision; From yw, every other one, one row per item with how many messages yw wrote and how many are unread; News, what others did to the items you follow, which holds no conversation. People's count is the conversations with unread messages from people, and the rail's adds the unread news to it. |
@@ -3682,19 +3769,19 @@ with the same browser since, it is answered `401`, and the page says that its se
 | Route | Answers |
 |---|---|
 | `GET /ui/api/kanban` | The board: the open items, those completed in the last 14 days, the latest 200 at most (`history_cut` is `true` when that limit was reached), and those completed earlier whose last check left a hold that still waits for a person, each with its column, its claim, the run that works or last worked under that claim (`run`: its key, `state`, `held_up`, `round`, `checks`, `pipeline`, `machine`, when it `started`, and how much it `changed`: `files`, `added` and `removed`, `null` when its machine did not say; or `null`), what holds it back, what the last check of its work came to (`qa`, or `null` when nobody recorded one: the `words` a page shows and their `tone`, `standing` as in the answer of `POST /v1/items/{id}/qa` and the `note` that says why it may not be so any more, the `commit` shortened to 7 characters, the `summary` as pieces of text, each with its `link` or `null`, who told it (`by`) and when (`at`), and the `hold` that waits for a person), its `place` in the queue (a number, whoever holds it: the smaller is sooner), when it was `created`, when it last `changed` (its newest event of those that are kept for good; what the machine of its claim reports by itself is no change), its pull requests (`pulls`, the one the work stands in first: an open one before a merged one, that before a closed one; each with `pr`, its name and where it leads, and its `state`: `open`, `merged` or `closed`), the item it is part of (`parent`) and how many of its subtasks are done (`subtasks`: `done` and `of`, or `null`), the names of its `labels`, and what a form needs (`forms`: areas, repositories, modules, environments, work types, severities, and the project's `labels` as `GET /v1/labels` answers them, whose colours the cards take). `taken` lists the areas a claim made here does not simply get, each with the `holder` and the `ticket` of the claim in its way: that claim holds the area (`way` is `held`), waits for it already (`waited`), or is a debt claim, so that a new one can take the area too and wait for it (`handed_over`). `hands_over` on an area that holds an item back is `true` in the last case. `forms.tracker` says which unclaimed items get an issue without anyone asking: all of them (`always`) or those of the listed `severities`; it is `null` in a project that writes to no tracker. `writable` is `false` in a project that moved to another server. The `machine` of a run is its `id` and `host`; it is `null` for a run of another member and for one whose machine did not say which it is. The `pipeline` of a run is where it stands in its pipeline, as `PUT /v1/runs/{run}` takes it; every member sees it, and it is `null` for a run that follows the usual order. On an item nobody holds, `run` comes with its `runner`: the `holder` and whether it is the viewer (`mine`). It is a run that is being made ready, one whose answer waits to be read, or, while the hold of the last check waits for a person, the run that worked on the item last. |
-| `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them, its `labels` (each with its `name` and `colour`), whether the viewer follows it (`following`), what the last check of its work came to (`qa`, as on a card), all the files of it and of each note, each with its address (`href`) and whether the viewer may remove it (`may_remove`), the `digest` of its title, description, areas and own files, which a request to start a run names, and all its `runs`, the one started last first: each as on a card, `pipeline` and `machine` included, with its `holder`, the `name` its member gave it (or `null`), `started_at` and `ended_at`, the `story` of its change (as `PUT /v1/runs/{run}` takes it, with `more_checks` and `shared` always there, `why` `null` when none was told, and `pull` with its links; `null` when there is none or the viewer may not read it. A picture in its `views` has `width`, `height`, `commit` and either its `address` or why the server does not have it, `missing`: `awaited` (its machine did not send it yet), `no_room` or `old` (it was deleted at its date). `before` is `null` when there is none, and `after` without a picture is `{ "reason": "…" }`), and, when the viewer runs it (`mine`), `reason`, `spending` (as `PUT /v1/runs/{run}` takes it, `null` when its machine did not say), `marks` (as in `GET /ui/api/runs`), the `note` the viewer wrote about it, and `steps`: `none` when its machine sent none, `kept`, or `removed` once they were deleted, or when the project moved here without them. For another member's run `marks` and `note` are `null`. |
+| `GET /ui/api/kanban/items/{id}` | One item as its page shows it, with its fields as an edit reads them, its `labels` (each with its `name` and `colour`), whether the viewer follows it (`following`), what the last check of its work came to (`qa`, as on a card), all the files of it and of each note, each with its address (`href`) and whether the viewer may remove it (`may_remove`), the `digest` of its title, description, areas and own files, which a request to start a run names, and all its `runs`, the one started last first: each as on a card, `pipeline` and `machine` included, with its `holder`, the `name` its member gave it (or `null`), `started_at` and `ended_at`, the `story` of its change (as `PUT /v1/runs/{run}` takes it, with `more_checks` and `shared` always there, `why` `null` when none was told, and `pull` with its links; `null` when there is none or the viewer may not read it. A picture in its `views` has `width`, `height`, `commit` and either its `address` or why the server does not have it, `missing`: `awaited` (its machine did not send it yet), `no_room` or `old` (it was deleted at its date). `before` is `null` when there is none, and `after` without a picture is `{ "reason": "…" }`), and, when the viewer runs it (`mine`), `reason`, `spending` and `sessions` (each as `PUT /v1/runs/{run}` takes it, `null` when its machine did not say), `marks` (as in `GET /ui/api/runs`), the `note` the viewer wrote about it, and `steps`: `none` when its machine sent none, `kept`, or `removed` once they were deleted, or when the project moved here without them. For another member's run `sessions`, `marks` and `note` are `null`. |
 | `GET /ui/api/runs` | The managed runs, those that are over too. `whose` is `mine` (when it is left out) or `all`. `show` is `waits` (for a person: for an answer, for a decision on the pull request, or held up), `works`, `over` or `archived` (the viewer's own that they put away, also with `whose=all`); left out, it shows every run but those. `sort` is `changed` (the last report first, when it is left out), `started` (the last one first) or `name`; the runs the viewer pinned come first in each. `q` is 1 to 200 characters that the run's name or key, or the title, the reference or the `#` and id of an item it works on has, in capitals or not. `limit` is 1 to 500, 50 when it is left out. `runs`: each with its key (`run`), `holder`, whether it is the viewer's (`mine`), its `name` (or `null`), `state`, `held_up`, `round`, `checks` and `pipeline` as on a card, the first `item` it works on (`id`, `ticket`, `title`) and how many `more_items`, `started_at`, `reported_at` and, for a run of the viewer, `marks`: `pinned`, `archived`, `new` (it began to wait for them, or was over, after they last looked) and `turned`, the number of the report since which that is so; `null` for another member's. `more` says whether there are others, `new` how many of the viewer's own runs are new, whatever was asked for, and `writable` is `false` in a project that moved. A value that breaks its rule is `invalid_request`. |
 | `PATCH /ui/api/runs/{run}` | Changes what the viewer keeps of a run of theirs; what the body leaves out stays: `name` (one line of 1 to 80 characters, which every member reads), `note` (up to 4,000 characters, which only the viewer reads), `pinned` and `archived`. An empty `name` or `note` takes it away. Answers `{}`. A run that is in the archive and goes on is out of it by itself. Refusals: `run_not_over` for `archived` on a run that is not over, `not_found` for another member's run, `invalid_request`. |
 | `PUT /ui/api/runs/{run}/seen` | Says that the viewer saw their run: `{ "turned": 7 }`, the number from its `marks`. A run that turned to them again since stays `new`. Answers `{}`; another member's run is `not_found`. |
-| `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title` and how it ended (`end`, `null` until then), `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone, `words` what the viewer said to the agent and the run has not written down (`key`, `text`, `said_at`, and `taken` while it can no longer be changed), or `null`, and `changed` how many times the run told what it changed, or `null` when nothing is kept of it: another number means that `GET /ui/api/runs/{run}/changes` has something new. Another member's run is `not_found`. |
+| `GET /ui/api/runs/{run}/steps` | What a run of the viewer did: its latest 100 steps, or those `after` or `before` a number (both at once, or a number above 9223372036854775807, are `invalid_request`), of the run's own agent or of the helper `agent` names. `more` says whether there are others on that side, `helpers` lists every helper by the name `agent` takes (`helper`), with its `role`, its `title` and how it ended (`end`, `null` until then), `ended` whether the run is over, `full` whether it did more than is kept, `removed` whether its steps are gone, `words` what the viewer said to the agent and the run has not written down, or `null`: `key`, `text`, `said_at`, `taken`, which is `true` while it can no longer be changed, `pictures`, those that go with it, left out when there are none, and `pictures_not_taken`, `true` when it waits because the yw that came for it takes no pictures, else left out; and `changed` how many times the run told what it changed, or `null` when nothing is kept of it: another number means that `GET /ui/api/runs/{run}/changes` has something new. Another member's run is `not_found`. |
 | `GET /ui/api/runs/{run}/changes` | What a run of the viewer changed, as its machine sent it (`changes`), or `null` when nothing is kept of it. Another member's run is `not_found`. |
 | `GET /ui/api/runs/{run}/reviewers` | What reviewers said at the lines of the open pull request of a run of the viewer, read from GitHub at each call with the token of the project's `reader`. `status` is `said`; `no_pull` when the run has none open; `not_read` when the project's `tracker` table does not name the repository, or the reader has no token yw can use; or `unanswered`: GitHub did not answer in 8 seconds, it told the token to wait, or fewer than 1,000 requests are left to the `reader`, which are for the server's own passes. `pr` names the pull request, or is `null`. `talks`: the conversations, the oldest first, each with `path`, `side` (`old` or `now`), `line` (where it stood when the conversation began, once the line is gone; `null` for one about the whole file), the `quote` of the line as it was then, whether it is `settled`, and its `comments`: `author` (`null` for an account that is gone), `text`, whether it was `cut`, `at` and `url`. `more` says whether GitHub has others. Another member's run is `not_found`. |
-| `PUT /ui/api/runs/{run}/words`, `DELETE /ui/api/runs/{run}/words` | What the same route under `/v1` answers. |
-| `POST /ui/api/runs/{run}/asks` | Asks the machine of a run of the viewer's: `{ "want": "outputs", "part": { "number": 4, "place": "end" } }`, or `want` alone with `outputs`, `trees`, `open_tree` or `close_tree`; what each means is under *Runs asked for in the browser*. Answers `201` with `ask`, the id its answer is read under. Refusals: `nobody_listens` when no checkout listens on the run's machine, `not_found` for another member's run, `invalid_request`. |
+| `PUT /ui/api/runs/{run}/words`, `DELETE /ui/api/runs/{run}/words`, `PUT` and `DELETE /ui/api/runs/{run}/words/pictures/{key}` | What the same route under `/v1` answers. |
+| `POST /ui/api/runs/{run}/asks` | Asks the machine of a run of the viewer's: `{ "want": "outputs", "part": { "number": 4, "place": "end" } }`, or `want` alone with `outputs`, `trees`, `open_tree`, `close_tree` or `files`, the last also with a `sought`; what each means is under *Runs asked for in the browser*. Answers `201` with `ask`, the id its answer is read under. An ask for `files` goes to a checkout on the run's machine that names files. Refusals: `nobody_listens` when no checkout listens on the run's machine, `files_unsupported` when none of those that do names files, `not_found` for another member's run, `invalid_request`. |
 | `GET /ui/api/runs/{run}/asks/{ask}` | `answer`: what the machine said, or `null` while it said nothing. `not_found` once the ask is a minute old. |
-| `POST /ui/api/run-listeners/{checkout}/asks` | Asks a checkout of the viewer's that listens how its runs work: `{ "want": "read" }`; or to have them work otherwise: `{ "want": "change", "key": "…", "seen": "…", "wanted": { … } }`, as under *Runs asked for in the browser*; or for something that only the checkout opens: `{ "want": "sealed", "sealed": "…" }`, as under [Sealed asks](#sealed-asks). Each kind has its own fields and none of the others'. The body holds 768 KiB at most. Answers `201` with `ask`, the id its answer is read under. A `sealed` is placed also when the checkout takes no commands, which then says so itself. Refusals: `nobody_listens`, `run_setup_unsupported`, `body_too_large`, and `invalid_request` with the `field`, which is `sealed` for a text that is no sealed one and repeats nothing of it. For a field of `wanted` that is `wanted.` and the way to it, such as `wanted.profiles.0.name`, and `why` says the reason alone. |
+| `POST /ui/api/run-listeners/{checkout}/asks` | Asks a checkout of the viewer's that listens how its runs work: `{ "want": "read" }`; or to have them work otherwise: `{ "want": "change", "key": "…", "seen": "…", "wanted": { … } }`, as under *Runs asked for in the browser*; or for something that only the checkout opens: `{ "want": "sealed", "sealed": "…" }`, as under [Sealed asks](#sealed-asks); or for the names of its files: `{ "want": "files", "sought": "…" }`, where `sought` can be left out. Each kind has its own fields and none of the others'. The body holds 768 KiB at most. Answers `201` with `ask`, the id its answer is read under. A `sealed` is placed also when the checkout takes no commands, which then says so itself. Refusals: `nobody_listens`, `run_setup_unsupported`, `files_unsupported`, `body_too_large`, and `invalid_request` with the `field`, which is `sealed` for a text that is no sealed one and repeats nothing of it. For a field of `wanted` that is `wanted.` and the way to it, such as `wanted.profiles.0.name`, and `why` says the reason alone. |
 | `GET /ui/api/run-listeners/{checkout}/asks/{ask}` | `answer`: what the checkout said, or `null` while it said nothing. `not_found` once the ask is a minute old, and for another member's. |
-| `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room`, `resting`, `lacks`, `agents`, `pipelines`, `shows_setup`, whether it can be asked how its runs work, and `takes_commands`, whether it opens [sealed asks](#sealed-asks) about what they execute, what their agents are given and the pool they work in. `agents`: the agents a run can be started with, first those of a run that names no profile, each with its `profile` (`null` for those), the `implementer` and the `reviewer` (`program`, `model`, `effort`), `unreviewed` and `why`, the reason when no run can work with them. It is empty when the machine does not say. With a `why`, `implementer`, `reviewer` and `unreviewed` are `null`. Without one, a `reviewer` that is `null` means that nobody reviews: `unreviewed` then says why a run that has a review cannot start, or is `null` when no run there has one. With a `reviewer`, `unreviewed` is `null`. `pipelines`, by name: each with its `name`, and with the `title` of one a run can follow, or with `why` none can; the other of the two is `null`. It is empty when the machine does not say. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`, `bring_in_base`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
+| `GET /ui/api/run-control` | The viewer's own machines and what the viewer asked of them. `listeners`: the checkouts that listen, each with `listener` (what a request names it by), `machine`, `host`, `repository`, `room`, `resting`, `lacks`, `agents`, `pipelines`, `shows_setup`, whether it can be asked how its runs work, `takes_commands`, whether it opens [sealed asks](#sealed-asks) about what they execute, what their agents are given and the pool they work in, and `names_files`, whether it can be asked for the names of its files. `agents`: the agents a run can be started with, first those of a run that names no profile, each with its `profile` (`null` for those), the `implementer` and the `reviewer` (`program`, `model`, `effort`), `unreviewed` and `why`, the reason when no run can work with them. It is empty when the machine does not say. With a `why`, `implementer`, `reviewer` and `unreviewed` are `null`. Without one, a `reviewer` that is `null` means that nobody reviews: `unreviewed` then says why a run that has a review cannot start, or is `null` when no run there has one. With a `reviewer`, `unreviewed` is `null`. `pipelines`, by name: each with its `name`, and with the `title` of one a run can follow, or with `why` none can; the other of the two is `null`. It is empty when the machine does not say. `orders`, the latest first: each with `id`, `kind` (`start`, `stop`, `resume`, `bring_in_base`), `item`, `run` (`null` for a start that was not taken), `listener`, `host`, `placed_at`, `standing` and `why`, the reason of a refused one. `standing` is `waiting`; `lapsed` when nobody took it in 12 hours; `taken`; `unheard` when its machine said nothing for 10 minutes after that; or `refused`. A request that was carried out is not listed. |
 | `POST /ui/api/run-orders` | Asks a machine of the viewer's: `{ "kind": "start", "item": 42, "areas": ["web:orders"], "listener": "…", "seen": "…" }` with the `digest` of the item as the member read it in `seen` and, when it is not to start from the branch the machine's settings name, a `base`, for the agents of a profile its name in `profile`, and for a run that follows a pipeline of your choice its name in `pipeline`; or `{ "kind": "stop", "run": "r-…" }`, or the same with `resume` or `bring_in_base`. A field it does not know is refused. Answers `201` with `order`, as above. Refusals: `nobody_listens`, `run_profile_unknown` (the machine names no such profile), `run_pipeline_unknown` (the machine offers no such pipeline, or its description does not fit), `run_order_open` (the same is asked already, or the run is asked to stop), `run_over`, `run_item_held`, `run_at_work`, `run_item_changed` (the item says something else than what `seen` names), `item_closed`, `unknown_area`, `ambiguous_area`, `not_found`. |
 | `DELETE /ui/api/run-orders/{id}` | Takes a request back, or puts away one that came to nothing. `run_order_taken` while its machine carries it out. |
 | `GET /ui/api/texts`, `PUT` and `DELETE /ui/api/texts/{name}` | What the same route under `/v1` answers (see [Saved texts](#saved-texts)). A page asks for the texts when the viewer types `@` in a field of several lines, unless it read them in the last 30 seconds and its tab was in sight since. Settings reads them when it opens, when its tab is shown again and after each change. |
@@ -3723,7 +3810,9 @@ while a request waits or is carried out, while a form is open that starts, stops
 failed. While a run of the viewer is at work and none of these holds, it asks every 10 seconds, to learn that the run
 lost its process. The settings ask every 3 to 10 seconds. None of them asks while the tab is hidden. While the settings
 wait for a machine to say how its runs work or what they execute, or to change it, they look for the answer as a window
-does.
+does. A field that offers files when the viewer types `@` in it makes any page read `GET /ui/api/run-control`, every 10
+seconds at most, and ask one of those machines for `files`: one ask at a time, for all of them first, and with a `sought`
+from the third letter on when these were not `whole`. An answer serves for a minute.
 
 **The scripts.** The scripts enhance pages that work without them; only the Kanban board, the agents' page and the
 settings are drawn by their own. The first two read the board again after each change and each burst of events; the
