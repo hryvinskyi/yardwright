@@ -6,8 +6,9 @@ use std::path::Path;
 use yw_domain::run::order::ItemDigest;
 use yw_run::RunKey;
 
+use super::dir::{Hold, OrderDir, WORD};
 use super::said::{Refusal, places};
-use super::{Hold, OrderDir, WORD, Wanted, Word};
+use super::{Wanted, Word};
 use crate::context::Context;
 use crate::failure::Failure;
 
@@ -29,9 +30,7 @@ impl Carrying {
     /// # Errors
     /// A [`Failure`] when there is no order there.
     pub(in crate::commands::run) fn begin(path: &Path) -> Result<Option<Self>, Failure> {
-        let dir = OrderDir {
-            path: path.to_owned(),
-        };
+        let dir = OrderDir::at(path.to_owned());
         let unreadable = || {
             Failure::config(
                 "no_run_order",
@@ -46,7 +45,7 @@ impl Carrying {
             return Ok(None);
         };
         // In this order: an order that was answered for is cleared away before its word is.
-        if dir.path.join(WORD).exists() {
+        if dir.path().join(WORD).exists() {
             return Ok(None);
         }
         let wanted = dir.kept().ok_or_else(unreadable)?.wanted;

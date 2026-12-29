@@ -1,7 +1,7 @@
 //! The governed checkouts the guard works in: the nearest `.yw.toml` above an event's directory
-//! (the main work tree's, in a linked worktree without one), the repository it says it is
-//! (confirmed against its `origin`), the project's state, server and upkeep, and the pool of
-//! worktrees the checkout lends or belongs to.
+//! (the main work tree's, in a linked worktree without one and in a pool's worktree whose own names
+//! another project), the repository it says it is (confirmed against its `origin`), the project's
+//! state, server and upkeep, and the pool of worktrees the checkout lends or belongs to.
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -254,10 +254,13 @@ impl Workspace for ClientWorkspace {
     }
 
     fn config_advice(&self) -> Option<String> {
-        let advice: Vec<String> = [self.checkout.ignored_tables(), self.checkout.ignored_file()]
-            .into_iter()
-            .flatten()
-            .collect();
+        let advice: Vec<String> = [
+            self.checkout.ignored_tables(),
+            self.checkout.ignored_files(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         (!advice.is_empty()).then(|| advice.join(" "))
     }
 }

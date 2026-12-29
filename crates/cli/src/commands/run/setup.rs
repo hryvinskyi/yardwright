@@ -28,12 +28,14 @@ mod at_work;
 mod changing;
 mod commands;
 mod made;
+mod pool;
 mod turn;
 
 pub(super) use at_work::{AtWork, OpenRuns};
 pub(super) use changing::Told;
 use changing::{Unchanged, Unwritten, not_written};
 use made::Made;
+pub(super) use pool::{Beside, Lender, PoolAsk, PoolDone, ServerSays, is_ready, unusable};
 pub(super) use turn::SettingsTurn;
 
 /// The files that say how the runs of a repository work here, with what this machine can work with.
@@ -72,7 +74,7 @@ impl From<Unread> for SetupClosed {
 
 impl From<SetupRefusal> for Unchanged<SetupAnswer> {
     fn from(refusal: SetupRefusal) -> Self {
-        Self::Told(SetupAnswer::Refused(refusal))
+        Self::Told(SetupAnswer::Refused(refusal).into())
     }
 }
 
@@ -84,7 +86,7 @@ impl From<FieldRefused> for Unchanged<SetupAnswer> {
 
 impl From<SetupClosed> for Unchanged<SetupAnswer> {
     fn from(closed: SetupClosed) -> Self {
-        Self::Told(SetupAnswer::Closed(closed))
+        Self::Told(SetupAnswer::Closed(closed).into())
     }
 }
 

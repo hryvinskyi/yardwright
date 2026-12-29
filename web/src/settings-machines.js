@@ -6,8 +6,10 @@ import { ToRun } from './kanban-claim-agents.js';
 import { LISTEN } from './kanban-control.js';
 import { pairWords } from './kanban-pairs.js';
 import { lackOf } from './kanban-start.js';
-import { IN_FILES, MachineCommands } from './machine-commands-view.js';
+import { MachineCommands } from './machine-commands-view.js';
 import { Told, tooOldFor } from './machine-form-view.js';
+import { MachinePool, PoolStands } from './machine-pool-view.js';
+import { IN_FILES } from './machine-sealed-view.js';
 import { MachineSetup } from './machine-setup-view.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
 import { Part } from './settings-part.js';
@@ -15,12 +17,31 @@ import { Part } from './settings-part.js';
 /** @typedef {import('./kanban-control.js').Known} Known */
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./machine-setup-desk.js').SetupDesk} SetupDesk */
-/** @typedef {import('./machine-commands-desk.js').CommandsDesk} CommandsDesk */
 
 /**
- * What of a machine is changed here: how its runs work, and the commands they execute.
- * @typedef {{ setups: SetupDesk, commands: CommandsDesk }} Desks
+ * What of a machine is changed here: how its runs work, the commands they execute, and the worktrees they
+ * work in.
+ * @typedef {{
+ *   setups: SetupDesk,
+ *   commands: import('./machine-commands-desk.js').CommandsDesk,
+ *   pools: import('./machine-pool-desk.js').PoolDesk,
+ * }} Desks
  */
+
+/** @typedef {keyof Desks} FormName */
+
+/**
+ * What is said of each form where it is not open: on its button, of what the button does on a machine, and
+ * once it was saved.
+ * @type {Readonly<Record<FormName, { button: string, does: string, saved: string }>>}
+ */
+const FORMS = Object.freeze({
+  setups: { button: 'Change…', does: 'Change how runs work', saved: 'Saved. The runs that begin next work so.' },
+  commands: { button: 'Commands…', does: 'Change the commands', saved: 'Saved. The runs that begin next use these commands.' },
+  pools: { button: 'Worktrees…', does: 'Change the worktrees', saved: 'Saved. The runs that begin next work in this pool.' },
+});
+
+const NAMES = /** @type {readonly FormName[]} */ (Object.keys(FORMS));
 
 /** How many more runs a machine takes. @param {number} room */
 const roomWords = (room) => (room === 0 ? 'Takes no more runs now' : `Takes ${room} more ${room === 1 ? 'run' : 'runs'} now`);
@@ -28,41 +49,40 @@ const roomWords = (room) => (room === 0 ? 'Takes no more runs now' : `Takes ${ro
 /** The button of a form, to which the focus comes back. @typedef {{ current: HTMLButtonElement | null }} Opener */
 
 /**
- * What of a machine can be changed here, one at a time: opening one takes away what was said of the other.
- * @param {{ machine: Machine, desks: Desks, openers: { setups: Opener, commands: Opener } }} props
+ * What of a machine can be changed here, one at a time: opening one takes away what was said of the others.
+ * @param {{ machine: Machine, desks: Desks, openers: Readonly<Record<FormName, Opener>> }} props
  */
-const Changing = ({ machine, desks: { setups, commands }, openers }) => {
+const Changing = ({ machine, desks, openers }) => {
   const { listener, host, repository, showsSetup, takesCommands } = machine;
   if (!showsSetup) {
     return h('p', { class: 'hint' }, h(Told, { obstacle: tooOldFor(LISTEN) }));
   }
-  const changeSetup = () => {
-    commands.unsay(listener);
-    setups.open(machine).catch((error) => console.error('yw: a machine could not be asked how its runs work', error));
-  };
-  const changeCommands = () => {
-    setups.unsay(listener);
-    commands.open(machine).catch((error) => console.error('yw: a machine could not be asked for its commands', error));
+  /** @param {FormName} name */
+  const open = (name) => {
+    for (const other of NAMES) {
+      if (other !== name) {
+        desks[other].unsay(listener);
+      }
+    }
+    desks[name].open(machine).catch((error) => console.error('yw: a machine could not be asked what can be changed there', error));
   };
   return [
-    h(
-      'div',
-      { class: 'acts', key: 'acts' },
-      h('button', { type: 'button', class: 'btn btn--small', ref: openers.setups, 'aria-label': `Change how runs work on ${host} · ${repository}`, onClick: changeSetup }, 'Change…'),
-      takesCommands
-        ? h('button', { type: 'button', class: 'btn btn--small', ref: openers.commands, 'aria-label': `Change the commands on ${host} · ${repository}`, onClick: changeCommands }, 'Commands…')
-        : null,
-    ),
+    h('div', { class: 'acts', key: 'acts' }, NAMES.filter((name) => takesCommands || name === 'setups').map((name) => h('button', {
+      key: name,
+      type: 'button',
+      class: 'btn btn--small',
+      ref: openers[name],
+      'aria-label': `${FORMS[name].does} on ${host} · ${repository}`,
+      onClick: () => open(name),
+    }, FORMS[name].button))),
     takesCommands ? null : h('p', { class: 'hint', key: 'files' }, h(Told, { obstacle: IN_FILES })),
   ];
 };
 
 /** What was saved last. @param {Desks} desks @param {string} listener */
-const savedWords = ({ setups, commands }, listener) => {
-  if (setups.isSaved(listener)) {
-    return 'Saved. The runs that begin next work so.';
-  }
-  return commands.isSaved(listener) ? 'Saved. The runs that begin next use these commands.' : null;
+const savedWords = (desks, listener) => {
+  const saved = NAMES.find((name) => desks[name].isSaved(listener));
+  return saved === undefined ? null : FORMS[saved].saved;
 };
 
 /** What is open for a machine. @template C @param {readonly { machine: Machine, card: C }[]} opened @param {string} listener */
@@ -78,9 +98,15 @@ function MachineCard({ machine, listens, desks }) {
   const lack = lackOf(machine);
   const setup = cardOf(desks.setups.opened(), listener);
   const commands = cardOf(desks.commands.opened(), listener);
-  const openers = { setups: useRef(/** @type {HTMLButtonElement | null} */ (null)), commands: useRef(/** @type {HTMLButtonElement | null} */ (null)) };
-  /** Which form is open. @type {keyof Desks | null} */
-  const open = setup !== null ? 'setups' : commands !== null ? 'commands' : null;
+  const pool = cardOf(desks.pools.opened(), listener);
+  const stands = desks.pools.pool(listener);
+  const openers = {
+    setups: useRef(/** @type {HTMLButtonElement | null} */ (null)),
+    commands: useRef(/** @type {HTMLButtonElement | null} */ (null)),
+    pools: useRef(/** @type {HTMLButtonElement | null} */ (null)),
+  };
+  /** Which form is open. @type {FormName | null} */
+  const open = setup !== null ? 'setups' : commands !== null ? 'commands' : pool !== null ? 'pools' : null;
   const wasOpen = useRef(open);
   useLayoutEffect(() => {
     if (wasOpen.current !== null && open === null && isFocusLost()) {
@@ -103,6 +129,8 @@ function MachineCard({ machine, listens, desks }) {
     h('p', { class: 'setup__saved', role: 'status' }, savedWords(desks, listener)),
     setup === null ? null : h(MachineSetup, { key: 'setup', id: `setup-${listener}`, listener, card: setup, desk: desks.setups }),
     commands === null ? null : h(MachineCommands, { key: 'commands', id: `commands-${listener}`, listener, card: commands, desk: desks.commands }),
+    pool === null ? null : h(MachinePool, { key: 'pool', id: `pool-${listener}`, listener, card: pool, desk: desks.pools }),
+    open !== null || stands === null ? null : h(PoolStands, { key: 'stands', pool: stands }),
     open === null ? h(Changing, { key: 'changing', machine, desks, openers }) : null,
   );
 }
@@ -113,7 +141,7 @@ const READ = Object.freeze({ reading: 'Looking which of your machines listen…'
 /** @param {{ known: Known, desks: Desks }} props */
 export function Machines({ known: { status, machines }, desks }) {
   const read = READ[status];
-  const opened = [...desks.setups.opened(), ...desks.commands.opened()];
+  const opened = [...desks.setups.opened(), ...desks.commands.opened(), ...desks.pools.opened()];
   const isGone = (/** @type {Machine} */ { listener }) => !machines.some((one) => one.listener === listener);
   const shown = [...machines, ...opened.map(({ machine }) => machine).filter(isGone)];
   return h(

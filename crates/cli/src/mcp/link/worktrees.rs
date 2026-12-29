@@ -78,8 +78,8 @@ impl Link {
     /// and reset the tree under them.
     ///
     /// # Errors
-    /// A [`Failure`] for an invalid input, a worktree the pool does not have, one this session did
-    /// not take, or of the call.
+    /// A [`Failure`] for an invalid input, a worktree that neither the pool has nor this machine
+    /// records as taken, one this session did not take, or of the call.
     pub async fn worktree_release(
         &self,
         input: WorktreeReleaseInput,
@@ -88,8 +88,12 @@ impl Link {
         let pool = self.pool()?;
         let release = match releasing {
             Releasing::Worktree(name) => {
-                let worktree = pool.known(&name)?;
-                let record = pool.files().hold(&worktree);
+                let record = pool.files().hold(&name);
+                // One that was taken here can be held although the pool does not have it any more.
+                let worktree = match &record {
+                    Some(_) => name,
+                    None => pool.known(&name)?,
+                };
                 if let Some(refused) = not_this_sessions(&worktree, record.as_ref(), self.session) {
                     return Err(Failure::refused("worktree_not_yours", refused));
                 }

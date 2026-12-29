@@ -18,8 +18,9 @@ use yw_domain::run::setup::{
     OfferedProgram, OwnTemplate, RunRole, RunSetup, SetAgent, SetBase, SetProgram, SetupDigest,
     WantedAgent, WantedRole, WantedSetup,
 };
+use yw_settings_text::edited;
 
-use crate::run_text::{ChangeRefused, edited};
+use crate::run_text::ChangeRefused;
 use crate::settings::{Roles, RunFile, SettingsError};
 use crate::trees::Remotes;
 
@@ -119,7 +120,8 @@ impl SetupFile {
         let base = checking::check(&self.setup, wanted, catalogue)?;
         let text = edited(&self.text, |document| {
             editing::edit(document, &self.setup, wanted, base.as_deref())
-        })?;
+        })
+        .map_err(ChangeRefused::of_text)?;
         let own_template = &wanted.pull_request.own_template;
         let own_template = own_template.clone().map(OwnTemplate::Text);
         let own_template =

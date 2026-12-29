@@ -9,6 +9,7 @@ members = [
     "crates/search",
     "crates/run",
     "crates/run-local",
+    "crates/settings-text",
     "crates/embed-candle",
     "crates/server",
     "crates/client",

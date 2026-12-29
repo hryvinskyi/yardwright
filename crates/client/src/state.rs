@@ -29,7 +29,8 @@
 //!   to serve no worktree pools;
 //! - `cache/<scope>/<name>.lock` — the lock files of whoever holds them, among them
 //!   `worktree-<pool>-<name>.lock`, held by whatever resets, prepares or stops one worktree of a
-//!   pool;
+//!   pool, and `take-<pool>-<digest>.lock`, held by a take of a worktree of the pool, the digest of
+//!   its holder's session and agent;
 //! - `cache/<scope>/<name>` — files callers keep for themselves ([`StateDir::file`]);
 //! - `worktrees/<scope>/<pool>/` — what this machine knows of one pool ([`WorktreeState`]):
 //!   `pool.json`, the directory its worktrees live in and the repository they are of, written with
@@ -312,7 +313,7 @@ struct Moment {
     at: OffsetDateTime,
 }
 
-/// When one session last sent a heartbeat, the session named by [`session_digest`].
+/// When one session last sent a heartbeat, the session named by [`pair_digest`].
 #[derive(Serialize, Deserialize)]
 struct SessionMoment {
     session: String,
@@ -415,6 +416,21 @@ impl StateDir {
     /// The file system's failure to make the directory.
     pub fn worktree_lock(&self, pool: &PoolId, name: &WorktreeName) -> io::Result<PathBuf> {
         self.lock_file(&format!("worktree-{pool}-{name}"))
+    }
+
+    /// The lock file held by a take of a worktree of `pool` for the holder `session`, or `agent` of it:
+    /// `cache/<scope>/take-<pool>-<digest>.lock`, its directory made.
+    ///
+    /// # Errors
+    /// The file system's failure to make the directory.
+    pub fn take_lock(
+        &self,
+        pool: &PoolId,
+        session: SessionId,
+        agent: Option<&AgentKey>,
+    ) -> io::Result<PathBuf> {
+        let holder = pair_digest(&session.to_string(), agent.map_or("", AgentKey::as_str));
+        self.lock_file(&format!("take-{pool}-{holder}"))
     }
 
     /// The session id registered under `label`.
@@ -585,7 +601,7 @@ impl StateDir {
     /// The file system's failure to make the directory.
     pub fn delivery_files(&self, host: &str, session: &str) -> io::Result<(PathBuf, PathBuf)> {
         fs::create_dir_all(&self.sessions)?;
-        let name = session_digest(host, session);
+        let name = pair_digest(host, session);
         Ok((
             self.sessions.join(format!("delivery-{name}.json")),
             self.sessions.join(format!("delivery-{name}.lock")),
@@ -641,7 +657,7 @@ impl StateDir {
     /// When the session `session` of the host `host` last sent a heartbeat from this machine. Every
     /// session keeps its own moment, so one session's heartbeat never stands for another's.
     pub fn heartbeat_at(&self, host: &str, session: &str) -> Option<OffsetDateTime> {
-        let digest = session_digest(host, session);
+        let digest = pair_digest(host, session);
         self.heartbeats()
             .into_iter()
             .find(|moment| moment.session == digest)
@@ -663,7 +679,7 @@ impl StateDir {
         at: OffsetDateTime,
         keep: time::Duration,
     ) -> io::Result<()> {
-        let digest = session_digest(host, session);
+        let digest = pair_digest(host, session);
         let mut moments: Vec<SessionMoment> = self
             .heartbeats()
             .into_iter()
@@ -682,7 +698,7 @@ impl StateDir {
     /// # Errors
     /// The file system's failure.
     pub fn forget_heartbeat(&self, host: &str, session: &str) -> io::Result<()> {
-        let digest = session_digest(host, session);
+        let digest = pair_digest(host, session);
         let moments = self.heartbeats();
         if !moments.iter().any(|moment| moment.session == digest) {
             return Ok(());
@@ -794,7 +810,7 @@ impl StateDir {
 
     fn session_sync_file(&self, host: &str, session: &str) -> PathBuf {
         self.sessions
-            .join(format!("sync-started-{}", session_digest(host, session)))
+            .join(format!("sync-started-{}", pair_digest(host, session)))
     }
 
     fn session_file(&self, label: &SessionLabel) -> PathBuf {
@@ -1045,10 +1061,10 @@ fn scope(key: &CredentialKey) -> String {
         .collect()
 }
 
-/// The digest naming one session of one host: any id makes one file name, and no id is kept as
-/// it was given.
-fn session_digest(host: &str, session: &str) -> String {
-    let digest = Sha256::digest(format!("{host}\n{session}").as_bytes());
+/// The digest naming `one` of `whole`, such as a session of a host: any id makes one file name, and
+/// no id is kept as it was given.
+fn pair_digest(whole: &str, one: &str) -> String {
+    let digest = Sha256::digest(format!("{whole}\n{one}").as_bytes());
     digest[..12]
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -1567,6 +1583,17 @@ mod tests {
         let lock = state.worktree_lock(&pool, &name).unwrap();
         assert_eq!(lock.file_name().unwrap(), "worktree-c0ffee-worktree2.lock");
         assert!(lock.parent().unwrap().is_dir());
+    }
+
+    #[test]
+    fn takes_of_one_holder_share_a_lock_that_no_other_agent_of_the_session_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = StateDir::new(dir.path(), &key("acme"));
+        let pool = PoolId::parse("c0ffee").unwrap();
+        let agent = AgentKey::parse("agent-1").unwrap();
+        let of = |agent| state.take_lock(&pool, SessionId(7), agent).unwrap();
+        assert_eq!(of(Some(&agent)), of(Some(&agent)));
+        assert_ne!(of(Some(&agent)), of(None));
     }
 
     #[test]

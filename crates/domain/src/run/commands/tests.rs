@@ -1,10 +1,11 @@
 //! What a person can want of the commands of a machine, how it travels, and which runs it stops.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
 use super::*;
+use crate::run::RunKey;
 use crate::run::copied::CopiedPathError;
 
 fn row(was: Option<usize>, name: &str, command: &str) -> RowDraft {

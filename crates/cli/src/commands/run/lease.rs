@@ -1,23 +1,20 @@
 //! A run's exclusive use of a prepared worktree of the checkout's pool.
 
+mod watch;
+
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use yw_agent_host::ports::Clock;
-use yw_client::api::{BeatWorktreesRequest, OwnWorktreeHold, WorktreeBeat, WorktreeRelease};
-use yw_client::branch::top_branch;
+use yw_client::api::{OwnWorktreeHold, WorktreeRelease};
 use yw_client::checkout::Checkout;
 use yw_client::git_dirs::GitDirs;
 use yw_client::paths::same_dir;
-use yw_client::state::{BeatBy, WorktreeHoldRecord};
-use yw_client::{Client, ClientError, ClientOptions};
+use yw_client::state::WorktreeHoldRecord;
+use yw_client::{Client, ClientError};
 use yw_domain::ids::{ItemId, SessionId};
 use yw_domain::report::MachineId;
 use yw_domain::slot::Purpose;
@@ -25,7 +22,6 @@ use yw_domain::worktree::{PoolId, WorktreeName};
 use yw_run::RunKey;
 use yw_run_local::Trees;
 
-use super::journal::Journal;
 use super::unfinished_copies::UnfinishedCopies;
 use crate::commands::worktree::pool::Pool;
 use crate::commands::worktree::project::ShellCommands;
@@ -36,14 +32,8 @@ use crate::context::{Connection, Context};
 use crate::failure::Failure;
 use crate::guard::SystemClock;
 
-const BEAT_EVERY: Duration = Duration::from_secs(30);
-/// The next try after one the server did not hear.
-const BEAT_AGAIN: Duration = Duration::from_secs(5);
-/// How long a run works on while the server hears nothing of it. The server keeps a session's hold
-/// for hours, and nobody else on this machine takes the worktree meanwhile, because the hold's own
-/// record here is checked at every beat. The time a machine sleeps does not count.
-pub(super) const UNHEARD_LIMIT: Duration = Duration::from_secs(30 * 60);
-const BEAT_LIMIT: Duration = Duration::from_secs(5);
+pub(super) use watch::{UNHEARD_LIMIT, Watch};
+
 const RELEASE_LOCK_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,15 +50,6 @@ pub(super) struct Lease {
     taken_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
     recorded_at: OffsetDateTime,
-}
-
-/// Why a beat did not confirm the hold.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Missed {
-    /// The server gave no answer of its own, which says nothing of the hold.
-    Unheard(&'static str),
-    /// The worktree may not be this run's any more.
-    Lost(&'static str),
 }
 
 impl Lease {
@@ -127,10 +108,11 @@ impl Lease {
             deadline: Some(deadline.saturating_duration_since(Instant::now())),
             poll_every: Duration::from_secs(1),
         };
-        let taken = took(
-            connection,
-            before_deadline(deadline, taker.take_prepared(&ask)).await?,
-        )?;
+        let (taken, pool) = match before_deadline(deadline, taker.take_prepared(&ask)).await? {
+            Ok((taken, by_then)) => (Ok(taken), by_then),
+            Err(error) => (Err(error), pool),
+        };
+        let taken = took(connection, taken)?;
         let remote = before_deadline(deadline, holds(&connection.client, &machine, pool.id()))
             .await?
             .map_err(|error| connection.failed(error))?;
@@ -301,131 +283,6 @@ impl Lease {
         release_session(connection, &pool, machine, session).await
     }
 
-    pub(super) fn watch(
-        &self,
-        connection: &Connection,
-        ctx: &Context,
-        stop: Arc<AtomicBool>,
-        journal: &Journal,
-        unheard_limit: Duration,
-    ) -> Result<Watch, Failure> {
-        let pool = self.connected_pool(connection, ctx)?;
-        self.check_pool(&pool)?;
-        let lease = self.clone();
-        let client = connection
-            .client
-            .separate(ClientOptions::default())
-            .map_err(|error| connection.failed(error))?;
-        let (done, done_rx) = mpsc::channel();
-        let journal = journal.clone();
-        let thread = thread::Builder::new()
-            .name("yw-pool-heartbeat".to_owned())
-            .spawn(move || {
-                let note = |text: &str| journal.note(text);
-                let watched =
-                    lease.watch_until_done(&client, &pool, &stop, &done_rx, unheard_limit, &note);
-                if let Err(reason) = watched
-                    && !stop.swap(true, Ordering::AcqRel)
-                {
-                    journal.note(&format!("stop_lease {reason}"));
-                }
-            })
-            .map_err(local_state)?;
-        Ok(Watch {
-            done,
-            thread: Some(thread),
-        })
-    }
-
-    fn watch_until_done(
-        &self,
-        client: &Client,
-        pool: &Pool,
-        stop: &AtomicBool,
-        done: &Receiver<()>,
-        unheard_limit: Duration,
-        note: &dyn Fn(&str),
-    ) -> Result<(), &'static str> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| "heartbeat_runtime_failed")?;
-        let mut unheard_since = None;
-        while !stop.load(Ordering::Acquire) && done.try_recv().is_err() {
-            let beat = runtime
-                .block_on(async { tokio::time::timeout(BEAT_LIMIT, self.beat(client, pool)).await })
-                .unwrap_or(Err(Missed::Unheard("heartbeat_timeout")));
-            let next = match beat {
-                Ok(()) => {
-                    if unheard_since.take().is_some() {
-                        note("lease_heard");
-                    }
-                    BEAT_EVERY
-                }
-                Err(Missed::Lost(reason)) => return Err(reason),
-                Err(Missed::Unheard(reason)) => {
-                    if unheard_since.is_none() {
-                        note(&format!("lease_unheard {reason}"));
-                    }
-                    if unheard_since.get_or_insert_with(Instant::now).elapsed() >= unheard_limit {
-                        return Err(reason);
-                    }
-                    BEAT_AGAIN
-                }
-            };
-            if done.recv_timeout(next) != Err(RecvTimeoutError::Timeout) {
-                break;
-            }
-        }
-        Ok(())
-    }
-
-    async fn beat(&self, client: &Client, pool: &Pool) -> Result<(), Missed> {
-        self.check_pool(pool)
-            .map_err(|_| Missed::Lost("local_hold_invalid"))?;
-        let held = holds(client, &self.machine, &self.pool)
-            .await
-            .map_err(|error| heartbeat_error(&error, "hold_lookup_failed"))?;
-        if !held.iter().any(|hold| self.remote_hold(hold)) {
-            return Err(Missed::Lost("remote_hold_missing"));
-        }
-        let seen_at = SystemClock.now();
-        let request = BeatWorktreesRequest {
-            session_id: self.session,
-            machine: self.machine.clone(),
-            pool: self.pool.clone(),
-            repo: Some(pool.checkout().named_repo()),
-            beats: vec![WorktreeBeat {
-                worktree: self.worktree.clone(),
-                holder_session: self.session,
-                agent: None,
-                seen_at,
-                branch: top_branch(&self.path),
-            }],
-        };
-        let answer = client
-            .beat_worktrees(&request)
-            .await
-            .map_err(|error| heartbeat_error(&error, "heartbeat_request_failed"))?;
-        if !answer.kept.iter().any(|hold| {
-            hold.worktree == self.worktree
-                && hold.holder_session == self.session
-                && hold.agent.is_none()
-                && hold.item == Some(self.item)
-        }) {
-            return Err(Missed::Lost("heartbeat_not_kept"));
-        }
-        self.check_pool(pool)
-            .map_err(|_| Missed::Lost("local_hold_changed"))?;
-        let holder = BeatBy {
-            session_id: self.session,
-            agent: None,
-        };
-        pool.files()
-            .touch_beat(&self.worktree, seen_at, Some(&holder))
-            .map_err(|_| Missed::Lost("local_beat_write_failed"))
-    }
-
     fn local_pool(&self, ctx: &Context) -> Result<Pool, Failure> {
         locate_pool(&self.checkout, ctx)
     }
@@ -457,40 +314,6 @@ impl Lease {
     }
 }
 
-// Do not put remote messages, URLs or local paths into the activity log.
-fn heartbeat_error(error: &ClientError, fallback: &'static str) -> Missed {
-    match error {
-        ClientError::Timeout { .. } => Missed::Unheard("heartbeat_timeout"),
-        ClientError::Network { .. } => Missed::Unheard("heartbeat_network"),
-        ClientError::Unauthorized { .. } => Missed::Lost("heartbeat_unauthorized"),
-        // A server that restarts, or a proxy in front of it that finds none.
-        ClientError::Refused { status, .. } | ClientError::Unexpected { status, .. }
-            if *status >= 500 =>
-        {
-            Missed::Unheard(fallback)
-        }
-        ClientError::Outdated { .. }
-        | ClientError::Conflict { .. }
-        | ClientError::Refused { .. }
-        | ClientError::ServerTooOld { .. }
-        | ClientError::Unexpected { .. } => Missed::Lost(fallback),
-    }
-}
-
-pub(super) struct Watch {
-    done: Sender<()>,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl Drop for Watch {
-    fn drop(&mut self) {
-        let _ = self.done.send(());
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
-
 fn session_holds(hold: &OwnWorktreeHold, session: SessionId) -> bool {
     hold.session_id == session && hold.agent.is_none()
 }
@@ -503,11 +326,11 @@ fn locate_pool(checkout: &Path, ctx: &Context) -> Result<Pool, Failure> {
 }
 
 fn verify_project(pool: &Pool, connection: &Connection) -> Result<(), Failure> {
-    let settings = pool.checkout().config();
-    if settings.server != connection.key.server || settings.project != connection.key.project {
-        return Err(lease_lost());
+    if pool.project() == connection.key {
+        Ok(())
+    } else {
+        Err(lease_lost())
     }
-    Ok(())
 }
 
 fn run_purpose(key: &RunKey) -> Result<Purpose, Failure> {
@@ -543,7 +366,11 @@ async fn release_session(
     }
 }
 
-async fn holds(
+/// The holds on `pool` of `machine` that the server knows.
+///
+/// # Errors
+/// The client's error.
+pub(super) async fn holds(
     client: &Client,
     machine: &MachineId,
     pool: &PoolId,

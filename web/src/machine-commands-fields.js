@@ -1,12 +1,12 @@
 // @ts-check
 /** The parts of the form of the commands: each a list of rows that a person writes, puts in order and removes. */
 
-import { hasHiddenSigns } from './hidden-signs.js';
 import { Icon } from './kanban-parts.js';
 import { PARTS } from './machine-commands.js';
 import { BOUNDS, isFull, withMoved, withRow, withWords, withoutRow } from './machine-commands-form.js';
-import { HIDDEN_SIGNS, IN_FILE, WORDS, fullSaid } from './machine-commands-words.js';
-import { Notes, idAt, told } from './machine-setup-fields.js';
+import { WORDS, fullSaid } from './machine-commands-words.js';
+import { IN_FILE } from './machine-form-words.js';
+import { Notes, TextBox, idAt, told } from './machine-setup-fields.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
 
 /** @typedef {import('./machine-commands.js').Part} Part */
@@ -25,36 +25,10 @@ import { h, useLayoutEffect, useRef } from './preact.js';
 
 /**
  * A text of a row, which a long one makes higher where the part lets it have lines.
- * @param {{ filling: Filling, place: string, label: string, hint?: string, value: string, isLong: boolean, isMono: boolean, type: (value: string) => void }} props
+ * @param {{ filling: Filling, place: string, label: string, hint: string, value: string, isLong: boolean, isMono: boolean, type: (value: string) => void }} props
  *   `hint` is what stands in the field while it is empty
  */
-const Spot = ({ filling, place, label, hint, value, isLong, isMono, type }) => {
-  const { id, 'aria-describedby': notes, ...rest } = told(filling, place);
-  const isHidden = hasHiddenSigns(value);
-  return [
-    h(isLong ? 'textarea' : 'input', {
-      ...rest,
-      id,
-      key: 'field',
-      'aria-describedby': [isHidden ? `${id}-hidden` : '', notes ?? ''].filter((note) => note !== '').join(' ') || undefined,
-      'aria-label': label,
-      class: `${isLong ? 'textarea' : 'input'}${isMono ? ' mono' : ''}`,
-      rows: isLong ? 1 : undefined,
-      autocomplete: 'off',
-      autocapitalize: 'none',
-      spellcheck: false,
-      placeholder: hint,
-      value,
-      onInput: (/** @type {Event} */ { currentTarget }) => {
-        if (currentTarget instanceof HTMLInputElement || currentTarget instanceof HTMLTextAreaElement) {
-          type(currentTarget.value);
-        }
-      },
-    }),
-    isHidden ? h('p', { key: 'hidden', class: 'setup__says', id: `${id}-hidden` }, HIDDEN_SIGNS) : null,
-    h(Notes, { key: 'notes', filling, place }),
-  ];
-};
+const Spot = ({ label, hint, ...spot }) => h(TextBox, { ...spot, named: { 'aria-label': label }, placeholder: hint });
 
 /**
  * @param {{ filling: Filling, part: Part, row: TypedRow, at: number, isLast: boolean, act: (act: Act) => void }} props

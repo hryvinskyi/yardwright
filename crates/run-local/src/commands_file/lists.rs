@@ -9,6 +9,8 @@ use std::collections::BTreeSet;
 
 use toml_edit::{Array, RawString, Value};
 
+use yw_settings_text::{opens_blank, part_above};
+
 /// How far in a new row stands where none shows it.
 const INDENT: &str = "    ";
 
@@ -32,19 +34,6 @@ impl Gap {
     }
 }
 
-/// What is written `above` a row, parted at the last blank line: the comments that are not about the row,
-/// and what is.
-pub(super) fn part_above(above: &str) -> (&str, &str) {
-    let (mut at, mut own) = (0, 0);
-    for line in above.split_inclusive('\n') {
-        if is_blank(line) {
-            own = at;
-        }
-        at += line.len();
-    }
-    above.split_at(own)
-}
-
 /// The comments `head` that are not about what stands below them, with what is written `above` that.
 pub(super) fn join(head: &str, above: &str) -> String {
     let is_parted = head.is_empty() || opens_blank(above);
@@ -58,16 +47,6 @@ fn stacked(heads: impl Iterator<Item = String>) -> String {
     heads
         .reduce(|above, below| join(&above, &below))
         .unwrap_or_default()
-}
-
-/// Whether the first line of the `text` is a blank one.
-pub(super) fn opens_blank(text: &str) -> bool {
-    text.split_inclusive('\n').next().is_some_and(is_blank)
-}
-
-/// Whether this is a whole line that says nothing.
-fn is_blank(line: &str) -> bool {
-    line.ends_with('\n') && line.trim().is_empty()
 }
 
 /// The places of a list that its rows get, in their order, where each `was` made of the row at a place or

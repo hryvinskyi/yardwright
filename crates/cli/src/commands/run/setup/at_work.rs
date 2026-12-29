@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use yw_domain::run::commands::UnfinishedRuns;
 use yw_domain::run::setup::{RunSetup, SetupRefusal, WorkInTheWay};
 use yw_run::RunKey;
-use yw_run_local::{CommandsFile, RunSettings};
+use yw_run_local::{CommandsFile, RunSettings, WorktreeMode};
 
 /// The runs of the repository that a change of its setup concerns.
 #[derive(Default)]
@@ -54,6 +54,20 @@ pub(in super::super) struct OpenRuns {
 }
 
 impl OpenRuns {
+    /// Those that work in a tree of their own, and those of which nothing written says where they work.
+    pub(super) fn with_own_trees(&self) -> BTreeSet<RunKey> {
+        let runs = self.began_with.iter();
+        let own = runs.filter(|(_, settings)| {
+            settings
+                .as_ref()
+                .is_none_or(|settings| match settings.worktree {
+                    WorktreeMode::Standalone => true,
+                    WorktreeMode::Pool => false,
+                })
+        });
+        own.map(|(run, _)| run.clone()).collect()
+    }
+
     /// How they stand to what they execute once the file is `after`.
     pub(super) fn beside(&self, after: &CommandsFile) -> UnfinishedRuns {
         let runs = self.began_with.iter();

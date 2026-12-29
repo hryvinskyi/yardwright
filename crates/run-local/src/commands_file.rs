@@ -17,8 +17,9 @@ use yw_domain::run::commands::{
     MachineCommands, NamedCommands, StandingPart, VariableNames, WantedCommands, WantedPart,
 };
 use yw_domain::run::copied::CopiedPath;
+use yw_settings_text::{edited, has_windows_ends, sha256_of};
 
-use crate::run_text::{ChangeRefused, Changed, Tables, edited, sha256_of};
+use crate::run_text::{ChangeRefused, Changed, Tables};
 use crate::settings::{CheckCommand, RunFile, RunSettings, SettingsError};
 
 /// The commands of a machine with the text they stand in.
@@ -166,10 +167,11 @@ impl CommandsFile {
             self.can_be(*part, wanted)?;
         }
         parts.retain(|part, wanted| !self.says(*part, wanted));
-        let ends_as_on_windows = self.text.contains("\r\n");
+        let ends_as_on_windows = has_windows_ends(&self.text);
         let text = edited(&self.text, |document| {
             editing::edit(document, &parts, ends_as_on_windows)
-        })?;
+        })
+        .map_err(ChangeRefused::of_text)?;
         let next = Self::read(text).map_err(|_| ChangeRefused::Unsafe)?;
         let is_whole = self.is_changed_alone(&next, wanted);
         is_whole.then_some(next).ok_or(ChangeRefused::Unsafe)

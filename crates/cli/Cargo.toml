@@ -41,6 +41,7 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 rpassword = "7.5.4"
 zeroize = "1.9.2"
 ring = "0.17.14"
+same-file = "1.0.6"
 
 [dev-dependencies]
 assert_cmd = "2.2.2"

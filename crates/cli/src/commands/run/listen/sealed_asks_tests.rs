@@ -6,11 +6,13 @@ use serde_json::json;
 
 use yw_client::ClientOptions;
 use yw_client::sealing::Seal;
+use yw_domain::item::SendingKey;
 use yw_domain::run::commands::{
     AllowedCommands, CommandsAnswer, CommandsClosed, CommandsPart, MachineCommands, NamedCommand,
     NamedCommands, StandingCommands, StandingPart, VariableNames,
 };
 use yw_domain::run::copied::{CopiedPath, CopiedPaths};
+use yw_domain::worktree::settings::{PoolAnswer, PoolClosed, PoolDefaults, PoolSays, StandingPool};
 
 use super::super::super::setup::Setups;
 use super::*;
@@ -96,7 +98,8 @@ fn a_file_that_fills_every_list_of_the_form_is_read_on_the_page() {
 #[test]
 fn an_answer_that_is_too_long_to_be_passed_on_says_that_the_file_cannot_be_used() {
     let key = |at: usize| format!("{at:064}").parse().unwrap();
-    let answer = MachineAnswer::Commands(CommandsAnswer::Stands(Box::new(StandingCommands {
+    let made: Vec<SendingKey> = (0..8000).map(key).collect();
+    let commands = MachineAnswer::Commands(CommandsAnswer::Stands(Box::new(StandingCommands {
         says: MachineCommands {
             prepare: StandingPart::InFile,
             checks: StandingPart::InFile,
@@ -107,8 +110,24 @@ fn an_answer_that_is_too_long_to_be_passed_on_says_that_the_file_cannot_be_used(
             copy: StandingPart::InFile,
         },
         digest: "0".repeat(64).parse().unwrap(),
-        made: (0..8000).map(key).collect(),
+        made: made.clone(),
     })));
-    let closed = MachineAnswer::Commands(CommandsAnswer::Closed(CommandsClosed::Unusable));
-    assert_eq!(read_on_the_page(&mut sealed_asks(), &answer), closed);
+    let pool = MachineAnswer::Pool(PoolAnswer::Stands(Box::new(StandingPool {
+        says: PoolSays::None,
+        defaults: PoolDefaults::with_root(None),
+        digest: "0".repeat(64).parse().unwrap(),
+        made,
+        worktrees: None,
+        left_in: None,
+    })));
+    let closed = CommandsAnswer::Closed(CommandsClosed::Unusable);
+    for (answer, closed) in [
+        (commands, MachineAnswer::Commands(closed)),
+        (
+            pool,
+            MachineAnswer::Pool(PoolAnswer::Closed(PoolClosed::Unusable)),
+        ),
+    ] {
+        assert_eq!(read_on_the_page(&mut sealed_asks(), &answer), closed);
+    }
 }

@@ -4,7 +4,9 @@
  * where that is something else since the person began, and why it cannot be so.
  */
 
+import { hasHiddenSigns } from './hidden-signs.js';
 import { Field } from './kanban-form-parts.js';
+import { HIDDEN_SIGNS } from './machine-form-words.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
@@ -54,6 +56,49 @@ export const told = (filling, place, hinted = false) => {
   const isRefused = filling.refused?.place === place;
   const notes = [hinted ? `${id}-hint` : '', filling.says.has(place) ? `${id}-file` : '', isRefused ? `${id}-why` : ''];
   return { id, 'aria-invalid': isRefused ? /** @type {const} */ ('true') : undefined, 'aria-describedby': notes.filter((note) => note !== '').join(' ') || undefined };
+};
+
+/**
+ * A box for a text that a machine executes, and what is said beside it: also that the text has signs which
+ * nobody sees. A long one grows with its lines inside `.setup__words`.
+ * @param {{
+ *   filling: Beside,
+ *   place: string,
+ *   named?: Readonly<Record<string, string | undefined>>,
+ *   hinted?: boolean,
+ *   value: string,
+ *   placeholder?: string | undefined,
+ *   isLong: boolean,
+ *   isMono: boolean,
+ *   type: (value: string) => void,
+ * }} props `named` are the attributes that tell of it what no label and no hint does
+ */
+export const TextBox = ({ filling, place, named = {}, hinted = false, value, placeholder, isLong, isMono, type }) => {
+  const { id, 'aria-describedby': notes, ...rest } = told(filling, place, hinted);
+  const isHidden = hasHiddenSigns(value);
+  return [
+    h(isLong ? 'textarea' : 'input', {
+      ...named,
+      ...rest,
+      id,
+      key: 'field',
+      'aria-describedby': [isHidden ? `${id}-hidden` : '', notes ?? ''].filter((note) => note !== '').join(' ') || undefined,
+      class: `${isLong ? 'textarea' : 'input'}${isMono ? ' mono' : ''}`,
+      rows: isLong ? 1 : undefined,
+      autocomplete: 'off',
+      autocapitalize: 'none',
+      spellcheck: false,
+      placeholder,
+      value,
+      onInput: (/** @type {Event} */ { currentTarget }) => {
+        if (currentTarget instanceof HTMLInputElement || currentTarget instanceof HTMLTextAreaElement) {
+          type(currentTarget.value);
+        }
+      },
+    }),
+    isHidden ? h('p', { key: 'hidden', class: 'setup__says', id: `${id}-hidden` }, HIDDEN_SIGNS) : null,
+    h(Notes, { key: 'notes', filling, place }),
+  ];
 };
 
 /** @typedef {{ filling: Beside, place: string, label: string, hint?: string }} Spot */

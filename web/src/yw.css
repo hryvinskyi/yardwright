@@ -1080,7 +1080,7 @@ button.ln:focus-visible { outline-offset: -2px; }
 .settings__machine dl > div { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 2px 12px; }
 .settings__machine dt { font-weight: 500; }
 .settings__machine dd { color: var(--text-2); }
-.settings__part .run__command { white-space: normal; overflow-wrap: anywhere; }
+.settings__part .run__command { display: inline-block; white-space: normal; overflow-wrap: anywhere; }
 .settings__kept { display: grid; gap: 12px; width: 100%; }
 .settings__one { display: grid; gap: 8px; width: 100%; min-width: 0; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface); font-size: 13px; }
 .settings__one h3 { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
@@ -1128,7 +1128,8 @@ button.ln:focus-visible { outline-offset: -2px; }
 .setup__words { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .setup__words .textarea { field-sizing: content; min-height: 34px; background: var(--surface); resize: none; overflow-wrap: anywhere; }
 .setup__moves { display: flex; gap: 4px; }
-.setup__runs { display: grid; gap: 6px; font-size: 13px; overflow-wrap: anywhere; }
+/* The focus brings the buttons under it into sight too. */
+.setup__runs { display: grid; gap: 6px; scroll-margin-bottom: 64px; font-size: 13px; overflow-wrap: anywhere; }
 .settings__facts { display: grid; gap: 6px; width: 100%; font-size: 13px; overflow-wrap: anywhere; }
 .settings__facts > div { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 2px 12px; }
 .settings__facts dt { color: var(--text-2); }

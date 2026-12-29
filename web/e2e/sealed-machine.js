@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * A machine that takes commands from its member's browser while a case runs: it opens what was sealed with
- * the code its terminal shows, and seals what it answers. A case says what its file holds, and what comes of
- * a change.
+ * the code its terminal shows, and seals what it answers. A case says what its files hold, of the commands
+ * and of the pool of worktrees, and what comes of a change.
  */
 
 import { sealing } from '../src/machine-seal.js';
@@ -29,9 +29,38 @@ export const stands = (over = {}) => ({
   ...over,
 });
 
+/** What a pool says that has all it must and no more. */
+export const POOL_FIELDS = Object.freeze({
+  count: 3,
+  prepare: { is: './scripts/prepare' },
+  reset: { is: './scripts/reset' },
+  idle: null,
+  idle_after: null,
+  root: null,
+  prefix: null,
+  base: null,
+});
+
+/** How a checkout stands that has no pool, or, with `says`, one that has. @param {Record<string, unknown>} [over] @returns {Record<string, unknown>} */
+export const poolStands = (over = {}) => ({
+  says: 'none',
+  defaults: { root: '/home/alice/widgets-worktrees', prefix: 'worktree', base: 'origin/main', idle_after: '30m' },
+  digest: 'c'.repeat(64),
+  made: [],
+  worktrees: null,
+  ...over,
+});
+
 /** A row as the page asks for it, and the row of the file it is made of: a named command, or one text. @typedef {{ was: number | null } & ({ name: string, command: string } | { text: string })} AskedRow */
 
 /** What was asked about the commands, by its number at the server. @typedef {{ id: number, about: string, want: string, key?: string, gives_up?: string, seen?: string, wanted?: Readonly<Record<string, readonly AskedRow[]>>, despite?: string[] }} CommandsAsk */
+
+/** What was asked to be changed of the pool. @typedef {{ about: string, want: string, key?: string, seen?: string, wanted?: Readonly<Record<string, string | number | null>>, despite?: string[] }} PoolAsk */
+
+/**
+ * The pool of the machine: what it answers whoever asks for it, and to a change, and the changes in order.
+ * @typedef {{ read: Record<string, unknown>, change: (ask: PoolAsk) => Record<string, unknown>, asked: PoolAsk[] }} PlayedPool
+ */
 
 /**
  * @typedef {object} SealedMachine
@@ -40,6 +69,7 @@ export const stands = (over = {}) => ({
  * @property {Record<string, unknown>} read what it answers whoever asks for its commands
  * @property {(ask: CommandsAsk) => unknown} change what it answers to a change; `undefined` for nothing
  * @property {CommandsAsk[]} asked the changes, in order, each as often as the machine was told of it
+ * @property {PlayedPool} pool
  * @property {() => Promise<void>} stop
  */
 
@@ -59,6 +89,7 @@ export async function takesCommands(baseUrl, token) {
     read: { stands: stands() },
     change: () => undefined,
     asked: [],
+    pool: { read: { stands: poolStands() }, change: () => machine.pool.read, asked: [] },
     stop: async () => stop(),
   };
   const stop = await keepsAsking(async () => {
@@ -76,15 +107,29 @@ export async function takesCommands(baseUrl, token) {
         await answerSetupAsk(baseUrl, token, CHECKOUT, ask.id, 'not_opened');
         continue;
       }
+      const text = new TextDecoder().decode(opened.body);
+      /** @param {unknown} answer */
+      const tell = async (answer) => {
+        const sealed = await seal.sealAnswer(opened.number, new TextEncoder().encode(JSON.stringify(answer)));
+        await answerSetupAsk(baseUrl, token, CHECKOUT, ask.id, { sealed });
+      };
+      /** @type {PoolAsk} */
+      const ofPool = JSON.parse(text);
+      if (ofPool.about === 'pool') {
+        if (ofPool.want === 'change') {
+          machine.pool.asked.push(ofPool);
+        }
+        await tell({ pool: ofPool.want === 'read' ? machine.pool.read : machine.pool.change(ofPool) });
+        continue;
+      }
       /** @type {CommandsAsk} */
-      const wants = { id: ask.id, ...JSON.parse(new TextDecoder().decode(opened.body)) };
+      const wants = { id: ask.id, ...JSON.parse(text) };
       if (wants.want === 'change') {
         machine.asked.push(wants);
       }
       const commands = wants.want === 'read' ? machine.read : machine.change(wants);
       if (commands !== undefined) {
-        const sealed = await seal.sealAnswer(opened.number, new TextEncoder().encode(JSON.stringify({ commands })));
-        await answerSetupAsk(baseUrl, token, CHECKOUT, ask.id, { sealed });
+        await tell({ commands });
       }
     }
   });

@@ -739,6 +739,59 @@ fn a_sessions_worktree_is_let_go_of_when_it_is_given_back_and_when_the_session_e
 }
 
 #[test]
+fn a_worktree_that_names_another_project_is_its_holders_to_work_in_and_to_give_back() {
+    let setup = Setup::new();
+    let globex = setup.server.project("globex", "erin").unwrap();
+    let signed_in = setup
+        .yw("bob", &setup.elsewhere())
+        .args(["login", "--server", &setup.server.url()])
+        .write_stdin(format!("{}\n", globex.token))
+        .output()
+        .unwrap();
+    assert!(signed_in.status.success(), "{}", text(&signed_in.stderr));
+    let widgets = setup.pool(1);
+    setup.ok("bob", &widgets, &["worktree", "prepare", "worktree1"]);
+    let worktree = setup.pool_worktree("worktree1");
+    let named = fs::read_to_string(widgets.join(".yw.toml")).unwrap();
+    let elsewhere = named.replace("\"acme\"", "\"globex\"");
+    fs::write(worktree.join(".yw.toml"), elsewhere).unwrap();
+
+    let works = |session: &str| {
+        let shell = json!({
+            "session_id": session,
+            "tool_name": "Bash",
+            "tool_input": {"command": "make test"},
+        });
+        let input = hook_input("PreToolUse", &worktree, shell);
+        reply(&setup.hook("bob", &worktree, "pre-tool-use", &input))
+    };
+    for (hook, event, fields) in [
+        (
+            "worktree-remove",
+            "WorktreeRemove",
+            json!({"worktree_path": worktree.to_string_lossy()}),
+        ),
+        ("session-end", "SessionEnd", json!({"reason": "clear"})),
+    ] {
+        let created = worktree_create(&setup, "bob", &worktree, "fix-totals");
+        assert_eq!(last_line(&created), worktree, "{}", text(&created.stderr));
+        let own = works(SESSION);
+        assert_ne!(decision(&own), Some("deny"), "{own}");
+        let strangers = works("0c7d2f4e-3b1a-4e5d-8f60-1a2b3c4d5e6f");
+        assert_eq!(decision(&strangers), Some("deny"), "{strangers}");
+
+        let input = hook_input(event, &worktree, fields);
+        assert_eq!(
+            reply(&setup.hook("bob", &worktree, hook, &input)),
+            Value::Null
+        );
+        let listed = &setup.worktrees("bob", &widgets)[0];
+        assert_eq!(listed["held"], Value::Null, "{hook}: {listed}");
+        assert_eq!(listed["record"], Value::Null, "{hook}: {listed}");
+    }
+}
+
+#[test]
 fn where_no_pool_lends_a_worktree_yw_makes_claude_codes_own_and_says_why() {
     let setup = Setup::new();
     let api = setup.api();
@@ -761,9 +814,28 @@ fn where_no_pool_lends_a_worktree_yw_makes_claude_codes_own_and_says_why() {
     ] {
         git(&plain, args);
     }
+    let other = setup.root.path().join("other");
+    let widgets = setup.pool(1);
+    git(
+        &widgets,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &other.to_string_lossy(),
+        ],
+    );
+    let named = fs::read_to_string(widgets.join(".yw.toml")).unwrap();
+    fs::write(
+        other.join(".yw.toml"),
+        named.replace("\"acme\"", "\"globex\""),
+    )
+    .unwrap();
     for (checkout, because) in [
         (&api, "declares no pool in .git/yw/worktrees.toml"),
         (&plain, "no .yw.toml governs this directory"),
+        (&other, "lends its worktrees for the project 'acme'"),
     ] {
         let made = worktree_create(&setup, "bob", checkout, "agent-y");
         assert_eq!(made.status.code(), Some(0), "{}", text(&made.stderr));

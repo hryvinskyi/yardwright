@@ -26,7 +26,7 @@ use yw_client::private_file::{self, Principal};
 use yw_domain::config_names;
 use yw_domain::worktree::WorktreeName;
 
-use crate::commands::worktree::BACKGROUND_PREPARE;
+use crate::commands::worktree::prepare::BACKGROUND_PREPARE;
 
 /// A step of a worktree's life that runs a command of the project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

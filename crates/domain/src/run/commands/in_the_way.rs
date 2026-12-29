@@ -1,4 +1,4 @@
-//! Which runs a change of the commands stands in the way of, and when it is made all the same.
+//! Which runs a change of a machine's settings stands in the way of, and when it is made all the same.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -8,17 +8,20 @@ use thiserror::Error;
 use super::CommandsPart;
 use crate::run::RunKey;
 
-/// Why a run would not end as it should once the commands changed.
+/// Why a run would not end as it should once the settings changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WhyInTheWay {
-    /// It compares them with those it began with. A run at work that comes to publish while they differ
+    /// It compares the commands with those it began with. A run at work that comes to publish while they differ
     /// ends and publishes nothing, also when they are put back later: its work stays on its branch. One
     /// that was interrupted or waits for a person goes on once they are again what they were, and not
     /// before.
     Compares,
     /// A `yw` leads it that knows neither `copy` nor `clean_up`, and reads no file that has them.
     LedByAnOlderYw,
+    /// It works in a tree of its own, and there is to be a pool, whose worktrees every run has to work in.
+    /// Like one that compares, it publishes nothing while there is a pool.
+    OwnTree,
 }
 
 /// The runs in the way of a change, one at least, each with why it is.
@@ -35,6 +38,21 @@ impl RunsInTheWay {
     /// The runs, by their keys.
     pub const fn all(&self) -> &BTreeMap<RunKey, WhyInTheWay> {
         &self.0
+    }
+
+    /// The runs `in_the_way` of a change that is made `despite` the ones a person named.
+    ///
+    /// # Errors
+    /// All of them, when one was not named.
+    pub(crate) fn unless_named(
+        in_the_way: BTreeMap<RunKey, WhyInTheWay>,
+        despite: &BTreeSet<RunKey>,
+    ) -> Result<BTreeSet<RunKey>, Self> {
+        if in_the_way.keys().all(|run| despite.contains(run)) {
+            Ok(in_the_way.into_keys().collect())
+        } else {
+            Err(Self(in_the_way))
+        }
     }
 }
 
@@ -119,12 +137,7 @@ impl CommandsChange {
         runs: &UnfinishedRuns,
         despite: &BTreeSet<RunKey>,
     ) -> Result<BTreeSet<RunKey>, RunsInTheWay> {
-        let in_the_way = self.in_the_way(runs);
-        if in_the_way.keys().all(|run| despite.contains(run)) {
-            Ok(in_the_way.into_keys().collect())
-        } else {
-            Err(RunsInTheWay(in_the_way))
-        }
+        RunsInTheWay::unless_named(self.in_the_way(runs), despite)
     }
 
     /// The runs in its way. One that has again what it began with is not, though the change moves what it

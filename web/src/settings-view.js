@@ -31,6 +31,7 @@ import { SavedTexts } from './settings-texts.js';
  * @property {import('./label-desk.js').LabelDesk} labels
  * @property {import('./machine-setup-desk.js').SetupDesk} setups
  * @property {import('./machine-commands-desk.js').CommandsDesk} commands
+ * @property {import('./machine-pool-desk.js').PoolDesk} pools
  * @property {() => void} showHelp
  */
 

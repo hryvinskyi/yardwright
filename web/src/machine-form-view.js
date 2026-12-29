@@ -80,7 +80,7 @@ export const NotSaved = ({ unsaved, isShown, obstacle, command }) => {
     case 'linked':
       return h(Refusal, { why: 'Not saved. The file there is a link, and yw does not write through one. Change it on the machine.' });
     case 'not_written':
-      return h(Refusal, { why: `Not saved. The machine could not write the file. The terminal of ${command} says why.` });
+      return h(Refusal, { why: `Not saved. The machine could not make the change. The terminal of ${command} says why.` });
     case 'said':
       return h(Refusal, { why: unsaved.why });
     default:

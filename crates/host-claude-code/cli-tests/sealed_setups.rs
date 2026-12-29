@@ -17,6 +17,8 @@ use super::*;
 
 #[path = "sealed_changes.rs"]
 mod sealed_changes;
+#[path = "sealed_pools.rs"]
+mod sealed_pools;
 
 /// A command that nothing else says.
 const COMMAND: &str = "./scripts/check --ledger blue-heron";

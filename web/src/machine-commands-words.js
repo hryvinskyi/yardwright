@@ -2,6 +2,7 @@
 /** What the form of the commands of a machine calls things, and how it says that something cannot be so. Pure. */
 
 import { BOUNDS, NAME_CHARS } from './machine-commands-form.js';
+import { IN_FILE } from './machine-form-words.js';
 
 /** @typedef {import('./machine-commands.js').Part} Part */
 /** @typedef {import('./machine-commands.js').Fault} Fault */
@@ -19,12 +20,6 @@ export const WORDS = Object.freeze({
   variables: { title: 'Variables passed on', says: 'Names of variables that all these commands get from the terminal the run works in. Write no values here.', text: 'Variable', add: 'Add a variable' },
   copy: { title: 'Files copied into a run’s tree', says: 'Paths from the top of the checkout to files that git does not keep.', text: 'Path', add: 'Add a path' },
 });
-
-/** What is said of a part that only the file shows. */
-export const IN_FILE = 'The file sets this in a way that this form does not show. Change it on the machine.';
-
-/** What a text with hidden signs is said to be. */
-export const HIDDEN_SIGNS = 'There are signs here that you do not see. This may be something else than it reads.';
 
 /** What a text of a part has to be. @type {Readonly<Record<Part, { empty: string, character: string }>>} */
 const TEXTS = Object.freeze({

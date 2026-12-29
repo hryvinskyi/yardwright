@@ -111,7 +111,7 @@ fn main() -> ExitCode {
             return commands::hook::hook(&hook.host, &hook.event, &env, started, by_older_name);
         }
         Invocation::Doctor => {
-            old_names.add_ignored_file();
+            old_names.add_ignored_files();
             old_names.add_renamed(started_as, terminal);
             old_names.to_person(printer);
             return finish(commands::doctor::doctor(&env, printer), printer);
@@ -123,7 +123,7 @@ fn main() -> ExitCode {
         }
         Invocation::Service(command) => command,
     };
-    old_names.add_ignored_file();
+    old_names.add_ignored_files();
     if command.speaks_to_an_agent_host() {
         old_names.to_log();
     } else {
@@ -176,11 +176,11 @@ fn add_own_name(
     }
 }
 
-/// What the older names came to: each variable read in place of an unset new one, each ignored
-/// because its new one is set to another value, a checkout's configuration file under its older
-/// name ignored beside the new one, the program's own name that could not be added beside its
-/// older one (or was, beside an older name that stays a copy), and, for a person, that the program
-/// was started by its older name. It is said once per run.
+/// What the older names came to, and which files are ignored: each variable read in place of an
+/// unset new one, each ignored because its new one is set to another value, a checkout's
+/// configuration files that another governs in place of, the program's own name that could not be
+/// added beside its older one (or was, beside an older name that stays a copy), and, for a person,
+/// that the program was started by its older name. It is said once per run.
 struct OldNames {
     notices: Vec<String>,
 }
@@ -196,14 +196,13 @@ impl OldNames {
         Self { notices }
     }
 
-    /// Adds the sentence saying that the checkout of the current directory ignores its
-    /// configuration file under the older name, when it does. A hook never adds it: there the
-    /// session's brief says it.
-    fn add_ignored_file(&mut self) {
+    /// Adds the sentences saying which configuration files the checkout of the current directory
+    /// ignores, when it ignores one. A hook never adds them: there the session's brief says it.
+    fn add_ignored_files(&mut self) {
         let ignored = std::env::current_dir()
             .ok()
             .and_then(|cwd| Checkout::discover(&cwd).ok().flatten())
-            .and_then(|checkout| checkout.ignored_file());
+            .and_then(|checkout| checkout.ignored_files());
         self.notices.extend(ignored);
     }
 

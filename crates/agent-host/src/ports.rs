@@ -831,10 +831,9 @@ pub trait Workspace {
     /// `None` when it declares none, or when its pool can be used.
     fn worktree_pool_refused(&self) -> Option<String>;
 
-    /// What the person should change in the checkout's configuration file, in sentences: tables it
-    /// holds that yw never reads from it, and where they belong, and a file under the program's
-    /// older name that lies beside it unread. `None` when there is nothing to change. Read from this
-    /// machine alone.
+    /// What the person should know of the checkout's configuration file, in sentences: tables it holds
+    /// that yw never reads from it, and where they belong, and another configuration file that it is
+    /// read in place of. `None` when there is nothing to say. Read from this machine alone.
     fn config_advice(&self) -> Option<String>;
 }
 

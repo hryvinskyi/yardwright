@@ -1,0 +1,175 @@
+//! `yw run` as clap reads it.
+
+use std::path::PathBuf;
+
+use clap::{Args, Subcommand};
+
+use yw_domain::item::ItemKey;
+use yw_domain::radar::BranchName;
+use yw_domain::run::agents::ProfileName;
+use yw_domain::run::pipeline::PipelineName;
+use yw_run::RunKey;
+use yw_run::output::OutputNumber;
+
+fn output_number(text: &str) -> Result<OutputNumber, String> {
+    let number = text.parse::<u32>().ok();
+    number
+        .and_then(|number| OutputNumber::try_from(number).ok())
+        .ok_or_else(|| "an output is named by its number, from 1".to_owned())
+}
+
+/// `yw run`.
+#[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+pub struct RunArgs {
+    /// What to do with runs on this machine, in place of starting one.
+    #[command(subcommand)]
+    pub action: Option<RunAction>,
+    /// The item: its local id or its reference.
+    #[arg(value_parser = ItemKey::parse, required = true)]
+    pub key: Option<ItemKey>,
+    /// An area the work will change, beside the ones the item names: `repo:area`, or a name one
+    /// repository declares. Repeat it for several.
+    #[arg(long = "area")]
+    pub areas: Vec<String>,
+    /// Another item you already hold that this pull request will deliver. Repeat for several.
+    #[arg(long = "related", value_parser = ItemKey::parse)]
+    pub related: Vec<ItemKey>,
+    /// The branch to work from and to propose the work to, in place of the one the run settings
+    /// name. It is a branch of the same remote.
+    #[arg(long, value_parser = BranchName::parse)]
+    pub base: Option<BranchName>,
+    /// The profile whose agents do the work, in place of those the run settings name for every run:
+    /// a name under `run.profiles` in them. `yw run preflight` lists them.
+    #[arg(long, value_parser = ProfileName::parse)]
+    pub profile: Option<ProfileName>,
+    /// The pipeline the run follows, whatever the run settings and the labels of the item say, in yw and
+    /// on its issue. `yw run pipelines` lists them.
+    #[arg(long, value_parser = PipelineName::parse)]
+    pub pipeline: Option<PipelineName>,
+    /// Stay running and continue when you answer the agent in the web interface.
+    #[arg(long)]
+    pub wait_for_answers: bool,
+    /// The order this run carries out, as `yw run listen` wrote it down.
+    #[arg(long, hide = true, conflicts_with_all = ["related", "wait_for_answers"])]
+    pub order: Option<PathBuf>,
+}
+
+/// What `yw run` does with runs on this machine.
+#[derive(Debug, Subcommand)]
+pub enum RunAction {
+    /// Inspect local run settings and prerequisites without starting a run.
+    Preflight,
+    /// List the pipelines a run in this checkout can follow, and which of them the run settings lead
+    /// to. A description that cannot be used is listed with the reason.
+    Pipelines,
+    /// List the runs, and settle the ones whose pull request was merged or closed.
+    Status,
+    /// Start, stop and resume runs in this checkout as you ask in the browser, until Ctrl-C. A run
+    /// goes on when you answer its question there, and when the listening ends.
+    Listen {
+        /// How many runs of this project may be at work on this machine at once, those started in a
+        /// terminal included. What is asked beyond that waits.
+        #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..=16))]
+        at_once: u32,
+        /// Let the commands that runs execute on this machine, and the pool of worktrees they work in,
+        /// be read and changed in the browser, by whoever types the code that this terminal then shows.
+        /// The code is a new one each time, and is shown in a terminal alone.
+        #[arg(long)]
+        commands_from_browser: bool,
+    },
+    /// Verify and queue opted-in issue labels for a run's recorded pull request.
+    Reconcile {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+    },
+    /// Go on with a run that stopped before it was done, where it stopped.
+    Resume {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// The order this carries out, as `yw run listen` wrote it down.
+        #[arg(long, hide = true)]
+        order: Option<PathBuf>,
+    },
+    /// Merge what the base got meanwhile into the branch of a run whose pull request waits for you.
+    /// Its agent settles the conflicts, and the checks and the review run again.
+    BringInBase {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// The order this carries out, as `yw run listen` wrote it down.
+        #[arg(long, hide = true)]
+        order: Option<PathBuf>,
+    },
+    /// Stop an agent or check. Save edits before stopping if the tree is still being assigned.
+    /// Only claims the run can prove it acquired are released. Check the item afterward.
+    Stop {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// The order this carries out, as `yw run listen` wrote it down.
+        #[arg(long, hide = true)]
+        order: Option<PathBuf>,
+    },
+    /// Show why and what a run changed, what it did, step by step, and what its programs printed.
+    Log {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// Print the output of this number, as its program printed it.
+        #[arg(long, value_name = "NUMBER", value_parser = output_number)]
+        output: Option<OutputNumber>,
+    },
+    /// Print where the work of a run can be looked at and tried. When the run has no worktree of its
+    /// own now, one is opened for you at the commit of its work, and prepared as your run settings
+    /// say.
+    Tree {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// Remove the worktree that was opened for you. One with changes stays.
+        #[arg(long)]
+        close: bool,
+        /// Remove it only when nothing more happens in the run, as `yw run listen` does.
+        #[arg(long, hide = true, requires = "close")]
+        once_over: bool,
+        /// Wait for as long as another process has the worktree in hand, as `yw run listen` does.
+        #[arg(long, hide = true)]
+        in_turn: bool,
+    },
+    /// Wait for web answers to this run's questions and continue on this machine.
+    Watch {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// Take the answer that is there and wait for no other, as `yw run listen` does.
+        #[arg(long, hide = true)]
+        once: bool,
+    },
+    /// Answer what a run's agent asked, and go on with the run.
+    Answer {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// The answer, in your own words; `-` reads it from standard input.
+        answer: String,
+    },
+    /// Tell a run's agent something while it works. It hears it between two pieces of its work, on
+    /// whichever of your machines that is.
+    Tell {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+        /// What to tell it; `-` reads it from standard input.
+        #[arg(required_unless_present = "take_back")]
+        words: Option<String>,
+        /// Say it in place of what you said before and the run has not heard.
+        #[arg(long)]
+        instead: bool,
+        /// Take back what you said before and the run has not heard.
+        #[arg(long, conflicts_with_all = ["words", "instead"])]
+        take_back: bool,
+    },
+}

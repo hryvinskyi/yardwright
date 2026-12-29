@@ -23,6 +23,7 @@ mod kept_steps;
 pub mod listener;
 pub mod listing;
 pub mod machine_ask;
+pub mod machine_want;
 pub mod marks;
 pub mod order;
 pub mod output;

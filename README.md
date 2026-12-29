@@ -315,14 +315,15 @@ server](docs/operations.md#moving-a-project-to-another-server). Probe `GET /heal
 
 ## Configuring a client
 
-**`.yw.toml`** sits at the root of a checkout and is committed (a member may also keep it local, untracked; yw
-reads it the same way). The nearest one wins, and the search stops at the first directory that holds a `.git`, so a
-clone nested in another answers for itself. A linked worktree of the checkout (`git worktree add`) without a file of
-its own is governed by the file at the top of its main checkout, found by reading git's own files; its paths are its
-own. The file never configures a [pool of worktrees](#worktree-pools): a pool's commands live in the repository's git
-directory, where no branch can carry them. A `.dibs.toml`, the file's older name, still governs a directory that holds
-no `.yw.toml`, and yw never changes or moves it; where one directory holds both, `.yw.toml` governs and yw says that
-`.dibs.toml` is ignored.
+**`.yw.toml`** sits at the root of a checkout and is committed (a member may also keep it local, untracked; yw reads it
+the same way). The nearest one wins, and the search stops at the first directory that holds a `.git`, so a clone nested
+in another answers for itself. A linked worktree of the checkout (`git worktree add`) without a file of its own is
+governed by the file at the top of its main checkout, found by reading git's own files; its paths are its own. So is a
+worktree of a [pool](#worktree-pools) whose own file names another server or project: yw goes by the main checkout's and
+says that the worktree's is ignored. The file never configures a [pool of worktrees](#worktree-pools): a pool's commands
+live in the repository's git directory, where no branch can carry them. A `.dibs.toml`, the file's older name, still
+governs a directory that holds no `.yw.toml`, and yw never changes or moves it; where one directory holds both,
+`.yw.toml` governs and yw says that `.dibs.toml` is ignored.
 
 ```toml
 server = "https://yw.example.com"   # https, except for a loopback address
@@ -449,13 +450,20 @@ prefix = "worktree"                # names are <prefix>1 … <prefix><count> (de
 root = "/home/alice/pool"          # where they live (default: beside the checkout, <checkout>-worktrees)
 ```
 
+You can also make and change this table in the browser, with a code from the machine's terminal: see
+[Change the worktree pool from the browser](docs/operations.md#change-the-worktree-pool-from-the-browser).
+
 `root` may not be the checkout or lie inside it; a relative `root` is taken from the checkout. A worktree is a git
 worktree of the checkout, so it is a governed checkout of the same project, with its edit checks, brief and signs of
-life: by its own committed `.yw.toml`, or, without one, by the checkout's. It is never a pool of its own: a worktree
-command run inside one acts on its checkout's pool. yw writes nothing into a worktree's tree. After every preparation
-and reset it marks the worktree prepared in the worktree's own git directory (`.git/worktrees/<id>/yw/pool-worktree.toml`,
-a `[pool_worktree]` table naming the checkout and the worktree), and only when git says the directory is a worktree of
-the checkout's repository. A base that tracks a `.yw.toml` of its own lends its worktrees like any other.
+life: by its own committed `.yw.toml`, or by the checkout's when it has none or its own names another server or project.
+While the checkout's file cannot be read (it holds conflict marks, say), nobody can tell the project of its worktrees:
+commands are refused in them, and edits go through with a warning, until it is put right. It is never a pool of its own:
+a worktree command run inside one acts on its checkout's pool. A worktree you add to the repository yourself goes by its
+own `.yw.toml`; where that names another server or project than the checkout's, the pool is refused there. yw writes
+nothing into a worktree's tree. After every preparation and reset it marks the worktree prepared in the worktree's own
+git directory (`.git/worktrees/<id>/yw/pool-worktree.toml`, a `[pool_worktree]` table naming the checkout and the
+worktree), and only when git says the directory is a worktree of the checkout's repository. A base that tracks a
+`.yw.toml` of its own lends its worktrees like any other.
 
 ```sh
 yw worktree take [--purpose "..."] [--item gh:acme/widgets#42] [--agent KEY] [--wait 14m] [--deadline 5m]
@@ -475,8 +483,11 @@ one that somebody still works in by this machine's records: a sign of life left 
 the taker's session itself, as when a session goes on working in a worktree by its path after its hold ended, does not
 keep the worktree from that take, but the worktree is offered after every other, and rescued and reset as any other. Without `--agent`, every take makes an agent key of its own (`cli-…`), prints it, and holds the worktree for
 that agent, so two takes of one session are two holders; the same `--agent` taking again gets the same worktree, untouched,
-unless the previous reset never finished. `--wait` (at most 14 minutes) asks again every 5 seconds while every worktree is
-held; the exit status is 1 when none could be had, and the answer names who holds them. `--deadline` is for a caller that
+unless the previous reset never finished. Takes of the same `--agent` go one after another: while one of them makes
+its worktree ready, the next one waits for it to end, and gives up after 25 minutes or at its `--deadline` (code
+`worktree_unusable`). `--wait` (at most 14 minutes) asks again every 5 seconds while every worktree is held, and
+follows the pool's settings when they change meanwhile; the exit status is 1 when none could be had, and the
+answer names who holds them. `--deadline` is for a caller that
 must answer in time (a host's hook): it never prepares. When no prepared worktree is free while some worktree nobody
 works in is not prepared yet, it starts `yw worktree prepare` in the background for the first that needs it — unless a
 worktree of the pool is being prepared, reset or stopped already, so one environment is built at a time — and answers
@@ -489,7 +500,9 @@ the worktree's log in the state directory (below), and a failure names that log.
 `yw_worktree_release` and `yw_worktrees` are the same operations as tools of `yw mcp`; every tool take is an agent of
 its own as well, and `yw_worktree_release` by name lets go only of a worktree this machine took for the tool server's
 session or one of its agents: another holder may be working in it. `yw worktree release NAME` is the person's, and
-releases whoever holds it. When the agent host names the session a process runs in (Claude Code's
+releases whoever holds it, also a worktree that is held though the pool has fewer by now or names them by another
+prefix. It does not find one that is held in a folder the pool was moved from: set `root` back to release that one, or
+wait until its holder has been silent long enough. When the agent host names the session a process runs in (Claude Code's
 `CLAUDE_CODE_SESSION_ID`, Codex's `CODEX_SESSION_ID` for the shell and a field of each call for the tool server),
 `yw mcp --host <host>` and `yw worktree take`/`release` run from that session's shell
 act as that session, under the label its hooks register, so what they take is the session's own as its hooks see it;
@@ -503,8 +516,9 @@ parent process, and keeps the session it was started for.
 not: that is how a worktree set aside as broken, or one whose environment went wrong, is taken back. A worktree somebody
 may still work in is left alone, as preparing it would run over their work: one this machine records a holder of, and one
 with a sign of life younger than 20 minutes since it was last let go of (an agent that ended may be continued in it).
-Named, the command refuses (exit status 1, code `worktree_held`); with `--all`, it says so and prepares the rest. The preparation a take starts in
-the background also leaves alone a worktree that was prepared while it waited for the lock.
+Named, the command refuses (exit status 1, code `worktree_held`); with `--all`, it says so and prepares the rest, each
+by what the settings say when its turn comes. A preparation that yw starts itself in the background, for a take or after
+the pool was changed in the browser, leaves alone each worktree that is prepared already.
 
 **Taking never loses work.** Before the project's `reset` runs, yw looks at the worktree. If its tree has changes
 (untracked files included, ignored ones not), or its `HEAD` is a commit that no branch and no
@@ -532,7 +546,7 @@ Each is also set under its older name, with the same value: `DIBS_WORKTREE_NAME`
 
 The working directory is the checkout's root, standard input is closed, and, on Unix, the command runs in a process group
 of its own, which is killed when its time is over. Its standard output and error go to yw's standard error (so they
-never mix with the path `take` prints), except under `--deadline` and in a preparation a take started in the background:
+never mix with the path `take` prints), except under `--deadline` and in a preparation that yw started itself in the background:
 there they go to `logs/<name>.log` in the state directory, emptied as each step starts and readable by you alone (mode
 `0600` in a `0700` directory on Unix), since a project's output may print what nobody else on the machine should read. A host waits for the pipes it gave
 yw to close, and a process the command leaves running would otherwise hold them open past the host's own limit. The time is 20 minutes for `prepare`, 10 for `reset` and 2 for `idle`. Exit status 0 is
@@ -555,6 +569,7 @@ leaves a locked worktree for its next run.
 | `worktrees/<scope>/<pool>/<name>.broken` | when and why it was set aside |
 | `worktrees/<scope>/<pool>/logs/<name>.log` | the output of the last project command run under a deadline or in the background, private to you |
 | `cache/<scope>/worktree-<pool>-<name>.lock` | held while the worktree is prepared, reset or stopped |
+| `cache/<scope>/take-<pool>-<digest>.lock` | held by a take of one session or agent, so that its takes go one after another; it goes when the take ends, and only a take that was killed leaves the empty file behind |
 | `cache/<scope>/worktree-beats-sent` | when the signs of life were last sent to the server |
 | `cache/<scope>/worktrees-unserved` | when the server was last found to serve no worktree pools |
 | `cache/<scope>/worktrees-served.json` | when the server answered a worktree route after it was found so |
@@ -997,7 +1012,8 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   [Change how runs work from the browser](docs/operations.md#change-how-runs-work-from-the-browser).
 - **Change the commands that runs execute there** with *Commands…*, in the same place. The machine offers it when you
   start `yw run listen --commands-from-browser`, and asks for the code that its terminal then shows: see [Change the
-  commands of runs from the browser](docs/operations.md#change-the-commands-of-runs-from-the-browser).
+  commands of runs from the browser](docs/operations.md#change-the-commands-of-runs-from-the-browser). *Worktrees…*
+  beside it does the same for the [pool of worktrees](docs/operations.md#change-the-worktree-pool-from-the-browser).
 - **Resume** with *Have it go on…*, for a run its machine holds up and for one that nothing works on, as after a restart
   of the machine. It does what `yw run resume` does.
 - **What a run took** stands above its steps: the time of its work, the cost, the tokens and the fix rounds, each with its
@@ -1048,8 +1064,8 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   Closing the browser ends neither.
 
 One checkout has one listener. Only you see your machines and your requests, and only you can ask them for anything.
-Whoever has your yw token can sign in as you and ask them too, for all but the commands of `run.toml`: see
-[Who can start a run on your machine](docs/operations.md#who-can-start-a-run-on-your-machine).
+Whoever has your yw token can sign in as you and ask them too, for all but the commands of `run.toml` and the pool of
+worktrees: see [Who can start a run on your machine](docs/operations.md#who-can-start-a-run-on-your-machine).
 
 ### Read the results in a script
 
@@ -1366,7 +1382,7 @@ yw run tell <run> --take-back                   # take back what it has not hear
 yw run bring-in-base <run>                      # merge the base into the branch of a run whose pull request waits for you
 yw run watch <run>                              # pick up browser answers on the run's machine
 yw run listen [--at-once 3]                     # start, stop and resume runs here as you ask on the Kanban screen
-yw run listen --commands-from-browser           # the same, and show a code that opens the commands of runs in the browser
+yw run listen --commands-from-browser           # the same, with a code that opens the commands and the pool
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
 yw hook <host> <event>                          # answer an agent host's hook
 yw doctor                                       # the agent hosts this build supports
@@ -1577,8 +1593,9 @@ drawn in one frame:
   and a label changes for the whole project. Your browser keeps the
   colours, the rail, the key and the editor for all its tabs, and the alerts for one tab. *Change…* at a machine
   [changes how runs work there](docs/operations.md#change-how-runs-work-from-the-browser), in its `.git/yw/run.toml`,
-  and *Commands…* [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser), with a code from
-  the machine's terminal.
+  and with a code from the machine's terminal *Commands…*
+  [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser) and *Worktrees…*
+  [the pool they work in](docs/operations.md#change-the-worktree-pool-from-the-browser).
 - **Keys**: `?` shows the keys of the page you are on. `g` and then a letter goes to a screen: `g` `k` to Kanban, `g` `i`
   to Inbox. No such key acts while you write in a field. A keyboard set to another alphabet works too: a letter counts by
   its place then.

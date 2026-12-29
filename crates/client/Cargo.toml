@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 yw-domain = { path = "../domain" }
+yw-settings-text = { path = "../settings-text" }
 base64 = "0.23.1"
 dirs = "7.0.0"
 flate2 = "1.1.10"
@@ -32,6 +33,7 @@ thiserror = "2.0.21"
 time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
 tokio = { version = "1.54.0", features = ["time"] }
 toml = "1.1.8"
+toml_edit = "0.25.22"
 tracing = "0.1.44"
 url = "2.5.8"
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }

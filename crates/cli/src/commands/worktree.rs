@@ -8,7 +8,9 @@
 //! that lends it.
 
 pub mod beats;
+mod locks;
 pub mod pool;
+pub mod prepare;
 pub mod project;
 pub mod rescue;
 pub mod select;
@@ -21,7 +23,7 @@ use std::path::PathBuf;
 use rand::RngExt as _;
 use serde::Serialize;
 
-use yw_agent_host::ports::Clock;
+use yw_agent_host::ports::Clock as _;
 use yw_client::ClientError;
 use yw_client::api::{OwnWorktreeHold, ReleaseWorktreeRequest, WorktreeRelease, WorktreeReleased};
 use yw_client::host_process::HostProcesses;
@@ -30,14 +32,12 @@ use yw_client::state::{BrokenWorktree, WorktreeHoldRecord};
 use yw_domain::ids::SessionId;
 use yw_domain::report::MachineId;
 use yw_domain::slot::Purpose;
-use yw_domain::worktree::{AgentKey, AgentKeyError, Silence, WorktreeName};
+use yw_domain::worktree::{AgentKey, AgentKeyError, WorktreeName};
 
-use crate::cli::{
-    WorktreeBeatArgs, WorktreeCommand, WorktreePrepareArgs, WorktreeReleaseArgs, WorktreeTakeArgs,
-};
+use crate::cli::{WorktreeBeatArgs, WorktreeCommand, WorktreeReleaseArgs, WorktreeTakeArgs};
 use crate::commands::run::unfinished_copies::UnfinishedCopies;
 use crate::commands::worktree::pool::Pool;
-use crate::commands::worktree::project::{Output, ProjectCommands, ShellCommands, Site, Step};
+use crate::commands::worktree::project::ShellCommands;
 use crate::commands::worktree::rescue::{Author, WorktreeGit};
 use crate::commands::worktree::take::{Ask, TakeError, Taken, TakenWorktree, Taker};
 use crate::context::{Connection, Context};
@@ -48,11 +48,6 @@ use crate::hosts::{self, HostSession};
 
 /// The purpose of a take that names none.
 pub const DEFAULT_PURPOSE: &str = "work in a worktree";
-
-/// The variable a take sets, to `1`, on the `yw worktree prepare` it starts in the background:
-/// such a preparation leaves alone a worktree that was prepared in the meantime, and writes the
-/// project's output to the worktree's log, as nobody reads its standard error.
-pub const BACKGROUND_PREPARE: &str = "YW_WORKTREE_PREPARE_IN_BACKGROUND";
 
 /// Makes the key a take mints for a holder that names no agent of its own, so that two takes of
 /// one session are two holders.
@@ -92,7 +87,7 @@ pub async fn run(command: WorktreeCommand, ctx: &Context) -> Result<(), Failure>
         WorktreeCommand::Take(args) => take(args, ctx, &RandomIds).await,
         WorktreeCommand::Release(args) => release(args, ctx).await,
         WorktreeCommand::List => list(ctx).await,
-        WorktreeCommand::Prepare(args) => prepare(args, ctx).await,
+        WorktreeCommand::Prepare(args) => prepare::run(args, ctx).await,
         WorktreeCommand::Beat(args) => beat(&args, ctx),
         WorktreeCommand::Upkeep => upkeep::upkeep(ctx).await,
     }
@@ -156,7 +151,7 @@ pub fn machine(locations: &Locations) -> Result<MachineId, Failure> {
 
 async fn take(args: WorktreeTakeArgs, ctx: &Context, ids: &dyn IdGen) -> Result<(), Failure> {
     let (pool, _, locations) = locate(ctx)?;
-    let connection = ctx.connect().await?;
+    let connection = ctx.connect_to(pool.checkout()).await?;
     let machine = machine(&locations)?;
     let session = connection.session_as(host_session(ctx).as_ref()).await?;
     let (agent, minted) = match args.agent {
@@ -235,7 +230,7 @@ pub fn took(
 async fn release(args: WorktreeReleaseArgs, ctx: &Context) -> Result<(), Failure> {
     let (pool, inside, locations) = locate(ctx)?;
     let named = match (&args.worktree, &args.agent) {
-        (Some(name), _) => Some(pool.known(name)?),
+        (Some(name), _) => Some(name.clone()),
         (None, Some(_)) => None,
         (None, None) => Some(inside.ok_or_else(|| {
             Failure::config(
@@ -244,11 +239,14 @@ async fn release(args: WorktreeReleaseArgs, ctx: &Context) -> Result<(), Failure
             )
         })?),
     };
-    let connection = ctx.connect().await?;
+    let connection = ctx.connect_to(pool.checkout()).await?;
     let machine = machine(&locations)?;
     let session = connection.session_as(host_session(ctx).as_ref()).await?;
     let release = match (named, args.agent) {
-        (Some(worktree), _) => WorktreeRelease::Worktree { worktree },
+        (Some(worktree), _) => {
+            is_releasable(&connection, &pool, &machine, &worktree).await?;
+            WorktreeRelease::Worktree { worktree }
+        }
         (None, agent) => WorktreeRelease::Holder {
             holder_session: session,
             agent,
@@ -258,6 +256,32 @@ async fn release(args: WorktreeReleaseArgs, ctx: &Context) -> Result<(), Failure
     let name = &released.released.worktree;
     ctx.printer.show(&released, || format!("Released {name}."));
     Ok(())
+}
+
+/// Whether there may be a hold on the worktree `name` to end: the pool has it, or somebody holds one
+/// that the pool does not have any more, by the record of this machine or by the server.
+///
+/// # Errors
+/// The [`Failure`] of a worktree the pool does not have, or of the call.
+async fn is_releasable(
+    connection: &Connection,
+    pool: &Pool,
+    machine: &MachineId,
+    name: &WorktreeName,
+) -> Result<(), Failure> {
+    let Err(unknown) = pool.known(name) else {
+        return Ok(());
+    };
+    if pool.files().hold(name).is_some() {
+        return Ok(());
+    }
+    let holds = own_holds(connection, pool, machine).await;
+    let holds = holds.map_err(|error| connection.failed(error))?;
+    if holds.iter().any(|hold| hold.worktree == *name) {
+        Ok(())
+    } else {
+        Err(unknown)
+    }
 }
 
 /// The agent host session this command runs in, when the environment names one: a take or a
@@ -416,7 +440,7 @@ pub fn listing(pool: &Pool, holds: Option<Vec<OwnWorktreeHold>>) -> Listing {
 async fn list(ctx: &Context) -> Result<(), Failure> {
     let (pool, _, locations) = locate(ctx)?;
     let mut holds = None;
-    match ctx.connect().await {
+    match ctx.connect_to(pool.checkout()).await {
         Ok(connection) => {
             let machine = machine(&locations)?;
             match own_holds(&connection, &pool, &machine).await {
@@ -509,172 +533,6 @@ fn clock(at: time::OffsetDateTime) -> String {
         at.hour(),
         at.minute()
     )
-}
-
-/// The longest `yw worktree prepare` waits for another run to let go of a worktree.
-const PREPARE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(25 * 60);
-
-/// Who asked for a preparation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Asker {
-    /// A person, naming the worktree or the whole pool: a prepared worktree is prepared again,
-    /// which is how one set aside is taken back.
-    Person,
-    /// A take that found no prepared worktree free and started this run in the background: a
-    /// worktree prepared in the meantime is left as it is.
-    Take,
-}
-
-/// What a preparation of one worktree came to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Prepared {
-    /// It was prepared.
-    Done,
-    /// It was prepared already and not set aside, so a take's run left it alone.
-    Already,
-    /// This machine records a holder of it, or a sign of life younger than an agent's silence
-    /// since it was last let go of, so it was left alone.
-    Held(String),
-}
-
-async fn prepare(args: WorktreePrepareArgs, ctx: &Context) -> Result<(), Failure> {
-    let (pool, _, _) = locate(ctx)?;
-    let asker = if ctx
-        .var(BACKGROUND_PREPARE)
-        .is_some_and(|value| value == "1")
-    {
-        Asker::Take
-    } else {
-        Asker::Person
-    };
-    let names = match &args.worktree {
-        Some(name) => vec![pool.known(name)?],
-        None => pool.names(),
-    };
-    let mut failed = Vec::new();
-    for name in &names {
-        match prepare_one(&pool, name, &ShellCommands, &SystemClock, ctx, asker).await {
-            Ok(Prepared::Done) => ctx.printer.note(&format!("{name} is prepared.")),
-            Ok(Prepared::Already) => ctx.printer.note(&format!(
-                "{name} was prepared already; it was left as it is."
-            )),
-            Ok(Prepared::Held(held)) if args.worktree.is_some() => {
-                return Err(Failure::refused("worktree_held", held));
-            }
-            Ok(Prepared::Held(held)) => ctx.printer.warn(&held),
-            Err(reason) => {
-                ctx.printer
-                    .warn(&format!("{name} could not be prepared: {reason}."));
-                failed.push(name.to_string());
-            }
-        }
-    }
-    if failed.is_empty() {
-        return Ok(());
-    }
-    Err(Failure::refused(
-        "worktree_unusable",
-        format!(
-            "{} could not be prepared and stays set aside; the output above says why.",
-            failed.join(", ")
-        ),
-    )
-    .after_answer())
-}
-
-/// Prepares one worktree under its lock: runs the project's `prepare`, marks the worktree prepared
-/// and takes it back into the pool; sets it aside when the preparation fails. Once it holds the
-/// lock it leaves alone a worktree somebody may still work in — one this machine records a holder
-/// of, or one with a sign of life younger than an agent's silence since it was last let go of, as
-/// an agent that ended may be continued in it — since the preparation would run over their work;
-/// and, for a take's run in the background, one that was prepared while it waited.
-async fn prepare_one(
-    pool: &Pool,
-    name: &WorktreeName,
-    commands: &dyn ProjectCommands,
-    clock: &dyn Clock,
-    ctx: &Context,
-    asker: Asker,
-) -> Result<Prepared, String> {
-    if pool.is_locked(name) {
-        ctx.printer.note(&format!(
-            "Another yw is preparing, resetting or stopping {name}; waiting for it."
-        ));
-    }
-    let lock = pool
-        .lock(name, PREPARE_PATIENCE)
-        .await
-        .map_err(|_| "its lock could not be taken on this machine".to_owned())?;
-    let Some(_lock) = lock else {
-        return Err("another yw is still preparing, resetting or stopping it".to_owned());
-    };
-    let files = pool.files();
-    if let Some(record) = files.hold(name) {
-        let who = record.agent.as_ref().map_or_else(
-            || "a session".to_owned(),
-            |agent| format!("the agent {agent}"),
-        );
-        return Ok(Prepared::Held(format!(
-            "{name} is held for {who} on this machine, so it was not prepared over its work; release it first with yw worktree release {name}."
-        )));
-    }
-    if pool.in_use(name, clock.now()) {
-        return Ok(Prepared::Held(format!(
-            "{name} is still worked in on this machine: it shows a sign of life since it was last let go of, so it was not prepared over that work; try again once nobody has worked in it for {} minutes.",
-            Silence::DEFAULT.agent.whole_minutes()
-        )));
-    }
-    if asker == Asker::Take && pool.is_prepared(name) && files.broken(name).is_none() {
-        return Ok(Prepared::Already);
-    }
-    let path = pool.path(name);
-    let settings = pool.settings();
-    let site = Site {
-        name,
-        path: &path,
-        base: &settings.base,
-        checkout: pool.checkout().root(),
-    };
-    let log = pool.log(name);
-    let output = match asker {
-        Asker::Person => Output::Stderr,
-        Asker::Take => Output::Log(&log),
-    };
-    let outcome = commands
-        .run_to(
-            Step::Prepare,
-            &settings.prepare,
-            &site,
-            Step::Prepare.limit(),
-            output,
-        )
-        .map_err(|failed| match output {
-            Output::Log(log) => format!("{}; its output is in {}", failed.reason(), log.display()),
-            Output::Stderr => failed.reason(),
-        })
-        .and_then(|()| {
-            pool.mark_prepared(name).map_err(|error| {
-                tracing::debug!(error = %error, "a worktree could not be marked prepared");
-                error.reason()
-            })
-        });
-    match &outcome {
-        Ok(()) => {
-            if let Err(error) = files.clear_broken(name) {
-                tracing::debug!(error = %error, "a worktree could not be taken back");
-            }
-        }
-        Err(reason) => {
-            let broken = BrokenWorktree {
-                at: clock.now(),
-                reason: sentence(reason),
-            };
-            if let Err(error) = files.mark_broken(name, &broken) {
-                tracing::debug!(error = %error, "a worktree could not be set aside");
-            }
-        }
-    }
-    outcome.map(|()| Prepared::Done)
 }
 
 #[cfg(test)]

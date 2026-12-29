@@ -9,9 +9,9 @@ use yw_domain::run::setup::{
     OwnTemplate, RunSetup, SetAgent, SetBase, SetProfile, SetProgram, SetPullRequest, SetupDigest,
 };
 use yw_run::AgentProfile;
+use yw_settings_text::sha256_of;
 
 use super::Catalogue;
-use crate::run_text::sha256_of;
 use crate::settings::{RunFile, SettingsError};
 use crate::trees::{Remotes, is_no_branch};
 

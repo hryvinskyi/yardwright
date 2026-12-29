@@ -10,9 +10,9 @@ use yw_domain::run::setup::{
     BranchPrefix, ProgramId, RunRole, RunSetup, SetAgent, SetProgram, TemplateUse, WantedAgent,
     WantedProfile, WantedRole, WantedSetup,
 };
+use yw_settings_text::Place;
 
 use super::{LIMIT, options_of};
-use crate::run_text::Place;
 
 /// Has the `document` that says `setup` say what is `wanted`; `None` when it holds no table of runs.
 pub(super) fn edit(

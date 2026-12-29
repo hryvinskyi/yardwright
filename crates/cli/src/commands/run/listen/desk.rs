@@ -12,9 +12,11 @@ use yw_domain::session::CheckoutToken;
 use yw_run::RunKey;
 
 use super::super::order::{Wanted, Word, clear_old};
+use super::super::setup::Lender;
 use super::attendants::{Aim, Attendants, News};
 use super::decide::{Here, RunHere, Stage, Standing};
 use super::openers::Openers;
+use super::preparing::Preparing;
 use super::runs::{Runs, standing, written};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
@@ -23,6 +25,7 @@ use crate::release;
 mod asks;
 mod begin;
 mod orders;
+mod pools;
 mod reports;
 mod setups;
 mod tidying;
@@ -55,6 +58,9 @@ pub(super) struct Desk {
     orders: Orders,
     attendants: Attendants,
     openers: Openers,
+    preparing: Preparing,
+    /// Why the pool cannot be shown, when the terminal said so last.
+    pool_closed: Option<String>,
     /// The runs that were over with nobody at them and nothing left to tell of them, which are not
     /// read again.
     over: BTreeSet<RunKey>,
@@ -77,9 +83,17 @@ impl Desk {
     }
 
     fn at(place: Place, runs: Runs, at_once: u32) -> Self {
+        let lender = Lender {
+            checkout: place.checkout.clone(),
+            state: place.state.clone(),
+        };
+        // The listeners of one project share the directory.
+        let prepared = place.orders.join(format!("worktrees-{}", place.token));
         Self {
             attendants: Attendants::new(place.orders.clone()),
             openers: Openers::new(place.orders.clone()),
+            preparing: Preparing::new(lender, prepared),
+            pool_closed: None,
             runs,
             at_once,
             orders: Orders::new(place),

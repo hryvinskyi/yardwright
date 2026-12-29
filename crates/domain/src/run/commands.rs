@@ -9,13 +9,11 @@ mod rows;
 mod tests;
 mod wanted;
 
-use std::collections::BTreeSet;
-
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::RunKey;
 use super::copied::CopiedPaths;
+use super::machine_want::MachineWant;
 use crate::item::SendingKey;
 use crate::text::{is_sha256, string_value};
 
@@ -201,30 +199,7 @@ pub enum CommandsRefusal {
 }
 
 /// What is asked of a machine about its commands.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "want", rename_all = "snake_case", deny_unknown_fields)]
-pub enum CommandsWant {
-    /// To be told what they are.
-    Read {
-        /// The key of a change of which the page heard nothing, and which it waits for no more: one that
-        /// is not made by now is never made, whoever brings it later.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        gives_up: Option<SendingKey>,
-    },
-    /// To have them be so from now on.
-    Change {
-        /// The name the page gave to this change, by which the machine makes it once.
-        key: SendingKey,
-        /// The commands the person was shown.
-        seen: CommandsDigest,
-        /// What they want of them, as they typed it: nobody between the page and the machine can say
-        /// that a field cannot be so, so the machine does.
-        wanted: Box<CommandsDraft>,
-        /// The runs the person was told the change stands in the way of, and makes it all the same.
-        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-        despite: BTreeSet<RunKey>,
-    },
-}
+pub type CommandsWant = MachineWant<CommandsDigest, CommandsDraft>;
 
 /// What the machine answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

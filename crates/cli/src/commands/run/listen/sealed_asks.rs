@@ -7,10 +7,11 @@ use std::time::Instant;
 use ring::rand::SystemRandom;
 
 use yw_client::sealing::{AskNumber, Code, Seal, SealingError};
-use yw_domain::run::commands::{CommandsAnswer, CommandsClosed, CommandsWant};
+use yw_domain::run::commands::{CommandsAnswer, CommandsClosed};
 use yw_domain::run::machine_ask::{MachineAnswer, MachineAsk};
 use yw_domain::run::setup::SealedText;
 use yw_domain::session::CheckoutToken;
+use yw_domain::worktree::settings::{PoolAnswer, PoolClosed};
 
 use super::heard::{Before, Heard};
 use crate::failure::Failure;
@@ -67,7 +68,7 @@ impl SealedAsks {
     /// Shows the code on the terminal, and what it is for.
     pub fn show_code(&self) {
         println!(
-            "The commands that runs execute on this machine can be read and changed in the browser with this code: {}",
+            "The commands that runs execute on this machine and the pool of worktrees they work in can be read and changed in the browser with this code: {}",
             *self.code.grouped()
         );
         println!(
@@ -98,30 +99,27 @@ impl SealedAsks {
     /// What the ask `number` is, which came for the first time with this `body`.
     fn first_seen(&mut self, number: AskNumber, body: &[u8]) -> Opened {
         // Why it is not understood is not logged: that would quote the body.
-        let Ok(ask) = serde_json::from_slice(body) else {
+        let Ok(ask) = serde_json::from_slice::<MachineAsk>(body) else {
             return Opened::New(number, None);
         };
-        let MachineAsk::Commands(want) = &ask;
-        match want {
-            CommandsWant::Read {
-                gives_up: Some(key),
-            } => self.heard.give_up(key.clone()),
-            CommandsWant::Change { key, .. } if self.heard.is_given_up(key) => return Opened::Not,
-            CommandsWant::Read { gives_up: None } | CommandsWant::Change { .. } => {}
+        if let Some(key) = ask.gives_up() {
+            self.heard.give_up(key.clone());
+        }
+        if ask.change().is_some_and(|key| self.heard.is_given_up(key)) {
+            return Opened::Not;
         }
         Opened::New(number, Some(ask))
     }
 
     /// The `answer` to the ask `number`, sealed, and remembered for when the same ask comes again. In
-    /// place of one that is too long to be passed on it says that the file cannot be used. `None` when
-    /// nothing can be sealed now.
+    /// place of one that is too long to be passed on it says that the file asked about cannot be used.
+    /// `None` when nothing can be sealed now.
     pub fn answer(&mut self, number: AskNumber, answer: &MachineAnswer) -> Option<SealedText> {
         let whole = body_of(answer)?;
         let (body, sealed) = match self.sealed(&number, &whole) {
             Ok(sealed) => (whole, sealed),
             Err(Unsealed::TooLong) => {
-                let closed = CommandsAnswer::Closed(CommandsClosed::Unusable);
-                let closed = body_of(&MachineAnswer::Commands(closed))?;
+                let closed = body_of(&unusable(answer))?;
                 let sealed = self.sealed(&number, &closed).ok()?;
                 (closed, sealed)
             }
@@ -140,6 +138,17 @@ impl SealedAsks {
                 Unsealed::NotNow
             })?;
         SealedText::try_from(sealed).map_err(|_| Unsealed::TooLong)
+    }
+}
+
+/// What says of the file that `answer` tells of that it cannot be used.
+fn unusable(answer: &MachineAnswer) -> MachineAnswer {
+    match answer {
+        MachineAnswer::Commands(_) => {
+            MachineAnswer::Commands(CommandsAnswer::Closed(CommandsClosed::Unusable))
+        }
+        MachineAnswer::Pool(_) => MachineAnswer::Pool(PoolAnswer::Closed(PoolClosed::Unusable)),
+        MachineAnswer::NotUnderstood => MachineAnswer::NotUnderstood,
     }
 }
 

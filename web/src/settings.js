@@ -12,7 +12,9 @@ import { isRelevant } from './change-following.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { kanbanGateway } from './kanban-gateway.js';
 import { labelDesk } from './label-desk.js';
+import { machineCodes } from './machine-codes.js';
 import { commandsDesk } from './machine-commands-desk.js';
+import { poolDesk } from './machine-pool-desk.js';
 import { sealing } from './machine-seal.js';
 import { setupDesk } from './machine-setup-desk.js';
 import { newKeyOf } from './new-key.js';
@@ -41,7 +43,7 @@ import { textDesk } from './text-desk.js';
 const SHOWN_CHANGES = new Set(['label_changed', 'item_changed', 'item_created']);
 
 /**
- * What seals the asks about commands; `null` where the browser gives a page no such thing, as without HTTPS.
+ * What seals the asks about what a machine executes; `null` where the browser gives a page no such thing, as without HTTPS.
  * @param {Window} window
  */
 const sealingOf = ({ isSecureContext, crypto }) => (isSecureContext
@@ -82,8 +84,10 @@ export function mountSettings(root, app, { window, subscribe, look, sends, edito
   };
   const ofMachines = { timer: PAGE_TIMER, newKey: newKeyOf(window), onSaved: readMachines, ...kept };
   const setups = setupDesk({ setup: gateway.setup, ...ofMachines });
-  const commands = commandsDesk({ sealed: gateway.sealed, sealing: sealingOf(window), ...ofMachines });
-  const ports = { look, sends, editors, alerts, texts, labels, setups, commands, showHelp };
+  const ofSealed = { sealed: gateway.sealed, sealing: sealingOf(window), codes: machineCodes(), ...ofMachines };
+  const commands = commandsDesk(ofSealed);
+  const pools = poolDesk({ ...ofSealed, hidden: () => document.hidden });
+  const ports = { look, sends, editors, alerts, texts, labels, setups, commands, pools, showHelp };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {
@@ -106,6 +110,7 @@ export function mountSettings(root, app, { window, subscribe, look, sends, edito
   const seen = () => {
     if (!document.hidden) {
       read();
+      pools.wake();
     }
   };
 
@@ -140,6 +145,7 @@ export function mountSettings(root, app, { window, subscribe, look, sends, edito
     machines.stop();
     setups.stop();
     commands.stop();
+    pools.stop();
     render(null, root);
   };
 }

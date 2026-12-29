@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::commands::{CommandsAnswer, CommandsWant};
+use crate::item::SendingKey;
+use crate::worktree::settings::{PoolAnswer, PoolWant};
 
 /// Something that is asked of a machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -11,6 +13,26 @@ use super::commands::{CommandsAnswer, CommandsWant};
 pub enum MachineAsk {
     /// About the commands that it executes for its runs.
     Commands(CommandsWant),
+    /// About the pool of worktrees that it lends.
+    Pool(PoolWant),
+}
+
+impl MachineAsk {
+    /// The key of the change that it asks for.
+    pub const fn change(&self) -> Option<&SendingKey> {
+        match self {
+            Self::Commands(want) => want.change(),
+            Self::Pool(want) => want.change(),
+        }
+    }
+
+    /// The key of the change that the page waits for no more.
+    pub const fn gives_up(&self) -> Option<&SendingKey> {
+        match self {
+            Self::Commands(want) => want.gives_up(),
+            Self::Pool(want) => want.gives_up(),
+        }
+    }
 }
 
 /// What the machine answers.
@@ -19,6 +41,8 @@ pub enum MachineAsk {
 pub enum MachineAnswer {
     /// To what was asked about its commands.
     Commands(CommandsAnswer),
+    /// To what was asked about its pool of worktrees.
+    Pool(PoolAnswer),
     /// This machine knows no such ask, and did nothing.
     NotUnderstood,
 }

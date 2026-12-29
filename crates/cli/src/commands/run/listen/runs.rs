@@ -45,16 +45,25 @@ impl Runs {
         written(&self.journal(run))
     }
 
-    /// `yw run`, begun in `from` in a process group of its own, so that it goes on when the listener
-    /// ends. Nothing is asked of it, and what it prints goes to `output`.
+    /// `yw run`, begun as [`Self::yw`] is.
     ///
     /// # Errors
     /// The file system's failure.
     pub fn command(&self, from: &Path, output: File) -> io::Result<Command> {
+        let mut command = self.yw(from, output)?;
+        command.arg("run");
+        Ok(command)
+    }
+
+    /// The program without what it is to do, begun in `from` in a process group of its own, so that it
+    /// goes on when the listener ends. Nothing is asked of it, and what it prints goes to `output`.
+    ///
+    /// # Errors
+    /// The file system's failure.
+    pub fn yw(&self, from: &Path, output: File) -> io::Result<Command> {
         use std::os::unix::process::CommandExt as _;
         let mut command = Command::new(&self.program);
         command
-            .arg("run")
             .current_dir(from)
             .stdin(Stdio::null())
             .stderr(output.try_clone()?)

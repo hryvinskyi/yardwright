@@ -15,11 +15,11 @@ use super::super::decide::{Here, Standing};
 use super::super::runs::{Runs, standing, written};
 use super::super::sealed_asks::{Opened, SealedAsks};
 use super::Desk;
-use crate::context::Context;
+use crate::context::{Connection, Context};
 
 /// The runs of the project on this machine. They are read when they are looked for; what is said beside
 /// them is as it was when the listener last looked at the machine.
-struct ProjectRuns {
+pub(super) struct ProjectRuns {
     runs: Runs,
     over: BTreeSet<RunKey>,
     /// Those that were not over.
@@ -33,13 +33,14 @@ impl Desk {
     /// nothing can be said now, and still there can be news of what was done. What is sealed is for
     /// `sealed_asks`, which a listener has that takes commands.
     pub async fn setup(
-        &self,
+        &mut self,
         want: SetupWant,
         here: &Here,
         sealed_asks: Option<&mut SealedAsks>,
+        connection: &Connection,
         ctx: &Context,
     ) -> Told<Option<SetupAnswer>> {
-        let closed = SetupAnswer::Closed(SetupClosed::NoFile);
+        let closed = SetupAnswer::Closed(SetupClosed::NoFile).into();
         let told = match want {
             SetupWant::Read => {
                 let read = |setups: &Setups, runs: &ProjectRuns| {
@@ -55,7 +56,11 @@ impl Desk {
             }
             SetupWant::Sealed { sealed } => match sealed_asks {
                 None => Some(SetupAnswer::Closed(SetupClosed::Commands).into()),
-                Some(asks) => return self.sealed_answer(&sealed, asks, here, ctx).await,
+                Some(asks) => {
+                    return self
+                        .sealed_answer(&sealed, asks, here, connection, ctx)
+                        .await;
+                }
             },
         };
         told.map_or_else(|| None.into(), |told| told.map(Some))
@@ -63,10 +68,11 @@ impl Desk {
 
     /// Does what is asked under the seal, once for each ask.
     async fn sealed_answer(
-        &self,
+        &mut self,
         sealed: &SealedText,
         asks: &mut SealedAsks,
         here: &Here,
+        connection: &Connection,
         ctx: &Context,
     ) -> Told<Option<SetupAnswer>> {
         let (number, ask) = match asks.open(sealed, Instant::now()) {
@@ -81,6 +87,12 @@ impl Desk {
                 };
                 told.map(MachineAnswer::Commands)
             }
+            Some(MachineAsk::Pool(want)) => {
+                let Some(told) = self.pool(want, here, connection, ctx).await else {
+                    return None.into();
+                };
+                told.map(MachineAnswer::Pool)
+            }
             None => MachineAnswer::NotUnderstood.into(),
         };
         told.map(|answer| asks.answer(number, &answer).map(SetupAnswer::Sealed))
@@ -94,7 +106,7 @@ impl Desk {
         here: &Here,
         ctx: &Context,
     ) -> Option<Told<CommandsAnswer>> {
-        let closed = CommandsAnswer::Closed(CommandsClosed::NoFile);
+        let closed = CommandsAnswer::Closed(CommandsClosed::NoFile).into();
         match want {
             CommandsWant::Read { .. } => {
                 let read = |setups: &Setups, _: &ProjectRuns| setups.commands().into();
@@ -117,15 +129,15 @@ impl Desk {
 
     /// What `tell` makes of how runs work here and of the runs there are, or that it is `closed` where
     /// there is no repository; `None` when it came to no end.
-    async fn with_setups<A: Send + 'static>(
+    pub(super) async fn with_setups<A: Send + 'static>(
         &self,
         here: &Here,
         ctx: &Context,
-        closed: A,
+        closed: Told<A>,
         tell: impl FnOnce(&Setups, &ProjectRuns) -> Told<A> + Send + 'static,
     ) -> Option<Told<A>> {
         let Some(setups) = Setups::here(ctx) else {
-            return Some(closed.into());
+            return Some(closed);
         };
         let driven = here.runs.keys().filter(|run| here.is_driven(run));
         let runs = ProjectRuns {
@@ -182,7 +194,7 @@ impl ProjectRuns {
     }
 
     /// Those that a change of what runs execute concerns.
-    fn unfinished(&self, dirs: &GitDirs) -> OpenRuns {
+    pub(super) fn unfinished(&self, dirs: &GitDirs) -> OpenRuns {
         let mut found = OpenRuns::default();
         for (run, record) in self.open(dirs) {
             if self.is_driven(&run) && !record.knows_copy_and_clean_up {

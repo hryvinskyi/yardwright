@@ -1054,8 +1054,9 @@ to the machine.
   names and yw does not know is told only as unknown, and a base that is no branch only as set in the file. The checks,
   the commands, the variables, the views and the limits are not in the answer.
 - **What it tells and changes with its code.** Started with `--commands-from-browser`, the listener also shows and
-  changes the commands that runs execute, for whoever types the code of its terminal into the web *Settings* (see
-  [Change the commands of runs from the browser](#change-the-commands-of-runs-from-the-browser)). Both the ask and the
+  changes the commands that runs execute and the pool of worktrees, for whoever types the code of its terminal into the
+  web *Settings* (see [Change the commands of runs from the browser](#change-the-commands-of-runs-from-the-browser) and
+  [Change the worktree pool from the browser](#change-the-worktree-pool-from-the-browser)). Both the ask and the
   answer pass through the server sealed with that code, and it cannot open them.
 - **What it reads out while you look.** While a page of yours shows the output of a run or where its files are, the
   server passes on what you ask of the run's machine: the list of what its programs printed, up to 256 KiB of one of
@@ -1100,10 +1101,10 @@ While `yw run listen` runs in a checkout, its member changes these settings of i
 | *Work begins from* | `base`: another branch of the same remote, or of the checkout where it names no remote |
 | *Branches of runs begin with* | `branch_prefix` |
 
-The commands around the work, the variables and the copied files have
-[a form of their own](#change-the-commands-of-runs-from-the-browser), which asks for a code. Everything else is changed
-in the file alone: the views, `[run.ci]`, `[run.labels]`, the limits, the timeouts, the remote of the base, and which
-label leads to which pipeline.
+The commands around the work, the variables and the copied files have [a form of their
+own](#change-the-commands-of-runs-from-the-browser), which asks for a code, and so has [the worktree
+pool](#change-the-worktree-pool-from-the-browser). Everything else is changed in the file alone: the views, `[run.ci]`,
+`[run.labels]`, the limits, the timeouts, the remote of the base, and which label leads to which pipeline.
 
 - **What is written.** yw changes the keys you changed. The rest of the file stays as you wrote it, with its comments
   and its order. The listener prints a line that names what was changed, without the values.
@@ -1149,7 +1150,7 @@ yw run listen --commands-from-browser
 
 ```text
 Listening on alice-mac for widgets, as alice. Start, stop and resume runs from the board; press Ctrl-C to stop listening.
-The commands that runs execute on this machine can be read and changed in the browser with this code: 7KQ2-M9XD-RT4H-B3WP
+The commands that runs execute on this machine and the pool of worktrees they work in can be read and changed in the browser with this code: 7KQ2-M9XD-RT4H-B3WP
 Type it in the web Settings, under My machines, where you change how runs work here. It is good until this listening ends. Whoever has it and your token changes what runs execute here, so give it to nobody.
 ```
 
@@ -1175,8 +1176,8 @@ tab. No list holds the same row twice.
   parts can be changed all the same.
 - **What stays in the file alone.** Whoever has the code does not reach the rest of `run.toml` with it either, such as
   the views, `[run.ci]`, `[run.labels]` and the limits. The commands that the steps of a
-  [pipeline](#give-runs-an-order-of-their-own) bring lie in the file of the pipeline, and those of the worktree pool in
-  `worktrees.toml`: neither is in the form.
+  [pipeline](#give-runs-an-order-of-their-own) bring lie in the file of the pipeline and are in no form. Those of the
+  worktree pool have [a form of their own](#change-the-worktree-pool-from-the-browser), with the same code.
 - **What is written.** Only the parts you changed. A row you move takes the comments beside it, right above it and
   between its lines along, and a row you remove takes them away with it. When you remove the last row of *After the
   work* or of *Files copied into a run's tree*, `clean_up` or `copy` leaves the file too, with the comments beside it
@@ -1196,8 +1197,8 @@ tab. No list holds the same row twice.
 - The page keeps it in its memory alone. Reload the page, and it asks for the code again. When the listener was started
   again, the page asks for the new one.
 - `yw run listen --commands-from-browser` does not start when its output is not a terminal, as in a service, under
-  `nohup` or in a pipe. It exits with status 2 and says *The code that opens the commands of this machine is shown in a
-  terminal alone*. Without the option it starts there, and shows no commands in the browser.
+  `nohup` or in a pipe. It exits with status 2 and says *The code that opens the commands and the worktrees of this
+  machine is shown in a terminal alone*. Without the option it starts there, and shows no commands in the browser.
 - To make a code worthless, end the listener and start it again.
 
 **When a run is in the way**, nothing is written at first. The form names the runs that are not over and would not end
@@ -1221,30 +1222,161 @@ runs that a change was saved despite.
 
 | The page says | What it means, and what to do |
 |---|---|
-| *The commands of this machine are changed in its files.* | The listener runs without `--commands-from-browser`. End it, and start it with the option. A yw that does not know the option is too old: run `yw self-update` first. |
+| *The worktrees and the commands of this machine are changed in its files.* | The listener runs without `--commands-from-browser`. End it, and start it with the option. A yw that does not know the option is too old: run `yw self-update` first. |
 | *This browser cannot seal what it sends from a page without HTTPS* | Open yw at an address that begins with `https://`, or at `localhost`. |
 | *This is no code.* | A code has 16 letters and digits, and never `0`, `1`, `I` or `O`. |
 | *Not this code.* | The terminal says it too, once a minute at most, and shows the right code again. |
 | *The command there was started again, so its code is another one.* | Type the code that stands in the terminal by now. |
 | *Not saved. The file changed after you opened it.* | Somebody changed the commands meanwhile. What you typed stays, and what the file says now stands beside it. Look it over and save again. |
 | *It is not known whether this was saved.* | The machine did not say what became of the change. See that the machine listens, type its code when the page asks for it, and press *Look again*. |
-| *Not saved. The file there is a link*, or *The machine could not write the file* | As for [the other form](#change-how-runs-work-from-the-browser). |
+| *Not saved. The file there is a link*, or *The machine could not make the change* | As for [the other form](#change-how-runs-work-from-the-browser). |
 
 yw 0.9.0 and older refuses a `run.toml` with `copy` or `[[run.clean_up]]`. The form says so before you save the first of
 them: update every yw that works in the checkout first.
+
+#### Change the worktree pool from the browser
+
+The [pool of worktrees](../README.md#worktree-pools) that the checkout lends is made and changed in the browser with the
+same code as the commands. Start the listener as [above](#change-the-commands-of-runs-from-the-browser), with
+`--commands-from-browser`: without it there is no button for this. In the web *Settings*, under *My machines*, press
+*Worktrees…* at the machine, type the code and press *Open*. A code that opened one of the two forms opens the other as
+well, until you reload the page. The form changes the table `[worktrees]` of the checkout's `.git/yw/worktrees.toml`:
+
+| In the form | In `worktrees.toml` | What the form takes |
+|---|---|---|
+| *How many worktrees* | `count` | 1 to 32 |
+| *Make one ready* | `prepare` | A command |
+| *Bring one back* | `reset` | A command |
+| *Stop what one left running* | `idle` | A command, or nothing |
+| *After how long* | `idle_after` | A time above zero, such as `45m` or `1h30m` |
+| *Folder* | `root` | A directory outside the checkout, as told below |
+| *Names begin with* | `prefix` | Small letters, digits, `.`, `_` and `-`, a letter or a digit first. With its number a name has 64 characters at most |
+| *Begin from* | `base` | One branch or commit, without spaces and without `-` at its beginning |
+
+The README tells [what each key does](../README.md#worktree-pools). There is no pool without the first three. The
+commands run as you, with the environment of the process that starts them: `variables` of `run.toml` does not limit it.
+
+- **An empty field** is a key that is not in the file. Its default holds, and the form names it at the field. When you
+  empty a field, its key leaves the file with the comments beside it and right above it. Every other comment stays.
+- **What the form does not show.** A text of more than 1,000 bytes, or with control characters, is said to be set *in a
+  way that this form does not show*, and stays as it is. A command can have several lines. Change such a field in the
+  file. The others can be changed all the same.
+- **Where the folder can lie.** Outside the checkout, and not around it either, also where links lead. Inside the
+  checkout, Git would list the worktrees as untracked files of it, and whatever goes through the whole checkout, such as
+  a search, would go through each of them too. A relative path is taken from the checkout. yw has to be able to write in
+  the folder, or, when it is not there yet, in the one above it, which has to be there.
+- **When `idle` runs.** Only where a schedule runs [`yw worktree upkeep`](../README.md#worktree-pools).
+- **What is written.** Only the keys you changed. The listener prints a line that names them, such as `count, prepare`,
+  and never what they say. Beside the file, `worktrees.toml.changes` holds a random name for each of
+  the last 16 changes.
+- **To work without a pool again,** take the table `[worktrees]` out of the file on the machine, once no run works in a
+  worktree of it. The form does not do that.
+
+**The first pool of a checkout** is in the way of the runs that work in trees of their own, since with a pool every run
+works in a worktree of it. Nothing is written at first. The form names the runs that are not over, also those that wait
+with an open pull request, and offers *Save anyway*. When you save anyway:
+
+- A run at work that comes to publish while there is a pool ends without a pull request. Its work stays on its branch.
+- An interrupted run, or one that waits for you, does not go on while there is a pool. It goes on once the settings are
+  again what it began with, so once the pool is taken out of the file.
+
+A run that is just starting while you save does not begin: start it again. When you choose how many worktrees there are,
+count that a run also [keeps its worktree while it waits](#follow-the-checks-on-the-pull-request), and that your
+sessions and their agents take worktrees of the same pool.
+
+**After you save,** the listener has the worktrees prepared where that is needed. A run takes only one that is ready, so
+wait for the first before you start a run.
+
+- **When.** After you made a pool, gave it more worktrees, another folder or another prefix. Also after a change of
+  `prepare`, `reset` or `base` while not all worktrees are ready. Those that are ready stay as they are: `reset` brings
+  each to the new `base` when somebody takes it.
+- **One at a time.** What you change meanwhile holds from the next worktree on. The one that is being prepared at that
+  moment is finished as the file said before, and counts as ready: `yw worktree prepare <name>` prepares it again. Once
+  the preparation ends, one more follows for those that are not ready yet.
+- **When the listener ends,** the preparation that runs goes on. The one that was to follow it does not begin, and no
+  terminal says how it went. `yw worktree list` shows which worktrees are prepared.
+- **What the page says.** How many are ready, such as *Ready so far: 1 of 2*. It asks again every 10 seconds while the
+  form is open or was just saved. It does not say why one is not ready.
+- **What the terminal says.** How many are ready, and for one that is not, the reason and the file with what its command
+  printed:
+
+```text
+A pool of worktrees was made here from the browser: count, prepare, reset. Every run that starts from now on works in one of them, from this terminal too. Its worktrees are being prepared.
+1 of 2 worktrees of the pool here are ready. worktree2 could not be prepared: its prepare command failed with status 5; its output is in …/logs/worktree2.log.
+```
+
+**While somebody holds a worktree,** nobody takes it from them:
+
+| Change | While a worktree of the pool is held |
+|---|---|
+| `prepare`, `reset`, `idle`, `idle_after`, `base`, more worktrees | Saved |
+| Another folder or another prefix | Refused, whichever worktree it is |
+| Fewer worktrees | Refused when it is one of those that would go, which are the last ones by number |
+
+The form then says *Not saved. Worktrees are in use.* It names each worktree, who holds it and the command that releases
+it, such as `yw worktree release worktree1`. Run that only when nobody works in the worktree any more. A run holds its
+worktree too while it asks you something or waits for checks: have it go on to its end, or stop it with `yw run stop`.
+
+Both the server and the records of this machine are asked who holds a worktree. When the server does not answer within 3
+seconds, a change of the second or third row is not made.
+
+When only this machine still names a holder, `yw worktree release` says that nobody holds the worktree
+(`worktree_not_held`) and forgets that record. Save once more then.
+
+Whoever already waits for a worktree, with `yw worktree take --wait` for example, gets one of the pool as you saved it,
+made ready by the commands you saved.
+
+Change the folder or the prefix, or take worktrees away, while no run or session begins. Whoever takes a worktree at
+that very moment can still get one of the pool as it was. Their work is not lost, since that worktree stays where it is,
+but the pool does not know it.
+
+**The worktrees of the pool as it was** are never deleted by yw. After a change of the folder or the prefix they stay in
+the folder they were in, also one that was still being prepared. The terminal names that folder, and so does the page,
+unless the answer to your change did not reach it. When you set the folder and the prefix back, those that
+were prepared are ready again. After a change to fewer worktrees the others stay beside those of the pool: nothing names
+them when you save, but `yw worktree upkeep` does. To remove one, in the checkout on the machine:
+
+1. Look for work that nobody saved. `<worktree>` is a path that the first command prints:
+
+   ```sh
+   git worktree list
+   git -C <worktree> status --short --ignored
+   git -C <worktree> log --oneline HEAD --not --branches --remotes
+   ```
+
+   The second command lists changes and new files, and with `!!` the files that Git ignores. The third lists commits
+   that no branch holds: `git -C <worktree> branch <name>` keeps them.
+2. Stop what `prepare` started for this worktree, such as containers. yw does not run `idle` for it any more.
+3. Remove it:
+
+   ```sh
+   git worktree remove <worktree>
+   ```
+
+   Git refuses while the worktree holds changes or new files. It deletes ignored files, and commits that no branch
+   holds, without a question.
+
+**When something does not work:**
+
+| The page says | What it means, and what to do |
+|---|---|
+| *What .git/yw/worktrees.toml says there cannot be used* | The form stays closed. The terminal says why, and so does `yw worktree list`. Put the file right on the machine, then press *Ask again*. |
+| *Not saved. The file there is a link* | `worktrees.toml` or `worktrees.toml.changes` is a link, and yw does not write through one. Change the pool on the machine. |
+| *Not saved. The machine could not make the change.* | The terminal says why. Beside a disk that takes nothing, it can be that the server did not say who holds the worktrees, or that some lines of the file end as on Windows and others do not. |
+| *Not ready: 1 of 3 worktrees. None is being prepared now.* | Look in the terminal, or run `yw worktree list`, for the reason. Put the command right in the form, or, when the reason lies elsewhere, run `yw worktree prepare <name>` once it is gone. With `--all` those that are ready are prepared again too. |
+| Anything else | As for [the commands](#change-the-commands-of-runs-from-the-browser). |
 
 #### Who can start a run on your machine
 
 While `yw run listen` runs, whoever is signed in to the web pages as you can start, stop and resume runs in that
 checkout, and have them bring their base in. They can also read all that the programs of your runs printed, and have a
-worktree opened for a run and removed again, which copies the files of `copy` and runs the commands of
-`[[run.prepare]]` and `[[run.clean_up]]`. They can read and change the settings that
-[the form *Change…* shows](#change-how-runs-work-from-the-browser), and such a change holds for every run you start
-after it, in a terminal too. To open the form that shows and changes the commands of `run.toml`, they need the code of
-the machine's terminal as well (see
-[What the code of the terminal protects](#what-the-code-of-the-terminal-protects)). Your yw token
-is enough to sign in there, and it lies in the credential store of every machine you ran `yw login` on. No other member
-can do it, an admin included, unless they have a token of yours. An admin can make a new token for you with
+worktree opened for a run and removed again, which copies the files of `copy` and runs the commands of `[[run.prepare]]`
+and `[[run.clean_up]]`. They can read and change the settings that [the form *Change…*
+shows](#change-how-runs-work-from-the-browser), and such a change holds for every run you start after it, in a terminal
+too. To open the forms that show and change the commands of `run.toml` and the worktree pool, they need the code of the
+machine's terminal as well (see [What the code of the terminal protects](#what-the-code-of-the-terminal-protects)). Your
+yw token is enough to sign in there, and it lies in the credential store of every machine you ran `yw login` on. No
+other member can do it, an admin included, unless they have a token of yours. An admin can make a new token for you with
 `yw admin token rotate`, and whoever operates the server can change its database.
 
 A request names only the item, a digest of what the item said to whoever asked, areas to add, the branch to start from,
@@ -1259,12 +1391,12 @@ the run alone: the machine finds the file and the path itself. The item's title 
 A change of the settings with *Change…* carries no command and no path either, and needs no code. A program is one that
 yw knows how to run, by its name in `run.toml`. A model and a reasoning effort are words of letters, digits, `-`, `.`,
 `_`, `/` and `:`. The base stays on its remote, so work goes to no other repository. The files that are written, with
-the code too, are always `run.toml`, `pull_request.md` and `run.toml.changes` in `.git/yw`; the last holds only the
-random names of the last 16 changes. Beside them lies `run.toml.lock`, which is empty: by it a change and a run that
-begins wait for each other. The text of the template reaches the implementer of every later run that fills it. The agent
-is told that a template says how to describe the work and never what to do, but no program holds it to that. A change
-can turn `describe` on, and the title of the item and the agent's account of the work then go into pull requests; in a
-public repository everybody reads them.
+the code too, are always `run.toml`, `pull_request.md`, `worktrees.toml`, `run.toml.changes` and
+`worktrees.toml.changes` in `.git/yw`; the last two hold only the random names of the last 16 changes each. Beside them
+lies `run.toml.lock`, which is empty: by it a change and a run that begins wait for each other. The text of the template
+reaches the implementer of every later run that fills it. The agent is told that a template says how to describe the
+work and never what to do, but no program holds it to that. A change can turn `describe` on, and the title of the item
+and the agent's account of the work then go into pull requests; in a public repository everybody reads them.
 
 Where your `run.toml` leads labels to [pipelines](#give-runs-an-order-of-their-own), a label of the item in yw or of its
 issue chooses among those you described. Every member of the yw project, and whoever may set labels in the repository,
@@ -1282,38 +1414,40 @@ against a program that reads your token and calls the server.
 
 What a run may do is decided on the machine, by `.git/yw/run.toml` and the settings of the agent's program (see
 [What an agent of a run may do](../README.md#what-an-agent-of-a-run-may-do)). Words said to a run change neither. Of the
-two forms only *Commands…* changes the checks and the commands an agent may run, and it asks for the code.
+three forms only *Commands…* changes the checks and the commands an agent may run, and it asks for the code.
 
 To limit what can happen:
 
 - run `yw run listen` only while you want runs from the browser, with `--at-once` as low as you need: it counts the runs
   of one project, so listeners of two projects allow twice as many;
-- give the listener `--commands-from-browser` only while you want to change commands from the browser;
+- give the listener `--commands-from-browser` only while you want to change commands or the worktree pool from the
+  browser;
 - keep `time` and `budget_usd` in `run.toml` at what one run may cost you: they hold for each run, not for all of them;
-- read the terminal: every request the machine took has a line there, and so has every change of `run.toml`;
-- if a token may have leaked, stop the listener and have an admin rotate the token (see
-  [Rotating a token](#rotating-a-token)). That also forgets every request no run began for. A listener with a revoked
-  token ends by itself. Look at `yw run status` for runs you did not ask for, and at `run.toml` and `pull_request.md` for
-  changes you did not make: a new token takes none of them back.
+- read the terminal: every request the machine took has a line there, and so has every change of `run.toml` and
+  `worktrees.toml`;
+- if a token may have leaked, stop the listener and have an admin rotate the token (see [Rotating a
+  token](#rotating-a-token)). That also forgets every request no run began for. A listener with a revoked token ends by
+  itself. Look at `yw run status` for runs you did not ask for, and at `run.toml`, `pull_request.md` and
+  `worktrees.toml` for changes you did not make: a new token takes none of them back.
 
 #### What the code of the terminal protects
 
-The code of `yw run listen --commands-from-browser` keeps the form *Commands…* from whoever has your token and nothing
-more: somebody who got the token elsewhere, or a program of an agent that reads files and uses the network but writes
-nothing outside its tree. Without the code they can neither make a change of their own nor read what the form shows.
-What passes between the page and the machine is sealed, and shows only when it was sent and how long it is.
+The code of `yw run listen --commands-from-browser` keeps the forms *Commands…* and *Worktrees…* from whoever has your
+token and nothing more: somebody who got the token elsewhere, or a program of an agent that reads files and uses the
+network but writes nothing outside its tree. Without the code they can neither make a change of their own nor read what
+the forms show. What passes between the page and the machine is sealed, and shows only its time and its length.
 
 The commands are no secret all the same, so write no password or key into one:
 
 - The steps of a run show each command its agent ran, and the agent is told to run the checks and may run those of
   `commands`. Whoever is signed in as you reads the steps, and the output of the programs of your runs too.
-- A program that reads the files of the machine can read `.git/yw/run.toml` there. The code keeps it from changing the
-  commands, not from reading them.
+- A program that reads the files of the machine can read `.git/yw/run.toml` and `.git/yw/worktrees.toml` there. The code
+  keeps it from changing the commands, not from reading them.
 
 The code does not protect from:
 
 - **A program that works with your rights**, such as a check, or a command an agent may run. It can write
-  `.git/yw/run.toml` itself, without any code.
+  `.git/yw/run.toml` and `.git/yw/worktrees.toml` itself, without any code.
 - **Whoever operates the server.** The server sends the page into which you type the code, and can send another script
   with it. Type the code only at a server you trust with your machine.
 - **A program that sees your screen or your terminal.** The code stays in what was scrolled away, in `tmux` and `screen`
@@ -1613,7 +1747,8 @@ They keep what these said when they started. Once you turn `describe` off, a run
 you turn it on again: its commits already bear the title of the item.
 
 After a change of any other setting, a run at work that has not published yet ends without a pull request, and an
-interrupted one does not resume until you take the change back: `yw run resume` answers `run_policy_changed`. A run that
+interrupted one does not resume until you take the change back: `yw run resume` answers `run_policy_changed`. The
+[first worktree pool](#change-the-worktree-pool-from-the-browser) of a checkout counts as such a change. A run that
 is just starting does not begin, with the same code: start it again. When you [change the commands in the
 browser](#change-the-commands-of-runs-from-the-browser), the form names the runs at work and the interrupted ones before
 it saves. If `run.toml` is not valid, the run does not resume. A mistake in `pipeline` or `[[run.pipelines]]` alone
@@ -2248,7 +2383,9 @@ snapshot with the matching server version. Account for writes since the snapshot
 ### Repositories requiring a pool
 
 Set `worktree = "pool"` under `[run]` to require a pool even before one has been configured.
-A checkout with a configured pool always uses it. Run `yw worktree list` to check preparation.
+A checkout with a configured pool always uses it. The pool is declared in `.git/yw/worktrees.toml`,
+by hand or [from the browser](#change-the-worktree-pool-from-the-browser).
+Run `yw worktree list` to check preparation.
 Preflight only reads local state. At launch yw checks server support for run claims and takes
 a prepared worktree under a session named for the run. If no prepared tree is available,
 the run cannot start work. No standalone tree is created.
@@ -2267,7 +2404,8 @@ Before enabling pooled runs, test two concurrent runs by one member in different
 each agent can use only its own tree. Exhaust the pool and check that no standalone tree appears.
 Interrupt preparation, lose a heartbeat, time out a check, stop and resume the driver. In each case
 verify that unsaved work survives before reset, preparation can repeat, and a released tree can be
-taken again. Never remove a pool tree through Git.
+taken again. Never remove a pool tree through Git. How to remove the trees that a changed pool left behind is told
+[with that change](#change-the-worktree-pool-from-the-browser).
 
 ## Worktrees
 
@@ -2801,6 +2939,7 @@ import again.
 
 1. In each repository of the project, set `server` and `project` in `.yw.toml` to the new address and name, and commit
    it. Until a checkout has that commit, its edits go through with a warning and nobody on the new server sees them.
+   The worktrees of a pool go by the checkout that lends them, so pull the commit there.
 2. Each member signs in there with `yw login` and the yw token they have.
 3. Point an integration that runs under an `importer` token at the new server; its token stays the same.
 4. Members set their notification channels again, and store their GitHub token again when the import named them.

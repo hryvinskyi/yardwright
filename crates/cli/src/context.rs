@@ -138,7 +138,18 @@ impl Context {
     /// # Errors
     /// A [`Failure`] of the configuration, the credentials, or the first call.
     pub async fn connect(&self) -> Result<Connection, Failure> {
-        let checkout = self.checkout()?;
+        self.connect_from(self.checkout()?).await
+    }
+
+    /// Signs in to the project `checkout` names.
+    ///
+    /// # Errors
+    /// Those of [`Context::connect`].
+    pub async fn connect_to(&self, checkout: &Checkout) -> Result<Connection, Failure> {
+        self.connect_from(Some(checkout.clone())).await
+    }
+
+    async fn connect_from(&self, checkout: Option<Checkout>) -> Result<Connection, Failure> {
         let credentials = self.credentials()?;
         let key = match &checkout {
             Some(checkout) => CredentialKey {

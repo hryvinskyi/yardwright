@@ -9,6 +9,7 @@ mod desk;
 mod equipment;
 mod heard;
 mod openers;
+mod preparing;
 mod runs;
 mod screen;
 mod sealed_asks;
@@ -256,6 +257,9 @@ impl Listener<'_> {
         for (run, news) in self.desk.tree_news() {
             self.say_tree_news(&run, &news);
         }
+        if let Some(news) = self.desk.pool_news() {
+            println!("{news}");
+        }
         given.answered.extend(self.desk.unfinished_answers(&here));
         let mut undecided = None;
         for step in here.next(&given) {
@@ -312,7 +316,10 @@ impl Listener<'_> {
     /// what is asked. Asked for again as the answer was lost, a change is made once.
     async fn set_up(&mut self, ask: GivenSetupAsk, here: &Here) -> Result<(), Failure> {
         let asks = self.sealed_asks.as_mut();
-        let told = self.desk.setup(ask.want, here, asks, self.ctx).await;
+        let told = self
+            .desk
+            .setup(ask.want, here, asks, self.connection, self.ctx)
+            .await;
         if let Some(news) = told.news {
             println!("{news}");
         }

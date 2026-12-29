@@ -12,7 +12,7 @@ use yw_run::RunKey;
 use yw_run_local::{ChangeRefused, CommandsFile};
 
 use super::at_work::OpenRuns;
-use super::changing::{Told, Unchanged, Unwritten};
+use super::changing::{Told, Unchanged, Unwritten, price_for};
 use super::made::Made;
 use super::{Setups, Unread};
 
@@ -33,7 +33,7 @@ impl From<Unread> for CommandsClosed {
 
 impl From<CommandsClosed> for Unchanged<CommandsAnswer> {
     fn from(closed: CommandsClosed) -> Self {
-        Self::Told(CommandsAnswer::Closed(closed))
+        Self::Told(CommandsAnswer::Closed(closed).into())
     }
 }
 
@@ -45,7 +45,7 @@ impl From<Unread> for Unchanged<CommandsAnswer> {
 
 impl From<CommandsRefusal> for Unchanged<CommandsAnswer> {
     fn from(refusal: CommandsRefusal) -> Self {
-        Self::Told(CommandsAnswer::Refused(refusal))
+        Self::Told(CommandsAnswer::Refused(refusal).into())
     }
 }
 
@@ -156,16 +156,9 @@ fn stands(found: Found) -> CommandsAnswer {
 /// `in_the_way`. A command can hold what is not for a terminal's history, so the parts are named alone.
 fn news(parts: &BTreeSet<CommandsPart>, in_the_way: &BTreeSet<RunKey>) -> String {
     let parts: Vec<_> = parts.iter().map(|part| part.as_str()).collect();
-    let mut news = format!(
-        "What runs execute here was changed from the browser: {}. Every run that starts from now on works so, from this terminal too.",
-        parts.join(", ")
-    );
-    if !in_the_way.is_empty() {
-        let runs: Vec<_> = in_the_way.iter().map(RunKey::as_str).collect();
-        news.push_str(&format!(
-            " It is in the way of {}: a run at work that comes to publish before the settings are again what it began with ends and publishes nothing, with its work on its branch. One that was interrupted or waits goes on once they are.",
-            runs.join(", ")
-        ));
-    }
-    news
+    format!(
+        "What runs execute here was changed from the browser: {}. Every run that starts from now on works so, from this terminal too.{}",
+        parts.join(", "),
+        price_for(in_the_way)
+    )
 }

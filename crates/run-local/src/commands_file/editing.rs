@@ -4,18 +4,16 @@
 //! What goes is first left as it is, and cut out of the text at the end: so every comment that does not
 //! go with it stands where it stood, whatever comes after it.
 
-use std::cmp::Reverse;
 use std::collections::BTreeMap;
-use std::ops::Range;
 
 use toml_edit::{
-    Array, ArrayOfTables, Document, DocumentMut, InlineTable, Item, Key, RawString, Table, Value,
+    Array, ArrayOfTables, Document, DocumentMut, InlineTable, Item, Key, Table, Value,
 };
 
 use yw_domain::run::commands::{CommandsPart, NamedCommand, WantedPart, WantedRow};
+use yw_settings_text::{Cut, Place, part_above, value_of, without};
 
-use super::lists::{arrange, join, opens_blank, part_above, places};
-use crate::run_text::Place;
+use super::lists::{arrange, join, places};
 
 /// Something of the table of runs that is to go.
 enum Gone {
@@ -51,59 +49,36 @@ pub(super) fn edit(
         }
     }
     if !gone.is_empty() {
-        *document = without(document.to_string(), &gone)?.parse().ok()?;
+        *document = without_gone(document.to_string(), &gone)?.parse().ok()?;
     }
     Some(())
 }
 
-/// Where something that goes stands in a text.
-struct Cut {
-    /// The lines above it, from the end of what is before it. They end where its own line begins.
-    above: Range<usize>,
-    /// From its first sign to its last.
-    itself: Range<usize>,
-    /// The comments between its brackets, on lines of their own. The rows are gone, so they are about
-    /// none of them.
-    left: String,
-}
-
 /// The `text` without what is `gone` and what is written about it.
-fn without(mut text: String, gone: &[Gone]) -> Option<String> {
-    let mut cuts = {
+fn without_gone(text: String, gone: &[Gone]) -> Option<String> {
+    let cuts = {
         let document = Document::parse(text.as_str()).ok()?;
         let run = document.as_table().get("run")?;
         let cuts = gone.iter().map(|gone| cut_of(&text, run, gone));
         cuts.collect::<Option<Vec<_>>>()?
     };
-    // From the last one on, so that the others stay where they were found.
-    cuts.sort_by_key(|cut| Reverse(cut.itself.start));
-    for cut in cuts {
-        cut.make(&mut text)?;
-    }
-    Some(text)
+    without(text, cuts)
 }
 
 /// Where what is `gone` from the table `run` stands in the `text`.
 fn cut_of(text: &str, run: &Item, gone: &Gone) -> Option<Cut> {
-    let line_of = |at: usize| Some(text.get(..at)?.rfind('\n').map_or(0, |end| end + 1));
-    let (prefix, itself, left) = match gone {
+    match gone {
         Gone::Key(key) => {
-            let (key, item) = run.as_table_like()?.get_key_value(key)?;
-            let (start, list) = (key.span()?.start, item.span()?);
-            // The keys before it are on its line in a table that is not between braces.
-            let start = if run.is_table() {
-                line_of(start)?
-            } else {
-                start
-            };
+            let list = run.as_table_like()?.get(key)?.span()?;
             let within = text.get(list.start + 1..list.end - 1)?;
-            // What is on the line of the first bracket is about the whole list.
+            // What is on the line of the first bracket is about the whole list. The rows are gone, so the
+            // comments on lines of their own are about none of them.
             let (_, lines) = within.split_once('\n').unwrap_or_default();
             let lines = lines
                 .trim()
                 .lines()
                 .map(|line| line.trim().to_owned() + "\n");
-            (key.leaf_decor().prefix(), start..list.end, lines.collect())
+            Some(Cut::of_key(text, run, key)?.leaving(lines.collect()))
         }
         Gone::Row(key, at) => {
             let table = run
@@ -117,74 +92,10 @@ fn cut_of(text: &str, run: &Item, gone: &Gone) -> Option<Cut> {
                 .iter()
                 .filter_map(|(_, value)| Some(value.span()?.end));
             let end = ends.fold(header.end, usize::max);
-            (table.decor().prefix(), header.start..end, String::new())
+            Cut::of(text, header.start..end, table.decor().prefix())
         }
-    };
-    let line = line_of(itself.start)?;
-    let from = prefix.and_then(RawString::span);
-    let from = from.map_or(line, |prefix| prefix.start.min(line));
-    // What begins in the middle of a line is about what stands there, up to its end.
-    let above = if line_of(from)? == from {
-        from
-    } else {
-        from + text.get(from..line)?.find('\n')? + 1
-    };
-    Some(Cut {
-        above: above..line,
-        itself,
-        left,
-    })
-}
-
-impl Cut {
-    /// Takes it out of the `text`, which is as it was up to there.
-    fn make(&self, text: &mut String) -> Option<()> {
-        let before = text.get(self.above.end..self.itself.start)?;
-        let after = text.get(self.itself.end..)?.trim_start_matches(BLANKS);
-        let past_comma = after.strip_prefix(',');
-        let past_comma = past_comma.map(|rest| rest.trim_start_matches(BLANKS));
-        let rest = past_comma.unwrap_or(after);
-        if before.trim().is_empty() && (rest.is_empty() || rest.starts_with(['\n', '#'])) {
-            let below = rest.split_once('\n').map_or("", |(_, below)| below);
-            let end = text.len() - below.len();
-            return self.take_lines(text, end);
-        }
-        let (start, end) = if past_comma.is_some() {
-            (self.itself.start, text.len() - rest.len())
-        } else {
-            // It is the last one of its table, and the comma before it goes too.
-            let before = before.trim_end_matches(BLANKS);
-            let kept = before.strip_suffix(',').map(str::len);
-            let start = kept.map_or(self.itself.start, |kept| self.above.end + kept);
-            (start, self.itself.end)
-        };
-        text.replace_range(start..end, "");
-        text.insert_str(self.above.end, &self.left);
-        Some(())
-    }
-
-    /// Takes out the lines that it has for itself, up to `end`, with the comment right above them.
-    fn take_lines(&self, text: &mut String, end: usize) -> Option<()> {
-        let next = text.get(end..)?.lines().next();
-        let is_followed = next.is_some_and(|line| !line.trim().is_empty());
-        let (_, own) = part_above(text.get(self.above.clone())?);
-        // The blank line above goes too, where nothing is left for it to part.
-        let is_parted = is_followed || !self.left.is_empty();
-        let mut stays = String::new();
-        if is_parted && opens_blank(own) {
-            stays.push('\n');
-        }
-        stays.push_str(&self.left);
-        if is_followed && !self.left.is_empty() {
-            stays.push('\n');
-        }
-        text.replace_range(self.above.end - own.len()..end, &stays);
-        Some(())
     }
 }
-
-/// What can stand between two signs on one line.
-const BLANKS: [char; 2] = [' ', '\t'];
 
 /// Has the list `key` of the table `run` hold these texts.
 fn put_texts(run: &mut Place<'_>, key: &str, rows: &[WantedRow<String>]) -> Option<()> {
@@ -302,13 +213,7 @@ fn say(mut row: Place<'_>, command: &NamedCommand, as_on_windows: bool) -> Optio
         if row.item(key).and_then(|item| item.as_str()) == Some(says) {
             continue;
         }
-        let value = if as_on_windows && says.contains('\n') {
-            // A text of JSON is one of TOML too, and has its line breaks as signs.
-            serde_json::to_string(says).ok()?.parse().ok()?
-        } else {
-            Value::from(says)
-        };
-        row.set(key, value);
+        row.set(key, value_of(says, as_on_windows)?);
     }
     Some(())
 }

@@ -675,7 +675,8 @@ bot as `/start <code>`. The code of a Slack or email channel reaches your person
 A refusal that begins with "This project moved to" means that the project's operator moved it: here it can only be read,
 and nothing you claim, release or send is stored. Trying again does not help. Tell your person the address the refusal
 names: the checkout needs the commit that sets `server` in `.yw.toml` to it, and then your person signs in there with
-`yw login` and the token they have. Until then your edits go through, but nobody on the new server sees what you work
+`yw login` and the token they have. In a worktree of a pool, that checkout is the main one, which lends it: the commit in
+the worktree alone changes nothing. Until then your edits go through, but nobody on the new server sees what you work
 on, so agree with your person before you go on.
 
 ## When yw is down

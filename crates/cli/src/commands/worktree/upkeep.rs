@@ -131,7 +131,7 @@ async fn server_holds(
     upkept: &mut Upkept,
 ) -> Result<Option<ServerHolds>, Failure> {
     let local = "Only the worktrees released on this machine count as free.";
-    let connection = match ctx.connect().await {
+    let connection = match ctx.connect_to(pool.checkout()).await {
         Ok(connection) => connection,
         Err(failure) if failure.kind == Kind::Unreachable => {
             ctx.printer.warn(&format!("{} {local}", failure.message));

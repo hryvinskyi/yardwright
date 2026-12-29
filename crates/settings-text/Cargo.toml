@@ -1,0 +1,19 @@
+[package]
+name = "yw-settings-text"
+description = "The text of yw's settings files, changed with everything else in it kept"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = "1.0.230"
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+toml_edit = "0.25.22"
