@@ -34,6 +34,7 @@ contract!(
     a_run_is_found_by_each_item_it_works_on_the_last_started_first,
     a_run_naming_a_missing_member_or_item_fails_the_commit,
     steps_are_read_a_page_at_a_time_from_either_end_and_a_helpers_apart,
+    steps_of_one_session_are_read_apart_and_those_of_no_told_one_are_of_the_first,
     steps_past_their_date_go_a_few_runs_at_a_time_and_their_runs_stay,
     what_only_a_member_may_read_of_their_runs_goes_and_no_other_members,
     what_is_said_to_a_run_is_kept_whole_and_replaced_whole,
@@ -305,15 +306,73 @@ async fn steps_are_read_a_page_at_a_time_from_either_end_and_a_helpers_apart(
         (&helper, StepPage::Last, [3, 4]),
         (&helper, StepPage::Before(4), [2, 3]),
     ] {
-        let read = tx.run_steps(A, &run.run, whose, page, 2).await.unwrap();
+        let read = tx
+            .run_steps(A, &run.run, whose, None, page, 2)
+            .await
+            .unwrap();
         let expected = numbers.map(|seq| steps[usize::try_from(seq - 1).unwrap()].clone());
         assert_eq!(read, expected, "{whose:?} {page:?}");
     }
-    let words = tx.run_helper_words(A, &run.run).await.unwrap();
+    let words = tx.run_helper_words(A, &run.run, None).await.unwrap();
     let said = steps.iter().filter_map(|step| HelperWord::of(&step.body));
     assert_eq!(words, said.collect::<Vec<_>>());
     let kept = tx.reported_run(A, &run.run).await.unwrap().unwrap();
     assert!(!kept.steps.removed);
+}
+
+async fn steps_of_one_session_are_read_apart_and_those_of_no_told_one_are_of_the_first(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let number = |number| SessionNumber::new(number).unwrap();
+    let of = |session, step| RunStep {
+        session: Some(number(session)),
+        ..step
+    };
+    let started = |helper: &str| RunStepBody::HelperStarted {
+        helper: StepId::parse(helper).unwrap(),
+        call: None,
+        role: StepLine::parse("Explore").unwrap(),
+        title: StepLine::parse("Read the bill").unwrap(),
+        task: StepText::of("Read it all"),
+    };
+    let steps = [
+        said(1, None),
+        step(2, None, started("h-1")),
+        of(2, said(3, None)),
+        of(2, step(4, None, started("h-2"))),
+        said(5, Some("h-1")),
+        of(1, said(6, None)),
+        of(2, said(7, None)),
+        of(2, said(8, Some("h-1"))),
+        of(2, said(9, None)),
+    ];
+    let run = over("r-1", &[FIRST], 10);
+    save_steps(&store, &run, &steps).await;
+    let mut tx = store.read().await.unwrap();
+    let helper = StepsOf::Helper(StepId::parse("h-1").unwrap());
+    for (session, whose, page, numbers) in [
+        (1, &StepsOf::Agent, StepPage::Last, vec![2, 6]),
+        (2, &StepsOf::Agent, StepPage::Before(9), vec![4, 7]),
+        (2, &StepsOf::Agent, StepPage::After(0), vec![3, 4]),
+        (1, &helper, StepPage::Last, vec![2, 5]),
+        (3, &StepsOf::Agent, StepPage::Last, vec![]),
+    ] {
+        let read = tx
+            .run_steps(A, &run.run, whose, Some(number(session)), page, 2)
+            .await
+            .unwrap();
+        let read: Vec<u64> = read.iter().map(|step| step.seq).collect();
+        assert_eq!(read, numbers, "{session} {whose:?} {page:?}");
+    }
+    for (session, helper) in [(1, "h-1"), (2, "h-2")] {
+        let words = tx
+            .run_helper_words(A, &run.run, Some(number(session)))
+            .await
+            .unwrap();
+        let named: Vec<&str> = words.iter().map(|word| word.helper.as_str()).collect();
+        assert_eq!(named, [helper], "{session}");
+    }
 }
 
 fn words(text: &str, said_at: OffsetDateTime, stand: WordsStand) -> KeptWords {

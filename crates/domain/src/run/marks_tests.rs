@@ -1,7 +1,9 @@
 //! What its member keeps of a run, against where the run stands.
 
+use std::collections::BTreeMap;
+
 use super::agents::{AgentProgramName, RunAgent};
-use super::marks::{MarksChange, MarksRefused, RunMarks, RunName, RunNote, SessionNaming};
+use super::marks::{MarksChange, MarksRefused, RunMarks, RunName, RunNote};
 use super::sessions::{RunSession, SessionNumber};
 use super::turn::{RunStands, RunTurn};
 use super::*;
@@ -52,8 +54,8 @@ const fn turn(stands: RunStands, seq: u64) -> RunTurn {
     RunTurn { stands, seq }
 }
 
-/// The sessions of a run that had two.
-fn two_sessions() -> RunSessions {
+/// The sessions of a run that had `count` of them.
+fn sessions(count: u32) -> RunSessions {
     let session = |number| RunSession {
         number: SessionNumber::new(number).unwrap(),
         agents: None,
@@ -66,26 +68,27 @@ fn two_sessions() -> RunSessions {
         context: None,
         shortened: 0,
     };
-    RunSessions::new(SessionNumber::FIRST, vec![session(1), session(2)]).unwrap()
+    RunSessions::new(SessionNumber::FIRST, (1..=count).map(session).collect()).unwrap()
 }
 
-/// The change that calls the session `number` by this name, or by none.
-fn naming(number: u32, name: Option<&str>) -> MarksChange {
+/// The change that calls each session of these numbers by the name beside it, or by none.
+fn naming<const N: usize>(names: [(u32, Option<&str>); N]) -> MarksChange {
+    let named = names.map(|(number, name)| {
+        let name = name.map(|name| RunName::parse(name).unwrap());
+        (SessionNumber::new(number).unwrap(), name)
+    });
     MarksChange {
-        session_name: Some(SessionNaming {
-            number: SessionNumber::new(number).unwrap(),
-            name: name.map(|name| RunName::parse(name).unwrap()),
-        }),
+        session_names: BTreeMap::from(named),
         ..MarksChange::default()
     }
 }
 
 /// The marks of a member who called the second session of their run so.
 fn second_called(name: &str) -> RunMarks {
-    let sessions = two_sessions();
+    let sessions = sessions(2);
     RunMarks::default()
         .changed(
-            naming(2, Some(name)),
+            naming([(2, Some(name))]),
             turn(RunStands::Works, 0),
             Some(&sessions),
         )
@@ -259,7 +262,7 @@ fn a_name_is_one_line_that_shows_whole() {
 
 #[test]
 fn a_session_the_run_names_has_the_name_its_member_gives_it_until_they_take_it_back() {
-    let sessions = two_sessions();
+    let sessions = sessions(2);
     let works = turn(RunStands::Works, 0);
     let named = second_called("Another try");
     assert_eq!(
@@ -268,27 +271,40 @@ fn a_session_the_run_names_has_the_name_its_member_gives_it_until_they_take_it_b
     );
     let first_too = named
         .clone()
-        .changed(naming(1, Some("First try")), works, Some(&sessions))
+        .changed(naming([(1, Some("First try"))]), works, Some(&sessions))
         .unwrap();
     assert_eq!(
         on_the_wire(&first_too.session_names),
         serde_json::json!({ "1": "First try", "2": "Another try" })
     );
+    let both = naming([(1, None), (2, Some("Last try"))]);
+    let at_once = first_too.changed(both, works, Some(&sessions)).unwrap();
+    assert_eq!(at_once, second_called("Last try"));
 
     for known in [Some(&sessions), None] {
         let marks = named.clone();
-        let bare = marks.changed(naming(2, None), works, known).unwrap();
+        let bare = marks.changed(naming([(2, None)]), works, known).unwrap();
         assert_eq!(bare, RunMarks::default());
-        let again = bare.changed(naming(2, None), works, known);
+        let again = bare.changed(naming([(2, None)]), works, known);
         assert_eq!(again, Ok(RunMarks::default()), "there is none any more");
     }
 
-    for (number, known) in [(3, Some(&sessions)), (1, None)] {
-        let refused = named
-            .clone()
-            .changed(naming(number, Some("Lost")), works, known);
-        assert_eq!(refused, Err(MarksRefused::UnknownSession), "{number}");
+    let with_an_unknown_one = naming([(1, Some("First try")), (3, Some("Lost"))]);
+    for (change, known) in [
+        (with_an_unknown_one, Some(&sessions)),
+        (naming([(1, Some("First try"))]), None),
+    ] {
+        let refused = named.clone().changed(change, works, known);
+        assert_eq!(refused, Err(MarksRefused::UnknownSession), "{known:?}");
     }
+}
+
+#[test]
+fn only_the_names_of_sessions_that_the_run_tells_of_are_shown() {
+    let named = second_called("Another try");
+    let shown = |count| on_the_wire(&named.session_names.shown_with(&sessions(count)));
+    assert_eq!(shown(1), serde_json::json!({}));
+    assert_eq!(shown(2), serde_json::json!({ "2": "Another try" }));
 }
 
 #[test]

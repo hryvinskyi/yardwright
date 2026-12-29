@@ -8,7 +8,7 @@ use yw_app::use_cases::MarkedRun;
 use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::run::listener::RunMachine;
-use yw_domain::run::marks::{RunName, RunNote};
+use yw_domain::run::marks::{RunName, RunNote, SessionNames};
 use yw_domain::run::pipeline::PipelinePlace;
 use yw_domain::run::sessions::RunSessions;
 use yw_domain::run::spending::RunSpending;
@@ -206,6 +206,8 @@ pub(super) struct RunView {
     spending: Option<RunSpending>,
     /// Its sessions, and which one it works in; only its own member is told.
     sessions: Option<RunSessions>,
+    /// The names its member gave to those sessions, by their numbers; only they are told.
+    session_names: Option<SessionNames>,
     /// The story of the change it published; only its own member is told one that is not shared.
     story: Option<StoryView>,
     /// When it was first reported.
@@ -237,6 +239,8 @@ pub(super) fn shown(
             machine: named.run.report.machine.clone(),
             spending: named.run.report.spending,
             sessions: named.run.report.sessions.clone(),
+            session_names: (named.run.report.sessions.as_ref())
+                .map(|sessions| marks.session_names.shown_with(sessions)),
             story: (named.run.report.story.as_ref())
                 .map(|story| StoryView::of(story, &named.run.run, &named.pictures, links)),
             started_at: moment(named.run.started_at, now),

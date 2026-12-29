@@ -856,11 +856,13 @@ impl TestServer {
             let after = StepPage::After(steps.last().map_or(0, |step| step.seq));
             let page = self
                 .runtime
-                .block_on(
-                    self.app
-                        .run_steps
-                        .read(&who.actor, key.clone(), &StepsOf::Agent, after),
-                )
+                .block_on(self.app.run_steps.read(
+                    &who.actor,
+                    key.clone(),
+                    &StepsOf::Agent,
+                    None,
+                    after,
+                ))
                 .map_err(failed("the steps are read"))?
                 .steps;
             if page.is_empty() {

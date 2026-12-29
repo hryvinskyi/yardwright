@@ -14,13 +14,15 @@ use crate::codec::{Fields, from_name, int, json, nanos};
 
 const STEPS: &str = "run_steps";
 
-/// The statement that reads a page of a run's steps from one end.
+/// The statement that reads a page of a run's steps from one end, those of the session `?7` or of all. A
+/// step without a session is of the first one.
 macro_rules! step_page {
     ($order:literal) => {
         concat!(
             "SELECT seq, at, agent, session, body FROM run_steps \
              WHERE project_id = ?1 AND run = ?2 \
              AND CASE WHEN ?3 IS NULL THEN agent IS NULL ELSE agent = ?3 OR helper = ?3 END \
+             AND (?7 IS NULL OR COALESCE(session, 1) = ?7) \
              AND seq > ?4 AND (?5 IS NULL OR seq < ?5) \
              ORDER BY seq ",
             $order,
@@ -97,6 +99,7 @@ impl RunStepRows for SqliteTx {
         project: ProjectId,
         run: &RunKey,
         whose: &StepsOf,
+        session: Option<SessionNumber>,
         page: StepPage,
         most: u32,
     ) -> StoreResult<Vec<RunStep>> {
@@ -118,7 +121,8 @@ impl RunStepRows for SqliteTx {
         .bind(helper)
         .bind(after)
         .bind(before)
-        .bind(i64::from(most));
+        .bind(i64::from(most))
+        .bind(session.map(|number| i64::from(number.get())));
         let mut steps = self
             .all(statement)
             .await?
@@ -133,14 +137,18 @@ impl RunStepRows for SqliteTx {
         &mut self,
         project: ProjectId,
         run: &RunKey,
+        session: Option<SessionNumber>,
     ) -> StoreResult<Vec<HelperWord>> {
+        // The primary key gives the same order, and SQLite would walk every step of the run by it.
         let statement = sqlx::query(
             "SELECT helper, body ->> '$.role' AS role, body ->> '$.title' AS title, \
-             body ->> '$.state' AS state FROM run_steps \
-             WHERE project_id = ?1 AND run = ?2 AND helper IS NOT NULL ORDER BY seq",
+             body ->> '$.state' AS state FROM run_steps INDEXED BY run_steps_of_helpers \
+             WHERE project_id = ?1 AND run = ?2 AND helper IS NOT NULL \
+             AND (?3 IS NULL OR COALESCE(session, 1) = ?3) ORDER BY seq",
         )
         .bind(int(project.get())?)
-        .bind(run.as_str());
+        .bind(run.as_str())
+        .bind(session.map(|number| i64::from(number.get())));
         self.all(statement).await?.iter().map(helper_word).collect()
     }
 }

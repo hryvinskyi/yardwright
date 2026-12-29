@@ -81,8 +81,12 @@ impl RunMarking {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use yw_domain::handle::Handle;
+    use yw_domain::run::agents::{AgentProgramName, RunAgent};
     use yw_domain::run::marks::{RunName, RunNote, SessionNames};
+    use yw_domain::run::sessions::{RunSessions, SessionNumber};
     use yw_domain::run::{RunItem, RunItems, RunReport, RunStanding, RunState};
 
     use super::*;
@@ -93,9 +97,14 @@ mod tests {
         RunKey::parse("r-0123456789ab").unwrap()
     }
 
-    /// Bob's run is over.
+    /// Bob's run is over; it had one session.
     async fn run_over() -> Env {
         let env = Env::new().await;
+        let agent = RunAgent {
+            program: AgentProgramName::parse("some-agent").unwrap(),
+            model: None,
+            effort: None,
+        };
         let report = RunReport {
             seq: 3,
             standing: RunStanding {
@@ -114,7 +123,7 @@ mod tests {
             spending: None,
             story: None,
             pipeline: None,
-            sessions: None,
+            sessions: Some(RunSessions::begun(None, agent, env.deps.clock.now())),
         };
         let runs = ReportedRuns::new(&env.deps);
         runs.report(&env.bob.actor, key(), report).await.unwrap();
@@ -131,6 +140,10 @@ mod tests {
     fn named() -> MarksChange {
         MarksChange {
             name: Some(Some(RunName::parse("Half up").unwrap())),
+            session_names: BTreeMap::from([(
+                SessionNumber::FIRST,
+                Some(RunName::parse("The rounding").unwrap()),
+            )]),
             note: Some(Some(RunNote::parse("Ask about the fee.").unwrap())),
             archived: Some(true),
             ..MarksChange::default()
@@ -153,7 +166,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_notes_of_a_removed_member_go_and_the_names_everybody_read_stay() {
+    async fn the_notes_and_session_names_of_a_removed_member_go_and_the_names_everybody_read_stay()
+    {
         let env = run_over().await;
         let marking = RunMarking::new(&env.deps);
         let bob = &env.bob.actor;
@@ -161,7 +175,7 @@ mod tests {
         marking.see(bob, key(), 3).await.unwrap();
         let whole = RunMarks {
             name: Some(RunName::parse("Half up").unwrap()),
-            session_names: SessionNames::default(),
+            session_names: serde_json::from_str(r#"{"1":"The rounding"}"#).unwrap(),
             note: Some(RunNote::parse("Ask about the fee.").unwrap()),
             pinned: false,
             archived_seq: Some(3),
@@ -174,6 +188,7 @@ mod tests {
             .unwrap();
         let left = RunMarks {
             note: None,
+            session_names: SessionNames::default(),
             ..whole
         };
         assert_eq!(kept(&env).await, Some(left));
