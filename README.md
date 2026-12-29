@@ -1346,9 +1346,10 @@ explicitly in each role you want it to take. Automatic selection never picks you
 
 Every command takes `--json` to print its answer as JSON. A command you run gives each sending of a request 5 seconds
 to connect and 20 seconds in all, so a request sent once more may take up to 40 seconds. It sends once more a read
-(`GET`) whose connection timed out opening or was reset, and, only when its connection timed out opening so that nothing
-reached the server, the changes that *Retries* in [docs/api.md](docs/api.md#conventions) lists. Nothing else is sent
-again. The hooks, `yw sync`, `yw mcp` and the checks git's hooks run (`yw check --push`, `yw check --git-range`) keep
+(`GET`) and what makes an item, a hold, a note, a conversation or a message, when the connection timed out opening or was
+reset or the server's store was busy; the server makes such a thing once however often it is sent. The changes that
+*Retries* in [docs/api.md](docs/api.md#conventions) lists it sends once more too, but not after a reset. Nothing else is
+sent again. The hooks, `yw sync`, `yw mcp` and the checks git's hooks run (`yw check --push`, `yw check --git-range`) keep
 their limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in all) and send nothing again.
 
 ```sh

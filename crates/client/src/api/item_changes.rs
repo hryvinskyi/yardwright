@@ -9,7 +9,8 @@ use time::OffsetDateTime;
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::{FileId, HoldId, ItemId, NoteId};
 use yw_domain::item::{
-    Environment, FieldChange, LinkKind, Priority, QaResult, SendingKey, Severity, Stage, Title,
+    Environment, FieldChange, LinkKind, Priority, QaResult, Reaches, SendingKey, Severity, Stage,
+    Title,
 };
 use yw_domain::label::LabelName;
 use yw_domain::repo::RepoId;
@@ -132,6 +133,16 @@ pub struct HoldRequest {
     pub key: Option<SendingKey>,
 }
 
+impl HoldRequest {
+    /// Whether the item is to wait until another is done, which is recorded as a dependency.
+    pub(crate) fn is_dependency(&self) -> bool {
+        match &self.until {
+            HoldUntil::UntilItem { reaches, .. } => Reaches::parse(reaches) == Ok(Reaches::Done),
+            HoldUntil::UntilCommit { .. } | HoldUntil::NeedsPerson {} => false,
+        }
+    }
+}
+
 /// What a hold asked for waits for, tagged by `kind`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -173,6 +184,19 @@ pub enum HoldRecorded {
         /// The change of the work graph.
         dependency: Box<DependencyChange>,
     },
+}
+
+impl HoldRecorded {
+    /// The same answer to a call that may have been sent twice: the hold is the one it made.
+    pub(crate) fn by_this_call(self) -> Self {
+        match self {
+            Self::Hold { hold, .. } => Self::Hold {
+                hold,
+                existing: false,
+            },
+            Self::Dependency { .. } => self,
+        }
+    }
 }
 
 /// The answer of lifting a hold.

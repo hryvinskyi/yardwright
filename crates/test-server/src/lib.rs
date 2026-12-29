@@ -30,7 +30,7 @@ mod browser;
 mod programs;
 
 use std::collections::BTreeSet;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicI64, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -1140,10 +1140,7 @@ pub fn unreachable() -> Setup<String> {
 /// # Errors
 /// When no port can be bound, or `target` is no `http://<address>` URL.
 pub fn resetting_first_connection(target: &str) -> Setup<String> {
-    let upstream: SocketAddr = target
-        .strip_prefix("http://")
-        .and_then(|address| address.parse().ok())
-        .ok_or_else(|| SetupError(format!("{target} is not http://<address>")))?;
+    let upstream = address_of(target)?;
     let listener = TcpListener::bind("127.0.0.1:0").map_err(failed("an ephemeral port"))?;
     let address = listener.local_addr().map_err(failed("the bound address"))?;
     std::thread::spawn(move || {
@@ -1160,6 +1157,63 @@ pub fn resetting_first_connection(target: &str) -> Setup<String> {
         }
     });
     Ok(format!("http://{address}"))
+}
+
+/// A server in front of `target` that passes the first request it gets on and, once the answer starts to
+/// arrive, resets the connection in place of passing that back. Every later connection it passes through
+/// unchanged. Answers its base URL; it listens until the process ends.
+///
+/// # Errors
+/// When no port can be bound, or `target` is no `http://<address>` URL.
+pub fn losing_first_answer(target: &str) -> Setup<String> {
+    let upstream = address_of(target)?;
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(failed("an ephemeral port"))?;
+    let address = listener.local_addr().map_err(failed("the bound address"))?;
+    std::thread::spawn(move || {
+        let mut incoming = listener.incoming();
+        if let Some(Ok(first)) = incoming.next() {
+            let _ = lose_the_answer(&first, upstream);
+        }
+        for client in incoming.flatten() {
+            std::thread::spawn(move || pass_through(client, upstream));
+        }
+    });
+    Ok(format!("http://{address}"))
+}
+
+/// Passes the request of `client` on and waits for its answer. The request is looked at and never taken
+/// out of the socket's buffer, so that closing the socket resets the connection.
+fn lose_the_answer(client: &std::net::TcpStream, upstream: SocketAddr) -> io::Result<()> {
+    let mut request = vec![0_u8; 64 * 1024];
+    let mut came = 0;
+    while !is_whole(request.get(..came).unwrap_or_default()) {
+        std::thread::sleep(StdDuration::from_millis(5));
+        came = client.peek(&mut request)?;
+    }
+    let mut server = std::net::TcpStream::connect(upstream)?;
+    server.write_all(request.get(..came).unwrap_or_default())?;
+    server.read_exact(&mut [0_u8; 1])
+}
+
+/// Whether these bytes are a request with everything its head says is in the body.
+fn is_whole(request: &[u8]) -> bool {
+    let request = String::from_utf8_lossy(request);
+    let Some((head, body)) = request.split_once("\r\n\r\n") else {
+        return false;
+    };
+    let length = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("content-length")
+            .then(|| value.trim().parse().ok())?
+    });
+    body.len() >= length.unwrap_or(0)
+}
+
+fn address_of(target: &str) -> Setup<SocketAddr> {
+    target
+        .strip_prefix("http://")
+        .and_then(|address| address.parse().ok())
+        .ok_or_else(|| SetupError(format!("{target} is not http://<address>")))
 }
 
 /// Copies the bytes of `client` to `upstream` and back until either side closes.

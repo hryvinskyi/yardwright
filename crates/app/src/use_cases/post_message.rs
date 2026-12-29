@@ -2,17 +2,21 @@
 
 use std::sync::Arc;
 
+use time::OffsetDateTime;
+
 use yw_domain::event::{EventKind, MessagePosted};
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{MessageId, ThreadId};
+use yw_domain::item::SendingKey;
 use yw_domain::message::{Author, Body, Importance, SessionLabel};
+use yw_domain::settings::ProjectSettings;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{NamedMessage, Names};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
-use crate::records::MessageRecord;
+use crate::records::{MessageRecord, SourceKey, ThreadRecord};
 use crate::use_cases::no_session::{NoSessionAtWork, no_session_at_work};
 use crate::use_cases::readable::readable_thread;
 use crate::use_cases::writing::write_message;
@@ -44,6 +48,8 @@ pub struct PostedMessage {
     /// ordered by handle; nobody in a thread addressed to the whole project. The message is posted
     /// all the same and waits for their next session.
     pub no_session_at_work: Vec<NoSessionAtWork>,
+    /// Whether an earlier sending under the same key posted the message already.
+    pub existing: bool,
 }
 
 /// Posts a message to a thread the caller may read: its author, its recipients, or anyone in the
@@ -81,10 +87,41 @@ impl PostMessage {
         actor: &Actor,
         input: PostMessageInput,
     ) -> Result<PostedMessage, AppError> {
+        self.post(actor, input, None).await
+    }
+
+    /// Posts the message under a key of the sending, which its author gives to each message they send
+    /// to the thread: the same key sent again, after an answer that was lost, answers the message it
+    /// posted and changes nothing, whatever else is asked.
+    ///
+    /// # Errors
+    /// As [`PostMessage::execute`].
+    pub async fn execute_sent(
+        &self,
+        actor: &Actor,
+        input: PostMessageInput,
+        key: &SendingKey,
+    ) -> Result<PostedMessage, AppError> {
+        self.post(actor, input, Some(key)).await
+    }
+
+    async fn post(
+        &self,
+        actor: &Actor,
+        input: PostMessageInput,
+        key: Option<&SendingKey>,
+    ) -> Result<PostedMessage, AppError> {
         actor.require_person()?;
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let thread = readable_thread(&mut work, actor, input.thread).await?;
+        let settings = work.project_settings(&self.hot_rules).await?;
+        let key = key.map(|key| SourceKey::of_reply(actor.member, thread.id, key));
+        if let Some(key) = &key
+            && let Some(message) = work.message_by_source_key(actor.project, key).await?
+        {
+            return answered(&mut work, &thread, message, &settings, now, true).await;
+        }
         let message = MessageRecord {
             id: MessageId(self.ids.next()),
             thread: thread.id,
@@ -95,7 +132,6 @@ impl PostMessage {
             ack_required: input.ack_required,
             created_at: now,
         };
-        let settings = work.project_settings(&self.hot_rules).await?;
         write_message(&mut work, &message, settings.raised_per_hour(), now).await?;
         work.record(
             now,
@@ -106,16 +142,33 @@ impl PostMessage {
             }),
         )
         .await?;
-        let names = Names::load(&mut work).await?;
-        let no_session_at_work =
-            no_session_at_work(&mut work, &thread, &message, &settings, &names, now).await?;
-        let posted = PostedMessage {
-            message: names.message(message)?,
-            no_session_at_work,
-        };
+        if let Some(key) = &key {
+            work.set_message_source_key(actor.project, message.id, key)
+                .await?;
+        }
+        let posted = answered(&mut work, &thread, message, &settings, now, false).await?;
         work.commit(&*self.notifier).await?;
         Ok(posted)
     }
+}
+
+/// What the author of `message` is answered of it.
+async fn answered(
+    work: &mut Work,
+    thread: &ThreadRecord,
+    message: MessageRecord,
+    settings: &ProjectSettings,
+    now: OffsetDateTime,
+    existing: bool,
+) -> Result<PostedMessage, AppError> {
+    let names = Names::load(work).await?;
+    let no_session_at_work =
+        no_session_at_work(work, thread, &message, settings, &names, now).await?;
+    Ok(PostedMessage {
+        message: names.message(message)?,
+        no_session_at_work,
+        existing,
+    })
 }
 
 #[cfg(test)]

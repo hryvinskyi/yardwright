@@ -555,6 +555,7 @@ POST /v1/threads/read item
 POST /v1/threads/{id}/messages ack_required
 POST /v1/threads/{id}/messages body
 POST /v1/threads/{id}/messages importance
+POST /v1/threads/{id}/messages key
 POST /v1/threads/{id}/messages label
 POST /v1/tracker/comments body
 POST /v1/tracker/comments key
@@ -1980,6 +1981,7 @@ threads::InboxAnswer.threads[]: views::ThreadSummaryView
 threads::InboxAnswer.unacked[]: views::UnackedView (may be absent)
 threads::InboxAnswer.unread_conversations: views::UnreadConversationsView
 threads::MarkedAnswer.newly_read
+threads::PostedAnswer.existing
 threads::PostedAnswer.message: views::MessageView
 threads::PostedAnswer.no_session_at_work[]: views::NoSessionAtWorkView
 threads::StartedAnswer.existing
@@ -2064,6 +2066,7 @@ tree_files::TreeFiles.names[]
 tree_files::TreeFiles.whole
 version::VersionAnswer.latest_client (may be null)
 version::VersionAnswer.min_client (may be null)
+version::VersionAnswer.sending_keys
 version::VersionAnswer.server
 views::AckView.at
 views::AckView.member

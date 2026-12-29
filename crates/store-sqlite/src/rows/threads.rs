@@ -259,6 +259,40 @@ impl ThreadRows for SqliteTx {
         Ok(())
     }
 
+    async fn message_by_source_key(
+        &mut self,
+        project: ProjectId,
+        key: &SourceKey,
+    ) -> StoreResult<Option<MessageRecord>> {
+        let statement = sqlx::query(concat!(
+            "SELECT ",
+            message_columns!(),
+            " FROM messages m WHERE m.project_id = ?1 AND m.source_key = ?2"
+        ))
+        .bind(int(project.get())?)
+        .bind(key.as_str().to_owned());
+        self.optional(statement)
+            .await?
+            .as_ref()
+            .map(message)
+            .transpose()
+    }
+
+    async fn set_message_source_key(
+        &mut self,
+        project: ProjectId,
+        message: MessageId,
+        key: &SourceKey,
+    ) -> StoreResult<()> {
+        let statement =
+            sqlx::query("UPDATE messages SET source_key = ?3 WHERE project_id = ?1 AND id = ?2")
+                .bind(int(project.get())?)
+                .bind(int(message.get())?)
+                .bind(key.as_str().to_owned());
+        self.run(statement).await?;
+        Ok(())
+    }
+
     async fn message(
         &mut self,
         project: ProjectId,

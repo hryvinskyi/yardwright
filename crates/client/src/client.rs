@@ -3,12 +3,13 @@
 //!
 //! Every request carries the member's bearer token and `User-Agent: yw/<version>`, connects
 //! within 2 s and is answered within 5 s unless [`ClientOptions`] say otherwise, each sending with
-//! limits of its own. Only what the options allow is sent once more: a `GET`, or a request whose
-//! repeat changes nothing the first did not, when its connection could not be opened in time and
-//! so nothing was sent; and a `GET`, or a change that names itself by a key, also when its
-//! connection was reset, since only those are answered the same however often the server saw them. A caller decides what any other failure means
-//! for it. The event stream is the one long-lived request; it has no total limit, notices a silent
-//! connection by its read limit, and reconnects where it left off.
+//! limits of its own. Only what the options allow is sent once more: a `GET`, something new, or a
+//! request whose repeat changes nothing the first did not, when its connection could not be opened in
+//! time or the store was busy and so nothing was changed; and a `GET`, or what names itself by a key,
+//! also when its connection was reset, since only those are answered the same however often the server
+//! saw them. A caller decides what any other failure means for it. The event stream is the one
+//! long-lived request; it has no total limit, notices a silent connection by its read limit, and
+//! reconnects where it left off.
 //!
 //! This file holds how a request is sent and answered; the routes of one subject stand in a file of
 //! their own.
@@ -43,11 +44,13 @@ use std::time::Duration;
 
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderValue};
 use reqwest::{Method, RequestBuilder};
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use yw_domain::ids::SessionId;
+use yw_domain::item::SendingKey;
 
 use crate::api::Versions;
 use crate::error::{ClientError, Response, decode};
@@ -56,7 +59,7 @@ use crate::token::Token;
 use time::OffsetDateTime;
 
 pub use event_stream::Followed;
-use repeat::{Repeat, lost, sends_again};
+use repeat::{Again, Repeat, again, lost};
 
 /// The `User-Agent` of every request.
 pub const USER_AGENT: &str = concat!("yw/", env!("CARGO_PKG_VERSION"));
@@ -75,9 +78,9 @@ pub struct ClientOptions {
     pub stream_backoff: Duration,
     /// The longest wait before the event stream reconnects.
     pub stream_backoff_max: Duration,
-    /// Whether a request is sent once more: a `GET`, a change that names itself by a key, or a
-    /// route documented as one whose repeat changes nothing, when its connection could not be
-    /// opened in time or the server's store was busy; the first two also when their connection was
+    /// Whether a request is sent once more: a `GET`, something new, a change that names itself by a
+    /// key, or a route documented as one whose repeat changes nothing, when its connection could not be
+    /// opened in time or the server's store was busy; all but the last also when their connection was
     /// reset.
     pub sends_once_more: bool,
 }
@@ -139,6 +142,14 @@ pub struct Client {
 
 #[derive(Serialize, Deserialize)]
 struct Empty {}
+
+/// Something new with the key of its sending.
+#[derive(Serialize)]
+struct UnderKey<'a, B> {
+    key: &'a SendingKey,
+    #[serde(flatten)]
+    new: &'a B,
+}
 
 #[derive(Serialize)]
 struct DeliverBody {
@@ -257,6 +268,30 @@ impl Client {
         self.exchange(request, Repeat::Repeatable).await
     }
 
+    /// Has the server make something new, under a key of its own when it may be sent once more. Whatever
+    /// the answer says was there before was then made by the first of the two sendings.
+    async fn make<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        new: &impl Serialize,
+    ) -> Result<T, ClientError> {
+        let unnamed = self.request(Method::POST, path).json(new);
+        let mut bytes = [0; 32];
+        if !self.options.sends_once_more || SystemRandom::new().fill(&mut bytes).is_err() {
+            return self.send(unnamed).await;
+        }
+        let key = &SendingKey::from_bytes(bytes);
+        let named = self
+            .request(Method::POST, path)
+            .json(&UnderKey { key, new });
+        let made = self.exchange(named, Repeat::Made).await;
+        // A server that does not know the field refuses the body as a whole, and makes nothing.
+        if made.as_ref().is_err_and(ClientError::is_unread_body) {
+            return self.send(unnamed).await;
+        }
+        made
+    }
+
     async fn exchange<T: DeserializeOwned>(
         &self,
         request: RequestBuilder,
@@ -294,15 +329,33 @@ impl Client {
             None
         };
         let sent = self.attempt(request).await;
-        let again = lost(&sent).filter(|lost| sends_again(*lost, repeat));
-        match (again, spare) {
-            (Some(lost), Some(spare)) => {
-                tracing::debug!(?lost, "sending the request once more");
-                self.attempt(spare).await
+        let lost = lost(&sent);
+        if let (Some(lost), Some(spare)) = (lost, spare)
+            && match again(lost, repeat) {
+                Again::Yes => true,
+                Again::WithKeys => self.looks_at_keys().await,
+                Again::No => false,
             }
-            (Some(_), None) | (None, _) => sent,
+        {
+            tracing::debug!(?lost, "sending the request once more");
+            return self
+                .attempt(spare)
+                .await
+                .map_err(|error| self.failed(&error));
         }
-        .map_err(|error| self.failed(&error))
+        sent.map_err(|error| self.failed(&error))
+    }
+
+    /// Whether the server says that it looks at the key of whatever is made under one.
+    async fn looks_at_keys(&self) -> bool {
+        let Ok(request) = self.request(Method::GET, "/v1/version").build() else {
+            return false;
+        };
+        let answer = self.attempt(request).await;
+        answer.is_ok_and(|answer| {
+            self.decoded::<Versions>(&answer)
+                .is_ok_and(|versions| versions.sending_keys)
+        })
     }
 
     /// One sending of `request`, its answer read whole.

@@ -36,10 +36,12 @@ members `alice` and `bob`.
   removed, or what a check of an item's work came to, so `GET /v1/items/{id}/history` serves it a page without these events
   and without the change of a parent in the others.
 - **Retries.** The `yw` command line, run by a person, gives each sending of a request 5 seconds to connect and 20
-  seconds in all, so a request sent once more may take up to 40 seconds. Two kinds of request are sent once more. A read
-  (`GET`) is, when its connection timed out opening or was reset, or when the answer is `503 store_busy`. The changes in
-  the list below are, only when the first sending changed nothing: the connection timed out opening, or the answer is
-  `503 store_busy`:
+  seconds in all, so a request sent once more may take up to 40 seconds. Three kinds of request are sent once more. A
+  read (`GET`) is, when its connection timed out opening or was reset, or when the answer is `503 store_busy`. So is
+  something new: an item without a reference, a hold, a note, a conversation and a message in one. `yw` gives each a
+  [`key`](#the-key-of-a-sending) of its own, and after a reset it first asks `GET /v1/version` whether the server has
+  `sending_keys`; to a server without them it sends nothing again. The changes in the list below are, only when the
+  first sending changed nothing: the connection timed out opening, or the answer is `503 store_busy`:
   - registering a session, applying the settings, and revoking a token;
   - acknowledging a message, following an item or ending that, and marking news as read;
   - creating an item named by a reference, narrowing a claim, moving an item's stage, recording what a check came to,
@@ -54,8 +56,8 @@ members `alice` and `bob`.
   says that a sending before this one made it, which may be the first one of the same command. A picture for the words to
   a run is sent in the same way: its `key` stands in the address, and `200` in place of `201` says that it was there.
 
-  Nothing else is sent again, and nothing else but a read is sent again after a reset, so that an answer never reports as
-  unchanged what a lost first sending changed. The program's hooks, its background sync, its tool server, the
+  Nothing else is sent again, and none of the changes in the list is sent again after a reset, so that an answer never
+  reports as unchanged what a lost first sending changed. The program's hooks, its background sync, its tool server, the
   reports and steps of its runs, and the checks git's hooks run send nothing again.
 - **Published names.** Names already published keep their `dibs` spelling: the fields `by_dibs`, `raised_by_dibs`,
   `from_dibs`, `unread_from_dibs`, `acked_by_dibs` and `escalations_by_dibs`; the value `"dibs"` as the `author` and
@@ -359,10 +361,11 @@ among its messages and `awaiting_ack` how many of them ask the caller for an ack
 `GET /v1/version`:
 
 ```json
-{ "server": "0.5.0", "min_client": "0.4.0", "latest_client": "0.5.0" }
+{ "server": "0.5.0", "min_client": "0.4.0", "latest_client": "0.5.0", "sending_keys": true }
 ```
 
-`min_client` and `latest_client` are `null` while the server does not set them. This route is never answered
+`min_client` and `latest_client` are `null` while the server does not set them. `sending_keys` says that everything a
+member makes takes [the key of its sending](#the-key-of-a-sending). This route is never answered
 `426`, so a client too old for the others still learns what to update to; `yw sync --update` reads it at most once a
 day.
 
@@ -950,12 +953,14 @@ is `agree`, `done`, `looking` or `thanks`. Anyone may react to any note, once wi
 
 #### The key of a sending
 
-A connection may break after the server made a change and before you read the answer. Give a new item, a hold, a note or
-a conversation a `key` in its body, and you can send it again without making it twice: `200` then answers what the first
-sending made, as it says now, with `existing: true` (`"created": false` for an item). A key is 1 to 64 lowercase letters,
-digits or dashes. Make a new one for each new thing: a key you gave before answers what you made under it, whatever else
-the body says. A key is yours alone, and for a hold or a note it counts within one item. `key` beside `source_key`,
-`import_key` or `run_note` is `invalid_request`.
+A connection may break after the server made a change and before you read the answer. Give a new item, a hold, a note, a
+conversation or a message in one a `key` in its body, and you can send it again without making it twice: `200` then
+answers what the first sending made, as it says now, with `existing: true` (`"created": false` for an item). A key is
+1 to 64 lowercase letters, digits or dashes. Make a new one for each new thing: a key you gave before answers what you
+made under it, whatever else the body says. A key is yours alone; for a hold or a note it counts within one item, and
+for a message within one conversation. A server that takes a `key` for all of these answers `"sending_keys": true` to
+`GET /v1/version`; one that leaves the field out may pass over the `key` of a message and post it twice. `key` beside
+`source_key`, `import_key` or `run_note` is `invalid_request`.
 
 #### Files of an item
 
@@ -2899,7 +2904,8 @@ revoke of their grant to the asker in the area stands.
 acknowledged carries `acks`, each recipient ordered by handle with when they acknowledged it (`null` while they have
 not). Reading does not mark it read. `POST /v1/threads/{id}/messages`, body
 `{ "label": "laptop/cli", "body": "…", "importance": "normal", "ack_required": false }` (the last two optional, as when
-starting a thread, and held to the same hourly limit), answers `201 { "message": message, "no_session_at_work": […] }`:
+starting a thread, and held to the same hourly limit) and a [`key`](#the-key-of-a-sending) if you want to be able to
+send it again, answers `201 { "message": message, "no_session_at_work": […], "existing": false }`:
 `no_session_at_work` as when starting a thread, over the members the reply reaches in a conversation addressed to
 members — its author and the members it names, but the caller — and empty in a conversation addressed to the whole
 project. `POST /v1/threads/{id}/read` answers `{ "newly_read": 2 }`.

@@ -173,19 +173,19 @@ impl ClientError {
     /// server that cannot read the body is [`ClientError::ServerTooOld`].
     #[must_use]
     pub(crate) fn of_newer_field(self, server: &str) -> Self {
-        match &self {
-            Self::Refused { code, .. } if code == "invalid_json" => Self::ServerTooOld {
+        if self.is_unread_body() {
+            Self::ServerTooOld {
                 server: server.to_owned(),
-            },
-            Self::Network { .. }
-            | Self::Timeout { .. }
-            | Self::Unauthorized { .. }
-            | Self::Outdated { .. }
-            | Self::Conflict { .. }
-            | Self::Refused { .. }
-            | Self::ServerTooOld { .. }
-            | Self::Unexpected { .. } => self,
+            }
+        } else {
+            self
         }
+    }
+
+    /// Whether the server could not read the body of the request, as one that does not know a field of
+    /// it cannot.
+    pub(crate) fn is_unread_body(&self) -> bool {
+        matches!(self, Self::Refused { code, .. } if code == "invalid_json")
     }
 
     /// A refusal the client makes itself when the server says nothing exists, such as a reference

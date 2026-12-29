@@ -4,7 +4,7 @@
 use std::fmt;
 
 use thiserror::Error;
-use yw_domain::ids::{ItemId, MemberId};
+use yw_domain::ids::{ItemId, MemberId, ThreadId};
 use yw_domain::item::{NoteOrigin, SendingKey};
 
 /// What the key of a note made of a comment on the tracker starts with.
@@ -14,9 +14,9 @@ const BOARD_VALUE: &str = "board-row:";
 /// What the key of something a member sent by hand starts with.
 const SENDING: &str = "sending:";
 
-/// The key a note, a hold, an item or a conversation was written under: unique among its kind within
-/// its project, so a write sent again with the same key answers the record the first one made instead
-/// of making another.
+/// The key a note, a hold, an item, a conversation or a message in one was written under: unique among
+/// its kind within its project, so a write sent again with the same key answers the record the first one
+/// made instead of making another.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SourceKey(String);
 
@@ -87,6 +87,11 @@ impl SourceKey {
     /// The key of a conversation that `member` started under a key of the sending.
     pub(crate) fn of_new_thread(member: MemberId, key: &SendingKey) -> Self {
         Self(format!("{SENDING}{member}:thread:{key}"))
+    }
+
+    /// The key of a message that `member` sent to `thread` under a key of the sending.
+    pub(crate) fn of_reply(member: MemberId, thread: ThreadId, key: &SendingKey) -> Self {
+        Self(format!("{SENDING}{member}:message:{thread}:{key}"))
     }
 
     /// Whether what this key was given to was sent by a member's own hand. No script gives such a

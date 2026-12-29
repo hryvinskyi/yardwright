@@ -71,8 +71,8 @@ INSERT INTO threads VALUES
     ({p}, ~32, 'The week', NULL, NULL, 1, 1051, NULL);
 INSERT INTO thread_recipients VALUES ({p}, ~31, ~12);
 INSERT INTO messages VALUES
-    ({p}, ~41, ~31, ~11, 'alice', 'May I take billing?', 1052, 'urgent', 1),
-    ({p}, ~42, ~31, ~12, 'bob', 'Yes.', 1053, 'normal', 0);
+    ({p}, ~41, ~31, ~11, 'alice', 'May I take billing?', 1052, 'urgent', 1, 'key-41'),
+    ({p}, ~42, ~31, ~12, 'bob', 'Yes.', 1053, 'normal', 0, NULL);
 INSERT INTO reads VALUES ({p}, ~12, ~41, 1054);
 INSERT INTO acks VALUES ({p}, ~41, ~12, 1055);
 INSERT INTO raised_messages VALUES ({p}, ~41, ~12, 1056);
