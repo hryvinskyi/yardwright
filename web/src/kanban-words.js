@@ -15,6 +15,16 @@ import { isSameWish } from './kanban-wishes.js';
 export const LONGEST = 8000;
 
 /**
+ * That a text is longer than what is said at once, and by how much; `''` when it is not.
+ * @param {string} text
+ * @returns {string}
+ */
+export function tooLongText(text) {
+  const over = Array.from(text).length - LONGEST;
+  return over > 0 ? `This is ${over} ${over === 1 ? 'character' : 'characters'} longer than what is said at once.` : '';
+}
+
+/**
  * What a person can do about saying something: write it, change or take back what waits, only take it
  * back while the agent asks, have a run that rests go on with it, wait until it is heard, put away what a
  * run that is over never heard, or nothing, while the agent asks, once the run is over, and once it is
@@ -96,24 +106,25 @@ const listed = (parts, word) => (parts.length < 2 ? parts.join('') : `${parts.sl
  * its part and goes on in a new process. Words that were changed keep what else was asked for with them, so
  * a way without the update is to say them anew. A yw that waits for an answer in a terminal and is ended
  * leaves nobody there to go on with it, until another waits.
- * @param {Pick<WaitingWords, 'pictures' | 'wish'>} words
+ * @param {Pick<WaitingWords, 'pictures' | 'wish' | 'forReviewer'>} words
  * @param {RoomOfWords} room
  * @param {{ key: string, isDriven: boolean }} run its key, and whether a process is at it
  * @returns {string}
  */
-export function oldYwText({ pictures, wish: { newSession, agents } }, room, { key, isDriven }) {
+export function oldYwText({ pictures, wish: { newSession, agents }, forReviewer }, room, { key, isDriven }) {
   const lacks = [
     ...(pictures.length > 0 ? [{ does: 'take pictures', part: 'the picture' }] : []),
     ...(newSession ? [{ does: 'start a new session', part: 'the new session' }] : []),
     ...(agents === null ? [] : [{ does: 'have another agent go on', part: 'the other agent' }]),
+    ...(forReviewer === null ? [] : [{ does: 'review what waits', part: 'the review' }]),
   ];
-  const why = `The yw that runs this is too old to ${listed(lacks.map(({ does }) => does), 'or')}, so the agent has not heard this.`;
+  const why = `The yw that runs this is too old to ${listed(lacks.map(({ does }) => does), 'or')}, so ${forReviewer === null ? 'the agent has not heard this' : 'no reviewer has looked'}.`;
   const anew = `say it again without ${listed(lacks.map(({ part }) => part), 'and')}`;
   if (room === 'held') {
-    return `${why} It waits for your answer first. Update yw there before you answer, and it hears this after the answer. If yw waits for the answer in a terminal, end that yw with Ctrl-C before the update, and start yw run watch ${key} there after it. You can also take this back.`;
+    return `${why} It waits for your answer first. Update yw there before you answer, and ${forReviewer === null ? 'it hears this after the answer' : 'a reviewer looks once the pull request waits for you again'}. If yw waits for the answer in a terminal, end that yw with Ctrl-C before the update, and start yw run watch ${key} there after it. You can also take this back.`;
   }
   return isDriven
-    ? `${why} The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and the agent hears this. You can also take this back and ${anew}.`
+    ? `${why} The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and ${forReviewer === null ? 'the agent hears this' : 'a reviewer looks'}. You can also take this back and ${anew}.`
     : `${why} Update it there, or take this back and ${anew}.`;
 }
 

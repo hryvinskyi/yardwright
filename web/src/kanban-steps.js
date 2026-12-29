@@ -5,7 +5,7 @@
  */
 
 import { RUN_STATES } from './kanban-runs.js';
-import { wish } from './kanban-wishes.js';
+import { askedFor } from './kanban-wishes.js';
 import { count, flag, id, instant, list, nullable, oneOf, record, text } from './shape.js';
 
 /**
@@ -37,14 +37,26 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
 /** What a reviewer found at a line of a file. @typedef {{ path: string, line: number, text: StepText }} Finding */
 
 /**
- * What a reviewer decided and found, and how many more findings there were than are kept.
- * @typedef {{ decision: ReviewDecision, findings: readonly Finding[], leftOut: number }} Review
+ * What a reviewer decided and found.
+ * @typedef {object} Review
+ * @property {ReviewDecision} decision
+ * @property {readonly Finding[]} findings
+ * @property {number} leftOut how many more findings there were than are kept
+ * @property {{ unshown: boolean } | null} onRequest for one that its person asked for, whether the reviewer
+ *   also saw work that the pull request does not show; `null` for one that the run does by itself
+ */
+
+/**
+ * Why a review that was asked for decided nothing: a person stopped it, it reached a limit, the reviewer
+ * changed the work, or it could not be done.
+ * @typedef {'stopped' | 'limit' | 'work_changed' | 'failed'} WhyNotReviewed
  */
 
 /**
  * What happened in a step.
  * @typedef {{ kind: 'entered', state: import('./kanban-runs.js').RunState, round: number, program: string | null }
  *   | { kind: 'said', text: StepText, review: Review | null }
+ *   | { kind: 'not_reviewed', why: WhyNotReviewed }
  *   | { kind: 'thought', text: StepText | null, tookMs: number | null }
  *   | { kind: 'planned', entries: readonly { text: string, state: PlanState }[] }
  *   | { kind: 'called', call: string, tool: string, does: ToolKind, title: string, input: StepText | null }
@@ -54,7 +66,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  *   | { kind: 'helper_ended', helper: string, state: HelperEnd, summary: StepText | null }
  *   | { kind: 'checked', name: string, passed: boolean, hadToFail: boolean, output: StepText, whole: number | null }
  *   | { kind: 'asked', text: StepText }
- *   | { kind: 'told', text: StepText, pictures: readonly WordPicture[], wish: import('./kanban-wishes.js').Wish }
+ *   | { kind: 'told', text: StepText, pictures: readonly WordPicture[] } & import('./kanban-wishes.js').AskedFor
  *   | { kind: 'cut_off' }
  *   | { kind: 'lost' }} StepBody
  */
@@ -78,14 +90,16 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  */
 
 /**
- * What the viewer said to the agent and the run has not written down yet.
+ * What the viewer said to the agent, or to a reviewer, and the run has not written down yet.
  * @typedef {object} WaitingWords
  * @property {string} key what a change of them or taking them back names them by
  * @property {string} text
  * @property {Date} saidAt
  * @property {boolean} taken whether the run is given them now, when they can no longer be changed
  * @property {readonly WordPicture[]} pictures those that go with them
- * @property {import('./kanban-wishes.js').Wish} wish what the viewer asks for together with them
+ * @property {import('./kanban-wishes.js').Wish} wish what the viewer asks of the agent together with them
+ * @property {import('./kanban-wishes.js').ReviewWish | null} forReviewer the review they ask for, when they
+ *   go to a reviewer
  * @property {boolean} picturesNotTaken whether a yw came for them that does not take all that goes with them,
  *   their pictures or their wish, and so was not given them
  */
@@ -142,6 +156,8 @@ const HELPER_ENDS = ['done', 'failed', 'stopped'];
 const REFUSALS = ['can_allow', 'never', 'unknown'];
 /** @type {readonly ReviewDecision[]} */
 const DECISIONS = ['approve', 'revise'];
+/** @type {readonly WhyNotReviewed[]} */
+const WHYS_NOT_REVIEWED = ['stopped', 'limit', 'work_changed', 'failed'];
 
 /** @type {import('./shape.js').Parse<Finding>} */
 const finding = (value, path) => {
@@ -156,6 +172,7 @@ const review = (value, path) => {
     decision: oneOf(DECISIONS)(raw.decision, `${path}.decision`),
     findings: list(finding)(raw.findings, `${path}.findings`),
     leftOut: nullable(count)(raw.left_out, `${path}.left_out`) ?? 0,
+    onRequest: nullable((asked, at) => ({ unshown: record(asked, at).unshown === true }))(raw.on_request, `${path}.on_request`),
   };
 };
 
@@ -175,6 +192,11 @@ const BODIES = {
     text: stepText(raw.text, `${path}.text`),
     review: nullable(review)(raw.review, `${path}.review`),
   }),
+  // A reason that is not known here comes from a newer yw.
+  not_reviewed: (raw, path) => {
+    const said = text(raw.why, `${path}.why`);
+    return { kind: 'not_reviewed', why: WHYS_NOT_REVIEWED.find((known) => known === said) ?? 'failed' };
+  },
   thought: (raw, path) => ({
     kind: 'thought',
     text: nullable(stepText)(raw.text, `${path}.text`),
@@ -236,7 +258,7 @@ const BODIES = {
     kind: 'told',
     text: stepText(raw.text, `${path}.text`),
     pictures: wordPictures(raw.pictures, `${path}.pictures`),
-    wish: wish(raw.wish, `${path}.wish`),
+    ...askedFor(raw.wish, `${path}.wish`),
   }),
   cut_off: () => ({ kind: 'cut_off' }),
   lost: () => ({ kind: 'lost' }),
@@ -245,7 +267,7 @@ const BODIES = {
 /** @type {readonly StepBody['kind'][]} */
 const KINDS = [
   'entered', 'said', 'thought', 'planned', 'called', 'answered', 'edited', 'helper_started', 'helper_ended', 'checked',
-  'asked', 'told', 'cut_off', 'lost',
+  'asked', 'told', 'not_reviewed', 'cut_off', 'lost',
 ];
 
 /** @type {import('./shape.js').Parse<Step>} */
@@ -279,7 +301,7 @@ const waitingWords = (value, path) => {
     saidAt: instant(raw.said_at, `${path}.said_at`),
     taken: flag(raw.taken, `${path}.taken`),
     pictures: wordPictures(raw.pictures, `${path}.pictures`),
-    wish: wish(raw.wish, `${path}.wish`),
+    ...askedFor(raw.wish, `${path}.wish`),
     picturesNotTaken: nullable(flag)(raw.pictures_not_taken, `${path}.pictures_not_taken`) ?? false,
   };
 };

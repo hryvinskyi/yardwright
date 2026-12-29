@@ -9,6 +9,7 @@ import { ChosenFiles, KeptFiles, PickFiles, useDropZone } from './kanban-attach-
 import { PICTURE_KINDS } from './kanban-attaching.js';
 import { filledWith } from './kanban-filled.js';
 import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
+import { withFindings } from './kanban-findings.js';
 import { startWish } from './kanban-tell-wish.js';
 import { WishButton, WishChoices, useWish } from './kanban-tell-wish-view.js';
 import { LONGEST, heldOf, picturesOf, startOf } from './kanban-words.js';
@@ -32,6 +33,13 @@ import { WritingBar } from './writing-bar.js';
  * @property {number} advised how often the person took the advice to start a new session
  */
 
+/**
+ * What a reviewer found, on its way into the form.
+ * @typedef {object} Handing
+ * @property {string | null} handed the findings that the person chose for the agent
+ * @property {() => void} onTaken once they stand in the form
+ */
+
 /** What a request about the words of a run is made of. @param {TellProps} props @param {import('./kanban-requests.js').Ask} ask */
 export const about = ({ kanban, item, run }, ask) => ({
   kanban,
@@ -40,12 +48,24 @@ export const about = ({ kanban, item, run }, ask) => ({
   pick: run.run,
 });
 
+/** When the agent hears what is written. @param {Run} run */
+function hintOf({ standing: { state }, wishes }) {
+  if (state === 'waiting_for_person') {
+    return 'It works on that in the same pull request, once you have the run go on.';
+  }
+  return state === 'reviewing' && wishes?.takes.includes('review') === true
+    ? 'It hears you once the review is over.'
+    : 'It hears you between two pieces of its work.';
+}
+
 /**
  * The form. What waited when it was opened to change it is replaced, with the pictures that were left of it;
  * when the run took that meanwhile, the new words are said on their own.
- * @param {TellProps & Asking & { instead: WaitingWords | null, close: (() => void) | null }} props
+ * @param {TellProps & Asking & Handing & {
+ *   instead: WaitingWords | null, close: (() => void) | null, askReview: (() => void) | null,
+ * }} props `askReview` asks for a review; `null` while none can be asked for
  */
-export function Write({ instead, close, control, advised, ...props }) {
+export function Write({ instead, close, control, advised, handed, onTaken, askReview, ...props }) {
   const { kanban, item, run } = props;
   const form = useRef(/** @type {HTMLFormElement | null} */ (null));
   const field = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
@@ -110,6 +130,18 @@ export function Write({ instead, close, control, advised, ...props }) {
       field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
     }
   }, []);
+  useLayoutEffect(() => {
+    const text = field.current;
+    if (handed !== null && text !== null) {
+      text.value = withFindings(text.value, handed);
+      keep();
+      onTyped();
+      text.focus();
+      text.setSelectionRange(text.value.length, text.value.length);
+      text.scrollTop = text.scrollHeight;
+      onTaken();
+    }
+  }, [handed]);
   return h(
     'form',
     {
@@ -170,9 +202,8 @@ export function Write({ instead, close, control, advised, ...props }) {
       h(WishButton, { choice, open: asking.open, turn, disabled: busy }),
       h(WritingBar, { field, disabled: busy }),
       h(PickFiles, { attaching, words: 'Add a picture', button, accept: PICTURE_KINDS.join(',') }),
-      h('span', { class: 'hint', id: 'kb-tell-hint' }, run.standing.state === 'waiting_for_person'
-        ? 'It works on that in the same pull request, once you have the run go on.'
-        : 'It hears you between two pieces of its work.'),
+      askReview === null ? null : h('button', { type: 'button', class: 'mini', onClick: askReview }, 'Ask for a review…'),
+      h('span', { class: 'hint', id: 'kb-tell-hint' }, hintOf(run)),
     ),
     h(WishChoices, { choice, ...asking, disabled: busy }),
   );

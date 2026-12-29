@@ -1,13 +1,13 @@
 // @ts-check
 /**
  * What the viewer can ask of a run of theirs together with their words, as the server tells it, parsed:
- * that its agent goes on in a new session, or that other agents do; what the yw of the run can do of that,
- * and which words its machine did not take. Pure.
+ * that its agent goes on in a new session, or that other agents do, or that a reviewer looks at its pull
+ * request; what the yw of the run can do of that, and which words its machine did not take. Pure.
  */
 
 import { list, nullable, record, text } from './shape.js';
 
-/** One thing that can be asked for. @typedef {'new_session' | 'agents'} WishKind */
+/** One thing that can be asked for. @typedef {'new_session' | 'agents' | 'review'} WishKind */
 
 /**
  * What is asked for with words.
@@ -20,7 +20,23 @@ import { list, nullable, record, text } from './shape.js';
 /** Nothing: the same agent goes on in the same session. @type {Readonly<Wish>} */
 export const NO_WISH = Object.freeze({ newSession: false, agents: null });
 
-/** Why a machine did not take words. @typedef {'no_agents' | 'not_ready' | 'too_many_sessions' | 'other'} WhyPutOff */
+/**
+ * That a reviewer looks at the pull request: the words go to them then, and not to the agent.
+ * @typedef {object} ReviewWish
+ * @property {{ profile: string | null } | null} agents those whose reviewer looks, by the name of their
+ *   profile, `null` for the usual ones of the machine; without any nobody was chosen, and the usual one does
+ */
+
+/**
+ * What is asked for with words: something of how the work goes on, or a review and nothing of that.
+ * @typedef {{ wish: Wish, forReviewer: ReviewWish | null }} AskedFor
+ */
+
+/**
+ * Why a machine did not take words. The branches are apart when the run has work beside what its pull
+ * request shows, which it has to bring together first.
+ * @typedef {'no_agents' | 'not_ready' | 'too_many_sessions' | 'branches_apart' | 'other'} WhyPutOff
+ */
 
 /**
  * What the machine of a run says of what can be asked with words.
@@ -35,17 +51,29 @@ export const NO_WISH = Object.freeze({ newSession: false, agents: null });
 export const MOST_SESSIONS = 100;
 
 /** @type {readonly WishKind[]} */
-const KINDS = ['new_session', 'agents'];
+const KINDS = ['new_session', 'agents', 'review'];
 
 /** @type {readonly WhyPutOff[]} */
-const WHYS = ['no_agents', 'not_ready', 'too_many_sessions'];
+const WHYS = ['no_agents', 'not_ready', 'too_many_sessions', 'branches_apart'];
 
-/** What is asked for with words; the server leaves the field out for nothing. @type {import('./shape.js').Parse<Wish>} */
-export const wish = (value, path) => {
+/** Agents, by the name of their profile. @type {import('./shape.js').Parse<{ profile: string | null }>} */
+const chosenAgents = (value, path) => ({ profile: nullable(text)(record(value, path).profile, `${path}.profile`) });
+
+/**
+ * What is asked for with words; the server leaves the field out for nothing. Words that go to somebody
+ * else than the agent ask nothing of it, also when this page does not know to whom.
+ * @type {import('./shape.js').Parse<AskedFor>}
+ */
+export const askedFor = (value, path) => {
   const raw = nullable(record)(value, path);
-  return raw === null ? NO_WISH : {
-    newSession: raw.new_session === true,
-    agents: nullable((agents, at) => ({ profile: nullable(text)(record(agents, at).profile, `${at}.profile`) }))(raw.agents, `${path}.agents`),
+  if (raw === null) {
+    return { wish: NO_WISH, forReviewer: null };
+  }
+  const agents = nullable(chosenAgents)(raw.agents, `${path}.agents`);
+  const to = nullable(text)(raw.to, `${path}.to`);
+  return {
+    wish: to === null ? { newSession: raw.new_session === true, agents } : NO_WISH,
+    forReviewer: to === 'reviewer' ? { agents } : null,
   };
 };
 
@@ -81,3 +109,11 @@ export function wishWords({ newSession, agents }) {
   const words = [...(newSession ? ['in a new session'] : []), ...(agents === null ? [] : [withAgents(agents)])].join(', ');
   return words === '' ? '' : `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 }
+
+/** Who is asked to look, in a sentence of its own. @param {ReviewWish} asked @returns {string} */
+export const reviewerWords = ({ agents }) => (agents === null || agents.profile === null
+  ? 'By the usual reviewer of its machine.'
+  : `By the reviewer of the agents called ${agents.profile}.`);
+
+/** What is asked for with words, whoever they go to; `''` for nothing. @param {AskedFor} asked @returns {string} */
+export const askedWords = ({ wish, forReviewer }) => (forReviewer === null ? wishWords(wish) : reviewerWords(forReviewer));

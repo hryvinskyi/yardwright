@@ -5,6 +5,7 @@
  */
 
 import { formValues, touched } from './kanban-filled.js';
+import { reviewSent } from './kanban-review-request.js';
 import { wishSent } from './kanban-tell-wish.js';
 import { marksPath } from './run-marks.js';
 
@@ -14,10 +15,11 @@ import { marksPath } from './run-marks.js';
  * `react` are about one comment; `remove-file` about one file, of the item or of a comment; `follow` and
  * `unfollow` begin and end the news of an item; `label` puts a label on it or takes it off, and
  * `make-label` keeps a new one for the project; `tell` and `untell` say something to the agent of a run
- * and take it back, and `remark` says what a person remarked on the lines it changed; `name-run`,
- * `name-session` and `note-run` are what the viewer keeps of a run of theirs.
+ * and take it back, `remark` says what a person remarked on the lines it changed, and `ask-review` has a
+ * reviewer look at its pull request; `name-run`, `name-session` and `note-run` are what the viewer keeps of
+ * a run of theirs.
  * @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'edit-note' | 'delete-note' | 'react' | 'remove-file' | 'withdraw'
- *   | 'follow' | 'unfollow' | 'label' | 'make-label' | 'tell' | 'untell' | 'remark' | 'name-run' | 'name-session' | 'note-run'
+ *   | 'follow' | 'unfollow' | 'label' | 'make-label' | 'tell' | 'untell' | 'remark' | 'ask-review' | 'name-run' | 'name-session' | 'note-run'
  *   | 'part-of' | 'apart' | 'wait' | 'wait-no-more' | 'link' | 'unlink' | 'drop-pr'} Ask
  */
 
@@ -176,6 +178,9 @@ const ofRun = (kind) => (_, filled) => (filled.text('run') === ''
   ? null
   : { method: 'POST', path: '/run-orders', body: { kind, run: filled.text('run') } });
 
+/** Where the words that wait for a run are kept. @param {Filled} filled */
+const wordsPath = (filled) => `/runs/${filled.text('run')}/words`;
+
 /**
  * What is said to the agent of a run, in place of the words that wait when they are named.
  * @param {Subject} _
@@ -184,7 +189,7 @@ const ofRun = (kind) => (_, filled) => (filled.text('run') === ''
  */
 const saidToRun = (_, filled) => ({
   method: 'PUT',
-  path: `/runs/${filled.text('run')}/words`,
+  path: wordsPath(filled),
   body: { text: filled.text('text'), ...given(filled, 'instead_of') },
 });
 
@@ -288,7 +293,10 @@ const CHANGES = Object.freeze({
     const { body, ...change } = saidToRun(subject, filled);
     return { ...change, body: { ...body, key: filled.text('key') } };
   },
-  untell: (_, filled) => ({ method: 'DELETE', path: `/runs/${filled.text('run')}/words?${new URLSearchParams({ key: filled.text('key') })}` }),
+  'ask-review': (_, filled) => (filled.text('run') === ''
+    ? null
+    : { makes: true, method: 'PUT', path: wordsPath(filled), body: reviewSent(filled) }),
+  untell: (_, filled) => ({ method: 'DELETE', path: `${wordsPath(filled)}?${new URLSearchParams({ key: filled.text('key') })}` }),
   'name-run': keptOfRun('name', 'name'),
   'name-session': (_, filled) => (filled.text('run') === '' || filled.text('session') === ''
     ? null

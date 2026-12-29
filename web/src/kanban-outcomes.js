@@ -115,8 +115,9 @@ const SAID = Object.freeze({
   'bring-in-base': ({ label }, body) => asked(body.order, `brings the base into the branch of ${label}`),
   withdraw: () => 'The request is cleared.',
   tell: () => '',
-  untell: () => 'Taken back. The agent did not hear it.',
+  untell: (_, __, filled) => (filled.text('to') === 'reviewer' ? 'Taken back. No reviewer looks at it.' : 'Taken back. The agent did not hear it.'),
   remark: () => 'Your remarks wait for the agent now.',
+  'ask-review': () => '',
   'name-run': (_, __, filled) => nameSaid(filled.text('name')),
   'name-session': (_, __, filled) => sessionNameSaid(filled.text('name')),
   'note-run': (_, __, filled) => (filled.text('text') === '' ? 'Your note is gone.' : 'Your note is saved.'),
@@ -180,6 +181,7 @@ const UNSEEN = Object.freeze({
   note: 'No answer came, so the comment may or may not be there. Send it again as it is: it is added once.',
   tell: 'No answer came, so the agent may or may not be told. Send it again as it is: it is told once.',
   remark: 'No answer came, so the agent may or may not have them. Send them again as they are: it is told once.',
+  'ask-review': 'No answer came, so your request may or may not be there. Send it again as it is: it is made once.',
   write: 'No answer came, so the message may or may not be sent. Send it again as it is: it is sent once.',
 });
 
@@ -253,6 +255,7 @@ const REFUSALS = Object.freeze({
     : 'The server does not have one of the pictures any more. Send the words again, and the picture goes with them.'),
   run_words_not_understood: () => 'The yw that runs this has not said that it can do what you ask for. Wait until its agent works, update yw there, or send this without asking for that.',
   too_many_sessions: () => `This run has had ${MOST_SESSIONS} sessions, the most it can have. Send this to go on in the same session.`,
+  run_not_waiting: () => 'The pull request does not wait for you now, so no review can be asked for.',
   note_edited_meanwhile: () => 'This comment was changed after you began. Read what it says now, then save again.',
   item_edited_meanwhile: () => DESCRIBED_MEANWHILE,
   run_session_unknown: () => 'This run does not have this session any more, so it got no name.',

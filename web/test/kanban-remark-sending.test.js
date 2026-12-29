@@ -20,7 +20,7 @@ const outlook = (over = {}) => outlookOf({
 });
 
 const OWN = outlook().text;
-const WAITS = { key: 'w-1', text: 'Keep the button.', taken: false };
+const WAITS = { key: 'w-1', text: 'Keep the button.', taken: false, forReviewer: null };
 
 test('remarks are added to what waits for the agent, and take its place', () => {
   const { text, insteadOf, note, canGo } = outlook({ words: WAITS });

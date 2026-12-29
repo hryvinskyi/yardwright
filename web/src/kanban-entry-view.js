@@ -8,12 +8,12 @@
 import { lengthText } from './amount-text.js';
 import { formatted } from './formatted.js';
 import { isUnderWay, linesChanged } from './kanban-entries.js';
-import { At, Box, FileName, cutText } from './kanban-entry-parts.js';
-import { refusalWords } from './kanban-entry-words.js';
+import { At, Box, FileName } from './kanban-entry-parts.js';
+import { cutText, refusalWords } from './kanban-entry-words.js';
 import { Anchor, Hidden, Icon, Linked, blocksOf } from './kanban-parts.js';
-import { ReviewFound } from './kanban-review-found.js';
+import { NotReviewed, ReviewFound } from './kanban-review-found.js';
 import { stateWords } from './kanban-runs.js';
-import { wishWords } from './kanban-wishes.js';
+import { askedWords } from './kanban-wishes.js';
 import { h, useMemo, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
@@ -42,6 +42,9 @@ import { h, useMemo, useState } from './preact.js';
  * @property {(output: number) => import('./kanban-references.js').Link} linkToOutput all a program of the run printed
  * @property {(key: string) => string} pictureAt the address of a picture that the viewer showed the agent
  * @property {number | null} at the entry a person went to, by its number
+ * @property {import('./kanban-findings-view.js').Picks | null} picks the findings chosen for the agent;
+ *   `null` while none can go to it
+ * @property {(() => void) | null} askReview asks for a review; `null` while none can be asked for
  * @property {import('./kanban-parts.js').Open} open
  */
 
@@ -102,10 +105,10 @@ export const WordPictures = ({ pictures, at }) => (pictures.length === 0 ? null 
 
 /**
  * What is asked for together with words, under them.
- * @param {{ wish: import('./kanban-wishes.js').Wish, class: string }} props
+ * @param {{ asked: import('./kanban-wishes.js').AskedFor, class: string }} props
  */
-export const WishLine = ({ wish, class: kind }) => {
-  const words = wishWords(wish);
+export const WishLine = ({ asked, class: kind }) => {
+  const words = askedWords(asked);
   return words === '' ? null : h('p', { class: kind }, words);
 };
 
@@ -251,7 +254,8 @@ const VIEWS = {
       : h('p', { class: 'entry entry--state' }, stateWords(state), by, h(At, { at, now }));
   },
   said: ({ at, what: { text }, drawing: { now, open } }) => h('div', { class: 'entry' }, h(Words, { text, open }), h(At, { at, now })),
-  review: ({ at, what: { review }, drawing }) => h(ReviewFound, { at, review, drawing }),
+  review: ({ seq, at, what: { review, asked }, drawing }) => h(ReviewFound, { seq, at, review, asked, drawing }),
+  not_reviewed: ({ at, what: { why, asked }, drawing }) => h(NotReviewed, { at, why, asked, drawing }),
   thought: ({ seq, at, what: { text, tookMs }, drawing }) => {
     const took = tookMs === null ? null : lengthText(tookMs);
     const line = [
@@ -335,12 +339,12 @@ const VIEWS = {
     now,
     children: [h(Words, { text, open }), waits ? h('a', { class: 'btn btn--pri', href: '/ui/questions' }, 'Answer it') : null],
   }),
-  told: ({ at, what: { text, pictures, wish }, drawing: { now, open, pictureAt } }) => h(Box, {
-    name: 'You said',
+  told: ({ at, what: { text, pictures, wish, forReviewer }, drawing: { now, open, pictureAt } }) => h(Box, {
+    name: forReviewer === null ? 'You said' : 'You asked for a review',
     at,
     now,
     class: 'entry--told',
-    children: [h(Words, { text, open }), h(WordPictures, { pictures, at: pictureAt }), h(WishLine, { wish, class: 'hint' })],
+    children: [h(Words, { text, open }), h(WordPictures, { pictures, at: pictureAt }), h(WishLine, { asked: { wish, forReviewer }, class: 'hint' })],
   }),
   cut: () => h('p', { class: 'entry entry--note' }, 'The agent broke off here, and the run started it again.'),
   lost: () => h('p', { class: 'entry entry--note' }, 'Some steps before this point were not written down.'),

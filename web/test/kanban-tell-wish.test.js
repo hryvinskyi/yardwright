@@ -170,17 +170,18 @@ const PUT_OFF = [
   ['not_ready', asks('fast'), /agents called “fast” cannot work on this machine now/],
   ['not_ready', asks(null), /usual agents of this machine cannot work now/],
   ['too_many_sessions', ANEW, /100 sessions/],
+  ['branches_apart', ANEW, /beside what the pull request shows\. .*Take this back, and say it again\.$/],
   ['the_moon_is_full', ANEW, /did not say why in words this page knows/],
 ];
 
 for (const [why, wish, says] of PUT_OFF) {
   test(`words that the machine put off say why and what to do: ${why}, ${wishWords(wish)}`, () => {
-    assert.match(putOffWords(putOff(why), { key: 'w-1', wish }, 'waits') ?? '', says);
+    assert.match(putOffWords(putOff(why), { key: 'w-1', wish, forReviewer: null }, 'waits') ?? '', says);
   });
 }
 
 test('words are said to be put off only when they are the ones the machine saw, and can still be changed', () => {
-  const words = { key: 'w-1', wish: asks('fast') };
+  const words = { key: 'w-1', wish: asks('fast'), forReviewer: null };
   /** @type {readonly import('../src/kanban-words.js').RoomOfWords[]} */
   const rooms = ['waits', 'rests', 'held', 'taken', 'unheard', 'gone'];
   assert.deepEqual(rooms.filter((room) => putOffWords(putOff('no_agents'), words, room) !== null), ['waits', 'rests']);

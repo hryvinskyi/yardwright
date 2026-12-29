@@ -45,9 +45,9 @@ test('what a reviewer said comes with the decision, each finding at its line, an
   };
   const found = { path: 'src/round.rs', line: 12, text: { start: 'It rounds', left_out: 9, end: 'twice.' } };
   assert.deepEqual(said({ decision: 'revise', findings: [found], left_out: 2 }), {
-    decision: 'revise', findings: [{ path: 'src/round.rs', line: 12, text: { start: 'It rounds', leftOut: 9, end: 'twice.' } }], leftOut: 2,
+    decision: 'revise', findings: [{ path: 'src/round.rs', line: 12, text: { start: 'It rounds', leftOut: 9, end: 'twice.' } }], leftOut: 2, onRequest: null,
   });
-  assert.deepEqual(said({ decision: 'approve', findings: [] }), { decision: 'approve', findings: [], leftOut: 0 });
+  assert.deepEqual(said({ decision: 'approve', findings: [] }), { decision: 'approve', findings: [], leftOut: 0, onRequest: null });
 });
 
 const CART = { key: 'p-1', name: 'cart.png', kind: 'png', size: 2048 };
@@ -57,7 +57,7 @@ test('what waits to be heard comes with the steps, and says whether it can still
   const words = { key: 'w-1', text: 'Keep it', said_at: '2026-03-01T10:00:00Z', taken: true };
   const waiting = parseSteps({ ...page({ kind: 'lost' }), words }).words;
   assert.deepEqual(waiting, {
-    key: 'w-1', text: 'Keep it', saidAt: new Date('2026-03-01T10:00:00Z'), taken: true, pictures: [], wish: NO_WISH, picturesNotTaken: false,
+    key: 'w-1', text: 'Keep it', saidAt: new Date('2026-03-01T10:00:00Z'), taken: true, pictures: [], wish: NO_WISH, forReviewer: null, picturesNotTaken: false,
   });
 });
 
@@ -66,9 +66,9 @@ test('words to an agent come with their pictures, while they wait and once it he
   const { words: waiting, steps } = parseSteps({ ...page({ kind: 'told', text: { start: 'Like this' }, pictures: [CART] }), words });
   const pictures = [{ key: 'p-1', name: 'cart.png', size: 2048 }];
   assert.deepEqual([waiting?.pictures, waiting?.picturesNotTaken], [pictures, true]);
-  assert.deepEqual(steps[0]?.body, { kind: 'told', text: { start: 'Like this', leftOut: 0, end: '' }, pictures, wish: NO_WISH });
+  assert.deepEqual(steps[0]?.body, { kind: 'told', text: { start: 'Like this', leftOut: 0, end: '' }, pictures, wish: NO_WISH, forReviewer: null });
   assert.deepEqual(parseSteps(page({ kind: 'told', text: { start: 'Keep it' } })).steps[0]?.body, {
-    kind: 'told', text: { start: 'Keep it', leftOut: 0, end: '' }, pictures: [], wish: NO_WISH,
+    kind: 'told', text: { start: 'Keep it', leftOut: 0, end: '' }, pictures: [], wish: NO_WISH, forReviewer: null,
   });
 });
 

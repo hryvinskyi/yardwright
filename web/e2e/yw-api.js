@@ -824,7 +824,7 @@ export async function sendWordPicture(baseUrl, token, run, key, name, content) {
 }
 
 /** What a yw says that takes all that can go with words. */
-const TAKES_ALL = 'pictures=true&wishes=new_session,agents';
+const TAKES_ALL = 'pictures=true&wishes=new_session,agents,review';
 
 /** What a run is given of words: what they ask for beside is `undefined` when that is nothing. @param {unknown} body */
 const givenWords = (body) => ({

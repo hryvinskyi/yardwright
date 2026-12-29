@@ -37,8 +37,10 @@ export function RemarkBar({ kanban, item, run, words, paths, claim, writable }) 
     return writable && words !== null && roomOfWords(run, words, claim) === 'rests'
       ? h(
         'div',
-        { class: 'remark-bar', role: 'group', 'aria-label': 'What waits for the agent' },
-        h('p', {}, 'What you said waits for the agent. It hears it once you have the run go on.'),
+        { class: 'remark-bar', role: 'group', 'aria-label': words.forReviewer === null ? 'What waits for the agent' : 'What waits for a reviewer' },
+        h('p', {}, words.forReviewer === null
+          ? 'What you said waits for the agent. It hears it once you have the run go on.'
+          : 'Your request for a review waits. The reviewer looks once you have the run go on.'),
         h('button', { type: 'button', class: 'btn btn--pri', onClick: () => kanban.ask('resume', item.id, run.run) }, GO_ON.label),
       )
       : null;

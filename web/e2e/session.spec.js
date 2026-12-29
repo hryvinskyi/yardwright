@@ -7,7 +7,9 @@
  * after it. In a short window the whole session scrolls, so that a step is seen there too. How large the
  * talk of the agent is stands above, and among the steps what it was refused and what a reviewer found.
  * Pictures go to the agent with the person's words, and so does what they ask for: a new session, or other
- * agents. The person goes between their own words, and from a file in a step to all the run changed in it.
+ * agents. While the pull request waits, another agent looks at it on request, and what a reviewer found goes
+ * to the agent once the person has chosen and sent it. The person goes between their own words, and from a
+ * file in a step to all the run changed in it.
  * The steps of an earlier run are still there, and a teammate is told whose run it is and shown none.
  */
 
@@ -19,7 +21,8 @@ import { takesCommands } from './sealed-machine.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
 import {
-  claimFrom, hearAll, heardWords, oldYwComes, releaseItem, runOn, sayToRun, seeWords, sendSteps, sendWordPicture, startRun, takeWords, tellChanges,
+  claimFrom, endOrder, hearAll, heardWords, oldYwComes, releaseItem, runOn, sayToRun, seeWords, sendSteps, sendWordPicture, startRun, takeOrder, takeWords,
+  tellChanges,
 } from './yw-api.js';
 
 const RUN = 'r-0123456789ab';
@@ -540,6 +543,141 @@ test('a talk that fills up is said to, and the way to a new session leads to the
   await field.press('ControlOrMeta+Enter');
   await expect(tell).toContainText('In a new session.');
   await expect(begin).toHaveCount(0);
+});
+
+/** What a yw can be asked for that knows of reviews. */
+const TAKES_REVIEWS = [...TAKES, 'review'];
+
+/** What a reviewer found in `src/round.rs`. @param {number} line @param {string} text */
+const finding = (line, text) => ({ path: 'src/round.rs', line, text: { start: text } });
+
+test('another agent is asked for a review from the keyboard once the pull request waits, and what it found is among the steps', async ({ page, yw }) => {
+  const { url, adminToken: token } = yw;
+  const seeded = await seedWidgets(yw);
+  const usual = ready('Some Agent', 'large');
+  const alone = { ready: { implementer: { program: 'Some Agent' }, reviewer: 'unneeded' } };
+  /** @type {{ id: number, kind: string }[]} */
+  let orders = [];
+  const silence = await keepsAsking(async () => {
+    orders = (await hearAll(url, token, CHECKOUT, MACHINE, { agents: { usual, profiles: { careful: usual, fast: alone } } })).waiting;
+  });
+  const report = await startRun(url, token, seeded.queued, MACHINE.host, RUN);
+  const standing = { machine: MACHINE, spending: { ...SPENDING, cost_micros: { taken: 1_420_000, limit: 10_000_000 } }, sessions: { current: 1, list: [talks()], takes: TAKES_REVIEWS } };
+  await report({ ...standing, state: 'implementing' });
+  await sendSteps(url, token, RUN, 1, [STARTED]);
+  await signIn(page, url, token);
+  await page.goto(`${url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  const ask = tell.getByRole('button', { name: 'Ask for a review…' });
+  await expect(tell).toContainText('You can ask for a review once the pull request waits for you.');
+  await expect(ask).toHaveCount(0);
+
+  await report({ ...standing, state: 'waiting_for_person' });
+  await ask.press('Enter');
+  const form = page.getByRole('dialog', { name: 'Ask for a review of widgets#3' });
+  const who = form.getByRole('group', { name: 'Who looks' });
+  await expect(who.getByRole('radio', { name: 'As the machine is set' })).toBeFocused();
+  await expect(who.getByRole('radio', { name: 'fast' })).toBeDisabled();
+  await expect(form).toContainText('The run has 1 h 19 min and $8.58 left.');
+  await page.keyboard.press('Escape');
+  await expect(ask, 'the focus is back where it was').toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(who.getByRole('radio', { name: 'As the machine is set' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(who.getByRole('radio', { name: 'careful' })).toBeChecked();
+  await page.keyboard.press('Tab');
+  await expect(form.getByRole('textbox', { name: 'What to look at' })).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('Are the totals right?');
+  await page.route('**/ui/api/run-orders', (route) => route.fulfill({ status: 409, json: { error: { code: 'nobody_listens', message: 'alice-laptop does not listen' } } }), { times: 1 });
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(form.getByRole('alert')).toContainText('alice-laptop does not listen');
+  await expect(form).toContainText('Your request is there, and the run did not go on yet.');
+  await expect(form.getByRole('textbox')).toHaveCount(0);
+  await expect(form.getByRole('button', { name: 'Have it go on' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(form).toHaveCount(0);
+  await expect(tell, 'the button is gone, and the focus stays beside it').toBeFocused();
+  await expect(tell).toContainText('You asked for a review');
+  await expect(tell).toContainText('By the reviewer of the agents called careful.');
+  await expect(tell.getByRole('button', { name: 'Take it back' })).toBeVisible();
+  await expect(tell.getByRole('button', { name: 'Change it' })).toHaveCount(0);
+
+  await expect.poll(() => orders.map(({ kind }) => kind)).toEqual(['resume']);
+  const order = orders[0]?.id ?? 0;
+  await takeOrder(url, token, order, CHECKOUT);
+  const { key, text, wish } = await takeWords(url, token, RUN);
+  expect({ text, wish }).toEqual({ text: 'Are the totals right?', wish: { to: 'reviewer', agents: { profile: 'careful' } } });
+  await endOrder(url, token, order, CHECKOUT);
+  await report({ ...standing, state: 'reviewing' });
+  await sendSteps(url, token, RUN, 2, [{ kind: 'told', text: { start: text }, wish }]);
+  await heardWords(url, token, RUN, key);
+  await expect(tell).toContainText('You can ask for a review once the pull request waits for you.');
+
+  await sendSteps(url, token, RUN, 3, [
+    { ...said('One thing'), review: { decision: 'revise', findings: [finding(12, 'It rounds twice.')], on_request: { unshown: true } } },
+    { kind: 'not_reviewed', why: 'limit' },
+  ]);
+  await report({ ...standing, state: 'waiting_for_person' });
+  const review = steps(page).locator('.entry').filter({ hasText: 'Review you asked for' });
+  await expect(review.first()).toContainText('By the reviewer of the agents called careful.');
+  await expect(review.first()).toContainText('It covers work that the pull request does not show yet.');
+  await expect(review.first()).toContainText('It rounds twice.');
+  await expect(review.last()).toContainText('It reached a limit');
+  await review.last().getByRole('button', { name: 'Ask again…' }).click();
+  await expect(form).toBeVisible();
+  await silence();
+});
+
+test('findings that are ticked go into the form under what stands there, and to the agent only once the person sends them', async ({ page, yw }) => {
+  const { url, adminToken: token } = yw;
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(url, token, seeded.queued, MACHINE.host, RUN);
+  await report({ state: 'reviewing', machine: MACHINE });
+  const found = { decision: 'revise', findings: [finding(12, 'It rounds twice.'), finding(40, 'Nobody reads this.'), finding(7, 'The name lies.')] };
+  await sendSteps(url, token, RUN, 1, [STARTED, { ...said('Three things'), review: found }]);
+  await signIn(page, url, token);
+  await page.goto(`${url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`);
+  const tell = page.getByRole('group', { name: 'Tell the agent' });
+  const field = tell.getByRole('textbox', { name: 'Tell the agent something' });
+  const bar = page.getByRole('group', { name: 'Findings for the agent' });
+  /** What the page sent to be said. @type {string[]} */
+  const sent = [];
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && request.url().endsWith(`/runs/${RUN}/words`)) {
+      sent.push(request.method());
+    }
+  });
+  /** @param {number} line */
+  const tick = (line) => steps(page).getByRole('checkbox', { name: `src/round.rs, line ${line}`, exact: true });
+  await field.fill('Keep the button.');
+  await expect(steps(page).getByRole('checkbox'), 'nothing is ticked while the run is at work').toHaveCount(0);
+
+  await report({ state: 'waiting_for_person', machine: MACHINE });
+  await tick(7).check();
+  await tick(12).check();
+  await expect(bar).toContainText('2 findings');
+  await bar.getByRole('button', { name: 'Send to the agent…' }).click();
+  const both = 'Keep the button.\n\nsrc/round.rs, line 12\nIt rounds twice.\n\nsrc/round.rs, line 7\nThe name lies.';
+  await expect(field).toHaveValue(`${both}\n\n`);
+  await expect(field).toBeFocused();
+  await expect(bar).toHaveCount(0);
+  await expect(tick(12)).not.toBeChecked();
+  expect(sent, 'nothing is sent yet').toEqual([]);
+
+  await page.keyboard.type('Leave the rest.');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(tell).toContainText('The agent hears it once you have the run go on.');
+  expect((await seeWords(url, token, RUN)).text).toBe(`${both}\n\nLeave the rest.`);
+  expect(sent).toHaveLength(1);
+
+  await tick(40).check();
+  await bar.getByRole('button', { name: 'Send to the agent…' }).click();
+  await expect(field, 'what waits is changed').toHaveValue(`${both}\n\nLeave the rest.\n\nsrc/round.rs, line 40\nNobody reads this.\n\n`);
+  await expect(field).toBeFocused();
+  await expect(tell.getByRole('button', { name: 'Save' })).toBeVisible();
+  expect((await seeWords(url, token, RUN)).text).toBe(`${both}\n\nLeave the rest.`);
 });
 
 test('the person goes between their own words in a long talk', async ({ page, yw }) => {

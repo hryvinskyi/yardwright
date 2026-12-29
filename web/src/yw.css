@@ -1018,7 +1018,10 @@ button.ln:focus-visible { outline-offset: -2px; }
 .entry .hint { max-width: 68ch; font-size: 12.5px; color: var(--text-2); }
 .entry .hint .lnk { color: var(--accent); }
 .found { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 4px 0; }
-.found__where { overflow-wrap: anywhere; }
+.found__where { display: flex; align-items: flex-start; gap: 4px; overflow-wrap: anywhere; }
+.found__where > span { min-width: 0; }
+.found__tick { flex: none; margin: -2px 0 -6px -4px; padding: 4px; cursor: pointer; }
+.found li:has(.found__tick) .found__text { margin-left: 24px; }
 .found__text { max-width: 68ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 .step.is-here > .entry { outline: 2px solid var(--accent); outline-offset: 1px; }
 .entry__file { color: var(--accent); overflow-wrap: anywhere; }

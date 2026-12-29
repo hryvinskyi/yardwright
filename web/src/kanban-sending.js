@@ -68,15 +68,15 @@ const UNSENT = Object.freeze({ sending: false, refusal: null, done: 0 });
  */
 const OF_PICK = new Set(/** @type {const} */ ([
   'new', 'lift', 'stop', 'resume', 'bring-in-base', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
-  'label', 'make-label', 'remove-file', 'tell', 'untell', 'remark', 'name-run', 'name-session', 'note-run',
+  'label', 'make-label', 'remove-file', 'tell', 'untell', 'remark', 'ask-review', 'name-run', 'name-session', 'note-run',
 ]));
 
 /**
- * The requests that are refused because the words they are about, of a description, of a comment or to an
- * agent, are others by now, or gone: what the window shows is read again then.
+ * The requests that are refused because the words they are about, of a description, of a comment or to a
+ * run, are others by now, or gone: what the window shows is read again then.
  * @type {ReadonlySet<Ask>}
  */
-const OF_WORDS = new Set(/** @type {const} */ (['edit', 'edit-note', 'delete-note', 'react', 'tell', 'untell', 'remark']));
+const OF_WORDS = new Set(/** @type {const} */ (['edit', 'edit-note', 'delete-note', 'react', 'tell', 'untell', 'remark', 'ask-review']));
 
 /**
  * The request a form is about. Each hold of an item is lifted by a request of its own, and so are its

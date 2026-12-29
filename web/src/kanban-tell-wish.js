@@ -11,6 +11,7 @@ import { repositoriesOf } from './kanban-start.js';
 import { MOST_SESSIONS } from './kanban-wishes.js';
 
 /** @typedef {import('./kanban-wishes.js').Wish} Wish */
+/** @typedef {import('./kanban-wishes.js').ReviewWish} ReviewWish */
 /** @typedef {import('./kanban-item.js').Run} Run */
 /** @typedef {import('./kanban-control.js').Machine} Machine */
 /** @typedef {import('./kanban-control.js').Pair} Pair */
@@ -19,12 +20,14 @@ import { MOST_SESSIONS } from './kanban-wishes.js';
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
 
 /**
- * What a choice is judged by.
- * @typedef {object} Ground
- * @property {Pick<Run, 'agentSession' | 'wishes' | 'machine'>} run
+ * Where a run works, as far as anybody told.
+ * @typedef {object} Whereabouts
+ * @property {Pick<Run, 'machine'>} run
  * @property {import('./kanban-control.js').Known} control what the viewer's machines do
  * @property {readonly string[]} areas the full names of the areas of the item
  */
+
+/** What a choice is judged by. @typedef {Whereabouts & { run: Pick<Run, 'agentSession' | 'wishes'> }} Ground */
 
 /**
  * Agents that can be chosen.
@@ -53,10 +56,10 @@ const FULL = `This run has had ${MOST_SESSIONS} sessions, the most it can have`;
 /**
  * The checkout a run works in, as far as anybody told: one on its machine, of a repository that the areas
  * of the item are in when there is one.
- * @param {Ground} ground
+ * @param {Whereabouts} where
  * @returns {Machine | null}
  */
-function checkoutOf({ run: { machine }, control: { machines }, areas }) {
+export function checkoutOf({ run: { machine }, control: { machines }, areas }) {
   const there = machines.filter(({ id }) => id === machine?.id);
   const repositories = repositoriesOf(areas);
   return there.find(({ repository }) => repositories.includes(repository)) ?? there[0] ?? null;
@@ -264,7 +267,13 @@ export function startWish(typed, words) {
     : { newSession: chosen.newSession || words.wish.newSession, agents: chosen.agents ?? words.wish.agents };
 }
 
-/** The agents that were asked for by a name, in the middle of a sentence. @param {Wish} wish */
+/** What stands in the way while the branches of a run are apart. */
+const APART = 'The run has work beside what the pull request shows. It has to bring the two together first.';
+
+/** What is said of a reason that came from a newer yw. */
+const UNKNOWN_WHY = 'This machine did not take this, and did not say why in words this page knows.';
+
+/** The agents that were asked for by a name, in the middle of a sentence. @param {Pick<Wish, 'agents'>} asked */
 const askedByName = ({ agents }) => (agents === null || agents.profile === null ? null : `agents called “${agents.profile}”`);
 
 /**
@@ -279,20 +288,41 @@ const PUT_OFF = Object.freeze({
     return `${who}: their program is not ready there. Get it ready, choose others, or take it back.`;
   },
   too_many_sessions: () => `${FULL}, so the agent has not heard this. Change it to go on in the same session, or take it back.`,
-  other: () => 'This machine did not take this, and did not say why in words this page knows. Change it, or take it back.',
+  branches_apart: () => `${APART} Take this back, and say it again.`,
+  other: () => `${UNKNOWN_WHY} Change it, or take it back.`,
+});
+
+/**
+ * Why a machine did not have a reviewer look, and what to do. A request for a review is not changed: it is
+ * taken back, and another one is made.
+ * @type {Readonly<Record<import('./kanban-wishes.js').WhyPutOff, (asked: ReviewWish) => string>>}
+ */
+const REVIEW_PUT_OFF = Object.freeze({
+  no_agents: (asked) => `This machine has no ${askedByName(asked) ?? 'usual agents'} any more. Take this back, and ask another reviewer.`,
+  not_ready: (asked) => {
+    const named = askedByName(asked);
+    const who = named === null ? 'The usual reviewer of this machine cannot work now' : `The reviewer of the ${named} cannot work on this machine now`;
+    return `${who}: its program is not ready there. Get it ready, or take this back and ask another reviewer.`;
+  },
+  too_many_sessions: () => `${FULL}, so no reviewer looks at it. Take this back.`,
+  branches_apart: () => `${APART} Take this back, and tell the agent what to work on. Then ask again.`,
+  other: () => `${UNKNOWN_WHY} Take it back, and ask again.`,
 });
 
 /**
  * Why words wait that their machine saw and did not take; `null` when it did not say so of these, or when
  * they cannot be changed now.
  * @param {import('./kanban-wishes.js').RunWishes['putOff']} putOff
- * @param {Pick<WaitingWords, 'key' | 'wish'>} words
+ * @param {Pick<WaitingWords, 'key' | 'wish' | 'forReviewer'>} words
  * @param {import('./kanban-words.js').RoomOfWords} room
  * @returns {string | null}
  */
-export const putOffWords = (putOff, { key, wish }, room) => (putOff?.key === key && (room === 'waits' || room === 'rests')
-  ? PUT_OFF[putOff.why](wish)
-  : null);
+export function putOffWords(putOff, { key, wish, forReviewer }, room) {
+  if (putOff === null || putOff.key !== key || (room !== 'waits' && room !== 'rests')) {
+    return null;
+  }
+  return forReviewer === null ? PUT_OFF[putOff.why](wish) : REVIEW_PUT_OFF[putOff.why](forReviewer);
+}
 
 /** From which part of its window on, in hundredths, a session is nearly full. */
 const NEARLY_FULL = 80;

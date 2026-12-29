@@ -136,7 +136,7 @@ test('words that wait for a newer yw name all of what goes with them, and how to
   const chosen = { profile: 'fast' };
   /** @param {Partial<import('../src/kanban-wishes.js').Wish>} asked @param {readonly import('../src/kanban-steps.js').WordPicture[]} pictures */
   const says = (asked, pictures) => {
-    const told = oldYwText({ pictures, wish: { ...NO_WISH, ...asked } }, 'rests', { key: 'r-3f9c0a1b2d4e', isDriven: false });
+    const told = oldYwText({ pictures, wish: { ...NO_WISH, ...asked }, forReviewer: null }, 'rests', { key: 'r-3f9c0a1b2d4e', isDriven: false });
     return /too old to (.*?), so .*say it again (.*)\.$/.exec(told)?.slice(1);
   };
   assert.deepEqual(says({}, [CART]), ['take pictures', 'without the picture']);
@@ -160,7 +160,7 @@ const OLD_YW = [
 for (const [what, pictures, room, isDriven, tells] of OLD_YW) {
   test(`words that wait for a newer yw, with ${what}, tell only what holds for them`, () => {
     const wish = { ...NO_WISH, newSession: pictures.length === 0 };
-    const says = oldYwText({ pictures, wish }, room, { key: 'r-3f9c0a1b2d4e', isDriven });
+    const says = oldYwText({ pictures, wish, forReviewer: null }, room, { key: 'r-3f9c0a1b2d4e', isDriven });
     assert.match(says, /too old/);
     const when = /Once the pull request waits for you|before you answer/.exec(says)?.[0];
     assert.deepEqual({ picture: /picture/.test(says), when }, tells);

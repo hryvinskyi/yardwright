@@ -9,6 +9,9 @@ import { Stops } from './kanban-form-parts.js';
 import { runAsk } from './kanban-run-ask.js';
 import { h } from './preact.js';
 
+/** What to run on the machine of a run instead. @param {{ ways: import('./kanban-run-ask.js').RunAsk['ways'] }} props */
+export const RunWays = ({ ways }) => ways.map(({ words, command }) => h('p', { class: 'hint', key: command }, `${words} `, h('span', { class: 'mono run__command' }, command)));
+
 /**
  * The fields of a form about the run it was opened for.
  * @param {import('./kanban-run-ask.js').RunAsking} kind
@@ -23,7 +26,7 @@ export const aboutRun = (kind) => ({ card, pick, control }) => {
       host === null ? null : h('p', { class: 'run__why' }, 'Its machine is ', h('b', {}, host), '.'),
       h('input', { type: 'hidden', name: 'run', value: pick }),
       h(Stops, { why: stops }),
-      ways.map(({ words, command }) => h('p', { class: 'hint', key: command }, `${words} `, h('span', { class: 'mono run__command' }, command))),
+      h(RunWays, { ways }),
     ],
   };
 };

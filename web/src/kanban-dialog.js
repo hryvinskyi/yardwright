@@ -6,6 +6,8 @@
  * form that cannot be sent as it is says why, and its button names the reason and does nothing.
  */
 
+import { useAskReview } from './kanban-ask-review.js';
+import { THEN } from './kanban-asked.js';
 import { useClaim } from './kanban-claim-form.js';
 import { DeleteNote } from './kanban-comment-forms.js';
 import { useDropZone } from './kanban-attach-view.js';
@@ -21,7 +23,7 @@ import { DropPull, RecordPull } from './kanban-review-forms.js';
 import { aboutRun } from './kanban-run-forms.js';
 import { NameRun, NameSession } from './kanban-run-kept.js';
 import { WriteTo } from './kanban-write-form.js';
-import { h, useRef, useState } from './preact.js';
+import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
 /** @typedef {import('./kanban-cards.js').Card} Card */
@@ -87,6 +89,7 @@ const explained = (words) => () => [words === undefined ? null : h('p', { class:
  * @property {boolean} [wide]
  * @property {boolean} [keeps] whether it keeps what was typed when it is closed
  * @property {boolean} [attaches] whether files can go with it
+ * @property {string} [made] what is said once its request is there and the one that follows it was refused
  * @property {(props: BodyProps) => Fields} useFields a hook, called on every draw of its dialog
  */
 
@@ -98,6 +101,13 @@ const DIALOGS = Object.freeze({
   claim: { title: (label) => `Claim ${label}`, send: 'Claim', useFields: useClaim },
   stop: { title: (label) => `Stop the run of ${label}`, send: 'Stop the run', ends: true, useFields: aboutRun('stop') },
   resume: { title: (label) => `Have the run of ${label} go on`, send: 'Have it go on', useFields: aboutRun('resume') },
+  'ask-review': {
+    title: (label) => `Ask for a review of ${label}`,
+    send: 'Ask for it',
+    keeps: true,
+    made: 'Your request is there, and the run did not go on yet.',
+    useFields: useAskReview,
+  },
   'bring-in-base': { title: (label) => `Bring the base into the branch of ${label}`, send: 'Bring it in', useFields: aboutRun('bring_in_base') },
   'name-run': { title: (label) => `Rename the run of ${label}`, send: 'Save', useFields: always(NameRun) },
   'name-session': { title: () => 'Name this session', send: 'Save', useFields: always(NameSession) },
@@ -140,6 +150,27 @@ const DIALOGS = Object.freeze({
 });
 
 /**
+ * How far a dialog is whose request another one follows. Once the first is there and the second was
+ * refused, only the second is left to send.
+ * @param {Pick<import('./kanban-store.js').Kanban, 'progress'>} kanban
+ * @param {Asking} ask
+ * @param {number | null} id
+ * @param {string} pick
+ * @returns {{ asks: Asking, isBetween: boolean }} the request that the dialog sends now, and whether one that
+ *   follows is on its way or about to be
+ */
+function useWhatIsLeft(kanban, ask, id, pick) {
+  const next = THEN[ask];
+  const { done } = kanban.progress(ask, id, pick);
+  const refusal = next === undefined ? null : kanban.progress(next, id, pick).refusal;
+  const [opened] = useState({ done, refusal });
+  const isLeft = useRef(false);
+  const isMade = next !== undefined && done !== opened.done;
+  isLeft.current ||= isMade && refusal !== null && refusal !== opened.refusal;
+  return { asks: next !== undefined && isLeft.current ? next : ask, isBetween: isMade && !isLeft.current };
+}
+
+/**
  * The dialog of what a person asked for. `Escape`, its close button and a press beside it close it;
  * Cancel also forgets what was typed. It stays about the item it was opened for, also when that item
  * leaves the board meanwhile: the server then says what became of it.
@@ -161,30 +192,47 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, ask
   const card = id === null ? null : kanban.card(id);
   const [subject] = useState(() => (id === null ? null : { id, label: card?.ticket.label ?? `#${id}` }));
   const [draft] = useState(() => kanban.draft(ask, id, pick));
-  const { busy, waits, why, left, similar, onTyped, onSubmit } = useSending({ kanban, ask, subject, pick });
+  const { asks, isBetween } = useWhatIsLeft(kanban, ask, id, pick);
+  const isMade = asks !== ask;
+  const { busy: sending, waits, why, left, similar, onTyped, onSubmit } = useSending({ kanban, ask: asks, subject, pick });
+  const busy = sending || isBetween;
   const attaching = kanban.attaching(ask, id, pick);
-  const { fields, stops, title = card?.title } = dialog.useFields({ kanban, board, id, card, item, pick, control, looked, brief, draft, similar, attaching });
+  const props = { kanban, board, id, card, item, pick, control, looked, brief, draft, similar, attaching };
+  const first = dialog.useFields(props);
+  const next = THEN[ask];
+  const second = next === undefined ? first : DIALOGS[next].useFields(props);
+  const { fields, stops, title = card?.title } = isMade ? second : first;
   const { over, takes } = useDropZone(dialog.attaches === true ? attaching : null);
 
   /** Keeps what the form says now; the locked fields of a request on its way say nothing. */
   const keep = () => {
-    if (dialog.keeps === true && form.current !== null && !busy) {
+    if (dialog.keeps === true && !isMade && form.current !== null && !busy) {
       kanban.keep(ask, id, entriesOf(form.current), pick);
     }
   };
+
+  // The fields go with the request they made, and the focus with them: the button that is left takes it.
+  useLayoutEffect(() => {
+    if (isMade && !busy && form.current?.contains(document.activeElement) === false) {
+      const send = form.current.querySelector('button[type="submit"]');
+      if (send instanceof HTMLElement) {
+        send.focus();
+      }
+    }
+  }, [isMade, busy]);
 
   return h(
     FormDialog,
     {
       title: dialog.title(subject?.label ?? '', pick, board.cards),
       wide: dialog.wide,
-      send: dialog.send,
+      send: DIALOGS[asks].send,
       ends: dialog.ends,
       busy,
       stops,
       close: kanban.dismiss,
       putAway: {
-        words: 'Cancel',
+        words: isMade ? 'Not now' : 'Cancel',
         run: () => {
           kanban.forget(ask, id, pick);
           kanban.dismiss();
@@ -205,7 +253,8 @@ export function RequestDialog({ kanban, board, item, control, looked, brief, ask
       },
       children: [
         title === undefined ? null : h('p', { class: 'dlg__item' }, title),
-        h(Lock, { busy, waits, children: fields }),
+        isMade && dialog.made !== undefined ? h('p', { role: 'status' }, dialog.made) : null,
+        h(Lock, { key: asks, busy, waits, children: fields }),
         h(Left, { words: left }),
         h(Refusal, { why }),
       ],

@@ -8,6 +8,7 @@
 /** @typedef {import('./kanban-steps.js').Step} Step */
 /** @typedef {import('./kanban-steps.js').StepBody} StepBody */
 /** @typedef {import('./kanban-steps.js').StepText} StepText */
+/** @typedef {import('./kanban-wishes.js').ReviewWish} ReviewWish */
 
 /**
  * @template {StepBody['kind']} K
@@ -20,10 +21,12 @@
  */
 
 /**
- * What a person reads as one thing. A call has ended once `ended` says when.
+ * What a person reads as one thing. A call has ended once `ended` says when. `asked` is whom the person
+ * asked for a review; `null` for one they did not ask for, and when that is not among the steps read.
  * @typedef {{ kind: 'state', state: import('./kanban-runs.js').RunState, round: number, program: string | null }
  *   | { kind: 'said', text: StepText }
- *   | { kind: 'review', review: import('./kanban-steps.js').Review }
+ *   | { kind: 'review', review: import('./kanban-steps.js').Review, asked: ReviewWish | null }
+ *   | { kind: 'not_reviewed', why: import('./kanban-steps.js').WhyNotReviewed, asked: ReviewWish | null }
  *   | { kind: 'thought', text: StepText | null, tookMs: number | null }
  *   | { kind: 'plan', entries: Body<'planned'>['entries'] }
  *   | {
@@ -49,7 +52,7 @@
  *   | { kind: 'result', state: import('./kanban-steps.js').HelperEnd, text: StepText | null }
  *   | { kind: 'check', name: string, passed: boolean, hadToFail: boolean, output: StepText, whole: number | null }
  *   | { kind: 'asked', text: StepText }
- *   | { kind: 'told', text: StepText, pictures: readonly import('./kanban-steps.js').WordPicture[], wish: import('./kanban-wishes.js').Wish }
+ *   | { kind: 'told', text: StepText, pictures: readonly import('./kanban-steps.js').WordPicture[] } & import('./kanban-wishes.js').AskedFor
  *   | { kind: 'cut' }
  *   | { kind: 'lost' }} What
  */
@@ -86,6 +89,8 @@ function reading(helper) {
   const entries = [];
   /** Where the latest call or helper of a name stands among them. @type {Map<string, number>} */
   const places = new Map();
+  /** The review that was asked for last. @type {ReviewWish | null} */
+  let asked = null;
 
   /** @param {Step} step @param {What} what @param {string} [name] what later steps call it */
   const add = ({ seq, at }, what, name) => {
@@ -132,7 +137,11 @@ function reading(helper) {
   /** @type {{ [K in StepBody['kind']]: (body: Body<K>, step: Step) => void }} */
   const read = {
     entered: ({ state, round, program }, step) => divide(step, { kind: 'state', state, round, program }),
-    said: ({ text, review }, step) => add(step, review === null ? { kind: 'said', text } : { kind: 'review', review }),
+    said: ({ text, review }, step) => add(
+      step,
+      review === null ? { kind: 'said', text } : { kind: 'review', review, asked: review.onRequest === null ? null : asked },
+    ),
+    not_reviewed: ({ why }, step) => add(step, { kind: 'not_reviewed', why, asked }),
     thought: ({ text, tookMs }, step) => {
       if (text !== null || tookMs !== null) {
         add(step, { kind: 'thought', text, tookMs });
@@ -174,7 +183,10 @@ function reading(helper) {
     },
     checked: ({ name, passed, hadToFail, output, whole }, step) => add(step, { kind: 'check', name, passed, hadToFail, output, whole }),
     asked: ({ text }, step) => add(step, { kind: 'asked', text }),
-    told: ({ text, pictures, wish }, step) => add(step, { kind: 'told', text, pictures, wish }),
+    told: (body, step) => {
+      asked = body.forReviewer ?? asked;
+      add(step, body);
+    },
     cut_off: (_, step) => divide(step, { kind: 'cut' }),
     lost: (_, step) => divide(step, { kind: 'lost' }),
   };

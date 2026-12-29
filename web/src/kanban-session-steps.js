@@ -170,12 +170,14 @@ function useEntries(steps, helper) {
  *   live: boolean,
  *   working: boolean,
  *   isHere: boolean,
+ *   picks: import('./kanban-findings-view.js').Picks | null,
+ *   askReview: (() => void) | null,
  *   folds: Map<number, boolean>,
  *   clock: () => Date,
  *   now: Date,
  * }} props `isHere` whether the agent of the run is among these steps, and not in a session after them
  */
-export function Steps({ kanban, item, run, part, feed, control, live, working, isHere, folds, clock, now }) {
+export function Steps({ kanban, item, run, part, feed, control, live, working, isHere, picks, askReview, folds, clock, now }) {
   const [asked, setAsked] = useState(/** @type {import('./kanban-entry-filter.js').Asked} */ ({ group: 'all', find: '' }));
   const entries = useEntries(feed.steps, part.helper);
   const seen = seenOf(entries, asked);
@@ -211,6 +213,8 @@ export function Steps({ kanban, item, run, part, feed, control, live, working, i
     pictureAt: (key) => wordPicturePath(part.run, key),
     linkTo: (helper) => ({ href: pathOf({ item, part: { ...part, helper } }), outside: false }),
     open: kanban.open,
+    picks,
+    askReview,
   };
 
   return [

@@ -9,11 +9,14 @@ import { ChangesView, PLAINLY } from './kanban-changes-view.js';
 import { contextWords } from './kanban-context.js';
 import { tending } from './kanban-control.js';
 import { Crew, StateMark, helperStateOf } from './kanban-crew.js';
+import { canPickFindings } from './kanban-findings.js';
+import { FindingsBar, usePicks } from './kanban-findings-view.js';
 import { named } from './kanban-machine-view.js';
 import { OutputView } from './kanban-output-view.js';
 import { Anchor, Icon, Linked, RunLine, When } from './kanban-parts.js';
 import { pathOf } from './kanban-paths.js';
 import { plain } from './kanban-references.js';
+import { reviewAskOf } from './kanban-review-request.js';
 import { HeardElsewhere, NameIt, Names, NoSuchSession } from './kanban-run-sessions-view.js';
 import { chosenOf, isWhereItWorks } from './kanban-run-sessions.js';
 import { Views } from './kanban-run-views.js';
@@ -84,7 +87,13 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
   const [view, setView] = useState(PLAINLY);
   const [withFiles, setWithFiles] = useState(false);
   const [advised, setAdvised] = useState(0);
+  const [handed, setHanded] = useState(/** @type {string | null} */ (null));
+  const { feed, control } = state;
   const run = item.runs.find((one) => one.run === part.run);
+  const card = kanban.card(item.id);
+  const claim = claimOfRun(card, part.run);
+  const words = feed?.words ?? null;
+  const picks = usePicks(run !== undefined && canPickFindings(run, words, claim));
   const back = h(Anchor, {
     link: { href: pathOf({ item: item.id, part: null }), outside: false },
     open: kanban.open,
@@ -97,16 +106,13 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
       text: h('span', {}, h('span', { class: 'mono' }, part.run), ' may have worked on another one.'),
     }));
   }
-  const { feed, control } = state;
   const tended = tending(control, run);
   const working = hasAgentAtWork(run.standing, tended) && run.ended === null;
   const chosen = chosenOf(run, part);
   // The steps of a session that the agent has left tell nothing of what it does now.
   const isHere = isWhereItWorks(run, chosen);
   const helper = part.helper === null ? null : feed?.helpers.find((one) => one.helper === part.helper) ?? null;
-  const card = kanban.card(item.id);
   const onCard = card?.run ?? null;
-  const claim = claimOfRun(card, run.run);
   // What was read is the latest only while the run told nothing since.
   const { value: read, told } = state.changes;
   const host = run.machine?.host ?? null;
@@ -121,6 +127,8 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
   const isHeardElsewhere = canSay && chosen.kind === 'one' && !isHere && (feed.words !== null || roomToSay(run, claim) === 'write');
   const isAdvised = canTell && feed.words === null && !kanban.progress('tell', item.id, run.run).sending
     && isNewSessionAdvised(run, roomToSay(run, claim));
+  const review = canTell ? reviewAskOf(run, words, claim) : null;
+  const askReview = () => kanban.ask('ask-review', item.id, run.run);
   /** What is shown of a run of the viewer. @type {Readonly<Record<'steps' | NonNullable<RunPart['shows']>, () => Children>>} */
   const views = {
     steps: () => (chosen.kind === 'unknown' ? h(NoSuchSession, { kanban, item: item.id, run, number: chosen.number }) : [
@@ -135,13 +143,18 @@ export function RunPartView({ kanban, state, item, part, desk, clock, now }) {
         live: state.stream === 'live' && feed?.status !== 'failed',
         working: working && isHere,
         isHere,
+        picks: canTell && canPickFindings(run, words, claim) ? picks : null,
+        askReview: review?.kind === 'can' ? askReview : null,
         folds: folds.current,
         clock,
         now,
       }),
-      canTell
-        ? h(Tell, { key: `tell ${part.run}`, kanban, item, run, tended, words: feed.words, claim, now, control, advised })
-        : null,
+      canTell ? [
+        h(FindingsBar, { key: 'findings', kanban, item: item.id, run: run.run, words, picks, hand: setHanded }),
+        h(Tell, {
+          key: `tell ${part.run}`, kanban, item, run, tended, words, claim, now, control, advised, review, askReview, handed, onTaken: () => setHanded(null),
+        }),
+      ] : null,
       isHeardElsewhere ? h(HeardElsewhere, { kanban, item: item.id, run }) : null,
     ]),
     changes: () => h(ChangesView, {

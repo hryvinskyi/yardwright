@@ -31,7 +31,7 @@ test('of a refusal only the name of the form leads anywhere, and only where the 
 
 test('a review says what was decided, that nothing was found only where nothing was, and how many findings are missing', () => {
   const findings = [{ path: 'src/round.rs', line: 12, text: text('It rounds twice') }];
-  const said = (/** @type {Partial<Review>} */ over) => reviewWords({ decision: 'approve', findings: [], leftOut: 0, ...over });
+  const said = (/** @type {Partial<Review>} */ over) => reviewWords({ decision: 'approve', findings: [], leftOut: 0, onRequest: null, ...over });
   assert.deepEqual(said({}), { decided: 'Approved. It found nothing to change.', missing: null });
   assert.deepEqual(said({ findings }), { decided: 'Approved', missing: null });
   assert.deepEqual(said({ leftOut: 1 }), { decided: 'Approved', missing: '1 more is not kept here.' });
