@@ -2,112 +2,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { kanbanGateway } from '../src/kanban-gateway.js';
 import { commandsDesk } from '../src/machine-commands-desk.js';
 import { withMoved, withRow, withWords } from '../src/machine-commands-form.js';
-import { sealing } from '../src/machine-seal.js';
 import { machine } from './kanban-sample.js';
 import { named, stands } from './machine-commands-sample.js';
+import { ANOTHER_CODE, CODE, SILENT, playedDesk } from './sealed-desk.js';
 
 /** @typedef {import('../src/machine-commands-form.js').TypedParts} TypedParts */
 
 const MACHINE = machine();
 const LISTENER = MACHINE.listener;
-const CODE = 'ABCD-EFGH-JKLM-NPQR';
-const ANOTHER_CODE = '2345-6789-ABCD-EFGH';
 
-/**
- * What comes of an ask: what the machine writes under the seal; what stands in the answer without one; or an
- * answer of the server itself, to the ask or, `gone`, to whoever looks for what came of it.
- * @typedef {{ sealed: unknown } | { plain: unknown } | { refused: string } | { gone: true }} Turn
- */
-
-/** What the machine says of its commands. @param {unknown} answer @returns {Turn} */
+/** What the machine says of its commands. @param {unknown} answer @returns {import('./sealed-desk.js').Turn} */
 const says = (answer) => ({ sealed: { commands: answer } });
 
-/** @type {Turn} */
-const SILENT = { gone: true };
+/** The desk of the commands, whose asks come to these. @param {readonly import('./sealed-desk.js').Turn[]} turns */
+const desk = (...turns) => playedDesk(commandsDesk, turns);
 
-const seals = sealing({ subtle: crypto.subtle, random: (bytes) => crypto.getRandomValues(bytes) });
-
-/** @param {string} code */
-const sealOf = (code) => seals.open(seals.codeOf(code) ?? '', LISTENER);
-
-/** @param {number} status @param {unknown} body */
-const response = (status, body) => new Response(JSON.stringify(body), { status });
-
-/** @param {string} code */
-const refusal = (code) => ({ error: { code, message: 'It cannot be.', details: {} } });
-
-/**
- * A desk whose asks reach a machine that takes them with its code, and come to these, one after the other. What
- * does not open there is no turn: the machine says so.
- * @param {readonly Turn[]} turns
- */
-function desk(...turns) {
-  const seen = { saved: 0, signedOut: 0 };
-  const there = { code: CODE };
-  /** What was asked for, as the machine read it. @type {Record<string, unknown>[]} */
-  const asked = [];
-  /** @type {unknown[]} */
-  const answers = [];
-  /** @type {typeof fetch} */
-  const fetchImpl = async (url, init) => {
-    if (init?.method !== 'POST') {
-      const answer = answers[Number(String(url).split('/').at(-1)) - 1];
-      return answer === SILENT ? response(404, refusal('not_found')) : response(200, { answer });
-    }
-    const seal = await sealOf(there.code);
-    const opened = await seal.openAsk(JSON.parse(String(init.body)).sealed);
-    if (opened === null) {
-      return response(201, { ask: answers.push('not_opened') });
-    }
-    asked.push(JSON.parse(new TextDecoder().decode(opened.body)));
-    const turn = turns[asked.length - 1] ?? SILENT;
-    if ('refused' in turn) {
-      return response(409, refusal(turn.refused));
-    }
-    const answer = 'gone' in turn ? turn : 'plain' in turn
-      ? turn.plain
-      : { sealed: await seal.sealAnswer(opened.number, new TextEncoder().encode(JSON.stringify(turn.sealed))) };
-    return response(201, { ask: answers.push(answer) });
-  };
-  const gateway = kanbanGateway({ base: '/api', token: 'token', member: 'alice', fetchImpl });
-  let keys = 0;
-  const one = commandsDesk({
-    send: gateway.send,
-    sealed: gateway.sealed,
-    sealing: seals,
-    timer: { set: (run) => queueMicrotask(run), clear: () => {} },
-    newKey: () => {
-      keys += 1;
-      return `key-${keys}`;
-    },
-    onChange: () => {},
-    onSaved: () => {
-      seen.saved += 1;
-    },
-    onSignedOut: () => {
-      seen.signedOut += 1;
-    },
-  });
-  const card = () => one.opened()[0]?.card;
-  const form = () => {
-    const now = card();
-    if (now?.kind !== 'form') {
-      throw new Error(`no form is open: ${JSON.stringify(now)}`);
-    }
-    return now;
-  };
-  /** Has the person type a code and send it. @param {string} code */
-  const enters = async (code) => {
-    one.typeCode(LISTENER, code);
-    await one.again(LISTENER);
-  };
-  return { one, there, asked, seen, card, form, enters, why: () => one.code(LISTENER).refused?.why };
-}
-
-/** A desk with an open form. @param {readonly Turn[]} turns what comes after the first read */
+/** A desk with an open form. @param {readonly import('./sealed-desk.js').Turn[]} turns what comes after the first read */
 async function open(...turns) {
   const at = desk(says({ stands: stands() }), ...turns);
   await at.one.open(MACHINE);

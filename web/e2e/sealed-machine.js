@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * A machine that takes commands from its member's browser while a case runs: it opens what was sealed with
- * the code its terminal shows, and seals what it answers. A case says what its files hold, of the commands
- * and of the pool of worktrees, and what comes of a change.
+ * the code its terminal shows, and seals what it answers. A case says what its files hold, of the commands, of
+ * the pool of worktrees and of what its agents are given, and what comes of a change.
  */
 
 import { sealing } from '../src/machine-seal.js';
@@ -51,16 +51,49 @@ export const poolStands = (over = {}) => ({
   ...over,
 });
 
+/** A tool server that is a program. @param {string} name @param {string} command @param {readonly string[]} [args] */
+export const program = (name, command, args = []) => ({ name, is: { program: { command, arguments: args } } });
+
+/** What an agent is given that does the work of a profile, or of none. @param {string | null} profile @param {Record<string, unknown>} [over] */
+export const works = (profile, over = {}) => ({ agent: { ...(profile === null ? {} : { profile }), role: 'implementer' }, environment: { rows: [] }, servers: [], ...over });
+
+/** What an agent is given that reviews. @param {string | null} profile @param {Record<string, unknown>} [over] */
+export const reviews = (profile, over = {}) => ({ agent: { ...(profile === null ? {} : { profile }), role: 'reviewer' }, environment: { rows: [] }, servers: null, ...over });
+
+/** What the agents are given as it stands. @param {Record<string, unknown>} [over] @returns {Record<string, unknown>} */
+export const toolsStand = (over = {}) => ({
+  servers: { rows: [program('tracker', './bin/tracker-tools')] },
+  agents: [works(null, { environment: { rows: [{ name: 'LOG_LEVEL', value: 'info' }] }, servers: ['tracker'] }), reviews(null), works('quick')],
+  digest: 'e'.repeat(64),
+  made: [],
+  ...over,
+});
+
 /** A row as the page asks for it, and the row of the file it is made of: a named command, or one text. @typedef {{ was: number | null } & ({ name: string, command: string } | { text: string })} AskedRow */
 
 /** What was asked about the commands, by its number at the server. @typedef {{ id: number, about: string, want: string, key?: string, gives_up?: string, seen?: string, wanted?: Readonly<Record<string, readonly AskedRow[]>>, despite?: string[] }} CommandsAsk */
 
-/** What was asked to be changed of the pool. @typedef {{ about: string, want: string, key?: string, seen?: string, wanted?: Readonly<Record<string, string | number | null>>, despite?: string[] }} PoolAsk */
+/** What was asked to be changed. @template W @typedef {{ about: string, want: string, key?: string, seen?: string, wanted?: W, despite?: string[] }} ChangeAsk */
 
 /**
- * The pool of the machine: what it answers whoever asks for it, and to a change, and the changes in order.
- * @typedef {{ read: Record<string, unknown>, change: (ask: PoolAsk) => Record<string, unknown>, asked: PoolAsk[] }} PlayedPool
+ * A part of what the machine shows: what it answers whoever asks for it, and to a change, and the changes in
+ * order.
+ * @template W
+ * @typedef {{ read: Record<string, unknown>, change: (ask: ChangeAsk<W>) => Record<string, unknown>, asked: ChangeAsk<W>[] }} Played
  */
+
+/** What a pool is to say. @typedef {Readonly<Record<string, string | number | null>>} WantedPool */
+
+/** What agents are to be given. @typedef {{ servers: readonly object[] | null, agents: readonly object[] }} WantedTools */
+
+/** Plays what was asked. @template W @param {Played<W>} played @param {ChangeAsk<W>} ask */
+function answerOf(played, ask) {
+  if (ask.want === 'read') {
+    return played.read;
+  }
+  played.asked.push(ask);
+  return played.change(ask);
+}
 
 /**
  * @typedef {object} SealedMachine
@@ -69,7 +102,8 @@ export const poolStands = (over = {}) => ({
  * @property {Record<string, unknown>} read what it answers whoever asks for its commands
  * @property {(ask: CommandsAsk) => unknown} change what it answers to a change; `undefined` for nothing
  * @property {CommandsAsk[]} asked the changes, in order, each as often as the machine was told of it
- * @property {PlayedPool} pool
+ * @property {Played<WantedPool>} pool
+ * @property {Played<WantedTools>} tools
  * @property {() => Promise<void>} stop
  */
 
@@ -90,6 +124,7 @@ export async function takesCommands(baseUrl, token) {
     change: () => undefined,
     asked: [],
     pool: { read: { stands: poolStands() }, change: () => machine.pool.read, asked: [] },
+    tools: { read: { stands: toolsStand() }, change: () => machine.tools.read, asked: [] },
     stop: async () => stop(),
   };
   const stop = await keepsAsking(async () => {
@@ -113,13 +148,13 @@ export async function takesCommands(baseUrl, token) {
         const sealed = await seal.sealAnswer(opened.number, new TextEncoder().encode(JSON.stringify(answer)));
         await answerSetupAsk(baseUrl, token, CHECKOUT, ask.id, { sealed });
       };
-      /** @type {PoolAsk} */
-      const ofPool = JSON.parse(text);
-      if (ofPool.about === 'pool') {
-        if (ofPool.want === 'change') {
-          machine.pool.asked.push(ofPool);
-        }
-        await tell({ pool: ofPool.want === 'read' ? machine.pool.read : machine.pool.change(ofPool) });
+      const { about } = JSON.parse(text);
+      if (about === 'pool') {
+        await tell({ pool: answerOf(machine.pool, JSON.parse(text)) });
+        continue;
+      }
+      if (about === 'tools') {
+        await tell({ tools: answerOf(machine.tools, JSON.parse(text)) });
         continue;
       }
       /** @type {CommandsAsk} */

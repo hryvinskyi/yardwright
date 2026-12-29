@@ -2,7 +2,7 @@
 /** What the form of the commands of a machine calls things, and how it says that something cannot be so. Pure. */
 
 import { BOUNDS, NAME_CHARS } from './machine-commands-form.js';
-import { IN_FILE } from './machine-form-words.js';
+import { IN_FILE, ORIGIN_UNKNOWN } from './machine-form-words.js';
 
 /** @typedef {import('./machine-commands.js').Part} Part */
 /** @typedef {import('./machine-commands.js').Fault} Fault */
@@ -31,9 +31,6 @@ const TEXTS = Object.freeze({
   variables: { empty: 'Write the name of a variable, or remove the row.', character: 'A name has only the letters A to Z, digits and _, and begins with no digit.' },
   copy: { empty: 'Write a path, or remove the row.', character: 'A path has no \\, no : and no character that is not shown.' },
 });
-
-/** What is said at a row that is made of none of the file, or of one that another row is made of too. */
-const ORIGIN_UNKNOWN = 'The machine does not know which row of its file this was. Remove it and add it again.';
 
 /** What is said at a name. @type {Readonly<Partial<Record<Fault, string>>>} */
 const OF_NAME = Object.freeze({

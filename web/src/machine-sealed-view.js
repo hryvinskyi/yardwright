@@ -22,7 +22,7 @@ import { h, useLayoutEffect, useRef } from './preact.js';
 
 /** How to change what a machine executes that takes no change of it from here. @type {Obstacle} */
 export const IN_FILES = Object.freeze({
-  words: 'The worktrees and the commands of this machine are changed in its files.',
+  words: 'The worktrees, what the agents get and the commands of this machine are changed in its files.',
   remedy: {
     words: 'To change them from here too, run yw self-update there if its yw does not know --commands-from-browser, then have it listen with:',
     command: LISTEN_FOR_COMMANDS,
@@ -149,6 +149,12 @@ export function ReadFirst({ of, says, children }) {
 }
 
 /** What is said of runs in the way of a change, before and after their keys. @typedef {{ which: string, becomes: string }} WhyInTheWay */
+
+/** What is said where the file begins to say what the yw of a run does not know. @type {WhyInTheWay} */
+export const LED_BY_AN_OLDER_YW = Object.freeze({
+  which: 'An older yw leads these runs, and it cannot read the file after this change:',
+  becomes: 'One that comes to publish with such a file ends without a pull request: its work stays on its branch.',
+});
 
 /**
  * The runs in the way of a change.
