@@ -990,7 +990,8 @@ ends any hold with `yw admin slot force-release <slot> --reason …`; the holder
 ## Local runs
 
 The client owns the branch, agent processes and private journal. Start with the [run settings](../README.md#runs-a-work-item-taken-to-a-pull-request)
-in the common Git directory. Keep that file and the programs it invokes under the operator's control.
+in the common Git directory, whose keys are all told in [the keys of `run.toml`](run-settings.md). Keep that file and
+the programs it invokes under the operator's control.
 Checks execute repository code as the local user. Give them only the permissions and environment they need.
 Run `yw doctor` and `yw run preflight` before your first item. An offline check cannot establish a live
 sign-in, prove that hooks fired, reserve a worktree or confirm remote write permissions.

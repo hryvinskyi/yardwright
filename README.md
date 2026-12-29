@@ -626,8 +626,8 @@ because it names commands that run as you. A run reads it when it starts and whe
 
 ```toml
 [run]
-implementer = "claude-code"        # the agent that implements; the first one installed when not named
-reviewer = "claude-code"           # the agent that reviews; another installed one when not named, else the implementer
+implementer = "claude-code"        # the agent that implements: claude-code (default), or codex, only where it is named
+reviewer = "claude-code"           # the agent that reviews, the same two (default claude-code, also for codex's work)
 time = "60m"                       # how long the whole run may work (default 60m)
 rounds = 2                         # how many times the work may be sent back for a fix (default 2)
 budget_usd = 10.0                  # what the agents may spend, where the program reports a cost (default 10.0)
@@ -659,6 +659,7 @@ name = "Stop the test services"
 command = "/opt/widgets/bin/stop-services"
 ```
 
+[Every key of the file](docs/run-settings.md) has a page of its own, with what it takes and what holds without it.
 `time` takes whole numbers followed by `d`, `h`, `m` or `s`, with no spaces (`1h30m`). To use Codex for both roles,
 start with this complete file after [setting up the isolated profile](docs/hosts.md#prepare-codex-for-runs).
 

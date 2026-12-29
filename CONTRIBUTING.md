@@ -74,7 +74,10 @@ npm --prefix web run e2e
   of agents with their inputs, and the exit statuses of `yw`. When it fails, read the lines it names. A line that goes
   away, a key that becomes required, or a key of an answer that may now be absent or null, breaks a file or a program
   somebody has. Then run `cargo xtask surface` and commit the file with the change. An answer of a route is a type that
-  derives `Serialize`: the check refuses `json!` in the routes, whose keys it cannot read.
+  derives `Serialize`: the check refuses `json!` in the routes, whose keys it cannot read. The same command renders
+  `docs/run-settings.md`, the page of every key of `run.toml`, from the doc comments of the types the file is read into.
+  Say there what a person has to know to write the key, its bounds and what holds without it: a key without a doc
+  comment is refused.
 - `yw ratchet` refuses a change that raises a count of `.yw-ratchet.toml`, by the rules of the commit the change starts
   from. See [Keep a count from growing](docs/ratchet.md).
 - `tests/e2e/` runs the built `yw-server` and `yw` as separate processes on an ephemeral port with a temporary database

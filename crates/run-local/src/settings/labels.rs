@@ -11,31 +11,32 @@ use yw_domain::tracker::IssueLabel;
 
 use super::SettingsError;
 
-/// Labels a repository opts in to adding.
+/// The labels of the work of a run. Each has to be there already. The run adds `pr`, and `yw run reconcile`
+/// adds `delivered` and `closed` once their verifier proves them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunLabels {
-    /// The name of an existing pull request label.
+    /// The label of the pull request that a run opened.
     pub pr: Option<String>,
-    /// The existing issue label added on verified release inclusion.
+    /// The label of an issue whose work is proven to be in a release. It needs `delivered_verifier`.
     pub delivered: Option<IssueLabel>,
-    /// The existing issue label added on verified factory closure.
+    /// The label of an issue that the factory is proven to have closed. It needs `closed_verifier`.
     pub closed: Option<IssueLabel>,
-    /// The trusted program that verifies release inclusion.
+    /// The program that proves that a release holds the work.
     pub delivered_verifier: Option<LabelVerifier>,
-    /// The trusted program that verifies factory closure.
+    /// The program that proves that the factory closed the issue.
     pub closed_verifier: Option<LabelVerifier>,
 }
 
-/// A verifier whose absolute path and file digest are pinned in the run's policy.
+/// A program that proves what a label says, held to its path and the digest of its file.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LabelVerifier {
-    /// The verifier executable outside the checkouts.
+    /// The absolute path of the program, outside the checkouts.
     pub program: PathBuf,
-    /// The verifier file's SHA-256 digest.
+    /// The SHA-256 digest of the program's file, in 64 lowercase hexadecimal digits.
     pub sha256: EvidenceDigest,
-    /// The time allowed to verify one issue.
+    /// How long one issue may take, like `10s`. A minute at most.
     pub timeout: String,
 }
 

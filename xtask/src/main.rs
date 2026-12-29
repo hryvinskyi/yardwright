@@ -5,8 +5,9 @@
 //! - `integrations --check` renders in memory and fails, naming the files, when one differs;
 //! - `layers` fails, naming both crates, when a crate of the workspace is built from another than
 //!   `xtask/layers.toml` says;
-//! - `surface` renders `docs/surface.txt`: the keys, routes and codes that others rely on;
-//! - `surface --check` fails, naming the lines, when the code has other ones than that file.
+//! - `surface` renders `docs/surface.txt`, the keys, routes and codes that others rely on, and
+//!   `docs/run-settings.md`, what each key of `run.toml` says;
+//! - `surface --check` fails, naming the lines, when the code says otherwise than these files.
 
 #![cfg_attr(
     not(test),
@@ -136,11 +137,15 @@ fn hold_layers(root: &Path) -> ExitCode {
 fn write_surface(root: &Path) -> ExitCode {
     match surface::write(root) {
         Ok(changes) if changes.is_empty() => {
-            println!("{} is up to date.", surface::FILE);
+            println!(
+                "{} and {} are up to date.",
+                surface::FILE,
+                surface::SETTINGS
+            );
             ExitCode::SUCCESS
         }
         Ok(changes) => {
-            println!("rendered {}", surface::FILE);
+            println!("rendered {} and {}", surface::FILE, surface::SETTINGS);
             for change in changes {
                 println!("  {change}");
             }
@@ -156,13 +161,18 @@ fn write_surface(root: &Path) -> ExitCode {
 fn check_surface(root: &Path) -> ExitCode {
     match surface::changes(root) {
         Ok(changes) if changes.is_empty() => {
-            println!("{} is what the code says.", surface::FILE);
+            println!(
+                "{} and {} are what the code says.",
+                surface::FILE,
+                surface::SETTINGS
+            );
             ExitCode::SUCCESS
         }
         Ok(changes) => {
             eprintln!(
-                "The code changes what others rely on. Look at each line, then run cargo xtask surface and commit {}:",
-                surface::FILE
+                "The code changes what others rely on. Look at each line, then run cargo xtask surface and commit {} and {}:",
+                surface::FILE,
+                surface::SETTINGS
             );
             for change in changes {
                 eprintln!("  {change}");
