@@ -49,6 +49,7 @@ scripts/check-host-names.sh
 scripts/check-clean.sh
 cargo xtask integrations --check
 cargo xtask layers
+cargo xtask surface --check
 npm --prefix web ci
 npm --prefix web run typecheck
 npm --prefix web test
@@ -67,6 +68,10 @@ npm --prefix web run e2e
   into every integration, matches its source. Change the source and run `cargo xtask integrations`.
 - `cargo xtask layers` holds each crate to its row in `xtask/layers.toml`, which names the crates of the workspace it is
   built from. A new edge between two crates is a new name in a row, so it is seen in the review.
+- `cargo xtask surface --check` compares the code with `docs/surface.txt`: the keys of `run.toml` and of a pipeline's
+  file, the routes of the API and the codes of its refusals. When it fails, read the lines it names. A line that goes
+  away, or a key that becomes required, breaks a file or a program somebody has. Then run `cargo xtask surface` and commit
+  the file with the change.
 - `tests/e2e/` runs the built `yw-server` and `yw` as separate processes on an ephemeral port with a temporary database
   and a home of their own for each member (races between two claimants, the guard's hooks, a project over two
   repositories). `web/e2e/` drives the pages in Chromium with Playwright against the same binary (`YW_SERVER_BIN`

@@ -49,6 +49,8 @@ jobs:
         run: cargo xtask integrations --check
       - name: Every crate is built from what its row says
         run: cargo xtask layers
+      - name: The keys, routes and codes that others rely on are the recorded ones
+        run: cargo xtask surface --check
 
   client:
     name: client (${{ matrix.os }})

@@ -1,0 +1,410 @@
+What people and programs outside this repository rely on. It is rendered from the code by
+`cargo xtask surface` and is not edited by hand. A line that goes away, or a key that becomes required,
+breaks a file or a program somebody has.
+
+[run.toml]
+run
+run.base
+run.before_push[]
+run.before_push[].command (required)
+run.before_push[].name (required)
+run.branch_prefix
+run.budget_usd
+run.checks[]
+run.checks[].command (required)
+run.checks[].name (required)
+run.ci
+run.ci.bring_in_base
+run.ci.comment
+run.ci.every
+run.ci.person[]
+run.ci.required[]
+run.ci.reruns
+run.ci.timeout
+run.clean_up[]
+run.clean_up[].command (required)
+run.clean_up[].name (required)
+run.commands[]
+run.copy[]
+run.describe
+run.implementer
+run.implementer_profile
+run.implementer_profile.environment
+run.implementer_profile.model
+run.implementer_profile.reasoning_effort
+run.implementer_profile.timeout
+run.implementer_profile.tool_servers[]
+run.labels
+run.labels.closed
+run.labels.closed_verifier
+run.labels.closed_verifier.program (required)
+run.labels.closed_verifier.sha256 (required)
+run.labels.closed_verifier.timeout (required)
+run.labels.delivered
+run.labels.delivered_verifier
+run.labels.delivered_verifier.program (required)
+run.labels.delivered_verifier.sha256 (required)
+run.labels.delivered_verifier.timeout (required)
+run.labels.pr
+run.pipeline
+run.pipelines
+run.pipelines[].label (required)
+run.pipelines[].use (required)
+run.prepare[]
+run.prepare[].command (required)
+run.prepare[].name (required)
+run.profiles.<name>
+run.profiles.<name>.implementer
+run.profiles.<name>.implementer_profile
+run.profiles.<name>.implementer_profile.environment
+run.profiles.<name>.implementer_profile.model
+run.profiles.<name>.implementer_profile.reasoning_effort
+run.profiles.<name>.implementer_profile.timeout
+run.profiles.<name>.implementer_profile.tool_servers[]
+run.profiles.<name>.reviewer
+run.profiles.<name>.reviewer_profile
+run.profiles.<name>.reviewer_profile.environment
+run.profiles.<name>.reviewer_profile.model
+run.profiles.<name>.reviewer_profile.reasoning_effort
+run.profiles.<name>.reviewer_profile.timeout
+run.profiles.<name>.reviewer_profile.tool_servers[]
+run.pull_request
+run.pull_request.draft
+run.pull_request.template
+run.refs
+run.reviewer
+run.reviewer_profile
+run.reviewer_profile.environment
+run.reviewer_profile.model
+run.reviewer_profile.reasoning_effort
+run.reviewer_profile.timeout
+run.reviewer_profile.tool_servers[]
+run.rounds
+run.time
+run.tokens
+run.tool_servers[]
+run.tool_servers[].arguments
+run.tool_servers[].command
+run.tool_servers[].headers
+run.tool_servers[].name (required)
+run.tool_servers[].url
+run.variables[]
+run.views[]
+run.views[].command (required)
+run.views[].name (required)
+run.views[].needed
+run.views[].timeout
+run.worktree = standalone | pool
+
+[the file of a pipeline]
+contract = 1 (required)
+steps[]
+steps[].does = work | answer | approval | checks | review (required)
+steps[].expect = pass | fail
+steps[].instructions
+steps[].name (required)
+steps[].run[]
+steps[].run[].command (required)
+steps[].run[].name (required)
+title (required)
+
+[the routes of the API]
+/health GET
+/v1/admin/items/{id}/force-release POST
+/v1/admin/members POST
+/v1/admin/members/{handle} DELETE
+/v1/admin/members/{handle}/tokens POST
+/v1/admin/settings PUT
+/v1/admin/slots/{name}/force-release POST
+/v1/admin/threads/{id} DELETE
+/v1/admin/tokens/{prefix} DELETE
+/v1/admin/tracker/actions/{id}/cancel POST
+/v1/admin/tracker/actions/{id}/retry POST
+/v1/admin/worktrees/force-release POST
+/v1/claims GET
+/v1/edit-check POST
+/v1/escalations POST
+/v1/events GET
+/v1/events/stream GET
+/v1/feedback POST
+/v1/grant-requests POST
+/v1/grants POST
+/v1/grants/{id} DELETE
+/v1/heartbeat POST
+/v1/inbox GET
+/v1/items GET POST PUT
+/v1/items/{id} GET PATCH
+/v1/items/{id}/claim POST
+/v1/items/{id}/claim-for-run POST
+/v1/items/{id}/claim/narrow POST
+/v1/items/{id}/dependencies DELETE POST
+/v1/items/{id}/done POST
+/v1/items/{id}/drop POST
+/v1/items/{id}/evidence POST
+/v1/items/{id}/files GET POST
+/v1/items/{id}/files/{file} DELETE GET
+/v1/items/{id}/follow DELETE PUT
+/v1/items/{id}/footprint PUT
+/v1/items/{id}/history GET
+/v1/items/{id}/holds POST
+/v1/items/{id}/holds/{hold} DELETE
+/v1/items/{id}/links DELETE POST
+/v1/items/{id}/move POST
+/v1/items/{id}/notes POST
+/v1/items/{id}/notes/{note} DELETE PATCH
+/v1/items/{id}/notes/{note}/reactions/{reaction} DELETE PUT
+/v1/items/{id}/publish POST
+/v1/items/{id}/qa POST
+/v1/items/{id}/release POST
+/v1/items/{id}/release-owned POST
+/v1/items/{id}/review POST
+/v1/items/{id}/review/drop POST
+/v1/items/{id}/review/run POST
+/v1/items/{id}/review/run/settle POST
+/v1/items/{id}/run-question-hold GET POST
+/v1/items/{id}/stage POST
+/v1/items/{id}/takeover POST
+/v1/labels DELETE GET PUT
+/v1/me GET
+/v1/me/notify GET
+/v1/me/notify/confirm POST
+/v1/me/notify/{kind} DELETE PUT
+/v1/members GET
+/v1/messages/{id}/ack POST
+/v1/messages/{id}/deliver POST
+/v1/messages/{id}/status GET
+/v1/news GET
+/v1/news/read POST
+/v1/pr-status GET
+/v1/prs/closed POST
+/v1/prs/merged POST
+/v1/prs/state POST
+/v1/ready GET
+/v1/review-claims GET
+/v1/run-listeners/{checkout} DELETE PUT
+/v1/run-listeners/{checkout}/asks/{ask} PUT
+/v1/run-orders/{id}/end POST
+/v1/run-orders/{id}/take POST
+/v1/run-questions GET
+/v1/run-questions/{item}/{run}/{turn}/answer POST
+/v1/runs/capabilities GET
+/v1/runs/{run} PUT
+/v1/runs/{run}/asks/{ask} PUT
+/v1/runs/{run}/changes PUT
+/v1/runs/{run}/pictures/{sha256} PUT
+/v1/runs/{run}/steps POST
+/v1/runs/{run}/words DELETE GET PUT
+/v1/runs/{run}/words/heard POST
+/v1/runs/{run}/words/pictures/{key} DELETE GET PUT
+/v1/runs/{run}/words/take POST
+/v1/search GET
+/v1/sessions POST
+/v1/sessions/{id}/end POST
+/v1/slots GET
+/v1/slots/{name} GET
+/v1/slots/{name}/heartbeat POST
+/v1/slots/{name}/leave POST
+/v1/slots/{name}/offer/deliver POST
+/v1/slots/{name}/release POST
+/v1/slots/{name}/run-finished POST
+/v1/slots/{name}/take POST
+/v1/slots/{name}/takeover POST
+/v1/stats GET
+/v1/status GET
+/v1/texts GET
+/v1/texts/{name} DELETE PUT
+/v1/threads GET POST
+/v1/threads/read POST
+/v1/threads/{id} GET
+/v1/threads/{id}/messages POST
+/v1/threads/{id}/read POST
+/v1/tracker/comments POST
+/v1/tracker/labels POST
+/v1/tracker/status GET
+/v1/tracker/token DELETE GET PUT
+/v1/tracker/tokens GET
+/v1/version GET
+/v1/worktrees GET
+/v1/worktrees/beat POST
+/v1/worktrees/release POST
+/v1/worktrees/take POST
+
+[the codes of refusals]
+ack_not_required
+already_escalated
+ambiguous_area
+area_held
+batch_too_large
+body_too_large
+channel_address_invalid
+channel_unavailable
+channel_unreachable
+claim_stale
+claimed_item_cannot_be_dropped
+client_too_old
+code_too_soon
+comment_key_taken
+confirm_exhausted
+confirm_expired
+confirm_wrong
+cursor_expired
+delivered
+dependency_cycle
+duplicate_ref
+embedding_failed
+evidence_not_accepted
+file_gone
+file_too_large
+files_full
+files_unsupported
+forbidden
+form_expired
+grantee_has_no_claim
+handle_taken
+held
+hold_already_met
+hold_not_found
+holds_other_slot
+importance_limited
+internal
+invalid_answer
+invalid_area
+invalid_batch
+invalid_environment
+invalid_evidence
+invalid_file_kind
+invalid_file_name
+invalid_hold_text
+invalid_json
+invalid_link_kind
+invalid_milestone
+invalid_name
+invalid_note
+invalid_qa_result
+invalid_qa_summary
+invalid_query
+invalid_rank
+invalid_reaction
+invalid_reason
+invalid_request
+invalid_sending_key
+invalid_settings
+invalid_severity
+invalid_stage
+invalid_stage_move
+invalid_summary
+invalid_token_body
+invalid_wide
+item_closed
+item_edited_meanwhile
+item_not_open
+kind_fixed
+label_name_taken
+labels_full
+link_stays
+link_to_itself
+method_not_allowed
+no_arbiters
+no_claim
+no_recipients
+nobody_listens
+not_a_picture
+not_a_recipient
+not_author
+not_found
+not_grantor
+not_holder
+not_publishable
+not_stale
+not_stalled
+not_waiting
+note_edited_meanwhile
+note_stays
+nothing_to_confirm
+nothing_to_take
+offer_gone
+own_claim
+own_hold
+own_parent
+parent_cycle
+picture_gone
+picture_mismatch
+picture_not_named
+pr_not_recorded
+pr_recorded
+project_exists
+project_moved
+qa_not_accepted
+ranks_out_of_order
+repo_unreadable
+repository_differs_from_ref
+reserved
+run_answer_incomplete
+run_asks
+run_at_work
+run_claim_conflict
+run_ended
+run_item_changed
+run_item_held
+run_merge_pending
+run_not_over
+run_note_changed
+run_order_gone
+run_order_open
+run_order_taken
+run_over
+run_pipeline_unknown
+run_profile_unknown
+run_review_changed
+run_session_mismatch
+run_session_unknown
+run_setup_unsupported
+run_words_heard
+run_words_not_understood
+run_words_wait
+run_worktree_required
+self_dependency
+self_grant
+self_removal
+similar_items_need_answers
+slot_not_held
+stage_mismatch
+stale
+taken_over
+text_name_taken
+texts_full
+timeout
+token_login_mismatch
+token_login_taken
+token_refused
+token_scope_missing
+too_many_attempts
+too_many_downloads
+too_many_files
+too_many_pictures
+too_many_sessions
+too_many_streams
+too_many_uploads
+tracker_action_state
+tracker_label_conflict
+tracker_label_target
+tracker_off
+tracker_owns_forge
+tracker_owns_items
+tracker_token_missing
+tracker_unavailable
+unauthorized
+unknown_area
+unknown_board_option
+unknown_environment
+unknown_label
+unknown_module
+unknown_repo
+unknown_slot
+unknown_work_type
+unlisted_repository
+unsupported_media_type
+wide_and_held
+wide_overlap
+worktree_names_invalid
+worktree_not_held
