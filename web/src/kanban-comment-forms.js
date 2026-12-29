@@ -6,19 +6,17 @@
 
 import { filledWith } from './kanban-filled.js';
 import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
-import { Hidden, Linked } from './kanban-parts.js';
-import { parts, plainText } from './kanban-quote.js';
+import { Formatted, Hidden } from './kanban-parts.js';
+import { plain } from './kanban-references.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-item.js').Note} Note */
 
 /**
- * What a comment says, its quotes told from its writer's own words.
+ * What a comment says.
  * @param {{ text: import('./kanban-references.js').LinkedText, open: import('./kanban-parts.js').Open }} props
  */
-export const CommentText = ({ text, open }) => parts(text).map((part, at) => (part.quote
-  ? h('blockquote', { class: 'quote', key: at }, h(Linked, { text: part.text, open }))
-  : h('p', { class: 'msg__body', key: at }, h(Linked, { text: part.text, open }))));
+export const CommentText = ({ text, open }) => h(Formatted, { text, open, class: 'msg__body' });
 
 /**
  * Changing a comment. It is changed from the text that stood there when the person began to type: when
@@ -37,7 +35,7 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
   const form = useRef(/** @type {HTMLFormElement | null} */ (null));
   const field = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   const pick = String(note.id);
-  const says = plainText(note.text).trim();
+  const says = plain(note.text).trim();
   const [draft] = useState(() => filledWith(kanban.draft('edit-note', item.id, pick)));
   const [began, setBegan] = useState(() => draft.text('only_from'));
   const [read, setRead] = useState('');
@@ -144,7 +142,7 @@ export const DeleteNote = ({ item, pick }) => {
       ? h('p', { class: 'dim' }, 'It is gone already.')
       : [
         h('input', { type: 'hidden', name: 'note', value: pick }),
-        h('blockquote', { class: 'quote quote--whole' }, h(Hidden, { children: 'It says: ' }), plainText(note.text)),
+        h('blockquote', { class: 'quote quote--whole' }, h(Hidden, { children: 'It says: ' }), plain(note.text)),
       ],
   ];
 };

@@ -1,15 +1,16 @@
 // @ts-check
 /**
  * The entries of a session drawn: what the agent said, ran and changed, its helpers, the checks and
- * the questions. What can be long is folded, and says while folded how it ended. Everything an agent
- * or a tool wrote is printed as text and as nothing else.
+ * the questions. What can be long is folded, and says while folded how it ended. What an agent or a
+ * person wrote has its marks drawn; what a tool was given or printed is shown as it is.
  */
 
 import { lengthText, sizeText } from './amount-text.js';
+import { formatted } from './formatted.js';
 import { isUnderWay, linesChanged } from './kanban-entries.js';
-import { Anchor, Hidden, Icon, When } from './kanban-parts.js';
+import { Anchor, Hidden, Icon, When, blocksOf } from './kanban-parts.js';
 import { stateWords } from './kanban-runs.js';
-import { h, useState } from './preact.js';
+import { h, useMemo, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
 /** @typedef {import('./kanban-parts.js').IconName} IconName */
@@ -47,13 +48,26 @@ const isEmpty = ({ start, leftOut }) => start.trim() === '' && leftOut === 0;
 /** @param {number} bytes */
 const cutText = (bytes) => `… ${sizeText(bytes)} left out …`;
 
-/** What a person or an agent wrote, with what is missing from it named. @param {{ text: StepText }} props */
-const Words = ({ text }) => h(
-  'p',
-  { class: 'entry__words' },
-  text.start.trim(),
-  text.leftOut === 0 ? null : [h('span', { class: 'cut' }, cutText(text.leftOut)), text.end.trimEnd()],
-);
+/** @param {string} text */
+const typed = (text) => [{ text, link: null }];
+
+/**
+ * What a person or an agent wrote, with what is missing from it named. A block of code that the cut goes
+ * through is code after it too.
+ * @param {{ text: StepText, open: import('./kanban-parts.js').Open }} props
+ */
+function Words({ text, open }) {
+  const [above, below] = useMemo(() => {
+    const start = formatted(typed(text.leftOut === 0 ? text.start.trimEnd() : text.start));
+    return [start.blocks, formatted(typed(text.end.trimEnd()), start.fence).blocks];
+  }, [text]);
+  return h(
+    'div',
+    { class: 'fmt entry__words' },
+    ...blocksOf(above, open),
+    ...(text.leftOut === 0 ? [] : [h('p', { class: 'cut' }, cutText(text.leftOut)), ...blocksOf(below, open)]),
+  );
+}
 
 /** What a program printed. @param {{ text: StepText, label: string }} props */
 const Printed = ({ text, label }) => h(
@@ -209,7 +223,7 @@ const VIEWS = {
       ? h('h3', { class: 'round' }, `Round ${round}`, by, h(At, { at, now }))
       : h('p', { class: 'entry entry--state' }, stateWords(state), by, h(At, { at, now }));
   },
-  said: ({ at, what: { text }, drawing: { now } }) => h('div', { class: 'entry' }, h(Words, { text }), h(At, { at, now })),
+  said: ({ at, what: { text }, drawing: { now, open } }) => h('div', { class: 'entry' }, h(Words, { text, open }), h(At, { at, now })),
   thought: ({ seq, at, what: { text, tookMs }, drawing }) => {
     const took = tookMs === null ? null : lengthText(tookMs);
     const line = [
@@ -217,7 +231,7 @@ const VIEWS = {
       h('span', { class: 'entry__what' }, took === null ? 'Thought' : `Thought for ${took}`),
       h(At, { at, now: drawing.now }),
     ];
-    return text === null ? h(Line, { line }) : h(Fold, { seq, drawing, line, children: h(Words, { text }) });
+    return text === null ? h(Line, { line }) : h(Fold, { seq, drawing, line, children: h(Words, { text, open: drawing.open }) });
   },
   plan: ({ seq, at, what: { entries }, drawing }) => h(Fold, {
     seq,
@@ -259,12 +273,12 @@ const VIEWS = {
       end === null || end.summary === null || isEmpty(end.summary) ? null : h('p', { class: 'helper__said' }, end.summary.start.trim()),
     );
   },
-  task: ({ at, what: { text }, drawing: { now } }) => h(Box, { name: 'Task', at, now, children: h(Words, { text }) }),
-  result: ({ at, what: { state, text }, drawing: { now, helperState } }) => h(Box, {
+  task: ({ at, what: { text }, drawing: { now, open } }) => h(Box, { name: 'Task', at, now, children: h(Words, { text, open }) }),
+  result: ({ at, what: { state, text }, drawing: { now, helperState, open } }) => h(Box, {
     name: state === 'done' ? 'Its answer' : helperState(state).words,
     at,
     now,
-    children: text === null || isEmpty(text) ? null : h(Words, { text }),
+    children: text === null || isEmpty(text) ? null : h(Words, { text, open }),
   }),
   check: ({ seq, at, what: { name, passed, hadToFail, output, whole }, drawing }) => {
     const line = [
@@ -287,13 +301,13 @@ const VIEWS = {
         ],
       });
   },
-  asked: ({ at, what: { text }, drawing: { now, waits } }) => h(Box, {
+  asked: ({ at, what: { text }, drawing: { now, waits, open } }) => h(Box, {
     name: 'The agent asked',
     at,
     now,
-    children: [h(Words, { text }), waits ? h('a', { class: 'btn btn--pri', href: '/ui/questions' }, 'Answer it') : null],
+    children: [h(Words, { text, open }), waits ? h('a', { class: 'btn btn--pri', href: '/ui/questions' }, 'Answer it') : null],
   }),
-  told: ({ at, what: { text }, drawing: { now } }) => h(Box, { name: 'You said', at, now, class: 'entry--told', children: h(Words, { text }) }),
+  told: ({ at, what: { text }, drawing: { now, open } }) => h(Box, { name: 'You said', at, now, class: 'entry--told', children: h(Words, { text, open }) }),
   cut: () => h('p', { class: 'entry entry--note' }, 'The agent broke off here, and the run started it again.'),
   lost: () => h('p', { class: 'entry entry--note' }, 'Some steps before this point were not written down.'),
 };

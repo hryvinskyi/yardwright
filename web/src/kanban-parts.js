@@ -1,15 +1,18 @@
 // @ts-check
 /**
  * The small pieces the board's views are built from: a link, a ticket, a person, an area, a text
- * with its references, a time, an icon and a tag. They print what they are given and decide nothing.
+ * with its references or with its marks too, a time, an icon and a tag. They print what they are given
+ * and decide nothing.
  */
 
 import { ageText } from './age-text.js';
 import { clockText } from './clock-text.js';
+import { formatted } from './formatted.js';
+import { drawn } from './formatted-view.js';
 import { isPlainClick } from './inspect-input.js';
 import { spotAt } from './kanban-paths.js';
 import { runFacts, runLabel } from './kanban-runs.js';
-import { h } from './preact.js';
+import { h, useMemo } from './preact.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 
@@ -64,23 +67,25 @@ export const Icon = ({ name }) => h(
 export const Hidden = ({ children }) => h('span', { class: 'visually-hidden' }, children);
 
 /**
- * A link: one that leads outside this service opens in a new tab, and one to the window of an item
- * opens it over the board, or is followed like any other where there is no board to open it over.
+ * A link: one that leads outside this service opens in a new tab, as does any that is to open `apart`,
+ * and one to the window of an item opens it over the board, or is followed like any other where there is
+ * no board to open it over.
  * @param {{
  *   link: import('./kanban-references.js').Link,
  *   open: Open | null,
  *   class?: string,
  *   title?: string,
+ *   apart?: boolean,
  *   'aria-current'?: 'true',
  *   children: Children,
  * }} props
  */
-export function Anchor({ link, open, children, ...rest }) {
+export function Anchor({ link, open, apart = false, children, ...rest }) {
   const spot = spotAt(link.href);
   return h('a', {
     ...rest,
     href: link.href,
-    ...(link.outside ? { target: '_blank', rel: 'noopener noreferrer' } : {}),
+    ...(link.outside || apart ? { target: '_blank', rel: 'noopener noreferrer' } : {}),
     onClick: (/** @type {MouseEvent} */ event) => {
       if (open !== null && spot !== null && isPlainClick(event)) {
         event.preventDefault();
@@ -143,6 +148,31 @@ export const Linked = ({ text, open }) => h(
     ? piece.text
     : h(Anchor, { link: piece.link, open, class: 'lnk', children: piece.text }))),
 );
+
+/**
+ * The blocks of a formatted text. Words that a person made a link stand out, because they name no address
+ * and are no reference the server `found`. With no board to open an item over, every link opens apart, so
+ * that a form the text stands in is not lost.
+ * @param {readonly import('./formatted.js').Block[]} blocks
+ * @param {Open | null} open
+ * @param {import('./kanban-references.js').LinkedText} [found]
+ */
+export const blocksOf = (blocks, open, found = []) => drawn(blocks, {
+  node: (tag, attributes, children) => h(tag, attributes, ...children),
+  link: (link, children) => {
+    const isPlain = found.some((piece) => piece.link === link) || (children.length === 1 && children[0] === link.href);
+    return h(Anchor, { link, open, apart: open === null, class: isPlain ? 'lnk' : 'lnk lnk--named', children: [...children] });
+  },
+});
+
+/**
+ * A text somebody typed, with its marks drawn and its references as links.
+ * @param {{ text: import('./kanban-references.js').LinkedText, open: Open | null, class?: string }} props
+ */
+export function Formatted({ text, open, class: kind = '' }) {
+  const { blocks } = useMemo(() => formatted(text), [text]);
+  return h('div', { class: `fmt ${kind}`.trimEnd() }, ...blocksOf(blocks, open, text));
+}
 
 /**
  * A moment in the viewer's own zone; `age` adds how long ago it was.

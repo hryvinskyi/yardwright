@@ -629,7 +629,7 @@ a.sq:hover { transform: scale(1.2); }
 .brief { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .brief h3 { font-size: 13px; font-weight: 500; }
 /* The shades lie still at the edges and their covers move with the text, so a shade shows where the text goes on. */
-.brief__text { max-height: 180px; padding: 10px 12px; border-radius: 8px; background: linear-gradient(var(--sunk) 50%, transparent) top / 100% 32px no-repeat local, linear-gradient(transparent, var(--sunk) 50%) bottom / 100% 32px no-repeat local, linear-gradient(var(--line-2), transparent) top / 100% 14px no-repeat, linear-gradient(transparent, var(--line-2)) bottom / 100% 14px no-repeat, var(--sunk); font-size: 13px; color: var(--text-2); overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+.brief__text { max-height: 180px; padding: 10px 12px; border-radius: 8px; background: linear-gradient(var(--sunk) 50%, transparent) top / 100% 32px no-repeat local, linear-gradient(transparent, var(--sunk) 50%) bottom / 100% 32px no-repeat local, linear-gradient(var(--line-2), transparent) top / 100% 14px no-repeat, linear-gradient(transparent, var(--line-2)) bottom / 100% 14px no-repeat, var(--sunk); font-size: 13px; color: var(--text-2); overflow-y: auto; }
 .brief__files { font-size: 13px; color: var(--text-2); }
 .brief__file { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
 .form-stops { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
@@ -673,13 +673,40 @@ a.sq:hover { transform: scale(1.2); }
 :is(.card__meta, .run__line) :is(.tag, .state) { min-width: 0; border-radius: 10px; white-space: normal; overflow-wrap: anywhere; }
 :is(.card__meta, .run__line) .tag { padding-block: 2px; line-height: 1.4; }
 :is(.card__meta, .run__line) .state .s { flex: none; }
-.prose { max-width: 68ch; color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; text-wrap: pretty; }
+.prose { max-width: 68ch; color: var(--text-2); text-wrap: pretty; }
 .edit { gap: 14px; }
 .msg__in .tag { margin-left: 6px; }
 .reply .acts .faint { font-size: 12.5px; }
 .msg .msg__body { white-space: pre-wrap; }
 .quote { margin: 6px 0 0; padding: 1px 0 1px 10px; border-left: 2px solid var(--line-2); color: var(--text-3); white-space: pre-wrap; overflow-wrap: anywhere; }
 .quote--whole { max-height: 30vh; overflow: auto; }
+/* A formatted text. Paragraphs are as far apart as the empty line that was typed between them; other blocks stand
+   closer, and a heading closest to what is under it. */
+.fmt { --code: var(--sunk); overflow-wrap: anywhere; }
+:is(.brief__text, .sheet__side, .session__scroll) .fmt { --code: var(--surface); }
+.fmt :is(p, h4) { white-space: pre-wrap; }
+.fmt :is(p, h4, pre, blockquote) { margin: 0; }
+.msg .fmt { margin-top: 3px; color: var(--text-2); }
+.msg .fmt p { color: inherit; }
+.fmt * + :is(p, h4, ul, ol, pre, blockquote) { margin-top: .5lh; }
+.fmt p + p { margin-top: 1lh; }
+.fmt h4 { font-size: 1em; font-weight: 600; color: var(--text); }
+.fmt h4 + * { margin-top: .2lh; }
+.fmt strong { font-weight: 600; }
+.lnk--named { text-decoration: underline; text-underline-offset: 2px; }
+.fmt code { padding: 1px 4px; border-radius: 4px; background: var(--code); font: .92em var(--mono); }
+.fmt pre { padding: 8px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--code); font: 12.5px/1.55 var(--mono); color: var(--text); white-space: pre; tab-size: 4; overflow-x: auto; }
+.fmt pre:focus-visible { outline-offset: -2px; }
+.fmt ul { padding-left: 1.5em; list-style: disc; }
+.fmt ol { padding-left: 1.7em; list-style: decimal; }
+.fmt :is(ol[start], ol:has(> :nth-child(10))) { padding-left: 2.4em; }
+.fmt :is(li + li, li > p + :is(ul, ol)) { margin-top: 2px; }
+.fmt .fmt__box + * { margin-top: 0; }
+.fmt li:has(> .fmt__box) { position: relative; min-height: 1lh; list-style: none; }
+.fmt__box { position: absolute; top: calc((1lh - 13px) / 2); left: -20px; width: 13px; height: 13px; border: 1.5px solid var(--text-3); border-radius: 3px; }
+.fmt__box.is-done { border-color: var(--accent); background: var(--accent); }
+.fmt__box.is-done::after { content: ""; position: absolute; top: 0; left: 3px; width: 4px; height: 7px; border: solid var(--on-accent); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.fmt :is(.cut, .cut + *) { margin-top: 6px; }
 .msg__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; }
 .msg__tools { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; min-height: 24px; align-items: center; }
 .msg__in > .reply { margin-top: 6px; }
@@ -795,7 +822,7 @@ button.change__frame:hover { border-color: var(--accent); }
 .round { display: flex; align-items: baseline; gap: 10px; margin-top: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line-2); font-size: 14px; font-weight: 600; }
 .round .faint { font-size: 12px; font-weight: 400; }
 .entry { display: flex; align-items: baseline; gap: 4px 12px; font-size: 14px; }
-.entry__words { flex: 1; min-width: 0; max-width: 68ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.entry__words { flex: 1; min-width: 0; max-width: 68ch; }
 .entry__at { flex: none; margin-left: auto; font: 400 12px var(--mono); color: var(--text-3); }
 .entry--state, .entry--note { font-size: 13px; color: var(--text-2); }
 .entry--line, .entry--fold { font-size: 13px; color: var(--text-2); }

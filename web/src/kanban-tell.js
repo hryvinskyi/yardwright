@@ -9,10 +9,10 @@
 
 import { filledWith } from './kanban-filled.js';
 import { Left, Lock, Refusal, entriesOf, sendAtOnce, useSending } from './kanban-form-sending.js';
-import { When } from './kanban-parts.js';
+import { Formatted, When } from './kanban-parts.js';
 import { GO_ON } from './kanban-moves.js';
 import { LONGEST, isChangeOf, isTooLate, roomOfWords, roomToSay, startOf, typedBeside } from './kanban-words.js';
-import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { h, useLayoutEffect, useMemo, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-item.js').Run} Run */
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
@@ -65,9 +65,10 @@ function Waiting({ words, room, change, now, ...props }) {
   const { sending } = props.kanban.progress('untell', props.item.id, props.run.run);
   const undo = () => sendAtOnce(about(props, 'untell'), [['run', props.run.run], ['key', words.key]]);
   const goOn = () => props.kanban.ask('resume', props.item.id, props.run.run);
+  const said = useMemo(() => [{ text: words.text, link: null }], [words.text]);
   return [
     h('p', { class: 'tell__head' }, h('b', {}, 'You said'), h('span', { class: 'entry__at' }, h(When, { at: words.saidAt, now }))),
-    h('p', { class: 'tell__words' }, words.text),
+    h(Formatted, { text: said, open: props.kanban.open, class: 'tell__words' }),
     h('p', { class: 'hint', role: 'status' }, BECOMES[room]),
     room === 'taken' ? null : h(
       'div',

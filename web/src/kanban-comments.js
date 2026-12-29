@@ -12,7 +12,8 @@ import { filledWith } from './kanban-filled.js';
 import { entriesOf, pressSends } from './kanban-form-sending.js';
 import { NoteForm } from './kanban-item-forms.js';
 import { Avatar, Block, Hidden, When } from './kanban-parts.js';
-import { plainText, withQuote } from './kanban-quote.js';
+import { withQuote } from './kanban-quote.js';
+import { plain } from './kanban-references.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-item.js').Note} Note */
@@ -132,7 +133,7 @@ const leftChanges = (kanban, item) => kanban.unmade('edit-note', item.id).map((p
 }));
 
 /** Whether a comment says by now what it was to be changed to. @param {{ text: string, note: Note }} change */
-const isSaved = ({ text, note }) => text === plainText(note.text).trim();
+const isSaved = ({ text, note }) => text === plain(note.text).trim();
 
 /**
  * The comments, the newest first, under the form of the next one. One that its author is changing
@@ -166,7 +167,7 @@ export function Comments({ kanban, board, item, now }) {
     if (area === null || area.form === null || kanban.progress('note', item.id).sending) {
       return;
     }
-    const { text, caret } = withQuote(area.value, plainText(note.text));
+    const { text, caret } = withQuote(area.value, plain(note.text));
     area.value = text;
     area.focus();
     area.setSelectionRange(caret, caret);
