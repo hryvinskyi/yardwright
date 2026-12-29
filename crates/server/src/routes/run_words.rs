@@ -10,8 +10,9 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
+use yw_app::use_cases::Saying;
 use yw_domain::item::SendingKey;
-use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
+use yw_domain::run::words::{PictureKeys, RunWords, SaidToRun};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
@@ -27,6 +28,32 @@ pub struct WordsBody {
     text: Option<String>,
     /// The key of the words these replace.
     instead_of: Option<String>,
+    /// The keys of the pictures that go with them; without it those of the words they replace do.
+    pictures: Option<Vec<String>>,
+}
+
+impl WordsBody {
+    fn saying(&self) -> Result<Saying, ApiError> {
+        Ok(Saying {
+            key: parse_required("key", self.key.as_deref(), SendingKey::parse)?,
+            text: parse_required("text", self.text.as_deref(), RunWords::parse)?,
+            instead_of: self
+                .instead_of
+                .as_deref()
+                .map(|text| parse("instead_of", text, SendingKey::parse))
+                .transpose()?,
+            pictures: self.pictures.as_deref().map(picture_keys).transpose()?,
+        })
+    }
+}
+
+/// The pictures a body names.
+fn picture_keys(named: &[String]) -> Result<PictureKeys, ApiError> {
+    let keys = named
+        .iter()
+        .map(|text| parse("pictures", text, SendingKey::parse));
+    PictureKeys::new(keys.collect::<Result<_, _>>()?)
+        .map_err(|reason| ApiError::invalid_field("pictures", &reason))
 }
 
 /// Which words are meant.
@@ -41,6 +68,15 @@ impl WordsNamed {
     }
 }
 
+/// How a `yw` asks for what waits.
+#[derive(Deserialize)]
+pub struct Asking {
+    /// Whether it takes the pictures of words. One that does not know of them does not say so, and
+    /// its version tells nothing: a build of its own may bear an old one.
+    #[serde(default)]
+    pictures: bool,
+}
+
 /// The answer of `GET /v1/runs/{run}/words` and of `POST /v1/runs/{run}/words/take`.
 #[derive(Serialize)]
 struct Waiting {
@@ -52,7 +88,8 @@ struct Waiting {
 ///
 /// # Errors
 /// `forbidden` for an integration; `invalid_request` for a field that breaks its rule; `not_found`
-/// for a run nobody reported and for another member's; the answer for the use case's refusal.
+/// for a run nobody reported and for another member's; `picture_gone` for pictures that cannot go with
+/// these words; the answer for the use case's refusal.
 pub async fn say(
     State(state): State<AppState>,
     Authed(actor): Authed,
@@ -63,21 +100,7 @@ pub async fn say(
     let Path(segment) = path?;
     let run = run_in_path(&segment)?;
     let Json(body) = body?;
-    let said = SaidToRun {
-        key: parse_required("key", body.key.as_deref(), SendingKey::parse)?,
-        text: parse_required("text", body.text.as_deref(), RunWords::parse)?,
-        pictures: WordPictures::default(),
-    };
-    let instead_of = body
-        .instead_of
-        .as_deref()
-        .map(|text| parse("instead_of", text, SendingKey::parse))
-        .transpose()?;
-    state
-        .app
-        .run_words
-        .say(&actor, run, said, instead_of.as_ref())
-        .await?;
+    state.app.run_words.say(&actor, run, body.saying()?).await?;
     Ok(reply(StatusCode::OK, &Done {}))
 }
 
@@ -103,7 +126,8 @@ pub async fn take_back(
     Ok(reply(StatusCode::OK, &Done {}))
 }
 
-/// What waits to be heard by a run of the caller's.
+/// What waits to be heard by a run of the caller's. With `pictures=true` words that go with pictures
+/// too; to a `yw` that does not say so, they do not wait.
 ///
 /// # Errors
 /// Those of [`take`].
@@ -111,28 +135,37 @@ pub async fn waiting(
     State(state): State<AppState>,
     Authed(actor): Authed,
     path: Result<Path<String>, PathRejection>,
+    query: Result<Query<Asking>, QueryRejection>,
 ) -> Result<Response, ApiError> {
     actor.require_person()?;
     let Path(segment) = path?;
     let run = run_in_path(&segment)?;
-    let words = state.app.run_words.waiting(&actor, run).await?;
+    let Query(asking) = query?;
+    let words = (state.app.run_words)
+        .waiting(&actor, run, asking.pictures)
+        .await?;
     Ok(reply(StatusCode::OK, &Waiting { words }))
 }
 
-/// Gives what waits to the process at the run's work, the same again until it says it has it.
+/// Gives what waits to the process at the run's work, the same again until it says it has it; words
+/// with pictures only with `pictures=true`, as in [`waiting`].
 ///
 /// # Errors
-/// `forbidden` for an integration; `invalid_request` for a key yw does not make; `not_found` for a
-/// run nobody reported and for another member's.
+/// `forbidden` for an integration; `invalid_request` for a key yw does not make; `invalid_query`;
+/// `not_found` for a run nobody reported and for another member's.
 pub async fn take(
     State(state): State<AppState>,
     Authed(actor): Authed,
     path: Result<Path<String>, PathRejection>,
+    query: Result<Query<Asking>, QueryRejection>,
 ) -> Result<Response, ApiError> {
     actor.require_person()?;
     let Path(segment) = path?;
     let run = run_in_path(&segment)?;
-    let words = state.app.run_words.hand_over(&actor, run).await?;
+    let Query(asking) = query?;
+    let words = (state.app.run_words)
+        .hand_over(&actor, run, asking.pictures)
+        .await?;
     Ok(reply(StatusCode::OK, &Waiting { words }))
 }
 

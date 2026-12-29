@@ -13,7 +13,7 @@ use yw_app::error::Duplicate;
 use yw_app::named::Refusal;
 use yw_app::{
     AppError, LabelRefused, RunOrderRefused, RunPictureRefused, SavedTextRefused,
-    TrackerTokenRefused,
+    TrackerTokenRefused, WordPictureRefused,
 };
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
 use yw_domain::delivery::DeliveryRefused;
@@ -29,6 +29,7 @@ use yw_domain::item::{
 use yw_domain::label::{LabellingRefused, MOST_LABELS};
 use yw_domain::message::{AckRefused, RecipientsError};
 use yw_domain::review::{DropRefused, ReviewRefused};
+use yw_domain::run::words::WordPictures;
 use yw_domain::saved_text::MOST_TEXTS;
 use yw_domain::settings::AreaLookupError;
 use yw_domain::slot::{BeatRefused, SlotRefused};
@@ -47,6 +48,13 @@ const fn picture_status(refused: RunPictureRefused) -> StatusCode {
         RunPictureRefused::Mismatch | RunPictureRefused::NotAPicture => {
             StatusCode::UNPROCESSABLE_ENTITY
         }
+    }
+}
+
+const fn word_picture_status(refused: &WordPictureRefused) -> StatusCode {
+    match refused {
+        WordPictureRefused::TooMany | WordPictureRefused::Gone { .. } => StatusCode::CONFLICT,
+        WordPictureRefused::NotAPicture => StatusCode::UNPROCESSABLE_ENTITY,
     }
 }
 
@@ -176,6 +184,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
         AppError::Item(refused) => item_status(refused),
         AppError::File(refused) => file_status(refused),
         AppError::RunPicture(refused) => picture_status(*refused),
+        AppError::WordPicture(refused) => word_picture_status(refused),
         AppError::NotARecipient(_)
         | AppError::Claim(Refusal {
             reason: ClaimRefused::UnknownArea { .. } | ClaimRefused::WideAndHeld { .. },
@@ -376,6 +385,7 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
         AppError::File(FileRefused::KeyTaken) => details.put("field", "key"),
         AppError::File(FileRefused::Empty) => details.put("field", "body"),
         AppError::RunOrder(RunOrderRefused::Key) => details.put("field", "run"),
+        AppError::WordPicture(refused) => word_picture_details(refused, &mut details),
         AppError::SavedText(SavedTextRefused::Full) => details.put("limit", MOST_TEXTS),
         AppError::Label(refused) => label_details(refused, &mut details),
         AppError::Area(AreaLookupError::Ambiguous { candidates, .. }) => {
@@ -458,6 +468,15 @@ pub(super) fn details_of(error: &AppError) -> Map<String, Value> {
     details.0
 }
 
+/// What a refusal of a picture for the words said to a run names.
+fn word_picture_details(refused: &WordPictureRefused, details: &mut Details) {
+    match refused {
+        WordPictureRefused::TooMany => details.put("limit", WordPictures::MOST_OF_RUN),
+        WordPictureRefused::NotAPicture => {}
+        WordPictureRefused::Gone { pictures } => details.put("pictures", pictures),
+    }
+}
+
 /// What a refusal about labels names: the names there are, how many there may be, or the field of the
 /// request at fault.
 fn label_details(refused: &LabelRefused, details: &mut Details) {
@@ -512,6 +531,7 @@ mod tests {
     use yw_app::error::Missing;
     use yw_domain::area::QualifiedArea;
     use yw_domain::ids::{FileId, ItemId, MemberId, SessionId};
+    use yw_domain::item::SendingKey;
     use yw_domain::saved_text::TextName;
 
     use super::super::ApiError;
@@ -595,6 +615,23 @@ mod tests {
                 AppError::RunPicture(RunPictureRefused::NotAPicture),
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "not_a_picture",
+            ),
+            (
+                AppError::WordPicture(WordPictureRefused::TooMany),
+                StatusCode::CONFLICT,
+                "too_many_pictures",
+            ),
+            (
+                AppError::WordPicture(WordPictureRefused::NotAPicture),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "not_a_picture",
+            ),
+            (
+                AppError::WordPicture(WordPictureRefused::Gone {
+                    pictures: vec![SendingKey::parse("p-1").unwrap()],
+                }),
+                StatusCode::CONFLICT,
+                "picture_gone",
             ),
             (
                 AppError::SavedText(SavedTextRefused::NameTaken {

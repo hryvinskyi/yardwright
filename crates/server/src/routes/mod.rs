@@ -45,6 +45,7 @@ pub mod texts;
 pub mod threads;
 pub mod tracker;
 pub mod version;
+pub mod word_pictures;
 pub mod worktrees;
 
 use axum::Json;

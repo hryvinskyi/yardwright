@@ -8,6 +8,7 @@ mod run_words;
 mod saved_text;
 mod tracker;
 mod tracker_token;
+mod word_pictures;
 
 use thiserror::Error;
 
@@ -25,6 +26,7 @@ use yw_domain::ids::{
 use yw_domain::import::BatchRefused;
 use yw_domain::item::{
     CreateRefused, ExternalRef, FileRefused, ItemError, ItemStatus, NoteRefused, ParentRefused,
+    SendingKey,
 };
 use yw_domain::label::LabelName;
 use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
@@ -54,6 +56,7 @@ pub use run_words::RunWordsRefused;
 pub use saved_text::SavedTextRefused;
 pub use tracker::TrackerRefused;
 pub use tracker_token::TrackerTokenRefused;
+pub use word_pictures::WordPictureRefused;
 
 /// What a request named that does not exist in the caller's project. A record of another project is
 /// reported the same way, so the answer never confirms that it exists.
@@ -77,6 +80,9 @@ pub enum Missing {
     /// No such picture of a run, or one the caller is not told of.
     #[error("there is no picture {0} of that run")]
     RunPicture(PictureDigest),
+    /// No such picture among those the caller added for the agent of a run of theirs.
+    #[error("there is no picture '{0}' for the agent of that run")]
+    WordPicture(SendingKey),
     /// No text of that name saved by the caller.
     #[error("you have no saved text '{0}'")]
     SavedText(TextName),
@@ -205,6 +211,9 @@ pub enum AppError {
     /// A picture of a run of the caller's is not taken.
     #[error(transparent)]
     RunPicture(#[from] RunPictureRefused),
+    /// A picture for what the caller says to a run of theirs is not taken, or does not go with it.
+    #[error(transparent)]
+    WordPicture(#[from] WordPictureRefused),
     /// A text of the caller's is not saved.
     #[error(transparent)]
     SavedText(#[from] SavedTextRefused),
@@ -436,6 +445,7 @@ impl AppError {
             Self::RunWords(refused) => refused.code(),
             Self::RunNotOver(_) => "run_not_over",
             Self::RunPicture(refused) => refused.code(),
+            Self::WordPicture(refused) => refused.code(),
             Self::SavedText(refused) => refused.code(),
             Self::Label(refused) => refused.code(),
             Self::Claim(refused) => match refused.reason {

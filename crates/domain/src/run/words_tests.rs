@@ -2,8 +2,8 @@ use time::{Duration, OffsetDateTime};
 
 use super::RunState;
 use super::words::{
-    KeptWords, RunWords, SaidToRun, WordPicture, WordPictures, WordPicturesError, WordsRefused,
-    WordsStand, decide_taking_back, decide_words,
+    KeptWords, RunWords, SaidToRun, WordPicture, WordPictures, WordPicturesError, WordsAnswer,
+    WordsRefused, WordsStand, decide_giving, decide_taking_back, decide_words,
 };
 use crate::item::{FileKind, FileName, SendingKey};
 
@@ -52,7 +52,7 @@ fn a_run_hears_its_member_until_it_is_over_unless_its_agent_waits_for_an_answer(
             _ => Ok(true),
         };
         assert_eq!(
-            decide_words(state, None, &said("a"), None, AT),
+            decide_words(state, None, &key("a"), None, AT),
             expected,
             "{state:?}"
         );
@@ -76,7 +76,7 @@ fn words_wait_alone_and_are_replaced_only_until_the_run_has_them() {
     ] {
         let old = instead_of.map(key);
         let working = RunState::Implementing;
-        let decided = decide_words(working, Some(kept), &said("b"), old.as_ref(), AT);
+        let decided = decide_words(working, Some(kept), &key("b"), old.as_ref(), AT);
         assert_eq!(decided, expected, "{:?} for {instead_of:?}", kept.stand);
     }
 }
@@ -87,7 +87,7 @@ fn words_in_place_of_some_that_were_taken_back_are_kept_as_any_others() {
     let decided = decide_words(
         RunState::Implementing,
         None,
-        &said("b"),
+        &key("b"),
         Some(&taken_back),
         AT,
     );
@@ -136,8 +136,31 @@ fn the_same_sending_again_keeps_nothing_more_whatever_became_of_the_run() {
         (RunState::Stopped, WordsStand::Asked(AT)),
     ] {
         let kept = kept("a", stand);
-        let again = decide_words(state, Some(&kept), &said("a"), None, AT);
+        let again = decide_words(state, Some(&kept), &key("a"), None, AT);
         assert_eq!(again, Ok(false), "{state:?}");
+    }
+}
+
+#[test]
+fn words_with_pictures_wait_for_a_yw_that_takes_them_and_say_since_when_one_that_does_not_came() {
+    let shown = WordPictures::new(vec![picture("p-1", FileKind::Png)]).unwrap();
+    let bare = WordPictures::default();
+    let now = AT + Duration::minutes(5);
+    for (pictures, takes_pictures, came_at, are_given, too_old_came_at) in [
+        (&bare, false, None, true, None),
+        (&shown, false, None, false, Some(now)),
+        (&shown, false, Some(AT), false, Some(AT)),
+        (&shown, true, Some(AT), true, None),
+    ] {
+        let mut words = kept("a", WordsStand::Waiting);
+        words.said.pictures = pictures.clone();
+        words.too_old_came_at = came_at;
+        let answer = decide_giving(&words, takes_pictures, now);
+        let expected = WordsAnswer {
+            are_given,
+            too_old_came_at,
+        };
+        assert_eq!(answer, expected, "{takes_pictures} after {came_at:?}");
     }
 }
 

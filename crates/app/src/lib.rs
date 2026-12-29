@@ -36,5 +36,5 @@ pub use authority::{AdminAuthority, Operator};
 pub use dependencies::Dependencies;
 pub use error::{
     AppError, LabelRefused, RunOrderRefused, RunPictureRefused, RunWordsRefused, SavedTextRefused,
-    TrackerRefused, TrackerTokenRefused,
+    TrackerRefused, TrackerTokenRefused, WordPictureRefused,
 };

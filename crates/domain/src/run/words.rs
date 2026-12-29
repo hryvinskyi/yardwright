@@ -54,6 +54,30 @@ pub struct WordPicture {
     pub size: u64,
 }
 
+/// The pictures that words said to a run are to go with, by their keys, in the order they are named: at
+/// most [`WordPictures::MOST`], each of them once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PictureKeys(Vec<SendingKey>);
+
+impl PictureKeys {
+    /// The pictures under these keys.
+    ///
+    /// # Errors
+    /// [`WordPicturesError`] for a list too long and for one that names a picture twice.
+    pub fn new(keys: Vec<SendingKey>) -> Result<Self, WordPicturesError> {
+        let once: BTreeSet<&SendingKey> = keys.iter().collect();
+        if keys.len() > WordPictures::MOST || once.len() != keys.len() {
+            return Err(WordPicturesError);
+        }
+        Ok(Self(keys))
+    }
+
+    /// Every key.
+    pub fn all(&self) -> &[SendingKey] {
+        &self.0
+    }
+}
+
 /// The pictures that go with words said to a run, in the order they were added: at most
 /// [`Self::MOST`], each of them once.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,13 +104,12 @@ impl WordPictures {
     /// [`WordPicturesError`] for a list too long, one that names a picture twice, and one with a file
     /// that is no picture.
     pub fn new(pictures: Vec<WordPicture>) -> Result<Self, WordPicturesError> {
-        let named: BTreeSet<&SendingKey> = pictures.iter().map(|picture| &picture.key).collect();
-        let is_each_once = named.len() == pictures.len();
-        let are_pictures = pictures.iter().all(|picture| picture.kind.is_picture());
-        if pictures.len() > Self::MOST || !is_each_once || !are_pictures {
-            return Err(WordPicturesError);
+        PictureKeys::new(pictures.iter().map(|picture| picture.key.clone()).collect())?;
+        if pictures.iter().all(|picture| picture.kind.is_picture()) {
+            Ok(Self(pictures))
+        } else {
+            Err(WordPicturesError)
         }
-        Ok(Self(pictures))
     }
 
     /// Every picture, the one added first first.
@@ -195,20 +218,20 @@ pub enum WordsRefused {
     Taken,
 }
 
-/// Whether `said` is kept at `now` for a run that stands at `state` and has `kept`. It takes the
-/// place of the words `instead_of` names, when those still wait. The same sending again finds what
-/// the first one left: `false`, as there is nothing more to keep.
+/// Whether what is said under `key` is kept at `now` for a run that stands at `state` and has `kept`.
+/// It takes the place of the words `instead_of` names, when those still wait. The same sending again
+/// finds what the first one left: `false`, as there is nothing more to keep.
 ///
 /// # Errors
 /// [`WordsRefused`] with what is in the way.
 pub fn decide_words(
     state: RunState,
     kept: Option<&KeptWords>,
-    said: &SaidToRun,
+    key: &SendingKey,
     instead_of: Option<&SendingKey>,
     now: OffsetDateTime,
 ) -> Result<bool, WordsRefused> {
-    if kept.is_some_and(|kept| kept.said.key == said.key) {
+    if kept.is_some_and(|kept| kept.said.key == *key) {
         return Ok(false);
     }
     if state.is_over() {
@@ -248,5 +271,35 @@ pub fn decide_taking_back(
         None => Ok(false),
         Some(kept) if kept.are_free(state, now) => Ok(true),
         Some(_) => Err(WordsRefused::Taken),
+    }
+}
+
+/// Whether words may name a picture of their run that the words under `named_by` name already, or
+/// none. A picture goes over to the words that are kept in place of those under `replaced`; one that
+/// other words name belongs to what the agent heard with it.
+pub fn may_name_picture(named_by: Option<&SendingKey>, replaced: Option<&SendingKey>) -> bool {
+    named_by.is_none() || named_by == replaced
+}
+
+/// What a `yw` that comes for words is answered, and what is noted of its coming.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WordsAnswer {
+    /// Whether it is given the words.
+    pub are_given: bool,
+    /// What [`KeptWords::too_old_came_at`] is from then on.
+    pub too_old_came_at: Option<OffsetDateTime>,
+}
+
+/// What a `yw` that comes at `now` for words that wait is answered. One that `takes_pictures` is
+/// given any. One that does not would drop the pictures without a word, so words that go with some
+/// are kept from it, and it is noted when the first such `yw` came.
+///
+/// Any `yw` of the member's that asks counts, not only the one at the run's work: an old one that
+/// looks at the words from another machine leaves the note until the run's own asks again.
+pub fn decide_giving(words: &KeptWords, takes_pictures: bool, now: OffsetDateTime) -> WordsAnswer {
+    let are_given = takes_pictures || words.said.pictures.is_empty();
+    WordsAnswer {
+        are_given,
+        too_old_came_at: (!are_given).then(|| words.too_old_came_at.unwrap_or(now)),
     }
 }
