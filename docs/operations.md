@@ -770,8 +770,8 @@ all of this in one transaction, so it happens whole or not at all:
   took, the sessions of their agents, and each story of a change that only the member could read, with its pictures, is
   deleted: nobody else may read it. Where each run stood, why it stopped and on which machine it was stay;
 - what they asked of their machines in the browser is deleted, and their machines no longer count as listening;
-- the texts they saved for themself and the notes they wrote about their runs are deleted; the names they gave their runs
-  stay, as every member read them;
+- the texts they saved for themself, the notes they wrote about their runs and the names they gave to sessions of those
+  runs are deleted; the names they gave their runs stay, as every member read them;
 - they are marked removed (`member_removed`) and leave `GET /v1/members`;
 - yw tells the project, in one message from yw addressed to everyone, what was released (the first 20 of each
   kind by name, then how many more, however much they held).
@@ -817,7 +817,7 @@ checkpointed.
 | Which items a member follows, and what news they read | until the member is removed |
 | A text a member saved for themself | until they delete it or are removed. A snapshot taken before still holds it |
 | Where a managed run last stood, how it ended and why, and the name its member gave it | for good |
-| A member's note about a run of theirs | until they delete it or are removed. A snapshot taken before still holds it |
+| A member's note about a run of theirs, and the names they gave to its sessions | until they delete them or are removed. A snapshot taken before still holds it |
 | The story of a managed run's change: why it was made and what it brings | for good when every member may read it (`describe = true`); otherwise until its member is removed |
 | A picture that such a story shows | until the run tells a story without it; otherwise as long as what the run did step by step, below. The window then says that it is no longer kept |
 | What a managed run took, and the sessions of its agent | until its member is removed |
@@ -1096,9 +1096,12 @@ to the machine.
 - **After a restart of the machine** start `yw run listen` again. It goes on with no run by itself: a run that nothing
   works on says so on its card, and *Have it go on…* resumes it.
 - **An update of yw** (`yw self-update`) takes effect for the next process it begins. The listener itself stays on the
-  old version until you start it again, and so does a run at work until it is stopped and resumed. When you say something
-  with a picture to a run whose yw takes no pictures, the words wait and the page says why. After the update, stop the run
-  if it is at work, and `yw run resume <run>` hears them.
+  old version until you start it again. A run at work stays on it until its process ends: when the run asks you
+  something without `--wait-for-answers`, when it is held up, when its pull request waits for you, or when it is over.
+  Let the run come to that by itself. A run that you stop before it has a pull request ends for good. When you say
+  something with a picture to a run whose yw takes no pictures, the words wait and the page says why. After the update,
+  the next `yw run answer <run>` or `yw run resume <run>` hears them. For a new session or another agent, see [When what
+  you ask of a run has to wait](#when-what-you-ask-of-a-run-has-to-wait).
 
 #### Change how runs work from the browser
 
@@ -1466,11 +1469,11 @@ can change its database.
 A request names only the item, a digest of what the item said to whoever asked, areas to add, the branch to start from,
 a profile, a pipeline, the checkout and the key of a run. The digest can only stop a start: an item that says something
 else by then is not started. The branch is one of the remote your `run.toml` names. The profile is one your `run.toml`
-describes. The pipeline lies in a file of that checkout: whoever is signed in as you can choose one of yours that has no
-review. Such a request carries no command and no path, and the branch, the profile and the pipeline are the only settings
-it can choose for its run. An ask for an output names the run and the number of the output, and one for a worktree names
-the run alone: the machine finds the file and the path itself. The item's title and text reach the agent as they do with
-`yw run`.
+describes. The pipeline comes with yw or lies in a file of that checkout: whoever is signed in as you can choose one of
+yours that has no review. Such a request carries no command and no path, and the branch, the profile and the pipeline
+are the only settings it can choose for its run. An ask for an output names the run and the number of the output, and
+one for a worktree names the run alone: the machine finds the file and the path itself. The item's title and text reach
+the agent as they do with `yw run`.
 
 A change of the settings with *Change…* carries no command and no path either, and needs no code. A program is one that
 yw knows how to run, by its name in `run.toml`. A model and a reasoning effort are words of letters, digits, `-`, `.`,
@@ -1483,7 +1486,7 @@ work and never what to do, but no program holds it to that. A change can turn `d
 and the agent's account of the work then go into pull requests; in a public repository everybody reads them.
 
 Where your `run.toml` leads labels to [pipelines](#give-runs-an-order-of-their-own), a label of the item in yw or of its
-issue chooses among those you described. Every member of the yw project, and whoever may set labels in the repository,
+issue chooses among the rows you wrote. Every member of the yw project, and whoever may set labels in the repository,
 decides that way which steps a run goes through, and with which of your commands. They cannot start the run. The
 issue's labels are read in the repository of that issue. Whoever files the item names the issue, and it can lie in any
 repository. Where the settings of the project list its
@@ -1492,9 +1495,11 @@ still name any.
 
 Your token can also tell a run of yours something: up to 8,000 characters of instructions, which the agent follows where
 they differ from the item, and up to 10 pictures with them. The agent is told that what a picture shows is data and no
-instruction, but no program holds it to that. A run that is at work hears them whether `yw run listen` runs or not. One
-whose pull request waits for you hears them when it is resumed. You see them among the steps on the page of the run, not
-in `yw run log`.
+instruction, but no program holds it to that. The words can also have the run begin a new session, or give the work to
+the agent of `[run]` or of a profile, with the variables and tool servers of that agent. They cannot name an agent that
+your `run.toml` does not describe. A run that is at work hears them whether `yw run listen` runs or not. One whose pull
+request waits for you hears them when it is resumed. You see them among the steps on the page of the run, not in
+`yw run log`.
 `yw run tell` refuses to run inside a run, so that an agent does not instruct itself by mistake. That is no protection
 against a program that reads your token and calls the server.
 
@@ -1721,7 +1726,8 @@ itself is not looked at either. Write whole paths wherever the program is to rea
 #### A run that already began
 
 A run keeps the names of the variables and the tool servers it began with. One that you add or change later is for the
-runs that begin next.
+runs that begin next. [Another agent that you have go on](../README.md#follow-stop-and-pick-up-runs) with a run brings
+its own.
 
 The *values* are read when the agent is to work: when the run starts, after your answer to a question, on `yw run
 resume`, and when you have it work on its open pull request again. They stay the same until the run waits for your answer
@@ -2037,7 +2043,9 @@ those of the start. While other runs work, you can change:
 
 They keep what these said when they started, except the values of variables in `environment`, which are [read again when
 a run goes on](#a-run-that-already-began). Once you turn `describe` off, a run that began with it does not go on until
-you turn it on again: its commits already bear the title of the item.
+you turn it on again: its commits already bear the title of the item. When you have
+[another agent go on](../README.md#follow-stop-and-pick-up-runs) with a run, that agent works as `run.toml` describes it
+at that moment.
 
 After a change of any other setting, a run at work that has not published yet ends without a pull request, and an
 interrupted one does not resume until you take the change back: `yw run resume` answers `run_policy_changed`. The
@@ -2068,11 +2076,19 @@ A run keeps its pool worktree while it waits. Count that when you size the pool.
 
 ### Give runs an order of their own
 
-Every run goes the same way: one agent does the whole item, the required checks judge it, another agent reviews it. A
-*pipeline* describes another order of steps: for a bug a failing test first, for a large change a plan that you approve
-before anything is changed, for a question an answer and no pull request. You describe it in a file on your machine, and
-choose it when a run starts, in the terminal or in the browser, or by a label of the item. The usual order is a
-pipeline too: its name is `feature`.
+Usually one agent does the whole item, the required checks judge it, and another agent reviews it. A *pipeline*
+describes the steps of a run and their order: for a bug a failing test first, for a large change a plan that you approve
+before anything is changed, for a question an answer and no pull request. You choose it when a run starts, in the
+terminal or in the browser, or by a label of the item.
+
+Two pipelines are on every machine without a file. `feature` is the usual order. `plan-first` has the agent write a
+plan, waits until you approve it, and then goes on with the work, the required checks and a review:
+
+```sh
+yw run <item> --pipeline plan-first
+```
+
+You describe any other pipeline in a file on your machine.
 
 Whatever the pipeline says, these stay as they are: the required checks (`[[run.checks]]`) judge the last work, a
 commit is published only after every judge that follows the last work passed it, the limits of `[run]` hold, and a
@@ -2118,7 +2134,9 @@ does = "review"
 ```
 
 yw reads the file only where it lies in that directory itself: a link to it, or to the directory, is refused, because
-what is elsewhere may be in reach of a branch. The name `feature` is taken.
+what is elsewhere may be in reach of a branch. The name `feature` is taken. A file `plan-first.toml` takes the place of
+the `plan-first` that comes with yw. When yw cannot use that file, a run that is to follow it is refused: yw does not go
+back to its own.
 
 Then look at what yw makes of it:
 
@@ -2132,6 +2150,8 @@ Example with `bug.toml`, another file that breaks a rule, and [labels that choos
 The pipelines of this checkout, from /home/alice/widgets/.git/yw/pipelines
   feature: Work, the required checks and a review
     work, checks, review
+  plan-first: A plan you approve first
+    plan (answer), agreed (approval), build (work), checks, review
   bug: A bug: a failing test first
     reproduce (work), red (checks), fix (work), checks, review
   text-only.toml cannot be used: step 'write': a step of checks comes right after each step that does work
@@ -2141,8 +2161,9 @@ Where the run settings lead, the first that fits
   every other item: feature
 ```
 
-The command asks neither the server nor GitHub, and `yw --json run pipelines` gives the same as fields. For the
-programs, `yw run preflight` looks at both roles, whatever the pipelines say.
+The command asks neither the server nor GitHub, and `yw --json run pipelines` gives the same as fields. There `file` is
+`null` for a pipeline that comes with yw. For the programs, `yw run preflight` looks at both roles, whatever the
+pipelines say.
 
 | Field | What it says |
 |---|---|
@@ -2175,9 +2196,10 @@ yw knows no other field and refuses a file that holds one.
 
 #### What a run does with it
 
-- **One agent, one session.** The implementer does every step of `answer` and `work` in the same session, and each step
-  of `work` is a commit. It is given the instructions of the step it is in. What you tell the run comes before them
-  where the two differ. The answer that ends the last step describes the whole change in the pull request.
+- **One agent, one session.** The implementer does every step of `answer` and `work` in the same session, unless you
+  [ask for a new one or for another agent](../README.md#follow-stop-and-pick-up-runs). Each step of `work` is a commit.
+  It is given the instructions of the step it is in. What you tell the run comes before them where the two differ. The
+  answer that ends the last step describes the whole change in the pull request.
 - **Work that is sent back** goes to the nearest `work` at the step or before it, and every judge after that work runs
   again. When `red` does not end as it has to, `reproduce` is done again. When the checks or the review refuse the work,
   or the pull request does, it is `fix`. That costs a fix round. Going on to the next step costs none.
@@ -2210,7 +2232,10 @@ checkout.
 #### Have the agent answer first
 
 A step of `answer` has the agent read the files and say something before it changes any: how it will do the item, or
-what it found. Put an `approval` after it, and the run goes on only when you agree. `plan.toml`:
+what it found. Put an `approval` after it, and the run goes on only when you agree.
+
+For a plan that you approve before the work you need no file: choose `plan-first`. Write a file of your own when you
+want other instructions or other steps, for example `plan.toml`:
 
 ```toml
 contract = 1
@@ -2240,7 +2265,7 @@ does = "review"
 ```
 
 The approval is your choice for each pipeline: without that step the agent goes on by its own plan, and nothing waits
-for you. No pipeline has it by itself.
+for you. Of the pipelines that come with yw, `plan-first` has it.
 
 - **What the agent may do.** Read, and nothing else. It is given no tool that writes, and none of the commands of
   `run.toml`. yw compares the tree afterwards. When the agent changed it all the same, yw undoes the change and the run
@@ -2258,7 +2283,7 @@ for you. No pipeline has it by itself.
 - **What only you read.** What the agent says beside its answer, such as a file it could not open. It stands among the
   steps of the run and, when you are asked to approve or the run ends with its answer, in your terminal.
 - **Which answers are put there.** The one before an `approval`, and the one a run ends with. What a step answered
-  before another `answer` or `work` stays in the session of the agent.
+  before another `answer` or `work` is not put on the item. When the agent begins a new session, it is told that too.
 
 The run then waits for you, as it does with [a question of its agent](../README.md#when-the-agent-asks): the item is
 held for a person, *Questions* and your alerts show it, and no limit of time counts meanwhile.
@@ -2271,8 +2296,8 @@ Your consent is the choice alone: `Approve`, or its letter `a`, in upper or lowe
 ask for.** `Approve, but leave the cache out` goes to the agent, which answers anew, and you are asked again. That costs
 no fix round, and you can do it as often as the time and the budget of the run allow.
 
-Once you agree, the agent does the work in the same session, and is told that you agreed. The reviewer reads what you
-approved, whole, as a part of what was asked for.
+Once you agree, the agent does the work, and is told that you agreed. It works in the same session, unless you asked for
+a new one or for another agent meanwhile. The reviewer reads what you approved, whole, as a part of what was asked for.
 
 #### End a run with an answer
 
@@ -2344,18 +2369,19 @@ label stands in one row only.
 - **Who decides that way.** Every member of the yw project, as each may label any item. Also everybody who may set
   labels in the repository, and an issue template can set one for a person who may not. That repository is the one of the item's issue. Whoever files the item names the issue, and it can
   lie in any repository. Where the settings of the project list its repositories, a member can name only an issue of
-  those; an integration can still name any. None of them can change a pipeline: they choose among those you described.
+  those; an integration can still name any. None of them can change a pipeline: a label only chooses a row you wrote.
   When a row leads to one without a step of `review`, a label is enough to leave the review out.
-- **In the browser**, the form that starts a run asks *Which pipeline* when the machine names another than `feature`.
-  *As the machine decides* follows the rows above. A pipeline you choose there counts as `--pipeline` does, whatever
-  labels the item has. One that cannot be followed is listed too, and cannot be chosen.
+- **In the browser**, the form that starts a run asks *Which pipeline* when the machine names more than `feature`. A
+  machine with an older yw may name `feature` alone. *As the machine decides* follows the rows above. A pipeline you
+  choose there counts as `--pipeline` does, whatever labels the item has. One that cannot be followed is listed too, and
+  cannot be chosen.
 - **A run keeps its pipeline.** It goes on by the description it began with, also when you change or remove the file or
   the rows. `--pipeline` is not for `yw run resume`.
 
-`yw run listen` names the pipelines of the machine to the board: 20 at most, `feature` among them. Those that
-`run.toml` leads to come first, then the others by name, and the listener prints which it left out. It reads the files
-anew every few seconds, so a new description needs no restart. It works as long as the programs of one of the
-pipelines it names are there.
+`yw run listen` names the pipelines of the machine to the board, 20 at most: `feature` and `plan-first`, then those that
+`run.toml` leads to, then the others by name. The listener prints which it left out. It reads the files anew every few
+seconds, so a new description needs no restart. It works as long as the programs of one of the pipelines it names are
+there.
 
 At its start it prints which descriptions that `run.toml` leads to cannot be used, and why. Any other shows on the
 board as one that does not fit, and `yw run pipelines` says why. A run that is led to such a one, or to one whose
@@ -2371,10 +2397,11 @@ machine that uses the checkout:
 2. Update yw with `yw self-update`, and start `yw run listen` again.
 3. Add `pipeline` and `[[run.pipelines]]`.
 
-A run with a pipeline of its own is written down in a form that such a yw does not read: it leaves the run out of
-`yw run status` and does not go on with it. The run is whole, and goes on once yw is updated. When a run is written down
-in a form that is newer than your yw, `yw run status` says that it `needs a newer yw`. `yw run stop` ends its process,
-and every other command leaves it as it is.
+A run with another pipeline than `feature` is written down in a form that such a yw does not read: it leaves the run out
+of `yw run status` and does not go on with it. The same holds for a run with a second session, for one whose work
+another agent took over, and for one that is yet to do either. The run is whole, and goes on once yw is updated. When a
+run is written down in a form that is newer than your yw, `yw run status` says that it `needs a newer yw`. `yw run stop`
+ends its process, and every other command leaves it as it is.
 
 ### Describe the work in the pull request
 
@@ -2561,8 +2588,9 @@ yw run bring-in-base <run>
 ```
 
 The run fetches the base and merges it into its branch. Git settles what it can. The files that conflict go to the
-implementer, which settles them in the same session. Your checks and the review then run again on the result, and the merge
-goes into the same pull request. When the branch holds the newest base already, nothing changes.
+implementer, which settles them in the same session, unless your words ask for a new one or for another agent. Your
+checks and the review then run again on the result, and the merge goes into the same pull request. When the branch holds
+the newest base already, nothing changes.
 
 The run goes on only when every conflict is settled. A file with conflict marks is settled when no mark is left in it. Git
 puts no marks into a file that one side removed or replaced, such as a picture. The agent has to change such a file, or to
@@ -2579,6 +2607,45 @@ name it in its answer and say what becomes of it. When it does neither, the work
 An older yw cannot read the record of a run that is settling such a conflict, or whose agent asked a question that offers
 answers. It refuses to go on with a run that was started with `--base` or `--profile`, and refuses a `run.toml` that names
 profiles. Update yw on the machine instead of going back.
+
+### When what you ask of a run has to wait
+
+Together with your words to a run you can ask for a new session or for another agent, in the terminal and
+[in the browser](../README.md#start-stop-and-resume-runs-from-the-browser). Two things can be in the way.
+
+**The machine cannot do it.** The run looks at what you ask before it takes your words. When its machine cannot do that,
+your words wait, and a run at work goes on with its own work. `yw run resume` of a run whose pull request waits ends
+with the reason, unless something else is left to do. You also read the reason at your words in the window of the run,
+and in the terminal once the process of the run ends:
+
+| What the terminal says | What it is | What to do |
+|---|---|---|
+| *the run settings here name no such profile* | `run.toml` of the checkout the run works for has no profile of this name. | Add the profile there, or ask for another agent. |
+| *the agent you chose cannot work here now, and yw run preflight says what it lacks* | For example, its program is not installed. | Use `yw run preflight` in that checkout and put right what it names. When it names nothing, read the reason under *Which agent goes on* in the window of the run while `yw run listen` runs there. Or ask for another agent. |
+| *the run has as many sessions as a run can have* | It has 100. | Do not ask for a new one. An agent in the same program goes on in the last session. |
+
+Sign in to the program of an agent before you choose the agent. yw does not notice for every program that it is signed
+out. Such an agent takes your words and ends without an answer, and a run that has no pull request then fails.
+
+The run looks at the words again before the next piece of its work, so it takes them by itself once the cause is gone.
+To ask for something else, use `yw run tell <run> "<words>" --instead`, with `--as-now` for the same agent in the same
+session. `yw run tell <run> --take-back` takes the words back.
+
+When the agent cannot begin after the run took your words, for example because its profile was removed right then, the
+run is held up and nobody else does the work. Settle the cause, or say something more and choose another agent. Then use
+`yw run resume <run>`.
+
+**A yw is too old for it.** Then `yw run tell` says nothing to the run and names one of these codes:
+
+- `run_sessions_unsupported`: the server cannot pass on what you ask. Upgrade the server.
+- `run_words_not_understood`: the run has not told the server that it can do this. A run tells it when its agent begins
+  to work. So wait until then, or, when an older yw began the run, update yw on the run's machine and let the process of
+  the run end by itself. The run can do it once its agent works again: answer its question, or say what is to be done
+  without these options and use `yw run resume <run>`.
+
+Do not stop a run for this: one that has no pull request ends for good. An older yw on the same machine leaves a run
+with a second session or another agent as it is (see [Update yw before you add
+pipelines](#update-yw-before-you-add-pipelines)).
 
 ### Recover a run
 
@@ -2619,8 +2686,8 @@ ownership evidence can remain. Check who holds it before starting a new run.
    [you can change while runs work](#follow-the-checks-on-the-pull-request): for example of the checks, the commands or
    the variables. Turn `describe` on again if you turned it off. Put back each variable that `environment` gave an agent
    of the run: its value can be [another one](#a-run-that-already-began), which holds from then on. The programs of its
-   agents must still be installed. Use `yw run resume <run>` from that checkout. Saved limits remain in force. A changed
-   commit requires new checks and review.
+   agents must still be installed. You need both also when you have another agent go on. Use `yw run resume <run>` from
+   that checkout. Saved limits remain in force. A changed commit requires new checks and review.
    If a capped turn lost its usage, further agent work stops. Inspect what survived before starting over.
 3. If publication is pending, check the exact repository, base, head branch and SHA. A recorded create
    request may already have reached GitHub. When the result is uncertain, resume checks for the PR
@@ -3132,16 +3199,17 @@ status, the inbox and the claims there, with a notice of where the project went.
 with `409 project_moved`, from a member and from the operator's commands alike, so the two servers never both change one
 board.
 
-**What moves:** the settings, the members with their yw tokens (as hashes, so each member keeps the token they have), the
-items with their fields, labels, files, holds, notes with the reactions to them, links, evidence and dependencies, which items each
-member follows, what news they read and what texts they saved for themself, the claims and grants, the conversations, the
-event log, the slots and worktree holds, where the managed runs stand and the id and name of the machine each is on, what
-each run is called and its member's note about it, which runs they pinned, put away and looked at, what the tracker read
-and wrote, and the members' GitHub tokens when both keys are given. The numbers of items, members and
-conversations stay the same, so a comment that names item 12 still does. The numbers of events and of tracker actions change.
+**What moves:** the settings, the members with their yw tokens (as hashes, so each member keeps the token they have),
+the items with their fields, labels, files, holds, notes with the reactions to them, links, evidence and dependencies,
+which items each member follows, what news they read and what texts they saved for themself, the claims and grants, the
+conversations, the event log, the slots and worktree holds, where the managed runs stand and the id and name of the
+machine each is on, what each run is called, its member's note about it and names for its sessions, which runs they
+pinned, put away and looked at, what the tracker read and wrote, and the members' GitHub tokens when both keys are
+given. The numbers of items, members and conversations stay the same, so a comment that names item 12 still does. The
+numbers of events and of tracker actions change.
 
 **What does not:** browser sessions, the members' notification channels with what was sent on them, what the managed
-runs did step by step, what they changed, what they took, how large the sessions of their agents were, what their
+runs did step by step, what they changed, what they took, the sessions of their agents, what their
 members said to them with the pictures, and why they stopped, which only the member who ran them may read, the stories of
 their changes with the pictures, what members asked of their machines in the browser, and the search index, which the
 other server makes again within seconds of the import. A run still at work tells the other server its story with its next

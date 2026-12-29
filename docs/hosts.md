@@ -540,6 +540,11 @@ the command that made it.
   gives the rights anew for each step this way when a run [answers first](operations.md#have-the-agent-answer-first),
   and compares the tree after such a step all the same. With a new version of a host, try it again: begin a session
   that may write, go on with it under the rights to read, and ask it to create a file and to change one.
+- **The model and the reasoning effort are those of the command too.** yw passes those of the profile each time it goes
+  on with a session, beside `--resume` and after `codex exec resume`. So when a person has
+  [another agent](../README.md#follow-stop-and-pick-up-runs) of the same host go on with a run, the session stays. How
+  either host goes on with a session under another model was not observed. In another host yw always begins a new
+  session.
 - **A refused tool is not a failure.** Either host tells its agent and goes on, and exits `0`. Claude Code lists what it
   refused in `permission_denials`; Codex shows a command of status `failed`, as for any command that failed.
 - **Claude Code says why it refused a tool, in an event before the answer** (2.1.358): `permission_denied`, with a
@@ -626,6 +631,14 @@ write. How far it can read differs:
    - **Why a call was refused.** `refused` of the step that answers the call: `CanAllow` when the person can allow it
      beforehand, `Never` when no setting can, `Unknown` when the program refused it and does not say why. Without it the
      page shows the call as one that failed.
+
+   The program has to go on with a session under another model and another reasoning effort. A person can have
+   [another agent](../README.md#follow-stop-and-pick-up-runs) of the same program go on with a run, and the order then
+   names the session there is and the `profile` of that agent. yw compares only the `command` of the two programs. An
+   adapter has no way to say that its program cannot do this, so try it with the real one. When the program refuses, its
+   command ends without an answer. yw starts it again, three times in a row at most. Then the run fails, or waits for
+   its person when it has a pull request. For such a program, a person has to ask for a new session together with the
+   other agent.
 6. Register it: one entry in `crates/cli/src/hosts.rs`. Nothing else in yw changes — not the domain, the server,
    the store or the client; the server stores a session's `agent` label and never interprets it.
 7. Package it under `integrations/<host>/`: the host's hook and MCP configuration, and a `workflow.toml` naming the

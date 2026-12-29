@@ -733,14 +733,17 @@ reasoning_effort = "xhigh"
 also when you changed or deleted the profile meanwhile. Two things have to stay in the file: the variables that
 `environment` gave its agents, and the address and the headers of each tool server that is sent a header. When one of
 them is gone or changed, the run does not go on until you
-[put it back](docs/operations.md#a-run-that-already-began). A variable can have another value.
+[put it back](docs/operations.md#a-run-that-already-began). A variable can have another value. You can also
+[have another agent go on](#follow-stop-and-pick-up-runs) with the work of a run. What the agent before it was given has
+to be in the file for that too.
 
 ### Give a run another order of steps
 
-A run implements the whole item, has the checks judge it, and has it reviewed. A *pipeline* describes another order, in
-a file of your own at `.git/yw/pipelines/<name>.toml`: first a test that has to fail, then the fix; a plan that you
-approve before the work; an answer in place of a pull request; or work without a review. Choose one with
-`yw run 12 --pipeline bug`, on the Kanban screen, or have a label of the item, in yw or on its GitHub issue, choose it:
+A run implements the whole item, has the checks judge it, and has it reviewed. A *pipeline* describes another order. To
+read a plan before anything is changed, use `yw run 12 --pipeline plan-first`: it needs no file. Describe any other
+order in a file of your own at `.git/yw/pipelines/<name>.toml`: first a test that has to fail, then the fix; an answer
+in place of a pull request; or work without a review. Choose one with `yw run 12 --pipeline bug`, on the Kanban screen,
+or have a label of the item, in yw or on its GitHub issue, choose it:
 
 ```toml
 [[run.pipelines]]
@@ -844,13 +847,14 @@ Answer with yw run answer r-3f9c0a1b2d4e "<your answer>", or stop the run with y
   ```
 
   The answer is added to the item as a note and the hold is lifted. The run claims the item again and goes on in the
-  agent's same session, with the questions and your answer, in the foreground as `yw run` does. The agent may ask
+  agent's same session, with the questions and your answer, in the foreground as `yw run` does. When words of yours
+  still wait that ask for a new session or for another agent, it goes on as they ask. The agent may ask
   again. Each independent reviewer receives all the questions and answers for this run. Keep secrets out of both.
 - **Stop it** instead with `yw run stop <run>`: the hold is lifted. Check the item afterward to see whether a claim remains.
 
 A run can also ask you to approve what its agent answered, when its [pipeline](#give-a-run-another-order-of-steps) has
-such a step. The answer is a note on the item. `yw run answer <run> Approve` agrees to it, and any other words go to the
-agent as what to change. See
+such a step, as `plan-first` has. The answer is a note on the item. `yw run answer <run> Approve` agrees to it, and any
+other words go to the agent as what to change. See
 [Have the agent answer first](docs/operations.md#have-the-agent-answer-first).
 
 ### Answer in the browser or Telegram
@@ -889,12 +893,14 @@ yw run status                                   # one line per run of this proje
 yw run log r-3f9c0a1b2d4e                       # why and what it changed, what it did, and what its programs printed
 yw run log r-3f9c0a1b2d4e --output 4            # all that one of them printed, by its number in that list
 yw run tree r-3f9c0a1b2d4e                      # where its work can be looked at; --close removes what was opened
-yw run stop r-3f9c0a1b2d4e                      # end its agent or check
-yw run resume r-3f9c0a1b2d4e                    # go on with a run that stopped before it was done, where it stopped
+yw run stop r-3f9c0a1b2d4e                      # end its agent or check; a run without a pull request ends for good
+yw run resume r-3f9c0a1b2d4e                    # go on with a run that waits, is held up or was interrupted
 yw run answer r-3f9c0a1b2d4e "No fee."          # answer what its agent asked, and go on
 yw run tell r-3f9c0a1b2d4e "Keep the button."   # tell its agent something while it works, from any machine of yours
 yw run tell r-3f9c0a1b2d4e --instead "Keep it." # say this in place of what it has not heard yet; --take-back takes that back
 yw run tell r-3f9c0a1b2d4e "Like this." --picture cart.png   # show it a picture with the words
+yw run tell r-3f9c0a1b2d4e "Try it without a cache." --new-session   # have the agent begin a new session with the words
+yw run tell r-3f9c0a1b2d4e "Look at it again." --profile fast        # have the agent of the profile fast go on
 yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label evidence
 ```
 
@@ -903,10 +909,11 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
   If the run renewed an existing claim or lacks proof, check the remaining claim with `yw item <key>`.
 - **Telling the agent something.** The agent hears `yw run tell` between two pieces of its work: before the next agent,
   the checks, the review or the pull request, and while the run waits for the checks of its pull request. A round of its
-  own does what you say, in the same session and on the same pull request. It is not one of the fix rounds. Your words
-  come before the item where the two differ, and the reviewer reads them too. One thing waits at a time: until the run
-  hears it, `--instead` replaces it and `--take-back` takes it back. A run that waits for your answer hears nothing else
-  until you give it. An agent that works in a run cannot use `yw run tell`: what a run is told comes from you.
+  own does what you say, on the same pull request and, unless you ask for another, in the same session. It is not one of
+  the fix rounds. Your words come before the item where the two differ, and the reviewer reads them too. One thing waits
+  at a time: until the run hears it, `--instead` replaces it and `--take-back` takes it back. A run that waits for your
+  answer hears nothing else until you give it. An agent that works in a run cannot use `yw run tell`: what a run is told
+  comes from you.
 - **Showing the agent a picture.** `--picture <file>` sends a picture with your words, and can be given up to 10 times.
   yw takes PNG, JPEG, GIF and WebP pictures of up to 10 MB each, and tells them by what the file holds, not by its name.
   With `--instead`, the pictures of the words you replace stay unless you name others with `--picture`. A run takes up to
@@ -918,9 +925,27 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
     try again.
 
   When the server does not have a picture any more, the agent hears your words and is told which picture is missing.
+- **Beginning a new session.** With `--new-session` the agent begins anew when it hears your words. Use it when the talk
+  has grown long or went the wrong way. The agent does not get the talk so far. It is told the item, what you said and
+  answered, the plan you approved, which files the run changed, and what the agent before it last said of the change.
+  The limits of the run stay the same, and what the run took before still counts. A run can have 100 sessions.
+- **Having another agent go on.** `--profile <name>` gives the work to the agent of a
+  [profile](#name-agents-to-choose-from) on the run's machine, and `--usual-agent` gives it to the agent of `[run]`
+  there. That agent keeps the work, also after `yw run resume`, until you choose another. An agent in another program
+  always begins a new session. An agent in the same program, such as one with another model, goes on in the session
+  there is, unless you add `--new-session`. Only the agent that does the work changes. The reviewer, the checks and the
+  limits stay as they are, so a profile that names only a reviewer gives the work to the agent of `[run]`.
+- **When the run does that.** It happens when the run hears your words: between two pieces of its work or, once the pull
+  request waits for you, on `yw run resume <run>`. When the run's machine cannot do what you ask, your words wait and
+  the run goes on with its own work. See
+  [When what you ask of a run has to wait](docs/operations.md#when-what-you-ask-of-a-run-has-to-wait).
+- **Changing what you asked for.** `--instead` keeps the new session and the agent that you asked for with the words it
+  replaces. Add `--new-session`, `--profile` or `--usual-agent`, and only what you name there is asked for. Add
+  `--as-now`, and the same agent goes on in the same session.
 - **More work on an open pull request.** When the pull request waits for you, tell the run what to change, then have it go
-  on: `yw run resume <run>`. The run checks its branch out again and works in the same session, on the same pull request.
-  You can also only ask something: the agent answers, and the pull request stays as it is. When the work is cut short, the
+  on: `yw run resume <run>`. The run checks its branch out again and works on the same pull request, in the same session
+  unless you ask for another. You can also only ask something: the agent answers, and the pull request stays as it is.
+  When the work is cut short, the
   pull request keeps what was last published. The commits made since stay on the run's branch on your machine. When the
   run was at something you told it, `yw run resume` has it go on with that. Otherwise, and when its fix rounds were used
   up, the run goes on from those commits the next time you tell it something, and publishes them with the next change its
@@ -970,8 +995,8 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
 
 A run's journal is under the state directory (see [Configuring a client](#configuring-a-client)), in `runs/`.
 While a run is at work, `yw` tells the server its state, whether the machine holds it up, its round, how many checks
-passed, why it stopped, what it took and how large the session of its agent is. The team sees the first four on the
-Kanban screen, and you alone see the rest. Once
+passed, why it stopped, what it took, and of each session which agent works in it and how large it is. The team sees the
+first four on the Kanban screen, and you alone see the rest. Once
 the pull request is open, the server also hears why the change is made, what it brings and which checks passed, and gets
 the pictures of the views the change shows. The team sees that with `describe = true`, and otherwise you alone do. The
 run never waits for the server to hear this: the server hears the latest state once it answers again. A run in a pool
@@ -1021,7 +1046,7 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   another branch than the machine's `run.toml` names; leave it empty for that one. *Which agents* offers the
   [profiles](#name-agents-to-choose-from) of that machine, each with its programs, models and reasoning effort. One
   that no run can work with is out of reach and says why. *Which pipeline* offers the [orders of
-  steps](#give-a-run-another-order-of-steps) described on that machine, by name and title. The run takes the areas the
+  steps](#give-a-run-another-order-of-steps) of that machine, by name and title. The run takes the areas the
   item names and those you add. It starts only on an item that nobody holds, you included, and that still says what you
   read: when somebody changed the title, the description, the areas or the item's own files since, it does not start.
   Read the item again and ask again.
@@ -1051,7 +1076,14 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   its last message, of what its model can hold. The reviewer and the helpers work in sessions of their own, which do not
   count. The program tells the size at the end of a piece of work, so there is none during the first one. *shortened
   once* after it means that the program shortened the session by itself to make room. *not told by its program* stands
-  there for Codex, which does not say how large its session is. Only you see this too.
+  there for Codex, which does not say how large its session is. Only you see this too. From 80% on, and once the session
+  was shortened, the page offers *Start a new session* while you can write to the agent: it asks for one with the words
+  you write next.
+- **The sessions of a run** are listed above its steps once there are two. Choose one to read its steps alone and its
+  size under *Context*, or *All*. A session has an [address](docs/api.md#the-web-pages) of its own, which you can keep.
+  *Name this session…* gives it a name of up to 80 characters that only you see, and an empty name brings *Session 2*
+  back. The agent hears you in the session it is in: while you read another one, a link leads you there. *Changes* and
+  *Output* are always those of the whole run.
 - **What a review came to** is one entry of the steps, *Review*: *Approved* or *Asked for changes*, and each finding
   under its file and line. The name of the file leads to what the run changed in it. A long review keeps its first
   findings, and says how many more there were.
@@ -1063,6 +1095,11 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   typed and did not send stays in sight. When the pull request waits for you, *Have it go on…* gives the agent your
   words. For this the run's machine has to listen. Once you complete or release the item, such an agent hears nothing
   more, and *Put it away* removes what still waits for it.
+- **Choose who hears your words** with the button under the field. It says what you have chosen: *Same agent, same
+  session*. It opens *In a new session* and *Which agent goes on*, which ask for the same as `--new-session`,
+  `--profile` and `--usual-agent` of [`yw run tell`](#follow-stop-and-pick-up-runs). Other agents are offered while the
+  run's machine listens. The button is there once an agent of the run began its work, when the yw that runs it can do
+  this. When the machine cannot do what you ask, your words wait and the page says why: *Change it* or *Take it back*.
 - **Show the agent a picture** with your words: paste it, drop it on the field, or press *Add a picture*. What a picture can be
   is the same as for [`yw run tell`](#follow-stop-and-pick-up-runs). Pictures do not go without words. *Change it* also
   adds pictures to what waits and takes them away. Pictures you chose and did not send are gone after a reload, and the
@@ -1430,14 +1467,17 @@ yw sync [--force] [--quiet] [--update] [--report] [--heartbeat-only]   # heartbe
 yw self-update [--version 1.2.3]                # install a newer release, checked against the release key
 yw run 12 [--area billing] [--base release/2]   # hand item 12 to agents, up to a pull request (see Runs)
 yw run 12 --profile thorough                    # the same with the agents of a profile in run.toml
-yw run 12 --pipeline plan                       # the same with the steps of a pipeline; yw run pipelines lists yours
+yw run 12 --pipeline plan-first                 # the same with the steps of a pipeline; yw run pipelines lists them all
 yw run status                                   # the runs of this project on this machine; settles merged and closed pull requests
 yw run log <run> [--output 4]                   # what a run did, or all that one of its programs printed
 yw run tree <run> [--close]                     # where its work can be looked at; opens a worktree, or removes it
-yw run stop <run>                               # end its agent or check; `yw run resume <run>` has it go on
+yw run stop <run>                               # end its agent or check; a run without a pull request ends for good
+yw run resume <run>                             # go on with a run that waits, is held up or was interrupted
 yw run answer <run> "No fee."                   # answer what a run's agent asked, and go on with the run
 yw run tell <run> "Keep the button."            # tell a run's agent something while it works; `-` reads it from standard input
 yw run tell <run> "Like this." --picture a.png  # with a picture, 10 at most
+yw run tell <run> "Try again." --new-session    # and have the agent begin a new session
+yw run tell <run> "Go on." --profile fast       # with the agent of a profile; `--usual-agent` gives the work back
 yw run tell <run> --take-back                   # take back what it has not heard yet; `--instead "…"` replaces it
 yw run bring-in-base <run>                      # merge the base into the branch of a run whose pull request waits for you
 yw run watch <run>                              # pick up browser answers on the run's machine
@@ -1577,8 +1617,9 @@ drawn in one frame:
   [describe its work](docs/operations.md#describe-the-work-in-the-pull-request). You give a run of yours a name there,
   which every member sees, and write a note about it, which only you read. Only you see why a run of yours
   stopped, and what its agent did: every step as it happens, with a filter, a search and a line
-  that says what the agent does now. The arrows beside *You said* go between your own words to the agent. A helper the
-  agent started has its own steps and its own address. *Changes* shows the files the run changed, in one column or side
+  that says what the agent does now. The arrows beside *You said* go between your own words to the agent. A session of
+  the run, and a helper the agent started, have their own steps and their own address.
+  *Changes* shows the files the run changed, in one column or side
   by side, and the name of a file in a step opens it there. *Output* shows all that the run's agents and checks printed,
   and *Files on* your machine leads to its worktree and into your editor. A comment, a message to the holder or to an
   agent, a new item or a change of an item you began and did not send stays in that browser tab, through a reload and
@@ -1732,9 +1773,9 @@ over made-up data, to open from a checkout; the server's pages are the source of
   encrypts it under a key file only its operator holds (`YW_TOKEN_KEY_FILE`) and never prints it; a snapshot holds only
   the ciphertext. A GitHub App is not supported. See [operations](docs/operations.md#github-tokens-of-members).
 - **An exported project** (`yw-server admin project export`) is one file, readable by its owner alone, with the
-  project's conversations, the texts its members saved for themselves and the notes they wrote about their runs, the
-  hashes of its members' yw tokens and their GitHub tokens as ciphertext. Hand it over like a secret, apart from the key
-  file, and delete it once it is imported.
+  project's conversations, the texts its members saved for themselves, the notes they wrote about their runs and the
+  names they gave to sessions of those runs, the hashes of its members' yw tokens and their GitHub tokens as ciphertext.
+  Hand it over like a secret, apart from the key file, and delete it once it is imported.
 - **Tenancy.** A token belongs to one member of one project, and every query is scoped to that project: a record of
   another project is reported as missing, the same as one that does not exist. A conversation is visible to its
   participants only. Roles are `admin`, `member` and `importer`; an importer takes part in no conversation and holds
