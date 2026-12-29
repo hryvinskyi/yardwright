@@ -1,6 +1,8 @@
 use super::agents::{AgentProgramName, AgentWord, ProfileName, RunAgent};
-use super::sessions::{RunSession, RunSessions, SessionContext, SessionNumber};
-use crate::testing::at;
+use super::sessions::{PutOff, RunSession, RunSessions, SessionContext, SessionNumber, WhyPutOff};
+use super::wishes::WishKind;
+use crate::item::SendingKey;
+use crate::testing::{at, on_the_wire};
 
 fn agent(model: Option<&str>) -> RunAgent {
     RunAgent {
@@ -120,4 +122,42 @@ fn a_session_is_as_large_as_its_program_told_last_until_it_is_shortened_without_
         };
         assert_eq!(sessions.all(), [now, session(2)], "{told:?} {shortened}");
     }
+}
+
+#[test]
+fn a_machine_tells_what_it_can_do_with_words_and_which_ones_it_put_off() {
+    let bare = RunSessions::begun(None, agent(None), at(0));
+    let alone = serde_json::to_value(&bare).unwrap();
+    for (name, why) in [
+        ("no_agents", WhyPutOff::NoAgents),
+        ("not_ready", WhyPutOff::NotReady),
+        ("too_many_sessions", WhyPutOff::TooManySessions),
+        ("other", WhyPutOff::Other),
+    ] {
+        let put_off = PutOff {
+            key: SendingKey::parse("w-1").unwrap(),
+            why,
+        };
+        let takes = [WishKind::NewSession].into_iter().collect();
+        let sessions = bare.clone().taking(takes).putting_off(Some(put_off));
+        let mut expected = alone.clone();
+        expected["takes"] = serde_json::json!(["new_session"]);
+        expected["put_off"] = serde_json::json!({ "key": "w-1", "why": name });
+        assert_eq!(on_the_wire(&sessions), expected);
+    }
+}
+
+#[test]
+fn what_a_newer_machine_can_do_and_why_it_put_words_off_leave_the_sessions_readable() {
+    let bare = RunSessions::begun(None, agent(None), at(0));
+    let mut told = serde_json::to_value(&bare).unwrap();
+    told["takes"] = serde_json::json!(["fly", "agents"]);
+    told["put_off"] = serde_json::json!({ "key": "w-1", "why": "full_moon" });
+    let read: RunSessions = serde_json::from_value(told).unwrap();
+    let put_off = PutOff {
+        key: SendingKey::parse("w-1").unwrap(),
+        why: WhyPutOff::Other,
+    };
+    let takes = [WishKind::Agents].into_iter().collect();
+    assert_eq!(read, bare.taking(takes).putting_off(Some(put_off)));
 }

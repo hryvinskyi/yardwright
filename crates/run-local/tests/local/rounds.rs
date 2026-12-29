@@ -247,6 +247,7 @@ impl Desk {
             key: SendingKey::parse("w-1").unwrap(),
             text: RunWords::parse(text).unwrap(),
             pictures,
+            wish: None,
         };
         self.says.replace(Some((state, said)));
     }
@@ -661,6 +662,7 @@ fn a_question_on_a_published_run_is_answered_in_a_tree_made_ready_again_and_chan
         key: SendingKey::parse("w-1").unwrap(),
         text: RunWords::parse("Why is the button gone?").unwrap(),
         pictures: WordPictures::default(),
+        wish: None,
     };
     progress.run = progress
         .run

@@ -321,6 +321,7 @@ fn words(text: &str, said_at: OffsetDateTime, stand: WordsStand) -> KeptWords {
             key: SendingKey::parse("w-1").unwrap(),
             text: RunWords::parse(text).unwrap(),
             pictures: WordPictures::default(),
+            wish: None,
         },
         said_at,
         stand,

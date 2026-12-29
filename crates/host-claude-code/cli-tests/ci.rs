@@ -399,6 +399,7 @@ fn what_its_person_tells_a_run_while_the_check_runs_is_worked_on_in_the_same_pul
     let words = RunStepBody::Told {
         text: StepText::of("Keep the old button."),
         pictures: WordPictures::default(),
+        wish: None,
     };
     assert_eq!(steps.iter().filter(|step| step.body == words).count(), 1);
     let more = lab.yw(&["run", "tell", &key, "And the label."]);

@@ -34,6 +34,7 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
             .map(|said| RunStepBody::Told {
                 text: StepText::of(said.text.as_str()),
                 pictures: said.pictures.clone(),
+                wish: None,
             }),
     );
     if before.is_some_and(|before| before.progress.replies != now.progress.replies) {
@@ -224,6 +225,7 @@ mod tests {
             key: SendingKey::parse("w-1").unwrap(),
             text: RunWords::parse("Name the files.").unwrap(),
             pictures: WordPictures::default(),
+            wish: None,
         };
         let asked = Questions::approval(&PipelineName::parse("fee").unwrap());
         let all_its_time = Spent::time(time::Duration::HOUR);

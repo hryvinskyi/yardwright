@@ -78,6 +78,7 @@ pub async fn change(
     let Json(body) = body?;
     let change = MarksChange {
         name: kept_or_gone("name", body.name.as_deref(), RunName::parse)?,
+        session_name: None,
         note: kept_or_gone("note", body.note.as_deref(), RunNote::parse)?,
         pinned: body.pinned,
         archived: body.archived,

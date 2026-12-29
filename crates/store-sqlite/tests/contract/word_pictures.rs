@@ -55,6 +55,7 @@ fn words(sending: &str, pictures: &[&WordPicture], said: i64) -> KeptWords {
             key: sent(sending),
             text: RunWords::parse("Make it look like this.").unwrap(),
             pictures: WordPictures::new(pictures).unwrap(),
+            wish: None,
         },
         said_at: at(said),
         stand: WordsStand::Waiting,

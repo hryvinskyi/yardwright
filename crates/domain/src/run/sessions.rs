@@ -7,6 +7,8 @@ use time::OffsetDateTime;
 
 use super::agents::{ProfileName, RunAgent};
 use super::spending::Amount;
+use super::wishes::WishKinds;
+use crate::item::SendingKey;
 
 /// The number of a session in its run: 1 for the first, and one more for each that began after it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -144,13 +146,39 @@ const fn is_never(times: &u32) -> bool {
     *times == 0
 }
 
-/// The sessions of a run: one at least, numbered from 1 with none missing, and which of them the run
-/// works in.
+/// Words said to a run that its machine saw and did not take. They go on waiting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PutOff {
+    /// The key of their sending.
+    pub key: SendingKey,
+    /// Why it did not take them.
+    pub why: WhyPutOff,
+}
+
+/// Why a machine does not take words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyPutOff {
+    /// It names no profile that the words choose.
+    NoAgents,
+    /// It names the profile, and the agent's program cannot work there.
+    NotReady,
+    /// The run has as many sessions as it can have.
+    TooManySessions,
+    /// A reason not known here, which a newer yw may tell.
+    #[serde(other)]
+    Other,
+}
+
+/// The sessions of a run: one at least, numbered from 1 with none missing, which of them the run works
+/// in, and what its machine does with words that ask for another.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "SessionsFields", into = "SessionsFields")]
 pub struct RunSessions {
     current: SessionNumber,
     list: Vec<RunSession>,
+    takes: WishKinds,
+    put_off: Option<PutOff>,
 }
 
 /// Why a list is not the sessions of a run.
@@ -174,7 +202,12 @@ impl RunSessions {
             .eq((1..).take(list.len()));
         let has_current = list.iter().any(|session| session.number == current);
         if is_counted && has_current {
-            Ok(Self { current, list })
+            Ok(Self {
+                current,
+                list,
+                takes: WishKinds::default(),
+                put_off: None,
+            })
         } else {
             Err(RunSessionsError)
         }
@@ -193,7 +226,21 @@ impl RunSessions {
                 context: None,
                 shortened: 0,
             }],
+            takes: WishKinds::default(),
+            put_off: None,
         }
+    }
+
+    /// These, on a machine that can do the wishes `takes` names.
+    #[must_use]
+    pub fn taking(self, takes: WishKinds) -> Self {
+        Self { takes, ..self }
+    }
+
+    /// These, with the words that the machine put off, or none.
+    #[must_use]
+    pub fn putting_off(self, put_off: Option<PutOff>) -> Self {
+        Self { put_off, ..self }
     }
 
     /// Takes over what a command of the agent's program told at its end of the session the run works
@@ -218,6 +265,27 @@ impl RunSessions {
     pub fn all(&self) -> &[RunSession] {
         &self.list
     }
+
+    /// Whether one of them has this number.
+    pub fn has(&self, number: SessionNumber) -> bool {
+        self.list.iter().any(|session| session.number == number)
+    }
+
+    /// Whether the run can have no more of them.
+    pub fn are_full(&self) -> bool {
+        let last = self.list.last();
+        last.is_some_and(|session| session.number.get() == SessionNumber::MAX)
+    }
+
+    /// The wishes that the run's machine can do.
+    pub const fn takes(&self) -> &WishKinds {
+        &self.takes
+    }
+
+    /// The words that the machine saw and did not take.
+    pub const fn put_off(&self) -> Option<&PutOff> {
+        self.put_off.as_ref()
+    }
 }
 
 /// The sessions as they travel.
@@ -225,13 +293,18 @@ impl RunSessions {
 struct SessionsFields {
     current: SessionNumber,
     list: Vec<RunSession>,
+    #[serde(default, skip_serializing_if = "WishKinds::is_empty")]
+    takes: WishKinds,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    put_off: Option<PutOff>,
 }
 
 impl TryFrom<SessionsFields> for RunSessions {
     type Error = RunSessionsError;
 
     fn try_from(fields: SessionsFields) -> Result<Self, Self::Error> {
-        Self::new(fields.current, fields.list)
+        let sessions = Self::new(fields.current, fields.list)?;
+        Ok(sessions.taking(fields.takes).putting_off(fields.put_off))
     }
 }
 
@@ -240,6 +313,8 @@ impl From<RunSessions> for SessionsFields {
         Self {
             current: sessions.current,
             list: sessions.list,
+            takes: sessions.takes,
+            put_off: sessions.put_off,
         }
     }
 }

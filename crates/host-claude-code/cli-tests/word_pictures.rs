@@ -164,6 +164,7 @@ fn both_agents_look_at_the_picture_also_when_the_run_is_cut_off_and_no_copy_outl
     let told = RunStepBody::Told {
         text: StepText::of("Put the total there."),
         pictures: WordPictures::new(vec![picture]).unwrap(),
+        wish: None,
     };
     let steps = lab.server.run_steps(&lab.alice, &key).unwrap();
     assert_eq!(steps.iter().filter(|step| step.body == told).count(), 1);

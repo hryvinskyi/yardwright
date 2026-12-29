@@ -9,6 +9,7 @@ use time::OffsetDateTime;
 use super::RunState;
 use super::output::OutputNumber;
 use super::sessions::SessionNumber;
+use super::wishes::WordsWish;
 use super::words::WordPictures;
 use crate::text::{has_control, one_line, string_value};
 
@@ -502,6 +503,9 @@ pub enum RunStepBody {
         /// The pictures that went with it.
         #[serde(default, skip_serializing_if = "WordPictures::is_empty")]
         pictures: WordPictures,
+        /// What they asked for together with it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wish: Option<WordsWish>,
     },
     /// The agent ended before its answer, and the run starts it again.
     CutOff,
@@ -572,7 +576,7 @@ impl RunStepBody {
                 text.held() + review.as_ref().map_or(0, ReviewSaid::held)
             }
             Self::Asked { text } => text.held(),
-            Self::Told { text, pictures } => text.held() + pictures.held(),
+            Self::Told { text, pictures, .. } => text.held() + pictures.held(),
             Self::Thought { text, .. } => some(text),
             Self::Planned { entries } => {
                 let lengths = entries

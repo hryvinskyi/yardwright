@@ -1,6 +1,7 @@
 use time::{Duration, OffsetDateTime};
 
 use super::RunState;
+use super::wishes::{ChosenAgents, TakesWithWords, WishKind, WishKinds, WordsWish};
 use super::words::{
     KeptWords, RunWords, SaidToRun, WordPicture, WordPictures, WordPicturesError, WordsAnswer,
     WordsRefused, WordsStand, decide_giving, decide_taking_back, decide_words,
@@ -18,6 +19,7 @@ fn said(sending: &str) -> SaidToRun {
         key: key(sending),
         text: RunWords::parse("Keep the old button.").unwrap(),
         pictures: WordPictures::default(),
+        wish: None,
     }
 }
 
@@ -142,25 +144,46 @@ fn the_same_sending_again_keeps_nothing_more_whatever_became_of_the_run() {
 }
 
 #[test]
-fn words_with_pictures_wait_for_a_yw_that_takes_them_and_say_since_when_one_that_does_not_came() {
+fn words_wait_for_a_yw_that_takes_all_that_goes_with_them_and_say_since_when_another_came() {
     let shown = WordPictures::new(vec![picture("p-1", FileKind::Png)]).unwrap();
     let bare = WordPictures::default();
+    let new_session = || WordsWish::new(true, None).ok();
+    let both = || WordsWish::new(true, Some(ChosenAgents { profile: None })).ok();
+    let nothing: &[WishKind] = &[];
+    let one = &[WishKind::NewSession];
+    let every = &[WishKind::NewSession, WishKind::Agents];
     let now = AT + Duration::minutes(5);
-    for (pictures, takes_pictures, came_at, are_given, too_old_came_at) in [
-        (&bare, false, None, true, None),
-        (&shown, false, None, false, Some(now)),
-        (&shown, false, Some(AT), false, Some(AT)),
-        (&shown, true, Some(AT), true, None),
+    for (pictures, wish, takes, came_at, are_given, too_old_came_at) in [
+        (&bare, None, (false, nothing), None, true, None),
+        (&shown, None, (false, every), None, false, Some(now)),
+        (&shown, None, (false, every), Some(AT), false, Some(AT)),
+        (&shown, None, (true, nothing), Some(AT), true, None),
+        (
+            &bare,
+            new_session(),
+            (true, nothing),
+            None,
+            false,
+            Some(now),
+        ),
+        (&bare, both(), (true, one), Some(AT), false, Some(AT)),
+        (&bare, new_session(), (false, one), Some(AT), true, None),
     ] {
         let mut words = kept("a", WordsStand::Waiting);
         words.said.pictures = pictures.clone();
+        words.said.wish = wish.clone();
         words.too_old_came_at = came_at;
-        let answer = decide_giving(&words, takes_pictures, now);
+        let (pictures, kinds) = takes;
+        let takes = TakesWithWords {
+            pictures,
+            wishes: kinds.iter().copied().collect::<WishKinds>(),
+        };
+        let answer = decide_giving(&words, &takes, now);
         let expected = WordsAnswer {
             are_given,
             too_old_came_at,
         };
-        assert_eq!(answer, expected, "{takes_pictures} after {came_at:?}");
+        assert_eq!(answer, expected, "{wish:?} for {takes:?} after {came_at:?}");
     }
 }
 
@@ -181,7 +204,7 @@ fn words_take_up_to_ten_pictures_each_of_them_once() {
 }
 
 #[test]
-fn words_travel_with_their_pictures_and_without_any_as_they_did_before_there_were_some() {
+fn words_travel_with_their_pictures_and_their_wish_and_without_either_as_text_alone() {
     let bare = r#"{"key":"w-1","text":"Keep the old button."}"#;
     assert_eq!(serde_json::to_string(&said("w-1")).unwrap(), bare);
     assert_eq!(
@@ -191,6 +214,7 @@ fn words_travel_with_their_pictures_and_without_any_as_they_did_before_there_wer
 
     let shown = SaidToRun {
         pictures: WordPictures::new(vec![picture("p-1", FileKind::Png)]).unwrap(),
+        wish: WordsWish::new(true, None).ok(),
         ..said("w-1")
     };
     let mut json = serde_json::to_value(&shown).unwrap();
@@ -198,6 +222,7 @@ fn words_travel_with_their_pictures_and_without_any_as_they_did_before_there_wer
         { "key": "p-1", "name": "cart.png", "kind": "png", "size": 640 }
     ]);
     assert_eq!(json["pictures"], listed);
+    assert_eq!(json["wish"], serde_json::json!({ "new_session": true }));
     assert_eq!(
         serde_json::from_value::<SaidToRun>(json.clone()).unwrap(),
         shown

@@ -137,7 +137,7 @@ pub(super) fn status_of(error: &AppError) -> StatusCode {
             | RunOrderRefused::Changed,
         )
         | AppError::RunWords(_)
-        | AppError::RunNotOver(_)
+        | AppError::RunMarks(_)
         | AppError::SavedText(_)
         | AppError::Label(LabelRefused::NameTaken { .. } | LabelRefused::Full)
         | AppError::RunNoteChanged

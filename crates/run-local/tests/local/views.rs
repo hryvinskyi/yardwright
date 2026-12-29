@@ -218,6 +218,7 @@ fn work_on_an_open_pull_request_is_pictured_after_it_and_never_as_what_was_there
             key: SendingKey::parse("w-1").unwrap(),
             text: RunWords::parse("Remove the button.").unwrap(),
             pictures: WordPictures::default(),
+            wish: None,
         }),
         brings: None,
     };

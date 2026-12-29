@@ -34,7 +34,7 @@ use yw_domain::notify::{AddressError, ConfirmRefused};
 use yw_domain::repo::RepoId;
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::run::RunKey;
-use yw_domain::run::marks::RunNotOver;
+use yw_domain::run::marks::MarksRefused;
 use yw_domain::run::view::PictureDigest;
 use yw_domain::saved_text::TextName;
 use yw_domain::settings::{AreaLookupError, SettingsError};
@@ -205,9 +205,9 @@ pub enum AppError {
     /// Nothing was said to a run of the caller's, or what was said stays as it is.
     #[error(transparent)]
     RunWords(#[from] RunWordsRefused),
-    /// A run of the caller's that goes on is not put into the archive.
+    /// What the caller keeps of a run of theirs stays as it is.
     #[error(transparent)]
-    RunNotOver(#[from] RunNotOver),
+    RunMarks(#[from] MarksRefused),
     /// A picture of a run of the caller's is not taken.
     #[error(transparent)]
     RunPicture(#[from] RunPictureRefused),
@@ -443,7 +443,10 @@ impl AppError {
             Self::RunWorktreeRequired => "run_worktree_required",
             Self::RunOrder(refused) => refused.code(),
             Self::RunWords(refused) => refused.code(),
-            Self::RunNotOver(_) => "run_not_over",
+            Self::RunMarks(refused) => match refused {
+                MarksRefused::NotOver => "run_not_over",
+                MarksRefused::UnknownSession => "run_session_unknown",
+            },
             Self::RunPicture(refused) => refused.code(),
             Self::WordPicture(refused) => refused.code(),
             Self::SavedText(refused) => refused.code(),

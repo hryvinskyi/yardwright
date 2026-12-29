@@ -7,6 +7,7 @@ use std::sync::Arc;
 use time::OffsetDateTime;
 
 use yw_domain::item::SendingKey;
+use yw_domain::run::wishes::{TakesWithWords, WishKinds};
 use yw_domain::run::words::{
     KeptWords, PictureKeys, RunWords, SaidToRun, WordPictures, WordsStand, decide_giving,
     decide_taking_back, decide_words, may_name_picture,
@@ -86,6 +87,7 @@ impl RunWordsKept {
                 key,
                 text,
                 pictures,
+                wish: None,
             },
             said_at: now,
             stand: WordsStand::Waiting,
@@ -144,7 +146,7 @@ impl RunWordsKept {
         let Some(words) = last.filter(KeptWords::wait) else {
             return Ok(None);
         };
-        let answer = decide_giving(&words, takes_pictures, self.clock.now());
+        let answer = decide_giving(&words, &takes(takes_pictures), self.clock.now());
         if answer.too_old_came_at != words.too_old_came_at {
             drop(work);
             self.note_coming(actor, kept.run, takes_pictures).await?;
@@ -172,7 +174,7 @@ impl RunWordsKept {
             return Ok(None);
         };
         let now = self.clock.now();
-        let answer = decide_giving(&words, takes_pictures, now);
+        let answer = decide_giving(&words, &takes(takes_pictures), now);
         if !answer.are_given {
             self.save_coming(work, &kept.run, words, answer.too_old_came_at)
                 .await?;
@@ -220,13 +222,14 @@ impl RunWordsKept {
         let Some(words) = last.filter(KeptWords::wait) else {
             return Ok(());
         };
-        let answer = decide_giving(&words, takes_pictures, self.clock.now());
+        let answer = decide_giving(&words, &takes(takes_pictures), self.clock.now());
         self.save_coming(work, &kept.run, words, answer.too_old_came_at)
             .await
     }
 
-    /// Saves since when a `yw` that takes no pictures comes for `words`, when that is another moment
-    /// than the one noted. In a project that moved away it stays as it was, which is no refusal.
+    /// Saves since when a `yw` that does not take all that goes with `words` comes for them, when that
+    /// is another moment than the one noted. In a project that moved away it stays as it was, which is no
+    /// refusal.
     async fn save_coming(
         &self,
         mut work: Work,
@@ -250,6 +253,14 @@ impl RunWordsKept {
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let kept = own_run(&mut work, actor, run).await?;
         Ok((work, kept))
+    }
+}
+
+/// What a `yw` takes with words that `takes_pictures` or does not: no wish, as none can say so.
+fn takes(takes_pictures: bool) -> TakesWithWords {
+    TakesWithWords {
+        pictures: takes_pictures,
+        wishes: WishKinds::default(),
     }
 }
 

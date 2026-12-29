@@ -2,6 +2,7 @@ use super::*;
 use crate::item::{FileKind, FileName, SendingKey};
 use crate::paths::RelPath;
 use crate::run::sessions::SessionNumber;
+use crate::run::wishes::{ChosenAgents, WordsWish};
 use crate::run::words::{WordPicture, WordPictures};
 use crate::testing::at;
 
@@ -128,6 +129,7 @@ fn a_step_travels_as_one_object_that_names_its_kind() {
     let body = RunStepBody::Told {
         text: StepText::of("Keep it."),
         pictures: WordPictures::default(),
+        wish: None,
     };
     assert_eq!(told.body, body);
     assert_eq!(serde_json::to_string(&told).unwrap(), bare);
@@ -139,7 +141,7 @@ fn a_step_travels_as_one_object_that_names_its_kind() {
 
 /// What is told of a step beside the fields every one of its kind has.
 #[test]
-fn a_step_travels_with_its_session_what_refused_its_call_and_what_a_review_found() {
+fn a_step_travels_with_its_session_what_refused_its_call_what_was_wished_and_what_a_review_found() {
     for (name, refusal) in [
         ("can_allow", Refusal::CanAllow),
         ("never", Refusal::Never),
@@ -158,6 +160,14 @@ fn a_step_travels_with_its_session_what_refused_its_call_and_what_a_review_found
 
     let told = r#"{"seq":13,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"said","text":{"start":"Two things."},"review":{"decision":"revise","findings":[{"path":"src/refund.rs","line":12,"text":{"start":"The fee is kept."}}],"left_out":3}}"#;
     let step: RunStep = serde_json::from_str(told).unwrap();
+    assert_eq!(serde_json::to_string(&step).unwrap(), told);
+
+    let told = r#"{"seq":14,"at":"2026-03-01T10:00:00Z","agent":null,"kind":"told","text":{"start":"Try anew."},"wish":{"new_session":true,"agents":{"profile":null}}}"#;
+    let step: RunStep = serde_json::from_str(told).unwrap();
+    let usual = ChosenAgents { profile: None };
+    assert!(
+        matches!(&step.body, RunStepBody::Told { wish, .. } if *wish == WordsWish::new(true, Some(usual)).ok())
+    );
     assert_eq!(serde_json::to_string(&step).unwrap(), told);
 
     let nothing = ReviewSaid::of(ReviewDecision::Approve, []);
@@ -255,6 +265,7 @@ fn a_step_weighs_what_is_told_of_its_pictures_and_what_a_review_found() {
         step(RunStepBody::Told {
             text: StepText::of("Keep it."),
             pictures: WordPictures::new(pictures).unwrap(),
+            wish: None,
         })
     };
     let picture = |key: &str| WordPicture {

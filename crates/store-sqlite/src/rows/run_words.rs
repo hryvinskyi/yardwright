@@ -27,6 +27,7 @@ fn bare_words(row: &SqliteRow) -> StoreResult<KeptWords> {
             key: f.parse("key", SendingKey::parse)?,
             text: f.parse("text", RunWords::parse)?,
             pictures: WordPictures::default(),
+            wish: None,
         },
         said_at: f.time("said_at")?,
         stand,

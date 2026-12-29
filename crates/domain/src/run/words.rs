@@ -8,6 +8,7 @@ use thiserror::Error;
 use time::{Duration, OffsetDateTime};
 
 use super::RunState;
+use super::wishes::{TakesWithWords, WordsWish};
 use crate::item::{FileKind, FileName, SendingKey};
 use crate::text::{string_value, written};
 
@@ -153,6 +154,9 @@ pub struct SaidToRun {
     /// The pictures that go with them.
     #[serde(default, skip_serializing_if = "WordPictures::is_empty")]
     pub pictures: WordPictures,
+    /// What is asked for together with them; `None` when the agent goes on as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wish: Option<WordsWish>,
 }
 
 /// How far words said to a run have come.
@@ -175,8 +179,8 @@ pub struct KeptWords {
     pub said_at: OffsetDateTime,
     /// How far they have come.
     pub stand: WordsStand,
-    /// When a `yw` that takes no pictures came for them; `None` when none did, and when one that takes
-    /// pictures came since.
+    /// When a `yw` that does not take everything that goes with them came for them; `None` when none
+    /// did, and when one that takes it all came since.
     pub too_old_came_at: Option<OffsetDateTime>,
 }
 
@@ -290,14 +294,18 @@ pub struct WordsAnswer {
     pub too_old_came_at: Option<OffsetDateTime>,
 }
 
-/// What a `yw` that comes at `now` for words that wait is answered. One that `takes_pictures` is
-/// given any. One that does not would drop the pictures without a word, so words that go with some
-/// are kept from it, and it is noted when the first such `yw` came.
+/// What a `yw` that comes at `now` for words that wait, and `takes` so much with them, is answered.
+/// One that does not take the pictures or the wish that go with these would drop them without a word,
+/// so the words are kept from it, and it is noted when the first such `yw` came.
 ///
 /// Any `yw` of the member's that asks counts, not only the one at the run's work: an old one that
 /// looks at the words from another machine leaves the note until the run's own asks again.
-pub fn decide_giving(words: &KeptWords, takes_pictures: bool, now: OffsetDateTime) -> WordsAnswer {
-    let are_given = takes_pictures || words.said.pictures.is_empty();
+pub fn decide_giving(
+    words: &KeptWords,
+    takes: &TakesWithWords,
+    now: OffsetDateTime,
+) -> WordsAnswer {
+    let are_given = takes.takes_all_of(&words.said);
     WordsAnswer {
         are_given,
         too_old_came_at: (!are_given).then(|| words.too_old_came_at.unwrap_or(now)),

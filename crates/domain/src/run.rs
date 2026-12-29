@@ -40,6 +40,7 @@ pub mod tree_files;
 pub mod turn;
 mod typed;
 pub mod view;
+pub mod wishes;
 pub mod words;
 
 pub use helpers::{HelperNews, HelperWord, RunHelper};
@@ -81,6 +82,8 @@ mod tests;
 mod tree_files_tests;
 #[cfg(test)]
 mod view_tests;
+#[cfg(test)]
+mod wishes_tests;
 #[cfg(test)]
 mod words_tests;
 

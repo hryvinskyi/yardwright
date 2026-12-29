@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use yw_app::ports::{RunMarkRows, StoreResult};
 use yw_domain::ids::{MemberId, ProjectId};
 use yw_domain::run::RunKey;
-use yw_domain::run::marks::{RunMarks, RunName, RunNote};
+use yw_domain::run::marks::{RunMarks, RunName, RunNote, SessionNames};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json};
@@ -18,6 +18,7 @@ const MARKS: &str = "run_marks";
 pub(super) fn marks_but_the_note(f: &Fields<'_>) -> StoreResult<RunMarks> {
     Ok(RunMarks {
         name: f.opt_parse("name", RunName::parse)?,
+        session_names: SessionNames::default(),
         note: None,
         pinned: f.flag("pinned")?,
         archived_seq: f.opt_number("archived_seq")?,

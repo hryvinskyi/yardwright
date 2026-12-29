@@ -113,6 +113,7 @@ fn said(key: &str, text: &str) -> SaidToRun {
         key: SendingKey::parse(key).unwrap(),
         text: RunWords::parse(text).unwrap(),
         pictures: WordPictures::default(),
+        wish: None,
     }
 }
 
