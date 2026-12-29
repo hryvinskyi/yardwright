@@ -945,7 +945,8 @@ yw run reconcile r-3f9c0a1b2d4e                 # check configured issue label e
   separate QA evidence still needs that evidence before its tracker closes an issue.
 - **Ctrl-C, `SIGTERM` or `SIGHUP`** to `yw run` stop the run as `yw run stop` does. `yw run` ends once its agent or
   check has ended: an agent that does not end within 10 seconds of being asked is killed with every process it started.
-  Another signal meanwhile changes nothing.
+  Another signal meanwhile changes nothing. While `yw run --wait-for-answers` or `yw run watch` waits for your answer,
+  the signal ends only the waiting: the run stays as it is, and `yw run watch <run>` waits for the answer again.
 - **After a crash**, `yw run resume <run>` uses the journal to match the remote branch, base and checked commit.
   When GitHub may have received a create request, yw looks for the result across open and closed pull requests.
   An uncertain result stays pending. Check GitHub before taking any manual action.
