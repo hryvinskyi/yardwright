@@ -127,13 +127,15 @@ const OLD_YW = [
 
 for (const [what, pictures, room, isDriven, tells] of OLD_YW) {
   test(`words that wait for a newer yw, with ${what}, tell only what holds for them`, () => {
-    const says = oldYwText({ pictures }, room, isDriven);
+    const says = oldYwText({ pictures }, room, { key: 'r-3f9c0a1b2d4e', isDriven });
     assert.match(says, /too old/);
     const when = /Once the pull request waits for you|before you answer/.exec(says)?.[0];
     assert.deepEqual({ picture: /picture/.test(says), when }, tells);
     assert.match(says, /take (it|this) back/);
     assert.doesNotMatch(says, /\bchange/i, 'a change keeps what else was asked for, and is refused before the answer');
     assert.doesNotMatch(says, /\bstop/i, 'a run without a pull request would end for good');
+    const waitsAgain = says.includes('yw run watch r-3f9c0a1b2d4e');
+    assert.equal(waitsAgain, says.includes('Ctrl-C'), 'who ends the yw that waits for the answer starts another');
   });
 }
 

@@ -70,7 +70,7 @@ function Waiting({ words, room, tended, change, now, ...props }) {
       ? h(
         'p',
         { class: 'hint', role: 'status' },
-        oldYwText(words, room, isDriven(props.run.standing, tended)),
+        oldYwText(words, room, { key: props.run.run, isDriven: isDriven(props.run.standing, tended) }),
         h(ToRun, { remedy: TO_UPDATE }),
       )
       : h('p', { class: 'hint', role: 'status' }, BECOMES[room]),

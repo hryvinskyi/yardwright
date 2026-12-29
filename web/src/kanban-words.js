@@ -88,19 +88,20 @@ export const isKeptFromOldYw = (room, { picturesNotTaken }) => picturesNotTaken 
  * What to do about words that wait for a newer yw. A process keeps the yw it began with, also after an
  * update, and to stop a run that has no pull request yet ends it: a run at work hears the words once it did
  * its part and goes on in a new process. Words that were changed keep what else was asked for with them, so
- * a way without the update is to say them anew.
+ * a way without the update is to say them anew. A yw that waits for an answer in a terminal and is ended
+ * leaves nobody there to go on with it, until another waits.
  * @param {Pick<WaitingWords, 'pictures'>} words
  * @param {RoomOfWords} room
- * @param {boolean} isDriven whether a process is at the run
+ * @param {{ key: string, isDriven: boolean }} run its key, and whether a process is at it
  * @returns {string}
  */
-export function oldYwText({ pictures }, room, isDriven) {
+export function oldYwText({ pictures }, room, { key, isDriven }) {
   const [lacks, anew] = pictures.length > 0
     ? ['to take pictures', 'say it again without the picture']
     : ['for what was asked with it', 'say it again on its own'];
   const why = `The yw that runs this is too old ${lacks}, so the agent has not heard this.`;
   if (room === 'held') {
-    return `${why} It waits for your answer first. Update yw there before you answer, and it hears this after the answer. If yw waits for the answer in a terminal, end that yw with Ctrl-C before the update. You can also take this back.`;
+    return `${why} It waits for your answer first. Update yw there before you answer, and it hears this after the answer. If yw waits for the answer in a terminal, end that yw with Ctrl-C before the update, and start yw run watch ${key} there after it. You can also take this back.`;
   }
   return isDriven
     ? `${why} The run stays on that yw until this piece of its work is over. Update yw there. Once the pull request waits for you, have it go on, and the agent hears this. You can also take this back and ${anew}.`

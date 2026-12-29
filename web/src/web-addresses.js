@@ -94,8 +94,9 @@ const hostOf = (address) => (URL.canParse(address) ? new URL(address).host : nul
 
 /**
  * Whether the words of a link may be taken for another place than the one it leads to: they name another
- * host, or are read in another order than they were typed. A name with a point and no path after it, such as
- * `README.md` or `example.com`, counts as no host, because nothing tells it from the name of a file.
+ * host, or are read in another order than they were typed. A name with a point counts as no host when nothing
+ * tells it from the name of a file: no scheme, `www.` or two slashes before it and no path after it, as in
+ * `README.md` or `example.com`.
  * @param {string} words
  * @param {string} address
  */
