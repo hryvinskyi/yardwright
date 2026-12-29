@@ -7,6 +7,7 @@ mod choice;
 mod ci;
 mod labels;
 mod profiles;
+mod tools;
 mod views;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,6 +19,7 @@ use time::Duration;
 use yw_domain::run::agents::{ProfileName, Profiles};
 use yw_domain::run::copied::{CopiedPaths, CopiedPathsError};
 use yw_domain::run::setup::{BranchPrefix, BranchPrefixError, TemplateText, TemplateUse};
+use yw_domain::run::tools::{AgentPlace, ToolServer};
 use yw_domain::run::view::{ViewName, ViewNameError};
 use yw_domain::settings::parse_duration;
 use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError, StepCommand};
@@ -29,6 +31,8 @@ pub use labels::{LabelVerifier, RunLabels};
 pub(crate) use profiles::Roles;
 use profiles::RolesTable;
 pub use profiles::RunFile;
+use tools::ServerTable;
+pub use tools::{AgentEnvironment, ToolsError};
 pub use views::ViewCommand;
 use views::ViewTable;
 
@@ -240,6 +244,9 @@ pub enum SettingsError {
         /// Which option was invalid.
         error: ProfileError,
     },
+    /// What agents are to be given beside their work cannot be this.
+    #[error(transparent)]
+    Tools(#[from] ToolsError),
     /// A profile leaves every agent as it is.
     #[error(
         "run.profiles.{0} names no agent; give it an implementer, a reviewer, or the options of one"
@@ -292,6 +299,8 @@ struct Table {
     #[serde(default)]
     reviewer_profile: ProfileTable,
     #[serde(default)]
+    tool_servers: Vec<ServerTable>,
+    #[serde(default)]
     profiles: BTreeMap<ProfileName, RolesTable>,
     /// Read apart, as only a run that starts needs it.
     pipeline: Option<toml::Value>,
@@ -338,13 +347,27 @@ struct ProfileTable {
     model: Option<String>,
     reasoning_effort: Option<String>,
     timeout: Option<String>,
+    /// Read apart, as the library's own words of a value of the wrong type repeat it.
+    environment: Option<toml::Value>,
+    tool_servers: Option<Vec<String>>,
 }
 
 impl ProfileTable {
-    /// The options of `role`, which `table` names.
-    fn parse(self, table: &str, role: &'static str) -> Result<AgentProfile, SettingsError> {
+    /// The options of the agent at `place`, which can be given some of the tool `servers`, and what its
+    /// variables hold.
+    fn parse(
+        self,
+        place: &AgentPlace,
+        servers: &[ToolServer],
+    ) -> Result<(AgentProfile, AgentEnvironment), SettingsError> {
+        let table = place.profile.as_ref();
+        let table = table.map_or_else(|| "run".to_owned(), |name| format!("run.profiles.{name}"));
+        let role = place.role.as_str();
+        let agent = format!("{table}.{role}_profile");
+        let environment = AgentEnvironment::read(&agent, self.environment)?;
+        let tool_servers = tools::given(&agent, place.role, self.tool_servers, servers)?;
         let invalid = |error| SettingsError::Profile {
-            table: table.to_owned(),
+            table: table.clone(),
             role,
             error,
         };
@@ -358,9 +381,11 @@ impl ProfileTable {
             model: self.model,
             reasoning_effort: self.reasoning_effort,
             timeout,
+            environment: environment.names().cloned().collect(),
+            tool_servers,
         };
         profile.validate().map_err(invalid)?;
-        Ok(profile)
+        Ok((profile, environment))
     }
 }
 
@@ -371,9 +396,13 @@ impl RunSettings {
         if self.refs { issues } else { &[] }
     }
 
-    /// The settings every run gets that names no profile. Without limits of its own a run gets an
-    /// hour, two fix rounds and ten dollars.
-    fn of(table: Table) -> Result<Self, SettingsError> {
+    /// The settings every run gets that names no profile, with the options of its two agents. Without
+    /// limits of its own a run gets an hour, two fix rounds and ten dollars.
+    fn of(
+        table: Table,
+        implementer_profile: AgentProfile,
+        reviewer_profile: AgentProfile,
+    ) -> Result<Self, SettingsError> {
         let time = match table.time {
             Some(text) => parse_duration(&text).map_err(|_| SettingsError::Time(text))?,
             None => Duration::HOUR,
@@ -417,8 +446,8 @@ impl RunSettings {
         Ok(Self {
             implementer: table.implementer,
             reviewer: table.reviewer,
-            implementer_profile: table.implementer_profile.parse("run", "implementer")?,
-            reviewer_profile: table.reviewer_profile.parse("run", "reviewer")?,
+            implementer_profile,
+            reviewer_profile,
             profile: None,
             worktree: table.worktree,
             limits: Limits::new(
@@ -474,12 +503,16 @@ mod tests {
     mod clean_up_tests;
     #[path = "copy_tests.rs"]
     mod copy_tests;
+    #[path = "given_tests.rs"]
+    mod given_tests;
     #[path = "pipeline_tests.rs"]
     mod pipeline_tests;
     #[path = "profile_tests.rs"]
     mod profile_tests;
     #[path = "stage_tests.rs"]
     mod stage_tests;
+    #[path = "tool_tests.rs"]
+    mod tool_tests;
     #[path = "view_tests.rs"]
     mod view_tests;
 

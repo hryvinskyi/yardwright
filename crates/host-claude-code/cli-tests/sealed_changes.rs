@@ -164,13 +164,21 @@ fn a_change_made_despite_the_runs_it_names_keeps_them_from_going_on_until_it_is_
         lines.len() == 2
     });
     assert!(runs.iter().all(|run| !lines[1].contains(run)), "{lines:?}");
-    // A yw from before copied files led it until now.
-    without_mark(&lab, &cut_off, "knows_copy_and_clean_up");
+    // A yw from before these keys of the settings led it until now.
+    let marks = [
+        "knows_copy_and_clean_up",
+        "knows_environment_and_tool_servers",
+    ];
+    for mark in marks {
+        without_mark(&lab, &cut_off, mark);
+    }
     let resumed = lab.yw(&["run", "resume", &cut_off]);
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));
     assert_eq!(lab.creates(), 1);
     let record: Value = serde_json::from_slice(&fs::read(lab.journal(&cut_off)).unwrap()).unwrap();
-    assert_eq!(record["knows_copy_and_clean_up"], true);
+    for mark in marks {
+        assert_eq!(record[mark], true, "{mark}");
+    }
 }
 
 #[test]

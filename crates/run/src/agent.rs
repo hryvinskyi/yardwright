@@ -2,6 +2,7 @@
 //! an order into a command line, and what that command printed into an answer. Starting the command,
 //! holding it to its time and ending it are the same for every program and live elsewhere.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -11,6 +12,7 @@ use time::Duration;
 
 use yw_domain::run::agents::AgentWord;
 use yw_domain::run::questions::Questions;
+use yw_domain::run::tools::{AgentVariable, ToolServer};
 
 use crate::limits::Money;
 use crate::outcome::Review;
@@ -30,13 +32,35 @@ pub trait AgentKind: Send + Sync {
         &[]
     }
 
+    /// What an agent in it can be given beside its work.
+    fn takes(&self) -> Takes {
+        Takes::default()
+    }
+
     /// Validates a profile for this program before any work is started.
     ///
     /// # Errors
     /// A profile option is invalid or unsupported by the program.
     fn validate_profile(&self, profile: &AgentProfile) -> Result<(), ProfileError> {
-        profile.validate_effort(self.efforts())
+        profile.validate_effort(self.efforts())?;
+        let takes = self.takes();
+        if !(takes.environment || profile.environment.is_empty()) {
+            return Err(ProfileError::NoEnvironment);
+        }
+        if !(takes.tool_servers || profile.tool_servers.is_empty()) {
+            return Err(ProfileError::NoToolServers);
+        }
+        Ok(())
     }
+}
+
+/// What a program hands on to an agent that works in it; nothing by default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Takes {
+    /// Environment variables that the person set for this agent.
+    pub environment: bool,
+    /// Tool servers.
+    pub tool_servers: bool,
 }
 
 /// How such a program works with no person at it.
@@ -113,6 +137,13 @@ pub struct AgentProfile {
     pub reasoning_effort: Option<String>,
     /// Maximum time for one command in the role.
     pub timeout: Option<Duration>,
+    /// The environment variables the agent is given, by their names alone: a profile is kept with the run
+    /// and goes into digests, and what a variable holds can be a password.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub environment: BTreeSet<AgentVariable>,
+    /// The tool servers the agent is given, in the order the person named them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_servers: Vec<ToolServer>,
 }
 
 /// Why an agent's options cannot be used.
@@ -130,6 +161,12 @@ pub enum ProfileError {
     /// The timeout is missing a unit, outside the range, or zero.
     #[error("timeout must be a positive duration such as '15m'")]
     Timeout,
+    /// The program hands no environment variables of the person's on.
+    #[error("environment is unsupported by the selected program")]
+    NoEnvironment,
+    /// The program is given no tool servers.
+    #[error("tool_servers is unsupported by the selected program")]
+    NoToolServers,
 }
 
 impl AgentProfile {
@@ -138,6 +175,8 @@ impl AgentProfile {
         model: None,
         reasoning_effort: None,
         timeout: None,
+        environment: BTreeSet::new(),
+        tool_servers: Vec::new(),
     };
 
     /// Validates the spelling of the options independently of any program.

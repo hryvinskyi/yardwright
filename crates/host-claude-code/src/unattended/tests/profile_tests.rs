@@ -1,5 +1,18 @@
+use serde_json::json;
+use yw_run::{AgentProfile, ProfileError};
+
 use super::*;
-use yw_run::AgentProfile;
+
+/// An agent that is given a variable, and one that is given a tool server.
+fn given() -> [AgentProfile; 2] {
+    let server =
+        json!({"name": "tracker", "is": {"program": {"command": "tools", "arguments": []}}});
+    [
+        json!({"environment": ["LOG_LEVEL"]}),
+        json!({"tool_servers": [server]}),
+    ]
+    .map(|given| serde_json::from_value(given).unwrap())
+}
 
 #[test]
 fn a_profile_configures_fixed_and_resumed_orders_with_supported_effort() {
@@ -63,4 +76,10 @@ fn resumed_usage_counts_each_input_category_and_output_once() {
         include_str!("../../../unattended/budget.json"),
     );
     assert_eq!(failed.tokens, Some(20_418));
+}
+
+#[test]
+fn an_agent_is_given_variables_and_no_tool_servers() {
+    let answers = given().map(|profile| ClaudeCode.validate_profile(&profile));
+    assert_eq!(answers, [Ok(()), Err(ProfileError::NoToolServers)]);
 }

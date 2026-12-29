@@ -45,9 +45,13 @@ pub(super) async fn drive(
     ctx: &Context,
     caller: &Caller<'_>,
 ) -> Result<(), Failure> {
-    if !(record.keeps_its_own && record.knows_copy_and_clean_up) {
+    let is_marked = record.keeps_its_own
+        && record.knows_copy_and_clean_up
+        && record.knows_environment_and_tool_servers;
+    if !is_marked {
         record.keeps_its_own = true;
         record.knows_copy_and_clean_up = true;
+        record.knows_environment_and_tool_servers = true;
         checkpoint(journal, &record)?;
     }
     // One signal for every round: a stop between two of them ends the run too.

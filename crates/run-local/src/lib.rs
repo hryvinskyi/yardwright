@@ -56,8 +56,9 @@ pub use rounds::{
 };
 pub use run_text::ChangeRefused;
 pub use settings::{
-    CheckCommand, CiComment, CiSettings, LabelVerifier, LabelledPipeline, PipelineChoice,
-    Pipelines, PullRequestSettings, RunFile, RunSettings, SettingsError, ViewCommand, WorktreeMode,
+    AgentEnvironment, CheckCommand, CiComment, CiSettings, LabelVerifier, LabelledPipeline,
+    PipelineChoice, Pipelines, PullRequestSettings, RunFile, RunSettings, SettingsError,
+    ToolsError, ViewCommand, WorktreeMode,
 };
 pub use setup::{Catalogue, SetupFile};
 pub use trees::{

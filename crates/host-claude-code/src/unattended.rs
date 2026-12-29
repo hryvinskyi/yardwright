@@ -17,7 +17,7 @@ use serde_json::Value;
 
 use yw_run::{
     AgentKind, AgentProgram, AgentSession, Answer, Argument, Exit, IMPLEMENT_SCHEMA, Invocation,
-    Money, Order, REVIEW_SCHEMA, Said, StepReader, Work, read_report, read_review,
+    Money, Order, REVIEW_SCHEMA, Said, StepReader, Takes, Work, read_report, read_review,
 };
 
 use crate::ClaudeCode;
@@ -79,6 +79,14 @@ impl AgentKind for ClaudeCode {
 
     fn efforts(&self) -> &'static [&'static str] {
         &["low", "medium", "high", "xhigh", "max"]
+    }
+
+    /// No tool servers: its command line names none.
+    fn takes(&self) -> Takes {
+        Takes {
+            environment: true,
+            tool_servers: false,
+        }
     }
 }
 
@@ -305,12 +313,14 @@ mod tests {
         commands: &[],
     };
 
+    static NO_OPTIONS: AgentProfile = AgentProfile::DEFAULT;
+
     fn order(work: Work<'_>) -> Order<'_> {
         Order {
             prompt: "Fix the refund",
             work,
             budget: None,
-            profile: &AgentProfile::DEFAULT,
+            profile: &NO_OPTIONS,
             readable: &[],
         }
     }

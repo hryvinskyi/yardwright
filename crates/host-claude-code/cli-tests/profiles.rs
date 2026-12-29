@@ -1,3 +1,5 @@
+use std::os::unix::fs::PermissionsExt;
+
 use super::*;
 
 fn configured(lab: &Lab, settings: &str) {
@@ -177,4 +179,44 @@ fn a_run_goes_on_with_what_it_was_started_with_whatever_the_settings_say_since()
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));
     assert!(args(3).contains(quick), "{}", args(3));
     assert_eq!(lab.creates(), 1);
+}
+
+#[test]
+fn a_profile_whose_program_takes_no_variables_starts_no_run_and_leaves_the_others_to_start() {
+    let lab = lab(true);
+    write(&lab.bin, "codex", "#!/bin/sh\nexit 1\n");
+    fs::set_permissions(lab.bin.join("codex"), fs::Permissions::from_mode(0o700)).unwrap();
+    let given = "environment = { LOG_LEVEL = \"debug\" }";
+    configured(
+        &lab,
+        &format!(
+            "reviewer = \"claude-code\"\n\
+             [run.profiles.apart]\nimplementer = \"codex\"\nimplementer_profile = {{ {given} }}\n\
+             [run.profiles.quick.implementer_profile]\n{given}"
+        ),
+    );
+    let yw = |args: &[&str]| {
+        let mut command = lab.process(args);
+        command.env("YW_CODEX_ROOT", lab.root.path().join("missing-root"));
+        command.output().unwrap()
+    };
+    let preflight = yw(&["run", "preflight", "--json"]);
+    let preflight: Value = serde_json::from_slice(&preflight.stdout).unwrap();
+    assert_eq!(preflight["settings"]["status"], "verified", "{preflight}");
+    let of = |profile: &str| preflight["named_profiles"][profile]["implementer"]["code"].clone();
+    assert_eq!(of("apart"), "invalid_profile_options", "{preflight}");
+    assert_eq!(of("quick"), "profile_options_valid", "{preflight}");
+
+    let item = lab.item(56, "Skip refunds of zero");
+    let refused = yw(&["run", &item, "--profile", "apart"]);
+    assert!(!refused.status.success(), "{}", text(&refused.stdout));
+    let why = text(&refused.stderr);
+    assert!(
+        why.contains("the profile apart") && why.contains("environment is unsupported"),
+        "{why}"
+    );
+    assert_eq!(lab.item_json(&item)["claim"], Value::Null);
+    let started = yw(&["run", &item, "--profile", "quick"]);
+    assert!(started.status.success(), "{}", text(&started.stderr));
+    assert_eq!(lab.calls("implement"), 1);
 }

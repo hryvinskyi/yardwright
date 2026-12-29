@@ -25,7 +25,7 @@ mod steps;
 
 pub use agent::{
     AgentIsolation, AgentIsolationError, AgentKind, AgentProfile, AgentProgram, AgentSession,
-    Answer, Argument, Exit, Invocation, Order, ProfileError, Said, Work,
+    Answer, Argument, Exit, Invocation, Order, ProfileError, Said, Takes, Work,
 };
 pub use answer::{REVIEW_SCHEMA, ReviewUnreadable, read_review};
 pub use ci::{CiCheck, CiStanding, judge_ci, mended_on_the_base, refused_for_a_person};

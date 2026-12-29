@@ -291,12 +291,14 @@ mod tests {
         commands: &[],
     };
 
+    static NO_OPTIONS: AgentProfile = AgentProfile::DEFAULT;
+
     fn order(work: Work<'_>) -> Order<'_> {
         Order {
             prompt: "Fix the refund",
             work,
             budget: None,
-            profile: &AgentProfile::DEFAULT,
+            profile: &NO_OPTIONS,
             readable: &[],
         }
     }

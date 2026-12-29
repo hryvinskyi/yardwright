@@ -60,6 +60,10 @@ pub struct Record {
     /// writes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub knows_copy_and_clean_up: bool,
+    /// Whether the `yw` that led the run last knows the keys `environment` and `tool_servers` of the run
+    /// settings, by the same rule.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub knows_environment_and_tool_servers: bool,
     /// Whether the server was told where the run's work stands: its pull request recorded on the
     /// claim, the claim released after all that goes before it, or the agent's questions put on the
     /// item.

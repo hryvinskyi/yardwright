@@ -296,6 +296,17 @@ fn profiles_that_swapped_what_no_page_is_told_are_another_setup() {
 }
 
 #[test]
+fn the_digest_tells_which_variables_an_agent_has_and_not_what_they_hold() {
+    let has = |variable: &str| {
+        let given = format!("[run.implementer_profile]\nenvironment = {{ {variable} }}\n");
+        read(&format!("{given}{CHECK}")).digest().clone()
+    };
+    let debug = has("LOG_LEVEL = \"debug\"");
+    assert_eq!(has("LOG_LEVEL = \"trace\""), debug);
+    assert_ne!(has("LOG_FORMAT = \"debug\""), debug);
+}
+
+#[test]
 fn a_profile_can_give_a_role_an_agent_of_which_it_names_nothing() {
     let file = read(&format!("{PROFILES}{CHECK}"));
     let changed = ask(&file, |draft| {
