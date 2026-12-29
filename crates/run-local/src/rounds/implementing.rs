@@ -115,6 +115,8 @@ impl Rounds<'_> {
             ),
             Err(why) => return (broken(why), Spent::default()),
         };
+        progress.measure(&launched.outcome);
+        let run = &progress.run;
         let (answer, spent) = agent_outcome(launched, metric);
         match self.trees.head(place) {
             Ok(head) if run.agent_head() == Some(&head) => {}

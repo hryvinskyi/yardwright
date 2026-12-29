@@ -1,14 +1,16 @@
 //! The steps a run takes itself, beside those its agents take.
 
+use std::fmt::Write as _;
+
 use yw_domain::run::RunState;
-use yw_domain::run::step::{RunStepBody, StepLine, StepText};
-use yw_run::{Expect, Run, State, ToldStep};
+use yw_domain::run::step::{ReviewDecision, ReviewSaid, RunStepBody, StepLine, StepText};
+use yw_run::{Decision, Expect, Review, Run, State, ToldStep};
 
 use super::super::journal::record::Record;
 
 /// The steps the run itself took from `before` to `now`: what its checks said, what the person who
-/// runs it said, where it stands, what its agent asked that person, and that the agent ended before
-/// its answer.
+/// runs it said, what its reviewer decided and found, where it stands, what its agent asked that
+/// person, and that the agent ended before its answer.
 pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> {
     let (was, is) = (before.map(|record| &record.progress.run), &now.progress.run);
     let mut steps = Vec::new();
@@ -38,6 +40,9 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
         let reply = StepText::said(&now.progress.reply);
         steps.extend(reply.map(|text| RunStepBody::Said { text, review: None }));
     }
+    if before.is_some_and(|before| before.progress.reviews != now.progress.reviews) {
+        steps.extend(is.review().map(reviewed));
+    }
     let stands = |record: &Record| {
         let round = record.progress.run.fixes().saturating_add(1);
         (record.known_state(), round)
@@ -62,6 +67,33 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
     steps.into_iter().map(told).collect()
 }
 
+/// A review as a step: whole in its words, for whoever shows nothing else of it, and as much of it as
+/// a step keeps in its parts.
+fn reviewed(review: &Review) -> RunStepBody {
+    let (decision, words) = match review.decision() {
+        Decision::Approve => (ReviewDecision::Approve, "Approved."),
+        Decision::Revise => (ReviewDecision::Revise, "Asked for changes."),
+    };
+    let found = review.findings();
+    let mut text = words.to_owned();
+    if found.is_empty() {
+        text.push_str(" It found nothing to change.");
+    } else {
+        text.push('\n');
+        for finding in found {
+            let _ = write!(text, "\n- {finding}");
+        }
+    }
+    let found = found.iter().map(|finding| {
+        let problem = finding.problem.trim();
+        (finding.file.clone(), finding.line, problem)
+    });
+    RunStepBody::Said {
+        text: StepText::of(&text),
+        review: Some(ReviewSaid::of(decision, found)),
+    }
+}
+
 /// The program at work in `state`.
 fn program(state: RunState, record: &Record) -> Option<StepLine> {
     let policy = record.policy.as_ref()?;
@@ -82,7 +114,9 @@ mod tests {
     use yw_domain::run::questions::Questions;
     use yw_domain::run::step::{HelperEnd, RunStepBody, StepId, StepLine, StepText};
     use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
-    use yw_run::{Failure, Run, RunKey, Spent, Step, StepSink, ToldStep};
+    use yw_run::{
+        Decision, Failure, Finding, Review, Run, RunKey, Spent, Step, StepSink, ToldStep,
+    };
 
     use super::{Record, own_steps};
     use crate::commands::run::journal::Journal;
@@ -215,6 +249,99 @@ mod tests {
                 "{stands:?}"
             );
             assert_eq!(told_replies(&now, &now), 0, "{stands:?}");
+        }
+    }
+
+    /// A review that decided `decision` and found as many things.
+    fn review(decision: Decision, found: u32) -> Step {
+        let finding = |line| Finding {
+            file: "src/refund.rs".parse().unwrap(),
+            line,
+            problem: "The fee is kept.\n".to_owned(),
+        };
+        Step::Reviewed(Review::new(decision, (1..=found).map(finding).collect()).unwrap())
+    }
+
+    #[test]
+    fn what_a_review_decided_and_found_is_told_before_where_that_leads() {
+        let reviewed = |steps: Vec<Step>, reviews| {
+            let work = vec![Step::Implemented, checked(&[true])];
+            let mut record = record([work, steps].concat(), true);
+            record.progress.reviews = reviews;
+            record
+        };
+        let before = reviewed(vec![], 0);
+        let one = "- `src/refund.rs:1`: The fee is kept.";
+        for (decision, found, words, decided, kept, left_out) in [
+            (
+                Decision::Revise,
+                101,
+                format!("Asked for changes.\n\n{one}\n- `src/refund.rs:2`: "),
+                "revise",
+                100,
+                1,
+            ),
+            (
+                Decision::Approve,
+                1,
+                format!("Approved.\n\n{one}"),
+                "approve",
+                1,
+                0,
+            ),
+            (
+                Decision::Approve,
+                0,
+                "Approved. It found nothing to change.".to_owned(),
+                "approve",
+                0,
+                0,
+            ),
+        ] {
+            let now = reviewed(vec![review(decision, found)], 1);
+            let steps = own_steps(Some(&before), &now);
+            let [said, entered] = &steps[..] else {
+                panic!("{steps:?}")
+            };
+            assert!(matches!(entered.body, RunStepBody::Entered { .. }));
+            let RunStepBody::Said { text, review } = &said.body else {
+                panic!("{said:?}")
+            };
+            assert!(text.start().starts_with(&words), "{}", text.start());
+            let review = serde_json::to_value(review).unwrap();
+            assert_eq!(review["decision"], decided);
+            let findings = review["findings"].as_array().unwrap();
+            assert_eq!(findings.len(), kept);
+            assert_eq!(review["left_out"].as_u64().unwrap_or_default(), left_out);
+            if let Some(first) = findings.first() {
+                let told = json!({"path": "src/refund.rs", "line": 1, "text": {"start": "The fee is kept."}});
+                assert_eq!(*first, told);
+            }
+        }
+    }
+
+    #[test]
+    fn a_review_that_says_the_same_again_is_told_again_and_each_is_told_once() {
+        let round = || {
+            vec![
+                Step::Implemented,
+                checked(&[true]),
+                review(Decision::Revise, 1),
+            ]
+        };
+        let [mut first, mut second] =
+            [round(), [round(), round()].concat()].map(|steps| record(steps, true));
+        first.progress.reviews = 1;
+        second.progress.reviews = 2;
+        let begun = record(vec![], true);
+        for (before, now, told) in [
+            (&begun, &first, 1),
+            (&first, &second, 1),
+            (&second, &second, 0),
+        ] {
+            let steps = own_steps(Some(before), now);
+            let is_review = |step: &&ToldStep| matches!(&step.body, RunStepBody::Said { review, .. } if review.is_some());
+            assert_eq!(steps.iter().filter(is_review).count(), told, "{steps:?}");
         }
     }
 

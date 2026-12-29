@@ -15,7 +15,7 @@ impl Rounds<'_> {
         &self,
         item: &ItemBrief<'_>,
         place: &Workplace,
-        progress: &Progress,
+        progress: &mut Progress,
         metric: &mut StageMetric,
     ) -> (Step, Spent) {
         let run = &progress.run;
@@ -82,7 +82,10 @@ impl Rounds<'_> {
             Err(step) => return (step, spent),
         };
         let step = match answer.said {
-            Said::Reviewed(review) => Step::Reviewed(review),
+            Said::Reviewed(review) => {
+                progress.reviews = progress.reviews.saturating_add(1);
+                Step::Reviewed(review)
+            }
             Said::OutOfBudget => limit(Limit::Budget),
             Said::Done(_) | Said::Asked(_) => broken(format!(
                 "{} ended its review without a verdict",

@@ -180,6 +180,35 @@ impl RunSessions {
         }
     }
 
+    /// Those of a run whose first session begins `at` this moment, with the `agent` that the profile
+    /// `agents` names.
+    pub fn begun(agents: Option<ProfileName>, agent: RunAgent, at: OffsetDateTime) -> Self {
+        Self {
+            current: SessionNumber::FIRST,
+            list: vec![RunSession {
+                number: SessionNumber::FIRST,
+                agents,
+                agent,
+                began_at: at,
+                context: None,
+                shortened: 0,
+            }],
+        }
+    }
+
+    /// Takes over what a command of the agent's program told at its end of the session the run works
+    /// in: how large it is, and how many times it was shortened meanwhile. One of no told size is as
+    /// large as before, unless it was shortened: then nobody knows how large it is.
+    pub fn measure(&mut self, context: Option<SessionContext>, shortened: u32) {
+        let mut sessions = self.list.iter_mut();
+        if let Some(session) = sessions.find(|session| session.number == self.current) {
+            if context.is_some() || shortened > 0 {
+                session.context = context;
+            }
+            session.shortened = session.shortened.saturating_add(shortened);
+        }
+    }
+
     /// The number of the session the run works in.
     pub const fn current(&self) -> SessionNumber {
         self.current

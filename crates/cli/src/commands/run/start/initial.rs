@@ -36,11 +36,13 @@ impl InitialRun {
             progress: Progress {
                 run: self.run,
                 session: None,
+                sessions: None,
                 title: String::new(),
                 summary: String::new(),
                 assumptions: Vec::new(),
                 reply: String::new(),
                 replies: 0,
+                reviews: 0,
                 why: String::new(),
                 changes: Vec::new(),
                 by_template: None,

@@ -52,8 +52,10 @@ fn an_answer_is_read_from_an_agent_that_only_reads_and_tells_nothing_of_a_change
     let mut factory = Factory::new(&format!("*) {said} ;;"), APPROVE, 0);
     // Nothing is changed in this step, so nobody asks whether yw's hooks ran.
     factory.hooks = false;
+    factory.implementer.sizes = vec![(Some(40), 1)];
     let progress = factory.go_on(factory.prepared(&research()), |_| {});
     assert_eq!(*progress.run.state(), State::Answered);
+    assert_eq!(size(&progress), (Some(40), 1));
     assert_eq!(factory.implementer.work(1), "answer");
     assert_eq!(
         texts(&progress),
@@ -67,6 +69,7 @@ fn an_answer_is_read_from_an_agent_that_only_reads_and_tells_nothing_of_a_change
         reply: "No network.".to_owned(),
         replies: 1,
         session: progress.session.clone(),
+        sessions: progress.sessions.clone(),
         ..not_begun(progress.run.clone())
     };
     assert_eq!(progress, told_of_it);

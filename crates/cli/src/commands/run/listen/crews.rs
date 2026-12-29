@@ -7,12 +7,8 @@ use std::time::{Duration, Instant};
 
 use yw_client::git_dirs::GitDirs;
 use yw_domain::run::RunReason;
-use yw_domain::run::agents::{
-    AgentChoice, AgentProgramName, AgentWord, MachineAgents, Profiles, Reviewer, RunAgent,
-    RunAgents,
-};
+use yw_domain::run::agents::{AgentChoice, MachineAgents, Profiles, Reviewer, RunAgents};
 use yw_domain::run::pipeline::{MachinePipelines, PipelineName};
-use yw_run::{AgentKind, AgentProfile};
 use yw_run_local::{Programs, RunFile, RunSettings};
 
 use super::super::agents::{Unusable, environments, isolation, selected};
@@ -173,7 +169,7 @@ impl Crews {
     ) -> Option<AgentChoice> {
         let (programs, reviewer) = match self.programs(file, settings, true, ctx).await {
             Ok(programs) => {
-                let reviewer = agent(programs.reviewer, &settings.reviewer_profile)?;
+                let reviewer = settings.reviewer_profile.agent_in(programs.reviewer)?;
                 (programs, Reviewer::Ready(reviewer))
             }
             Err(why) if has_unreviewed => match self.programs(file, settings, false, ctx).await {
@@ -183,7 +179,9 @@ impl Crews {
             Err(why) => return unready(&why),
         };
         Some(AgentChoice::Ready(RunAgents {
-            implementer: agent(programs.implementer, &settings.implementer_profile)?,
+            implementer: settings
+                .implementer_profile
+                .agent_in(programs.implementer)?,
             reviewer,
         }))
     }
@@ -249,15 +247,6 @@ fn unusable() -> Option<MachineAgents> {
 
 fn unready(why: &str) -> Option<AgentChoice> {
     RunReason::of(why).map(AgentChoice::Unready)
-}
-
-fn agent(program: &dyn AgentKind, profile: &AgentProfile) -> Option<RunAgent> {
-    let word = |word: Option<&String>| word.map(|word| AgentWord::parse(word)).transpose();
-    Some(RunAgent {
-        program: AgentProgramName::parse(program.name()).ok()?,
-        model: word(profile.model.as_ref()).ok()?,
-        effort: word(profile.reasoning_effort.as_ref()).ok()?,
-    })
 }
 
 #[cfg(test)]

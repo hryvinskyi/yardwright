@@ -465,13 +465,7 @@ pub fn implementer_prompt(
                  names. Where a finding is wrong, leave the code and say why in `reply`.\n\n",
             );
             for finding in review.into_iter().flat_map(Review::findings) {
-                let _ = writeln!(
-                    prompt,
-                    "- `{}:{}`: {}",
-                    finding.file.as_str(),
-                    finding.line,
-                    finding.problem.trim()
-                );
+                let _ = writeln!(prompt, "- {finding}");
             }
             prompt.push_str(&closing_again());
         }

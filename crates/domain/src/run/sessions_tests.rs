@@ -93,3 +93,31 @@ fn a_context_has_a_window_and_may_be_told_to_hold_more_than_that() {
     assert!(read(r#"{"used":2,"window":1}"#).is_ok());
     assert!(read(r#"{"used":0,"window":0}"#).is_err());
 }
+
+#[test]
+fn a_session_is_as_large_as_its_program_told_last_until_it_is_shortened_without_a_new_size() {
+    let size = |used: u64| SessionContext::new(used.into(), 1_000.into()).unwrap();
+    let number = |number| SessionNumber::new(number).unwrap();
+    let session = |of| RunSession {
+        number: number(of),
+        agents: None,
+        agent: agent(None),
+        began_at: at(0),
+        context: Some(size(400)),
+        shortened: 1,
+    };
+    for (told, shortened, large, times) in [
+        (Some(100), 2, Some(100), 3),
+        (None, 0, Some(400), 1),
+        (None, 1, None, 2),
+    ] {
+        let mut sessions = RunSessions::new(number(1), vec![session(1), session(2)]).unwrap();
+        sessions.measure(told.map(size), shortened);
+        let now = RunSession {
+            context: large.map(size),
+            shortened: times,
+            ..session(1)
+        };
+        assert_eq!(sessions.all(), [now, session(2)], "{told:?} {shortened}");
+    }
+}

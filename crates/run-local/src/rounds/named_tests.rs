@@ -19,6 +19,7 @@ fn begun() -> Progress {
     Progress {
         run,
         session: None,
+        sessions: None,
         title: String::new(),
         why: String::new(),
         changes: Vec::new(),
@@ -26,6 +27,7 @@ fn begun() -> Progress {
         assumptions: Vec::new(),
         reply: String::new(),
         replies: 0,
+        reviews: 0,
         by_template: None,
         pictures: Pictures::default(),
         views: Vec::new(),

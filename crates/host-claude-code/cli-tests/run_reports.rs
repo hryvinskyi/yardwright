@@ -122,6 +122,8 @@ fn the_server_hears_where_a_run_stands_until_its_pull_request_is_merged() {
     assert_eq!(waits.standing.state, RunState::WaitingForPerson);
     assert_eq!(waits.standing.round, 1);
     assert_eq!(waits.standing.checks, ChecksTally::new(1, 1).ok());
+    let sessions = waits.sessions.unwrap();
+    assert_eq!(sessions.all()[0].agent.program.as_str(), "Claude Code");
     let claimed = &lab.item_json(&item)["claim"]["claimed_at"];
     let claimed = OffsetDateTime::parse(claimed.as_str().unwrap(), &Rfc3339).unwrap();
     assert_eq!(waits.items.all()[0].claimed_at, Some(claimed));
@@ -167,6 +169,7 @@ fn the_server_hears_where_a_run_stands_until_its_pull_request_is_merged() {
         "checking 1",
         "tests: true",
         "reviewing 1 by Claude Code",
+        "said: Approved. It found nothing to change.",
         "publishing 1",
         "waiting_for_person 1",
     ];

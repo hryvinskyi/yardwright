@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::Duration;
 
-use yw_domain::run::agents::AgentWord;
+use yw_domain::run::agents::{AgentProgramName, AgentWord, RunAgent};
 use yw_domain::run::questions::Questions;
 use yw_domain::run::sessions::SessionContext;
 use yw_domain::run::tools::{AgentVariable, ToolServer};
@@ -199,6 +199,17 @@ impl AgentProfile {
             return Err(ProfileError::Timeout);
         }
         Ok(())
+    }
+
+    /// The agent of these options in `program`, as others are told of it; `None` when they cannot be
+    /// told its names.
+    pub fn agent_in(&self, program: &dyn AgentKind) -> Option<RunAgent> {
+        let word = |word: Option<&String>| word.map(|word| AgentWord::parse(word)).transpose();
+        Some(RunAgent {
+            program: AgentProgramName::parse(program.name()).ok()?,
+            model: word(self.model.as_ref()).ok()?,
+            effort: word(self.reasoning_effort.as_ref()).ok()?,
+        })
     }
 
     /// Validates the options and checks effort against the program's accepted levels.

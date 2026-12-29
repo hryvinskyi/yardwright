@@ -163,10 +163,12 @@ impl Sandbox {
         let progress = Progress {
             run,
             session: None,
+            sessions: None,
             summary: String::new(),
             assumptions: Vec::new(),
             reply: String::new(),
             replies: 0,
+            reviews: 0,
             title: String::new(),
             why: String::new(),
             changes: Vec::new(),

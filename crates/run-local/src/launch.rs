@@ -86,6 +86,24 @@ pub enum Outcome {
     },
 }
 
+impl Outcome {
+    /// What the program answered, whether or not that can be relied on.
+    pub(crate) const fn answer(&self) -> Option<&Answer> {
+        match self {
+            Self::Answered(answer)
+            | Self::IsolationRefused {
+                answer: Some(answer),
+                ..
+            } => Some(answer),
+            Self::IsolationRefused { answer: None, .. }
+            | Self::OutOfTime
+            | Self::RoleTimedOut
+            | Self::Stopped
+            | Self::NotRun(_) => None,
+        }
+    }
+}
+
 /// Starts agents.
 pub struct Agents<'a> {
     environment: Environment<'a>,

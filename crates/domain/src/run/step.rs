@@ -374,7 +374,7 @@ pub enum HelperEnd {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
-    /// The person who runs it can allow such a call before the agent works on.
+    /// The person who runs it can allow such a call before a run begins.
     CanAllow,
     /// No setting allows it.
     Never,
@@ -519,7 +519,7 @@ pub struct RunStep {
     pub at: OffsetDateTime,
     /// The helper that did it; `None` for the run's own agent and for the run itself.
     pub agent: Option<StepId>,
-    /// The session of the run it belongs to; `None` from a yw that does not tell it.
+    /// The session of the run it belongs to; `None` stands for the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionNumber>,
     /// What happened.

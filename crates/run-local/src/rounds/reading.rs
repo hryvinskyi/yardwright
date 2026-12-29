@@ -60,6 +60,8 @@ impl Rounds<'_> {
             ),
             Err(why) => return (broken(why), Spent::default()),
         };
+        progress.measure(&launched.outcome);
+        let run = &progress.run;
         let (answer, spent) = agent_outcome(launched, metric);
         let step = run.step_now().map_or("", |step| step.name.as_str());
         let changed = format!("the agent changed files in step '{step}', which only answers");
