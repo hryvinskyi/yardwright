@@ -3,6 +3,7 @@
 mod admin;
 mod changes;
 mod claims;
+mod code;
 mod items;
 mod manner;
 mod messages;
@@ -28,6 +29,7 @@ pub use claims::{
     AskGrantArgs, CheckArgs, ClaimAction, ClaimArgs, GrantArgs, NarrowArgs, ReviewArgs,
     RevokeGrantArgs, TakeoverArgs,
 };
+pub use code::{CodeCommand, CodeOperation};
 pub use items::{
     DepArgs, DepCommand, HistoryArgs, ItemsArgs, KeyArgs, NewArgs, PageArgs, SearchArgs,
 };
@@ -63,6 +65,9 @@ pub struct Cli {
 /// Every command: the ones that run on their own, and the ones that talk to the server.
 #[derive(Debug, Subcommand)]
 pub enum Invocation {
+    /// Explore code locally without signing in to a server.
+    #[command(flatten)]
+    Code(CodeOperation),
     /// Answer an agent host's hook: read its input on standard input, print its reply. Always
     /// succeeds; a problem is a line in the reply, never a refusal.
     Hook(HookArgs),

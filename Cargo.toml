@@ -7,6 +7,7 @@ members = [
     "crates/token-cipher",
     "crates/tracker-github",
     "crates/search",
+    "crates/code-graph",
     "crates/run",
     "crates/run-local",
     "crates/settings-text",

@@ -9,6 +9,9 @@ line, an MCP server and a guard that hooks into the agent hosts. The team's work
 severity, module, summary, holds, links, notes and evidence, agents read and change them with commands and MCP tools, and
 a project can have yw write them to a GitHub board and read the board back.
 
+To find a symbol's callers or check which tests a change might affect, run `yw explore 'Transport::send'` or
+`yw impact` inside a Git checkout. The [local code graph](docs/code-graph.md) works without a server or a sign-in.
+
 > Status: early development. The interfaces may still change before a first stable release.
 
 ## Install

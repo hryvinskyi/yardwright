@@ -3,6 +3,7 @@
 
 pub mod admin;
 pub mod check;
+pub mod code;
 pub mod doctor;
 pub mod feedback;
 pub mod files;
