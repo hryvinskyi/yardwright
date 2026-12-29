@@ -11,6 +11,8 @@ use yw_domain::item::SendingKey;
 use yw_domain::paths::RelPath;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
+use yw_domain::run::RunState;
+use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 
 use super::*;
@@ -23,6 +25,9 @@ mod following_tests;
 
 #[path = "profile_tests.rs"]
 mod profile_tests;
+
+#[path = "review_request_prompt_tests.rs"]
+mod review_request_prompt_tests;
 
 #[path = "token_tests.rs"]
 mod token_tests;
@@ -133,6 +138,20 @@ fn taken_up_for(said: Option<SaidToRun>, brings: Option<Bringing>) -> Step {
     }))
 }
 
+/// The person asks for a review of the pull request, in words of the key `w-9`.
+fn look_over() -> Step {
+    Step::LookOver(Box::new(LookOver {
+        place: workplace(),
+        request: review_request(said("w-9", "Look at the rounding.")),
+    }))
+}
+
+/// `words` as a request for a review.
+fn review_request(words: SaidToRun) -> ReviewRequest {
+    let wish = Some(WordsWish::for_review(None));
+    ReviewRequest::try_from(SaidToRun { wish, ..words }).unwrap()
+}
+
 fn taken_up() -> Step {
     taken_up_for(Some(said("w-1", "Keep the old button.")), None)
 }
@@ -234,6 +253,7 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
         answered(),
         told(),
         taken_up(),
+        look_over(),
         Step::BroughtIn,
         conflicts(),
         checked(&[true]),
@@ -391,8 +411,27 @@ fn each_state_takes_its_own_steps_and_refuses_every_other() {
             vec![
                 ("awaits_ci", State::WaitingForCi(pr())),
                 ("taken_up", State::Preparing),
+                ("look_over", State::Preparing),
                 ("merged", State::Merged(pr())),
                 ("closed", State::Rejected(pr())),
+            ],
+        ),
+        (
+            [to_waiting(), vec![look_over()]].concat(),
+            vec![
+                ("prepared", State::LookingOver),
+                ("held_up", State::Preparing),
+                ("failed", State::WaitingForPerson(pr())),
+                ("stopped", State::WaitingForPerson(pr())),
+            ],
+        ),
+        (
+            [to_waiting(), vec![look_over(), prepared()]].concat(),
+            vec![
+                ("reviewed", State::WaitingForPerson(pr())),
+                ("cut_off", State::LookingOver),
+                ("failed", State::WaitingForPerson(pr())),
+                ("stopped", State::WaitingForPerson(pr())),
             ],
         ),
         (

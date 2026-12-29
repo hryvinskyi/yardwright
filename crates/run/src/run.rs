@@ -2,9 +2,11 @@
 
 mod answers;
 mod given;
+mod looking_over;
 mod place;
 mod words;
 mod workplace;
+mod written;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -22,6 +24,8 @@ use crate::outcome::{Checks, Decision, Review};
 use crate::state::{Assignment, Failure, State, Unfinished};
 
 pub use answers::{StepAnswer, UnreadAnswer, Verdict};
+use looking_over::Looks;
+pub use looking_over::{LookOver, LookedOver, NoReviewRequest, ReviewRequest};
 use place::{Following, OwnChecks};
 pub use words::GoesOnIn;
 pub use workplace::{Bringing, Conflict, Workplace};
@@ -56,6 +60,8 @@ pub enum Step {
     /// The pull request was theirs already, and its branch is checked out here again for what they
     /// want of it.
     TakenUp(Box<TakenUp>),
+    /// The pull request was theirs already, and they ask a reviewer to look at it.
+    LookOver(Box<LookOver>),
     /// What was to come into the branch is in it.
     BroughtIn,
     /// What was to come into the branch conflicts with the work in these files, and the conflicts
@@ -112,6 +118,7 @@ impl Step {
             Self::Answered(_) => "answered",
             Self::Told(_) => "told",
             Self::TakenUp(_) => "taken_up",
+            Self::LookOver(_) => "look_over",
             Self::BroughtIn => "brought_in",
             Self::Conflicts(_) => "conflicts",
             Self::Checked(_) => "checked",
@@ -151,6 +158,7 @@ pub struct Exchange {
 
 /// One attempt to take an item to a pull request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Run {
     key: RunKey,
     item: ItemId,
@@ -201,6 +209,9 @@ pub struct Run {
     /// What comes into its branch, until it is in or the work ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bringing: Option<Bringing>,
+    /// The reviews of its open pull request that its person asked for.
+    #[serde(default, skip_serializing_if = "Looks::is_empty")]
+    looks: Looks,
     /// An agent started and its answer has not been accounted for.
     #[serde(default)]
     agent_in_flight: bool,
@@ -253,6 +264,7 @@ impl Run {
             wish: None,
             untold: false,
             bringing: None,
+            looks: Looks::default(),
             agent_in_flight: false,
             agent_head: None,
             cuts: 0,
@@ -308,16 +320,33 @@ impl Run {
     /// session that begins then was told nothing, and [`Run::given`] holds what it has to be told until
     /// its agent came to an answer: one that ended before that is told all of it again.
     ///
+    /// Once the pull request waits for its person, they can also ask a reviewer to look at it. The tree is
+    /// made ready for that as for any work, and whatever comes of the review, the pull request waits for
+    /// them again and nothing else of the run is another: [`Run::looked_over`] says how it ended. Until
+    /// then the run hears no words ([`Run::hears_words`]).
+    ///
     /// A command held up by something other than the work leaves the run in its state, with
     /// [`Run::held_up`] saying why, so the same work is done again once a person has it go on.
     ///
     /// # Errors
-    /// [`StepRefused`] when a run in this state cannot take the step; the run is as it was.
+    /// [`StepRefused`] when a run in this state cannot take the step, or when the step has the agent hear
+    /// a request for a review; the run is as it was.
     pub fn after(&self, step: Step, spent: Spent) -> Result<Self, StepRefused> {
+        if step.has_the_agent_hear_a_request() {
+            return Err(StepRefused {
+                state: self.state.name(),
+                step: step.name(),
+            });
+        }
         let mut next = self.clone();
         next.held_up = None;
         next.spent = self.spent().plus(spent);
         next.agent_in_flight = false;
+        let step = match step {
+            Step::LookOver(look) => return next.asked_to_look(*look),
+            step if self.review_request().is_some() => return next.looked_on(step),
+            step => step,
+        };
         next.state = match (&self.state, step) {
             (State::Preparing, Step::Assigned(workplace)) if self.workplace.is_none() => {
                 next.workplace = Some(workplace);
@@ -571,6 +600,7 @@ impl Run {
         self.checked_head = None;
         self.own_checks = None;
         self.review = None;
+        self.looks.forget_the_end();
     }
 
     /// Whether the work of its state can be done now: it still works, and nothing holds it up.

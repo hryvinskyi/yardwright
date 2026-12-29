@@ -40,9 +40,17 @@ pub enum RunWordsRefused {
     },
     /// The run's machine does not say that it can do what is asked for with the words.
     #[error(
-        "the yw that works on run {run} cannot start a new session or change the agent as you ask; update yw on the run's machine, or say it without that"
+        "the yw that works on run {run} cannot do what you ask for with this, such as a new session, another agent or a review; update yw on the run's machine, or say it without that"
     )]
     NotUnderstood {
+        /// The run.
+        run: RunKey,
+    },
+    /// A review is asked for, and the run has no pull request that waits for its person.
+    #[error(
+        "no pull request of run {run} waits for you now, so nobody reviews it yet; ask for the review once it waits for you"
+    )]
+    NotWaiting {
         /// The run.
         run: RunKey,
     },
@@ -66,6 +74,7 @@ impl RunWordsRefused {
             Self::Others { .. } => "run_words_wait",
             Self::Taken { .. } => "run_words_heard",
             Self::NotUnderstood { .. } => "run_words_not_understood",
+            Self::NotWaiting { .. } => "run_not_waiting",
             Self::TooManySessions { .. } => "too_many_sessions",
         }
     }
@@ -84,6 +93,7 @@ impl RunWordsRefused {
     pub(crate) const fn of_wish(refused: WishRefused, run: RunKey) -> Self {
         match refused {
             WishRefused::NotUnderstood => Self::NotUnderstood { run },
+            WishRefused::NotWaiting => Self::NotWaiting { run },
             WishRefused::TooManySessions => Self::TooManySessions { run },
         }
     }

@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use yw_run::{AgentProfile, Answer, Decision, Failure, Limit, Run, State, Step, Unfinished};
+use yw_run::{
+    AgentProfile, Answer, Decision, Failure, Limit, LookedOver, Run, State, Step, Unfinished,
+};
 
 /// A unit of work measured independently of other stages and any pauses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,10 +42,17 @@ impl Stage {
             State::Preparing => Some(Self::Preparing),
             State::Implementing(_) => Some(Self::Implementing),
             State::Checking => Some(Self::Checking),
-            State::Reviewing => Some(Self::Reviewing),
+            State::Reviewing | State::LookingOver => Some(Self::Reviewing),
             State::Rechecking => Some(Self::Rechecking),
             State::Publishing => Some(Self::Publishing),
-            _ => None,
+            State::WaitingForAnswer(_)
+            | State::WaitingForCi(_)
+            | State::WaitingForPerson(_)
+            | State::Merged(_)
+            | State::Rejected(_)
+            | State::Answered
+            | State::Failed(_)
+            | State::Stopped => None,
         }
     }
 }
@@ -179,6 +188,20 @@ impl StageResult {
             (None, Some(Unfinished::Stopped), State::WaitingForPerson(_))
             | (None, _, State::Stopped) => Some(Self::Stopped),
             _ => None,
+        }
+    }
+
+    /// The result of a stage that began when the run was `before` and led to `run` by a step of the result
+    /// `of_step`. A review that the run's person asked for ends by itself: why the work before it ended
+    /// is no result of it.
+    pub fn of_stage(before: &Run, run: &Run, of_step: Self) -> Self {
+        if before.review_request().is_none() {
+            return Self::ended(run).unwrap_or(of_step);
+        }
+        match run.looked_over() {
+            Some(LookedOver::Failed(failure)) => Self::failure(failure),
+            Some(LookedOver::Stopped) => Self::Stopped,
+            Some(LookedOver::Judged(_)) | None => of_step,
         }
     }
 

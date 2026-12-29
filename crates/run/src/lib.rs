@@ -5,9 +5,11 @@
 //! order: more than one step of work, commands that judge one of them, no review, an answer in words
 //! that a person approves before the work or that the run ends with. A failed check, a review that asks
 //! for changes, or a refusal by the forge's checks on the open pull request sends the work back to the
-//! agent while fix rounds remain. This crate holds the rules: the states, the steps between them, the
-//! limits, and what an agent's program is asked and answers. It starts nothing and reads no clock;
-//! whoever drives a run tells it what happened and what that took, and it answers where the run stands.
+//! agent while fix rounds remain. A review that a person asks for once the pull request waits for them
+//! sends nothing back: what it finds is theirs. This crate holds the rules: the states, the steps
+//! between them, the limits, and what an agent's program is asked and answers. It starts nothing and
+//! reads no clock; whoever drives a run tells it what happened and what that took, and it answers where
+//! the run stands.
 
 mod agent;
 mod answer;
@@ -34,9 +36,9 @@ pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
 pub use pipeline::{Does, Expect, Judges, Pipeline, PipelineError, PipelineStep, StepCommand};
 pub use prompts::{
-    AskedFor, FilesAtHand, Given, HandingOver, ItemBrief, LastAccount, PicturesAtHand, Template,
-    ViewAtHand, WordPicturesAtHand, after_a_cut, after_a_cut_in_words, implementer_prompt,
-    reviewer_prompt,
+    AskedFor, FilesAtHand, Given, HandingOver, ItemBrief, LastAccount, PicturesAtHand, Requested,
+    Template, ViewAtHand, WordPicturesAtHand, after_a_cut, after_a_cut_in_words,
+    implementer_prompt, requested_review_prompt, reviewer_prompt,
 };
 pub use publication::{
     Account, Layout, Looks, PublicationAttempt, PublicationPhase, PublicationTarget, SaidView,
@@ -45,8 +47,8 @@ pub use publication::{
 };
 pub use report::{IMPLEMENT_SCHEMA, NamedView, Report, ReportUnreadable, read_report};
 pub use run::{
-    Bringing, Conflict, Exchange, GoesOnIn, Run, Step, StepAnswer, StepRefused, TakenUp,
-    UnreadAnswer, Verdict, Workplace,
+    Bringing, Conflict, Exchange, GoesOnIn, LookOver, LookedOver, NoReviewRequest, ReviewRequest,
+    Run, Step, StepAnswer, StepRefused, TakenUp, UnreadAnswer, Verdict, Workplace,
 };
 pub use state::{Assignment, Failure, State, Unfinished};
 pub use steps::{Silent, StepReader, StepSink, ToldStep};

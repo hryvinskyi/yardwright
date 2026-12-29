@@ -313,6 +313,7 @@ impl Rounds<'_> {
                 self.check(&place, &progress.run, &mut checked_head)
             }
             State::Reviewing => self.review(item, &place, &mut progress, metric),
+            State::LookingOver => self.look_over(item, &place, &mut progress, metric),
             State::Publishing => self.publish(item, &place, &progress),
             State::WaitingForAnswer(_)
             | State::WaitingForCi(_)
@@ -337,6 +338,7 @@ impl Rounds<'_> {
             | Step::Answered(_)
             | Step::Told(_)
             | Step::TakenUp(_)
+            | Step::LookOver(_)
             | Step::BroughtIn
             | Step::Conflicts(_)
             | Step::Checked(_)
@@ -353,11 +355,12 @@ impl Rounds<'_> {
             | Step::Stopped => None,
         };
         progress.run.mark_agent_returned();
-        progress.run = apply(&progress.run, step, spent);
+        let before = progress.run;
+        progress.run = apply(&before, step, spent);
         if let Some(head) = checked_head {
             progress.run.record_checked_head(head);
         }
-        let result = StageResult::ended(&progress.run).unwrap_or(result);
+        let result = StageResult::of_stage(&before, &progress.run, result);
         let heard = heard.filter(|key| progress.run.knows(key));
         Ok((progress, result, heard))
     }

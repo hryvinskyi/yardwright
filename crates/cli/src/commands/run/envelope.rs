@@ -1,9 +1,9 @@
 //! The form in which a run is written down. The record of a run that follows the usual pipeline in
-//! its first session stands alone, as every yw reads it. That of any other run stands in an envelope
-//! with the number of the contract it is written by: a yw that knows no envelope finds no record there
-//! and leaves the run alone, and one that does not know the contract still reads whose run it is. Each
-//! run is written by the lowest contract that has all of it, so that no yw is shut out that could go
-//! on with it.
+//! its first session and was asked for no review stands alone, as every yw reads it. That of any other
+//! run stands in an envelope with the number of the contract it is written by: a yw that knows no
+//! envelope finds no record there and leaves the run alone, and one that does not know the contract
+//! still reads whose run it is. Each run is written by the lowest contract that has all of it, so that
+//! no yw is shut out that could go on with it.
 
 use std::fmt;
 use std::io;
@@ -21,9 +21,10 @@ use crate::failure::Failure;
 /// The contract of a run with a pipeline of its own.
 const OWN_PIPELINE: u64 = 1;
 
-/// The contract of a run that went on to a second session or to another agent, or is to, whatever its
-/// pipeline. A yw that knows no sessions would go on in the conversation before, with the agent before, or
-/// without what was asked for.
+/// The contract of a run that went on to a second session or to another agent, or is to, or whose person
+/// asked for a review of its open pull request, whatever its pipeline. A yw that knows no sessions would
+/// go on in the conversation before, with the agent before, or without what was asked for; one that
+/// knows no such reviews cannot read a run under one, and would take the same words again after it.
 const SESSIONS: u64 = 2;
 
 /// The highest contract this yw knows. It reads the records of all up to it.
@@ -56,10 +57,11 @@ impl<'a> Written<'a> {
         let pipeline = run.pipeline();
         let sessions = record.progress.sessions.as_ref();
         let policy = record.policy.as_ref();
-        let goes_on_anew = run.wish().is_some()
+        let is_more_than_its_pipeline = run.wish().is_some()
+            || run.reviews_requested() > 0
             || sessions.is_some_and(|sessions| sessions.all().len() > 1)
             || policy.is_some_and(|policy| policy.settings.chosen.is_some());
-        let contract = if goes_on_anew {
+        let contract = if is_more_than_its_pipeline {
             SESSIONS
         } else if pipeline.is_feature() {
             return Self::Alone(record);

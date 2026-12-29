@@ -4,7 +4,7 @@ use yw_domain::item::SendingKey;
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_domain::run::words::{SaidToRun, WordPicture};
 
-use super::{Exchange, Run};
+use super::{Exchange, ReviewRequest, Run};
 use crate::state::{Failure, State, Unfinished};
 
 /// The session that the agent of a run goes on in once what its person asked for is done.
@@ -64,20 +64,21 @@ impl Run {
         &self.heard
     }
 
-    /// The pictures that go with all they said, in the order of the words.
+    /// The pictures that go with all they said, in the order of the words, and at the end those of a
+    /// request for a review that is under way.
     pub fn word_pictures(&self) -> impl Iterator<Item = &WordPicture> {
+        let request = self.review_request().map(ReviewRequest::said);
         self.heard
             .iter()
             .chain(&self.told)
+            .chain(request)
             .flat_map(|said| said.pictures.all())
     }
 
-    /// Whether the words sent under `key` are the run's already.
+    /// Whether the words sent under `key` are the run's already, those that asked for a review included.
     pub fn knows(&self, key: &SendingKey) -> bool {
-        self.told
-            .iter()
-            .chain(&self.heard)
-            .any(|said| said.key == *key)
+        let mut said = self.told.iter().chain(&self.heard);
+        said.any(|said| said.key == *key) || self.looks.know(key)
     }
 
     /// Whether the agent's work is done when it leaves the published work as it is: its person said

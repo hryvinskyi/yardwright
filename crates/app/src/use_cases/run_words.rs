@@ -63,9 +63,10 @@ impl RunWordsKept {
     /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for a run nobody reported
     /// and for another member's, in the same words; [`AppError::RunWords`] when the run is over,
     /// waits for an answer, has not heard what was said before, or has heard what was to be
-    /// replaced, and when it cannot do what would be asked for; [`AppError::WordPicture`] naming the
-    /// pictures that are not there to go with these words; [`AppError::ProjectMoved`] when the project
-    /// moved to another server; [`AppError::Store`] when the store fails.
+    /// replaced, and when it cannot do what would be asked for, or not where it stands;
+    /// [`AppError::WordPicture`] naming the pictures that are not there to go with these words;
+    /// [`AppError::ProjectMoved`] when the project moved to another server; [`AppError::Store`] when the
+    /// store fails.
     pub async fn say(&self, actor: &Actor, run: RunKey, saying: Saying) -> Result<(), AppError> {
         let Saying {
             key,
@@ -88,7 +89,7 @@ impl RunWordsKept {
             .filter(|last| instead_of.as_ref() == Some(&last.key));
         let wish = wish.unwrap_or_else(|| replaced.as_ref().and_then(|said| said.wish.clone()));
         if let Some(wish) = &wish {
-            decide_wish(wish, kept.report.sessions.as_ref())
+            decide_wish(wish, state, kept.report.sessions.as_ref())
                 .map_err(|refused| RunWordsRefused::of_wish(refused, kept.run.clone()))?;
         }
         let pictures = pictures_for(&mut work, &kept.run, pictures, replaced.as_ref()).await?;

@@ -20,6 +20,10 @@ pub(super) fn records_of(root: &Path, run: &Run) -> Result<StageRecords, String>
     if words > 0 {
         let _ = write!(name, "-after-{words}-words");
     }
+    let reviews = run.reviews_requested();
+    if reviews > 0 {
+        let _ = write!(name, "-after-{reviews}-requests");
+    }
     let stage = OutputStage::of(run.state().plain());
     let round = run.fixes().saturating_add(1);
     let dir = root.join(&name);

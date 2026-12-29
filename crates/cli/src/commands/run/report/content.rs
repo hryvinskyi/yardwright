@@ -297,8 +297,11 @@ mod tests {
             key: SendingKey::parse("w-1").unwrap(),
             why: WhyPutOff::NotReady,
         };
+        // Nobody here does a review that is asked for.
+        let done = [WishKind::NewSession, WishKind::Agents];
+        let done = done.into_iter().collect::<WishKinds>();
         for (steps, does, waits) in [
-            (vec![], WishKind::all().collect(), Some(&put_off)),
+            (vec![], done, Some(&put_off)),
             (vec![broken], WishKinds::default(), None),
         ] {
             let mut record = in_session(record(steps, true), 2, 40);

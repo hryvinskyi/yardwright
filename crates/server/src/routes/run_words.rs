@@ -63,8 +63,8 @@ impl WordsBody {
 
 /// The shape of what is asked for together with words.
 const WISH_RULE: &str = "it asks for a new session, 'new_session': true, for other agents, \
-    'agents': {'profile': the name of a profile, or null for the usual ones}, or for both, and for \
-    nothing else";
+    'agents': {'profile': the name of a profile, or null for the usual ones}, or for both; or for a \
+    review, 'to': 'reviewer', beside which 'agents' says whose reviewer; and for nothing else";
 
 /// The pictures a body names.
 fn picture_keys(named: &[String]) -> Result<PictureKeys, ApiError> {
@@ -128,7 +128,8 @@ struct Waiting {
 /// # Errors
 /// `forbidden` for an integration; `invalid_request` for a field that breaks its rule; `not_found`
 /// for a run nobody reported and for another member's; `picture_gone` for pictures that cannot go with
-/// these words; `run_words_not_understood` and `too_many_sessions` for what cannot be asked of the run;
+/// these words; `run_words_not_understood`, `run_not_waiting` and `too_many_sessions` for what cannot be
+/// asked of the run;
 /// the answer for the use case's refusal.
 pub async fn say(
     State(state): State<AppState>,

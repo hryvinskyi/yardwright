@@ -14,7 +14,13 @@ use crate::settings::RunSettings;
 
 /// What a person may ask for together with their words that is done here.
 pub fn wishes_done() -> WishKinds {
-    WishKind::all().collect()
+    WishKind::all()
+        .filter(|kind| match kind {
+            WishKind::NewSession | WishKind::Agents => true,
+            // No words that come here go to a reviewer.
+            WishKind::Review => false,
+        })
+        .collect()
 }
 
 /// The agent that does the work of a run.

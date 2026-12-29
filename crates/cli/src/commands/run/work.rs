@@ -161,6 +161,7 @@ async fn tell(
         | State::Reviewing
         | State::Publishing
         | State::Rechecking
+        | State::LookingOver
         | State::WaitingForCi(_)
         | State::Merged(_)
         | State::Rejected(_) => Ok(()),

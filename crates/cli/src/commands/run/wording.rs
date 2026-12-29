@@ -15,7 +15,22 @@ pub(super) fn why(record: &Record) -> Option<String> {
         (State::WaitingForPerson(_), None) => run
             .unfinished()
             .map(|why| format!("its work {}", unfinished(why, record))),
-        (_, None) => None,
+        (
+            State::Preparing
+            | State::Implementing(_)
+            | State::Checking
+            | State::Reviewing
+            | State::Publishing
+            | State::Rechecking
+            | State::LookingOver
+            | State::WaitingForAnswer(_)
+            | State::WaitingForCi(_)
+            | State::Merged(_)
+            | State::Rejected(_)
+            | State::Answered
+            | State::Stopped,
+            None,
+        ) => None,
     }
 }
 

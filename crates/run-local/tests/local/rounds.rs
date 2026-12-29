@@ -43,6 +43,9 @@ mod round_evidence;
 #[path = "round_merges.rs"]
 mod round_merges;
 
+#[path = "round_requests.rs"]
+mod round_requests;
+
 #[path = "round_sessions.rs"]
 mod round_sessions;
 

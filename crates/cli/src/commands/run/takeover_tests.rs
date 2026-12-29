@@ -128,6 +128,15 @@ fn words_are_put_off_with_the_reason_that_this_machine_cannot_do_what_is_asked_f
         let told = why(new_session, chosen.clone(), had);
         assert_eq!(told, reason, "{new_session} {chosen:?} {had}");
     }
+    let said = SaidToRun {
+        key: SendingKey::parse("w-1").unwrap(),
+        text: RunWords::parse("Look at the rounding.").unwrap(),
+        pictures: WordPictures::default(),
+        wish: Some(WordsWish::for_review(of("fast"))),
+    };
+    let judged = machine.takeovers(true).judge(&said, Some(&sessions(1)));
+    let told = judged.err().map(|refused| refused.why);
+    assert_eq!(told, Some(WhyPutOff::Other), "nobody goes on with a review");
     machine.says("[run");
     assert_eq!(why(false, Some(agents(None)), 1), unready);
 }

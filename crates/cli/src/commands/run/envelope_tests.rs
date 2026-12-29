@@ -10,12 +10,13 @@ use yw_domain::run::agents::{AgentProgramName, RunAgent};
 use yw_domain::run::sessions::RunSessions;
 use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
-use yw_run::{Spent, Step};
+use yw_run::{LookOver, ReviewRequest, Spent, Step};
 use yw_run_local::RunFile;
 
 use super::*;
+use crate::commands::run::journal::record::CiOutcome;
 use crate::commands::run::journal::record::Policy;
-use crate::commands::run::sample::{followed, in_session, record};
+use crate::commands::run::sample::{followed, in_session, published, record};
 
 /// A journal in `dir` whose run is written as `text`; as nothing yet when that is none.
 fn journal(dir: &TempDir, text: Option<&str>) -> Journal {
@@ -95,6 +96,47 @@ fn led_by_another(mut record: Record) -> Record {
         isolations: BTreeMap::new(),
     });
     record
+}
+
+/// The record of a published run whose person asked for a review of its pull request, after `steps`.
+fn looked_over(steps: Vec<Step>) -> Record {
+    let mut record = in_its_first(published(CiOutcome::Accepted, false));
+    let said = SaidToRun {
+        key: SendingKey::parse("w-1").unwrap(),
+        text: RunWords::parse("Look at the rounding.").unwrap(),
+        pictures: WordPictures::default(),
+        wish: Some(WordsWish::for_review(None)),
+    };
+    let place = record.progress.run.workplace().unwrap().clone();
+    let request = ReviewRequest::try_from(said).unwrap();
+    let asked = Step::LookOver(Box::new(LookOver { place, request }));
+    for step in std::iter::once(asked).chain(steps) {
+        let next = record.progress.run.after(step, Spent::default());
+        record.progress.run = next.unwrap();
+    }
+    record
+}
+
+/// A yw that knows no reviews on request reads no such state, and would take the same words for its agent.
+#[test]
+fn a_run_that_was_asked_for_a_review_is_left_alone_by_a_yw_that_knows_none_also_once_that_is_over()
+{
+    for (steps, state) in [
+        (vec![], "preparing"),
+        (vec![Step::Stopped], "waiting_for_person"),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let journal = journal(&dir, None);
+        let record = looked_over(steps);
+        journal.write(&record).unwrap();
+        let text = fs::read_to_string(journal.dir.join(RUN)).unwrap();
+        let written: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            (&written["contract"], &written["state"]),
+            (&json!(2), &json!(state))
+        );
+        assert_eq!(journal.read().unwrap(), record);
+    }
 }
 
 /// A yw that knows no sessions would go on with the conversation or the agent before, or drop the wish.

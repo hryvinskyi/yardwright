@@ -38,9 +38,10 @@ impl Client {
     ///
     /// # Errors
     /// [`ClientError::ServerTooOld`] from a server that keeps no words; `picture_gone` for pictures
-    /// that are not there or went with others; `run_words_not_understood` and `too_many_sessions` for a
-    /// wish the run cannot do; [`ClientError`]. A server that knows no sessions of runs drops the wish
-    /// without a word: ask [`Client::run_sessions_supported`] before.
+    /// that are not there or went with others; `run_words_not_understood`, `run_not_waiting` and
+    /// `too_many_sessions` for a wish the run cannot do, or not now; [`ClientError`]. A server that
+    /// knows no sessions of runs drops the wish without a word: ask [`Client::run_sessions_supported`]
+    /// before.
     pub async fn say_to_run(&self, run: &RunKey, words: &NewRunWords) -> Result<(), ClientError> {
         #[derive(Serialize)]
         struct Said<'a> {

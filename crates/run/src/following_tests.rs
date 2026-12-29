@@ -12,6 +12,9 @@ mod answering_tests;
 #[path = "last_work_tests.rs"]
 mod last_work_tests;
 
+#[path = "run/looking_over_tests.rs"]
+mod looking_over_tests;
+
 #[path = "step_prompt_tests.rs"]
 mod step_prompt_tests;
 

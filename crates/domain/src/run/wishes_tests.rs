@@ -1,5 +1,6 @@
 //! What a member asks of a run together with their words, and whether the run's machine can do it.
 
+use super::RunState;
 use super::agents::{AgentProgramName, ProfileName, RunAgent};
 use super::sessions::{RunSession, RunSessions, SessionNumber};
 use super::wishes::{ChosenAgents, WishKind, WishKinds, WishRefused, WordsWish, decide_wish};
@@ -54,6 +55,11 @@ fn a_wish_travels_as_what_it_asks_for_and_nothing_else() {
             r#"{"new_session":true,"agents":{"profile":"careful"}}"#,
             wish(true, Some(chosen(Some("careful")))),
         ),
+        (r#"{"to":"reviewer"}"#, WordsWish::for_review(None)),
+        (
+            r#"{"to":"reviewer","agents":{"profile":"careful"}}"#,
+            WordsWish::for_review(Some(chosen(Some("careful")))),
+        ),
     ] {
         let read: WordsWish = serde_json::from_str(json).unwrap();
         assert_eq!(read, expected, "{json}");
@@ -75,9 +81,24 @@ fn a_wish_for_nothing_and_one_not_understood_whole_are_refused() {
         r#"{"agents":{"profile":"fast","color":"red"}}"#,
         // Which agent is meant has to be said: `null` names the usual one.
         r#"{"agents":{}}"#,
+        r#"{"to":"somebody"}"#,
+        // A review changes nothing of the session.
+        r#"{"to":"reviewer","new_session":true}"#,
     ] {
         assert!(serde_json::from_str::<WordsWish>(json).is_err(), "{json}");
     }
+}
+
+#[test]
+fn a_review_is_asked_for_alone_and_whoever_does_it_does_not_go_on_with_the_work() {
+    for agents in [None, Some(chosen(Some("careful")))] {
+        let wish = WordsWish::for_review(agents.clone());
+        assert_eq!(wish.kinds(), kinds(&[WishKind::Review]));
+        assert_eq!(wish.agents(), None);
+        let review = wish.review().unwrap();
+        assert_eq!(review.agents, agents);
+    }
+    assert_eq!(wish(true, Some(chosen(None))).review(), None);
 }
 
 #[test]
@@ -134,7 +155,29 @@ fn a_wish_is_taken_when_the_machine_can_do_all_of_it_and_there_is_room_for_the_s
         (&new, Some((most, &[])), Err(WishRefused::NotUnderstood)),
     ] {
         let sessions = told.map(|(count, takes)| sessions(count, kinds(takes)));
-        let decided = decide_wish(wish, sessions.as_ref());
+        let decided = decide_wish(wish, RunState::Implementing, sessions.as_ref());
         assert_eq!(decided, expected, "{wish:?} for {told:?}");
     }
+}
+
+#[test]
+fn a_review_is_asked_for_while_the_pull_request_waits_for_its_person_and_only_of_a_yw_that_does_it()
+{
+    let review = WordsWish::for_review(Some(chosen(Some("careful"))));
+    let full = sessions(SessionNumber::MAX, kinds(&[WishKind::Review]));
+    for state in RunState::ALL {
+        let expected = if state == RunState::WaitingForPerson {
+            Ok(())
+        } else {
+            Err(WishRefused::NotWaiting)
+        };
+        assert_eq!(
+            decide_wish(&review, state, Some(&full)),
+            expected,
+            "{state}"
+        );
+    }
+    let changes_agents = sessions(1, kinds(&[WishKind::NewSession, WishKind::Agents]));
+    let decided = decide_wish(&review, RunState::Implementing, Some(&changes_agents));
+    assert_eq!(decided, Err(WishRefused::NotUnderstood), "it comes first");
 }

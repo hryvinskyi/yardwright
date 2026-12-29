@@ -57,6 +57,16 @@ impl Refused {
         }
     }
 
+    /// That a reviewer was to hear the words, and not the agent that goes on with the work.
+    fn for_a_reviewer() -> Self {
+        let whose =
+            "What you said asks for a review, and the agent of a run does none of its own work.";
+        Self {
+            why: WhyPutOff::Other,
+            failure: Failure::refused("not_for_the_agent", whose),
+        }
+    }
+
     /// That what was asked for takes a new session and the run can have no more.
     pub(super) fn too_many_sessions() -> Self {
         let most =
@@ -147,6 +157,9 @@ impl<'a> Takeovers<'a> {
         let Some(wish) = &said.wish else {
             return Ok(());
         };
+        if wish.review().is_some() {
+            return Err(Refused::for_a_reviewer());
+        }
         let (_, now) = self.now()?;
         let next = match wish.agents() {
             Some(chosen) => {

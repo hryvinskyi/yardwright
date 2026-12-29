@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use yw_domain::run::RunState;
 use yw_domain::run::step::{ReviewDecision, ReviewSaid, RunStepBody, StepLine, StepText};
-use yw_run::{Decision, Expect, Review, Run, State, ToldStep};
+use yw_run::{Decision, Expect, LookedOver, Review, Run, State, ToldStep};
 
 use super::super::journal::record::Record;
 
@@ -42,7 +42,7 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
         steps.extend(reply.map(|text| RunStepBody::Said { text, review: None }));
     }
     if before.is_some_and(|before| before.progress.reviews != now.progress.reviews) {
-        steps.extend(is.review().map(reviewed));
+        steps.extend(last_review(was, is).map(reviewed));
     }
     let stands = |record: &Record| {
         let round = record.progress.run.fixes().saturating_add(1);
@@ -72,6 +72,18 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
     }
     let told = |body| ToldStep { agent: None, body };
     steps.into_iter().map(told).collect()
+}
+
+/// The review that a reviewer just made of the run, which was `was` before it: the one its person asked
+/// for when that was under way, and otherwise the one of its pipeline.
+fn last_review<'a>(was: Option<&Run>, is: &'a Run) -> Option<&'a Review> {
+    if was.and_then(Run::review_request).is_none() {
+        return is.review();
+    }
+    match is.looked_over()? {
+        LookedOver::Judged(review) => Some(review),
+        LookedOver::Failed(_) | LookedOver::Stopped => None,
+    }
 }
 
 /// A review as a step: whole in its words, for whoever shows nothing else of it, and as much of it as
@@ -118,6 +130,7 @@ mod tests {
     use serde_json::json;
     use yw_client::private_file::Principal;
     use yw_domain::item::SendingKey;
+    use yw_domain::review::PrRef;
     use yw_domain::run::RunState;
     use yw_domain::run::pipeline::PipelineName;
     use yw_domain::run::questions::Questions;
@@ -125,7 +138,8 @@ mod tests {
     use yw_domain::run::wishes::{ChosenAgents, WordsWish};
     use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
     use yw_run::{
-        Decision, Failure, Finding, GoesOnIn, Review, Run, RunKey, Spent, Step, StepSink, ToldStep,
+        Decision, Failure, Finding, GoesOnIn, LookOver, Review, ReviewRequest, Run, RunKey, Spent,
+        Step, StepSink, ToldStep,
     };
     use yw_run_local::RunFile;
 
@@ -399,6 +413,41 @@ mod tests {
                 assert_eq!(*first, told);
             }
         }
+    }
+
+    #[test]
+    fn a_review_on_request_is_told_by_what_it_found_and_not_by_the_review_before_it() {
+        let published = vec![
+            Step::Implemented,
+            checked(&[true]),
+            review(Decision::Approve, 0),
+            Step::Published(PrRef::parse("acme/widgets#7").unwrap()),
+        ];
+        let mut before = record(published, true);
+        let place = before.progress.run.workplace().unwrap().clone();
+        let said = SaidToRun {
+            key: SendingKey::parse("w-1").unwrap(),
+            text: RunWords::parse("Look at the rounding.").unwrap(),
+            pictures: WordPictures::default(),
+            wish: Some(WordsWish::for_review(None)),
+        };
+        let request = ReviewRequest::try_from(said).unwrap();
+        let look = LookOver {
+            place: place.clone(),
+            request,
+        };
+        for step in [Step::LookOver(Box::new(look)), Step::Prepared(place)] {
+            before.progress.run = before.progress.run.after(step, Spent::default()).unwrap();
+        }
+        let mut now = before.clone();
+        let revise = review(Decision::Revise, 1);
+        now.progress.run = now.progress.run.after(revise, Spent::default()).unwrap();
+        now.progress.reviews += 1;
+        let steps = own_steps(Some(&before), &now);
+        let RunStepBody::Said { text, .. } = &steps[0].body else {
+            panic!("{steps:?}")
+        };
+        assert!(text.start().starts_with("Asked for changes."), "{steps:?}");
     }
 
     #[test]

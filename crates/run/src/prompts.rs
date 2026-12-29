@@ -23,7 +23,7 @@ mod word_pictures;
 pub use answering::after_a_cut_in_words;
 pub use handing_over::{HandingOver, LastAccount};
 pub use pictures::{PicturesAtHand, ViewAtHand};
-pub use reviewing::{AskedFor, reviewer_prompt};
+pub use reviewing::{AskedFor, Requested, requested_review_prompt, reviewer_prompt};
 pub use word_pictures::WordPicturesAtHand;
 use word_pictures::{BEFORE_THE_WORK, words_with_pictures};
 

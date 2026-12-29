@@ -32,13 +32,14 @@ pub trait Words {
 
 impl Progress {
     /// What the run's next work is to be, as far as its person said so in `words`. Once a limit keeps it
-    /// from starting an agent, nothing is asked for: what they say waits, and the work there is goes on.
+    /// from starting an agent, and while it hears no words ([`Run::hears_words`]), nothing is asked for:
+    /// what they say waits, and the work there is goes on.
     /// Words that wait because they cannot be done here are noted for whoever is told of the run.
     ///
     /// What the run knows already was written down by a process that ended before it could say so, and
     /// is let go of.
     pub fn next_words(&mut self, words: &dyn Words) -> Option<SaidToRun> {
-        if self.run.limit_before_agent().is_some() {
+        if !self.run.hears_words() || self.run.limit_before_agent().is_some() {
             return None;
         }
         match words.waiting(&self.run, self.sessions.as_ref()) {

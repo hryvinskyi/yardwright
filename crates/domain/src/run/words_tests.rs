@@ -149,6 +149,10 @@ fn words_wait_for_a_yw_that_takes_all_that_goes_with_them_and_say_since_when_ano
     let bare = WordPictures::default();
     let new_session = || WordsWish::new(true, None).ok();
     let both = || WordsWish::new(true, Some(ChosenAgents { profile: None })).ok();
+    let review = || {
+        let agents = Some(ChosenAgents { profile: None });
+        Some(WordsWish::for_review(agents))
+    };
     let nothing: &[WishKind] = &[];
     let one = &[WishKind::NewSession];
     let every = &[WishKind::NewSession, WishKind::Agents];
@@ -168,6 +172,8 @@ fn words_wait_for_a_yw_that_takes_all_that_goes_with_them_and_say_since_when_ano
         ),
         (&bare, both(), (true, one), Some(AT), false, Some(AT)),
         (&bare, new_session(), (false, one), Some(AT), true, None),
+        // A yw that changes the agent for a run would have that agent work on these words.
+        (&bare, review(), (true, every), None, false, Some(now)),
     ] {
         let mut words = kept("a", WordsStand::Waiting);
         words.said.pictures = pictures.clone();

@@ -290,5 +290,9 @@ async fn a_wish_the_run_cannot_do_is_refused_by_name_and_nothing_waits() {
     desk.talked(2, 100, &["new_session"]).await;
     let refused = desk.world.put(&desk.bob, WORDS, anew).await;
     assert_error(&refused, StatusCode::CONFLICT, "too_many_sessions");
+    desk.talked(3, 1, &["review"]).await;
+    let review = json!({"key": "w-1", "text": "Look at it.", "wish": {"to": "reviewer"}});
+    let refused = desk.world.put(&desk.bob, WORDS, review).await;
+    assert_error(&refused, StatusCode::CONFLICT, "run_not_waiting");
     assert_eq!(desk.waits().await, Value::Null);
 }

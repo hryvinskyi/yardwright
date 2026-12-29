@@ -100,6 +100,7 @@ impl Standing {
             | State::Reviewing
             | State::Publishing
             | State::Rechecking
+            | State::LookingOver
             | State::WaitingForCi(_) => {
                 if run.held_up().is_some() {
                     Self::HeldUp

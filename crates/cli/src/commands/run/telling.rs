@@ -145,7 +145,20 @@ fn advice(record: &Record) -> &'static str {
                 .or_else(|| text_is_due.then_some(", resume to renew its text"))
                 .unwrap_or_default()
         }
-        _ => "",
+        State::Preparing
+        | State::Implementing(_)
+        | State::Checking
+        | State::Reviewing
+        | State::Publishing
+        | State::Rechecking
+        | State::LookingOver
+        | State::WaitingForAnswer(_)
+        | State::WaitingForCi(_)
+        | State::Merged(_)
+        | State::Rejected(_)
+        | State::Answered
+        | State::Failed(_)
+        | State::Stopped => "",
     }
 }
 
@@ -275,8 +288,15 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
             "answered; its item is not handed over to you yet".to_owned()
         }
         State::Answered => "answered in a note on its item, without a pull request".to_owned(),
-        other => {
-            let state = other.name().replace('_', " ") + &step;
+        state @ (State::Preparing
+        | State::Implementing(_)
+        | State::Checking
+        | State::Reviewing
+        | State::Publishing
+        | State::Rechecking
+        | State::LookingOver
+        | State::Stopped) => {
+            let state = state.name().replace('_', " ") + &step;
             match record.progress.run.held_up() {
                 Some(why) if record.safe_diagnostics => format!("{state}, held up: {why}"),
                 Some(_) => format!("{state}, held up: see its private records"),
