@@ -1,5 +1,7 @@
 //! What a person can want of the setup of a machine.
 
+use serde_json::json;
+
 use super::setup::*;
 use crate::item::SendingKey;
 
@@ -179,8 +181,8 @@ fn a_log_shows_how_long_a_sealed_text_is_and_none_of_it() {
 
 /// A machine whose runs work in some way.
 fn standing() -> SetupAnswer {
-    let agent = serde_json::json!({"program": "any"});
-    let standing = serde_json::json!({"stands": {
+    let agent = json!({"program": "any"});
+    let standing = json!({"stands": {
         "setup": {
             "implementer": agent, "reviewer": agent, "profiles": {}, "pipeline": null,
             "base": "in_file", "branch_prefix": null,
@@ -229,5 +231,18 @@ fn a_machine_answers_what_it_was_asked() {
     ] {
         let taken = asked.each_ref().map(|want| want.is_answered_by(&answer));
         assert_eq!(taken, answers, "{answer:?} to a read, a change, a sealed");
+    }
+}
+
+/// An older yw says nothing of either.
+#[test]
+fn an_agent_is_told_to_have_variables_and_tool_servers_only_where_it_has_them() {
+    for told in [
+        json!({"program": "any", "is_timed": false, "has_variables": true}),
+        json!({"program": "any", "is_timed": false, "has_tool_servers": true}),
+        json!({"program": "any", "is_timed": false}),
+    ] {
+        let read: SetAgent = serde_json::from_value(told.clone()).unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap(), told);
     }
 }

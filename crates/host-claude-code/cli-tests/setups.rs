@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::super::ci::{key_of_the_run, waiting, watched};
 use super::super::pipelines::{QUICK, describe};
+use super::super::profiles::configured;
 use super::*;
 
 #[path = "sealed_setups.rs"]
@@ -299,6 +300,43 @@ fn a_change_that_would_stop_a_run_at_work_is_refused_with_its_name() {
     begun_elsewhere(&lab, &works);
     assert_eq!(change(&browser, model("example-newer")), older);
     assert_eq!(fs::read_to_string(settings(&lab)).unwrap(), before);
+}
+
+#[test]
+fn a_profile_whose_variable_an_unfinished_run_holds_stays_and_the_run_is_named() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    let given = "environment = { LOG_LEVEL = \"debug-5417\" }";
+    configured(
+        &lab,
+        &format!("[run.profiles.careful.implementer_profile]\n{given}"),
+    );
+    fs::write(lab.bin.join("ask-implement"), "").unwrap();
+    let item = lab.item(245, "Skip refunds of zero");
+    let asked = lab.yw(&["run", &item, "--profile", "careful"]);
+    assert!(asked.status.success(), "{}", text(&asked.stderr));
+    let run = Lab::key(&asked);
+    let _listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    let whole = fs::read_to_string(settings(&lab)).unwrap();
+    let refused = change(&browser, |wanted| wanted["profiles"] = json!([]));
+    let field = &refused["refused"]["field"];
+    assert_eq!(field["field"], "profiles", "{refused}");
+    let why = field["why"].as_str().unwrap();
+    assert!(why.contains(&run) && why.contains("Agent tools"), "{why}");
+    assert_eq!(fs::read_to_string(settings(&lab)).unwrap(), whole);
+
+    // The program that the machine has takes variables, so the agent can be told to work in it.
+    let changed = change(&browser, |wanted| {
+        wanted["profiles"][0]["implementer"] =
+            json!({"agent": agent("claude-code", "example-new")});
+    });
+    let agent = &changed["stands"]["setup"]["profiles"]["careful"]["implementer"];
+    assert_eq!(agent["has_variables"], true, "{changed}");
+    let told = lab.server.request_log();
+    for part in ["LOG_LEVEL", "5417"] {
+        assert!(!told.iter().any(|request| request.contains(part)), "{part}");
+    }
 }
 
 /// What such a run would fix after a refused check could not be published.

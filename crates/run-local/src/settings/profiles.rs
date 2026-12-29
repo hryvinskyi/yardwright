@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use yw_domain::run::agents::{ProfileName, Profiles};
 use yw_domain::run::setup::{RunRole, TemplateUse};
-use yw_domain::run::tools::AgentPlace;
+use yw_domain::run::tools::{AgentPlace, AgentVariables};
 use yw_run::AgentProfile;
 
 use super::choice::Pipelines;
@@ -188,6 +188,24 @@ impl RunFile {
         role: RunRole,
     ) -> Option<&AgentEnvironment> {
         self.environments.get(&self.place(profile, role)?)
+    }
+
+    /// The variables of both agents of a run that begins now, for each profile and for none. They are found
+    /// by the profile of the run, as [`Self::environment`] finds them: a role that a profile leaves has
+    /// those of the usual agent.
+    pub fn variables(&self) -> AgentVariables {
+        let profiles = std::iter::once(None).chain(self.profiles().map(Some));
+        profiles
+            .flat_map(|profile| {
+                [RunRole::Implementer, RunRole::Reviewer].map(|role| (profile, role))
+            })
+            .map(|(profile, role)| {
+                let environment = self.environment(profile, role);
+                let names = environment.into_iter().flat_map(AgentEnvironment::names);
+                let profile = profile.cloned();
+                (AgentPlace { profile, role }, names.cloned().collect())
+            })
+            .collect()
     }
 
     /// The table that names that agent; that of the profile when the file has no such profile.

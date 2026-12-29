@@ -9,15 +9,17 @@ use super::variable::AgentVariable;
 use crate::run::RunKey;
 use crate::run::commands::{RunsInTheWay, WhyInTheWay};
 
-/// The names of the variables of agents.
+/// The names of the variables of agents, by the profile of a run and the role in it: a role that the profile
+/// leaves has those of the usual agent, under the name of the profile. So a run asks for them, whichever
+/// table of the file names the agent.
 pub type AgentVariables = BTreeMap<AgentPlace, BTreeSet<AgentVariable>>;
 
-/// What a change does to the variables of the agents that a file names.
+/// What a change does to the variables of the agents that runs by a file have.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VariablesChange {
     /// Those that there were.
     pub before: AgentVariables,
-    /// Those that there are after it. An agent that is not named any more has none.
+    /// Those that there are after it. The agents of a profile that is gone have none.
     pub after: AgentVariables,
 }
 

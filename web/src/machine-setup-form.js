@@ -10,6 +10,7 @@
 import { UNKNOWN_PROGRAM } from './machine-setup.js';
 
 /** @typedef {import('./machine-setup.js').SetAgent} SetAgent */
+/** @typedef {import('./machine-setup.js').AgentRest} AgentRest */
 /** @typedef {import('./machine-setup.js').FileAgent} FileAgent */
 /** @typedef {import('./machine-setup.js').Base} Base */
 /** @typedef {import('./machine-setup.js').FileProfile} FileProfile */
@@ -29,8 +30,9 @@ export const ROLES = Object.freeze(/** @type {const} */ (['implementer', 'review
  */
 
 /**
- * What a person typed. What the file says is there as it says it, `null` where it cannot be used. What only
- * the file can change stands as the person saw it: the time limit of an agent, and where the base lies.
+ * What a person typed. What the file says is there as it says it, `null` where it cannot be used. What this
+ * form does not change stands as the person saw it: the time limit, the variables and the tool servers of an
+ * agent, and where the base lies.
  * @typedef {object} Typed
  * @property {FileAgent} implementer
  * @property {FileAgent} reviewer
@@ -55,6 +57,9 @@ const NOBODY = Object.freeze({ program: '', model: '', effort: '' });
 
 /** @param {SetAgent} agent @returns {SetAgent} */
 const words = ({ program, model, effort }) => ({ program, model, effort });
+
+/** @param {AgentRest} agent @returns {AgentRest} */
+export const restOf = ({ isTimed, hasVariables, hasServers }) => ({ isTimed, hasVariables, hasServers });
 
 /** An agent, if there is one, without what else the file says of it. @param {SetAgent | null} agent */
 const wordsOf = (agent) => (agent === null ? null : words(agent));
@@ -127,17 +132,29 @@ export const withProfile = (typed, key, change) => typedWith(typed, {
 });
 
 /** What the file says of a role of the profile that this one is made of. @param {Pick<TypedProfile, 'was'>} profile @param {Role} role @param {Setup} setup @returns {FileAgent | null} */
-const inFile = ({ was }, role, setup) => (was === null ? null : profileOf(was, setup)?.[role] ?? null);
+export const inFile = ({ was }, role, setup) => (was === null ? null : profileOf(was, setup)?.[role] ?? null);
 
 /**
- * An agent that a profile begins to name. It has the time limit that the file sets for it there already, or
- * else that of the usual one.
+ * The agent of the file that one of a profile has what this form does not change from: its own there, or,
+ * once the profile begins to name the agent, the usual one.
+ * @param {Pick<TypedProfile, 'was'>} profile
+ * @param {Role} role
+ * @param {Setup} setup
+ * @returns {{ whose: 'its' | 'usual', agent: FileAgent }}
+ */
+export const originOfRest = (profile, role, setup) => {
+  const set = inFile(profile, role, setup);
+  return set === null ? { whose: 'usual', agent: setup[role] } : { whose: 'its', agent: set };
+};
+
+/**
+ * An agent that a profile begins to name.
  * @param {Pick<TypedProfile, 'was'>} profile
  * @param {Role} role
  * @param {Setup} setup
  * @returns {FileAgent}
  */
-export const begunAgent = (profile, role, setup) => ({ ...NOBODY, isTimed: (inFile(profile, role, setup) ?? setup[role]).isTimed });
+export const begunAgent = (profile, role, setup) => ({ ...NOBODY, ...restOf(originOfRest(profile, role, setup).agent) });
 
 /** A new profile, whose name the person gives it. @param {Typed} typed @param {Setup} setup @returns {Typed} */
 export const withNewProfile = (typed, setup) => typedWith(typed, {
@@ -165,14 +182,8 @@ export const withoutProfile = (typed, key) => typedWith(typed, { profiles: typed
  * @returns {'its' | 'usual' | null}
  */
 export const limitOf = (profile, role, setup) => {
-  if (profile[role] === null) {
-    return null;
-  }
-  const set = inFile(profile, role, setup);
-  if (set !== null) {
-    return set.isTimed ? 'its' : null;
-  }
-  return setup[role].isTimed ? 'usual' : null;
+  const { whose, agent } = originOfRest(profile, role, setup);
+  return profile[role] !== null && agent.isTimed ? whose : null;
 };
 
 /** An agent without the blank space around its words. @param {FileAgent} agent @returns {FileAgent} */

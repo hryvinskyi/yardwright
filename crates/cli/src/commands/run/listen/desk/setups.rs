@@ -11,6 +11,7 @@ use yw_run::RunKey;
 
 use super::super::super::journal::record::Record;
 use super::super::super::setup::{AtWork, OpenRuns, Setups, Told};
+use super::super::super::work::is_reviewed;
 use super::super::decide::{Here, Standing};
 use super::super::runs::{Runs, standing, written};
 use super::super::sealed_asks::{Opened, SealedAsks};
@@ -180,6 +181,10 @@ impl ProjectRuns {
             let is_driven = self.is_driven(&run);
             if is_driven && !record.keeps_its_own {
                 found.led_by_an_older_yw.insert(run.clone());
+            }
+            if let Some(policy) = &record.policy {
+                let variables = policy.settings.variables(is_reviewed(&record));
+                found.holding.insert(run.clone(), variables);
             }
             if !record.is_described() {
                 continue;

@@ -4,7 +4,7 @@
  * file says now. Pure.
  */
 
-import { ROLES, asInFile, limitOf, profileOf, trimmed, typedWith, untouched, withOne } from './machine-setup-form.js';
+import { ROLES, asInFile, originOfRest, profileOf, restOf, trimmed, typedWith, untouched, withOne } from './machine-setup-form.js';
 
 /** @typedef {import('./machine-setup.js').Setup} Setup */
 /** @typedef {import('./machine-setup.js').FileProfile} FileProfile */
@@ -13,11 +13,11 @@ import { ROLES, asInFile, limitOf, profileOf, trimmed, typedWith, untouched, wit
 /** @typedef {import('./machine-setup-form.js').Typed} Typed */
 /** @typedef {import('./machine-setup-form.js').TypedProfile} TypedProfile */
 
-/** Whether two things say the same, also of what only the file can change. @template T @param {T} one @param {T} other */
+/** Whether two things say the same, also of what this form does not change. @template T @param {T} one @param {T} other */
 const isSame = (one, other) => JSON.stringify(one) === JSON.stringify(other);
 
 /**
- * What was typed, with what only the file can change as it was in the file `before`: the person saw it
+ * What was typed, with what this form does not change as it was in the file `before`: the person saw it
  * there, beside their words, and went on.
  * @param {Typed} typed
  * @param {Setup} before
@@ -27,12 +27,12 @@ function lookedOver(typed, before) {
   /** @param {TypedProfile} profile @param {Role} role */
   const seen = (profile, role) => {
     const agent = profile[role];
-    return agent === null ? null : { ...agent, isTimed: limitOf(profile, role, before) !== null };
+    return agent === null ? null : { ...agent, ...restOf(originOfRest(profile, role, before).agent) };
   };
   return {
     ...typed,
-    implementer: { ...typed.implementer, isTimed: before.implementer.isTimed },
-    reviewer: { ...typed.reviewer, isTimed: before.reviewer.isTimed },
+    implementer: { ...typed.implementer, ...restOf(before.implementer) },
+    reviewer: { ...typed.reviewer, ...restOf(before.reviewer) },
     profiles: typed.profiles.map((profile) => ({ ...profile, implementer: seen(profile, 'implementer'), reviewer: seen(profile, 'reviewer') })),
     base: typed.base.kind === 'branch' && before.base.kind === 'branch' ? { ...before.base, branch: typed.base.branch } : typed.base,
   };

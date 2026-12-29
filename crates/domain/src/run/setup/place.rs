@@ -50,7 +50,7 @@ impl AgentField {
 
 /// A field of a wanted setup, by the names that lead to it with dots between them, such as
 /// `profiles.0.reviewer.model` for the first profile of the list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct SetupPlace(String);
 

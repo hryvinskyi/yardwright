@@ -63,7 +63,7 @@ pub use settings::{
     PipelineChoice, Pipelines, PullRequestSettings, RunFile, RunSettings, SettingsError,
     ToolsError, ViewCommand, WorktreeMode,
 };
-pub use setup::{Catalogue, SetupFile};
+pub use setup::{Catalogue, MachineProgram, SetupFile};
 pub use trees::{
     Closed, CopyError, NotBeside, NotCopied, Remotes, Saved, Standing, TreeError, Trees, Unfit,
     branch_at, remakes_merges,

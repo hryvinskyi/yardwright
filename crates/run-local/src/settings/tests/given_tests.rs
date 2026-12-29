@@ -1,6 +1,7 @@
 use yw_domain::run::setup::RunRole;
 use yw_domain::run::tools::{
-    AgentVariable, ServerAddress, ServerIs, ServerProgram, ToolServer, ToolServerName, bounds,
+    AgentPlace, AgentVariable, AgentVariables, ServerAddress, ServerIs, ServerProgram, ToolServer,
+    ToolServerName, bounds,
 };
 
 use super::*;
@@ -98,6 +99,49 @@ reviewer = "beta"
     }
     assert_eq!(log_level(&file, Some("other"), RunRole::Implementer), None);
     assert!(!format!("{file:?}").contains("5417"), "{file:?}");
+}
+
+/// What a run holds is asked by its profile and the role, whichever table the agent is named in.
+#[test]
+fn every_role_of_a_run_has_its_variables_by_name_also_one_that_its_profile_leaves() {
+    let file = RunFile::parse(&format!(
+        "[run.implementer_profile]\nenvironment = {{ LOG_LEVEL = \"debug\" }}\n[run.profiles.night.implementer_profile]\nenvironment = {{ REGION = \"eu\" }}\n[run.profiles.second]\nreviewer = \"beta\"\n{CHECK}"
+    ))
+    .unwrap();
+    let of = |profile: Option<&str>, role, names: &[&str]| {
+        let profile = profile.map(|name| name.parse().unwrap());
+        let names = names.iter().map(|name| name.parse().unwrap()).collect();
+        (AgentPlace { profile, role }, names)
+    };
+    let expected = AgentVariables::from([
+        of(None, RunRole::Implementer, &["LOG_LEVEL"]),
+        of(None, RunRole::Reviewer, &[]),
+        of(Some("night"), RunRole::Implementer, &["REGION"]),
+        of(Some("night"), RunRole::Reviewer, &[]),
+        of(Some("second"), RunRole::Implementer, &["LOG_LEVEL"]),
+        of(Some("second"), RunRole::Reviewer, &[]),
+    ]);
+    assert_eq!(file.variables(), expected);
+}
+
+#[test]
+fn a_run_holds_the_variables_of_the_agents_that_work_in_it() {
+    let file = RunFile::parse(&format!(
+        "[run.reviewer_profile]\nenvironment = {{ LOG_LEVEL = \"debug\" }}\n[run.profiles.night.implementer_profile]\nenvironment = {{ REGION = \"eu\" }}\n{CHECK}"
+    ))
+    .unwrap();
+    let night: ProfileName = "night".parse().unwrap();
+    let settings = file.with(&night).unwrap();
+    let held = |is_reviewed: bool| {
+        let held = settings.variables(is_reviewed).into_iter();
+        held.filter(|(_, names)| !names.is_empty())
+            .map(|(agent, names)| (agent.profile, agent.role, names.len()))
+            .collect::<Vec<_>>()
+    };
+    let does = (Some(night.clone()), RunRole::Implementer, 1);
+    let reviews = (Some(night), RunRole::Reviewer, 1);
+    assert_eq!(held(true), [does.clone(), reviews]);
+    assert_eq!(held(false), [does]);
 }
 
 #[test]

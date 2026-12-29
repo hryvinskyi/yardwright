@@ -58,7 +58,7 @@ pub(super) fn digest(file: &RunFile, setup: &RunSetup) -> Result<SetupDigest, Se
 
 fn agent(program: Option<&str>, options: &AgentProfile, catalogue: &Catalogue) -> SetAgent {
     let program = program.map_or(SetProgram::Any, |name| {
-        let mut offered = catalogue.programs.iter().map(|program| &program.id);
+        let mut offered = catalogue.offered().map(|program| &program.id);
         let known = offered.find(|id| id.as_str() == name);
         known.map_or(SetProgram::Unknown, |id| SetProgram::Named(id.clone()))
     });
@@ -68,6 +68,8 @@ fn agent(program: Option<&str>, options: &AgentProfile, catalogue: &Catalogue) -
         model: word(&options.model),
         effort: word(&options.reasoning_effort),
         is_timed: options.timeout.is_some(),
+        has_variables: !options.environment.is_empty(),
+        has_tool_servers: !options.tool_servers.is_empty(),
     }
 }
 

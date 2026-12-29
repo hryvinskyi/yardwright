@@ -3,19 +3,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { parseSetupAnswer } from '../src/machine-setup.js';
-import { agent, parsed, stands } from './machine-setup-sample.js';
+import { NOTHING_MORE, agent, parsed, stands } from './machine-setup-sample.js';
 
 test('what a machine tells of how its runs work is read, and what of it can be chosen', () => {
   const read = parsed({ stands: stands() });
-  const none = { program: '', model: '', effort: '', isTimed: false };
+  const none = { program: '', model: '', effort: '', ...NOTHING_MORE };
   assert.deepEqual(read, {
     kind: 'stands',
     standing: {
       setup: {
-        implementer: { program: 'alpha', model: 'alpha-large', effort: 'high', isTimed: false },
+        implementer: { ...none, program: 'alpha', model: 'alpha-large', effort: 'high' },
         reviewer: none,
         profiles: [
-          { name: 'careful', implementer: null, reviewer: { program: 'beta', model: '', effort: 'high', isTimed: true } },
+          { name: 'careful', implementer: null, reviewer: { ...none, program: 'beta', effort: 'high', isTimed: true } },
           { name: 'other', implementer: { ...none, program: '?', model: 'gamma-1' }, reviewer: null },
         ],
         pipeline: 'feature',
@@ -37,6 +37,13 @@ test('what a machine tells of how its runs work is read, and what of it can be c
       made: [],
     },
   });
+});
+
+test('an agent has variables and tool servers where the machine says so, and an older yw says it of none', () => {
+  const read = parsed({ stands: stands({ implementer: agent({ has_variables: true }), reviewer: agent({ has_tool_servers: true }), profiles: { careful: { implementer: agent(), reviewer: null } } }) });
+  assert.ok(read.kind === 'stands');
+  const { implementer, reviewer, profiles } = read.standing.setup;
+  assert.deepEqual([implementer, reviewer, profiles[0]?.implementer].map((one) => [one?.hasVariables, one?.hasServers]), [[true, false], [false, true], [false, false]]);
 });
 
 test('each other answer of a machine is told apart, and none while there is none', () => {

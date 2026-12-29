@@ -21,7 +21,13 @@ export const UNKNOWN_PROGRAM = '?';
  * @typedef {{ program: string, model: string, effort: string }} SetAgent
  */
 
-/** An agent of the file. `isTimed`: the file bounds its time too. @typedef {SetAgent & { isTimed: boolean }} FileAgent */
+/**
+ * What the file says of an agent beside its words, which this form does not change: whether it bounds its
+ * time, and whether it gives it environment variables and tool servers.
+ * @typedef {{ isTimed: boolean, hasVariables: boolean, hasServers: boolean }} AgentRest
+ */
+
+/** An agent of the file. @typedef {SetAgent & AgentRest} FileAgent */
 
 /** Which agents a profile names; `null` for one that stays as it is without the profile. @typedef {{ name: string, implementer: FileAgent | null, reviewer: FileAgent | null }} FileProfile */
 
@@ -90,6 +96,9 @@ export const UNKNOWN_PROGRAM = '?';
 /** A word the machine leaves out where it has none. @type {ParseText} */
 const word = (value, path) => nullable(text)(value, path) ?? '';
 
+/** A fact the machine leaves out where it is not so. @type {import('./shape.js').Parse<boolean>} */
+const fact = (value, path) => nullable(flag)(value, path) ?? false;
+
 /** @type {import('./shape.js').Parse<FileAgent>} */
 const agent = (value, path) => {
   const raw = record(value, path);
@@ -98,6 +107,8 @@ const agent = (value, path) => {
     model: word(raw.model, `${path}.model`),
     effort: word(raw.effort, `${path}.effort`),
     isTimed: flag(raw.is_timed, `${path}.is_timed`),
+    hasVariables: fact(raw.has_variables, `${path}.has_variables`),
+    hasServers: fact(raw.has_tool_servers, `${path}.has_tool_servers`),
   };
 };
 

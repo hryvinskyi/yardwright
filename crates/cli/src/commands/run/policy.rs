@@ -39,7 +39,7 @@ pub(super) fn is_base_chosen(record: &Record) -> bool {
 }
 
 /// Whether another agent judges the work of the run, as the pipeline it began with says.
-pub(super) fn is_reviewed(record: &Record) -> bool {
+pub(in super::super) fn is_reviewed(record: &Record) -> bool {
     record.progress.run.pipeline().has_review()
 }
 

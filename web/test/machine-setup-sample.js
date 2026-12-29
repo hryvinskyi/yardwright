@@ -5,6 +5,9 @@ import { parseSetupAnswer } from '../src/machine-setup.js';
 
 export const LISTENER = 'a11ce000a11ce000a11ce000a11ce000';
 
+/** What the page reads of an agent that the machine tells no more of than its words. */
+export const NOTHING_MORE = Object.freeze({ isTimed: false, hasVariables: false, hasServers: false });
+
 /** An agent as the machine tells it. @param {object} [over] */
 export const agent = (over = {}) => ({ program: 'any', model: null, effort: null, is_timed: false, ...over });
 
