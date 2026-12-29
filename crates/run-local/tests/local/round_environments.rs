@@ -1,6 +1,7 @@
 //! Which commands of a run get what a person gives its agents.
 
 use yw_domain::run::setup::RunRole;
+use yw_domain::run::tools::{ServerIs, ServerProgram, ToolServer};
 use yw_run::Does;
 
 use super::round_steps::{pipeline, required, work};
@@ -57,4 +58,22 @@ fn what_an_agent_is_given_reaches_its_work_and_its_answers_and_no_other_command(
     assert_eq!(of(&factory.implementer, 2), has("implement", "profile"));
     assert_eq!(of(&factory.reviewer, 1), has("review", "terminal"));
     assert_eq!(read(&seen), "preparation terminal\ncheck terminal\n");
+}
+
+#[test]
+fn a_tool_server_that_only_the_tree_could_have_is_not_started() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 0);
+    factory.terminal = vec![("PATH", "./bin:/usr/bin:/bin")];
+    let program = ServerProgram::parse("tracker-tools".to_owned(), Vec::new());
+    let servers = &mut factory.settings.implementer_profile.tool_servers;
+    servers.push(ToolServer {
+        name: "tracker".parse().unwrap(),
+        is: ServerIs::Program(program.unwrap()),
+    });
+    let progress = factory.work();
+    let State::Failed(Failure::Broken(why)) = progress.run.state() else {
+        panic!("{:?}", progress.run.state());
+    };
+    assert!(why.contains("tracker") && why.contains("PATH"), "{why}");
+    assert_eq!(factory.implementer.calls(), 0);
 }

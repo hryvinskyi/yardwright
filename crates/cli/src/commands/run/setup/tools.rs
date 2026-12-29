@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use yw_domain::item::SendingKey;
 use yw_domain::run::tools::{
-    StandingTools, ToolsAnswer, ToolsChange, ToolsClosed, ToolsDigest, ToolsDraft,
-    ToolsFieldRefused, ToolsRefusal, VariablesChange,
+    GivenChange, StandingTools, ToolsAnswer, ToolsChange, ToolsClosed, ToolsDigest, ToolsDraft,
+    ToolsFieldRefused, ToolsRefusal,
 };
 use yw_run::RunKey;
 use yw_run_local::{Catalogue, ChangeRefused, RunFile, ToolsFile, ToolsUnread};
@@ -17,7 +17,7 @@ use super::made::Made;
 use super::{Setups, Unread};
 
 /// What becomes of the runs in the way of a change of what agents are given.
-const PRICE: &str = "one that is led by a yw which cannot read the file as it is now ends and publishes nothing, with its work on its branch. Any other that is at work goes on with what it began with, and one that was interrupted or waits goes on once the variable is back.";
+const PRICE: &str = "one that is led by a yw which cannot read the file as it is now ends and publishes nothing, with its work on its branch. Any other that is at work goes on with what it began with, and one that was interrupted or waits goes on once the server is back, or the variable, with a value where a header is sent with it.";
 
 /// What agents are given as it was read.
 struct Found {
@@ -124,9 +124,9 @@ impl Setups {
             return Ok(stands(found).into());
         }
         let change = ToolsChange {
-            variables: VariablesChange {
-                before: file.variables().clone(),
-                after: next.variables().clone(),
+            given: GivenChange {
+                before: file.gives().clone(),
+                after: next.gives().clone(),
             },
             has_first_key: file.lacks_keys_of(&next),
         };

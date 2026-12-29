@@ -44,7 +44,7 @@ import { Part } from './settings-part.js';
  *   open: (desks: Desks, machine: Machine) => Promise<void>,
  *   unsay: (desks: Desks, listener: string) => void,
  *   isSaved: (desks: Desks, listener: string) => boolean,
- *   draw: (desks: Desks, listener: string) => import('./preact.js').ComponentChildren,
+ *   draw: (desks: Desks, machine: Machine) => import('./preact.js').ComponentChildren,
  * }} Form
  */
 
@@ -66,8 +66,9 @@ import { Part } from './settings-part.js';
  * @param {Pick<Form, 'button' | 'does' | 'saved' | 'isSealed'> & {
  *   id: string,
  *   deskIn: (desks: Desks) => D,
- *   view: (props: { key: string, id: string, listener: string, card: C, desk: D }) => import('./preact.js').ComponentChildren,
- * }} props `id` is what the ids of its elements begin with
+ *   view: (props: { key: string, id: string, listener: string, card: C, desk: D }, offered: readonly FormName[]) => import('./preact.js').ComponentChildren,
+ * }} props `id` is what the ids of its elements begin with, and `offered` are the forms that the machine can be
+ *   changed with
  * @returns {Form}
  */
 const form = ({ id, deskIn, view, ...words }) => {
@@ -80,9 +81,10 @@ const form = ({ id, deskIn, view, ...words }) => {
     open: (desks, machine) => deskIn(desks).open(machine),
     unsay: (desks, listener) => deskIn(desks).unsay(listener),
     isSaved: (desks, listener) => deskIn(desks).isSaved(listener),
-    draw: (desks, listener) => {
+    draw: (desks, machine) => {
+      const { listener } = machine;
       const card = cardOf(desks, listener);
-      return card === null ? null : view({ key: id, id: `${id}-${listener}`, listener, card, desk: deskIn(desks) });
+      return card === null ? null : view({ key: id, id: `${id}-${listener}`, listener, card, desk: deskIn(desks) }, offeredBy(machine));
     },
   });
 };
@@ -90,7 +92,7 @@ const form = ({ id, deskIn, view, ...words }) => {
 /** The forms, in the order of their buttons. @type {Readonly<Record<FormName, Form>>} */
 const FORMS = Object.freeze({
   setups: form({
-    id: 'setup', button: 'Change…', does: 'Change how runs work', saved: 'Saved. The runs that begin next work so.', isSealed: false, deskIn: ({ setups }) => setups, view: (props) => h(MachineSetup, props),
+    id: 'setup', button: 'Change…', does: 'Change how runs work', saved: 'Saved. The runs that begin next work so.', isSealed: false, deskIn: ({ setups }) => setups, view: (props, offered) => h(MachineSetup, { ...props, hasTools: offered.includes('tools') }),
   }),
   commands: form({
     id: 'commands', button: 'Commands…', does: 'Change the commands', saved: 'Saved. The runs that begin next use these commands.', isSealed: true, deskIn: ({ commands }) => commands, view: (props) => h(MachineCommands, props),
@@ -104,6 +106,9 @@ const FORMS = Object.freeze({
 });
 
 const NAMES = /** @type {readonly FormName[]} */ (Object.keys(FORMS));
+
+/** The forms that a machine can be changed with. @param {Machine} machine */
+const offeredBy = ({ takesCommands }) => NAMES.filter((name) => takesCommands || !FORMS[name].isSealed);
 
 /** How many more runs a machine takes. @param {number} room */
 const roomWords = (room) => (room === 0 ? 'Takes no more runs now' : `Takes ${room} more ${room === 1 ? 'run' : 'runs'} now`);
@@ -129,7 +134,7 @@ const Changing = ({ machine, desks, openers }) => {
     FORMS[name].open(desks, machine).catch((error) => console.error('yw: a machine could not be asked what can be changed there', error));
   };
   return [
-    h('div', { class: 'acts', key: 'acts' }, NAMES.filter((name) => takesCommands || !FORMS[name].isSealed).map((name) => h('button', {
+    h('div', { class: 'acts', key: 'acts' }, offeredBy(machine).map((name) => h('button', {
       key: name,
       type: 'button',
       class: 'btn btn--small',
@@ -180,7 +185,7 @@ function MachineCard({ machine, listens, desks }) {
       h('dd', {}, pairWords(pair).map((line) => h('p', { key: line }, line))),
     ))),
     h('p', { class: 'setup__saved', role: 'status' }, savedWords(desks, listener)),
-    NAMES.map((name) => FORMS[name].draw(desks, listener)),
+    NAMES.map((name) => FORMS[name].draw(desks, machine)),
     open !== null || stands === null ? null : h(PoolStands, { key: 'stands', pool: stands }),
     open === null ? h(Changing, { key: 'changing', machine, desks, openers }) : null,
   );

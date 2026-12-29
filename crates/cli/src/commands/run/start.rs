@@ -1,7 +1,6 @@
 //! Starting a run of an item.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::sync::Arc;
 
 use rand::RngExt as _;
@@ -12,11 +11,12 @@ use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::{Run, RunKey};
+use yw_run_local::AgentEnvironments;
 
 use super::super::item_files;
 use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
-use super::super::journal::record::{LinkedClaim, Policy};
+use super::super::journal::record::LinkedClaim;
 use super::super::order::{Carrying, Refusal, may_begin, may_begin_beside, places};
 use super::super::settings::path_of_settings;
 use super::super::setup::SettingsTurn;
@@ -78,7 +78,6 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     let Means {
         checkout,
         settings,
-        environments,
         destination,
         follows,
     } = Means::here(ctx, base.as_ref(), profile.as_ref(), pipeline.as_ref())?;
@@ -182,7 +181,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         destination,
     };
     let journal = Journal::of(connection.state.runs(), &key, principal(ctx));
-    let turn = turn_to_begin(&initial.checkout, &initial.policy).await?;
+    let (turn, environments) = turn_to_begin(&initial, ctx).await?;
     let driving = lock_run(&connection, &journal, &key).await?;
     let record = initial
         .persist(|record| journal.write(record))
@@ -225,13 +224,17 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     Ok(())
 }
 
-/// The turn at the run settings of `checkout`, which still say what a run by `policy` is held to; none
-/// where no process of this user can change them. A run that is written down while it is had is found by
-/// whoever changes them next.
+/// The turn at the run settings of the checkout of the `initial` run, which still say what it is held to,
+/// and what the variables of its agents hold by them. There is no turn where no process of this user can
+/// change them. A run that is written down while it is had is found by whoever changes them next.
 ///
 /// # Errors
 /// A [`Failure`] when the settings changed, or another process has the turn for too long.
-async fn turn_to_begin(checkout: &Path, policy: &Policy) -> Result<Option<SettingsTurn>, Failure> {
+async fn turn_to_begin(
+    initial: &InitialRun,
+    ctx: &Context,
+) -> Result<(Option<SettingsTurn>, AgentEnvironments), Failure> {
+    let checkout = &initial.checkout;
     let no_turn = |why: &str| {
         let why = format!("The run did not begin: {why}.");
         Failure::refused("run_settings_turn", why)
@@ -246,8 +249,9 @@ async fn turn_to_begin(checkout: &Path, policy: &Policy) -> Result<Option<Settin
         no_turn("the wait for its turn at the run settings was cut short")
     })?;
     let turn = turn.map_err(|error| no_turn(&error.to_string()))?;
-    verify_unchanged(checkout, policy)?;
-    Ok(turn)
+    let reviewed = initial.run.pipeline().has_review();
+    let environments = verify_unchanged(checkout, &initial.policy, reviewed, ctx)?;
+    Ok((turn, environments))
 }
 
 /// The key of a run that begins.

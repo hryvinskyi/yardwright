@@ -19,12 +19,12 @@ use yw_domain::run::setup::{
     OfferedProgram, OwnTemplate, RunRole, RunSetup, SetAgent, SetBase, SetProgram, SetupDigest,
     WantedAgent, WantedRole, WantedSetup,
 };
-use yw_domain::run::tools::{AgentPlace, AgentVariables};
+use yw_domain::run::tools::{AgentPlace, FileGives};
 use yw_run::Takes;
 use yw_settings_text::edited;
 
 use crate::run_text::ChangeRefused;
-use crate::settings::{Roles, RunFile, SettingsError};
+use crate::settings::{FileText, Roles, RunFile, SettingsError};
 use crate::trees::Remotes;
 use works::{Crew, HandedOn};
 
@@ -93,11 +93,11 @@ pub(crate) fn programs_of<'c>(
 /// The setup of a machine with the texts it stands in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupFile {
-    text: String,
+    text: FileText,
     base: String,
     setup: RunSetup,
     roles: BTreeMap<ProfileName, Roles>,
-    variables: AgentVariables,
+    gives: FileGives,
     digest: SetupDigest,
 }
 
@@ -115,18 +115,18 @@ impl SetupFile {
         let setup = reading::setup(&file, own_template, catalogue);
         let digest = reading::digest(&file, &setup)?;
         Ok(Self {
-            text,
+            text: text.into(),
             base: file.settings.base.clone(),
             setup,
             roles: file.roles().clone(),
-            variables: file.variables(),
+            gives: file.gives(),
             digest,
         })
     }
 
     /// The text of the run settings.
     pub fn text(&self) -> &str {
-        &self.text
+        self.text.as_str()
     }
 
     /// What the work begins from, as the file names it.
@@ -144,9 +144,9 @@ impl SetupFile {
         self.roles == other.roles
     }
 
-    /// The variables of the agents of every run that can begin by it: see [`RunFile::variables`].
-    pub const fn variables(&self) -> &AgentVariables {
-        &self.variables
+    /// What it has for the agents of runs that go on by it.
+    pub const fn gives(&self) -> &FileGives {
+        &self.gives
     }
 
     /// What tells whether it is still this one.
@@ -170,7 +170,7 @@ impl SetupFile {
         }
         let base = checking::check(&self.setup, wanted, catalogue)?;
         let handed = HandedOn::by(&self.setup, wanted, catalogue);
-        let text = edited(&self.text, |document| {
+        let text = edited(self.text(), |document| {
             editing::edit(document, &self.setup, wanted, base.as_deref(), &handed)
         })
         .map_err(ChangeRefused::of_text)?;
@@ -184,7 +184,7 @@ impl SetupFile {
         }
         let is_whole = says(&next.setup, wanted)
             && kept(&self.setup, &next.setup, wanted)
-            && rest::is_kept(&self.text, &next.text, wanted, &handed);
+            && rest::is_kept(self.text(), next.text(), wanted, &handed);
         is_whole.then_some(next).ok_or(ChangeRefused::Unsafe)
     }
 }

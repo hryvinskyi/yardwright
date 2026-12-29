@@ -1,0 +1,49 @@
+//! What the terminal says to a person whose run waits for them.
+
+use yw_domain::run::step::StepText;
+use yw_run::{Run, State};
+
+use super::super::super::journal::record::Record;
+
+/// What the terminal says of a run that waits for its person: what it asks and the commands that answer
+/// it, once that is on the item, and how it gets there before. None for a run that asks nothing.
+pub(in crate::commands::run) fn what_is_asked(record: &Record) -> Option<String> {
+    let run = &record.progress.run;
+    let State::WaitingForAnswer(questions) = run.state() else {
+        return None;
+    };
+    if !record.told {
+        let missing = record.unnoted_answer().map_or("question", |_| "answer");
+        return Some(format!(
+            "The server has not confirmed that the {missing} is on the item, so nothing is asked of you yet. yw run resume {} puts it there and asks you.\n",
+            run.key()
+        ));
+    }
+    let approval = run.waits_for_approval().then_some(record);
+    let beside = approval.and_then(said_beside).unwrap_or_default();
+    Some(format!("{beside}{questions}{}\n", how_to_answer(run)))
+}
+
+/// The line that says what the agent told its person alone beside its answer; none when it told them
+/// nothing.
+pub(in crate::commands::run) fn said_beside(record: &Record) -> Option<String> {
+    let reply = StepText::said(&record.progress.reply)?;
+    Some(format!("Its agent answered: {}\n", reply.start()))
+}
+
+/// The commands that answer what `run` asks.
+fn how_to_answer(run: &Run) -> String {
+    let key = run.key();
+    if run.waits_for_approval() {
+        return format!(
+            "Approve it with yw run answer {key} Approve, or say what to change with yw run answer {key} \"<your changes>\", or stop the run with yw run stop {key}."
+        );
+    }
+    format!(
+        "Answer with yw run answer {key} \"<your answer>\", or stop the run with yw run stop {key}."
+    )
+}
+
+#[cfg(test)]
+#[path = "wording_tests.rs"]
+mod tests;

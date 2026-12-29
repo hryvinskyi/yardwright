@@ -6,6 +6,7 @@
 //! is about no row, and stays where it is when the rows change their places.
 
 use std::collections::BTreeSet;
+use std::mem;
 
 use toml_edit::{Array, Value};
 
@@ -117,7 +118,7 @@ impl Parts {
         match parts.rows.last_mut() {
             None => parts.opening.clone_from(&parts.closing.beside),
             Some(row) if parts.closing.above.is_some() => {
-                row.beside = remark(std::mem::take(&mut parts.closing.beside));
+                row.beside = remark(mem::take(&mut parts.closing.beside));
             }
             // It is the space before the bracket.
             Some(_) => {}
@@ -149,7 +150,7 @@ pub(super) fn arrange(
     let mut heads = Vec::with_capacity(parts.rows.len());
     let mut had = Vec::with_capacity(parts.rows.len());
     for mut row in parts.rows {
-        heads.push(std::mem::take(&mut row.head));
+        heads.push(mem::take(&mut row.head));
         had.push(Some(row));
     }
     let mut heads = heads.into_iter();

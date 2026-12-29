@@ -8,6 +8,7 @@ mod lists;
 mod names;
 
 use std::collections::BTreeMap;
+use std::mem;
 
 use toml_edit::{
     Array, ArrayOfTables, Document, DocumentMut, InlineTable, Item, Key, RawString, Table, Value,
@@ -214,7 +215,7 @@ fn put_tables<T>(
     rows: &[WantedRow<T>],
     mut say: impl FnMut(usize, Place<'_>, &T) -> Option<()>,
 ) -> Option<Vec<usize>> {
-    let mut had: Vec<Option<Table>> = std::mem::take(list).into_iter().map(Some).collect();
+    let mut had: Vec<Option<Table>> = mem::take(list).into_iter().map(Some).collect();
     let stood: Vec<_> = had.iter().flatten().map(Table::position).collect();
     let was: Vec<_> = rows.iter().map(|row| row.was).collect();
     let places = places(&was);

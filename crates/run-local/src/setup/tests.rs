@@ -408,6 +408,8 @@ fn an_agent_with_variables_or_tool_servers_is_given_no_program_that_does_not_tak
     let refused = on(&usual, &usual_delta).unwrap_err().to_string();
     assert!(refused.contains("delta"), "{refused}");
     assert!(!refused.contains("LOG_LEVEL"), "{refused}");
+    // A machine that takes no commands from the browser has no form for them.
+    assert!(refused.contains(".git/yw/run.toml"), "{refused}");
 }
 
 /// The reviewer works in another program than the implementer wherever another is installed.
@@ -502,15 +504,23 @@ fn a_page_is_told_which_agents_have_variables_and_tool_servers_and_the_name_of_n
     }
 }
 
+/// The digest travels openly, and a name or an address could be guessed from it.
 #[test]
-fn the_digest_tells_which_variables_an_agent_has_and_not_what_they_hold() {
-    let has = |variable: &str| {
-        let given = format!("[run.implementer_profile]\nenvironment = {{ {variable} }}\n");
-        read(&format!("{given}{CHECK}")).digest().clone()
+fn the_digest_tells_the_limit_of_an_agent_and_not_what_it_is_given() {
+    let digest = |agent: &str, timeout: &str, variable: &str, address: &str| {
+        let text = format!(
+            "[[run.tool_servers]]\nname = \"docs\"\nurl = \"https://{address}.example.com/mcp\"\n\
+             [{agent}.implementer_profile]\ntimeout = \"{timeout}\"\ntool_servers = [\"docs\"]\n\
+             environment = {{ {variable} = \"debug\" }}\n{CHECK}"
+        );
+        read(&text).digest().clone()
     };
-    let debug = has("LOG_LEVEL = \"debug\"");
-    assert_eq!(has("LOG_LEVEL = \"trace\""), debug);
-    assert_ne!(has("LOG_FORMAT = \"debug\""), debug);
+    for agent in ["run", "run.profiles.quick"] {
+        let is = digest(agent, "10m", "LOG_LEVEL", "docs");
+        assert_eq!(digest(agent, "10m", "LOG_FORMAT", "docs"), is, "{agent}");
+        assert_eq!(digest(agent, "10m", "LOG_LEVEL", "manuals"), is, "{agent}");
+        assert_ne!(digest(agent, "60m", "LOG_LEVEL", "docs"), is, "{agent}");
+    }
 }
 
 #[test]

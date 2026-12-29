@@ -32,8 +32,11 @@ export const agentSaid = (agent, programs) => {
   return said.length === 0 ? 'nothing named' : said.join(' · ');
 };
 
-/** The form that sets what agents are given beside their work, as its button is called. */
-const TOOLS = '“Agent tools…”';
+/**
+ * Where it is set what the agents of a machine are given beside their work.
+ * @param {boolean} hasTools whether the page has a form for that: its button is named then, and else the file
+ */
+const toolsAt = (hasTools) => (hasTools ? '“Agent tools…”' : '.git/yw/run.toml on that machine');
 
 /** What agents are given beside their work, as far as one of these has it; `null` for nothing. @param {readonly Pick<AgentRest, 'hasVariables' | 'hasServers'>[]} agents */
 function givenTo(agents) {
@@ -43,10 +46,10 @@ function givenTo(agents) {
   return given.length === 0 ? null : given.join(' and ');
 }
 
-/** That an agent of the file keeps what it is given beside its work; `null` where that is nothing. @param {FileAgent} agent */
-export const staySaid = (agent) => {
+/** That an agent of the file keeps what it is given beside its work; `null` where that is nothing. @param {FileAgent} agent @param {boolean} hasTools */
+export const staySaid = (agent, hasTools) => {
   const given = givenTo([agent]);
-  return given === null ? null : `Its ${given} are set in ${TOOLS} and stay.`;
+  return given === null ? null : `Its ${given} are set in ${toolsAt(hasTools)} and stay.`;
 };
 
 /**
@@ -55,43 +58,46 @@ export const staySaid = (agent) => {
  * @param {TypedProfile} profile
  * @param {Role} role
  * @param {Setup} setup
+ * @param {boolean} hasTools
  */
-export function toolsSaid(profile, role, setup) {
+export function toolsSaid(profile, role, setup, hasTools) {
   if (profile[role] === null) {
     const set = inFile(profile, role, setup);
     const lost = givenTo(set === null ? [] : [set]);
-    return lost === null ? null : `The ${lost} that ${TOOLS} sets for it here are not kept.`;
+    return lost === null ? null : `The ${lost} that ${toolsAt(hasTools)} sets for it here are not kept.`;
   }
   const { whose, agent } = originOfRest(profile, role, setup);
   const given = givenTo([agent]);
   if (given === null || whose === 'its') {
-    return staySaid(agent);
+    return staySaid(agent, hasTools);
   }
-  return `It gets the ${given} that ${TOOLS} sets for the usual one, if its program takes them.`;
+  return `It gets the ${given} that ${toolsAt(hasTools)} sets for the usual one, if its program takes them.`;
 }
 
 /**
  * Which profiles of the file nothing is made of any more, so that what their agents are given goes with them.
  * @param {Pick<import('./machine-setup-form.js').Typed, 'profiles'>} typed
  * @param {Setup} setup
+ * @param {boolean} hasTools
  * @returns {readonly string[]}
  */
-export const goneSaid = ({ profiles }, setup) => setup.profiles.flatMap((there) => {
+export const goneSaid = ({ profiles }, setup, hasTools) => setup.profiles.flatMap((there) => {
   const given = givenTo(ROLES.flatMap((role) => there[role] ?? []));
   return given === null || profiles.some(({ was }) => was === there.name)
     ? []
-    : [`Saving deletes the profile ${there.name} with the ${given} that ${TOOLS} sets for it.`];
+    : [`Saving deletes the profile ${there.name} with the ${given} that ${toolsAt(hasTools)} sets for it.`];
 });
 
 /**
  * What the file sets for an agent and this form does not change, where it is otherwise for the one beside it.
  * @param {FileAgent} beside the agent as the person saw it, or the usual one where a profile leaves the role
  * @param {FileAgent | null} its
+ * @param {boolean} hasTools
  */
-const restSaid = (beside, its) => (its === null ? '' : [
+const restSaid = (beside, its, hasTools) => (its === null ? '' : [
   { was: beside.isTimed, is: its.isTimed, what: 'a time limit, which only the file sets' },
-  { was: beside.hasVariables, is: its.hasVariables, what: `variables, which ${TOOLS} sets` },
-  { was: beside.hasServers, is: its.hasServers, what: `tool servers, which ${TOOLS} sets` },
+  { was: beside.hasVariables, is: its.hasVariables, what: `variables, which ${toolsAt(hasTools)} sets` },
+  { was: beside.hasServers, is: its.hasServers, what: `tool servers, which ${toolsAt(hasTools)} sets` },
 ].filter(({ was, is }) => was !== is).map(({ is, what }) => `, ${is ? 'with' : 'without'} ${what}`).join(''));
 
 /** What the file says of the base, and where that lies if the person saw it elsewhere. @param {Base} mine @param {Base} its */
@@ -110,11 +116,12 @@ function baseSaid(mine, its) {
  * What the file says now where the person typed something else, by the place it is said at; nothing
  * while the file is the one they began with.
  * @param {import('./machine-setup-form.js').SetupForm} form
+ * @param {boolean} hasTools whether the page has a form for what the agents of that machine are given
  * @returns {ReadonlyMap<string, string>}
  */
-export function fileSays({ standing: { setup, programs, pipelines }, typed, hasMoved }) {
+export function fileSays({ standing: { setup, programs, pipelines }, typed, hasMoved }, hasTools) {
   /** @param {string} place @param {Role} role @param {FileAgent | null} mine @param {FileAgent | null} its @returns {Beside} */
-  const agentBeside = (place, role, mine, its) => [place, mine, its, `${agentSaid(its, programs)}${restSaid(mine ?? setup[role], its)}`];
+  const agentBeside = (place, role, mine, its) => [place, mine, its, `${agentSaid(its, programs)}${restSaid(mine ?? setup[role], its, hasTools)}`];
   /** @type {Beside[]} */
   const places = [
     ...ROLES.map((role) => agentBeside(role, role, typed[role], setup[role])),

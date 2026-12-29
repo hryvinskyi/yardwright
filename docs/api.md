@@ -1890,13 +1890,14 @@ variables, and `has_tool_servers` that it gives it tool servers; each is left ou
 told [under the seal](#sealed-asks) alone. `pipeline` is `null` when what the file says of pipelines cannot be used.
 `base` is `{ "remote": … }`, `{ "local": "main" }` for a branch of the checkout itself, or `"in_file"` for anything
 else. `own_template` is `"absent"`, `{ "text": … }` or `"in_file"` (a file is there that is not read). `digest` is a
-SHA-256 of the setup and of what the file says of its agents, 64 lowercase hexadecimal digits: it also changes with
-their time limits, the names of their variables, their tool servers, and a program told as `"unknown"`, but not with
-what a variable holds. `is_explicit` of a program is `true` when a run works in it only where it is named, and `false`
-when the machine can choose it for an agent that names none. `described` names the runs that wait with an open pull
-request which has a description. They do not go on while `describe` is off. `made` lists the `key` of each of the last
-16 changes that the machine made, the newest at the end. A page that got no answer to its change learns from it whether
-that one was made: the setup does not tell, as it does not show what a profile was made of.
+SHA-256, 64 lowercase hexadecimal digits, of the setup, the time limits of its agents and the programs told as
+`"unknown"`. Of the variables and the tool servers it tells no more than `has_variables` and `has_tool_servers` do: it
+stays the same when another variable or another tool server takes the place of one. `is_explicit` of a program is `true`
+when a run works in it only where it is named, and `false` when the machine can choose it for an agent that names none.
+`described` names the runs that wait with an open pull request which has a description. They do not go on while
+`describe` is off. `made` lists the `key` of each of the last 16 changes that the machine made, the newest at the end. A
+page that got no answer to its change learns from it whether that one was made: the setup does not tell, as it does not
+show what a profile was made of.
 
 `closed` says that there is nothing to show or change: `"no_file"`, or `"unusable"` when `run.toml` cannot be used.
 `refused` says why nothing was changed, and answers a `change` alone:
@@ -2086,7 +2087,7 @@ or `"unusable"`, which also means that all of it is longer than 64 KiB. `refused
 |---|---|
 | `{ "changed": … }` | It is not what `seen` tells any more. Holds what `stands` holds. |
 | `{ "field": { "place": { "part": "servers", "row": 1, "field": "header", "item": 0 }, "why": "twice" } }` | This cannot be so. `part` is `servers`, `agents` or `form`, which is all of it. `row` counts from 0 in the part as it is wanted. `field` is `was`, `name`, `command`, `argument`, `url`, `header` or `header_variable` of a server, and `was`, `variable`, `value` or `server` of an agent. `item` counts from 0 the argument, header, variable or server of that row. What is left out means the whole. |
-| `{ "runs_at_work": { "runs": [{ "run": "r-000000000001", "why": "holds_variable" }] } }` | The change is in the way of these runs, and `despite` did not name them all. The list holds every run in the way, the named ones too. `why` is `holds_variable` (an agent of the run began with a variable that the change takes away) or `led_by_an_older_yw` (its yw knows neither variables nor tool servers of agents). |
+| `{ "runs_at_work": { "runs": [{ "run": "r-000000000001", "why": "holds_variable" }] } }` | The change is in the way of these runs, and `despite` did not name them all. The list holds every run in the way, the named ones too. `why` is `holds_variable` (an agent of the run began with a variable that the change takes away, or that the change empties while the run sends it in a header), `holds_server` (it began with a tool server that it sends a header to, and the change takes that server away or changes its address or its headers) or `led_by_an_older_yw` (its yw knows neither variables nor tool servers of agents). |
 | `"linked"` | A file to write is a link. |
 | `"not_written"` | The file could not be written. |
 

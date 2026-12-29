@@ -82,7 +82,7 @@ const AgentFields = ({ filling, place, agent, none, usual, limit, tools, type })
 
 /** One of the two usual agents. @param {{ filling: Filling, role: Role }} props */
 const UsualAgent = ({ filling, role }) => {
-  const { form: { typed, standing }, type } = filling;
+  const { form: { typed, standing }, type, hasTools } = filling;
   return h(
     'div',
     { class: 'setup__role', role: 'group', 'aria-label': DOES[role], 'aria-describedby': told(filling, role)['aria-describedby'] },
@@ -93,7 +93,7 @@ const UsualAgent = ({ filling, role }) => {
       agent: typed[role],
       none: WORDS[role].usual,
       limit: standing.setup[role].isTimed ? 'its' : null,
-      tools: staySaid(standing.setup[role]),
+      tools: staySaid(standing.setup[role], hasTools),
       type: (agent) => type((now) => typedWith(now, { [role]: agent })),
     }),
   );
@@ -101,10 +101,10 @@ const UsualAgent = ({ filling, role }) => {
 
 /** What a profile gives a role. @param {{ filling: Filling, profile: TypedProfile, role: Role }} props */
 const ProfileRole = ({ filling, profile, role }) => {
-  const { form: { typed, standing: { setup } }, type } = filling;
+  const { form: { typed, standing: { setup } }, type, hasTools } = filling;
   const agent = profile[role];
   const place = `${profile.key}.${role}`;
-  const tools = toolsSaid(profile, role, setup);
+  const tools = toolsSaid(profile, role, setup, hasTools);
   return h(
     'div',
     { class: 'setup__role', role: 'group', 'aria-label': DOES[role] },
@@ -225,7 +225,7 @@ function ProfileList({ filling }) {
         filling.type((now) => withoutProfile(now, profile.key));
       },
     }))),
-    h('p', { class: 'form-stops', role: 'status' }, goneSaid(typed, setup).join(' ')),
+    h('p', { class: 'form-stops', role: 'status' }, goneSaid(typed, setup, filling.hasTools).join(' ')),
     h(Notes, { filling, place: 'profiles' }),
     h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn btn--small', ref: add, disabled: isFull, onClick: () => begin(withNewProfile(typed, setup)) }, 'Add a profile')),
     isFull ? h('p', { class: 'hint' }, `A machine names ${MOST} at most.`) : null,

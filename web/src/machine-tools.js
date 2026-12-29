@@ -61,9 +61,14 @@ const FAULTS = Object.freeze(/** @type {const} */ ([
  * @typedef {{ part: Part, row: number | null, field: Field | null, item: number | null }} Place
  */
 
-const WHYS = Object.freeze(/** @type {const} */ (['holds_variable', 'led_by_an_older_yw']));
+const WHYS = Object.freeze(/** @type {const} */ (['holds_variable', 'holds_server', 'led_by_an_older_yw']));
 
-/** Why a run would not end as it should after a change: it holds a variable that the change takes away, or an older yw leads it. @typedef {(typeof WHYS)[number]} WhyInTheWay */
+/**
+ * Why a run would not end as it should after a change: it holds a variable that the change takes away, or empties while
+ * a header is sent with it; it sends a header to a tool server whose address or headers the change takes away; or an
+ * older yw leads it.
+ * @typedef {(typeof WHYS)[number]} WhyInTheWay
+ */
 
 /** @typedef {{ run: string, why: WhyInTheWay }} RunInTheWay */
 

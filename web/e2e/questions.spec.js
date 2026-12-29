@@ -180,12 +180,16 @@ test('alerts require confirmed channels and each choice persists separately', as
     expect(expired.status()).toBe(403);
     await email.check();
     await page.getByRole('button', { name: 'Save email alerts' }).click();
+    // The page that comes after a save has the tick in its markup; one that was only clicked has not.
+    await expect(email).toHaveAttribute('checked');
     await expect(telegram).toBeChecked();
     await telegram.uncheck();
     await page.getByRole('button', { name: 'Save telegram alerts' }).click();
-    await page.reload();
     await expect(telegram).toHaveCount(0);
     await expect(email).toBeChecked();
+    await page.reload();
+    await expect(email).toBeChecked();
+    await expect(telegram).toHaveCount(0);
   } finally {
     await yw.stop();
   }

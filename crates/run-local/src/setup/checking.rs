@@ -222,7 +222,7 @@ fn goes_on_with(
     };
     let program = &after.offered.id;
     let why = format!(
-        "yw gives an agent in {program} no {what}, and this one has some: name another program, or take them out in “Agent tools…” first"
+        "yw gives an agent in {program} no {what}, and this one has some: name another program, or take them out first, in “Agent tools…” or in .git/yw/run.toml"
     );
     Err(FieldRefused::new(place, &why))
 }

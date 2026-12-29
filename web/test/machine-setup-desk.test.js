@@ -256,7 +256,7 @@ test('a change that somebody else made too is told as saved, unless what only th
       assert.equal(at.one.isSaved(LISTENER), true);
     } else {
       const { form, unsaved } = at.form();
-      assert.deepEqual([unsaved?.is, [...fileSays(form)]], [came, said]);
+      assert.deepEqual([unsaved?.is, [...fileSays(form, true)]], [came, said]);
     }
   }
 });

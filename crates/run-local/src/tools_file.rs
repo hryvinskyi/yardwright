@@ -8,7 +8,7 @@ mod editing;
 mod tests;
 
 use std::collections::BTreeMap;
-use std::fmt;
+use std::mem;
 
 use serde::Serialize;
 use thiserror::Error;
@@ -18,14 +18,14 @@ use yw_domain::run::agents::AgentProgramName;
 use yw_domain::run::commands::{StandingPart, WantedRow};
 use yw_domain::run::setup::RunRole;
 use yw_domain::run::tools::{
-    AgentPlace, AgentVariables, FormValue, ServerIs, ShownVariables, StandingAgent, StandingTools,
+    AgentPlace, FileGives, FormValue, ServerIs, ShownVariables, StandingAgent, StandingTools,
     ToolServer, ToolServerName, ToolServers, ToolsDigest, ToolsFault, ToolsFieldRefused, ToolsPart,
     WantedTools, WantedVariable, bounds,
 };
 use yw_settings_text::{edited, sha256_of};
 
 use crate::run_text::{ChangeRefused, Changed, Tables};
-use crate::settings::{AgentEnvironment, RunFile};
+use crate::settings::{AgentEnvironment, FileText, RunFile};
 use crate::setup::{Catalogue, ENVIRONMENT, TOOL_SERVERS, options_of, programs_of};
 
 /// The keys that the form changes among the options of an agent, by the key of the options.
@@ -37,18 +37,15 @@ const GIVEN: [(&str, &[&str]); 2] = [
     (options_of(RunRole::Reviewer), &[ENVIRONMENT, TOOL_SERVERS]),
 ];
 
-/// What agents are given with the text it stands in. What is printed of it does not show the text, as that
-/// has the values of the variables in it.
-#[derive(Clone, PartialEq, Eq)]
+/// What agents are given with the text it stands in.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolsFile {
-    text: String,
+    text: FileText,
     says: Says,
     /// Whether the text has a key of the form, whether that says anything or not.
     has_keys: bool,
-    variables: AgentVariables,
+    gives: FileGives,
     standing: StandingTools,
-    /// Whether all of it together is short enough for the form.
-    is_shown_whole: bool,
 }
 
 /// Why a text of run settings cannot be shown in the form.
@@ -85,14 +82,6 @@ struct DigestedAgent<'a> {
     agent: &'a AgentPlace,
     environment: Vec<(&'a str, FormValue)>,
     servers: &'a [ToolServerName],
-}
-
-impl fmt::Debug for ToolsFile {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ToolsFile")
-            .field("says", &self.says)
-            .finish_non_exhaustive()
-    }
 }
 
 impl Given {
@@ -284,7 +273,7 @@ fn rest_of(text: &str) -> Option<Tables> {
     let mut rest = Tables::of(text)?.without(&changed(&[TOOL_SERVERS]));
     if let Some(profiles) = rest.run.get_mut("profiles") {
         for profile in profiles.as_table_mut()?.iter_mut().map(|(_, table)| table) {
-            let table = std::mem::take(profile.as_table_mut()?);
+            let table = mem::take(profile.as_table_mut()?);
             *profile = toml::Value::Table(changed(&[]).rest_of(table));
         }
     }
@@ -302,8 +291,7 @@ impl ToolsFile {
         let says = Says::of(&file);
         let standing = says.standing(&takes_no(&file, catalogue));
         let mut standing = standing.ok_or(ToolsUnread::Unusable)?;
-        let is_shown_whole = is_short(&standing);
-        if !is_shown_whole {
+        if !is_short(&standing) {
             says.hide_in(&mut standing);
             if !is_short(&standing) {
                 return Err(ToolsUnread::Large);
@@ -311,17 +299,16 @@ impl ToolsFile {
         }
         Ok(Self {
             has_keys: has_keys(&run),
-            variables: file.variables(),
-            text,
+            gives: file.gives(),
+            text: text.into(),
             says,
             standing,
-            is_shown_whole,
         })
     }
 
     /// The text of the run settings.
     pub fn text(&self) -> &str {
-        &self.text
+        self.text.as_str()
     }
 
     /// What tells whether agents are still given this.
@@ -337,9 +324,9 @@ impl ToolsFile {
         }
     }
 
-    /// The variables of the agents of every run that can begin by it: see [`RunFile::variables`].
-    pub const fn variables(&self) -> &AgentVariables {
-        &self.variables
+    /// What it has for the agents of runs that go on by it.
+    pub const fn gives(&self) -> &FileGives {
+        &self.gives
     }
 
     /// Whether the tool servers are those of `other`, and every agent is given the same of them.
@@ -383,7 +370,7 @@ impl ToolsFile {
             return Err(ChangeRefused::Changed);
         }
         self.can_be(wanted)?;
-        let text = edited(&self.text, |document| {
+        let text = edited(self.text(), |document| {
             editing::edit(document, &self.says, wanted)
         })
         .map_err(ChangeRefused::of_text)?;
@@ -396,15 +383,25 @@ impl ToolsFile {
             return Err(ChangeRefused::Unsafe);
         }
         // The person could not take back in the form what they made too large in it.
-        if self.is_shown_whole && !next.is_shown_whole {
+        if self.shows_what_is_hidden_in(&next) {
             return Err(large.into());
         }
         Ok(next)
     }
 
+    /// Whether the form shows the rows of something here that it tells to be in the file alone in `next`, a
+    /// file with the same agents.
+    fn shows_what_is_hidden_in(&self, next: &Self) -> bool {
+        let (is, next) = (&self.standing, &next.standing);
+        let mut agents = is.agents.iter().zip(&next.agents);
+        !is.servers.is_in_file() && next.servers.is_in_file()
+            || agents
+                .any(|(is, next)| !is.environment.is_in_file() && next.environment.is_in_file())
+    }
+
     /// Whether `next` says what is `wanted`, and beside it just what this one says.
     fn is_changed_alone(&self, next: &Self, wanted: &WantedTools) -> bool {
         self.says.made(wanted).is(&next.says)
-            && rest_of(&self.text).is_some_and(|before| rest_of(&next.text) == Some(before))
+            && rest_of(self.text()).is_some_and(|before| rest_of(next.text()) == Some(before))
     }
 }

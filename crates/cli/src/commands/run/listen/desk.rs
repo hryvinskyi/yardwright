@@ -27,6 +27,7 @@ mod begin;
 mod files;
 mod orders;
 mod pools;
+mod project_runs;
 mod reports;
 mod said_once;
 mod setups;

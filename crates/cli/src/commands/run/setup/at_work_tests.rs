@@ -19,33 +19,29 @@ fn file(profiles: &str) -> RunFile {
 
 /// What stops a file with the profiles `careful` and `open` from having those of `after`, asked for as
 /// `wanted`, while `runs` are unfinished: each with the variables it began with.
-fn refused(
-    runs: BTreeMap<RunKey, AgentVariables>,
-    after: &str,
-    wanted: &Value,
-) -> Option<FieldRefused> {
+fn refused(runs: BTreeMap<RunKey, HeldByRun>, after: &str, wanted: &Value) -> Option<FieldRefused> {
     let wanted = json!({
         "implementer": null, "reviewer": null, "profiles": wanted, "pipeline": null, "base": null,
         "branch_prefix": null,
         "pull_request": {"describe": false, "draft": false, "template": "none", "own_template": null},
     });
-    let change = VariablesChange {
-        before: file(&format!("{CAREFUL}{OPEN}")).variables(),
-        after: file(after).variables(),
+    let change = GivenChange {
+        before: file(&format!("{CAREFUL}{OPEN}")).gives(),
+        after: file(after).gives(),
     };
     let runs = AtWork {
         holding: runs,
         ..AtWork::default()
     };
     let wanted = serde_json::from_value(wanted).unwrap();
-    runs.keep_variables(&change, &wanted).err()
+    runs.keep_what_they_hold(&change, &wanted).err()
 }
 
-/// The variables of a run that began with this profile of that file, or with none.
-fn begun(profile: Option<&str>) -> AgentVariables {
+/// What a run holds that began with this profile of that file, or with none.
+fn begun(profile: Option<&str>) -> HeldByRun {
     let file = file(&format!("{CAREFUL}{OPEN}"));
     let settings = profile.map(|name| file.with(&name.parse().unwrap()).unwrap());
-    settings.unwrap_or(file.settings).variables(true)
+    settings.unwrap_or(file.settings).held(true)
 }
 
 #[test]
@@ -106,7 +102,7 @@ fn a_change_that_takes_a_variable_from_an_unfinished_run_is_refused_where_it_was
         assert_eq!(refused, field, "{wanted}");
     }
     // It began before the profile had any.
-    let began_before = BTreeMap::from([("r-1".parse().unwrap(), AgentVariables::new())]);
+    let began_before = BTreeMap::from([("r-1".parse().unwrap(), HeldByRun::new())]);
     assert_eq!(refused(began_before, OPEN, &json!([open])), None);
 }
 
@@ -124,4 +120,6 @@ fn every_run_that_holds_a_variable_of_a_profile_is_named_and_the_variable_is_not
     let why = refused(runs, "", &json!([])).unwrap().why;
     assert!(why.contains("r-1") && why.contains("r-2"), "{why}");
     assert!(!why.contains("REGION") && !why.contains("DEPTH"), "{why}");
+    // Not every machine has the form, and every one has the file.
+    assert!(why.contains(".git/yw/run.toml"), "{why}");
 }

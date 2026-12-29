@@ -4,9 +4,9 @@ use std::path::Path;
 
 use yw_client::git_dirs::GitDirs;
 use yw_run::{RunKey, State, Step};
-use yw_run_local::{Programs, RunFile, RunSettings, WorktreeMode};
+use yw_run_local::{AgentEnvironments, Programs, RunFile, RunSettings, WorktreeMode};
 
-use super::super::agents::programs;
+use super::super::agents::{environments, programs};
 use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
 use super::super::journal::record::{Policy, Record};
@@ -100,12 +100,17 @@ pub(super) fn verify_active_policy(
     Ok(())
 }
 
-/// Checks that the run settings of `checkout` still say what a run by `pinned` is held to, before it
-/// begins.
+/// What the variables hold by the run settings of `checkout` that a run by `pinned`, `reviewed` or not,
+/// begins with. They still say what the run is held to, and have all that its agents are given.
 ///
 /// # Errors
-/// A [`Failure`] when they say something else or cannot be used any more.
-pub(super) fn verify_unchanged(checkout: &Path, pinned: &Policy) -> Result<(), Failure> {
+/// A [`Failure`] when they say something else, lack something or cannot be used any more.
+pub(super) fn verify_unchanged(
+    checkout: &Path,
+    pinned: &Policy,
+    reviewed: bool,
+    ctx: &Context,
+) -> Result<AgentEnvironments, Failure> {
     let changed = || {
         Failure::refused(
             "run_policy_changed",
@@ -113,10 +118,11 @@ pub(super) fn verify_unchanged(checkout: &Path, pinned: &Policy) -> Result<(), F
         )
     };
     let dirs = GitDirs::at(checkout).ok_or_else(changed)?;
-    if held_to(pinned, run_file(&dirs)?.settings) != pinned.settings {
+    let file = run_file(&dirs)?;
+    if held_to(pinned, file.settings.clone()) != pinned.settings {
         return Err(changed());
     }
-    Ok(())
+    environments(&file, &pinned.settings, reviewed, ctx).map_err(|_| changed())
 }
 
 /// The settings that a run by `pinned` works by now that the file says `current`: they are those it
@@ -233,13 +239,28 @@ fn changed_policy(key: &RunKey) -> Failure {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::fs;
 
+    use yw_client::ClientOptions;
     use yw_domain::run::copied::CopiedPaths;
+    use yw_domain::run::tools::VariableValue;
     use yw_run_local::CheckCommand;
 
     use super::super::start::initial_journal::initial;
     use super::*;
+    use crate::output::Printer;
+
+    /// What comes of the turn of a run by `pinned` to begin, when the run settings then say this.
+    fn at_its_turn(pinned: &Policy, says: &str) -> Result<AgentEnvironments, Failure> {
+        let checkout = tempfile::tempdir().unwrap();
+        let settings = checkout.path().join(".git/yw/run.toml");
+        fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        fs::write(settings, says).unwrap();
+        let (cwd, printer) = (checkout.path().to_owned(), Printer::new(false, false));
+        let ctx = Context::new(HashMap::new(), cwd, printer, ClientOptions::default());
+        verify_unchanged(checkout.path(), pinned, true, &ctx)
+    }
 
     #[test]
     fn only_work_that_began_without_a_description_keeps_how_it_is_described() {
@@ -274,17 +295,31 @@ mod tests {
     #[test]
     fn a_run_begins_although_the_file_says_anew_what_no_run_is_held_to() {
         let pinned = initial().persist(|_| Ok(())).unwrap().policy.unwrap();
-        let checkout = tempfile::tempdir().unwrap();
-        let settings = checkout.path().join(".git/yw/run.toml");
-        fs::create_dir_all(settings.parent().unwrap()).unwrap();
         let says = "[run]\nbase = 'main'\ncopy = ['config/local.toml']\nbranch_prefix = 'night'\n\
                     [run.implementer_profile]\ntimeout = '75m'\n\
                     [run.pull_request]\ndraft = true\n\
                     [run.ci]\ncomment = '/ship {commit}'\n\
                     [[run.clean_up]]\nname = 'stack'\ncommand = 'make down'\n\
                     [[run.checks]]\nname = 'build'\ncommand = 'true'\n";
-        fs::write(settings, says).unwrap();
-        verify_unchanged(checkout.path(), &pinned).unwrap();
+        at_its_turn(&pinned, says).unwrap();
+    }
+
+    #[test]
+    fn a_run_begins_with_what_its_variables_hold_at_its_turn_and_not_once_one_is_gone() {
+        let says = |environment: &str| {
+            format!(
+                "[run.implementer_profile]\nenvironment = {{ {environment} }}\n\
+                 [[run.checks]]\nname = 'build'\ncommand = 'true'\n"
+            )
+        };
+        let mut pinned = initial().persist(|_| Ok(())).unwrap().policy.unwrap();
+        let began = RunFile::parse(&says("LOG_LEVEL = 'debug'"));
+        pinned.settings = began.unwrap().settings;
+        let given = at_its_turn(&pinned, &says("LOG_LEVEL = 'warn'")).unwrap();
+        let level = given.implementer.value(&"LOG_LEVEL".parse().unwrap());
+        assert_eq!(level.map(VariableValue::as_str), Some("warn"));
+        let gone = at_its_turn(&pinned, &says("REGION = 'eu'")).unwrap_err();
+        assert_eq!(gone.code, "run_policy_changed");
     }
 
     #[test]

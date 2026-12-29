@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use yw_client::ClientOptions;
 use yw_domain::run::setup::RunRole;
-use yw_domain::run::tools::{AgentPlace, AgentVariables, UnfinishedAgents, bounds};
+use yw_domain::run::tools::{AgentPlace, HeldByAgent, HeldByRun, UnfinishedAgents, bounds};
 
 use super::*;
 use crate::context::Context;
@@ -78,9 +78,12 @@ fn holding(run: &str) -> OpenRuns {
         profile: None,
         role: RunRole::Implementer,
     };
-    let names = ["HERON_LEVEL".parse().unwrap()].into();
+    let held = HeldByAgent {
+        variables: ["HERON_LEVEL".parse().unwrap()].into(),
+        servers: Vec::new(),
+    };
     let agents = UnfinishedAgents {
-        holding: BTreeMap::from([(run.parse().unwrap(), AgentVariables::from([(agent, names)]))]),
+        holding: BTreeMap::from([(run.parse().unwrap(), HeldByRun::from([(agent, held)]))]),
         ..UnfinishedAgents::default()
     };
     OpenRuns {
@@ -99,7 +102,10 @@ fn the_terminal_is_told_which_parts_changed_and_the_name_and_the_value_of_nothin
     let parts = "What agents are given here was changed from the browser: tool servers, variables of agents. ";
     assert!(news.starts_with(parts), "{news}");
     assert!(news.contains("in the way of r-1: "), "{news}");
-    assert!(news.contains("once the variable is back"), "{news}");
+    assert!(
+        news.contains("once the server is back, or the variable, with a value where"),
+        "{news}"
+    );
 
     // The value is no text that a variable can hold, and the server is taken away from its agent.
     let line = json!([{"was": 0, "name": "TEAL_LEVEL", "value": "trace\n8804"}]);

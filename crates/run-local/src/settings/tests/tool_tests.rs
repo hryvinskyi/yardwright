@@ -92,6 +92,7 @@ fn a_file_that_gives_agents_what_they_cannot_have_is_refused_with_the_place_and_
 fn why_a_file_is_refused_never_repeats_what_a_variable_was_to_hold() {
     let given =
         |environment: &str| format!("[run.implementer_profile]\nenvironment = {environment}");
+    let server = |line: &str| format!("[[run.tool_servers]]\nname = \"docs\"\n{line}");
     let rows = [
         (
             given("{ LOG_LEVEL = 5417 }"),
@@ -109,10 +110,35 @@ fn why_a_file_is_refused_never_repeats_what_a_variable_was_to_hold() {
         (given("{ LOG_LEVEL = x5417 }"), ""),
         // A person can write the value where the name of its variable belongs.
         (
-            "[[run.tool_servers]]\nname = \"docs\"\nurl = \"https://tools.example.com/mcp\"\n\
-             headers = { Authorization = \"Bearer 5417\" }"
-                .to_owned(),
+            server(
+                "url = \"https://tools.example.com/mcp\"\n\
+                 headers = { Authorization = \"Bearer 5417\" }",
+            ),
             "run.tool_servers: the variable that the header 'Authorization' names",
+        ),
+        (
+            server("headers = \"Bearer 5417\""),
+            "run.tool_servers: headers of the server 'docs' is to be a table",
+        ),
+        (
+            server("headers = { Authorization = 5417 }"),
+            "run.tool_servers: headers of the server 'docs' is to be a table",
+        ),
+        (
+            server("arguments = \"--token=5417\""),
+            "run.tool_servers: arguments of the server 'docs' is to be a list",
+        ),
+        (
+            server("arguments = [\"--token\", 5417]"),
+            "run.tool_servers: arguments of the server 'docs' is to be a list",
+        ),
+        (
+            server("command = 5417"),
+            "run.tool_servers: command of the server 'docs' is to be a text",
+        ),
+        (
+            server("url = 5417"),
+            "run.tool_servers: url of the server 'docs' is to be a text",
         ),
     ];
     for (lines, says) in rows {

@@ -48,13 +48,13 @@ pub use cleaning::{NotCleaned, WhyNotCleaned};
 pub use commands_file::CommandsFile;
 pub use environment::{Environment, RUN_VAR};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull};
-pub use given::{AgentEnvironments, NotGiven};
+pub use given::{AgentEnvironments, NoValue, NotGiven};
 pub use item_files::ItemFiles;
 pub use launch::{Agent, Agents, Launched, Outcome, Place};
 pub use metrics::{Stage, StageEvent, StageMetric, StageResult};
 pub use outputs::{Outputs, StageRecords};
 pub use pipelines::{PipelineFileError, read_pipeline};
-pub use programs::{ProgramError, Programs, choose, choose_explicit, on_path};
+pub use programs::{ProgramError, Programs, choose, choose_explicit, program_in};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
 pub use rounds::{
     CaptionedView, HOOKS_SEEN, Progress, Rounds, before_publication, cleaning_records,

@@ -26,7 +26,8 @@ const RULES = Object.freeze({
   asksNothing,
   stopOf,
   movedTo,
-  hasRest: (form) => fileSays(form).size > 0,
+  // In how many places the file says something else is the same, wherever the page changes what agents are given.
+  hasRest: (form) => fileSays(form, true).size > 0,
   refused: ({ typed }, refusal) => (refusal.is === 'field' ? { is: 'field', place: placeOf(typed, refusal.field), why: refusal.why } : refusal),
   misfit: ({ typed }, { details: { field, why } }) => (typeof field === 'string' && field.startsWith(WANTED) && typeof why === 'string'
     ? { place: placeOf(typed, field.slice(WANTED.length)), why }

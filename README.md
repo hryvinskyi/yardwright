@@ -9,6 +9,9 @@ line, an MCP server and a guard that hooks into the agent hosts. The team's work
 severity, module, summary, holds, links, notes and evidence, agents read and change them with commands and MCP tools, and
 a project can have yw write them to a GitHub board and read the board back.
 
+To find a symbol's callers or check which tests a change might affect, run `yw explore 'Transport::send'` or
+`yw impact` inside a Git checkout. The [local code graph](docs/code-graph.md) works without a server or a sign-in.
+
 > Status: early development. The interfaces may still change before a first stable release.
 
 ## Install
@@ -725,11 +728,12 @@ reasoning_effort = "xhigh"
   `environment` and `tool_servers` under `[run]` do not carry over.
 - The checks, the limits and everything else stay those of `[run]`.
 
-`yw run preflight` lists the profiles and says which of them no run can work with. Choose one with
+`yw run preflight` lists the profiles and says which of them no run can work with, and why. Choose one with
 `yw run 12 --profile thorough`, or on the Kanban screen under *Which agents*. A run keeps its agents when it is resumed,
-also when you changed or deleted the profile meanwhile. One thing it needs from the file each time: the values of the
-variables that `environment` gave its agents. When one of these variables is gone, the run does not go on until you [put
-it back](docs/operations.md#a-run-that-already-began).
+also when you changed or deleted the profile meanwhile. Two things have to stay in the file: the variables that
+`environment` gave its agents, and the address and the headers of each tool server that is sent a header. When one of
+them is gone or changed, the run does not go on until you
+[put it back](docs/operations.md#a-run-that-already-began). A variable can have another value.
 
 ### Give a run another order of steps
 

@@ -4,9 +4,10 @@
 import { LISTEN_FOR_COMMANDS } from './kanban-control.js';
 import { WITHOUT_FILE } from './machine-form-view.js';
 import { LED_BY_AN_OLDER_YW, NotOpen, SealedForm, SealedWhy, obstacleOf, obstaclesOf } from './machine-sealed-view.js';
-import { Tools } from './machine-tools-fields.js';
+import { Agents } from './machine-tools-agents.js';
 import { isNewToOlder, isShown } from './machine-tools-form.js';
 import { fileSays } from './machine-tools-moved.js';
+import { Servers } from './machine-tools-servers.js';
 import { h } from './preact.js';
 
 /** @typedef {import('./machine-tools-desk.js').ToolsDesk} ToolsDesk */
@@ -27,8 +28,12 @@ const OBSTACLES = obstaclesOf({
 /** What is said of the runs in the way of a change. @type {Readonly<Record<import('./machine-tools.js').WhyInTheWay, import('./machine-sealed-view.js').WhyInTheWay>>} */
 const IN_THE_WAY = Object.freeze({
   holds_variable: {
-    which: 'An agent of these runs has a variable that this change takes away:',
-    becomes: 'A run at work ends and publishes as ever. One that was interrupted or waits for a person does not go on until the name of the variable is back in the file.',
+    which: 'An agent of these runs has a variable that this change takes away, or empties while a header is sent with it:',
+    becomes: 'A run at work ends and publishes as ever. One that was interrupted or waits for a person does not go on until the variable is back in the file, with a value where a header is sent with it.',
+  },
+  holds_server: {
+    which: 'An agent of these runs sends a header to a tool server that this change removes, or gives another address or other headers:',
+    becomes: 'A run at work ends and publishes as ever. One that was interrupted or waits for a person does not go on until that address and those headers are back in the file.',
   },
   led_by_an_older_yw: LED_BY_AN_OLDER_YW,
 });
@@ -55,7 +60,7 @@ const ToolsForm = ({ id, listener, card, desk }) => {
     refused,
     isNewToOlder: isNewToOlder(form),
     why: unsaved === null ? null : h(SealedWhy, { id, listener, desk, unsaved, isShown: isPlaceShown, obstacle: obstacleOf(OBSTACLES, unsaved), whys: IN_THE_WAY }),
-    children: h(Tools, { filling }),
+    children: [h(Servers, { key: 'servers', filling }), h(Agents, { key: 'agents', filling })],
   });
 };
 

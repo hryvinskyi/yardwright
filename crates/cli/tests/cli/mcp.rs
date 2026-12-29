@@ -214,6 +214,77 @@ impl Drop for Mcp {
 }
 
 #[test]
+fn local_code_tools_and_direct_commands_share_the_checkout_without_signing_in() {
+    let temp = tempfile::tempdir().unwrap();
+    let repo = temp.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    crate::support::git(&repo, &["init", "-q"]);
+    crate::support::write(&repo, "lib.rs", "fn start(){send();} fn send(){}");
+    crate::support::git(&repo, &["add", "lib.rs"]);
+    crate::support::git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Tester",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-m",
+            "example",
+        ],
+    );
+    let command = || {
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_yw"));
+        cmd.current_dir(&repo)
+            .env("YW_STATE_DIR", temp.path().join("state"));
+        cmd
+    };
+    let json = |args: &[&str]| {
+        let out = command().arg("--json").args(args).output().unwrap();
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        crate::support::json(&out)
+    };
+    assert_eq!(json(&["code", "census"])["languages"]["rust"], 1);
+    assert_eq!(json(&["code", "status"])["current"], false);
+    assert_eq!(json(&["code", "index"])["parsed"], 1);
+    assert_eq!(json(&["code", "sync"])["reused"], 1);
+    let direct = json(&["explore", "send"]);
+    assert_eq!(direct["result"]["edges"][0]["kind"], "may_call");
+    let mut serve = command();
+    serve.arg("code");
+    let mut mcp = Mcp::spawn(serve);
+    let response = mcp.request("tools/list", json!({}));
+    assert_eq!(response["result"]["tools"].as_array().unwrap().len(), 2);
+    let answer = mcp.tool("yw_explore", json!({"query":"send"}));
+    assert_eq!(answer.ok()["result"], direct["result"]);
+    crate::support::write(&repo, "lib.rs", "fn start(){send();} fn send(){return;}");
+    let impact = mcp.tool("yw_impact", json!({}));
+    assert_eq!(impact.ok()["changes"][0]["kind"], "body");
+    assert_eq!(impact.ok()["changes"], json(&["impact"])["changes"]);
+    assert_eq!(mcp.finish(), Some(0));
+    crate::support::write(
+        &repo,
+        "refs.json",
+        r#"[{"id":"Delivery#route","path":"lib.rs","symbol":"send","part":"definition"}]"#,
+    );
+    let report = json(&["code", "check-anchors", "refs.json", "--base", "HEAD"]);
+    assert_eq!(report["all_unchanged"], false);
+    assert_eq!(report["checks"][0]["reference"]["id"], "Delivery#route");
+    assert_eq!(report["checks"][0]["verdict"], "changed");
+    let staged = json(&[
+        "code",
+        "check-anchors",
+        "refs.json",
+        "--base",
+        "HEAD",
+        "--staged",
+    ]);
+    assert_eq!(staged["all_unchanged"], true);
+}
+
+#[test]
 fn the_handshake_names_the_server_and_lists_every_tool_with_a_schema() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);

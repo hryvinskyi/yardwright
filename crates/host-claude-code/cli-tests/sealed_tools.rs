@@ -121,6 +121,40 @@ fn a_run_that_holds_a_variable_is_in_the_way_of_taking_it_and_not_of_another_val
 }
 
 #[test]
+fn a_run_that_sends_a_header_is_in_the_way_of_emptying_it_and_of_another_address() {
+    let lab = lab(true);
+    let _ends = Ends(&lab);
+    configured(
+        &lab,
+        "[[run.tool_servers]]\nname = \"docs\"\nurl = \"https://tools.example.com/mcp\"\n\
+         headers = { Authorization = \"DOCS_KEY\" }\n\
+         [run.implementer_profile]\ntool_servers = [\"docs\"]\n\
+         environment = { DOCS_KEY = \"key-5417\" }",
+    );
+    fs::write(lab.bin.join("ask-implement"), "").unwrap();
+    let asks = Lab::key(&lab.yw(&["run", &lab.item(455, "Skip refunds of zero")]));
+    let before = says(&lab);
+    let (_listener, code) = taking_commands(&lab);
+    let browser = browser(&lab);
+    let page = Page::typed(&browser, &code);
+
+    let empty = json!([{"was": 0, "name": "DOCS_KEY", "value": ""}]);
+    let emptied = json!({"servers": null, "agents": [
+        {"agent": {"role": "implementer"}, "environment": empty, "servers": null},
+    ]});
+    let headers = json!([{"name": "Authorization", "variable": "DOCS_KEY"}]);
+    let is = json!({"address": {"url": "https://other.example.com/mcp", "headers": headers}});
+    let moved = json!({"servers": [{"was": 0, "name": "docs", "is": is}], "agents": []});
+    for (key, wanted, why) in [
+        ("tools-1", emptied, "holds_variable"),
+        ("tools-2", moved, "holds_server"),
+    ] {
+        assert_eq!(page.gives(key, &wanted, &[]), at_work_are(&[(&asks, why)]));
+    }
+    assert_eq!(says(&lab), before);
+}
+
+#[test]
 fn a_run_whose_yw_reads_no_file_with_what_agents_are_given_is_named_before_the_first_of_it() {
     let lab = lab(true);
     let _ends = Ends(&lab);

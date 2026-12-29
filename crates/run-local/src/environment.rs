@@ -44,10 +44,14 @@ impl<'a> Environment<'a> {
         self.own
     }
 
+    /// Whether the person's configuration names the variable.
+    pub(crate) fn names(&self, name: &str) -> bool {
+        self.also.iter().any(|also| also == name)
+    }
+
     /// What the terminal has of a variable that the person's configuration names; `None` for any other.
     pub(crate) fn named(&self, name: &str) -> Option<OsString> {
-        let is_named = self.also.iter().any(|also| also == name);
-        is_named.then(|| (self.own)(name)).flatten()
+        self.names(name).then(|| (self.own)(name)).flatten()
     }
 
     /// The whole environment of a command of `run` that is no agent.

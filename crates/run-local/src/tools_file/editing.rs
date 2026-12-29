@@ -86,7 +86,8 @@ fn at_agent<T>(
     }
 }
 
-/// The keys that are to go. The lists among them are emptied, as what is cut out has to be.
+/// The keys that are to go, without those that say nothing already. The lists among them are emptied, as what
+/// is cut out has to be.
 fn without_keys(
     run: &mut Place<'_>,
     says: &Says,
@@ -99,10 +100,16 @@ fn without_keys(
         let mut row = Place::of(run.item(TOOL_SERVERS)?.get_mut(at)?)?;
         let way = Gone::key(TOOL_SERVERS).row(at);
         let keys: &[_] = match (&says.servers.get(at)?.is, &server.is) {
-            (ServerIs::Program(_), ServerIs::Program(is)) if is.arguments().is_empty() => {
+            (ServerIs::Program(was), ServerIs::Program(is))
+                if is.arguments().is_empty() && !was.arguments().is_empty() =>
+            {
                 &[ARGUMENTS]
             }
-            (ServerIs::Address(_), ServerIs::Address(is)) if is.headers().is_empty() => &[HEADERS],
+            (ServerIs::Address(was), ServerIs::Address(is))
+                if is.headers().is_empty() && !was.headers().is_empty() =>
+            {
+                &[HEADERS]
+            }
             (ServerIs::Address(was), ServerIs::Address(is)) => {
                 let stays = |header: &ServerHeader| {
                     let mut stay = is.headers().iter();
@@ -166,7 +173,14 @@ fn with_texts(
 ) -> Option<Vec<Gone>> {
     let mut gone = Vec::new();
     if let Some(rows) = servers {
-        let places = put_rows(run, TOOL_SERVERS, rows, |_, row, server| say(row, server))?;
+        let made_of = rows.iter().map(|row| WantedRow {
+            was: row.was,
+            is: (row.was.and_then(|was| says.servers.get(was)), &row.is),
+        });
+        let made_of: Vec<_> = made_of.collect();
+        let places = put_rows(run, TOOL_SERVERS, &made_of, |_, row, (was, server)| {
+            say(row, *was, server)
+        })?;
         let list = Gone::key(TOOL_SERVERS);
         gone.extend(places.into_iter().map(|at| list.clone().row(at)));
         if rows.is_empty() && run.item(TOOL_SERVERS).is_some_and(|list| list.is_array()) {
@@ -217,8 +231,9 @@ fn named<'a>(
     rows.collect()
 }
 
-/// Has the table of a tool server say this one. What it says that this one has not is gone from it.
-fn say(mut row: Place<'_>, server: &ToolServer) -> Option<()> {
+/// Has the table of a tool server say this one, where it said the one that it `was`. What it says that this
+/// one has not is gone from it, and what both have stays as it is written.
+fn say(mut row: Place<'_>, was: Option<&ToolServer>, server: &ToolServer) -> Option<()> {
     let mut put = |key, says: &str| {
         if row.item(key).and_then(|item| item.as_str()) != Some(says) {
             row.set(key, says);
@@ -228,6 +243,13 @@ fn say(mut row: Place<'_>, server: &ToolServer) -> Option<()> {
     match &server.is {
         ServerIs::Program(program) => {
             put(COMMAND, program.command());
+            let had = match was.map(|was| &was.is) {
+                Some(ServerIs::Program(was)) => Some(was.arguments()),
+                Some(ServerIs::Address(_)) | None => None,
+            };
+            if had == Some(program.arguments()) {
+                return Some(());
+            }
             let arguments = program.arguments().iter();
             let arguments: Vec<_> = arguments
                 .map(|argument| (argument.clone(), argument.as_str()))

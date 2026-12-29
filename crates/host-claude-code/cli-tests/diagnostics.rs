@@ -44,19 +44,20 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
     let state = lab.root.path().join("fresh-state");
     settings(
         &lab,
-        "reviewer = 'codex'\n[run.implementer_profile]\nmodel = 'example-model'\n[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'\n[[run.views]]\nname = 'cart'\ncommand = 'false'\n[[run.clean_up]]\nname = 'stack'\ncommand = 'false'",
+        "reviewer = 'codex'\n[run.implementer_profile]\nmodel = 'example-model'\n[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'\n[[run.tool_servers]]\nname = 'docs'\nurl = 'https://tools.example.com/mcp'\nheaders = { Authorization = 'DOCS_KEY' }\n[run.profiles.apart]\nimplementer = 'codex'\nimplementer_profile = { tool_servers = ['docs'] }\n[[run.views]]\nname = 'cart'\ncommand = 'false'\n[[run.clean_up]]\nname = 'stack'\ncommand = 'false'",
     );
     write(&lab.bin, "codex", "#!/bin/sh\ntouch launched-codex\n");
     fs::set_permissions(lab.bin.join("codex"), fs::Permissions::from_mode(0o700)).unwrap();
     let requests = project_requests(&lab);
-    let report = |args: &[&str], opted_in: bool| {
+    let output = |args: &[&str], opted_in: bool| {
         let mut command = lab.process(args);
         command.env("YW_STATE_DIR", &state);
         if opted_in {
             command.env("YW_CODEX_ROOT", lab.root.path().join("missing-root"));
         }
-        json(&command.output().unwrap())
+        command.output().unwrap()
     };
+    let report = |args: &[&str], opted_in: bool| json(&output(args, opted_in));
     let preflight = report(&["run", "preflight", "--json"], true);
     let doctor = report(&["doctor", "--json"], true);
     assert_eq!(doctor["run"], preflight);
@@ -86,6 +87,26 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
     let quick = &preflight["named_profiles"]["quick"];
     assert_eq!(quick["implementer"]["model"], "example-quick");
     assert_eq!(quick["reviewer"], preflight["profiles"]["reviewer"]);
+    assert_eq!(quick["implementer"].get("why"), None);
+    // Its server lacks the value of its header too, which matters once the program takes servers.
+    let apart = &preflight["named_profiles"]["apart"]["implementer"];
+    assert_eq!(apart["code"], "invalid_profile_options");
+    let why = apart["why"].as_str().unwrap_or_default();
+    assert!(
+        why.contains("the profile apart for Codex: tool_servers is unsupported"),
+        "{apart}"
+    );
+    for args in [&["run", "preflight"][..], &["doctor"]] {
+        let printed = text(&output(args, true).stdout);
+        let agent = printed
+            .split_once("    implementer Codex (blocked, invalid_profile_options), hooks ")
+            .and_then(|(_, rest)| rest.lines().nth(1));
+        assert_eq!(agent, Some(&*format!("        {why}")), "{printed}");
+    }
+    let refused = output(&["run", "1", "--profile", "apart"], true);
+    assert!(!refused.status.success());
+    let refused = text(&refused.stderr);
+    assert!(refused.contains(why), "{refused}");
     assert_eq!(
         preflight["profiles"]["reviewer"]["hooks"]["status"],
         "live_only"
@@ -178,12 +199,11 @@ fn a_required_pool_blocks_start_without_contacting_the_project_or_creating_a_tre
     let before = project_requests(&lab);
     let refused = lab.yw(&["run", &item, "--json"]);
     assert!(!refused.status.success());
-    assert!(
-        serde_json::from_slice::<Value>(&refused.stdout).unwrap()["error"]["code"]
-            == "run_pool_unavailable",
-        "{}",
-        text(&refused.stdout)
-    );
+    let refused: Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(refused["error"]["code"], "run_pool_unavailable");
+    let preflight = json(&lab.yw(&["run", "preflight", "--json"]));
+    let pool = &preflight["pool"]["use_for_run"];
+    assert_eq!(pool["why"], refused["error"]["message"], "{pool}");
     assert_eq!(project_requests(&lab), before);
     assert!(!lab.root.path().join("api-runs").exists());
     assert_eq!(lab.calls("implement"), 0);

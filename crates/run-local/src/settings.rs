@@ -5,12 +5,15 @@
 
 mod choice;
 mod ci;
+mod environment;
 mod labels;
 mod profiles;
+mod text;
 mod tools;
 mod views;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::iter;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -27,12 +30,14 @@ use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError, StepCommand
 pub use choice::{LabelledPipeline, PipelineChoice, Pipelines};
 use ci::CiTable;
 pub use ci::{CiComment, CiSettings};
+pub use environment::AgentEnvironment;
 pub use labels::{LabelVerifier, RunLabels};
 pub(crate) use profiles::Roles;
 use profiles::RolesTable;
 pub use profiles::RunFile;
+pub(crate) use text::FileText;
 use tools::ServerTable;
-pub use tools::{AgentEnvironment, ToolsError};
+pub use tools::ToolsError;
 pub use views::ViewCommand;
 use views::ViewTable;
 
@@ -410,7 +415,7 @@ impl RunSettings {
     /// The reviewer has none in a run that is not `reviewed`.
     pub fn variables(&self, reviewed: bool) -> AgentVariables {
         let reviewer = reviewed.then_some((RunRole::Reviewer, &self.reviewer_profile));
-        std::iter::once((RunRole::Implementer, &self.implementer_profile))
+        iter::once((RunRole::Implementer, &self.implementer_profile))
             .chain(reviewer)
             .map(|(role, options)| {
                 let profile = self.profile.clone();
