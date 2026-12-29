@@ -15,7 +15,6 @@ use yw_run::{
 };
 use yw_run_local::{
     CheckedPrStatus, CiJob, CiSettings, GhForge, Stage, StageEvent, StageResult, Trees, Words,
-    next_words,
 };
 
 use super::super::journal::Journal;
@@ -189,10 +188,14 @@ async fn answer(
         }
         let target = &followed(record, target);
         let looked = look(watch, target, pull);
-        if matches!(looked, Ok(Look::Jobs(_)))
-            && let Some(said) = said_since(record, watch)
-        {
-            return Ok(Answer::Told(said));
+        if matches!(looked, Ok(Look::Jobs(_))) {
+            let before = record.progress.sessions.clone();
+            if let Some(said) = said_since(record, watch) {
+                return Ok(Answer::Told(said));
+            }
+            if record.progress.sessions != before {
+                checkpoint(journal, record)?;
+            }
         }
         match looked {
             Ok(Look::Ended) => return Ok(Answer::Ended),
@@ -288,15 +291,16 @@ async fn answer(
 }
 
 /// What the person said since, once the pull request is known to show the commit of the tree a fix is
-/// made in: with the base in, or asked for, its branch is or can be ahead of that tree.
-fn said_since(record: &Record, watch: &Watch<'_>) -> Option<SaidToRun> {
+/// made in: with the base in, or asked for, its branch is or can be ahead of that tree. Which words the
+/// machine cannot do is noted in `record`.
+fn said_since(record: &mut Record, watch: &Watch<'_>) -> Option<SaidToRun> {
     let ci = record.ci.as_ref();
     if !watch.fixable || ci.is_some_and(|ci| ci.base_asked || ci.with_base.is_some()) {
         return None;
     }
-    next_words(watch.words, &record.progress.run)
-        // Stopped while it asked, the run leaves them where they wait.
-        .filter(|_| !watch.stop.load(Ordering::Relaxed))
+    let said = record.progress.next_words(watch.words);
+    // Stopped while it asked, the run leaves them where they wait.
+    said.filter(|_| !watch.stop.load(Ordering::Relaxed))
 }
 
 enum Look {

@@ -106,12 +106,12 @@ pub(super) fn report(record: &Record, seq: u64, machine: Option<&RunMachine>) ->
     })
 }
 
-/// The sessions of the run, with what its person may ask of this yw together with their words: nothing
-/// more once the run is over.
+/// The sessions of the run, with what its person may ask of this yw together with their words, and which
+/// words it left waiting: neither once the run is over.
 fn sessions(record: &Record) -> Option<RunSessions> {
     let sessions = record.progress.sessions.clone()?;
     Some(if record.known_state().is_over() {
-        sessions
+        sessions.putting_off(None)
     } else {
         sessions.taking(wishes_done())
     })
@@ -156,9 +156,11 @@ mod pipeline_tests;
 mod tests {
     use yw_client::private_file::Principal;
     use yw_domain::ids::ItemId;
+    use yw_domain::item::SendingKey;
     use yw_domain::report::MachineId;
     use yw_domain::run::RunState;
-    use yw_domain::run::wishes::WishKind;
+    use yw_domain::run::sessions::{PutOff, WhyPutOff};
+    use yw_domain::run::wishes::{WishKind, WishKinds};
     use yw_run::{Failure, Money, RunKey, Spent, Step};
 
     use crate::commands::run::journal::record::tests::{attempt, found};
@@ -288,12 +290,22 @@ mod tests {
     }
 
     #[test]
-    fn a_run_that_goes_on_says_which_wishes_this_yw_does_and_one_that_is_over_says_none() {
+    fn a_run_that_goes_on_says_which_wishes_this_yw_does_and_which_words_wait_and_one_that_is_over_neither()
+     {
         let broken = Step::Failed(Failure::Broken("the disk is full".to_owned()));
-        for (steps, does) in [(vec![], &[WishKind::NewSession][..]), (vec![broken], &[])] {
-            let record = in_session(record(steps, true), 2, 40);
+        let put_off = PutOff {
+            key: SendingKey::parse("w-1").unwrap(),
+            why: WhyPutOff::NotReady,
+        };
+        for (steps, does, waits) in [
+            (vec![], WishKind::all().collect(), Some(&put_off)),
+            (vec![broken], WishKinds::default(), None),
+        ] {
+            let mut record = in_session(record(steps, true), 2, 40);
+            let sessions = record.progress.sessions.take().unwrap();
+            record.progress.sessions = Some(sessions.putting_off(Some(put_off.clone())));
             let sessions = report(&record, 1, None).unwrap().sessions.unwrap();
-            assert_eq!(*sessions.takes(), does.iter().copied().collect());
+            assert_eq!((sessions.takes(), sessions.put_off()), (&does, waits));
         }
     }
 

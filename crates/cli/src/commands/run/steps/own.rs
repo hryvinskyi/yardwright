@@ -49,8 +49,14 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
         (record.known_state(), round)
     };
     let (state, round) = stands(now);
-    // While a run that answered hands its item over, no agent begins anything.
-    if !now.hands_over() && before.map(stands) != Some((state, round)) {
+    let awaits = |run: &Run| run.awaits_agents().is_some();
+    let is_taken_over = was.is_some_and(awaits) && !awaits(is);
+    // While a run that answered hands its item over, or its work waits for other agents, no agent begins
+    // anything.
+    if !now.hands_over()
+        && !awaits(is)
+        && (is_taken_over || before.map(stands) != Some((state, round)))
+    {
         steps.push(RunStepBody::Entered {
             state,
             round,
@@ -107,6 +113,8 @@ fn program(state: RunState, record: &Record) -> Option<StepLine> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use serde_json::json;
     use yw_client::private_file::Principal;
     use yw_domain::item::SendingKey;
@@ -114,14 +122,16 @@ mod tests {
     use yw_domain::run::pipeline::PipelineName;
     use yw_domain::run::questions::Questions;
     use yw_domain::run::step::{HelperEnd, RunStepBody, StepId, StepLine, StepText};
-    use yw_domain::run::wishes::WordsWish;
+    use yw_domain::run::wishes::{ChosenAgents, WordsWish};
     use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
     use yw_run::{
-        Decision, Failure, Finding, Review, Run, RunKey, Spent, Step, StepSink, ToldStep,
+        Decision, Failure, Finding, GoesOnIn, Review, Run, RunKey, Spent, Step, StepSink, ToldStep,
     };
+    use yw_run_local::RunFile;
 
     use super::{Record, own_steps};
     use crate::commands::run::journal::Journal;
+    use crate::commands::run::journal::record::Policy;
     use crate::commands::run::sample::{answered, checked, record};
 
     #[test]
@@ -277,6 +287,50 @@ mod tests {
         };
         let steps = own_steps(Some(&before), &now);
         assert!(steps.iter().any(|step| step.body == told), "{steps:?}");
+    }
+
+    #[test]
+    fn who_works_is_told_once_the_agent_that_was_chosen_has_the_work() {
+        let policy = |implementer: &str| {
+            let file = "[[run.checks]]\nname = 'tests'\ncommand = 'true'\n";
+            Policy {
+                settings: RunFile::parse(file).unwrap().settings,
+                base_chosen: false,
+                implementer: implementer.to_owned(),
+                reviewer: "Reader".to_owned(),
+                isolations: BTreeMap::new(),
+            }
+        };
+        let mut at_checks = record(vec![Step::Implemented], true);
+        at_checks.policy = Some(policy("First Agent"));
+        let said = Step::Told(SaidToRun {
+            key: SendingKey::parse("w-1").unwrap(),
+            text: RunWords::parse("Go on.").unwrap(),
+            pictures: WordPictures::default(),
+            wish: WordsWish::new(false, Some(ChosenAgents { profile: None })).ok(),
+        });
+        let mut heard = at_checks.clone();
+        heard.progress.run = heard.progress.run.after(said, Spent::default()).unwrap();
+        let mut handed_over = heard.clone();
+        handed_over.policy = Some(policy("Second Agent"));
+        handed_over.progress.run.wish_is_done(GoesOnIn::NewSession);
+
+        let entered = |before: &Record, now: &Record| {
+            let steps = own_steps(Some(before), now).into_iter();
+            steps
+                .filter_map(|step| {
+                    let RunStepBody::Entered { program, .. } = step.body else {
+                        return None;
+                    };
+                    Some(program)
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(entered(&at_checks, &heard), [], "nobody has it yet");
+        assert_eq!(
+            entered(&heard, &handed_over),
+            [StepLine::of("Second Agent")]
+        );
     }
 
     /// A review that decided `decision` and found as many things.

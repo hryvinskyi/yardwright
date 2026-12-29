@@ -20,11 +20,13 @@ use yw_domain::run::RunKey;
 use yw_domain::run::wishes::{ChosenAgents, TakesWithWords, WishKind, WordsWish};
 use yw_domain::run::words::{PictureKeys, RunWords, SaidToRun, WordPicture};
 use yw_run::Run;
-use yw_run_local::{WordPictureFiles, Words, wishes_done};
+use yw_run::sessions::RunSessions;
+use yw_run_local::{Heard, Progress, WordPictureFiles, Words, wishes_done};
 
 use self::pictures::ReadPictures;
 use super::binding::Binding;
 use super::journal::Journal;
+use super::takeover::{LeftWaiting, Takeovers};
 use super::word_pictures::{asked_to, bring};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
@@ -248,38 +250,45 @@ pub(super) async fn look(
     pictured(connection, journal, run, waits, stop).await
 }
 
-/// What waits for `run` and it does not know, which its member can no longer change: the words that
-/// [`look`] has `seen`, or those that wait in their place by now. Its pictures are copied here, as
-/// [`look`] does.
+/// What waits for the run at this `progress` and it does not know, which its member can no longer change:
+/// the words that [`look`] has `seen`, or those that wait in their place by now. Its pictures are copied
+/// here, as [`look`] does. Words that ask for what the `takeovers` cannot give stay its member's to change,
+/// and come back as [`LeftWaiting`].
 ///
 /// # Errors
 /// As [`look`].
 pub(super) async fn take(
     connection: &Connection,
     journal: &Journal,
-    run: &Run,
+    progress: &Progress,
     mut seen: Option<SaidToRun>,
     stop: &AtomicBool,
-) -> Result<Option<SaidToRun>, Failure> {
+    takeovers: &Takeovers<'_>,
+) -> Result<Result<Option<SaidToRun>, LeftWaiting>, Failure> {
+    let run = &progress.run;
     let takes = taken_here();
     for _ in 0..MOST_LOOKS {
         let waits = match seen.take() {
             Some(waits) => waits,
             None => match look(connection, journal, run, stop).await? {
                 Some(waits) => waits,
-                None => return Ok(None),
+                None => return Ok(Ok(None)),
             },
         };
+        if let Err(left) = takeovers.takes(&waits, progress.sessions.as_ref()) {
+            return Ok(Err(left));
+        }
         let taken = connection
             .client
             .take_run_words(run.key(), &takes, Some(&waits.key));
         let taken = answered(connection, taken).await?;
         if taken.is_some() {
             // A server that knows no keys gives what waits now, whatever was seen.
-            return pictured(connection, journal, run, taken, stop).await;
+            let taken = pictured(connection, journal, run, taken, stop).await?;
+            return Ok(Ok(taken));
         }
     }
-    Ok(None)
+    Ok(Ok(None))
 }
 
 /// `waits` with a copy of each of its pictures, unless `run` knows it already.
@@ -342,29 +351,54 @@ async fn answered(
 }
 
 /// What the server keeps for one run.
-pub(super) struct SaidOnServer {
+pub(super) struct SaidOnServer<'a> {
     /// None once nothing more is asked, or when it cannot be.
     questions: Option<Sender<Question>>,
     thread: Option<JoinHandle<()>>,
     /// Holds true once the run ends without what is still on its way.
     leaves: watch::Sender<bool>,
+    /// Tells whether this machine can do what is asked for together with words.
+    takeovers: &'a Takeovers<'a>,
 }
 
 enum Question {
     /// What waits.
-    Waiting {
-        /// When whoever asks goes on without an answer.
-        until: Instant,
-        answer: SyncSender<Option<SaidToRun>>,
-    },
+    Waiting(Asked),
+    /// The words under this key, which can be done here.
+    Take(SendingKey, Asked),
     /// The run wrote these down.
     WrittenDown(SendingKey),
 }
 
-impl SaidOnServer {
-    /// What is said to `run`, whose agents find the pictures beside its `journal`. When it cannot be
-    /// asked for at all, the run goes on without it.
-    pub(super) fn to(connection: &Connection, journal: &Journal, run: &Run) -> Self {
+/// Somebody waits for what was seen.
+struct Asked {
+    /// When whoever asks goes on without an answer.
+    until: Instant,
+    answer: SyncSender<Seen>,
+}
+
+/// What the thread found on the server.
+enum Seen {
+    /// Nothing waits, or nothing under the key any more.
+    Nothing,
+    /// The words under this key wait, and a picture of theirs is not here yet.
+    OnTheWay(SendingKey),
+    /// These wait and are their member's to change: they ask for something that may not be done here.
+    Waits(Box<SaidToRun>),
+    /// These are the run's from now on.
+    Taken(Box<SaidToRun>),
+}
+
+impl<'a> SaidOnServer<'a> {
+    /// What is said to `run`, whose agents find the pictures beside its `journal`, as far as the
+    /// `takeovers` can give what is asked for with it. When it cannot be asked for at all, the run goes on
+    /// without it.
+    pub(super) fn to(
+        connection: &Connection,
+        journal: &Journal,
+        run: &Run,
+        takeovers: &'a Takeovers<'a>,
+    ) -> Self {
         let (questions, asked) = channel();
         let (leaves, leaving) = watch::channel(false);
         let started = connection
@@ -397,17 +431,47 @@ impl SaidOnServer {
             questions,
             thread,
             leaves,
+            takeovers,
         }
+    }
+
+    /// What the thread answers to `question`; none when it does not in time.
+    fn ask(&self, question: impl FnOnce(Asked) -> Question) -> Option<Seen> {
+        let (answer, answered) = sync_channel(1);
+        let until = Instant::now() + PATIENCE;
+        let question = question(Asked { until, answer });
+        self.questions.as_ref()?.send(question).ok()?;
+        answered.recv_timeout(PATIENCE).ok()
     }
 }
 
-impl Words for SaidOnServer {
-    fn waiting(&self) -> Option<SaidToRun> {
-        let (answer, answered) = sync_channel(1);
-        let until = Instant::now() + PATIENCE;
-        let question = Question::Waiting { until, answer };
-        self.questions.as_ref()?.send(question).ok()?;
-        answered.recv_timeout(PATIENCE).ok().flatten()
+impl Words for SaidOnServer<'_> {
+    /// Whether this machine can do what is asked for with the words is found out while they are still
+    /// their member's to change. That can take longer than anybody waits for the thread.
+    fn waiting(&self, run: &Run, sessions: Option<&RunSessions>) -> Heard {
+        let seen = match self.ask(Question::Waiting) {
+            // The run has them, and only the server did not hear so.
+            Some(Seen::Waits(said)) if run.knows(&said.key) => return Heard::Said(*said),
+            Some(Seen::Waits(said)) => {
+                if let Err(left) = self.takeovers.takes(&said, sessions) {
+                    return Heard::PutOff(left.put_off);
+                }
+                self.ask(|asked| Question::Take(said.key, asked))
+            }
+            seen => seen,
+        };
+        match seen {
+            Some(Seen::Nothing) => Heard::Nothing,
+            Some(Seen::Taken(said)) => Heard::Said(*said),
+            Some(Seen::OnTheWay(key)) => {
+                let put_off = sessions.and_then(RunSessions::put_off);
+                match put_off {
+                    Some(put_off) if put_off.key == key => Heard::Unknown,
+                    Some(_) | None => Heard::Nothing,
+                }
+            }
+            Some(Seen::Waits(_)) | None => Heard::Unknown,
+        }
     }
 
     fn written_down(&self, key: &SendingKey) {
@@ -419,7 +483,7 @@ impl Words for SaidOnServer {
     }
 }
 
-impl Drop for SaidOnServer {
+impl Drop for SaidOnServer<'_> {
     /// Waits for the server to hear what the run wrote down, each request for [`PATIENCE`] at most, and
     /// for no picture.
     fn drop(&mut self) {
@@ -449,11 +513,18 @@ impl Asking {
     /// nothing for runs.
     async fn answer(mut self, asked: &Receiver<Question>) {
         for question in asked {
+            // Whoever asked may have gone on without what was seen, and is given it the next time.
             let heard = match question {
-                Question::Waiting { until, answer } => self.waiting(until).await.map(|said| {
-                    // Whoever asked may have gone on without it, and is given it the next time.
-                    let _ = answer.send(said);
-                }),
+                Question::Waiting(Asked { until, answer }) => {
+                    self.waiting(until).await.map(|seen| {
+                        let _ = answer.send(seen);
+                    })
+                }
+                Question::Take(key, Asked { until, answer }) => {
+                    self.take(&key, until).await.map(|seen| {
+                        let _ = answer.send(seen);
+                    })
+                }
                 Question::WrittenDown(key) => {
                     within(self.client.run_wrote_down(&self.run, &key)).await
                 }
@@ -469,31 +540,49 @@ impl Asking {
         }
     }
 
-    /// What waits, taken from its member's hands once all its pictures are here: until then they can
-    /// change it. None when a picture is not here, and when nobody waits for the answer after `until`.
-    async fn waiting(&mut self, until: Instant) -> Result<Option<SaidToRun>, Option<ClientError>> {
+    /// What waits, once all its pictures are here: until then its member can change it. Words that ask for
+    /// nothing are taken from their hands at once.
+    async fn waiting(&mut self, until: Instant) -> Result<Seen, Option<ClientError>> {
         if self.is_over(until) {
-            return Ok(None);
+            return Ok(Seen::Nothing);
         }
         let takes = taken_here();
         let waits = within(self.client.words_waiting_for(&self.run, &takes)).await?;
         self.keep_only_with(waits.as_ref());
         let Some(waits) = waits else {
-            return Ok(None);
+            return Ok(Seen::Nothing);
         };
-        if !self.has_brought(&waits).await || self.is_over(until) {
-            return Ok(None);
+        if !self.has_brought(&waits).await {
+            return Ok(Seen::OnTheWay(waits.key));
         }
-        // They may have said something else meanwhile, which the next question finds. A server that
-        // knows no keys gives that at once.
-        let taken = self
-            .client
-            .take_run_words(&self.run, &takes, Some(&waits.key));
+        if waits.wish.is_some() {
+            return Ok(Seen::Waits(Box::new(waits)));
+        }
+        self.take(&waits.key, until).await
+    }
+
+    /// The words under `key`, taken from their member's hands, unless nobody waits for the answer after
+    /// `until`. They may have said something else meanwhile, which the next question finds. A server that
+    /// knows no keys gives that at once.
+    async fn take(
+        &mut self,
+        key: &SendingKey,
+        until: Instant,
+    ) -> Result<Seen, Option<ClientError>> {
+        if self.is_over(until) {
+            return Ok(Seen::OnTheWay(key.clone()));
+        }
+        let takes = taken_here();
+        let taken = self.client.take_run_words(&self.run, &takes, Some(key));
         let Some(taken) = within(taken).await? else {
-            return Ok(None);
+            return Ok(Seen::Nothing);
         };
         self.had.extend_from_slice(taken.pictures.all());
-        Ok(self.has_brought(&taken).await.then_some(taken))
+        Ok(if self.has_brought(&taken).await {
+            Seen::Taken(Box::new(taken))
+        } else {
+            Seen::OnTheWay(taken.key)
+        })
     }
 
     /// Whether an answer after `until` reaches nobody by now.

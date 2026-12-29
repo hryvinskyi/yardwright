@@ -1,16 +1,20 @@
 //! The form in which a run is written down.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use yw_domain::item::SendingKey;
 use yw_domain::run::agents::{AgentProgramName, RunAgent};
 use yw_domain::run::sessions::RunSessions;
-use yw_domain::run::wishes::WordsWish;
+use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 use yw_run::{Spent, Step};
+use yw_run_local::RunFile;
 
 use super::*;
+use crate::commands::run::journal::record::Policy;
 use crate::commands::run::sample::{followed, in_session, record};
 
 /// A journal in `dir` whose run is written as `text`; as nothing yet when that is none.
@@ -78,15 +82,32 @@ fn asked_anew(mut record: Record) -> Record {
     record
 }
 
-/// A yw that knows no sessions would go on with the conversation before, or drop the wish.
+/// The same record once its person had the usual agent of the machine go on with its run.
+fn led_by_another(mut record: Record) -> Record {
+    let file = "[[run.checks]]\nname = 'tests'\ncommand = 'true'\n";
+    let mut settings = RunFile::parse(file).unwrap().settings;
+    settings.chosen = Some(ChosenAgents { profile: None });
+    record.policy = Some(Policy {
+        settings,
+        base_chosen: false,
+        implementer: "Some Agent".to_owned(),
+        reviewer: "Some Agent".to_owned(),
+        isolations: BTreeMap::new(),
+    });
+    record
+}
+
+/// A yw that knows no sessions would go on with the conversation or the agent before, or drop the wish.
 #[test]
-fn a_run_of_more_than_one_session_or_that_is_to_begin_one_is_left_alone_by_a_yw_that_knows_none() {
+fn a_run_of_several_sessions_or_agents_or_that_is_to_have_them_is_left_alone_by_a_yw_that_knows_none()
+ {
     for (record, contract) in [
         (in_its_first(record(vec![], true)), None),
         (in_its_first(followed(vec![])), Some(1)),
         (in_session(record(vec![], true), 2, 40), Some(2)),
         (in_session(followed(vec![]), 2, 40), Some(2)),
         (asked_anew(in_its_first(record(vec![], true))), Some(2)),
+        (led_by_another(in_its_first(record(vec![], true))), Some(2)),
     ] {
         let dir = TempDir::new().unwrap();
         let journal = journal(&dir, None);

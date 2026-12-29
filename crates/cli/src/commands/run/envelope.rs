@@ -21,8 +21,9 @@ use crate::failure::Failure;
 /// The contract of a run with a pipeline of its own.
 const OWN_PIPELINE: u64 = 1;
 
-/// The contract of a run that went on to a second session or is to begin one, whatever its pipeline. A
-/// yw that knows no sessions would go on in the conversation before, or without what was asked for.
+/// The contract of a run that went on to a second session or to another agent, or is to, whatever its
+/// pipeline. A yw that knows no sessions would go on in the conversation before, with the agent before, or
+/// without what was asked for.
 const SESSIONS: u64 = 2;
 
 /// The highest contract this yw knows. It reads the records of all up to it.
@@ -54,8 +55,10 @@ impl<'a> Written<'a> {
         let run = &record.progress.run;
         let pipeline = run.pipeline();
         let sessions = record.progress.sessions.as_ref();
-        let goes_on_anew =
-            run.wish().is_some() || sessions.is_some_and(|sessions| sessions.all().len() > 1);
+        let policy = record.policy.as_ref();
+        let goes_on_anew = run.wish().is_some()
+            || sessions.is_some_and(|sessions| sessions.all().len() > 1)
+            || policy.is_some_and(|policy| policy.settings.chosen.is_some());
         let contract = if goes_on_anew {
             SESSIONS
         } else if pipeline.is_feature() {

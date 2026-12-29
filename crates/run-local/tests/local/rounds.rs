@@ -17,15 +17,15 @@ use yw_domain::ids::ItemId;
 use yw_domain::item::{FileKind, FileName, SendingKey};
 use yw_domain::review::PrRef;
 use yw_domain::run::words::{RunWords, SaidToRun, WordPicture, WordPictures};
-use yw_run::sessions::{SessionContext, SessionNumber};
+use yw_run::sessions::{PutOff, RunSessions, SessionContext, SessionNumber, WhyPutOff};
 use yw_run::{
     AgentIsolation, AgentIsolationError, AgentKind, AgentProgram, AgentSession, Answer, Exit,
     Failure, FilesAtHand, Invocation, ItemBrief, Limits, Money, Order, Pipeline, Report, Run, Said,
     Spent, State, Step, TakenUp, Work, read_report, read_review,
 };
 use yw_run_local::{
-    Agent, AgentEnvironments, Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Pictures,
-    Progress, Publisher, Rounds, RunFile, RunSettings, WordPictureFiles, Words,
+    Agent, AgentEnvironments, Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Heard,
+    Pictures, Progress, Publisher, Rounds, RunFile, RunSettings, WordPictureFiles, Words,
 };
 
 use crate::publish::{GH, fixture_forge};
@@ -236,6 +236,8 @@ struct Desk {
     later: Cell<u32>,
     waits: RefCell<Option<SaidToRun>>,
     lost: Cell<bool>,
+    /// Why the machine cannot do what is asked for with the words that wait, while it cannot.
+    unfit: Cell<Option<WhyPutOff>>,
     /// Raised while the run asks what they said, as by a person who stops it just then.
     stops: RefCell<Option<Arc<AtomicBool>>>,
 }
@@ -277,14 +279,17 @@ fn words(text: &str) -> SaidToRun {
 }
 
 impl Words for Desk {
-    fn waiting(&self) -> Option<SaidToRun> {
-        let waits = self.waits.borrow().clone();
-        if waits.is_some()
-            && let Some(stop) = &*self.stops.borrow()
-        {
+    fn waiting(&self, _run: &Run, _sessions: Option<&RunSessions>) -> Heard {
+        let Some(said) = self.waits.borrow().clone() else {
+            return Heard::Nothing;
+        };
+        if let Some(stop) = &*self.stops.borrow() {
             stop.store(true, Ordering::Relaxed);
         }
-        waits
+        match self.unfit.get() {
+            Some(why) => Heard::PutOff(PutOff { key: said.key, why }),
+            None => Heard::Said(said),
+        }
     }
 
     fn written_down(&self, key: &SendingKey) {
@@ -632,7 +637,7 @@ fn what_a_person_says_waits_once_no_agent_may_start_and_the_approved_work_is_pub
     assert_eq!(*progress.run.state(), published());
     assert_eq!(factory.implementer.calls(), 1);
     assert_eq!(progress.run.told(), []);
-    assert!(factory.desk.waiting().is_some());
+    assert!(factory.desk.waits.borrow().is_some());
 }
 
 #[test]
@@ -645,7 +650,7 @@ fn a_run_stopped_while_it_asks_leaves_what_was_said_where_it_waits() {
     let progress = factory.work();
     assert_eq!(*progress.run.state(), State::Stopped);
     assert_eq!(progress.run.told(), []);
-    assert!(factory.desk.waiting().is_some());
+    assert!(factory.desk.waits.borrow().is_some());
 }
 
 #[test]
@@ -717,7 +722,7 @@ fn what_a_person_says_is_worked_on_once_before_the_review_which_is_told_of_it() 
         "{review}"
     );
     assert!(review.contains("+// one button"), "{review}");
-    assert_eq!(factory.desk.waiting(), None);
+    assert!(factory.desk.waits.borrow().is_none());
     let records = fs::read_dir(factory.bench.dir.path().join("records")).unwrap();
     let of_the_agent = records
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())

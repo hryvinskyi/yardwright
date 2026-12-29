@@ -36,7 +36,7 @@ pub(super) struct AtWork<'a> {
     pub crew: &'a Crew<'a>,
     /// Where the change goes, and whose issues its commits name.
     pub forge: GhForge,
-    pub words: &'a SaidOnServer,
+    pub words: &'a SaidOnServer<'a>,
 }
 
 impl AtWork<'_> {

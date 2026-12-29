@@ -9,7 +9,7 @@ use super::super::order::Carrying;
 use super::super::settings::usable_file;
 use super::caller::Caller;
 use super::claims::claim_held_up;
-use super::crew::Crew;
+use super::crew::{Crew, Team};
 use super::drive::drive;
 use super::layout::checkout_of;
 use super::policy::{
@@ -84,9 +84,8 @@ pub async fn resume(
             taken_up::take_up(&connection, &journal, &mut record, aim, &caller.stop, ctx).await;
         // What the run cannot work on keeps it from nothing else it still owes the pull request.
         let refused = match taken {
-            Ok(Some((settings, crew))) => {
-                let work = Some(crew);
-                return drive(&connection, &journal, record, &settings, work, ctx, &caller).await;
+            Ok(Some(team)) => {
+                return drive(&connection, &journal, record, team, ctx, &caller).await;
             }
             Ok(None) => None,
             Err(failure) => {
@@ -133,7 +132,8 @@ pub async fn resume(
             })?;
         claim_held_up(&connection, &journal, &mut record, ctx).await?;
         journal.note("resumed");
-        drive(&connection, &journal, record, &settings, None, ctx, &caller).await?;
+        let team = Team::new(settings, None);
+        drive(&connection, &journal, record, team, ctx, &caller).await?;
         return refused.map_or(Ok(()), Err);
     }
     if let State::WaitingForPerson(pull) = record.progress.run.state().clone()
@@ -166,5 +166,6 @@ pub async fn resume(
     journal.note("resumed");
     let (stop, _signals) = stop_on_signals(&journal);
     let caller = Caller { stop, order };
-    drive(&connection, &journal, record, &settings, crew, ctx, &caller).await
+    let team = Team::new(settings, crew);
+    drive(&connection, &journal, record, team, ctx, &caller).await
 }

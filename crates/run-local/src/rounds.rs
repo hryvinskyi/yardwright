@@ -19,7 +19,7 @@ use crate::settings::{CheckCommand, RunSettings};
 use crate::trees::Trees;
 use crate::views::ViewFiles;
 use crate::word_pictures::WordPictureFiles;
-use crate::words::{Words, next_words};
+use crate::words::Words;
 
 mod checking;
 mod ends;
@@ -42,7 +42,7 @@ pub use records::{cleaning_records, opening_records};
 use records::{records_of, step_place};
 use required::RequiredChecks;
 pub use required::before_publication;
-pub use sessions::wishes_done;
+pub use sessions::{Worker, goes_on_in, wishes_done};
 
 /// The file yw's hooks leave in a run's records once they ran for it: a program that skips them
 /// says nothing of it, so a run looks for the sign.
@@ -105,7 +105,8 @@ impl Rounds<'_> {
         .collect()
     }
 
-    /// Does the run's work until it waits for a person, is held up or ends. Checkpoints record each stage's
+    /// Does the run's work until it waits for a person, is held up or ends, or until its next work is that
+    /// of other agents, which its person chose ([`Run::awaits_agents`]). Checkpoints record each stage's
     /// outcome and the intent to launch an agent under a token cap.
     ///
     /// # Errors
@@ -162,6 +163,9 @@ impl Rounds<'_> {
                 }
             } else {
                 if issues.is_some() && *progress.run.state() == State::Publishing {
+                    break;
+                }
+                if progress.run.awaits_agents().is_some() {
                     break;
                 }
                 if let State::Implementing(_) = progress.run.state()
@@ -233,14 +237,18 @@ impl Rounds<'_> {
         Ok(progress)
     }
 
-    /// Has the run hear what its person said since, and `save` it with that. Whether anything was said:
-    /// what the run does next may be other work then, or none.
+    /// Has the run hear what its person said since, and `save` it with that, or with which words wait on.
+    /// Whether anything was said that it took: what it does next may be other work then, or none.
     fn hears_words(
         &self,
         progress: &mut Progress,
         save: &mut dyn FnMut(&Progress) -> io::Result<()>,
     ) -> io::Result<bool> {
-        let Some(said) = next_words(self.words, &progress.run) else {
+        let before = progress.sessions.clone();
+        let Some(said) = progress.next_words(self.words) else {
+            if progress.sessions != before {
+                save(progress)?;
+            }
             return Ok(false);
         };
         // Asking takes a while. Stopped meanwhile, the run leaves the words where they wait.

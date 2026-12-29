@@ -95,6 +95,27 @@ fn the_next_session_is_numbered_one_higher_and_worked_in_and_the_last_a_run_may_
 }
 
 #[test]
+fn another_agent_leads_the_session_a_run_works_in_and_none_before_it() {
+    let mut sessions = RunSessions::begun(None, agent(None), at(0));
+    sessions.begin_next(None, agent(None), at(60)).unwrap();
+    let size = SessionContext::new(410_000.into(), 1_000_000.into()).ok();
+    sessions.measure(size, 1);
+    let (fast, large) = (
+        ProfileName::parse("fast").unwrap(),
+        agent(Some("one-large")),
+    );
+    let before = sessions.clone();
+    sessions.led_by(Some(fast.clone()), large.clone());
+    let led = RunSession {
+        agents: Some(fast),
+        agent: large,
+        ..before.all()[1].clone()
+    };
+    assert_eq!(sessions.all(), [before.all()[0].clone(), led]);
+    assert_eq!(sessions.current(), before.current());
+}
+
+#[test]
 fn a_session_or_an_agent_or_a_wish_is_news_of_a_run_and_how_large_a_session_grew_is_not() {
     let before = RunSessions::begun(None, agent(None), at(0));
     let news: [fn(RunSessions) -> RunSessions; 4] = [
@@ -102,12 +123,9 @@ fn a_session_or_an_agent_or_a_wish_is_news_of_a_run_and_how_large_a_session_grew
             now.begin_next(None, agent(None), at(60)).unwrap();
             now
         },
-        |now| {
-            let led = RunSession {
-                agent: agent(Some("one-large")),
-                ..now.all()[0].clone()
-            };
-            RunSessions::new(now.current(), vec![led]).unwrap()
+        |mut now| {
+            now.led_by(None, agent(Some("one-large")));
+            now
         },
         |now| now.taking(std::iter::once(WishKind::NewSession).collect()),
         |now| {

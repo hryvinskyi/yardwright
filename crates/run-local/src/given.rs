@@ -107,7 +107,7 @@ impl AgentEnvironments {
                 RunRole::Implementer => &settings.implementer_profile,
                 RunRole::Reviewer => &settings.reviewer_profile,
             };
-            let profile = settings.profile.as_ref();
+            let profile = settings.profile_of(role);
             let says = file.environment(profile, role).cloned().unwrap_or_default();
             let table = file.table_of(profile, role);
             let environment = says.only(&options.environment).map_err(|variable| {

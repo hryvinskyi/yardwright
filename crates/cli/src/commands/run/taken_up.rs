@@ -9,16 +9,18 @@ use std::time::{Duration, Instant};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
-use yw_run::{Bringing, Run, State, Step, TakenUp};
-use yw_run_local::{CheckedPrStatus, GhForge, RunSettings, Standing, Trees};
+use yw_run::sessions::PutOff;
+use yw_run::{Bringing, State, Step, TakenUp};
+use yw_run_local::{CheckedPrStatus, GhForge, Progress, Standing, Trees};
 
 use super::super::agents::programs;
 use super::super::journal::Journal;
 use super::super::journal::record::{KeptWork, Record};
+use super::super::takeover::{LeftWaiting, Takeovers};
 use super::super::wording::spent;
 use super::super::words::{let_go, look, take};
 use super::claims::verify_claims;
-use super::crew::Crew;
+use super::crew::{Crew, Team};
 use super::destination::GH;
 use super::layout::{checkout_of, run_trees, runs_root};
 use super::policy::{is_reviewed, pin_policy, saved_settings};
@@ -39,14 +41,15 @@ const TIME: Duration = Duration::from_secs(600);
 
 /// Gives the run what its person said since its pull request became theirs, and what it had written
 /// down before its work was cut short, and brings in what its base got meanwhile where the `aim` is
-/// that: `record` is at work in a tree again, by the settings and with the agents this returns. None
+/// that: `record` is at work in a tree again, with the team this returns. None
 /// when there is nothing to do, when the pull request was merged or closed, and when the run is stopped
 /// meanwhile.
 ///
 /// # Errors
 /// A [`Failure`] when the server does not say whether anything was said, when a picture that goes with
 /// it cannot be copied here, or when the run cannot work on:
-/// a limit is spent, its settings or its claim changed, its agent lacks a variable, somebody else pushed
+/// a limit is spent, what it is told asks for agents or a session it cannot have here, its settings or its
+/// claim changed, its agent lacks a variable, somebody else pushed
 /// to its branch, or its branch cannot be brought back. What was said waits on.
 pub(super) async fn take_up(
     connection: &Connection,
@@ -55,7 +58,7 @@ pub(super) async fn take_up(
     aim: Aim,
     stop: &Arc<AtomicBool>,
     ctx: &Context,
-) -> Result<Option<(RunSettings, Crew<'static>)>, Failure> {
+) -> Result<Option<Team>, Failure> {
     let Some((target, pull)) = ci::published(record)
         .filter(|_| matches!(record.progress.run.state(), State::WaitingForPerson(_)))
     else {
@@ -64,9 +67,11 @@ pub(super) async fn take_up(
     let key = record.progress.run.key().clone();
     // What waits is taken with any work there is, so it is looked at whatever the aim.
     let waits = look(connection, journal, &record.progress.run, stop).await?;
-    let is_work =
-        aim == Aim::BringInBase || waits.is_some() || !record.progress.run.told().is_empty();
-    if !is_work || stop.load(Ordering::Relaxed) {
+    if waits.is_none() {
+        leave(journal, record, None)?;
+    }
+    let has_more = aim == Aim::BringInBase || !record.progress.run.told().is_empty();
+    if !(has_more || waits.is_some()) || stop.load(Ordering::Relaxed) {
         return Ok(None);
     }
     let deadline = Instant::now() + TIME;
@@ -96,6 +101,20 @@ pub(super) async fn take_up(
     let programs = programs(&settings, is_reviewed(record), ctx)?;
     pin_policy(journal, record, &settings, Some(&programs))?;
     let crew = Crew::now(programs, record, &settings, ctx)?;
+    let team = Team::new(settings, Some(crew));
+    let settings = &team.settings;
+    let takeovers = Takeovers::of(record, &team.proofs, ctx);
+    let waits = match waits {
+        Some(said) => match takeovers.takes(&said, record.progress.sessions.as_ref()) {
+            Ok(()) => Some(said),
+            Err(_) if has_more => None,
+            Err(left) => {
+                leave(journal, record, Some(&left.put_off))?;
+                return Err(left.into_failure(&key));
+            }
+        },
+        None => None,
+    };
     verify_claims(connection, record).await?;
 
     let trees = run_trees(record).with_budget(deadline, Arc::clone(stop));
@@ -141,36 +160,36 @@ pub(super) async fn take_up(
     let brought = bring_back(connection, &trees, record, &standing, ctx).await;
     // They may have taken it back, said something else or stopped the run while the tree was made.
     let taken = match brought {
-        Ok(_) if stop.load(Ordering::Relaxed) => Ok(None),
+        Ok(_) if stop.load(Ordering::Relaxed) => Ok((None, None)),
         Ok(place) => match coming(&trees, &standing, is_beside, aim) {
             Ok(brings) => {
                 if aim == Aim::BringInBase && !has_base(brings.as_ref()) {
                     println!("The branch of run {key} holds its base as it is now.");
                 }
-                work_for(
-                    connection,
-                    journal,
-                    &record.progress.run,
-                    TakenUp {
-                        place,
-                        said: waits,
-                        brings,
-                    },
-                    stop,
-                )
-                .await
+                let up = TakenUp {
+                    place,
+                    said: waits,
+                    brings,
+                };
+                work_for(connection, journal, &record.progress, up, stop, &takeovers).await
             }
             Err(error) => Err(not_brought_back(error)),
         },
         Err(failure) => Err(failure),
     };
-    let up = match taken {
-        Ok(Some(taken)) => taken,
+    let (up, left) = match taken {
+        Ok((Some(taken), left)) => (taken, left),
         not_taken => {
             if let Err(kept) = release_tree(connection, &trees, journal, record, ctx).await {
                 tracing::debug!(code = kept.code, "the tree of a run not taken up is kept");
             }
-            return not_taken.map(|_| None);
+            return match not_taken? {
+                (_, Some(left)) => {
+                    leave(journal, record, Some(&left.put_off))?;
+                    Err(left.into_failure(&key))
+                }
+                (_, None) => Ok(None),
+            };
         }
     };
     let sending = up.said.as_ref().map(|said| said.key.clone());
@@ -188,12 +207,23 @@ pub(super) async fn take_up(
     record.standing = record.publication.take();
     record.told = false;
     record.progress.run = settle(&record.progress.run, Step::TakenUp(Box::new(up)));
+    record.progress.puts_off(left.map(|left| left.put_off));
     checkpoint(journal, record)?;
     if let Some(sending) = sending {
         let_go(connection, &key, &sending).await;
     }
     journal.note("taken_up");
-    Ok(Some((settings, crew)))
+    Ok(Some(team))
+}
+
+/// Writes down which words of its person the run leaves waiting, when that is news.
+fn leave(journal: &Journal, record: &mut Record, put_off: Option<&PutOff>) -> Result<(), Failure> {
+    let sessions = record.progress.sessions.as_ref();
+    if sessions.is_none_or(|sessions| sessions.put_off() == put_off) {
+        return Ok(());
+    }
+    record.progress.puts_off(put_off.cloned());
+    checkpoint(journal, record)
 }
 
 /// Whether what comes into the branch is, at the last, what the base got and the pull request does not
@@ -232,21 +262,27 @@ fn coming(
 }
 
 /// `up`, whose words are those its person was seen to have said, with what they say now in their
-/// place; none when there is nothing to do.
+/// place; none when there is nothing to do. Beside it, the words that wait on as this machine cannot do what
+/// they ask for.
 async fn work_for(
     connection: &Connection,
     journal: &Journal,
-    run: &Run,
+    progress: &Progress,
     up: TakenUp,
     stop: &AtomicBool,
-) -> Result<Option<TakenUp>, Failure> {
-    let said = take(connection, journal, run, up.said, stop).await?;
+    takeovers: &Takeovers<'_>,
+) -> Result<(Option<TakenUp>, Option<LeftWaiting>), Failure> {
+    let taking = take(connection, journal, progress, up.said, stop, takeovers).await?;
     // Stopped, it may lack a picture of what was said, which waits on.
     if stop.load(Ordering::Relaxed) {
-        return Ok(None);
+        return Ok((None, None));
     }
-    let is_work = said.is_some() || !run.told().is_empty() || has_base(up.brings.as_ref());
-    Ok(is_work.then_some(TakenUp { said, ..up }))
+    let (said, left) = match taking {
+        Ok(said) => (said, None),
+        Err(left) => (None, Some(left)),
+    };
+    let is_work = said.is_some() || !progress.run.told().is_empty() || has_base(up.brings.as_ref());
+    Ok((is_work.then_some(TakenUp { said, ..up }), left))
 }
 
 /// Gives the pull request back to its person as it was last published when work on it ended there.

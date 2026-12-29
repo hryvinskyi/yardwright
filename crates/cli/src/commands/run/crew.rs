@@ -1,8 +1,10 @@
 //! The agents that a process has at the work of a run.
 
+use std::cell::RefCell;
+
 use yw_run_local::{AgentEnvironments, Programs, RunSettings};
 
-use super::super::agents::environments;
+use super::super::agents::{Proofs, environments};
 use super::super::journal::record::Record;
 use super::super::settings::run_file;
 use super::layout::checkout_of;
@@ -14,6 +16,25 @@ use crate::failure::Failure;
 pub(super) struct Crew<'a> {
     pub(super) programs: Programs<'a>,
     pub(super) environments: AgentEnvironments,
+}
+
+/// Who a process has at the work of a run, and by which settings.
+pub(super) struct Team {
+    pub(super) settings: RunSettings,
+    /// The agents; `None` where the run has no work for them.
+    pub(super) crew: Option<Crew<'static>>,
+    /// What was found of the programs that others could go on in.
+    pub(super) proofs: RefCell<Proofs>,
+}
+
+impl Team {
+    pub(super) fn new(settings: RunSettings, crew: Option<Crew<'static>>) -> Self {
+        Self {
+            settings,
+            crew,
+            proofs: RefCell::default(),
+        }
+    }
 }
 
 impl<'a> Crew<'a> {

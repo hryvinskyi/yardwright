@@ -43,6 +43,8 @@ mod settings;
 mod setup;
 #[cfg(unix)]
 mod steps;
+#[cfg(unix)]
+mod takeover;
 pub(crate) mod unfinished_copies;
 #[cfg(unix)]
 mod word_pictures;

@@ -504,7 +504,10 @@ impl Run {
             (State::WaitingForCi(pr) | State::WaitingForPerson(pr), Step::Closed) => {
                 State::Rejected(pr.clone())
             }
-            (state, Step::HeldUp(why)) if state.is_working() && !state.is_an_agents() => {
+            (state, Step::HeldUp(why))
+                if state.is_working()
+                    && (!state.is_an_agents() || self.awaits_agents().is_some()) =>
+            {
                 next.held_up = Some(why);
                 state.clone()
             }

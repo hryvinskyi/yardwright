@@ -67,6 +67,17 @@ pub(super) fn pin_policy(
     Ok(())
 }
 
+/// Whether the reviewer of a run by `pinned`, `reviewed` or not, is that of `next`, and each program that
+/// `pinned` proved to be kept apart is still the one that was proven, as far as `next` has it.
+pub(super) fn keeps_what_was_proven(pinned: &Policy, next: &Policy, reviewed: bool) -> bool {
+    let mut proven = pinned.isolations.iter();
+    (!reviewed || pinned.reviewer == next.reviewer)
+        && proven.all(|(command, identity)| {
+            let now = next.isolations.get(command);
+            now.is_none_or(|now| now == identity)
+        })
+}
+
 pub(super) fn check_selected_isolations(programs: &Programs<'_>) -> Result<(), Failure> {
     for profile in programs.isolations.values() {
         (profile.unchanged)()
@@ -152,9 +163,9 @@ pub(super) fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunS
     Ok(current)
 }
 
-/// Gives work already underway what it started with: who does it, what it may take, what it begins
-/// from, which files its tree gets, what cleans up after it and how its pull request looks. None of
-/// that judges the work, so it can change for another run while this one works. What the work is checked
+/// Gives work already underway what it started with, or was given since: who does it, what it may take, what
+/// it begins from, which files its tree gets, what cleans up after it and how its pull request looks. None
+/// of that judges the work, so it can change for another run while this one works. What the work is checked
 /// by, and which variables a command of it is given, is not here.
 ///
 /// Whether the work is described is kept only by a run that began without it. The commits of one that
@@ -166,6 +177,7 @@ fn keep_what_it_started_with(current: &mut RunSettings, policy: &Policy) {
         implementer_profile,
         reviewer_profile,
         profile,
+        chosen,
         limits,
         base,
         branch_prefix,
@@ -181,6 +193,7 @@ fn keep_what_it_started_with(current: &mut RunSettings, policy: &Policy) {
     current.implementer_profile.clone_from(implementer_profile);
     current.reviewer_profile.clone_from(reviewer_profile);
     current.profile.clone_from(profile);
+    current.chosen.clone_from(chosen);
     current.limits = *limits;
     current.base.clone_from(base);
     current.branch_prefix.clone_from(branch_prefix);
@@ -228,7 +241,7 @@ pub(super) fn require_recorded_worktree(record: &Record) -> Result<(), Failure> 
     Ok(())
 }
 
-fn changed_policy(key: &RunKey) -> Failure {
+pub(super) fn changed_policy(key: &RunKey) -> Failure {
     Failure::refused(
         "run_policy_changed",
         format!(
@@ -320,6 +333,30 @@ mod tests {
         assert_eq!(level.map(VariableValue::as_str), Some("warn"));
         let gone = at_its_turn(&pinned, &says("REGION = 'eu'")).unwrap_err();
         assert_eq!(gone.code, "run_policy_changed");
+    }
+
+    #[test]
+    fn a_program_the_run_had_before_is_the_one_that_was_proven_and_its_reviewer_stays() {
+        let proven = |reviewer: &str, isolations: &[(&str, &str)]| {
+            let mut policy = initial().persist(|_| Ok(())).unwrap().policy.unwrap();
+            policy.reviewer = reviewer.to_owned();
+            let isolations = isolations.iter().copied();
+            policy.isolations = isolations
+                .map(|(command, identity)| (command.to_owned(), identity.to_owned()))
+                .collect();
+            policy
+        };
+        let pinned = proven("reader", &[("reader", "one")]);
+        let both = [("reader", "one"), ("writer", "two")];
+        for (next, reviewed, stays) in [
+            (proven("reader", &both), true, true),
+            (proven("reader", &[("reader", "two")]), true, false),
+            (proven("writer", &[("reader", "one")]), true, false),
+            (proven("writer", &[("reader", "one")]), false, true),
+        ] {
+            let kept = keeps_what_was_proven(&pinned, &next, reviewed);
+            assert_eq!(kept, stays, "{next:?} {reviewed}");
+        }
     }
 
     #[test]

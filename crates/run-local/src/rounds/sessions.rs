@@ -3,15 +3,53 @@
 
 use time::OffsetDateTime;
 
+use yw_domain::run::agents::{ProfileName, RunAgent};
+use yw_domain::run::setup::RunRole;
 use yw_domain::run::wishes::{WishKind, WishKinds};
-use yw_run::sessions::RunSessions;
-use yw_run::{GoesOnIn, HandingOver, LastAccount, Run, State, Workplace};
+use yw_run::sessions::{RunSessions, SessionNumberError};
+use yw_run::{AgentKind, GoesOnIn, HandingOver, LastAccount, Run, State, Workplace};
 
 use super::{Progress, Rounds};
+use crate::settings::RunSettings;
 
-/// What a person may ask for together with their words that [`Rounds`] do.
+/// What a person may ask for together with their words that is done here.
 pub fn wishes_done() -> WishKinds {
-    std::iter::once(WishKind::NewSession).collect()
+    WishKind::all().collect()
+}
+
+/// The agent that does the work of a run.
+#[derive(Clone, Copy)]
+pub struct Worker<'a> {
+    /// The program it runs in.
+    pub program: &'a dyn AgentKind,
+    /// The settings that name it and hold its options.
+    pub settings: &'a RunSettings,
+}
+
+impl Worker<'_> {
+    /// It as others are told of it, with its profile; `None` when its names cannot be told.
+    fn named(&self) -> Option<(Option<ProfileName>, RunAgent)> {
+        let agent = self.settings.implementer_profile.agent_in(self.program)?;
+        let agents = self.settings.profile_of(RunRole::Implementer);
+        Some((agents.cloned(), agent))
+    }
+
+    /// The sessions of a run whose first one it leads; `None` where its names cannot be told: others hear
+    /// nothing of such a run's sessions.
+    fn first_session(&self) -> Option<RunSessions> {
+        let (agents, agent) = self.named()?;
+        Some(RunSessions::begun(agents, agent, OffsetDateTime::now_utc()))
+    }
+}
+
+/// The session in which an agent in the program `next` goes on after one in `before`, for a person who
+/// asked for a new one or did not. No program goes on with the conversation of another.
+pub fn goes_on_in(before: &dyn AgentKind, next: &dyn AgentKind, new_session: bool) -> GoesOnIn {
+    if new_session || before.command() != next.command() {
+        GoesOnIn::NewSession
+    } else {
+        GoesOnIn::SameSession
+    }
 }
 
 impl Rounds<'_> {
@@ -23,47 +61,18 @@ impl Rounds<'_> {
         if !matches!(progress.run.state(), State::Implementing(_)) {
             return;
         }
-        let nobody_worked = progress.sessions.is_none() && progress.session.is_none();
-        if progress.sessions.is_none() {
-            progress.sessions = self.first_session();
-        }
-        let wish = progress.run.wish();
-        if !wish.is_some_and(|wish| wishes_done().cover(wish)) {
-            return;
-        }
-        if nobody_worked {
-            progress.run.wish_is_done(GoesOnIn::SameSession);
-        } else if self.note_next(&mut progress.sessions) {
-            progress.session = None;
-            progress.run.wish_is_done(GoesOnIn::NewSession);
-        } else {
+        let worker = Worker {
+            program: self.implementer.program,
+            settings: self.settings,
+        };
+        if progress.hand_over(worker, worker).is_err() {
             tracing::debug!(
                 "the run has as many sessions as it can have, and goes on in the last one"
             );
         }
-    }
-
-    /// The sessions of a run whose agent begins now; `None` for one whose names cannot be told, of
-    /// which others hear nothing.
-    fn first_session(&self) -> Option<RunSessions> {
-        let profile = &self.settings.implementer_profile;
-        let agent = profile.agent_in(self.implementer.program)?;
-        let agents = self.settings.profile.clone();
-        Some(RunSessions::begun(agents, agent, OffsetDateTime::now_utc()))
-    }
-
-    /// Notes the next of `sessions`. Whether it may begin: a run whose sessions nobody is told of has
-    /// none to count.
-    fn note_next(&self, sessions: &mut Option<RunSessions>) -> bool {
-        let profile = &self.settings.implementer_profile;
-        let (Some(sessions), Some(agent)) = (sessions, profile.agent_in(self.implementer.program))
-        else {
-            return true;
-        };
-        let agents = self.settings.profile.clone();
-        sessions
-            .begin_next(agents, agent, OffsetDateTime::now_utc())
-            .is_ok()
+        if progress.sessions.is_none() {
+            progress.sessions = worker.first_session();
+        }
     }
 
     /// The files that the work of `run` at `place` changed so far, for an agent whose session was told
@@ -83,7 +92,50 @@ impl Rounds<'_> {
     }
 }
 
+#[cfg(test)]
+#[path = "sessions_tests.rs"]
+mod tests;
+
 impl Progress {
+    /// Does what the person of the run asked for with their words: the work that `before` did is `next`'s
+    /// from here on, in a new session or in the one there is, and whoever is told of the run hears who
+    /// leads it. A run that nobody worked on yet only has its first session still before it, and one that
+    /// is asked for nothing stays as it is.
+    ///
+    /// # Errors
+    /// [`SessionNumberError`] when that takes a new session and the run can have no more of them. It stays
+    /// as it was.
+    pub fn hand_over(
+        &mut self,
+        before: Worker<'_>,
+        next: Worker<'_>,
+    ) -> Result<(), SessionNumberError> {
+        let Some(wish) = self.run.wish() else {
+            return Ok(());
+        };
+        if self.sessions.is_none() && self.session.is_none() {
+            self.run.wish_is_done(GoesOnIn::SameSession);
+            return Ok(());
+        }
+        let goes_on = goes_on_in(before.program, next.program, wish.new_session());
+        let mut sessions = self.sessions.clone().or_else(|| before.first_session());
+        if let (Some(sessions), Some((agents, agent))) = (&mut sessions, next.named()) {
+            match goes_on {
+                GoesOnIn::SameSession => sessions.led_by(agents, agent),
+                GoesOnIn::NewSession => {
+                    sessions.begin_next(agents, agent, OffsetDateTime::now_utc())?;
+                }
+            }
+        }
+        self.sessions = sessions;
+        match goes_on {
+            GoesOnIn::SameSession => {}
+            GoesOnIn::NewSession => self.session = None,
+        }
+        self.run.wish_is_done(goes_on);
+        Ok(())
+    }
+
     /// The work before a session that was told nothing of it yet, with the files it `changed` and what
     /// was last said of it; `None` for a session that knows it.
     pub(super) fn handing_over<'a>(

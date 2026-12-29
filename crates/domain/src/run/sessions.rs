@@ -262,6 +262,16 @@ impl RunSessions {
         Ok(())
     }
 
+    /// Has the `agent` that the profile `agents` names lead the session the run works in from now on: the
+    /// conversation is the same, and so is how large it is.
+    pub fn led_by(&mut self, agents: Option<ProfileName>, agent: RunAgent) {
+        let mut sessions = self.list.iter_mut();
+        if let Some(session) = sessions.find(|session| session.number == self.current) {
+            session.agents = agents;
+            session.agent = agent;
+        }
+    }
+
     /// These, on a machine that can do the wishes `takes` names.
     #[must_use]
     pub fn taking(self, takes: WishKinds) -> Self {

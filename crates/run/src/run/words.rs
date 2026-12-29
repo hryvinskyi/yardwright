@@ -1,11 +1,11 @@
 //! What the person who runs a run says to its agent, and what the agent asks them.
 
 use yw_domain::item::SendingKey;
-use yw_domain::run::wishes::WordsWish;
+use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_domain::run::words::{SaidToRun, WordPicture};
 
 use super::{Exchange, Run};
-use crate::state::{Failure, Unfinished};
+use crate::state::{Failure, State, Unfinished};
 
 /// The session that the agent of a run goes on in once what its person asked for is done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +20,15 @@ impl Run {
     /// What the person who runs it asked for together with their words, and nobody did yet.
     pub const fn wish(&self) -> Option<&WordsWish> {
         self.wish.as_ref()
+    }
+
+    /// The agents its person chose, once an agent is to do the work of its state: nobody else begins it
+    /// before they took the run over.
+    pub fn awaits_agents(&self) -> Option<&ChosenAgents> {
+        let State::Implementing(_) = self.state else {
+            return None;
+        };
+        self.wish.as_ref()?.agents()
     }
 
     /// Lets go of the wish, which is done now, and notes what session the agent goes on in. One that

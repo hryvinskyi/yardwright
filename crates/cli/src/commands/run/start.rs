@@ -22,7 +22,7 @@ use super::super::settings::path_of_settings;
 use super::super::setup::SettingsTurn;
 use super::super::wording::why;
 use super::caller::Caller;
-use super::crew::Crew;
+use super::crew::{Crew, Team};
 use super::drive::drive;
 use super::means::{Followed, Means};
 use super::policy::{policy, verify_unchanged};
@@ -204,8 +204,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         &connection,
         &journal,
         record,
-        &settings,
-        Some(crew),
+        Team::new(settings, Some(crew)),
         ctx,
         &caller,
     )

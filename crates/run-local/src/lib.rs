@@ -57,8 +57,8 @@ pub use pipelines::{PipelineFileError, read_pipeline};
 pub use programs::{ProgramError, Programs, choose, choose_explicit, program_in};
 pub use publish::{Publication, PublishError, Publisher, PushEvidence};
 pub use rounds::{
-    CaptionedView, HOOKS_SEEN, Progress, Rounds, before_publication, cleaning_records,
-    opening_records, wishes_done,
+    CaptionedView, HOOKS_SEEN, Progress, Rounds, Worker, before_publication, cleaning_records,
+    goes_on_in, opening_records, wishes_done,
 };
 pub use run_text::ChangeRefused;
 pub use settings::{
@@ -75,4 +75,4 @@ pub use trees::{
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
 pub use views::{Pictures, Side, ViewFiles};
 pub use word_pictures::WordPictureFiles;
-pub use words::{Words, next_words, unheard};
+pub use words::{Heard, Words};

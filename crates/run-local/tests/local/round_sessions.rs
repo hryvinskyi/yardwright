@@ -2,7 +2,8 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use yw_domain::run::wishes::WordsWish;
+use yw_domain::run::agents::ProfileName;
+use yw_domain::run::wishes::{ChosenAgents, WordsWish};
 use yw_run::{Assignment, Bringing, Does};
 
 use super::round_answers::{answers, says};
@@ -249,4 +250,64 @@ fn what_the_base_brings_into_the_tree_is_not_told_to_a_new_session_as_work_of_th
     let told = factory.implementer.prompt(2);
     let files = "These files were changed so far:\n\n```\nrefund.rs\n```";
     assert!(told.contains(files), "{told}");
+}
+
+/// `text`, with the wish that the agent of the profile `fast` goes on.
+fn with_fast(text: &str) -> SaidToRun {
+    let profile = Some(ProfileName::parse("fast").unwrap());
+    let wish = WordsWish::new(false, Some(ChosenAgents { profile }));
+    SaidToRun {
+        wish: Some(wish.unwrap()),
+        ..words(text)
+    }
+}
+
+#[test]
+fn work_that_other_agents_were_chosen_for_is_begun_by_nobody_before_they_take_it_over() {
+    let factory = Factory::new(RIGHT_THEN_THE_BUTTON, APPROVE, 0);
+    let asks = with_fast("Keep the old button.");
+    factory.desk.says.replace(Some((State::Checking, asks)));
+    let progress = factory.work();
+    let at_words = State::Implementing(Assignment::Words);
+    assert_eq!(
+        (progress.run.state(), progress.run.goes_on()),
+        (&at_words, true)
+    );
+    assert!(progress.run.awaits_agents().is_some());
+    assert_eq!(factory.implementer.calls(), 1);
+    let again = factory.go_on(progress.clone(), |_| {});
+    assert_eq!(again, progress, "nor when the run is gone on with");
+    assert_eq!(factory.implementer.calls(), 1);
+}
+
+#[test]
+fn words_that_the_machine_cannot_do_leave_the_run_at_its_work_which_tells_why_while_they_wait() {
+    let factory = Factory::new(RIGHT, APPROVE, 0);
+    factory
+        .desk
+        .waits
+        .replace(Some(with_fast("Keep the old button.")));
+    factory.desk.unfit.set(Some(WhyPutOff::NoAgents));
+    let why = |progress: &Progress| progress.sessions.as_ref()?.put_off().cloned();
+    let mut told = Vec::new();
+    let progress = factory.work_with(|progress| {
+        let now = why(progress);
+        if told.last() != Some(&now) {
+            told.push(now);
+        }
+        // They are taken back while the work is reviewed.
+        if *progress.run.state() == State::Reviewing {
+            factory.desk.waits.replace(None);
+        }
+    });
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(
+        (factory.implementer.calls(), progress.run.told()),
+        (1, &[][..])
+    );
+    let put_off = PutOff {
+        key: SendingKey::parse("w-1").unwrap(),
+        why: WhyPutOff::NoAgents,
+    };
+    assert_eq!(told, [None, Some(put_off), None]);
 }

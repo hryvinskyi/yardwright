@@ -7,14 +7,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use yw_client::server_url::ServerUrl;
-use yw_client::token::Token;
-use yw_client::{Client, ClientOptions};
-use yw_domain::run::RunKey;
+use yw_domain::run::RunState;
+use yw_domain::run::agents::ProfileName;
+use yw_domain::run::sessions::{PutOff, WhyPutOff};
 use yw_domain::run::step::{RunStepBody, StepText};
-use yw_domain::run::wishes::WishKind;
 
 use super::super::diagnostics::{prepared_slot, prepared_slots};
+use super::super::profiles::configured;
 use super::super::run_reports::kept;
 use super::super::{Lab, git, text, tree};
 use super::{
@@ -630,38 +629,140 @@ fn words_said_instead_while_the_run_made_its_tree_are_worked_on_in_the_new_sessi
     assert_eq!(answered.session, Some(sessions.current()));
 }
 
+/// The numbers of the run's current session and of all it had, and whether its words were put off.
+fn sessions_of(lab: &Lab, item: &str, key: &str) -> (u32, usize, Option<PutOff>) {
+    let sessions = kept(lab, item, key).sessions.unwrap();
+    let put_off = sessions.put_off().cloned();
+    (sessions.current().get(), sessions.all().len(), put_off)
+}
+
 #[test]
-fn words_that_ask_for_what_this_yw_cannot_do_wait_and_are_not_worked_on_without_it() {
+fn words_for_an_agent_this_machine_does_not_have_wait_with_the_reason_and_are_still_to_be_changed()
+{
     let lab = watched("", "");
     let item = lab.item(98, "Skip refunds of zero");
     let key = Lab::key(&lab.yw(&["run", &item]));
-    // The run was in the hands of another yw, which could do it.
-    let mut report = kept(&lab, &item, &key);
-    report.seq += 1;
-    report.sessions = report
-        .sessions
-        .map(|sessions| sessions.taking(WishKind::all().collect()));
-    let client = Client::new(
-        ServerUrl::parse(&lab.server.url()).unwrap(),
-        Token::parse(&lab.alice.token).unwrap(),
-        ClientOptions::default(),
+    let words = ["--json", "run", "tell", &key, "Keep the old button."];
+    let told = lab.yw(&[&words[..], &["--profile", "fast"]].concat());
+    assert!(told.status.success(), "{}", text(&told.stdout));
+    let told: serde_json::Value = serde_json::from_slice(&told.stdout).unwrap();
+
+    let refused = lab.yw(&["run", "resume", &key]);
+    assert!(!refused.status.success(), "{}", text(&refused.stdout));
+    let why = text(&refused.stderr);
+    for part in ["no profile fast", "wait", "--instead", "--take-back"] {
+        assert!(why.contains(part), "no {part}: {why}");
+    }
+    assert_eq!(lab.calls("implement"), 1);
+    let put_off = PutOff {
+        key: told["key"].as_str().unwrap().parse().unwrap(),
+        why: WhyPutOff::NoAgents,
+    };
+    assert_eq!(sessions_of(&lab, &item, &key), (1, 1, Some(put_off)));
+
+    let instead = lab.yw(&[&words[..], &["--instead", "--as-now"]].concat());
+    assert!(instead.status.success(), "{}", text(&instead.stdout));
+    resume(&lab, &key);
+    assert!(prompt(&lab, 2).contains("Keep the old button."));
+    assert_eq!(sessions_of(&lab, &item, &key), (1, 1, None));
+}
+
+#[test]
+fn a_run_under_way_leaves_words_for_an_agent_it_cannot_have_to_be_changed_and_then_takes_them() {
+    let lab = watched("", "");
+    let fast = "[run.profiles.fast.implementer_profile]\nmodel = 'example-fast'\n";
+    configured(&lab, fast);
+    let item = lab.item(102, "Skip refunds of zero");
+    let run = waiting(&lab, &item);
+    let key = key_of_the_run(&lab);
+    let says = |more: &[&str]| {
+        let words = ["run", "tell", &key, "Keep the old button."];
+        let told = lab.yw(&[&words[..], more].concat());
+        assert!(told.status.success(), "{}", text(&told.stderr));
+    };
+    says(&["--profile", "gone"]);
+    let started = Instant::now();
+    while sessions_of(&lab, &item, &key).2.is_none() {
+        assert!(started.elapsed() < Duration::from_secs(60), "never told");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    says(&["--instead", "--profile", "fast"]);
+    wait_for(&lab, "implement-args-2");
+    fs::remove_file(lab.bin.join("ci-slow")).unwrap();
+    let ran = run.wait_with_output().unwrap();
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+
+    let args = fs::read_to_string(lab.bin.join("implement-args-2")).unwrap();
+    assert!(args.contains("--model example-fast"), "{args}");
+    assert_eq!(sessions_of(&lab, &item, &key), (1, 1, None));
+    assert_eq!(said(&lab), [format!("/deploy {}", published(&lab, &item))]);
+}
+
+#[test]
+fn a_chosen_agent_that_goes_before_it_has_the_work_is_waited_for_and_then_goes_on_with_the_conversation()
+ {
+    let lab = watched("", "");
+    let settings = lab.api.join(".git/yw/run.toml");
+    let gone = lab.bin.join("gone");
+    let forget = format!(
+        "[[run.prepare]]\nname = 'forget'\ncommand = \"[ ! -f '{0}' ] || mv '{0}' '{1}'\"\n",
+        gone.display(),
+        settings.display()
+    );
+    let fast = "[run.profiles.fast.implementer_profile]\nmodel = 'example-fast'\n";
+    configured(&lab, &format!("{fast}{forget}"));
+    let item = lab.item(101, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    let key = Lab::key(&ran);
+    let words = [
+        "run",
+        "tell",
+        &key,
+        "Keep the old button.",
+        "--profile",
+        "fast",
+    ];
+    let told = lab.yw(&words);
+    assert!(told.status.success(), "{}", text(&told.stderr));
+    fs::write(
+        lab.bin.join("writes-2"),
+        "fn refund() { skip_zero(); keep_button() }\n",
     )
     .unwrap();
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
-        .block_on(client.report_run(&RunKey::parse(&key).unwrap(), &report))
-        .unwrap();
-    let page = lab.server.browser(&lab.alice).unwrap();
-    let of_run = format!("/ui/api/runs/{key}");
-    let wish = json!({"agents": {"profile": null}});
-    let said = json!({"key": "w-1", "text": "Go on.", "wish": wish});
-    page.put(&format!("{of_run}/words"), &said).unwrap();
 
-    assert!(resume(&lab, &key).contains("nothing to go on with"));
+    // The profile goes once the run has the words and before anybody works on them.
+    let with_it = fs::read_to_string(&settings).unwrap();
+    fs::write(&gone, with_it.replace(fast, "")).unwrap();
+    let held_up = resume(&lab, &key);
+    assert!(held_up.contains("no profile fast"), "{held_up}");
+    assert!(held_up.contains("yw run resume"), "{held_up}");
     assert_eq!(lab.calls("implement"), 1);
-    let waits = page.read(&format!("{of_run}/steps")).unwrap()["words"].clone();
-    assert_eq!(waits["wish"], wish, "{waits}");
-    assert_eq!(waits["pictures_not_taken"], true, "{waits}");
+    let standing = kept(&lab, &item, &key).standing;
+    assert_eq!(
+        (standing.state, standing.held_up),
+        (RunState::Implementing, true)
+    );
+
+    fs::write(&settings, with_it).unwrap();
+    resume(&lab, &key);
+    let args = |call: u32| fs::read_to_string(lab.bin.join(format!("implement-args-{call}")));
+    let again = args(2).unwrap();
+    for part in ["--model example-fast", "--resume s-1"] {
+        assert!(again.contains(part), "no {part}: {again}");
+    }
+    assert_eq!(prompt(&lab, 2).matches("Keep the old button.").count(), 1);
+    let head = published(&lab, &item);
+    assert!(git(&lab.remote(), &["show", &format!("{head}:refund.rs")]).contains("keep_button"));
+    let sessions = kept(&lab, &item, &key).sessions.unwrap();
+    assert_eq!(sessions.all().len(), 1);
+    let leads = &sessions.all()[0];
+    assert_eq!(leads.agents.as_ref().map(ProfileName::as_str), Some("fast"));
+
+    tell(&lab, &key, "And the label.");
+    resume(&lab, &key);
+    assert!(
+        args(3).unwrap().contains("--model example-fast"),
+        "it stays"
+    );
 }

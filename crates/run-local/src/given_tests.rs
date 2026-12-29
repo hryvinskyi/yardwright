@@ -1,7 +1,8 @@
 use std::ffi::OsString;
 
 use yw_domain::run::agents::ProfileName;
-use yw_domain::run::tools::AgentVariable;
+use yw_domain::run::tools::{AgentPlace, AgentVariable};
+use yw_domain::run::wishes::ChosenAgents;
 
 use super::*;
 
@@ -164,4 +165,58 @@ fn what_a_header_holds_now_is_not_sent_to_the_address_that_the_file_had_before()
     let given = AgentEnvironments::now(&moved, &settings, true, &terminal);
     let why = given.unwrap_err().to_string();
     assert!(why.contains("the tool server docs"), "{why}");
+}
+
+#[test]
+fn a_run_handed_to_another_agent_gives_that_one_its_variables_and_keeps_its_reviewer_and_all_else()
+{
+    let says = file(
+        "implementer = \"alpha\"\nreviewer = \"beta\"\nrounds = 1\n\
+         [run.implementer_profile]\nenvironment = { LOG_LEVEL = \"debug\" }\n\
+         [run.profiles.night]\nreviewer = \"gamma\"\n\
+         [run.profiles.night.implementer_profile]\nenvironment = { LOG_LEVEL = \"trace\" }\n\
+         [run.profiles.night.reviewer_profile]\nenvironment = { REGION = \"eu\" }\n\
+         [run.profiles.careful]\nimplementer = \"gamma\"\nreviewer = \"alpha\"\n\
+         [run.profiles.careful.implementer_profile]\nenvironment = { LOG_LEVEL = \"warn\" }",
+    );
+    let (night, careful) = ("night".parse().unwrap(), "careful".parse().unwrap());
+    let before = began(&says, Some("night"));
+    let terminal = Environment::new(&silent, &[]);
+    // The usual agent has the variables of the usual one, though the run began with a profile.
+    for (chosen, program, level) in [(Some(careful), "gamma", "warn"), (None, "alpha", "debug")] {
+        let chosen = ChosenAgents { profile: chosen };
+        let after = says.handed_over(&before, &chosen).unwrap();
+        assert_eq!(after.implementer.as_deref(), Some(program));
+        let given = AgentEnvironments::now(&says, &after, true, &terminal).unwrap();
+        assert_eq!(holds(&given.implementer, "LOG_LEVEL"), Some(level));
+        assert_eq!(holds(&given.reviewer, "REGION"), Some("eu"));
+        let places = after.variables(true);
+        let has = |profile, role| places.contains_key(&AgentPlace { profile, role });
+        assert!(has(chosen.profile.clone(), RunRole::Implementer));
+        assert!(has(Some(Clone::clone(&night)), RunRole::Reviewer));
+
+        let who_works = RunSettings {
+            implementer: before.implementer.clone(),
+            implementer_profile: before.implementer_profile.clone(),
+            chosen: None,
+            ..after
+        };
+        assert_eq!(who_works, before, "nothing else changed");
+    }
+}
+
+#[test]
+fn a_run_handed_to_who_works_already_works_by_the_settings_it_had_and_to_nobody_by_none() {
+    let says = file(NIGHT);
+    for profile in [None, Some("night")] {
+        let before = began(&says, profile);
+        let chosen = ChosenAgents {
+            profile: before.profile.clone(),
+        };
+        assert_eq!(says.handed_over(&before, &chosen), Some(before));
+    }
+    let gone = ChosenAgents {
+        profile: Some("fast".parse().unwrap()),
+    };
+    assert_eq!(says.handed_over(&says.settings, &gone), None);
 }
