@@ -7,6 +7,7 @@ use yw_run_local::{AgentEnvironments, Programs, RunSettings};
 use super::super::agents::{Proofs, environments};
 use super::super::journal::record::Record;
 use super::super::settings::run_file;
+use super::super::takeover::Looker;
 use super::layout::checkout_of;
 use super::policy::is_reviewed;
 use crate::context::Context;
@@ -34,6 +35,20 @@ impl Team {
             crew,
             proofs: RefCell::default(),
         }
+    }
+
+    /// The same team with the reviewer that `looks` in the place of its own.
+    pub(super) fn with_reviewer(mut self, looks: Looker) -> Self {
+        self.settings.reviewer_profile = looks.profile;
+        if let Some(crew) = &mut self.crew {
+            crew.programs.reviewer = looks.program;
+            if let Some(isolation) = looks.isolation {
+                let command = looks.program.command();
+                crew.programs.isolations.insert(command, isolation);
+            }
+            crew.environments.reviewer = looks.environment;
+        }
+        self
     }
 }
 

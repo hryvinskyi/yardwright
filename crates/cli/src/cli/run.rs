@@ -167,7 +167,7 @@ pub enum RunAction {
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
         /// What to tell it; `-` reads it from standard input.
-        #[arg(required_unless_present = "take_back")]
+        #[arg(required_unless_present_any = ["take_back", "review"])]
         words: Option<String>,
         /// Say it in place of what you said before and the run has not heard; the pictures of that stay
         /// unless you name others with `--picture`, and so does what you asked for with them, unless you
@@ -182,7 +182,7 @@ pub enum RunAction {
         wish: WishArgs,
         /// Take back what you said before and the run has not heard.
         #[arg(long, conflicts_with_all = [
-            "words", "instead", "pictures", "new_session", "profile", "usual_agent", "as_now",
+            "words", "instead", "pictures", "review", "new_session", "profile", "usual_agent", "as_now",
         ])]
         take_back: bool,
     },
@@ -192,6 +192,11 @@ pub enum RunAction {
 /// asked for with the words before stays.
 #[derive(Debug, Args)]
 pub struct WishArgs {
+    /// While the pull request waits for you, have a reviewer look at the work and tell you alone what it
+    /// finds. Your words, when you give any, say what to look at. `--profile` and `--usual-agent` say whose
+    /// reviewer; without them it is that of the run.
+    #[arg(long, conflicts_with_all = ["new_session", "as_now"])]
+    review: bool,
     /// Have the agent begin a new session, which does not remember the talk so far. It is told what the
     /// work is and what was done.
     #[arg(long)]
@@ -203,8 +208,8 @@ pub struct WishArgs {
     /// Have the usual agent of the run's machine go on with the work.
     #[arg(long)]
     usual_agent: bool,
-    /// With `--instead`: have the run go on as it does now, without the new session or the other agent
-    /// that you asked for before.
+    /// With `--instead`: have the run go on as it does now, without the new session, the other agent or the
+    /// review that you asked for before.
     #[arg(long, requires = "instead", conflicts_with_all = ["new_session", "profile", "usual_agent"])]
     as_now: bool,
 }
@@ -218,6 +223,9 @@ impl WishArgs {
         } else {
             self.profile.map(|profile| chosen(Some(profile)))
         };
+        if self.review {
+            return Some(Some(WordsWish::for_review(agents)));
+        }
         let wish = WordsWish::new(self.new_session, agents).ok();
         wish.map(Some).or(self.as_now.then_some(None))
     }

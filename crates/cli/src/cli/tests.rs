@@ -108,6 +108,38 @@ fn words_ask_for_a_new_session_or_other_agents_or_take_that_away_or_say_nothing_
 }
 
 #[test]
+fn a_review_is_asked_for_with_words_or_without_and_with_a_reviewer_or_without() {
+    let asked = |rest: &[&str]| {
+        let RunAction::Tell { words, wish, .. } = tell(rest).unwrap() else {
+            panic!("nothing is told");
+        };
+        (words, json!(wish.asked()))
+    };
+    for (rest, words, expected) in [
+        (&["--review"][..], None, json!({"to": "reviewer"})),
+        (
+            &["Look at the rounding.", "--review", "--profile", "careful"],
+            Some("Look at the rounding."),
+            json!({"to": "reviewer", "agents": {"profile": "careful"}}),
+        ),
+        (
+            &["--review", "--usual-agent"],
+            None,
+            json!({"to": "reviewer", "agents": {"profile": null}}),
+        ),
+    ] {
+        assert_eq!(asked(rest), (words.map(str::to_owned), expected));
+    }
+    for refused in [
+        &["--review", "--new-session"][..],
+        &["--review", "--instead", "--as-now"],
+        &["--review", "--take-back"],
+    ] {
+        assert!(tell(refused).is_err(), "{refused:?}");
+    }
+}
+
+#[test]
 fn a_message_goes_to_members_or_the_project() {
     let parse = |args: &[&str]| Cli::try_parse_from(args.iter().copied());
     assert!(parse(&["yw", "send", "--to", "bob", "--subject", "s", "hi"]).is_ok());

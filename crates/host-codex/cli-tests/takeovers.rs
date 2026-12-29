@@ -3,7 +3,7 @@
 use yw_domain::ids::ItemId;
 use yw_domain::run::RunState;
 use yw_domain::run::agents::ProfileName;
-use yw_domain::run::step::RunStepBody;
+use yw_domain::run::step::{RunStep, RunStepBody};
 
 use super::*;
 
@@ -94,4 +94,47 @@ fn an_agent_in_another_program_goes_on_in_a_new_session_and_the_reviewer_of_the_
         .collect();
     let (first, second) = ("Claude Code", "Codex");
     assert_eq!(at_work, [first, first, second, first]);
+}
+
+#[test]
+fn a_review_that_was_asked_of_another_reviewer_is_by_that_one_also_after_the_process_ended() {
+    let lab = Lab::new(&[FIRST, PROGRAM], true);
+    let root = profile(&lab);
+    let settings = lab.api.join(".git/yw/run.toml");
+    let begins = fs::read_to_string(&settings).unwrap();
+    let careful = "[run.profiles.careful]\nreviewer = 'codex'\n[[run.checks]]";
+    fs::write(&settings, begins.replacen("[[run.checks]]", careful, 1)).unwrap();
+    let yw = |args: &[&str]| {
+        let mut command = lab.process(args);
+        command.env("YW_CODEX_ROOT", &root).output().unwrap()
+    };
+    let item = lab.item(9, "Skip refunds of zero");
+    let key = Lab::key(&yw(&["run", &item]));
+    let asked = yw(&["run", "tell", &key, "--review", "--profile", "careful"]);
+    assert!(asked.status.success(), "{}", text(&asked.stderr));
+    fs::write(lab.bin.join("crash-review"), "").unwrap();
+    assert!(!yw(&["run", "resume", &key]).status.success());
+    let status = text(&yw(&["run", "status"]).stdout);
+    assert!(
+        status.contains("has a reviewer look at its work"),
+        "{status}"
+    );
+    let resumed = yw(&["run", "resume", &key]);
+    let went = text(&resumed.stdout);
+    assert!(resumed.status.success(), "{}", text(&resumed.stderr));
+    assert!(went.contains("approves the work"), "{went}");
+
+    assert_eq!(lab.calls_of("claude"), "implement\nreview\n");
+    assert_eq!(lab.calls_of("codex"), "review\nreview\n");
+    let steps = lab.server.run_steps(&lab.alice, &key).unwrap();
+    let told = |step: &&RunStep| matches!(step.body, RunStepBody::Told { .. });
+    assert_eq!(steps.iter().filter(told).count(), 1);
+    let at_work = steps.iter().filter_map(|step| {
+        let RunStepBody::Entered { program, .. } = &step.body else {
+            return None;
+        };
+        program.as_ref().map(ToString::to_string)
+    });
+    let (own, asked_for) = ("Claude Code", "Codex");
+    assert_eq!(at_work.collect::<Vec<_>>(), [own, own, asked_for]);
 }

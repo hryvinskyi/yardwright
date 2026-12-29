@@ -297,8 +297,7 @@ mod tests {
             key: SendingKey::parse("w-1").unwrap(),
             why: WhyPutOff::NotReady,
         };
-        // Nobody here does a review that is asked for.
-        let done = [WishKind::NewSession, WishKind::Agents];
+        let done = [WishKind::NewSession, WishKind::Agents, WishKind::Review];
         let done = done.into_iter().collect::<WishKinds>();
         for (steps, does, waits) in [
             (vec![], done, Some(&put_off)),

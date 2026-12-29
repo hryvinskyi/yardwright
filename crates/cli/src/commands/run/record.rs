@@ -21,6 +21,9 @@ use yw_run_local::{Progress, RunSettings, StageEvent, StageMetric, StageResult};
 
 use crate::commands::run::lease::Lease;
 
+#[path = "look.rs"]
+mod look;
+pub use look::Look;
 #[path = "pending.rs"]
 mod pending;
 pub(in crate::commands::run) use pending::{PendingCode, PendingNotice, PublicationPending};
@@ -109,6 +112,9 @@ pub struct Record {
     /// forge's merge of the published one and the base.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown: Option<CommitSha>,
+    /// The review that its person asked for, until the pull request is given back to them after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
     /// What the run left on its branch when its work on the open pull request ended before it was
     /// published, until it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]

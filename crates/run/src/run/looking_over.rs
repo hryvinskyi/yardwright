@@ -212,6 +212,7 @@ impl Run {
             pull_request: pull_request.clone(),
         });
         self.workplace = Some(look.place);
+        self.agent_head = None;
         self.state = State::Preparing;
         Ok(self.unless_it_ended(None))
     }

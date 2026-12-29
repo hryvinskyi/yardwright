@@ -1,11 +1,11 @@
 //! Where a run stands, as it is told to a person and to a program.
 
 use serde_json::{Value, json};
-use yw_run::{Check, Checks, Expect, Questions, Step};
+use yw_run::{Check, Checks, Decision, Expect, Failure, Finding, Questions, Review, Step};
 
 use super::*;
 use crate::commands::run::journal::record::CiOutcome;
-use crate::commands::run::sample::{answered, followed, published, record};
+use crate::commands::run::sample::{answered, asked_to_look, followed, place, published, record};
 
 #[test]
 fn a_run_with_a_pipeline_of_its_own_is_told_with_the_step_it_stands_on() {
@@ -108,6 +108,65 @@ fn a_run_that_answered_says_where_its_answer_is_or_that_its_item_is_yet_to_be_ha
         let summary = serde_json::to_value(summary(&record)).unwrap();
         assert_eq!(summary["state"], "answered");
         assert_eq!(summary["reason"], reason);
+    }
+}
+
+#[test]
+fn a_review_that_its_person_asked_for_is_told_while_it_goes_on_and_by_how_it_ended() {
+    let finding = |line| Finding {
+        file: "src/refund.rs".parse().unwrap(),
+        line,
+        problem: "The fee is kept.".to_owned(),
+    };
+    let judged =
+        |decision, found: Vec<Finding>| Step::Reviewed(Review::new(decision, found).unwrap());
+    let revise = judged(Decision::Revise, vec![finding(1), finding(2)]);
+    let changed = Step::Failed(Failure::ReviewerChangedTheWork);
+    let ended = "waits for you on acme/widgets#7; the review you asked for";
+    for (steps, stands, told) in [
+        (
+            vec![],
+            "has its tree made ready for the review you asked for".to_owned(),
+            Value::Null,
+        ),
+        (
+            vec![Step::Prepared(place())],
+            "has a reviewer look at its work, as you asked".to_owned(),
+            Value::Null,
+        ),
+        (
+            vec![
+                Step::Prepared(place()),
+                judged(Decision::Approve, Vec::new()),
+            ],
+            format!("{ended} approves the work"),
+            json!({"ended": "approve", "findings": 0}),
+        ),
+        (
+            vec![Step::Prepared(place()), revise],
+            format!("{ended} wants changes: 2 findings"),
+            json!({"ended": "revise", "findings": 2}),
+        ),
+        (
+            vec![Step::Prepared(place()), changed],
+            format!("{ended} was not done: the reviewer changed the work"),
+            json!({"ended": "reviewer_changed_work"}),
+        ),
+        (
+            vec![Step::Stopped],
+            format!("{ended} was stopped"),
+            json!({"ended": "stopped"}),
+        ),
+    ] {
+        let mut waits = published(CiOutcome::Accepted, false);
+        waits.ci = None;
+        let record = asked_to_look(waits, steps);
+        assert_eq!(describe(&record), stands);
+        let summary = serde_json::to_value(summary(&record)).unwrap();
+        assert_eq!(
+            summary.get("review_on_request").unwrap_or(&Value::Null),
+            &told
+        );
     }
 }
 

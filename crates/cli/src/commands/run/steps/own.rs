@@ -3,8 +3,10 @@
 use std::fmt::Write as _;
 
 use yw_domain::run::RunState;
-use yw_domain::run::step::{ReviewDecision, ReviewSaid, RunStepBody, StepLine, StepText};
-use yw_run::{Decision, Expect, LookedOver, Review, Run, State, ToldStep};
+use yw_domain::run::step::{
+    NoReview, OnRequest, ReviewDecision, ReviewSaid, RunStepBody, StepLine, StepText,
+};
+use yw_run::{Decision, Expect, Failure, LookedOver, Review, ReviewRequest, Run, State, ToldStep};
 
 use super::super::journal::record::Record;
 
@@ -28,7 +30,8 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
             })
         }));
     }
-    let said = is.heard().iter().chain(is.told());
+    let request = is.review_request().map(ReviewRequest::said);
+    let said = is.heard().iter().chain(is.told()).chain(request);
     steps.extend(
         said.filter(|said| !was.is_some_and(|was| was.knows(&said.key)))
             .map(|said| RunStepBody::Told {
@@ -42,7 +45,15 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
         steps.extend(reply.map(|text| RunStepBody::Said { text, review: None }));
     }
     if before.is_some_and(|before| before.progress.reviews != now.progress.reviews) {
-        steps.extend(last_review(was, is).map(reviewed));
+        steps.extend(last_review(was, is).map(|review| {
+            let on_request = before.and_then(on_request);
+            reviewed(review, on_request)
+        }));
+    }
+    if was.and_then(Run::review_request).is_some()
+        && let Some(why) = is.looked_over().and_then(not_reviewed)
+    {
+        steps.push(RunStepBody::NotReviewed { why });
     }
     let stands = |record: &Record| {
         let round = record.progress.run.fixes().saturating_add(1);
@@ -86,9 +97,34 @@ fn last_review<'a>(was: Option<&Run>, is: &'a Run) -> Option<&'a Review> {
     }
 }
 
+/// What tells the review that the person of the run in `before` asked for from those of its pipeline; none
+/// when none was under way.
+fn on_request(before: &Record) -> Option<OnRequest> {
+    before.progress.run.review_request()?;
+    let unshown = before.look.as_ref().is_some_and(|look| look.unshown);
+    Some(OnRequest { unshown })
+}
+
+/// Why a review that was asked for ended without a decision; none when it has one.
+fn not_reviewed(ended: &LookedOver) -> Option<NoReview> {
+    let failure = match ended {
+        LookedOver::Judged(_) => return None,
+        LookedOver::Stopped => return Some(NoReview::Stopped),
+        LookedOver::Failed(failure) => failure,
+    };
+    Some(match failure {
+        Failure::Limit(_) => NoReview::Limit,
+        Failure::ReviewerChangedTheWork => NoReview::WorkChanged,
+        Failure::NoRoundsLeft
+        | Failure::WorkChanged(_)
+        | Failure::AgentFailed
+        | Failure::Broken(_) => NoReview::Failed,
+    })
+}
+
 /// A review as a step: whole in its words, for whoever shows nothing else of it, and as much of it as
 /// a step keeps in its parts.
-fn reviewed(review: &Review) -> RunStepBody {
+fn reviewed(review: &Review, on_request: Option<OnRequest>) -> RunStepBody {
     let (decision, words) = match review.decision() {
         Decision::Approve => (ReviewDecision::Approve, "Approved."),
         Decision::Revise => (ReviewDecision::Revise, "Asked for changes."),
@@ -107,9 +143,13 @@ fn reviewed(review: &Review) -> RunStepBody {
         let problem = finding.problem.trim();
         (finding.file.clone(), finding.line, problem)
     });
+    let said = ReviewSaid::of(decision, found);
     RunStepBody::Said {
         text: StepText::of(&text),
-        review: Some(ReviewSaid::of(decision, found)),
+        review: Some(match on_request {
+            Some(on_request) => said.on_request(on_request),
+            None => said,
+        }),
     }
 }
 
@@ -118,7 +158,10 @@ fn program(state: RunState, record: &Record) -> Option<StepLine> {
     let policy = record.policy.as_ref()?;
     match state {
         RunState::Implementing => StepLine::of(&policy.implementer),
-        RunState::Reviewing => StepLine::of(&policy.reviewer),
+        RunState::Reviewing => {
+            let asked_for = record.look.as_ref();
+            StepLine::of(asked_for.map_or(&policy.reviewer, |look| &look.reviewer))
+        }
         RunState::Preparing
         | RunState::Checking
         | RunState::Rechecking
@@ -141,23 +184,24 @@ mod tests {
     use serde_json::json;
     use yw_client::private_file::Principal;
     use yw_domain::item::SendingKey;
-    use yw_domain::review::PrRef;
     use yw_domain::run::RunState;
     use yw_domain::run::pipeline::PipelineName;
     use yw_domain::run::questions::Questions;
-    use yw_domain::run::step::{HelperEnd, RunStepBody, StepId, StepLine, StepText};
+    use yw_domain::run::step::{HelperEnd, NoReview, RunStepBody, StepId, StepLine, StepText};
     use yw_domain::run::wishes::{ChosenAgents, WordsWish};
     use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
     use yw_run::{
-        Decision, Failure, Finding, GoesOnIn, LookOver, Review, ReviewRequest, Run, RunKey, Spent,
-        Step, StepSink, ToldStep,
+        Decision, Failure, Finding, GoesOnIn, Limit, Review, Run, RunKey, Spent, Step, StepSink,
+        ToldStep,
     };
     use yw_run_local::RunFile;
 
     use super::{Record, own_steps};
     use crate::commands::run::journal::Journal;
-    use crate::commands::run::journal::record::Policy;
-    use crate::commands::run::sample::{answered, checked, record};
+    use crate::commands::run::journal::record::{CiOutcome, Policy};
+    use crate::commands::run::sample::{
+        answered, asked_to_look, checked, place, published, record, request,
+    };
 
     #[test]
     fn an_agent_that_broke_off_leaves_no_helper_at_work_and_says_that_it_did() {
@@ -314,18 +358,19 @@ mod tests {
         assert!(steps.iter().any(|step| step.body == told), "{steps:?}");
     }
 
+    fn policy(implementer: &str) -> Policy {
+        let file = "[[run.checks]]\nname = 'tests'\ncommand = 'true'\n";
+        Policy {
+            settings: RunFile::parse(file).unwrap().settings,
+            base_chosen: false,
+            implementer: implementer.to_owned(),
+            reviewer: "Second Reader".to_owned(),
+            isolations: BTreeMap::new(),
+        }
+    }
+
     #[test]
     fn who_works_is_told_once_the_agent_that_was_chosen_has_the_work() {
-        let policy = |implementer: &str| {
-            let file = "[[run.checks]]\nname = 'tests'\ncommand = 'true'\n";
-            Policy {
-                settings: RunFile::parse(file).unwrap().settings,
-                base_chosen: false,
-                implementer: implementer.to_owned(),
-                reviewer: "Reader".to_owned(),
-                isolations: BTreeMap::new(),
-            }
-        };
         let mut at_checks = record(vec![Step::Implemented], true);
         at_checks.policy = Some(policy("First Agent"));
         let said = Step::Told(SaidToRun {
@@ -426,39 +471,85 @@ mod tests {
         }
     }
 
+    /// A published run, whose pipeline has the reviewer `Second Reader`.
+    fn waiting() -> Record {
+        let mut waiting = published(CiOutcome::Accepted, false);
+        waiting.policy = Some(policy("Some Agent"));
+        waiting
+    }
+
     #[test]
-    fn a_review_on_request_is_told_by_what_it_found_and_not_by_the_review_before_it() {
-        let published = vec![
-            Step::Implemented,
-            checked(&[true]),
-            review(Decision::Approve, 0),
-            Step::Published(PrRef::parse("acme/widgets#7").unwrap()),
-        ];
-        let mut before = record(published, true);
-        let place = before.progress.run.workplace().unwrap().clone();
-        let said = SaidToRun {
-            key: SendingKey::parse("w-1").unwrap(),
-            text: RunWords::parse("Look at the rounding.").unwrap(),
+    fn a_review_that_was_asked_for_is_told_once_with_its_wish_and_who_looks() {
+        let (waits, asked) = (waiting(), asked_to_look(waiting(), vec![]));
+        let request = SaidToRun::from(request(None));
+        let told = RunStepBody::Told {
+            text: StepText::of(request.text.as_str()),
             pictures: WordPictures::default(),
-            wish: Some(WordsWish::for_review(None)),
+            wish: request.wish,
         };
-        let request = ReviewRequest::try_from(said).unwrap();
-        let look = LookOver {
-            place: place.clone(),
-            request,
+        let looks = asked_to_look(waiting(), vec![Step::Prepared(place())]);
+        let steps = own_steps(Some(&waits), &asked);
+        assert_eq!(steps.first().map(|step| &step.body), Some(&told));
+        let steps = own_steps(Some(&asked), &looks);
+        let [entered] = &steps[..] else {
+            panic!("{steps:?}")
         };
-        for step in [Step::LookOver(Box::new(look)), Step::Prepared(place)] {
-            before.progress.run = before.progress.run.after(step, Spent::default()).unwrap();
-        }
+        let by_the_one_who_looks = RunStepBody::Entered {
+            state: RunState::Reviewing,
+            round: 1,
+            program: StepLine::of("Reader"),
+        };
+        assert_eq!(entered.body, by_the_one_who_looks);
+    }
+
+    #[test]
+    fn a_review_on_request_is_told_as_one_by_what_it_found_and_not_by_the_review_before_it() {
+        let before = asked_to_look(waiting(), vec![Step::Prepared(place())]);
         let mut now = before.clone();
         let revise = review(Decision::Revise, 1);
         now.progress.run = now.progress.run.after(revise, Spent::default()).unwrap();
         now.progress.reviews += 1;
         let steps = own_steps(Some(&before), &now);
-        let RunStepBody::Said { text, .. } = &steps[0].body else {
+        let RunStepBody::Said { text, review } = &steps[0].body else {
             panic!("{steps:?}")
         };
         assert!(text.start().starts_with("Asked for changes."), "{steps:?}");
+        let review = serde_json::to_value(review).unwrap();
+        assert_eq!(review["on_request"], json!({"unshown": true}));
+    }
+
+    #[test]
+    fn a_review_that_ended_without_a_decision_is_told_with_the_reason_before_where_the_run_stands()
+    {
+        let failed = |failure| Step::Failed(failure);
+        for (end, why) in [
+            (Step::Stopped, NoReview::Stopped),
+            (failed(Failure::Limit(Limit::RoleTime)), NoReview::Limit),
+            (
+                failed(Failure::ReviewerChangedTheWork),
+                NoReview::WorkChanged,
+            ),
+            (
+                failed(Failure::WorkChanged("a file".to_owned())),
+                NoReview::Failed,
+            ),
+            (failed(Failure::AgentFailed), NoReview::Failed),
+            (
+                failed(Failure::Broken("no disk".to_owned())),
+                NoReview::Failed,
+            ),
+        ] {
+            let before = asked_to_look(waiting(), vec![Step::Prepared(place())]);
+            let mut now = before.clone();
+            now.progress.run = now.progress.run.after(end, Spent::default()).unwrap();
+            let steps = own_steps(Some(&before), &now);
+            let [ended, entered] = &steps[..] else {
+                panic!("{steps:?}")
+            };
+            assert_eq!(ended.body, RunStepBody::NotReviewed { why });
+            assert!(matches!(entered.body, RunStepBody::Entered { .. }));
+            assert_eq!(own_steps(Some(&now), &now), []);
+        }
     }
 
     #[test]

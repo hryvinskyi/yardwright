@@ -16,9 +16,7 @@ use crate::settings::RunSettings;
 pub fn wishes_done() -> WishKinds {
     WishKind::all()
         .filter(|kind| match kind {
-            WishKind::NewSession | WishKind::Agents => true,
-            // No words that come here go to a reviewer.
-            WishKind::Review => false,
+            WishKind::NewSession | WishKind::Agents | WishKind::Review => true,
         })
         .collect()
 }

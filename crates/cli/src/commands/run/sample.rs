@@ -3,10 +3,14 @@
 use serde_json::json;
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
+use yw_domain::item::SendingKey;
 use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
+use yw_domain::run::wishes::{ChosenAgents, WordsWish};
+use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
 use yw_run::{
-    Check, Checks, Decision, Expect, Limits, Pipeline, Review, Run, RunKey, Spent, Step, Workplace,
+    Check, Checks, Decision, Expect, Limits, LookOver, Pipeline, Review, ReviewRequest, Run,
+    RunKey, Spent, Step, Workplace,
 };
 
 use super::journal::record::{CiOutcome, CiRecord, Record};
@@ -97,7 +101,33 @@ pub(super) fn published(outcome: CiOutcome, text_due: bool) -> Record {
     record
 }
 
-fn place() -> Workplace {
+/// What a person says who asks for a review by the reviewer of the `chosen` agents.
+pub(super) fn request(chosen: Option<ChosenAgents>) -> ReviewRequest {
+    let said = SaidToRun {
+        key: SendingKey::parse("w-9").unwrap(),
+        text: RunWords::parse("Look at the rounding.").unwrap(),
+        pictures: WordPictures::default(),
+        wish: Some(WordsWish::for_review(chosen)),
+    };
+    ReviewRequest::try_from(said).unwrap()
+}
+
+/// The `record` of a run whose pull request waits, once the reviewer `Reader` was asked to look at it and
+/// `steps` came after that. The branch holds work that the pull request does not show.
+pub(super) fn asked_to_look(mut record: Record, steps: Vec<Step>) -> Record {
+    let place = record.progress.run.workplace().unwrap().clone();
+    let [shown, at] = ["d", "e"].map(|digit| CommitSha::parse(&digit.repeat(40)).unwrap());
+    record.begin_look("Reader", &shown, at);
+    let request = request(None);
+    let asked = Step::LookOver(Box::new(LookOver { place, request }));
+    for step in std::iter::once(asked).chain(steps) {
+        let next = record.progress.run.after(step, Spent::default());
+        record.progress.run = next.unwrap();
+    }
+    record
+}
+
+pub(super) fn place() -> Workplace {
     Workplace {
         tree: "tree".into(),
         branch: BranchName::parse("alice/1-work").unwrap(),

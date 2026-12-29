@@ -653,7 +653,11 @@ impl Trees {
         Ok(())
     }
 
-    pub(crate) fn head(&self, place: &Workplace) -> Result<CommitSha, TreeError> {
+    /// The commit that the tree at `place` is at.
+    ///
+    /// # Errors
+    /// [`TreeError`] when the tree is no longer on its branch, or git cannot say.
+    pub fn head(&self, place: &Workplace) -> Result<CommitSha, TreeError> {
         self.require_branch(place)?;
         Ok(CommitSha::parse(&git(&place.tree, ["rev-parse", "HEAD"])?)?)
     }
@@ -724,6 +728,19 @@ impl Trees {
         git(tree, ["reset", "--quiet", "--hard", at.as_str()])?;
         git(tree, ["clean", "--quiet", "--force", "-d"])?;
         Ok(())
+    }
+
+    /// Takes the tree at `place`, on its branch still, back to the commit `at` where an agent that was only
+    /// to read it left it elsewhere, as [`Self::restore`] does.
+    ///
+    /// # Errors
+    /// [`TreeError`] when the tree is on another branch, or git cannot.
+    pub fn leave_as_found(&self, place: &Workplace, at: &CommitSha) -> Result<(), TreeError> {
+        self.require_branch(place)?;
+        if self.is_at(&place.tree, at)? {
+            return Ok(());
+        }
+        self.restore(&place.tree, at)
     }
 
     /// Removes the tree of a run and keeps its branch. Git refuses while the tree holds work that

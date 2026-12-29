@@ -122,6 +122,15 @@ fn a_review_on_request_ends_with_its_person_whatever_came_of_it_and_everything_e
     }
 }
 
+/// What a reviewer leaves in the tree is undone back to the commit the run remembers for it.
+#[test]
+fn a_review_does_not_begin_at_the_commit_that_an_agent_cut_short_began_at() {
+    for mut before in left_to_their_person() {
+        before.record_agent_head(sha("cccc3333"));
+        assert_eq!(looking(before).agent_head(), None);
+    }
+}
+
 #[test]
 fn a_tree_that_somebody_else_changed_during_a_review_stays_for_its_person_to_look_at() {
     let changed = || Failure::WorkChanged("the branch moved".to_owned());

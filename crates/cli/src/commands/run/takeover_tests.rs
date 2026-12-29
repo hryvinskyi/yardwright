@@ -10,11 +10,13 @@ use time::OffsetDateTime;
 use yw_client::ClientOptions;
 use yw_domain::item::SendingKey;
 use yw_domain::run::agents::{AgentProgramName, RunAgent};
+use yw_domain::run::tools::VariableValue;
 use yw_domain::run::wishes::WordsWish;
 use yw_domain::run::words::{RunWords, WordPictures};
 use yw_run_local::RunFile;
 
 use super::*;
+use crate::commands::run::sample::request;
 use crate::output::Printer;
 
 /// Every table of it is one an agent can be chosen by. None of the last two can work.
@@ -128,17 +130,72 @@ fn words_are_put_off_with_the_reason_that_this_machine_cannot_do_what_is_asked_f
         let told = why(new_session, chosen.clone(), had);
         assert_eq!(told, reason, "{new_session} {chosen:?} {had}");
     }
-    let said = SaidToRun {
-        key: SendingKey::parse("w-1").unwrap(),
-        text: RunWords::parse("Look at the rounding.").unwrap(),
-        pictures: WordPictures::default(),
-        wish: Some(WordsWish::for_review(of("fast"))),
-    };
-    let judged = machine.takeovers(true).judge(&said, Some(&sessions(1)));
-    let told = judged.err().map(|refused| refused.why);
-    assert_eq!(told, Some(WhyPutOff::Other), "nobody goes on with a review");
     machine.says("[run");
     assert_eq!(why(false, Some(agents(None)), 1), unready);
+}
+
+#[test]
+fn words_for_a_reviewer_are_neither_taken_nor_put_off_by_the_agent_at_work() {
+    let machine = Machine::new();
+    let gone = SaidToRun::from(request(Some(agents(Some("gone")))));
+    let taken = machine.takeovers(true).takes(&gone, Some(&sessions(1)));
+    assert_eq!(taken.map_err(|left| left.put_off), Ok(false));
+}
+
+/// Every reviewer has a model of its own, and that of `fast` a variable. Only the implementer of `alone`
+/// cannot work, and only the reviewers of the last two.
+fn reviewers() -> String {
+    let own = hosts::AGENT_PROGRAMS[0].0;
+    format!(
+        "[run]\n[run.reviewer_profile]\nmodel = 'example-usual'\n\
+         [run.profiles.fast.reviewer_profile]\nmodel = 'example-fast'\n\
+         environment = {{ LOG_LEVEL = 'debug' }}\n\
+         [run.profiles.alone]\nimplementer = 'nobody'\nreviewer = '{own}'\n\
+         reviewer_profile = {{ model = 'example-alone' }}\n\
+         [run.profiles.strange]\nreviewer = 'nobody'\n\
+         [run.profiles.odd.reviewer_profile]\nreasoning_effort = 'nonesuch'\n\
+         [[run.checks]]\nname = 'tests'\ncommand = 'true'\n"
+    )
+}
+
+#[test]
+fn a_review_on_request_is_by_the_reviewer_who_was_chosen_or_the_runs_own_or_else_the_usual_one() {
+    let machine = Machine::new();
+    machine.says(&reviewers());
+    let of = |name: &str| Some(agents(Some(name)));
+    for (reviewed, chosen, model, level) in [
+        (true, of("fast"), "example-fast", Some("debug")),
+        (true, of("alone"), "example-alone", None),
+        (true, Some(agents(None)), "example-usual", None),
+        (true, None, "example-pinned", None),
+        (false, None, "example-usual", None),
+    ] {
+        let mut takeovers = machine.takeovers(reviewed);
+        let pinned = &mut takeovers.policy.as_mut().unwrap().settings;
+        pinned.reviewer_profile.model = Some("example-pinned".to_owned());
+        let looks = takeovers.looker(&request(chosen.clone()));
+        let looks = looks.map_err(|refused| refused.failure).unwrap();
+        assert_eq!(looks.profile.model.as_deref(), Some(model), "{chosen:?}");
+        let given = looks.environment.value(&"LOG_LEVEL".parse().unwrap());
+        assert_eq!(given.map(VariableValue::as_str), level, "{chosen:?}");
+    }
+}
+
+#[test]
+fn a_review_is_put_off_with_the_reason_that_nobody_here_can_do_it() {
+    let machine = Machine::new();
+    machine.says(&reviewers());
+    let why = |name: &str| {
+        let takeovers = machine.takeovers(true);
+        let looks = takeovers.looker(&request(Some(agents(Some(name)))));
+        looks.err().map(|refused| refused.why)
+    };
+    assert_eq!(why("gone"), Some(WhyPutOff::NoAgents));
+    for unready in ["strange", "odd"] {
+        assert_eq!(why(unready), Some(WhyPutOff::NotReady), "{unready}");
+    }
+    machine.says("[run");
+    assert_eq!(why("fast"), Some(WhyPutOff::NotReady));
 }
 
 #[test]

@@ -168,27 +168,10 @@ impl Rounds<'_> {
                 if progress.run.awaits_agents().is_some() {
                     break;
                 }
-                if let State::Implementing(_) = progress.run.state()
-                    && let Some(place) = progress.run.workplace()
-                {
-                    match self.trees.head(place) {
-                        Ok(head)
-                            if progress.run.agent_head().is_none_or(|saved| *saved == head) =>
-                        {
-                            progress.run.record_agent_head(head);
-                        }
-                        Ok(_) => {
-                            progress.run = apply(&progress.run, agent_commit(), Spent::default());
-                            checkpoint(&progress, None)?;
-                            break;
-                        }
-                        Err(error) => {
-                            progress.run =
-                                apply(&progress.run, tree_failure(error), Spent::default());
-                            checkpoint(&progress, None)?;
-                            break;
-                        }
-                    }
+                if let Some(ended) = self.note_where_an_agent_begins(&mut progress.run) {
+                    progress.run = apply(&progress.run, ended, Spent::default());
+                    checkpoint(&progress, None)?;
+                    break;
                 }
                 let Some(stage) = Stage::of(progress.run.state()) else {
                     break;
@@ -235,6 +218,44 @@ impl Rounds<'_> {
             checkpoint(&progress, None)?;
         }
         Ok(progress)
+    }
+
+    /// Has the `run` remember the commit its next agent finds the tree at. A reviewer that a process left at
+    /// its work may have changed the tree: that is undone for the next one, which looks at the same work. The
+    /// step that ends the run when the tree cannot be begun in.
+    fn note_where_an_agent_begins(&self, run: &mut Run) -> Option<Step> {
+        let place = run.workplace()?.clone();
+        let head = match run.state() {
+            State::Implementing(_) => match self.trees.head(&place) {
+                Ok(head) if run.agent_head().is_none_or(|saved| *saved == head) => Ok(head),
+                Ok(_) => return Some(agent_commit()),
+                Err(error) => Err(error),
+            },
+            State::LookingOver => match run.agent_head().cloned() {
+                Some(head) => self.trees.leave_as_found(&place, &head).map(|()| head),
+                None => self.trees.clean_head(&place),
+            },
+            State::Preparing
+            | State::Checking
+            | State::Reviewing
+            | State::Publishing
+            | State::Rechecking
+            | State::WaitingForAnswer(_)
+            | State::WaitingForCi(_)
+            | State::WaitingForPerson(_)
+            | State::Merged(_)
+            | State::Rejected(_)
+            | State::Answered
+            | State::Failed(_)
+            | State::Stopped => return None,
+        };
+        match head {
+            Ok(head) => {
+                run.record_agent_head(head);
+                None
+            }
+            Err(error) => Some(tree_failure(error)),
+        }
     }
 
     /// Has the run hear what its person said since, and `save` it with that, or with which words wait on.

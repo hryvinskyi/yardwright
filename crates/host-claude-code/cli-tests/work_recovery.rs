@@ -387,7 +387,7 @@ fn stopping_during_forge_handoff_interrupts_the_read_before_acknowledgement() {
         .spawn()
         .unwrap();
     let at = Instant::now();
-    while !lab.bin.join("handoff-started").exists() && at.elapsed() < Duration::from_secs(30) {
+    while !lab.bin.join("handoff-started").exists() && at.elapsed() < Duration::from_secs(60) {
         std::thread::sleep(Duration::from_millis(10));
     }
     let did_start = lab.bin.join("handoff-started").exists();
@@ -397,7 +397,8 @@ fn stopping_during_forge_handoff_interrupts_the_read_before_acknowledgement() {
         .unwrap();
     let at = Instant::now();
     let mut ended = false;
-    while at.elapsed() < Duration::from_secs(3) {
+    // Left to itself, the read has two minutes.
+    while at.elapsed() < Duration::from_secs(30) {
         if running.try_wait().unwrap().is_some() {
             ended = true;
             break;

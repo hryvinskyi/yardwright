@@ -5,12 +5,12 @@ use std::fmt::Write as _;
 use serde::Serialize;
 
 use yw_domain::run::pipeline::PipelinePlace;
-use yw_run::{Run, State};
+use yw_run::{Decision, LookedOver, Run, State};
 use yw_run_local::{StageMetric, StageResult};
 
 use super::super::journal::envelope::{CONTRACT, NEWER_YW_NEEDED, NewerRun};
 use super::super::journal::record::{PendingCode, PendingNotice, PublicationPending, Record};
-use super::super::wording::{failed, unfinished};
+use super::super::wording::{failed, looked_over, unfinished};
 use super::ci;
 use super::tree::keep_worktree;
 
@@ -40,6 +40,34 @@ pub(super) struct Summary<'a> {
     stages: &'a [StageMetric],
     #[serde(skip_serializing_if = "Option::is_none")]
     pipeline: Option<PipelinePlace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review_on_request: Option<OnRequest>,
+}
+
+/// How the last review ended that the person of the run asked for.
+#[derive(Serialize)]
+struct OnRequest {
+    ended: Reason,
+    /// How many things the reviewer found, when it judged the work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    findings: Option<usize>,
+}
+
+impl OnRequest {
+    fn of(ended: &LookedOver) -> Self {
+        let (ended, findings) = match ended {
+            LookedOver::Judged(review) => {
+                let decision = match review.decision() {
+                    Decision::Approve => "approve",
+                    Decision::Revise => "revise",
+                };
+                (Reason::State(decision), Some(review.findings().len()))
+            }
+            LookedOver::Failed(failure) => (Reason::Failure(StageResult::failure(failure)), None),
+            LookedOver::Stopped => (Reason::Failure(StageResult::Stopped), None),
+        };
+        Self { ended, findings }
+    }
 }
 
 /// What `yw run status` says to a program of a run that a newer yw wrote down.
@@ -117,6 +145,7 @@ pub(super) fn summary(record: &Record) -> Summary<'_> {
         ci: ci::state(record),
         stages: &record.stages,
         pipeline: run.place_in_pipeline(),
+        review_on_request: run.looked_over().map(OnRequest::of),
     }
 }
 
@@ -258,7 +287,7 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
             format!("waits for the checks on {pull_request}")
         }
         State::WaitingForPerson(pull_request) => format!(
-            "waits for you on {pull_request}{}{}{}",
+            "waits for you on {pull_request}{}{}{}{}",
             ci::describe(record),
             if record.text_of.is_empty() {
                 ""
@@ -272,6 +301,14 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
                 .map_or_else(String::new, |why| format!(
                     "; its work {}",
                     unfinished(why, record)
+                )),
+            record
+                .progress
+                .run
+                .looked_over()
+                .map_or_else(String::new, |ended| format!(
+                    "; the review you asked for {}",
+                    looked_over(ended, record.safe_diagnostics)
                 )),
         ),
         State::WaitingForAnswer(_) if !record.told => {
@@ -296,7 +333,13 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
         | State::Rechecking
         | State::LookingOver
         | State::Stopped) => {
-            let state = state.name().replace('_', " ") + &step;
+            let state = if record.progress.run.review_request().is_none() {
+                state.name().replace('_', " ") + &step
+            } else if matches!(state, State::Preparing) {
+                "has its tree made ready for the review you asked for".to_owned()
+            } else {
+                "has a reviewer look at its work, as you asked".to_owned()
+            };
             match record.progress.run.held_up() {
                 Some(why) if record.safe_diagnostics => format!("{state}, held up: {why}"),
                 Some(_) => format!("{state}, held up: see its private records"),

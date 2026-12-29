@@ -12,6 +12,8 @@ use super::claims::claim_held_up;
 use super::crew::{Crew, Team};
 use super::drive::drive;
 use super::layout::checkout_of;
+use super::looked_over::gone_on_with;
+use super::open_pull::Taking;
 use super::policy::{
     check_recorded_worktree, is_reviewed, pin_policy, require_recorded_worktree, saved_settings,
     wait_as_now,
@@ -80,8 +82,13 @@ pub async fn resume(
         }
         let (stop, _signals) = stop_on_signals(&journal);
         let caller = Caller { stop, order };
-        let taken =
-            taken_up::take_up(&connection, &journal, &mut record, aim, &caller.stop, ctx).await;
+        let with = Taking {
+            connection: &connection,
+            journal: &journal,
+            stop: &caller.stop,
+            ctx,
+        };
+        let taken = taken_up::take_up(with, &mut record, aim).await;
         // What the run cannot work on keeps it from nothing else it still owes the pull request.
         let refused = match taken {
             Ok(Some(team)) => {
@@ -166,6 +173,6 @@ pub async fn resume(
     journal.note("resumed");
     let (stop, _signals) = stop_on_signals(&journal);
     let caller = Caller { stop, order };
-    let team = Team::new(settings, crew);
+    let team = gone_on_with(Team::new(settings, crew), &journal, &mut record, ctx)?;
     drive(&connection, &journal, record, team, ctx, &caller).await
 }

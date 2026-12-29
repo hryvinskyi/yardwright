@@ -17,11 +17,11 @@ use yw_client::api::NewRunWords;
 use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::item::SendingKey;
 use yw_domain::run::RunKey;
-use yw_domain::run::wishes::{ChosenAgents, TakesWithWords, WishKind, WordsWish};
+use yw_domain::run::wishes::{ChosenAgents, ReviewWish, TakesWithWords, WishKind, WordsWish};
 use yw_domain::run::words::{PictureKeys, RunWords, SaidToRun, WordPicture};
 use yw_run::Run;
 use yw_run::sessions::RunSessions;
-use yw_run_local::{Heard, Progress, WordPictureFiles, Words, wishes_done};
+use yw_run_local::{Heard, WordPictureFiles, Words, wishes_done};
 
 use self::pictures::ReadPictures;
 use super::binding::Binding;
@@ -37,6 +37,9 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// How many times a run looks for words and finds that others took their place before it had them.
 /// Whoever goes on changing them longer than that is not done with them, and they wait.
 const MOST_LOOKS: usize = 5;
+
+/// What is said to a reviewer when the member asks for a review without words of their own.
+pub(super) const LOOK_OVER: &str = "Look over the work as it stands.";
 
 /// What the member wants of the words their run hears.
 pub(super) enum Telling<'a> {
@@ -142,6 +145,12 @@ async fn say(key: &RunKey, to_say: &ToSay<'_>, ctx: &Context) -> Result<(), Fail
             1 => ", with a picture".to_owned(),
             count => format!(", with {count} pictures"),
         };
+        if let Some(review) = wish.and_then(WordsWish::review) {
+            let who = whose_reviewer(review);
+            return format!(
+                "Asked{with}. {who} looks at the work once you have the run go on: yw run resume {key}"
+            );
+        }
         let how = wish.map(how).unwrap_or_default();
         format!(
             "Told{with}. Run {key} hears it between two pieces of its work{how}. When its pull request waits for you, have it go on: yw run resume {key}"
@@ -150,7 +159,18 @@ async fn say(key: &RunKey, to_say: &ToSay<'_>, ctx: &Context) -> Result<(), Fail
     Ok(())
 }
 
-/// How a run hears words that go with `wish`, as the end of a sentence.
+/// Who does the `review` that was asked for, as the beginning of a sentence.
+fn whose_reviewer(review: &ReviewWish) -> String {
+    match &review.agents {
+        None => "The reviewer of the run".to_owned(),
+        Some(ChosenAgents { profile: None }) => "The usual reviewer of its machine".to_owned(),
+        Some(ChosenAgents {
+            profile: Some(name),
+        }) => format!("The reviewer of the profile {name}"),
+    }
+}
+
+/// How the agent of a run hears words that go with `wish`, as the end of a sentence.
 fn how(wish: &WordsWish) -> String {
     let session = if wish.new_session() {
         ", in a new session"
@@ -175,7 +195,7 @@ async fn require_sessions(connection: &Connection) -> Result<(), Failure> {
     }
     Err(Failure::refused(
         "run_sessions_unsupported",
-        "Upgrade the yw server to one that can have a run begin a new session or change its agent. Nothing was said.",
+        "Upgrade the yw server to one that can have a run begin a new session, change its agent or be reviewed when you ask. Nothing was said.",
     ))
 }
 
@@ -250,22 +270,21 @@ pub(super) async fn look(
     pictured(connection, journal, run, waits, stop).await
 }
 
-/// What waits for the run at this `progress` and it does not know, which its member can no longer change:
+/// What waits for the `run` and it does not know, which its member can no longer change:
 /// the words that [`look`] has `seen`, or those that wait in their place by now. Its pictures are copied
-/// here, as [`look`] does. Words that ask for what the `takeovers` cannot give stay its member's to change,
-/// and come back as [`LeftWaiting`].
+/// here, as [`look`] does. Words that `judge` leaves stay its member's to change: those that this machine
+/// cannot do come back as [`LeftWaiting`], and those that are for somebody else as nothing.
 ///
 /// # Errors
 /// As [`look`].
 pub(super) async fn take(
     connection: &Connection,
     journal: &Journal,
-    progress: &Progress,
+    run: &Run,
     mut seen: Option<SaidToRun>,
     stop: &AtomicBool,
-    takeovers: &Takeovers<'_>,
+    judge: &dyn Fn(&SaidToRun) -> Result<bool, LeftWaiting>,
 ) -> Result<Result<Option<SaidToRun>, LeftWaiting>, Failure> {
-    let run = &progress.run;
     let takes = taken_here();
     for _ in 0..MOST_LOOKS {
         let waits = match seen.take() {
@@ -275,8 +294,10 @@ pub(super) async fn take(
                 None => return Ok(Ok(None)),
             },
         };
-        if let Err(left) = takeovers.takes(&waits, progress.sessions.as_ref()) {
-            return Ok(Err(left));
+        match judge(&waits) {
+            Ok(true) => {}
+            Ok(false) => return Ok(Ok(None)),
+            Err(left) => return Ok(Err(left)),
         }
         let taken = connection
             .client
@@ -453,10 +474,12 @@ impl Words for SaidOnServer<'_> {
             // The run has them, and only the server did not hear so.
             Some(Seen::Waits(said)) if run.knows(&said.key) => return Heard::Said(*said),
             Some(Seen::Waits(said)) => {
-                if let Err(left) = self.takeovers.takes(&said, sessions) {
-                    return Heard::PutOff(left.put_off);
+                match self.takeovers.takes(&said, sessions) {
+                    Ok(true) => self.ask(|asked| Question::Take(said.key, asked)),
+                    // It waits for a reviewer, who comes once the pull request waits for its member.
+                    Ok(false) => return Heard::Nothing,
+                    Err(left) => return Heard::PutOff(left.put_off),
                 }
-                self.ask(|asked| Question::Take(said.key, asked))
             }
             seen => seen,
         };

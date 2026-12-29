@@ -42,13 +42,20 @@ fn wait_for(lab: &Lab, file: &str) {
 
 /// Has run `key` go on with what it was told and stops it while an agent is at `piece` of the work:
 /// `implement`, once something is written, or `review`.
-fn cut_short(lab: &Lab, key: &str, piece: &str) -> String {
+pub(super) fn cut_short(lab: &Lab, key: &str, piece: &str) -> String {
     cut_short_at(lab, &["run", "resume", key], piece)
 }
 
 /// Stops the run that `command` has go on, while an agent is at `piece` of the work. What that command
 /// printed.
 fn cut_short_at(lab: &Lab, command: &[&str; 3], piece: &str) -> String {
+    let out = stopped_at(lab, command, piece);
+    assert!(out.contains("its work was stopped"), "{out}");
+    out
+}
+
+/// The same, whatever becomes of the work by that.
+pub(super) fn stopped_at(lab: &Lab, command: &[&str; 3], piece: &str) -> String {
     let hangs = lab.bin.join(format!("hang-{piece}"));
     fs::write(&hangs, "").unwrap();
     let again = lab
@@ -61,7 +68,6 @@ fn cut_short_at(lab: &Lab, command: &[&str; 3], piece: &str) -> String {
     let stopped = lab.yw(&["run", "stop", command[2]]);
     assert!(stopped.status.success(), "{}", text(&stopped.stderr));
     let out = text(&again.wait_with_output().unwrap().stdout);
-    assert!(out.contains("its work was stopped"), "{out}");
     fs::remove_file(hangs).unwrap();
     out
 }
@@ -247,7 +253,7 @@ fn a_run_that_gave_up_goes_on_from_the_work_it_left_once_it_is_told_how() {
 /// A run that gave up on its work, with the base merged into its pull request on the forge since:
 /// its key, the commit it left and the one the pull request shows. An agent that writes what
 /// `writes-3` and `writes-4` hold changes nothing.
-fn left_beside_the_forges_merge(lab: &Lab, item: &str) -> (String, String, String) {
+pub(super) fn left_beside_the_forges_merge(lab: &Lab, item: &str) -> (String, String, String) {
     fs::write(lab.bin.join("ci-wants"), "receipt").unwrap();
     for call in ["writes-2", "writes-3", "writes-4"] {
         fs::write(lab.bin.join(call), "fn refund() { receipt() }\n").unwrap();
@@ -630,7 +636,7 @@ fn words_said_instead_while_the_run_made_its_tree_are_worked_on_in_the_new_sessi
 }
 
 /// The numbers of the run's current session and of all it had, and whether its words were put off.
-fn sessions_of(lab: &Lab, item: &str, key: &str) -> (u32, usize, Option<PutOff>) {
+pub(super) fn sessions_of(lab: &Lab, item: &str, key: &str) -> (u32, usize, Option<PutOff>) {
     let sessions = kept(lab, item, key).sessions.unwrap();
     let put_off = sessions.put_off().cloned();
     (sessions.current().get(), sessions.all().len(), put_off)

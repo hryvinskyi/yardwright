@@ -70,6 +70,7 @@ impl InitialRun {
             publication: None,
             standing: None,
             shown: None,
+            look: None,
             kept: None,
             text_of: Vec::new(),
             ci: None,

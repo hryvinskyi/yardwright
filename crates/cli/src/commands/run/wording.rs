@@ -1,7 +1,7 @@
 //! Why a run stopped or waits, in words. Free text can hold what a program printed, so it is shown
 //! only where the journal is known to keep that out.
 
-use yw_run::{Failure, Limit, State, Unfinished};
+use yw_run::{Decision, Failure, Limit, LookedOver, State, Unfinished};
 
 use super::journal::record::Record;
 
@@ -45,6 +45,25 @@ pub(super) fn unfinished(why: &Unfinished, record: &Record) -> String {
 /// That work failed, and why.
 pub(super) fn failed(failure: &Failure, safe: bool) -> String {
     format!("failed: {}", cause(failure, safe))
+}
+
+/// How a review ended that the person of a run asked for, as the end of a sentence about it.
+pub(super) fn looked_over(ended: &LookedOver, safe: bool) -> String {
+    match ended {
+        LookedOver::Judged(review) => {
+            let found = match review.findings().len() {
+                0 => String::new(),
+                1 => ": 1 finding".to_owned(),
+                many => format!(": {many} findings"),
+            };
+            match review.decision() {
+                Decision::Approve => format!("approves the work{found}"),
+                Decision::Revise => format!("wants changes{found}"),
+            }
+        }
+        LookedOver::Failed(failure) => format!("was not done: {}", cause(failure, safe)),
+        LookedOver::Stopped => "was stopped".to_owned(),
+    }
 }
 
 /// Why the run may not start an agent, for `limit`.
