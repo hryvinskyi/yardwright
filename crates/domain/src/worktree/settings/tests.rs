@@ -2,14 +2,12 @@
 //! worktree from.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Debug;
 
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::*;
 use crate::run::RunKey;
+use crate::testing::on_the_wire;
 use crate::worktree::{PoolId, WorktreeName};
 
 /// A pool of three, of which nothing but the required is typed.
@@ -103,13 +101,6 @@ fn what_reaches_the_bounds_and_no_further_is_wanted_as_it_was_typed() {
     ];
     // Whether there may be no command to reset is for whoever has the file to say.
     assert_eq!(texts, as_typed);
-}
-
-/// `value` as it travels, once what is read of that is `value` again.
-fn on_the_wire<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T) -> Value {
-    let told = serde_json::to_value(value).unwrap();
-    assert_eq!(serde_json::from_value::<T>(told.clone()).unwrap(), *value);
-    told
 }
 
 fn key(run: &str) -> RunKey {

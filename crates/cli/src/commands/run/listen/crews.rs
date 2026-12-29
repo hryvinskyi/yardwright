@@ -15,7 +15,7 @@ use yw_domain::run::pipeline::{MachinePipelines, PipelineName};
 use yw_run::{AgentKind, AgentProfile};
 use yw_run_local::{Programs, RunFile, RunSettings};
 
-use super::super::agents::{Unusable, isolation, selected};
+use super::super::agents::{Unusable, environments, isolation, selected};
 use super::super::order::SAID_THERE;
 use super::super::pipelines::Offer;
 use super::super::settings::{NO_SETTINGS, able_git, needs_merges, pipelines, run_file};
@@ -97,13 +97,15 @@ impl Crews {
         has_unreviewed: bool,
         ctx: &Context,
     ) -> Option<MachineAgents> {
-        let usual = self.choice(&file.settings, has_unreviewed, ctx).await?;
+        let usual = self
+            .choice(file, &file.settings, has_unreviewed, ctx)
+            .await?;
         let mut profiles = BTreeMap::new();
         for name in file.profiles() {
             let Some(settings) = file.with(name) else {
                 continue;
             };
-            let choice = self.choice(&settings, has_unreviewed, ctx).await?;
+            let choice = self.choice(file, &settings, has_unreviewed, ctx).await?;
             profiles.insert(name.clone(), choice);
         }
         let profiles = Profiles::new(profiles).ok()?;
@@ -159,20 +161,22 @@ impl Crews {
         ))
     }
 
-    /// The agents of `settings`: those of a run with a review where such a run can start, and else the
-    /// one of a run without, where a pipeline has none. None when their names cannot be told.
+    /// The agents of `settings`, which are of `file`: those of a run with a review where such a run can
+    /// start, and else the one of a run without, where a pipeline has none. None when their names cannot
+    /// be told.
     async fn choice(
         &mut self,
+        file: &RunFile,
         settings: &RunSettings,
         has_unreviewed: bool,
         ctx: &Context,
     ) -> Option<AgentChoice> {
-        let (programs, reviewer) = match self.programs(settings, true, ctx).await {
+        let (programs, reviewer) = match self.programs(file, settings, true, ctx).await {
             Ok(programs) => {
                 let reviewer = agent(programs.reviewer, &settings.reviewer_profile)?;
                 (programs, Reviewer::Ready(reviewer))
             }
-            Err(why) if has_unreviewed => match self.programs(settings, false, ctx).await {
+            Err(why) if has_unreviewed => match self.programs(file, settings, false, ctx).await {
                 Ok(programs) => (programs, Reviewer::Unready(RunReason::of(&why)?)),
                 Err(_) => return unready(&why),
             },
@@ -190,10 +194,12 @@ impl Crews {
     /// Why no such run can work with them.
     async fn programs(
         &mut self,
+        file: &RunFile,
         settings: &RunSettings,
         reviewed: bool,
         ctx: &Context,
     ) -> Result<Programs<'static>, String> {
+        environments(file, settings, reviewed, ctx).map_err(|why| why.told())?;
         let programs = selected(settings, reviewed, &|name| ctx.var(name));
         let programs = programs.map_err(|why| why.told())?;
         for program in [programs.implementer, programs.reviewer] {

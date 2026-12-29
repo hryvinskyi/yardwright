@@ -25,7 +25,7 @@ mod steps;
 
 pub use agent::{
     AgentIsolation, AgentIsolationError, AgentKind, AgentProfile, AgentProgram, AgentSession,
-    Answer, Argument, Exit, Invocation, Order, ProfileError, Said, Work,
+    Answer, Argument, Exit, Invocation, Order, ProfileError, Said, Takes, Work,
 };
 pub use answer::{REVIEW_SCHEMA, ReviewUnreadable, read_review};
 pub use ci::{CiCheck, CiStanding, judge_ci, mended_on_the_base, refused_for_a_person};
@@ -49,7 +49,7 @@ pub use run::{
 pub use state::{Assignment, Failure, State, Unfinished};
 pub use steps::{Silent, StepReader, StepSink, ToldStep};
 pub use yw_domain::run::questions::{Question, Questions, QuestionsError};
-pub use yw_domain::run::{RunKey, RunKeyError, output, step};
+pub use yw_domain::run::{RunKey, RunKeyError, output, step, tools};
 
 #[cfg(test)]
 mod tests;

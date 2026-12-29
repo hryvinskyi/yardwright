@@ -33,8 +33,10 @@ pub mod setup;
 pub mod spending;
 pub mod step;
 pub mod story;
+pub mod tools;
 pub mod tree;
 pub mod turn;
+mod typed;
 pub mod view;
 pub mod words;
 

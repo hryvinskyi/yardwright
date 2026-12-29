@@ -30,7 +30,11 @@ fn a_role_timeout_shortens_the_child_deadline_and_ends_its_descendants() {
             profile: &profile,
             readable: &[],
         };
-        let launched = agents.launch(&script, &order, place, Duration::from_secs(total));
+        let agent = Agent {
+            program: &script,
+            environment: &AgentEnvironment::default(),
+        };
+        let launched = agents.launch(agent, &order, place, Duration::from_secs(total));
         assert!(launched.took < Duration::from_secs(4), "{launched:?}");
         assert!(!runs(&bench.tree.path().join("command")));
         assert!(

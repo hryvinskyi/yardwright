@@ -12,11 +12,14 @@ use tempfile::TempDir;
 
 use yw_run::output::{OutputEnd, OutputStage, OutputStream};
 use yw_run::step::{RunStepBody, StepText};
+use yw_run::tools::ToolServer;
 use yw_run::{
     AgentKind, AgentProgram, Answer, Exit, Invocation, Order, Report, RunKey, Said, StepReader,
     StepSink, ToldStep, Work,
 };
-use yw_run_local::{Agents, Environment, Launched, Outcome, Outputs, Place, StageRecords};
+use yw_run_local::{
+    Agent, AgentEnvironment, Agents, Environment, Launched, Outcome, Outputs, Place, StageRecords,
+};
 
 #[path = "profile_timeout.rs"]
 mod profile_timeout;
@@ -100,7 +103,10 @@ impl Bench {
         let also = ["TOOLCHAIN".to_owned()];
         let run = RunKey::parse("r-1").unwrap();
         Agents::new(Environment::new(&own, &also), grace, Arc::clone(stop)).launch(
-            program,
+            Agent {
+                program,
+                environment: &AgentEnvironment::default(),
+            },
             &Order {
                 prompt: "Fix the refund",
                 work: Work::Review,
@@ -382,7 +388,11 @@ impl Installed {
             profile: &yw_run::AgentProfile::DEFAULT,
             readable: &[],
         };
-        let launched = agents.launch(self, &order, place, time);
+        let agent = Agent {
+            program: self,
+            environment: &AgentEnvironment::default(),
+        };
+        let launched = agents.launch(agent, &order, place, time);
         (launched, heard.said.into_inner().unwrap())
     }
 }
@@ -418,7 +428,7 @@ impl AgentProgram for Installed {
         Script("").read(order, exit)
     }
 
-    fn steps(&self, _tree: &Path) -> Box<dyn StepReader> {
+    fn steps(&self, _tree: &Path, _tool_servers: &[ToolServer]) -> Box<dyn StepReader> {
         Box::new(Lines)
     }
 

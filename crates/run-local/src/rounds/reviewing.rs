@@ -82,7 +82,7 @@ impl Rounds<'_> {
             Said::OutOfBudget => limit(Limit::Budget),
             Said::Done(_) | Said::Asked(_) => broken(format!(
                 "{} ended its review without a verdict",
-                self.reviewer.name()
+                self.reviewer.program.name()
             )),
             Said::Broken(_) => Step::CutOff,
         };

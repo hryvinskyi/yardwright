@@ -13,6 +13,7 @@ use super::super::journal::record::Record;
 use super::answer_note::put_answer;
 use super::caller::Caller;
 use super::claims::{begin_claim, claim, remember_claim};
+use super::crew::Crew;
 use super::destination::checked_work_forge;
 use super::drive::drive;
 use super::layout::{checkout_of, run_trees};
@@ -106,6 +107,9 @@ pub(super) async fn answer_record(
         .then(|| programs(&settings, is_reviewed(&record), ctx))
         .transpose()?;
     pin_policy(journal, &mut record, &settings, programs.as_ref())?;
+    let crew = programs
+        .map(|programs| Crew::now(programs, &record, &settings, ctx))
+        .transpose()?;
     if let Some(limit) = reached {
         record.remote_answer = None;
         record.progress.run = settle(&record.progress.run, limit_reached(limit));
@@ -144,10 +148,7 @@ pub(super) async fn answer_record(
     record.progress.run = settle(&record.progress.run, step);
     record.told = false;
     checkpoint(journal, &record)?;
-    drive(
-        connection, journal, record, &settings, programs, ctx, caller,
-    )
-    .await
+    drive(connection, journal, record, &settings, crew, ctx, caller).await
 }
 
 /// Whether `run` is over with `answer`, as its person's consent to the last thing it said is.

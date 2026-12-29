@@ -11,6 +11,7 @@ mod commands;
 mod commands_file;
 mod environment;
 mod gh;
+mod given;
 mod item_files;
 mod launch;
 mod metrics;
@@ -31,6 +32,7 @@ mod setup;
 mod supervise;
 mod tail;
 mod template;
+mod tool_servers;
 mod trees;
 mod verification;
 mod views;
@@ -43,8 +45,9 @@ pub use cleaning::{NotCleaned, WhyNotCleaned};
 pub use commands_file::CommandsFile;
 pub use environment::{Environment, RUN_VAR};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull};
+pub use given::{AgentEnvironments, NotGiven};
 pub use item_files::ItemFiles;
-pub use launch::{Agents, Launched, Outcome, Place};
+pub use launch::{Agent, Agents, Launched, Outcome, Place};
 pub use metrics::{Stage, StageEvent, StageMetric, StageResult};
 pub use outputs::{Outputs, StageRecords};
 pub use pipelines::{PipelineFileError, read_pipeline};
@@ -56,8 +59,9 @@ pub use rounds::{
 };
 pub use run_text::ChangeRefused;
 pub use settings::{
-    CheckCommand, CiComment, CiSettings, LabelVerifier, LabelledPipeline, PipelineChoice,
-    Pipelines, PullRequestSettings, RunFile, RunSettings, SettingsError, ViewCommand, WorktreeMode,
+    AgentEnvironment, CheckCommand, CiComment, CiSettings, LabelVerifier, LabelledPipeline,
+    PipelineChoice, Pipelines, PullRequestSettings, RunFile, RunSettings, SettingsError,
+    ToolsError, ViewCommand, WorktreeMode,
 };
 pub use setup::{Catalogue, SetupFile};
 pub use trees::{

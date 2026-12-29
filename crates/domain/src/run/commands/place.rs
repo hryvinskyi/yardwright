@@ -6,6 +6,7 @@ use thiserror::Error;
 
 use super::CommandsPart;
 use crate::run::copied::CopiedPathError;
+use crate::run::typed::TextFault;
 
 /// A field of a row of named commands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +64,16 @@ pub enum CommandsFault {
     /// Nothing is copied by it.
     #[error(transparent)]
     Path(CopiedPathError),
+}
+
+impl From<TextFault> for CommandsFault {
+    fn from(why: TextFault) -> Self {
+        match why {
+            TextFault::Empty => Self::Empty,
+            TextFault::Long => Self::Long,
+            TextFault::Character => Self::Character,
+        }
+    }
 }
 
 /// Why a list cannot stand, whichever part it is of.

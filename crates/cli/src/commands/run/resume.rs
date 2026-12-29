@@ -9,6 +9,7 @@ use super::super::order::Carrying;
 use super::super::settings::usable_file;
 use super::caller::Caller;
 use super::claims::claim_held_up;
+use super::crew::Crew;
 use super::drive::drive;
 use super::layout::checkout_of;
 use super::policy::{
@@ -83,8 +84,8 @@ pub async fn resume(
             taken_up::take_up(&connection, &journal, &mut record, aim, &caller.stop, ctx).await;
         // What the run cannot work on keeps it from nothing else it still owes the pull request.
         let refused = match taken {
-            Ok(Some((settings, programs))) => {
-                let work = Some(programs);
+            Ok(Some((settings, crew))) => {
+                let work = Some(crew);
                 return drive(&connection, &journal, record, &settings, work, ctx, &caller).await;
             }
             Ok(None) => None,
@@ -156,18 +157,12 @@ pub async fn resume(
         print!("{}", what_is_asked(&record).unwrap_or_default());
         return Ok(());
     }
+    let crew = programs
+        .map(|programs| Crew::now(programs, &record, &settings, ctx))
+        .transpose()?;
     claim_held_up(&connection, &journal, &mut record, ctx).await?;
     journal.note("resumed");
     let (stop, _signals) = stop_on_signals(&journal);
     let caller = Caller { stop, order };
-    drive(
-        &connection,
-        &journal,
-        record,
-        &settings,
-        programs,
-        ctx,
-        &caller,
-    )
-    .await
+    drive(&connection, &journal, record, &settings, crew, ctx, &caller).await
 }

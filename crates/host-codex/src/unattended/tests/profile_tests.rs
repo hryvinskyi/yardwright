@@ -1,5 +1,18 @@
+use serde_json::json;
+use yw_run::{AgentProfile, ProfileError};
+
 use super::*;
-use yw_run::AgentProfile;
+
+/// An agent that is given a variable, and one that is given a tool server.
+fn given() -> [AgentProfile; 2] {
+    let server =
+        json!({"name": "tracker", "is": {"program": {"command": "tools", "arguments": []}}});
+    [
+        json!({"environment": ["LOG_LEVEL"]}),
+        json!({"tool_servers": [server]}),
+    ]
+    .map(|given| serde_json::from_value(given).unwrap())
+}
 
 #[test]
 fn independent_review_uses_its_model_and_supported_effort() {
@@ -66,6 +79,7 @@ fn the_implementation_schema_distinguishes_questions_from_finished_work() {
         Work::Implement {
             session: Some(&session),
             commands: &[],
+            tool_servers: &[],
         },
     ] {
         assert!(
@@ -78,4 +92,16 @@ fn the_implementation_schema_distinguishes_questions_from_finished_work() {
                 })
         );
     }
+}
+
+#[test]
+fn an_agent_kept_apart_is_given_neither_variables_nor_tool_servers() {
+    let answers = given().map(|profile| Codex.validate_profile(&profile));
+    assert_eq!(
+        answers,
+        [
+            Err(ProfileError::NoEnvironment),
+            Err(ProfileError::NoToolServers)
+        ]
+    );
 }

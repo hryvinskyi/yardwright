@@ -24,6 +24,8 @@ mod clean_up;
 mod copied_files;
 #[path = "diagnostics.rs"]
 mod diagnostics;
+#[path = "environments.rs"]
+mod environments;
 #[path = "listen.rs"]
 mod listen;
 #[path = "managed_guest.rs"]
@@ -46,6 +48,8 @@ mod run_files;
 mod run_reports;
 #[path = "run_views.rs"]
 mod run_views;
+#[path = "tool_servers.rs"]
+mod tool_servers;
 #[path = "work_recovery.rs"]
 mod work_recovery;
 

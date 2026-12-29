@@ -21,6 +21,9 @@ mod budget_record_tests;
 #[path = "following_tests.rs"]
 mod following_tests;
 
+#[path = "profile_tests.rs"]
+mod profile_tests;
+
 #[path = "token_tests.rs"]
 mod token_tests;
 

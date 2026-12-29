@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use super::*;
 use crate::run::RunKey;
 use crate::run::copied::CopiedPathError;
+use crate::testing::on_the_wire;
 
 fn row(was: Option<usize>, name: &str, command: &str) -> RowDraft {
     RowDraft {
@@ -209,15 +210,6 @@ fn what_reaches_the_bounds_and_no_further_is_wanted_as_it_was_typed() {
     );
     assert!(!parts.contains_key(&CommandsPart::CleanUp), "{parts:?}");
     assert_eq!(parts.len(), 6);
-}
-
-/// `value` as it travels, once what is read of that is `value` again.
-fn on_the_wire<T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug>(
-    value: &T,
-) -> Value {
-    let told = serde_json::to_value(value).unwrap();
-    assert_eq!(serde_json::from_value::<T>(told.clone()).unwrap(), *value);
-    told
 }
 
 fn key(run: &str) -> RunKey {

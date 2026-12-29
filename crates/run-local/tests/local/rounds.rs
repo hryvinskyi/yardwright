@@ -19,8 +19,8 @@ use yw_run::{
     Work, read_report, read_review,
 };
 use yw_run_local::{
-    Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Pictures, Progress, Publisher, Rounds,
-    RunFile, RunSettings, Words,
+    Agent, AgentEnvironments, Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Pictures,
+    Progress, Publisher, Rounds, RunFile, RunSettings, Words,
 };
 
 use crate::publish::{GH, fixture_forge};
@@ -28,6 +28,9 @@ use crate::trees::{Bench, branch, git, key};
 
 #[path = "round_answers.rs"]
 mod round_answers;
+
+#[path = "round_environments.rs"]
+mod round_environments;
 
 #[path = "round_evidence.rs"]
 mod round_evidence;
@@ -42,8 +45,9 @@ mod round_steps;
 mod views;
 
 /// An agent that runs a script, numbering its calls and keeping each prompt, the session it was told
-/// to go on with, the kind of its work and the folders it may read in `log`. It answers what the
-/// script printed: as a review when it was asked for one. Each call costs a thousandth of a dollar.
+/// to go on with, the kind of its work, the folders it may read and its `LOG_LEVEL` in `log`. It
+/// answers what the script printed: as a review when it was asked for one. Each call costs a thousandth
+/// of a dollar.
 struct Scripted {
     log: PathBuf,
     script: String,
@@ -62,7 +66,7 @@ impl Scripted {
             .join(HOOKS_SEEN);
         let script = format!(
             "log='{}'\nif [ -f \"$log/hooks\" ]; then touch '{}'; fi\nn=$(( $(cat \"$log/count\" 2>/dev/null || echo 0) + 1 ))\necho $n > \"$log/count\"\n\
-             cat > \"$log/prompt-$n\"\necho \"$1\" > \"$log/session-$n\"\necho \"$2\" > \"$log/work-$n\"\necho \"$3\" > \"$log/readable-$n\"\ncase $n in\n{cases}\nesac\n",
+             cat > \"$log/prompt-$n\"\necho \"$1\" > \"$log/session-$n\"\necho \"$2\" > \"$log/work-$n\"\necho \"$3\" > \"$log/readable-$n\"\necho \"$LOG_LEVEL\" > \"$log/level-$n\"\ncase $n in\n{cases}\nesac\n",
             log.display(),
             proof.display()
         );
@@ -91,6 +95,11 @@ impl Scripted {
     /// The folders outside its tree that it was let read, one in a line.
     fn readable(&self, call: u32) -> String {
         self.told(&format!("readable-{call}"))
+    }
+
+    /// What its variable `LOG_LEVEL` held; empty when it had none.
+    fn log_level(&self, call: u32) -> String {
+        self.told(&format!("level-{call}"))
     }
 
     fn told(&self, name: &str) -> String {
@@ -239,6 +248,10 @@ struct Factory {
     implementer: Scripted,
     reviewer: Scripted,
     settings: RunSettings,
+    /// What the agents are given.
+    given: AgentEnvironments,
+    /// What the terminal has beside the variables of the test itself.
+    terminal: Vec<(&'static str, &'static str)>,
     /// Raised by the work itself once the run reaches this state, as a person's stop would be.
     stop_at: Option<State>,
     /// Whether the person stops the run while it asks what they said.
@@ -272,6 +285,8 @@ impl Factory {
             bench,
             gh,
             settings,
+            given: AgentEnvironments::default(),
+            terminal: Vec::new(),
             stop_at: None,
             stops_when_asked: false,
             hooks: true,
@@ -307,14 +322,18 @@ impl Factory {
 
     /// The run's work from where `progress` stands to where it stops.
     fn go_on(&self, progress: Progress, mut checkpoint: impl FnMut(&Progress)) -> Progress {
-        let own = |name: &str| std::env::var_os(name);
+        let own = |name: &str| {
+            let here = self.terminal.iter().find(|(known, _)| *known == name);
+            here.map_or_else(|| std::env::var_os(name), |(_, value)| Some(value.into()))
+        };
+        let variables = &self.settings.variables;
         let grace = Duration::from_secs(1);
         let stop = Arc::new(AtomicBool::new(false));
         if self.stops_when_asked {
             self.desk.stops.replace(Some(Arc::clone(&stop)));
         }
-        let agents = Agents::new(Environment::new(&own, &[]), grace, Arc::clone(&stop));
-        let checker = Checker::new(Environment::new(&own, &[]), grace, Arc::clone(&stop))
+        let agents = Agents::new(Environment::new(&own, variables), grace, Arc::clone(&stop));
+        let checker = Checker::new(Environment::new(&own, variables), grace, Arc::clone(&stop))
             .trying_again_after(vec![Duration::from_millis(10); 2]);
         let base = self.bench.trees.forge_branch(&self.settings.base).unwrap();
         let forge = fixture_forge(&self.gh, &self.bench.checkout, base);
@@ -329,8 +348,14 @@ impl Factory {
             checker: &checker,
             trees: &self.bench.trees,
             publisher: &publisher,
-            implementer: &self.implementer,
-            reviewer: &self.reviewer,
+            implementer: Agent {
+                program: &self.implementer,
+                environment: &self.given.implementer,
+            },
+            reviewer: Agent {
+                program: &self.reviewer,
+                environment: &self.given.reviewer,
+            },
             settings: &self.settings,
             records: &records,
             stop: &stop,

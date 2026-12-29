@@ -2,6 +2,7 @@
 //! an order into a command line, and what that command printed into an answer. Starting the command,
 //! holding it to its time and ending it are the same for every program and live elsewhere.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -11,6 +12,7 @@ use time::Duration;
 
 use yw_domain::run::agents::AgentWord;
 use yw_domain::run::questions::Questions;
+use yw_domain::run::tools::{AgentVariable, ToolServer};
 
 use crate::limits::Money;
 use crate::outcome::Review;
@@ -30,13 +32,35 @@ pub trait AgentKind: Send + Sync {
         &[]
     }
 
+    /// What an agent in it can be given beside its work.
+    fn takes(&self) -> Takes {
+        Takes::default()
+    }
+
     /// Validates a profile for this program before any work is started.
     ///
     /// # Errors
     /// A profile option is invalid or unsupported by the program.
     fn validate_profile(&self, profile: &AgentProfile) -> Result<(), ProfileError> {
-        profile.validate_effort(self.efforts())
+        profile.validate_effort(self.efforts())?;
+        let takes = self.takes();
+        if !(takes.environment || profile.environment.is_empty()) {
+            return Err(ProfileError::NoEnvironment);
+        }
+        if !(takes.tool_servers || profile.tool_servers.is_empty()) {
+            return Err(ProfileError::NoToolServers);
+        }
+        Ok(())
     }
+}
+
+/// What a program hands on to an agent that works in it; nothing by default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Takes {
+    /// Environment variables that the person set for this agent.
+    pub environment: bool,
+    /// Tool servers.
+    pub tool_servers: bool,
 }
 
 /// How such a program works with no person at it.
@@ -77,9 +101,10 @@ pub trait AgentProgram: AgentKind {
         None
     }
 
-    /// Reads the steps of an agent that works in `tree` out of what the program prints while it
-    /// works.
-    fn steps(&self, _tree: &Path) -> Box<dyn StepReader> {
+    /// Reads the steps of an agent that works in `tree` and was given `tool_servers` out of what the
+    /// program prints while it works. A server that the program says it did not reach is a call that
+    /// failed, since the agent works on without it.
+    fn steps(&self, _tree: &Path, _tool_servers: &[ToolServer]) -> Box<dyn StepReader> {
         Box::new(Silent)
     }
 
@@ -113,6 +138,13 @@ pub struct AgentProfile {
     pub reasoning_effort: Option<String>,
     /// Maximum time for one command in the role.
     pub timeout: Option<Duration>,
+    /// The environment variables the agent is given, by their names alone: a profile is kept with the run
+    /// and goes into digests, and what a variable holds can be a password.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub environment: BTreeSet<AgentVariable>,
+    /// The tool servers the agent is given, in the order the person named them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_servers: Vec<ToolServer>,
 }
 
 /// Why an agent's options cannot be used.
@@ -130,6 +162,12 @@ pub enum ProfileError {
     /// The timeout is missing a unit, outside the range, or zero.
     #[error("timeout must be a positive duration such as '15m'")]
     Timeout,
+    /// The program hands no environment variables of the person's on.
+    #[error("environment is unsupported by the selected program")]
+    NoEnvironment,
+    /// The program is given no tool servers.
+    #[error("tool_servers is unsupported by the selected program")]
+    NoToolServers,
 }
 
 impl AgentProfile {
@@ -138,6 +176,8 @@ impl AgentProfile {
         model: None,
         reasoning_effort: None,
         timeout: None,
+        environment: BTreeSet::new(),
+        tool_servers: Vec::new(),
     };
 
     /// Validates the spelling of the options independently of any program.
@@ -201,6 +241,10 @@ pub enum Work<'a> {
         session: Option<&'a AgentSession>,
         /// The commands it may run, each with any arguments after it.
         commands: &'a [String],
+        /// The tool servers it may use, all of their tools without a question. The program of one is
+        /// a whole path or a name that is looked for on the path of the environment, never a place in
+        /// the tree.
+        tool_servers: &'a [ToolServer],
     },
     /// Read the tree, change nothing, and answer in words, as the one who does the work.
     Answer {
@@ -218,6 +262,15 @@ impl Work<'_> {
         match self {
             Self::Implement { session, .. } | Self::Answer { session } => *session,
             Self::Review => None,
+        }
+    }
+
+    /// The tool servers the agent is given. Work that changes nothing has none: what a tool of theirs
+    /// does is held to no limit of the agent.
+    pub const fn tool_servers(&self) -> &[ToolServer] {
+        match self {
+            Self::Implement { tool_servers, .. } => tool_servers,
+            Self::Answer { .. } | Self::Review => &[],
         }
     }
 }

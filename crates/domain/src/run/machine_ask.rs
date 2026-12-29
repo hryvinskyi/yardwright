@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::commands::{CommandsAnswer, CommandsWant};
+use super::tools::{ToolsAnswer, ToolsWant};
 use crate::item::SendingKey;
 use crate::worktree::settings::{PoolAnswer, PoolWant};
 
@@ -15,6 +16,8 @@ pub enum MachineAsk {
     Commands(CommandsWant),
     /// About the pool of worktrees that it lends.
     Pool(PoolWant),
+    /// About the variables and the tool servers that it gives its agents.
+    Tools(ToolsWant),
 }
 
 impl MachineAsk {
@@ -23,6 +26,7 @@ impl MachineAsk {
         match self {
             Self::Commands(want) => want.change(),
             Self::Pool(want) => want.change(),
+            Self::Tools(want) => want.change(),
         }
     }
 
@@ -31,6 +35,7 @@ impl MachineAsk {
         match self {
             Self::Commands(want) => want.gives_up(),
             Self::Pool(want) => want.gives_up(),
+            Self::Tools(want) => want.gives_up(),
         }
     }
 }
@@ -43,6 +48,8 @@ pub enum MachineAnswer {
     Commands(CommandsAnswer),
     /// To what was asked about its pool of worktrees.
     Pool(PoolAnswer),
+    /// To what was asked about what its agents are given.
+    Tools(ToolsAnswer),
     /// This machine knows no such ask, and did nothing.
     NotUnderstood,
 }

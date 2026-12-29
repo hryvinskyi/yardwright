@@ -5,20 +5,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use super::place::{CommandsFault, ListRefused, RowField};
-
-/// Whether `text` says something, is no longer than it may be, and has only characters that can stand
-/// in it.
-fn keeps_to(text: &str, is_long: bool, stands: impl Fn(char) -> bool) -> Result<(), CommandsFault> {
-    if text.trim().is_empty() {
-        Err(CommandsFault::Empty)
-    } else if is_long {
-        Err(CommandsFault::Long)
-    } else if text.chars().all(stands) {
-        Ok(())
-    } else {
-        Err(CommandsFault::Character)
-    }
-}
+use crate::run::typed::{MAX_VARIABLE_BYTES, keeps_to, names_a_variable};
 
 /// The `rows`, when there are `most` of them at most, each keeps the `rule`, and no two are the same.
 fn distinct(
@@ -55,10 +42,11 @@ impl NamedCommand {
 
     fn parse(name: String, command: String) -> Result<Self, (RowField, CommandsFault)> {
         let is_long = name.chars().count() > Self::MAX_NAME_CHARS;
-        keeps_to(&name, is_long, |c| !c.is_control()).map_err(|why| (RowField::Name, why))?;
+        keeps_to(&name, is_long, |c| !c.is_control())
+            .map_err(|why| (RowField::Name, why.into()))?;
         let is_long = command.len() > Self::MAX_COMMAND_BYTES;
         keeps_to(&command, is_long, |c| c == '\n' || !c.is_control())
-            .map_err(|why| (RowField::Command, why))?;
+            .map_err(|why| (RowField::Command, why.into()))?;
         Ok(Self { name, command })
     }
 
@@ -148,7 +136,7 @@ impl AllowedCommands {
     pub fn parse(rows: Vec<String>) -> Result<Self, ListRefused> {
         let rule = |command: &str| {
             let is_long = command.len() > Self::MAX_BYTES;
-            keeps_to(command, is_long, |c| !c.is_control())
+            Ok(keeps_to(command, is_long, |c| !c.is_control())?)
         };
         distinct(rows, Self::MAX, rule).map(Self)
     }
@@ -177,21 +165,14 @@ impl VariableNames {
     pub const MAX: usize = 50;
 
     /// The longest name, in bytes.
-    pub const MAX_BYTES: usize = 100;
+    pub const MAX_BYTES: usize = MAX_VARIABLE_BYTES;
 
     /// Parses a list.
     ///
     /// # Errors
     /// [`ListRefused`] for the first rule that a row breaks.
     pub fn parse(rows: Vec<String>) -> Result<Self, ListRefused> {
-        let rule = |name: &str| {
-            let is_long = name.len() > Self::MAX_BYTES;
-            keeps_to(name, is_long, |c| c.is_ascii_alphanumeric() || c == '_')?;
-            if name.starts_with(|c: char| c.is_ascii_digit()) {
-                return Err(CommandsFault::Character);
-            }
-            Ok(())
-        };
+        let rule = |name: &str| Ok(names_a_variable(name)?);
         distinct(rows, Self::MAX, rule).map(Self)
     }
 
