@@ -64,7 +64,7 @@ const MEMBER_HEADER = 'x-page-member';
  * @typedef {object} KanbanGateway
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-cards.js').Board>>} board
  * @property {(id: number, signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-item.js').Item>>} item
- * @property {(whose: import('./kanban-paths.js').Session, side: import('./kanban-feed.js').Side, signal: AbortSignal)
+ * @property {(whose: import('./kanban-paths.js').RunPart, side: import('./kanban-feed.js').Side, signal: AbortSignal)
  *   => Promise<ReadOutcome<import('./kanban-steps.js').StepPage>>} steps
  * @property {(run: string, signal: AbortSignal) => Promise<ReadOutcome<import('./kanban-changes.js').Changes | null>>} changes
  *   what a run changed; `null` when nothing is kept of it
@@ -211,8 +211,8 @@ export function kanbanGateway({ base, token, member, fetchImpl = fetch, timeoutM
   return {
     board: (signal) => read('/kanban', parseBoard, signal),
     item: (id, signal) => read(`/kanban/items/${id}`, parseItem, signal),
-    steps: ({ run, helper }, side, signal) => {
-      const asked = { ...side, ...(helper === null ? {} : { agent: helper }) };
+    steps: ({ run, session, helper }, side, signal) => {
+      const asked = { ...side, ...(session === undefined ? {} : { session }), ...(helper === null ? {} : { agent: helper }) };
       const query = new URLSearchParams(Object.entries(asked).map(([name, value]) => [name, String(value)]));
       return read(`/runs/${encodeURIComponent(run)}/steps?${query}`, parseSteps, signal);
     },

@@ -68,7 +68,7 @@ const UNSENT = Object.freeze({ sending: false, refusal: null, done: 0 });
  */
 const OF_PICK = new Set(/** @type {const} */ ([
   'new', 'lift', 'stop', 'resume', 'bring-in-base', 'withdraw', 'apart', 'wait-no-more', 'unlink', 'drop-pr', 'write', 'edit-note', 'delete-note', 'react',
-  'label', 'make-label', 'remove-file', 'tell', 'untell', 'remark', 'name-run', 'note-run',
+  'label', 'make-label', 'remove-file', 'tell', 'untell', 'remark', 'name-run', 'name-session', 'note-run',
 ]));
 
 /**

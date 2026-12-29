@@ -85,7 +85,7 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
   /** The files sent, in order. @type {SentFile[]} */
   const uploaded = [];
   let keys = keysAfter;
-  /** The runs whose steps were asked for, with the helper. @type {string[]} */
+  /** The runs whose steps were asked for, with the session and the helper. @type {string[]} */
   const read = [];
   /** @type {((answer: ReadOutcome<import('../src/kanban-steps.js').StepPage>) => void)[]} */
   const steps = [];
@@ -112,8 +112,8 @@ export function harness({ href = 'https://yw.example.com/ui/kanban', change = { 
     gateway: {
       board: () => new Promise((resolve) => boards.push(resolve)),
       item: (id) => new Promise((resolve) => items.push({ id, answer: resolve })),
-      steps: ({ run, helper }) => {
-        read.push(helper === null ? run : `${run} ${helper}`);
+      steps: ({ run, session, helper }) => {
+        read.push([run, ...(session === undefined ? [] : [`session ${session}`]), ...(helper === null ? [] : [helper])].join(' '));
         return new Promise((resolve) => steps.push(resolve));
       },
       changes: (run) => new Promise((resolve) => changes.push({ run, answer: resolve })),

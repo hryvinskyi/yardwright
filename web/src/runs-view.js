@@ -78,7 +78,7 @@ function Row({ listed, rests, everyone, writable, open, isOpen, now }) {
       {},
       item === null
         ? h('span', { class: 'row__t' }, title)
-        : h('a', { class: 'row__t', href: pathOf({ item: item.id, session: mine ? { run, helper: null } : null }), 'aria-describedby': about }, title),
+        : h('a', { class: 'row__t', href: pathOf({ item: item.id, part: mine ? { run, helper: null } : null }), 'aria-describedby': about }, title),
       h(
         'div',
         { class: 'row__m' },

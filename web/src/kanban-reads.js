@@ -47,11 +47,11 @@ export function createReads({ read, timer, hidden, opensFiles, state, set, onSig
       return;
     }
     turn.isShown();
-    const { session, item } = opened;
+    const { part, item } = opened;
     set({
       opened: answer.kind === 'ok'
-        ? { id, session, status: 'shown', item: answer.value }
-        : { id, session, status: answer.kind, item: answer.kind === 'missing' ? null : item },
+        ? { id, part, status: 'shown', item: answer.value }
+        : { id, part, status: answer.kind, item: answer.kind === 'missing' ? null : item },
     });
     const before = run.feed();
     run.watch();

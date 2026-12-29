@@ -94,7 +94,8 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @typedef {object} StepPage
  * @property {readonly Step[]} steps by their numbers
  * @property {boolean} more whether there are others past this page, on the side it was asked for
- * @property {readonly Helper[]} helpers of the whole run, the one started first first
+ * @property {readonly Helper[]} helpers of the run or of the session asked for, the one started
+ *   first first
  * @property {boolean} ended whether the run is over
  * @property {boolean} full whether the run did more than is kept of one
  * @property {boolean} removed whether it had steps that are no longer kept

@@ -7,7 +7,7 @@
 
 import { addressOf, placeOf } from './kanban-filter.js';
 
-/** @typedef {import('./kanban-paths.js').Session} Session */
+/** @typedef {import('./kanban-paths.js').RunPart} RunPart */
 /** @typedef {import('./kanban-paths.js').Spot} Spot */
 /** @typedef {import('./kanban-store.js').KanbanState} KanbanState */
 /** @typedef {import('./kanban-store.js').Opened} Opened */
@@ -15,7 +15,7 @@ import { addressOf, placeOf } from './kanban-filter.js';
 /** The address of the page. @typedef {{ href(): string, push(path: string): void, replace(path: string): void }} Address */
 
 /** What an open window shows. @param {Opened | null} opened @returns {Spot | null} */
-const spotOf = (opened) => (opened === null ? null : { item: opened.id, session: opened.session });
+const spotOf = (opened) => (opened === null ? null : { item: opened.id, part: opened.part });
 
 /**
  * The window an address opens. What was read of the item stays while its window turns to a run of it
@@ -28,8 +28,8 @@ function openedAt(spot, before) {
   if (spot === null) {
     return null;
   }
-  const { item: id, session } = spot;
-  return before?.id === id ? { ...before, session } : { id, session, status: 'reading', item: null };
+  const { item: id, part } = spot;
+  return before?.id === id ? { ...before, part } : { id, part, status: 'reading', item: null };
 }
 
 /**
@@ -78,10 +78,10 @@ export function createPlace({ address, state, set, reads }) {
     /**
      * Opens the window of an item, or what a run of it did in that window.
      * @param {number} item
-     * @param {Session | null} [session]
+     * @param {RunPart | null} [part]
      */
-    open(item, session = null) {
-      const spot = { item, session };
+    open(item, part = null) {
+      const spot = { item, part };
       address.push(addressOf({ ...state(), spot }));
       show(spot);
       return reads.item(item);

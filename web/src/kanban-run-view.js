@@ -58,7 +58,7 @@ function ToSteps({ kanban, item, run, control }) {
   return !run.mine || (run.steps === 'none' && !isAtWork(run.standing))
     ? null
     : h(Anchor, {
-      link: { href: pathOf({ item, session: { run: run.run, helper: null } }), outside: false },
+      link: { href: pathOf({ item, part: { run: run.run, helper: null } }), outside: false },
       open: kanban.open,
       class: 'mini',
       children: hasAgentAtWork(run.standing, tending(control, run)) ? 'What the agent does' : 'What the agent did',

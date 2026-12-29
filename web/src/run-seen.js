@@ -10,12 +10,12 @@ import { marksPath } from './run-marks.js';
 
 /**
  * The run a window shows; `null` before its item is read, and where the item has no such run.
- * @param {Pick<import('./kanban-store.js').Opened, 'item' | 'session'>} opened
+ * @param {Pick<import('./kanban-store.js').Opened, 'item' | 'part'>} opened
  * @returns {import('./kanban-item.js').Run | null}
  */
-function runShown({ item, session }) {
+function runShown({ item, part }) {
   const runs = item?.runs ?? [];
-  return (session === null ? runs[0] : runs.find(({ run }) => run === session.run)) ?? null;
+  return (part === null ? runs[0] : runs.find(({ run }) => run === part.run)) ?? null;
 }
 
 /**

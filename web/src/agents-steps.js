@@ -16,4 +16,4 @@ export const feedOf = (feeds, { run }) => (run === null ? undefined : feeds.get(
 export const helpersOf = (feed) => feed?.helpers.filter(({ end }) => end === null) ?? [];
 
 /** Where the name of an agent leads: to what it did, or to its item when that is another member's to know. @param {Agent} agent */
-export const wayOf = ({ item, mine, run }) => pathOf({ item, session: mine && run !== null ? { run: run.run, helper: null } : null });
+export const wayOf = ({ item, mine, run }) => pathOf({ item, part: mine && run !== null ? { run: run.run, helper: null } : null });

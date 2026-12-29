@@ -78,6 +78,13 @@ test('what was taken back already is said to be gone', () => {
   assert.equal(saidOf('wait-no-more', SUBJECT, { changed: false }, [['item', '9']]), 'widgets#7 did not wait for widgets#9 any more.');
 });
 
+test('a session that got a name is said to have it, and one whose name went to go by its number', () => {
+  /** @param {string} name */
+  const named = (name) => saidOf('name-session', SUBJECT, {}, [['session', '2'], ['name', name]]);
+  assert.equal(named('Another try'), 'The session is called “Another try” now.');
+  assert.equal(named(''), 'The session goes by its number again.');
+});
+
 test('a claim says which areas it waits for, and it and a creation say that an issue is open for the item', () => {
   const pending = [{ area: 'api:billing', holder: 'bob', asked: true }, { area: 'api:search', holder: 'bob', asked: false }];
   assert.equal(saidOf('claim', SUBJECT, { pending: [] }), 'You hold widgets#7.');
@@ -103,5 +110,8 @@ test('a refusal about another member names them; one the board does not know rea
   assert.equal(refusal('dependency_cycle', { issue: { ref: 'gh:acme/widgets#42', number: 42 } }), 'As the server says.');
   assert.match(refusal('run_words_not_understood'), /^The yw that runs this cannot start a new session or change the agent\. Update it there/);
   assert.match(refusal('too_many_sessions'), /^This run has had 100 sessions, the most it can have/);
+  assert.equal(refusal('run_session_unknown'), 'This run does not have this session any more, so it got no name.');
+  assert.equal(refusal('invalid_request', { field: 'session_names' }), 'A name is one line of 80 characters at most, with no invisible ones.');
+  assert.equal(refusal('invalid_request', { field: 'name' }), 'As the server says.');
   assert.equal(refusal('toString'), 'As the server says.');
 });

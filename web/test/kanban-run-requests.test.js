@@ -62,6 +62,7 @@ const SENT = [
   ['words are taken back by their key', 'untell', [['run', RUN], ['key', 'w&1']], { method: 'DELETE', path: `/runs/${RUN}/words?key=w%261` }],
   ['a name is kept with its run', 'name-run', [['run', RUN], ['name', ' Checkout, second try ']], { method: 'PATCH', path: `/runs/${RUN}`, body: { name: 'Checkout, second try' } }],
   ['a name that was emptied is taken away', 'name-run', [['run', RUN], ['name', '']], { method: 'PATCH', path: `/runs/${RUN}`, body: { name: '' } }],
+  ['a name is kept with a session of its run', 'name-session', [['run', RUN], ['session', '2'], ['name', ' Another try ']], { method: 'PATCH', path: `/runs/${RUN}`, body: { session_names: { 2: 'Another try' } } }],
   ['a note is kept with its run, and changes nothing else that is kept of it', 'note-run', [['run', RUN], ['text', 'Ask bob first']], { method: 'PATCH', path: `/runs/${RUN}`, body: { note: 'Ask bob first' } }],
   ['a request is taken back by its number', 'withdraw', [['order', '6']], { method: 'DELETE', path: '/run-orders/6' }],
 ];

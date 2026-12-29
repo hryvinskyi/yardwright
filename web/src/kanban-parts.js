@@ -16,7 +16,7 @@ import { h, useMemo } from './preact.js';
 
 /** @typedef {import('./preact.js').ComponentChildren} Children */
 
-/** Opens the window of an item over the board. @typedef {(item: number, session?: import('./kanban-paths.js').Session | null) => void} Open */
+/** Opens the window of an item over the board. @typedef {(item: number, part?: import('./kanban-paths.js').RunPart | null) => void} Open */
 
 /** The drawings of the icons, each a path in a 16 by 16 box. */
 const ICONS = Object.freeze({
@@ -94,7 +94,7 @@ export function Anchor({ link, open, apart = false, children, ...rest }) {
     onClick: (/** @type {MouseEvent} */ event) => {
       if (open !== null && spot !== null && isPlainClick(event)) {
         event.preventDefault();
-        open(spot.item, spot.session);
+        open(spot.item, spot.part);
       }
     },
   }, children);

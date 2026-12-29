@@ -14,10 +14,10 @@ import { marksPath } from './run-marks.js';
  * `react` are about one comment; `remove-file` about one file, of the item or of a comment; `follow` and
  * `unfollow` begin and end the news of an item; `label` puts a label on it or takes it off, and
  * `make-label` keeps a new one for the project; `tell` and `untell` say something to the agent of a run
- * and take it back, and `remark` says what a person remarked on the lines it changed; `name-run` and
- * `note-run` are what the viewer keeps of a run of theirs.
+ * and take it back, and `remark` says what a person remarked on the lines it changed; `name-run`,
+ * `name-session` and `note-run` are what the viewer keeps of a run of theirs.
  * @typedef {import('./kanban-moves.js').Request | 'new' | 'edit' | 'note' | 'edit-note' | 'delete-note' | 'react' | 'remove-file' | 'withdraw'
- *   | 'follow' | 'unfollow' | 'label' | 'make-label' | 'tell' | 'untell' | 'remark' | 'name-run' | 'note-run'
+ *   | 'follow' | 'unfollow' | 'label' | 'make-label' | 'tell' | 'untell' | 'remark' | 'name-run' | 'name-session' | 'note-run'
  *   | 'part-of' | 'apart' | 'wait' | 'wait-no-more' | 'link' | 'unlink' | 'drop-pr'} Ask
  */
 
@@ -290,6 +290,9 @@ const CHANGES = Object.freeze({
   },
   untell: (_, filled) => ({ method: 'DELETE', path: `/runs/${filled.text('run')}/words?${new URLSearchParams({ key: filled.text('key') })}` }),
   'name-run': keptOfRun('name', 'name'),
+  'name-session': (_, filled) => (filled.text('run') === '' || filled.text('session') === ''
+    ? null
+    : { method: 'PATCH', path: marksPath(filled.text('run')), body: { session_names: { [filled.text('session')]: filled.text('name') } } }),
   'note-run': keptOfRun('note', 'text'),
   hold: ({ id }, filled) => (filled.text('until') === 'until_item' && filled.text('reaches') === 'done'
     ? { method: 'POST', path: `/items/${id}/dependencies`, body: { blocked_by: Number(filled.text('item')) } }

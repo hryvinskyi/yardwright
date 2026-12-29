@@ -5,7 +5,7 @@
  */
 
 import { MOST_SESSIONS } from './kanban-wishes.js';
-import { nameSaid } from './run-marks.js';
+import { LONGEST_NAME, nameSaid, sessionNameSaid } from './run-marks.js';
 import { id as parseId, isRecord, list, record, text } from './shape.js';
 
 /** @typedef {import('./kanban-requests.js').Ask} Ask */
@@ -118,6 +118,7 @@ const SAID = Object.freeze({
   untell: () => 'Taken back. The agent did not hear it.',
   remark: () => 'Your remarks wait for the agent now.',
   'name-run': (_, __, filled) => nameSaid(filled.text('name')),
+  'name-session': (_, __, filled) => sessionNameSaid(filled.text('name')),
   'note-run': (_, __, filled) => (filled.text('text') === '' ? 'Your note is gone.' : 'Your note is saved.'),
   hold: ({ label }, body) => (body.blocked_by === undefined
     ? `${label} is on hold.`
@@ -254,6 +255,8 @@ const REFUSALS = Object.freeze({
   too_many_sessions: () => `This run has had ${MOST_SESSIONS} sessions, the most it can have. Send this to go on in the same session.`,
   note_edited_meanwhile: () => 'This comment was changed after you began. Read what it says now, then save again.',
   item_edited_meanwhile: () => DESCRIBED_MEANWHILE,
+  run_session_unknown: () => 'This run does not have this session any more, so it got no name.',
+  invalid_request: ({ field }) => (field === 'session_names' ? `A name is one line of ${LONGEST_NAME} characters at most, with no invisible ones.` : undefined),
   project_moved: () => 'This project moved to another server. Here it can only be read.',
 });
 

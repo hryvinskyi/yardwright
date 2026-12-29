@@ -80,6 +80,14 @@ export const placePicked = (place) => (place.startsWith('after:') ? 'end' : plac
 export const linkPicked = ({ from, to, kind }) => `${from} ${to} ${kind}`;
 
 /**
+ * A session of a run as it is picked to be named.
+ * @param {string} run
+ * @param {number | string} session its number
+ * @returns {string}
+ */
+export const sessionPicked = (run, session) => `${run} ${session}`;
+
+/**
  * What a filled form picked of what its request can be asked for with, for those that can.
  * @type {Readonly<Partial<Record<Ask, (filled: Filled) => string>>>}
  */
@@ -98,6 +106,7 @@ const PICKED = Object.freeze({
   resume: (filled) => filled.text('run'),
   'bring-in-base': (filled) => filled.text('run'),
   'name-run': (filled) => filled.text('run'),
+  'name-session': (filled) => sessionPicked(filled.text('run'), filled.text('session')),
 });
 
 /**

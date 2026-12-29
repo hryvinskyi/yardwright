@@ -6,7 +6,7 @@
 
 import { area, branch, hold, linkedText, localPath, moment, person, pullRequest, subtaskCount, ticket } from './kanban-references.js';
 import { label } from './kanban-labels.js';
-import { currentSession } from './kanban-context.js';
+import { currentSession, runSessions, sessionNames } from './kanban-context.js';
 import { runMachine, standing } from './kanban-runs.js';
 import { spending } from './kanban-spending.js';
 import { story } from './kanban-story.js';
@@ -97,6 +97,9 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  *   viewer runs it and the machine said that
  * @property {import('./kanban-context.js').AgentSession | null} agentSession the session its agent works
  *   in, when the viewer runs it and the machine said that
+ * @property {readonly import('./kanban-context.js').AgentSession[]} sessions all it had, when the viewer
+ *   runs it and the machine said that
+ * @property {ReadonlyMap<number, string>} sessionNames what the viewer calls them, by their numbers
  * @property {import('./kanban-wishes.js').RunWishes | null} wishes what can be asked of it with words, when
  *   the viewer runs it and the machine told of its sessions
  * @property {string | null} reason why it stopped or waits, when the viewer runs it
@@ -294,6 +297,8 @@ const run = (value, path) => {
     machine: nullable(runMachine)(raw.machine, `${path}.machine`),
     spending: nullable(spending)(raw.spending, `${path}.spending`),
     agentSession: nullable(currentSession)(raw.sessions, `${path}.sessions`),
+    sessions: nullable(runSessions)(raw.sessions, `${path}.sessions`) ?? [],
+    sessionNames: nullable(sessionNames)(raw.session_names, `${path}.session_names`) ?? new Map(),
     wishes: nullable(runWishes)(raw.sessions, `${path}.sessions`),
     reason: nullable(text)(raw.reason, `${path}.reason`),
     story: nullable(story)(raw.story, `${path}.story`),

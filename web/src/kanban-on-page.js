@@ -72,15 +72,15 @@ export function useBoardOnPage({ root, kanban, writable, page, menu, setMenu }) 
       if (spot === null) {
         page.follow(link);
       } else {
-        kanban.open(spot.item, spot.session);
+        kanban.open(spot.item, spot.part);
       }
     },
     showMoves: () => setMenu(menu === null ? null : { ...menu, kind: 'moves' }),
     // While cards are marked, the key goes to what can be done with them.
     movesKey: kanban.state().marks.ids.size === 0 ? 'M' : null,
-    copyLink: (item, session = null) => {
+    copyLink: (item, part = null) => {
       setMenu(null);
-      const link = `${page.origin}${pathOf({ item, session })}`;
+      const link = `${page.origin}${pathOf({ item, part })}`;
       page.copy(link).then(() => kanban.say('Link copied.'), () => kanban.say(link));
     },
   };

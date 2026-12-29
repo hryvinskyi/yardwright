@@ -19,7 +19,7 @@ import { HoldItem, LiftHold, Reorder } from './kanban-queue-forms.js';
 import { apart, unlink, useLink, usePartOf, useWait, waitNoMore } from './kanban-relation-forms.js';
 import { DropPull, RecordPull } from './kanban-review-forms.js';
 import { aboutRun } from './kanban-run-forms.js';
-import { NameRun } from './kanban-run-kept.js';
+import { NameRun, NameSession } from './kanban-run-kept.js';
 import { WriteTo } from './kanban-write-form.js';
 import { h, useRef, useState } from './preact.js';
 
@@ -100,6 +100,7 @@ const DIALOGS = Object.freeze({
   resume: { title: (label) => `Have the run of ${label} go on`, send: 'Have it go on', useFields: aboutRun('resume') },
   'bring-in-base': { title: (label) => `Bring the base into the branch of ${label}`, send: 'Bring it in', useFields: aboutRun('bring_in_base') },
   'name-run': { title: (label) => `Rename the run of ${label}`, send: 'Save', useFields: always(NameRun) },
+  'name-session': { title: () => 'Name this session', send: 'Save', useFields: always(NameSession) },
   hold: { title: (label) => `Hold ${label}`, send: 'Hold', useFields: always(HoldItem) },
   lift: { title: (label) => `Lift the hold of ${label}`, send: 'Lift the hold', useFields: always(LiftHold) },
   release: {

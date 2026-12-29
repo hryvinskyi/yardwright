@@ -201,6 +201,8 @@ export const itemRun = (over = {}) => ({
   machine: MAC,
   spending: null,
   agentSession: null,
+  sessions: [],
+  sessionNames: new Map(),
   wishes: null,
   reason: null,
   story: null,

@@ -15,7 +15,7 @@ import { count, flag, record } from './shape.js';
  * @property {boolean} archived whether they put it into the archive
  */
 
-/** The longest name of a run, in characters. */
+/** The longest name of a run or of a session of it, in characters. */
 export const LONGEST_NAME = 80;
 
 /** The longest note about a run, in characters. */
@@ -41,3 +41,6 @@ export const marksPath = (run) => `/runs/${encodeURIComponent(run)}`;
 
 /** What is said once a run got its name, or lost it. @param {string} name @returns {string} */
 export const nameSaid = (name) => (name === '' ? 'The run goes by its item again.' : `The run is called “${name}” now.`);
+
+/** What is said once a session of a run got its name, or lost it. @param {string} name @returns {string} */
+export const sessionNameSaid = (name) => (name === '' ? 'The session goes by its number again.' : `The session is called “${name}” now.`);

@@ -19,7 +19,7 @@ const SELDOM_MS = 10_000;
 /** How much longer each wait is than the one before, while nothing is new. */
 const SLOWER = 1.5;
 
-/** Whose steps are read. @typedef {import('./kanban-paths.js').Session} Whose */
+/** Whose steps are read. @typedef {Pick<import('./kanban-paths.js').RunPart, 'run' | 'session' | 'helper'>} Whose */
 
 /**
  * Which steps a read asks for: the latest ones when it names no number.

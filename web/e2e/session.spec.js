@@ -639,6 +639,81 @@ test('a file named in a step opens what the run changed in it', async ({ page, y
   await expect(page.getByText('src/round.rs is not among the files named here. It may be one of those that are not.')).toBeVisible();
 });
 
+/** The row of what can be read of a run with more than one session. @param {import('@playwright/test').Page} page */
+const parts = (page) => page.getByRole('navigation', { name: 'Sessions and helpers of this run' });
+
+/** A run of two sessions, with a command and an answer of the first and one word of the second. @param {import('./server-process.js').RunningServer} yw */
+async function twoSessions(yw) {
+  const seeded = await seedWidgets(yw);
+  const report = await startRun(yw.url, yw.adminToken, seeded.queued, MACHINE.host, RUN);
+  const list = [
+    { number: 1, program: 'Some Agent', began_at: '2026-03-02T09:05:00Z', context: { used: 410_000, window: 1_000_000 } },
+    { number: 2, program: 'Some Agent', agents: 'fast', began_at: '2026-03-02T10:05:00Z' },
+  ];
+  await report({ state: 'implementing', machine: MACHINE, sessions: { current: 2, list } });
+  await sendSteps(yw.url, yw.adminToken, RUN, 1, [
+    { ...STARTED, session: 1 },
+    { ...ran('c-1', 'cargo test'), session: 1 },
+    { ...answered('c-1', 'expected 3, was 2', 101), session: 1 },
+    { ...said('It rounds the other way now'), session: 2 },
+  ]);
+  return `${yw.url}/ui/kanban/items/${seeded.queued}/runs/${RUN}`;
+}
+
+test('one session of a run is read by itself at an address of its own, and is called what its member calls it', async ({ page, yw }) => {
+  const run = await twoSessions(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(run);
+  await expect(parts(page).getByRole('link')).toHaveText([/^All/, /^Session 1/, /^Session 2.*fast.*At work/]);
+  await expect(steps(page)).toContainText('It rounds the other way now');
+  await steps(page).locator('summary').filter({ hasText: 'cargo test' }).click();
+  await expect(steps(page)).toContainText('expected 3, was 2');
+
+  await parts(page).getByRole('link', { name: /^Session 1/ }).click();
+  await expect(page).toHaveURL(`${run}/sessions/1`);
+  const isFirst = async () => {
+    await expect(steps(page)).toContainText('cargo test');
+    await expect(steps(page)).not.toContainText('It rounds the other way now');
+    await expect(parts(page).getByRole('link', { name: /^Session 1/ })).toHaveAttribute('aria-current', 'true');
+  };
+  await isFirst();
+  await expect(steps(page), 'what was opened among all steps is open here').toContainText('expected 3, was 2');
+  await expect(page.locator('.session__spent')).toContainText('41% of 1M tokens');
+  await expect(page.getByRole('textbox', { name: 'Tell the agent something' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Session 2', exact: true }), 'the way to the session that hears the person').toHaveAttribute('href', /\/sessions\/2$/);
+  await page.reload();
+  await isFirst();
+
+  /** @param {string} name */
+  const callIt = async (name) => {
+    await page.getByRole('button', { name: 'Name this session…' }).click();
+    const form = page.getByRole('dialog', { name: 'Name this session' });
+    await expect(form).toContainText('Only you see it. Without a name the session goes by its number.');
+    await form.getByLabel('Name').fill(name);
+    await form.getByRole('button', { name: 'Save' }).click();
+    await expect(form).toHaveCount(0);
+  };
+  await callIt('First try');
+  await expect(parts(page).getByRole('link')).toHaveText([/^All/, /^First try/, /^Session 2/]);
+  await callIt('');
+  await expect(parts(page).getByRole('link')).toHaveText([/^All/, /^Session 1/, /^Session 2/]);
+
+  await parts(page).getByRole('link', { name: /^All/ }).click();
+  await expect(page).toHaveURL(run);
+  await expect(steps(page)).toContainText('It rounds the other way now');
+  await expect(page.getByRole('textbox', { name: 'Tell the agent something' })).toBeVisible();
+});
+
+test('an address with a session that the run does not have says so and leads to all steps', async ({ page, yw }) => {
+  const run = await twoSessions(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${run}/sessions/7`);
+  await expect(page.getByRole('dialog')).toContainText('This run has no session 7.');
+  await page.getByRole('link', { name: 'All steps of this run' }).click();
+  await expect(page).toHaveURL(run);
+  await expect(steps(page)).toContainText('It rounds the other way now');
+});
+
 test('the steps of an earlier run are still there', async ({ page, yw }) => {
   const seeded = await seedWidgets(yw);
   const [first, second] = ['r-00000000000a', 'r-00000000000b'];

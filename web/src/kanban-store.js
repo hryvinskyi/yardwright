@@ -29,13 +29,13 @@ import { NOT_ASKED } from './kanban-tree-feed.js';
 import { createUploads } from './kanban-uploads.js';
 import { createSeen } from './run-seen.js';
 
-/** @typedef {import('./kanban-paths.js').Session} Session */
+/** @typedef {import('./kanban-paths.js').RunPart} RunPart */
 
 /**
  * The item whose window is open: being read, shown, not in this project, or not readable now.
  * @typedef {object} Opened
  * @property {number} id
- * @property {Session | null} session the run whose steps the window shows, or none
+ * @property {RunPart | null} part what of a run the window shows, or none
  * @property {'reading' | 'shown' | 'missing' | 'failed'} status
  * @property {import('./kanban-item.js').Item | null} item as last read
  */
