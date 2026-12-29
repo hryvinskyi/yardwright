@@ -48,6 +48,10 @@ export function mountPageKeys(app, { help, commandKey, sendsWith, showHelp, open
       title: 'While you write',
       rows: [
         { keys: [...(sendsWith() === 'plain' ? ['Enter'] : []), `${commandKey} Enter`], words: 'Send a comment, an answer or a message' },
+        ...(doc.querySelector('[data-formats]') === null ? [] : [
+          { keys: [`${commandKey} B`], words: 'Bold' },
+          { keys: [`${commandKey} I`], words: 'Italic' },
+        ]),
       ],
     }]),
     { title: 'Go to', rows: goLinks(app).map(({ letter, name }) => ({ keys: [LEAD, letter], words: name })) },

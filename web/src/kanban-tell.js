@@ -13,6 +13,7 @@ import { Formatted, When } from './kanban-parts.js';
 import { GO_ON } from './kanban-moves.js';
 import { LONGEST, isChangeOf, isTooLate, roomOfWords, roomToSay, startOf, typedBeside } from './kanban-words.js';
 import { h, useLayoutEffect, useMemo, useRef, useState } from './preact.js';
+import { WritingBar } from './writing-bar.js';
 
 /** @typedef {import('./kanban-item.js').Run} Run */
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
@@ -160,6 +161,7 @@ function Write({ instead, close, ...props }) {
             close();
           },
         }, 'Cancel'),
+      h(WritingBar, { field, disabled: busy }),
       h('span', { class: 'hint', id: 'kb-tell-hint' }, run.standing.state === 'waiting_for_person'
         ? 'It works on that in the same pull request, once you have the run go on.'
         : 'It hears you between two pieces of its work.'),

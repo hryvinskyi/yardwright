@@ -675,6 +675,19 @@ a.sq:hover { transform: scale(1.2); }
 :is(.card__meta, .run__line) .state .s { flex: none; }
 .prose { max-width: 68ch; color: var(--text-2); text-wrap: pretty; }
 .edit { gap: 14px; }
+/* Writing with marks. The buttons have no frames of their own, so the one that sends stands out beside them. */
+.writing { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
+.writing__marks { display: flex; }
+.writing .btn { width: 26px; border-color: transparent; background: none; color: var(--text-2); }
+.writing .btn:hover:enabled { background: var(--sunk); color: var(--text); }
+.sheet__side .writing .btn:hover:enabled { background: var(--surface); }
+.writing .hint:not(:empty) { margin-left: 8px; }
+.draft__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.draft__bar .writing { margin-left: -5px; }
+.draft { position: relative; display: grid; }
+.draft.is-shown > .textarea { visibility: hidden; }
+.draft__shown { position: absolute; inset: 0; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--bg); font-size: 13px; overflow-y: auto; }
+.draft__shown .fmt { --code: var(--surface); }
 .msg__in .tag { margin-left: 6px; }
 .reply .acts .faint { font-size: 12.5px; }
 .msg .msg__body { white-space: pre-wrap; }

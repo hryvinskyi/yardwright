@@ -11,6 +11,7 @@ import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sendin
 import { opensIssue } from './kanban-publishing.js';
 import { isReferenced } from './kanban-references.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { LongText, WritingBar } from './writing-bar.js';
 
 /** @typedef {import('./kanban-cards.js').Board} Board */
 
@@ -80,17 +81,7 @@ export function EditForm({ kanban, board, item, close }) {
             defaultValue: value('title'),
           }),
         }),
-        h(Field, {
-          id: 'kb-edit-summary',
-          label: 'Description',
-          children: h('textarea', {
-            class: 'textarea',
-            id: 'kb-edit-summary',
-            name: 'summary',
-            rows: 6,
-            defaultValue: value('summary'),
-          }),
-        }),
+        h(LongText, { id: 'kb-edit-summary', name: 'summary', label: 'Description', rows: 6, value: value('summary') }),
         h(Sorting, { id: 'kb-edit', board, value, onSeverity: setSeverity }),
         severity !== stored.severity && opensOnSave(board, item, severity)
           ? h('p', { class: 'hint' }, 'Saving opens an issue in the tracker, with the title and description.')
@@ -185,6 +176,7 @@ export function NoteForm({ kanban, board, item, field }) {
       'div',
       { class: 'acts' },
       h('button', { type: 'submit', class: 'btn', disabled: busy }, 'Comment'),
+      h(WritingBar, { field, disabled: busy }),
       h(PickFiles, { attaching, words: 'Attach files', button }),
       h('span', { class: 'faint' }, 'Agents read comments too. Leave out passwords.'),
     ),

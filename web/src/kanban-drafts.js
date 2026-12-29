@@ -1,10 +1,10 @@
 // @ts-check
 /**
  * What was typed into the forms of the board and is not made yet, and what each form sent last to make
- * something new. The words of a comment, of a note about a run, of a new item and those to an
- * agent or a member are kept in the tab, so that they outlive a reload, a visit to another page and signing in again; the rest lasts as
- * long as the page does. Files are not kept, only how many were chosen: the next page tells that they are
- * gone.
+ * something new. The words of a comment, of a note about a run, of a new item, of a change of an item and
+ * those to an agent or a member are kept in the tab, so that they outlive a reload, a visit to another page
+ * and signing in again; the rest lasts as long as the page does. Files are not kept, only how many were
+ * chosen: the next page tells that they are gone.
  */
 
 import { count, flag, list, nullable, record, text } from './shape.js';
@@ -35,7 +35,7 @@ import { tabKeep } from './tab-keep.js';
  */
 
 /** The forms whose words are kept in the tab. @type {ReadonlySet<Ask>} */
-const LASTING = new Set(/** @type {const} */ (['note', 'edit-note', 'note-run', 'tell', 'new', 'write']));
+const LASTING = new Set(/** @type {const} */ (['note', 'edit-note', 'note-run', 'tell', 'new', 'edit', 'write']));
 
 /** The fields a person writes in; the others are picked, ticked or filled in for them. */
 const WORDS = new Set(['text', 'title', 'summary', 'body']);

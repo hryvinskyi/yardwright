@@ -10,6 +10,7 @@
  * open dialog is dead. It is there only while it is shown. A field with `data-no-texts` has none.
  */
 
+import { putIn } from './put-in.js';
 import { keyAct, namesTyped, offeredFor, overBy, placeFor } from './text-at.js';
 
 /** @typedef {import('./saved-texts.js').SavedText} SavedText */
@@ -52,22 +53,6 @@ function rowOf(doc, { name, words }, over, index) {
 function sightOf({ visualViewport, innerHeight }) {
   const top = visualViewport?.offsetTop ?? 0;
   return { top, bottom: top + (visualViewport?.height ?? innerHeight) };
-}
-
-/**
- * Puts words in place of what is typed from `at` to the caret, as typing does: one step back takes them
- * out again, and the field tells of it as of any input.
- * @param {HTMLTextAreaElement} field
- * @param {number} at
- * @param {string} words
- */
-function putIn(field, at, words) {
-  const caret = field.selectionStart;
-  field.setSelectionRange(at, caret);
-  if (!field.ownerDocument.execCommand('insertText', false, words)) {
-    field.setRangeText(words, at, caret, 'end');
-    field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: words }));
-  }
 }
 
 /**
@@ -184,7 +169,7 @@ export function mountTextOffer(doc, saved) {
     }
     const { field, at } = shown;
     close();
-    putIn(field, at, text.words);
+    putIn(field, at, field.selectionStart, text.words);
     // The words can end with a name themselves.
     names.putAway(field);
     close();

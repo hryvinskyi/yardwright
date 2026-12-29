@@ -9,6 +9,7 @@ import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sendin
 import { Formatted, Hidden } from './kanban-parts.js';
 import { plain } from './kanban-references.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { WritingBar } from './writing-bar.js';
 
 /** @typedef {import('./kanban-item.js').Note} Note */
 
@@ -116,6 +117,7 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
           close();
         },
       }, 'Cancel'),
+      h(WritingBar, { field, disabled: busy }),
     ),
   );
 }

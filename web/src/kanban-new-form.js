@@ -14,6 +14,7 @@ import { copyOf, copyPicked, parentPicked } from './kanban-new-item.js';
 import { opensIssue } from './kanban-publishing.js';
 import { ANSWER } from './kanban-requests.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
+import { LongText } from './writing-bar.js';
 
 /** How an item can relate to a similar one, in words. */
 const RELATIONS = Object.freeze([
@@ -149,16 +150,12 @@ function NewItem({ kanban, board: { choices }, board, pick, draft, similar, atta
       }),
     }),
     similar.length === 0 ? null : h(Relations, { board, similar, kept }),
-    h(Field, {
+    h(LongText, {
       id: 'kb-summary',
+      name: 'summary',
       label: 'What has to be true when it is done',
-      children: h('textarea', {
-        class: 'textarea',
-        id: 'kb-summary',
-        name: 'summary',
-        rows: 4,
-        defaultValue: kept.text('summary'),
-      }),
+      rows: 4,
+      value: kept.text('summary'),
     }),
     h(NewFiles, { attaching, left: copyPicked(pick) === null ? 0 : brief.item?.files.length ?? 0 }),
     h(Sorting, {
