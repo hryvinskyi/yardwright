@@ -8,6 +8,7 @@ import { ChosenFiles, PickFiles, useDropZone } from './kanban-attach-view.js';
 import { filledWith, formValues, touched } from './kanban-filled.js';
 import { Field, FilesStay, Publish, Sorting, Why } from './kanban-form-parts.js';
 import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
+import { filesOfItem } from './kanban-item-files.js';
 import { DESCRIBED_MEANWHILE } from './kanban-outcomes.js';
 import { Formatted } from './kanban-parts.js';
 import { opensIssue } from './kanban-publishing.js';
@@ -139,6 +140,7 @@ export function EditForm({ kanban, board, item, close }) {
           rows: 6,
           value: value('summary'),
           maxLength: LONGEST_DESCRIPTION,
+          files: filesOfItem(item),
           hint: item.published === null ? undefined : 'The issue keeps its own title and text: yw does not change them.',
         }),
         h(
@@ -225,6 +227,7 @@ export function NoteForm({ kanban, board, item, field }) {
           required: true,
           'aria-label': 'Write a comment',
           'data-sends': true,
+          ...filesOfItem(item),
           placeholder: 'Write a comment',
           defaultValue: draft.text('text'),
         }),

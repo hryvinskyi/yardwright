@@ -82,12 +82,23 @@ export function wordsFor(path) {
   return `${fence} ${path} ${fence}`;
 }
 
+/**
+ * What is put in for a file after what stands before its `@`: behind a backtick the person has begun the
+ * code themselves, so the path goes in as it is.
+ * @param {string} before the character there, if any
+ * @param {string} path
+ */
+export const wordsAfter = (before, path) => (before === '`' ? path : wordsFor(path));
+
 /** How long an answer is taken for what there is, in milliseconds. */
 const FRESH_MS = 60_000;
 
 /** From how many typed characters the machine is asked with them, and how many of them it is sent. */
 const ENOUGH = 3;
 const LONGEST = 200;
+
+/** Whether enough is typed to have the machine look among all its files. @param {string} typed */
+export const isEnough = (typed) => [...typed].length >= ENOUGH;
 
 /**
  * Whether what is known answers what is typed: it has every file of a word the typed one holds, or it is
@@ -115,8 +126,7 @@ export function toAsk(known, typed, now, waiting) {
   if (known === null) {
     return { sought: '' };
   }
-  const letters = [...typed];
-  const word = letters.length < ENOUGH ? '' : letters.slice(0, LONGEST).join('');
+  const word = isEnough(typed) ? [...typed].slice(0, LONGEST).join('') : '';
   if (now - known.at > FRESH_MS) {
     // Where the whole repository fitted last time, a word would only leave some of its files out.
     return { sought: known.whole && known.sought === '' ? '' : word };

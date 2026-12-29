@@ -4,6 +4,7 @@
  * like it, once the server names them. It says when the project opens an issue for it by itself.
  */
 
+import { filesIn } from './files-place.js';
 import { ChosenFiles, PickFiles } from './kanban-attach-view.js';
 import { awaitsLabel, withoutAwaited } from './kanban-awaited-labels.js';
 import { filledWith } from './kanban-filled.js';
@@ -131,6 +132,7 @@ function NewItem({ kanban, board: { choices }, board, pick, draft, similar, atta
   const parent = kept.text('parent') || parentPicked(pick);
   useLayoutEffect(() => title.current?.focus(), []);
   const [severity, setSeverity] = useState(kept.text('severity'));
+  const [repository, setRepository] = useState(kept.text('repo'));
   const [publish, setPublish] = useState(kept.text('publish') !== '');
   const opens = choices.tracker === null ? null : because(choices.tracker, severity);
   return [
@@ -157,6 +159,7 @@ function NewItem({ kanban, board: { choices }, board, pick, draft, similar, atta
       rows: 4,
       value: kept.text('summary'),
       maxLength: LONGEST_DESCRIPTION,
+      files: filesIn(repository === '' ? [] : [repository], null),
     }),
     h(NewFiles, { attaching, left: copyPicked(pick) === null ? 0 : brief.item?.files.length ?? 0 }),
     h(Sorting, {
@@ -179,6 +182,7 @@ function NewItem({ kanban, board: { choices }, board, pick, draft, similar, atta
         names: choices.repositories,
         value: kept.text('repo'),
         none: 'Not known yet',
+        onPick: setRepository,
       })
       : null,
     choices.tracker === null

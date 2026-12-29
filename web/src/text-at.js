@@ -114,7 +114,8 @@ const ACTS = {
 
 /**
  * What a key does to a list of `count` texts with the one at `index` marked; `null` for a key that is
- * the field's, as every key held with another one and every key that composes a letter is.
+ * the field's, as every key held with another one and every key that composes a letter is. While there is
+ * no text the only key of the list is the one that puts it away.
  * @param {Pick<KeyboardEvent, 'key' | 'keyCode' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'isComposing'>} event
  * @param {number} index
  * @param {number} count
@@ -122,6 +123,9 @@ const ACTS = {
  */
 export function keyAct(event, index, count) {
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || isComposing(event)) {
+    return null;
+  }
+  if (count === 0 && event.key !== 'Escape') {
     return null;
   }
   return Object.hasOwn(ACTS, event.key) ? ACTS[event.key]?.(index, count) ?? null : null;

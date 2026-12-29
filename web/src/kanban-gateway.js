@@ -22,6 +22,7 @@ import { parseItem } from './kanban-item.js';
 import { parseLabels } from './kanban-labels.js';
 import { parseAnswer } from './kanban-machine-answer.js';
 import { parseSteps } from './kanban-steps.js';
+import { parseNamed } from './machine-files.js';
 import { parseSealedAnswer } from './machine-sealed.js';
 import { parseSetupAnswer } from './machine-setup.js';
 import { listPath, parseRunList } from './run-list.js';
@@ -77,6 +78,9 @@ const MEMBER_HEADER = 'x-page-member';
  *   what a checkout that listens answered of how its runs work; `null` while it did not
  * @property {(listener: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./machine-sealed.js').SealedAnswer | null>>} sealed
  *   what it answered to what only it can open; `null` while it did not
+ * @property {(asks: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./machine-files.js').Named | null>>} files
+ *   the files a machine named to a question of a run or of a checkout, whose questions are at `asks`; `null`
+ *   while it did not
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<readonly import('./saved-texts.js').SavedText[]>>} savedTexts
  *   the texts the viewer saved for themself
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<readonly import('./kanban-labels.js').ProjectLabel[]>>} labels
@@ -218,6 +222,7 @@ export function kanbanGateway({ base, token, member, fetchImpl = fetch, timeoutM
     answer: (run, ask, signal) => read(`/runs/${encodeURIComponent(run)}/asks/${ask}`, parseAnswer, signal),
     setup: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseSetupAnswer, signal),
     sealed: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseSealedAnswer, signal),
+    files: (asks, ask, signal) => read(`${asks}/${ask}`, parseNamed, signal),
     savedTexts: (signal) => read('/texts', parseTexts, signal),
     labels: (signal) => read('/labels', parseLabels, signal),
     runs: (asked, signal) => read(listPath(asked), parseRunList, signal),

@@ -578,12 +578,12 @@ export async function askFromRun(baseUrl, token, item, run, text) {
 
 /** What the board asked of a machine, as the machine is told it. @typedef {{ id: number, kind: string, item?: number, areas?: string[], base?: string, profile?: string, pipeline?: string, run?: string }} Order */
 
-/** What a member asks of a run's machine while they look at the run. @typedef {{ id: number, run: string, want: string, part?: { number: number, place: 'end' | { before: number } | { after: number } } }} RunAsk */
+/** What a member asks of a run's machine while they look at the run. @typedef {{ id: number, run: string, want: string, sought?: string, part?: { number: number, place: 'end' | { before: number } | { after: number } } }} RunAsk */
 
 /**
- * What a member asks of how the runs of a checkout work: to be told, to have it changed, or something only the
- * machine can open.
- * @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', key: string, seen: string, wanted: Record<string, any> } | { id: number, want: 'sealed', sealed: string }} SetupAsk
+ * What a member asks of a checkout: how its runs work, to have that changed, something only the machine can open,
+ * or the names of its files.
+ * @typedef {{ id: number, want: 'read' } | { id: number, want: 'change', key: string, seen: string, wanted: Record<string, any> } | { id: number, want: 'sealed', sealed: string } | { id: number, want: 'files', sought?: string }} SetupAsk
  */
 
 /**
@@ -593,7 +593,7 @@ export async function askFromRun(baseUrl, token, item, run, text) {
  * @param {string} token the member's token
  * @param {string} checkout
  * @param {Machine} machine
- * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown>, shows_setup?: boolean, takes_commands?: boolean }} [over]
+ * @param {{ room?: number, resting?: string[], repository?: string, lacks?: string[], agents?: Record<string, unknown>, pipelines?: Record<string, unknown>, shows_setup?: boolean, takes_commands?: boolean, names_files?: boolean }} [over]
  * @returns {Promise<{ waiting: Order[], asks: RunAsk[], setupAsks: SetupAsk[] }>} what waits for that checkout, what
  *   is asked of the runs of that machine, and what of how its runs work
  */

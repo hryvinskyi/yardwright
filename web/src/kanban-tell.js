@@ -7,6 +7,7 @@
  * stays in sight when the form goes, as it does when words come from another place.
  */
 
+import { filesOfRun } from './files-place.js';
 import { ChosenFiles, KeptFiles, PickFiles, useDropZone } from './kanban-attach-view.js';
 import { PICTURE_KINDS } from './kanban-attaching.js';
 import { ToRun } from './kanban-claim-agents.js';
@@ -204,6 +205,7 @@ function Write({ instead, close, ...props }) {
           'aria-describedby': 'kb-tell-hint',
           defaultValue: begun.text,
           'data-sends': true,
+          ...filesOfRun(run.run, run.machine?.id ?? null),
         }),
       ],
     }),

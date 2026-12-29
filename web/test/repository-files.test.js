@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { filesFor, toAsk, wordsFor } from '../src/repository-files.js';
+import { filesFor, toAsk, wordsAfter, wordsFor } from '../src/repository-files.js';
 
 /** @typedef {import('../src/repository-files.js').KnownFiles} KnownFiles */
 
@@ -48,6 +48,11 @@ for (const [path, words] of PUT_IN) {
     assert.equal(wordsFor(path), words);
   });
 }
+
+test('where the person opened the code themselves the path goes in as it is', () => {
+  assert.equal(wordsAfter('`', 'docs/a`b.md'), 'docs/a`b.md');
+  assert.equal(wordsAfter(' ', 'docs/a.md'), '`docs/a.md`');
+});
 
 const all = known([]);
 const some = known([], { whole: false });

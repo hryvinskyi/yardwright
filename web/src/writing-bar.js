@@ -143,10 +143,10 @@ function Preview({ text }) {
  * The labelled field of a long text, with the buttons for its marks. While the person looks at the text as
  * it is going to be shown, the field keeps its place, its words, its selection and its steps back, and goes
  * with its form.
- * @param {{ id: string, name: string, label: string, rows: number, value: string, maxLength: number, hint?: string }} props
- *   a `value` longer than `maxLength` stands there whole
+ * @param {{ id: string, name: string, label: string, rows: number, value: string, maxLength: number, hint?: string, files: import('./files-place.js').FilesAttributes }} props
+ *   a `value` longer than `maxLength` stands there whole; `files` say whose files are offered in it
  */
-export function LongText({ id, name, label, rows, value, maxLength, hint }) {
+export function LongText({ id, name, label, rows, value, maxLength, hint, files }) {
   const field = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   const [shown, setShown] = useState(/** @type {string | null} */ (null));
   const isShown = shown !== null;
@@ -186,6 +186,7 @@ export function LongText({ id, name, label, rows, value, maxLength, hint }) {
           maxLength,
           'aria-describedby': hint === undefined ? undefined : `${id}-hint`,
           defaultValue: value,
+          ...files,
           // A step back is taken in the field also while it is out of sight.
           onInput: () => setShown((before) => (before === null ? null : field.current?.value ?? '')),
         }),

@@ -25,6 +25,7 @@ const LISTENER = {
   pipelines: [{ name: 'bug', title: null, why: 'It does not fit.' }, { name: 'plan', title: 'A plan first', why: null }],
   shows_setup: true,
   takes_commands: false,
+  names_files: true,
 };
 const PLACED = {
   id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null, placed_at: '2026-03-02T09:00:00Z',
@@ -42,6 +43,7 @@ test('what the server says of the machines and of what they were asked is read, 
       pipelines: [{ name: 'bug', title: null, why: 'It does not fit.' }, { name: 'plan', title: 'A plan first', why: null }],
       showsSetup: true,
       takesCommands: false,
+      namesFiles: true,
     }],
     orders: [{
       id: 6, kind: 'start', item: 5, run: null, listener: LISTENER.listener, host: 'alice-mac', standing: 'waiting', why: null,

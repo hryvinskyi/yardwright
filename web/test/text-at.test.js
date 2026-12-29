@@ -99,6 +99,14 @@ test('the list has four keys of its own, goes round, and leaves every other one 
   assert.equal(act('Enter', { isComposing: true }), null);
 });
 
+test('while there is nothing to take, a key only puts the line away', () => {
+  const act = (/** @type {string} */ key) => keyAct({ ...PLAIN, key }, 0, 0);
+  assert.deepEqual(act('Escape'), { kind: 'put-away' });
+  for (const key of ['Enter', 'Tab', 'ArrowDown', 'ArrowUp']) {
+    assert.equal(act(key), null, key);
+  }
+});
+
 test('the list stands under the field, above it where there is more room, and over it where there is none', () => {
   const view = { top: 0, bottom: 800 };
   assert.deepEqual(placeFor({ top: 100, bottom: 200 }, view, 300), { top: 204, height: 300 });

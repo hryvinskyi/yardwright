@@ -3,6 +3,7 @@
  * A remark on a line a run changed: as it is kept until it is sent, and the form it is written in.
  */
 
+import { filesOfRun } from './files-place.js';
 import { isSameLine } from './kanban-remarks.js';
 import { h, useLayoutEffect, useRef } from './preact.js';
 
@@ -17,6 +18,7 @@ import { h, useLayoutEffect, useRef } from './preact.js';
  * @property {Remark | null} open the one whose form is open
  * @property {ReturnType<typeof import('./kanban-remark-box.js').createRemarkBox>} box
  * @property {string} run
+ * @property {string | null} machine the one the run works on, where it is known
  */
 
 /**
@@ -24,7 +26,7 @@ import { h, useLayoutEffect, useRef } from './preact.js';
  * it goes on where they were; one who is at something else stays there.
  * @param {{ remark: Remark, writing: Writing, back: () => void }} props `back` gives the focus to the line
  */
-function Form({ remark, writing: { box, run }, back }) {
+function Form({ remark, writing: { box, run, machine }, back }) {
   const field = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   useLayoutEffect(() => {
     const element = field.current;
@@ -78,6 +80,7 @@ function Form({ remark, writing: { box, run }, back }) {
       rows: 2,
       required: true,
       'data-sends': true,
+      ...filesOfRun(run, machine),
       'aria-label': `Remark on line ${remark.line}`,
       placeholder: 'What should be different here?',
       defaultValue: box.typed(run),

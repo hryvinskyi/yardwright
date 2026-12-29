@@ -6,6 +6,7 @@
 
 import { filledWith } from './kanban-filled.js';
 import { Left, Lock, Refusal, entriesOf, useSending } from './kanban-form-sending.js';
+import { filesOfItem } from './kanban-item-files.js';
 import { Formatted, Hidden } from './kanban-parts.js';
 import { plain } from './kanban-references.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
@@ -84,6 +85,7 @@ export function EditNoteForm({ kanban, item, note, gone, close }) {
           required: true,
           'aria-label': 'Change the comment',
           'data-sends': gone ? undefined : true,
+          ...filesOfItem(item),
           defaultValue: draft.text('text') || says,
         }),
       ],
