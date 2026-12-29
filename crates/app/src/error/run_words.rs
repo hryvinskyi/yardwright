@@ -40,7 +40,7 @@ pub enum RunWordsRefused {
     },
     /// The run's machine does not say that it can do what is asked for with the words.
     #[error(
-        "the yw that works on run {run} cannot do what you ask for with this, such as a new session, another agent or a review; update yw on the run's machine, or say it without that"
+        "the yw that works on run {run} has not said that it can do what you ask for with this, such as a new session, another agent or a review; wait until its agent works, update yw on the run's machine, or say it without that"
     )]
     NotUnderstood {
         /// The run.

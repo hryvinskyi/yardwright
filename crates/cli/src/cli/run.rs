@@ -86,7 +86,8 @@ pub enum RunAction {
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
     },
-    /// Go on with a run that stopped before it was done, where it stopped.
+    /// Go on with a run that waits for you, is held up or was interrupted, from where it stands. One that
+    /// you stopped before it had a pull request is over.
     Resume {
         /// The run's key.
         #[arg(value_parser = RunKey::parse)]
@@ -105,7 +106,8 @@ pub enum RunAction {
         #[arg(long, hide = true)]
         order: Option<PathBuf>,
     },
-    /// Stop an agent or check. Save edits before stopping if the tree is still being assigned.
+    /// Stop an agent or check. A run without a pull request ends for good; one that has it waits for you
+    /// again. Save edits before stopping if the tree is still being assigned.
     /// Only claims the run can prove it acquired are released. Check the item afterward.
     Stop {
         /// The run's key.
@@ -168,8 +170,8 @@ pub enum RunAction {
         #[arg(required_unless_present = "take_back")]
         words: Option<String>,
         /// Say it in place of what you said before and the run has not heard; the pictures of that stay
-        /// unless you name others with `--picture`, and so does the new session or the agent you asked
-        /// for, unless you ask for another or give `--as-now`.
+        /// unless you name others with `--picture`, and so does what you asked for with them, unless you
+        /// give `--as-now` or ask for something again: then only that is asked for.
         #[arg(long)]
         instead: bool,
         /// Show the agent this picture with your words (PNG, JPEG, GIF or WebP, at most 10 MB); give it

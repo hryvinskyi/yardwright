@@ -108,7 +108,7 @@ pub(super) fn left_waiting(key: &RunKey, put_off: &PutOff) -> String {
     let why = match put_off.why {
         WhyPutOff::NoAgents => "the run settings here name no such profile",
         WhyPutOff::NotReady => {
-            "the agent you chose cannot work here now, and yw run preflight says what it lacks"
+            "the agent you chose cannot work here now; yw run preflight may say what it lacks"
         }
         WhyPutOff::TooManySessions => "the run has as many sessions as a run can have",
         WhyPutOff::Other => "this machine cannot do what you ask for",

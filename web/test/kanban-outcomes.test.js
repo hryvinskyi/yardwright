@@ -108,7 +108,7 @@ test('a refusal about another member names them; one the board does not know rea
     'the issue was opened before the claim was refused',
   );
   assert.equal(refusal('dependency_cycle', { issue: { ref: 'gh:acme/widgets#42', number: 42 } }), 'As the server says.');
-  assert.match(refusal('run_words_not_understood'), /^The yw that runs this cannot start a new session or change the agent\. Update it there/);
+  assert.match(refusal('run_words_not_understood'), /^The yw that runs this has not said that it can do what you ask for\. Wait until its agent works, update yw there, or/);
   assert.match(refusal('too_many_sessions'), /^This run has had 100 sessions, the most it can have/);
   assert.equal(refusal('run_session_unknown'), 'This run does not have this session any more, so it got no name.');
   assert.equal(refusal('invalid_request', { field: 'session_names' }), 'A name is one line of 80 characters at most, with no invisible ones.');

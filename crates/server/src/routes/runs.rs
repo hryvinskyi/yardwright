@@ -188,7 +188,9 @@ fn sessions(told: Value) -> Result<RunSessions, ApiError> {
          and an 'effort', 1 to {} letters, digits and '-', '.', '_', '/', ':' each, and 'agents', the \
          name of a profile, 1 to {} lowercase letters, digits, '-' and '_', all three beginning with \
          a letter or a digit; and a 'context', the tokens 'used' and those its 'window' holds, 1 at \
-         least, and how many times it was 'shortened'",
+         least, and how many times it was 'shortened'; beside the list 'takes' may name what the run \
+         can be asked for together with words, and 'put_off' the 'key' of words it left waiting and \
+         'why'",
         SessionNumber::MAX,
         AgentProgramName::MAX_CHARS,
         AgentWord::MAX_CHARS,

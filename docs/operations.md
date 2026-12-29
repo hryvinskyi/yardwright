@@ -2621,7 +2621,7 @@ and in the terminal once the process of the run ends:
 | What the terminal says | What it is | What to do |
 |---|---|---|
 | *the run settings here name no such profile* | `run.toml` of the checkout the run works for has no profile of this name. | Add the profile there, or ask for another agent. |
-| *the agent you chose cannot work here now, and yw run preflight says what it lacks* | For example, its program is not installed. | Use `yw run preflight` in that checkout and put right what it names. When it names nothing, read the reason under *Which agent goes on* in the window of the run while `yw run listen` runs there. Or ask for another agent. |
+| *the agent you chose cannot work here now; yw run preflight may say what it lacks* | For example, its program is not installed. | Use `yw run preflight` in that checkout and put right what it names. When it names nothing, read the reason under *Which agent goes on* in the window of the run while `yw run listen` runs there. Or ask for another agent. |
 | *the run has as many sessions as a run can have* | It has 100. | Do not ask for a new one. An agent in the same program goes on in the last session. |
 
 Sign in to the program of an agent before you choose the agent. yw does not notice for every program that it is signed
