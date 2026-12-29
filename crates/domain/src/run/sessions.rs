@@ -287,6 +287,21 @@ impl RunSessions {
         }
     }
 
+    /// Whether these say more than `before` to who reads them, beside how large a session is: that
+    /// changes with each turn of its agent.
+    pub fn are_news_after(&self, before: &Self) -> bool {
+        self.without_sizes() != before.without_sizes()
+    }
+
+    fn without_sizes(&self) -> Self {
+        let mut bare = self.clone();
+        for session in &mut bare.list {
+            session.context = None;
+            session.shortened = 0;
+        }
+        bare
+    }
+
     /// The number of the session the run works in.
     pub const fn current(&self) -> SessionNumber {
         self.current

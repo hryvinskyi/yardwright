@@ -493,7 +493,7 @@ test('words ask for other agents and a new session, which shows while they wait 
   expect(words.wish).toEqual({ new_session: true, agents: { profile: 'fast' } });
 
   Reflect.deleteProperty(says.profiles, 'fast');
-  await report({ ...standing, state: 'checking', sessions: { current: 1, list: [talks()], takes: TAKES, put_off: { key: words.key, why: 'no_agents' } } });
+  await report({ ...standing, sessions: { current: 1, list: [talks()], takes: TAKES, put_off: { key: words.key, why: 'no_agents' } } });
   await expect(tell).toContainText('This machine has no agents called “fast” any more. Choose others, or take it back.');
   await tell.getByRole('button', { name: 'Change it' }).click();
   await tell.getByRole('button', { name: 'Agents called fast, new session' }).click();

@@ -76,6 +76,17 @@ impl KeptRun {
         self.turned_seq != before.map_or(0, |kept| kept.turned_seq)
     }
 
+    /// Whether its latest report tells the member who runs it something of its sessions that what was
+    /// kept `before` that came does not.
+    pub fn tells_of_sessions_since(&self, before: Option<&Self>) -> bool {
+        let told = before.and_then(|kept| kept.report.sessions.as_ref());
+        match (told, &self.report.sessions) {
+            (Some(before), Some(now)) => now.are_news_after(before),
+            (None, None) => false,
+            (Some(_), None) | (None, Some(_)) => true,
+        }
+    }
+
     /// The run as `viewer` may read it: why it stopped, which machine it works on, what it took, its
     /// sessions, how far its steps go, since when it waits and a story that is not shared are for the
     /// member who runs it alone.

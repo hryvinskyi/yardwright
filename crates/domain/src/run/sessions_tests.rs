@@ -95,6 +95,41 @@ fn the_next_session_is_numbered_one_higher_and_worked_in_and_the_last_a_run_may_
 }
 
 #[test]
+fn a_session_or_an_agent_or_a_wish_is_news_of_a_run_and_how_large_a_session_grew_is_not() {
+    let before = RunSessions::begun(None, agent(None), at(0));
+    let news: [fn(RunSessions) -> RunSessions; 4] = [
+        |mut now| {
+            now.begin_next(None, agent(None), at(60)).unwrap();
+            now
+        },
+        |now| {
+            let led = RunSession {
+                agent: agent(Some("one-large")),
+                ..now.all()[0].clone()
+            };
+            RunSessions::new(now.current(), vec![led]).unwrap()
+        },
+        |now| now.taking(std::iter::once(WishKind::NewSession).collect()),
+        |now| {
+            now.putting_off(Some(PutOff {
+                key: SendingKey::parse("w-1").unwrap(),
+                why: WhyPutOff::NoAgents,
+            }))
+        },
+    ];
+    for (index, change) in news.into_iter().enumerate() {
+        assert!(change(before.clone()).are_news_after(&before), "{index}");
+    }
+    let mut grown = before.clone();
+    grown.measure(
+        SessionContext::new(410_000.into(), 1_000_000.into()).ok(),
+        1,
+    );
+    assert_ne!(grown, before);
+    assert!(!grown.are_news_after(&before));
+}
+
+#[test]
 fn sessions_are_numbered_from_1_to_100_with_none_missing_and_the_current_one_among_them() {
     let read = |current: u32, numbers: &[u32]| {
         let session = |number| serde_json::json!({ "number": number, "program": "Agent One", "began_at": "2026-03-01T10:00:00Z" });
