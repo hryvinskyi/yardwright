@@ -93,7 +93,7 @@ impl Desk {
                 };
                 told.map(MachineAnswer::Pool)
             }
-            None => MachineAnswer::NotUnderstood.into(),
+            Some(MachineAsk::Tools(_)) | None => MachineAnswer::NotUnderstood.into(),
         };
         told.map(|answer| asks.answer(number, &answer).map(SetupAnswer::Sealed))
     }

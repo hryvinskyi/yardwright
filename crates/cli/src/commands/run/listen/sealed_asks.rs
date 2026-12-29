@@ -10,6 +10,7 @@ use yw_client::sealing::{AskNumber, Code, Seal, SealingError};
 use yw_domain::run::commands::{CommandsAnswer, CommandsClosed};
 use yw_domain::run::machine_ask::{MachineAnswer, MachineAsk};
 use yw_domain::run::setup::SealedText;
+use yw_domain::run::tools::{ToolsAnswer, ToolsClosed};
 use yw_domain::session::CheckoutToken;
 use yw_domain::worktree::settings::{PoolAnswer, PoolClosed};
 
@@ -148,6 +149,7 @@ fn unusable(answer: &MachineAnswer) -> MachineAnswer {
             MachineAnswer::Commands(CommandsAnswer::Closed(CommandsClosed::Unusable))
         }
         MachineAnswer::Pool(_) => MachineAnswer::Pool(PoolAnswer::Closed(PoolClosed::Unusable)),
+        MachineAnswer::Tools(_) => MachineAnswer::Tools(ToolsAnswer::Closed(ToolsClosed::Unusable)),
         MachineAnswer::NotUnderstood => MachineAnswer::NotUnderstood,
     }
 }

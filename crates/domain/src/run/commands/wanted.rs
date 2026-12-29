@@ -1,6 +1,6 @@
 //! What a person wants the commands of a machine to be: as they typed it, and as it holds together.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -8,6 +8,7 @@ use super::CommandsPart;
 use super::place::{CommandsFault, CommandsFieldRefused, ListRefused};
 use super::rows::{AllowedCommands, NamedCommand, NamedCommands, VariableNames};
 use crate::run::copied::{CopiedPaths, CopiedPathsError};
+use crate::run::typed::{WantedRow, made_of};
 
 /// A named command as it was typed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,15 +58,6 @@ pub struct CommandsDraft {
     /// The files that every tree gets from the checkout.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy: Option<Vec<TextDraft>>,
-}
-
-/// A row that is wanted: a named command, or a text.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WantedRow<T> {
-    /// The row it is made of, by its place in the list that was shown; `None` for a new one.
-    pub was: Option<usize>,
-    /// What it is to be.
-    pub is: T,
 }
 
 /// What a person wants of the commands. It holds together by itself; whether the rows are there that
@@ -124,24 +116,6 @@ impl WantedCommands {
     }
 }
 
-/// The rows of `part` that say what `is` holds, each made of the one at its place in `was`: no two of
-/// the same one.
-fn made_of<T>(
-    part: CommandsPart,
-    was: impl Iterator<Item = Option<usize>>,
-    is: impl Iterator<Item = T>,
-) -> Result<Vec<WantedRow<T>>, CommandsFieldRefused> {
-    let mut taken = BTreeSet::new();
-    let rows = was.zip(is).enumerate();
-    rows.map(|(at, (was, is))| {
-        if was.is_some_and(|was| !taken.insert(was)) {
-            return Err(CommandsFieldRefused::was(part, at));
-        }
-        Ok(WantedRow { was, is })
-    })
-    .collect()
-}
-
 fn named(
     part: CommandsPart,
     rows: &[RowDraft],
@@ -150,7 +124,7 @@ fn named(
     let typed = typed.map(|row| (row.name.clone(), row.command.clone()));
     let commands = NamedCommands::parse(typed.collect()).map_err(|why| why.of(part))?;
     let was = rows.iter().map(|row| row.was);
-    made_of(part, was, commands.all().iter().cloned())
+    made_of(was, commands.all().iter().cloned()).map_err(|at| CommandsFieldRefused::was(part, at))
 }
 
 /// The rows of `part`, once `parse` finds that its texts can stand together.
@@ -161,7 +135,7 @@ fn texts<T>(
 ) -> Result<Vec<WantedRow<String>>, CommandsFieldRefused> {
     let typed = rows.iter().map(|row| row.text.clone());
     parse(typed.clone().collect()).map_err(|why| why.of(part))?;
-    made_of(part, rows.iter().map(|row| row.was), typed)
+    made_of(rows.iter().map(|row| row.was), typed).map_err(|at| CommandsFieldRefused::was(part, at))
 }
 
 /// The paths of the list `rows`, with the place of the row that is none.

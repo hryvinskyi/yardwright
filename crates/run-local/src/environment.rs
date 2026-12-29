@@ -3,30 +3,13 @@
 
 use std::ffi::OsString;
 
+use yw_domain::run::tools::PASSED_ON;
 use yw_run::RunKey;
 
-/// What every such command gets of the environment yw was started with: who and where the
-/// person is, their language, and where yw's own hooks find their settings. Everything else stays
-/// behind, so a token somebody exported reaches neither an agent nor its code.
-const PASSED: [&str; 17] = [
-    "HOME",
-    "PATH",
-    "USER",
-    "LOGNAME",
-    "SHELL",
-    "TMPDIR",
-    "TERM",
-    "LANG",
-    "LC_ALL",
-    "LC_CTYPE",
-    "XDG_CONFIG_HOME",
-    "XDG_STATE_HOME",
-    "XDG_CACHE_HOME",
-    "XDG_DATA_HOME",
-    "XDG_RUNTIME_DIR",
-    "YW_CONFIG_DIR",
-    "YW_STATE_DIR",
-];
+/// Where yw's own hooks find their settings, which every such command gets of the environment yw was started
+/// with beside [`PASSED_ON`]. Everything else stays behind, so a token somebody exported reaches neither an
+/// agent nor its code.
+const OF_HOOKS: [&str; 2] = ["YW_CONFIG_DIR", "YW_STATE_DIR"];
 
 /// The variable that names the run to every command of it, the hooks of its agents included.
 pub const RUN_VAR: &str = "YW_RUN";
@@ -61,8 +44,9 @@ impl<'a> Environment<'a> {
 
     /// The whole environment of a command of `run` that itself needs the variables `needs`.
     pub(crate) fn of_command(&self, run: &RunKey, needs: &[&str]) -> Vec<(String, OsString)> {
-        let passed = PASSED
+        let passed = PASSED_ON
             .into_iter()
+            .chain(OF_HOOKS)
             .chain(needs.iter().copied())
             .chain(self.also.iter().map(String::as_str))
             .filter_map(|name| Some((name.to_owned(), (self.own)(name)?)));

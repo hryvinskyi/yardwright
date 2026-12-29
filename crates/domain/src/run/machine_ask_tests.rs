@@ -4,6 +4,7 @@ use serde_json::{json, to_value};
 
 use super::commands::{CommandsAnswer, CommandsClosed, CommandsWant};
 use super::machine_ask::{MachineAnswer, MachineAsk};
+use super::tools::{ToolsAnswer, ToolsClosed};
 use crate::item::SendingKey;
 use crate::worktree::settings::{PoolAnswer, PoolClosed};
 
@@ -35,6 +36,10 @@ fn an_answer_names_what_it_is_about_or_says_that_the_ask_was_not_understood() {
             MachineAnswer::Pool(PoolAnswer::Closed(PoolClosed::Unusable)),
             json!({ "pool": { "closed": "unusable" } }),
         ),
+        (
+            MachineAnswer::Tools(ToolsAnswer::Closed(ToolsClosed::NoFile)),
+            json!({ "tools": { "closed": "no_file" } }),
+        ),
         (MachineAnswer::NotUnderstood, json!("not_understood")),
     ] {
         assert_eq!(to_value(&answer).unwrap(), told);
@@ -52,7 +57,8 @@ fn an_ask_says_which_change_it_wants_made_and_which_it_waits_for_no_more() {
         "count": 1, "prepare": "true", "reset": "true", "idle": null, "idle_after": null,
         "root": null, "prefix": null, "base": null,
     });
-    for (about, wanted) in [("commands", json!({})), ("pool", pool)] {
+    let tools = json!({ "servers": null, "agents": [] });
+    for (about, wanted) in [("commands", json!({})), ("pool", pool), ("tools", tools)] {
         let read = json!({ "about": about, "want": "read" });
         let given_up = json!({ "about": about, "want": "read", "gives_up": "k-1" });
         let change = json!({

@@ -17,12 +17,13 @@ use super::machine_want::MachineWant;
 use crate::item::SendingKey;
 use crate::text::{is_sha256, string_value};
 
+pub use super::typed::WantedRow;
 pub use in_the_way::{
     CommandsChange, RunsInTheWay, RunsInTheWayError, UnfinishedRuns, WhyInTheWay,
 };
 pub use place::{CommandsFault, CommandsFieldRefused, CommandsPlace, ListRefused, RowField};
 pub use rows::{AllowedCommands, NamedCommand, NamedCommands, VariableNames};
-pub use wanted::{CommandsDraft, RowDraft, TextDraft, WantedCommands, WantedPart, WantedRow};
+pub use wanted::{CommandsDraft, RowDraft, TextDraft, WantedCommands, WantedPart};
 
 /// A part of the run settings that the form of commands changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

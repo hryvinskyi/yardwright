@@ -8,7 +8,8 @@ use thiserror::Error;
 use crate::text::{plain_line, string_value};
 
 /// The two agents of a run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RunRole {
     /// The one that does the work.
     Implementer,

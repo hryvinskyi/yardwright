@@ -12,6 +12,7 @@ use yw_domain::run::commands::{
     NamedCommands, StandingCommands, StandingPart, VariableNames,
 };
 use yw_domain::run::copied::{CopiedPath, CopiedPaths};
+use yw_domain::run::tools::{StandingTools, ToolsAnswer, ToolsClosed};
 use yw_domain::worktree::settings::{PoolAnswer, PoolClosed, PoolDefaults, PoolSays, StandingPool};
 
 use super::super::super::setup::Setups;
@@ -116,9 +117,15 @@ fn an_answer_that_is_too_long_to_be_passed_on_says_that_the_file_cannot_be_used(
         says: PoolSays::None,
         defaults: PoolDefaults::with_root(None),
         digest: "0".repeat(64).parse().unwrap(),
-        made,
+        made: made.clone(),
         worktrees: None,
         left_in: None,
+    })));
+    let tools = MachineAnswer::Tools(ToolsAnswer::Stands(Box::new(StandingTools {
+        servers: StandingPart::InFile,
+        agents: vec![],
+        digest: "0".repeat(64).parse().unwrap(),
+        made,
     })));
     let closed = CommandsAnswer::Closed(CommandsClosed::Unusable);
     for (answer, closed) in [
@@ -126,6 +133,10 @@ fn an_answer_that_is_too_long_to_be_passed_on_says_that_the_file_cannot_be_used(
         (
             pool,
             MachineAnswer::Pool(PoolAnswer::Closed(PoolClosed::Unusable)),
+        ),
+        (
+            tools,
+            MachineAnswer::Tools(ToolsAnswer::Closed(ToolsClosed::Unusable)),
         ),
     ] {
         assert_eq!(read_on_the_page(&mut sealed_asks(), &answer), closed);
