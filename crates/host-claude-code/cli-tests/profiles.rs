@@ -2,7 +2,8 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 
-fn configured(lab: &Lab, settings: &str) {
+/// Adds `settings` to the run file, before its checks.
+pub(super) fn configured(lab: &Lab, settings: &str) {
     let path = lab.api.join(".git/yw/run.toml");
     let previous = fs::read_to_string(&path).unwrap();
     let (run, checks) = previous.split_once("[[run.checks]]").unwrap();

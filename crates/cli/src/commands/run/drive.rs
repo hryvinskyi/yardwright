@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use yw_run::State;
-use yw_run_local::{Programs, RunSettings, Trees};
+use yw_run_local::{RunSettings, Trees};
 
 use super::super::agents::programs;
 use super::super::item_files;
@@ -12,6 +12,7 @@ use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::words::SaidOnServer;
 use super::caller::Caller;
+use super::crew::Crew;
 use super::destination::checked_work_forge;
 use super::layout::run_trees;
 use super::policy::{is_reviewed, pin_policy};
@@ -35,13 +36,15 @@ mod rounds;
 use rounds::AtWork;
 
 /// Does the locked run's work from its state on and tells the server how it ended. Work that the
-/// forge's checks send back is done as any other round, on the same pull request.
+/// forge's checks send back is done as any other round, on the same pull request, by agents whose
+/// variables hold what they held when this process took the run up; one that had no `crew` for it reads
+/// them then.
 pub(super) async fn drive(
     connection: &Connection,
     journal: &Journal,
     mut record: Record,
     settings: &RunSettings,
-    mut programs: Option<Programs<'_>>,
+    mut crew: Option<Crew<'_>>,
     ctx: &Context,
     caller: &Caller<'_>,
 ) -> Result<(), Failure> {
@@ -56,15 +59,18 @@ pub(super) async fn drive(
     }
     // One signal for every round: a stop between two of them ends the run too.
     loop {
-        let work = programs.take();
+        let work = crew.as_ref();
         let driven = drive_once(connection, journal, record, settings, work, caller, ctx).await?;
         let Driven::SentBack(sent_back) = driven else {
             return Ok(());
         };
         record = *sent_back;
-        let selected = self::programs(settings, is_reviewed(&record), ctx)?;
-        pin_policy(journal, &mut record, settings, Some(&selected))?;
-        programs = Some(selected);
+        let programs = programs(settings, is_reviewed(&record), ctx)?;
+        pin_policy(journal, &mut record, settings, Some(&programs))?;
+        crew = Some(match crew {
+            Some(before) => Crew { programs, ..before },
+            None => Crew::now(programs, &record, settings, ctx)?,
+        });
     }
 }
 
@@ -95,7 +101,7 @@ async fn drive_once(
     journal: &Journal,
     mut record: Record,
     settings: &RunSettings,
-    programs: Option<Programs<'_>>,
+    crew: Option<&Crew<'_>>,
     caller: &Caller<'_>,
     ctx: &Context,
 ) -> Result<Driven, Failure> {
@@ -116,20 +122,20 @@ async fn drive_once(
         deadline,
     };
     let trees = &stretch.trees;
-    let working_forge = if programs.is_some() && record.progress.run.state().is_working() {
+    let working_forge = if crew.is_some() && record.progress.run.state().is_working() {
         Some(checked_work_forge(trees, settings, &record)?.with_budget(deadline, Arc::clone(stop)))
     } else {
         None
     };
-    if programs.is_some() {
+    if crew.is_some() {
         ready::take_a_slot(&stretch, &mut record).await?;
     }
     let words = SaidOnServer::to(connection, record.progress.run.key());
     let watch = ready::watch_the_slot(&stretch, &record).await?;
-    if let (Some(programs), Some(forge)) = (programs, working_forge) {
+    if let (Some(crew), Some(forge)) = (crew, working_forge) {
         let agents = AtWork {
             stretch: &stretch,
-            programs,
+            crew,
             forge,
             words: &words,
         };

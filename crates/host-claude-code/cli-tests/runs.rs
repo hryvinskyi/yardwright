@@ -24,6 +24,8 @@ mod clean_up;
 mod copied_files;
 #[path = "diagnostics.rs"]
 mod diagnostics;
+#[path = "environments.rs"]
+mod environments;
 #[path = "listen.rs"]
 mod listen;
 #[path = "managed_guest.rs"]

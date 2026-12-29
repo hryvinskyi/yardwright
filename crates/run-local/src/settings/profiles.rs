@@ -11,7 +11,10 @@ use yw_domain::run::tools::AgentPlace;
 use yw_run::AgentProfile;
 
 use super::choice::Pipelines;
-use super::{AgentEnvironment, File, ProfileTable, RunSettings, SettingsError, tools};
+use super::{
+    AgentEnvironment, File, ProfileTable, RunSettings, SettingsError, agent_table, profile_table,
+    tools,
+};
 
 /// What the file says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,6 +187,18 @@ impl RunFile {
         profile: Option<&ProfileName>,
         role: RunRole,
     ) -> Option<&AgentEnvironment> {
+        self.environments.get(&self.place(profile, role)?)
+    }
+
+    /// The table that names that agent; that of the profile when the file has no such profile.
+    pub(crate) fn table_of(&self, profile: Option<&ProfileName>, role: RunRole) -> String {
+        self.place(profile, role)
+            .map_or_else(|| profile_table(profile), |place| agent_table(&place))
+    }
+
+    /// Where the file names the agent that has `role` in a run with `profile`; `None` when it has no such
+    /// profile.
+    fn place(&self, profile: Option<&ProfileName>, role: RunRole) -> Option<AgentPlace> {
         let profile = match profile {
             Some(name) => {
                 let given = self.profiles.get(name)?.of(role);
@@ -191,7 +206,7 @@ impl RunFile {
             }
             None => None,
         };
-        self.environments.get(&AgentPlace { profile, role })
+        Some(AgentPlace { profile, role })
     }
 
     /// How a run works with the agents of the profile `name`; nothing when the file names none so.

@@ -11,10 +11,11 @@ use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::PipelineName;
 use yw_run::Pipeline;
 use yw_run_local::{
-    GhForge, NotBeside, PipelineChoice, Pipelines, Programs, RunFile, RunSettings, TreeError, Trees,
+    AgentEnvironments, GhForge, NotBeside, PipelineChoice, Pipelines, Programs, RunFile,
+    RunSettings, TreeError, Trees,
 };
 
-use super::super::agents::{Proofs, Unusable, programs};
+use super::super::agents::{Proofs, Unusable, environments, programs};
 use super::super::journal::record::Destination;
 use super::super::pipelines::{Descriptions, Offer, Rows};
 use super::super::reconcile::named_issue;
@@ -45,6 +46,7 @@ pub(in crate::commands::run) fn checkout_here(
 pub(super) struct Means {
     pub(super) checkout: PathBuf,
     pub(super) settings: RunSettings,
+    pub(super) environments: AgentEnvironments,
     pub(super) destination: Destination,
     pub(super) follows: Follows,
 }
@@ -80,9 +82,11 @@ impl Means {
         let file = usable_file(&dirs)?;
         let pipelines = pipelines(&dirs, &file)?.clone();
         let own_template = own_template(&dirs, &file)?;
-        let mut settings = chosen(file, profile)?;
+        let mut settings = chosen(&file, profile)?;
         settings.own_template = own_template;
         require_pool(&dirs, settings.worktree)?;
+        // Whether its pipeline has a review is not known yet.
+        let environments = environments(&file, &settings, true, ctx)?;
         let descriptions = Descriptions::of(&dirs);
         let follows = match pipelines.choice(pipeline) {
             PipelineChoice::Known(name) => {
@@ -113,6 +117,7 @@ impl Means {
         Ok(Self {
             checkout,
             settings,
+            environments,
             destination,
             follows,
         })
@@ -231,14 +236,16 @@ pub(in crate::commands::run) fn ready(ctx: &Context) -> Result<Ready, Failure> {
     let offer = Offer::of(&dirs, led);
     let mut proofs = Proofs::default();
     if let Some(why) = refused(&file, |settings| {
-        unusable(&mut proofs, settings, &offer, ctx)
+        unusable(&mut proofs, &file, settings, &offer, ctx)
     }) {
         return Err(why.into());
     }
     let trees = Trees::new(&checkout, &runs_root(&checkout));
     destination(&trees, &file.settings)?;
     let mut amiss = Rows::of(&dirs, led).amiss();
-    if let Some(why) = refused(&file, |settings| proofs.usable(settings, true, ctx).err()) {
+    if let Some(why) = refused(&file, |settings| {
+        proofs.usable(&file, settings, true, ctx).err()
+    }) {
         let why = Failure::from(why).message;
         amiss.push(format!("No run with a review can start here. {why}"));
     }
@@ -260,11 +267,12 @@ fn refused(
 /// Why no run by any pipeline of the `offer` can work with the agents of `settings`; none when one can.
 fn unusable(
     proofs: &mut Proofs,
+    file: &RunFile,
     settings: &RunSettings,
     offer: &Offer,
     ctx: &Context,
 ) -> Option<Unusable> {
-    let why = proofs.usable(settings, true, ctx).err()?;
-    let is_usable = offer.has_unreviewed && proofs.usable(settings, false, ctx).is_ok();
+    let why = proofs.usable(file, settings, true, ctx).err()?;
+    let is_usable = offer.has_unreviewed && proofs.usable(file, settings, false, ctx).is_ok();
     (!is_usable).then_some(why)
 }

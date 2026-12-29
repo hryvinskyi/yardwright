@@ -171,9 +171,12 @@ pub(super) fn read_template(path: &Path) -> Result<Option<TemplateText>, String>
 
 /// How a run works by `file` with the agents of `profile`; with those of every run when none is
 /// named.
-pub(super) fn chosen(file: RunFile, profile: Option<&ProfileName>) -> Result<RunSettings, Failure> {
+pub(super) fn chosen(
+    file: &RunFile,
+    profile: Option<&ProfileName>,
+) -> Result<RunSettings, Failure> {
     let Some(name) = profile else {
-        return Ok(file.settings);
+        return Ok(file.settings.clone());
     };
     file.with(name).ok_or_else(|| {
         let known: Vec<&str> = file.profiles().map(ProfileName::as_str).collect();

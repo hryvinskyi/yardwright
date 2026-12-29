@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_run::{Bringing, Run, State, Step, TakenUp};
-use yw_run_local::{CheckedPrStatus, GhForge, Programs, RunSettings, Standing, Trees};
+use yw_run_local::{CheckedPrStatus, GhForge, RunSettings, Standing, Trees};
 
 use super::super::agents::programs;
 use super::super::journal::Journal;
@@ -18,6 +18,7 @@ use super::super::journal::record::{KeptWork, Record};
 use super::super::wording::spent;
 use super::super::words::{let_go, look, take};
 use super::claims::verify_claims;
+use super::crew::Crew;
 use super::destination::GH;
 use super::layout::{checkout_of, run_trees, runs_root};
 use super::policy::{is_reviewed, pin_policy, saved_settings};
@@ -38,14 +39,14 @@ const TIME: Duration = Duration::from_secs(600);
 
 /// Gives the run what its person said since its pull request became theirs, and what it had written
 /// down before its work was cut short, and brings in what its base got meanwhile where the `aim` is
-/// that: `record` is at work in a tree again, by the settings and the programs this returns. None when
-/// there is nothing to do, when the pull request was merged or closed, and when the run is stopped
+/// that: `record` is at work in a tree again, by the settings and with the agents this returns. None
+/// when there is nothing to do, when the pull request was merged or closed, and when the run is stopped
 /// meanwhile.
 ///
 /// # Errors
 /// A [`Failure`] when the server does not say whether anything was said, or the run cannot work on:
-/// a limit is spent, its settings or its claim changed, somebody else pushed to its branch, or its
-/// branch cannot be brought back. What was said waits on.
+/// a limit is spent, its settings or its claim changed, its agent lacks a variable, somebody else pushed
+/// to its branch, or its branch cannot be brought back. What was said waits on.
 pub(super) async fn take_up(
     connection: &Connection,
     journal: &Journal,
@@ -53,7 +54,7 @@ pub(super) async fn take_up(
     aim: Aim,
     stop: &Arc<AtomicBool>,
     ctx: &Context,
-) -> Result<Option<(RunSettings, Programs<'static>)>, Failure> {
+) -> Result<Option<(RunSettings, Crew<'static>)>, Failure> {
     let Some((target, pull)) = ci::published(record)
         .filter(|_| matches!(record.progress.run.state(), State::WaitingForPerson(_)))
     else {
@@ -92,6 +93,7 @@ pub(super) async fn take_up(
     let settings = saved_settings(record, &checkout_of(record)?)?;
     let programs = programs(&settings, is_reviewed(record), ctx)?;
     pin_policy(journal, record, &settings, Some(&programs))?;
+    let crew = Crew::now(programs, record, &settings, ctx)?;
     verify_claims(connection, record).await?;
 
     let trees = run_trees(record).with_budget(deadline, Arc::clone(stop));
@@ -178,7 +180,7 @@ pub(super) async fn take_up(
         let_go(connection, &key, &sending).await;
     }
     journal.note("taken_up");
-    Ok(Some((settings, programs)))
+    Ok(Some((settings, crew)))
 }
 
 /// Whether what comes into the branch is, at the last, what the base got and the pull request does not

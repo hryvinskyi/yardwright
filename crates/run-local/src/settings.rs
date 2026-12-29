@@ -352,6 +352,17 @@ struct ProfileTable {
     tool_servers: Option<Vec<String>>,
 }
 
+/// The table that a run with `profile` works by.
+fn profile_table(profile: Option<&ProfileName>) -> String {
+    profile.map_or_else(|| "run".to_owned(), |name| format!("run.profiles.{name}"))
+}
+
+/// The table of the agent at `place`.
+fn agent_table(place: &AgentPlace) -> String {
+    let table = profile_table(place.profile.as_ref());
+    format!("{table}.{}_profile", place.role.as_str())
+}
+
 impl ProfileTable {
     /// The options of the agent at `place`, which can be given some of the tool `servers`, and what its
     /// variables hold.
@@ -360,10 +371,9 @@ impl ProfileTable {
         place: &AgentPlace,
         servers: &[ToolServer],
     ) -> Result<(AgentProfile, AgentEnvironment), SettingsError> {
-        let table = place.profile.as_ref();
-        let table = table.map_or_else(|| "run".to_owned(), |name| format!("run.profiles.{name}"));
+        let table = profile_table(place.profile.as_ref());
         let role = place.role.as_str();
-        let agent = format!("{table}.{role}_profile");
+        let agent = agent_table(place);
         let environment = AgentEnvironment::read(&agent, self.environment)?;
         let tool_servers = tools::given(&agent, place.role, self.tool_servers, servers)?;
         let invalid = |error| SettingsError::Profile {

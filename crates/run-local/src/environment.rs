@@ -6,6 +6,8 @@ use std::ffi::OsString;
 use yw_domain::run::tools::PASSED_ON;
 use yw_run::RunKey;
 
+use crate::settings::AgentEnvironment;
+
 /// Where yw's own hooks find their settings, which every such command gets of the environment yw was started
 /// with beside [`PASSED_ON`]. Everything else stays behind, so a token somebody exported reaches neither an
 /// agent nor its code.
@@ -42,18 +44,43 @@ impl<'a> Environment<'a> {
         self.own
     }
 
-    /// The whole environment of a command of `run` that itself needs the variables `needs`.
-    pub(crate) fn of_command(&self, run: &RunKey, needs: &[&str]) -> Vec<(String, OsString)> {
+    /// What the terminal has of a variable that the person's configuration names; `None` for any other.
+    pub(crate) fn named(&self, name: &str) -> Option<OsString> {
+        let is_named = self.also.iter().any(|also| also == name);
+        is_named.then(|| (self.own)(name)).flatten()
+    }
+
+    /// The whole environment of a command of `run` that is no agent.
+    pub(crate) fn of_command(&self, run: &RunKey) -> Vec<(String, OsString)> {
+        self.of_agent(run, &[], &AgentEnvironment::default())
+    }
+
+    /// The whole environment of an agent of `run` whose program itself needs the variables `needs`, and
+    /// which is `given` others. A later one of the same name counts: what the agent is given wins over the
+    /// terminal, and what yw sets over both.
+    pub(crate) fn of_agent(
+        &self,
+        run: &RunKey,
+        needs: &[&str],
+        given: &AgentEnvironment,
+    ) -> Vec<(String, OsString)> {
         let passed = PASSED_ON
             .into_iter()
             .chain(OF_HOOKS)
             .chain(needs.iter().copied())
             .chain(self.also.iter().map(String::as_str))
             .filter_map(|name| Some((name.to_owned(), (self.own)(name)?)));
+        let given = given
+            .iter()
+            .map(|(name, value)| (name.to_string(), OsString::from(value.as_str())));
         let set = NO_REMOTE
             .into_iter()
             .chain([(RUN_VAR, run.as_str())])
             .map(|(name, value)| (name.to_owned(), OsString::from(value)));
-        passed.chain(set).collect()
+        passed.chain(given).chain(set).collect()
     }
 }
+
+#[cfg(test)]
+#[path = "environment_tests.rs"]
+mod tests;

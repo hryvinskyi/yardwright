@@ -393,7 +393,10 @@ fn a_machine_tells_its_profiles_and_a_run_asked_for_with_one_works_with_its_agen
     let _ends = Ends(&lab);
     append(
         &lab,
-        "[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'\n[run.profiles.odd]\nimplementer = '/srv/alice/agent'\n",
+        "[run.profiles.quick.implementer_profile]\nmodel = 'example-quick'\n[run.profiles.odd]\nimplementer = '/srv/alice/agent'\n\
+         [run.profiles.with_docs.implementer_profile]\ntool_servers = ['docs']\n\
+         [[run.tool_servers]]\nname = 'docs'\nurl = 'https://tools.example.com/mcp'\n\
+         headers = { Authorization = 'DOCS_KEY' }\n",
     );
     let (_, item) = new_item(&lab, 212);
     let mut listener = Listener::start(&lab, &[]);
@@ -408,6 +411,10 @@ fn a_machine_tells_its_profiles_and_a_run_asked_for_with_one_works_with_its_agen
     assert!(why.contains("a program yw does not run"), "{why}");
     assert!(!why.contains("alice"), "{why}");
     assert_eq!(model(2), (&json!("quick"), &json!("example-quick")));
+    assert_eq!(model(3), (&json!("with_docs"), &Value::Null));
+    let why = told[3]["why"].as_str().unwrap();
+    assert!(why.contains("tool server docs"), "{why}");
+    assert!(!why.contains("DOCS_KEY"), "{why}");
 
     order["profile"] = json!("quick");
     ask(&browser, &order);

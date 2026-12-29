@@ -1,6 +1,7 @@
 //! What a run needs of this machine and whether it is there, told without starting anything.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs::{File, TryLockError};
 use std::path::Path;
@@ -12,7 +13,9 @@ use yw_client::git_dirs::GitDirs;
 use yw_client::locations::Locations;
 use yw_client::worktree_pool::{read_settings, settings_file};
 use yw_run::{AgentKind, AgentProfile, Spent};
-use yw_run_local::{ProgramError, RunFile, RunSettings, WorktreeMode};
+use yw_run_local::{
+    AgentEnvironments, Environment, ProgramError, RunFile, RunSettings, WorktreeMode,
+};
 
 use super::agents::{executable, select};
 use super::settings::{own_template, pipelines, usable_file};
@@ -204,7 +207,8 @@ fn pool_readiness(states: impl Iterator<Item = PoolLocal>) -> PoolLocal {
 /// The agents of a run, by their roles.
 type Roles = BTreeMap<&'static str, Profile>;
 
-fn roles(settings: &RunSettings, lookup: &dyn Fn(&str) -> Option<String>) -> Roles {
+/// The agents of a run by `settings`, which are of `file`.
+fn roles(file: &RunFile, settings: &RunSettings, lookup: &dyn Fn(&str) -> Option<String>) -> Roles {
     let selected = select(
         settings.implementer.as_deref(),
         settings.reviewer.as_deref(),
@@ -217,11 +221,15 @@ fn roles(settings: &RunSettings, lookup: &dyn Fn(&str) -> Option<String>) -> Rol
         Ok(programs) => (Ok(programs.implementer), Ok(programs.reviewer)),
         Err(_) => (alone(&settings.implementer), alone(&settings.reviewer)),
     };
+    let own = |name: &str| lookup(name).map(OsString::from);
+    let passed = Environment::new(&own, &settings.variables);
+    let mut implementer = profile(implementer, &settings.implementer_profile);
+    // The agent that reviews is given no tool servers, and an agent by this file has what it says.
+    if AgentEnvironments::now(file, settings, true, &passed).is_err() {
+        implementer.profile = Finding::new(Status::Blocked, "header_variable_missing");
+    }
     BTreeMap::from([
-        (
-            "implementer",
-            profile(implementer, &settings.implementer_profile),
-        ),
+        ("implementer", implementer),
         ("reviewer", profile(reviewer, &settings.reviewer_profile)),
     ])
 }
@@ -282,13 +290,13 @@ pub(in crate::commands) fn inspect(cwd: &Path, env: &HashMap<String, String>) ->
     let named = |file: &RunFile| {
         let named = file.profiles().filter_map(|name| {
             let settings = file.with(name)?;
-            Some((name.to_string(), roles(&settings, &lookup)))
+            Some((name.to_string(), roles(file, &settings, &lookup)))
         });
         named.collect()
     };
     let (profiles, named_profiles) = file.as_ref().map_or_else(
         |_| Default::default(),
-        |file| (roles(&file.settings, &lookup), named(file)),
+        |file| (roles(file, &file.settings, &lookup), named(file)),
     );
     let config = match &file {
         Ok(_) => Finding::new(Status::Verified, "settings_valid"),

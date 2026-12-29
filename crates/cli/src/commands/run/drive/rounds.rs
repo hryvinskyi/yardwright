@@ -6,8 +6,7 @@ use std::sync::atomic::Ordering;
 
 use yw_run::{ItemBrief, Spent, State, Step};
 use yw_run_local::{
-    Agents, Checker, Environment, GhForge, Programs, Publisher, Rounds, Stage, StageEvent,
-    StageResult,
+    Agent, Agents, Checker, Environment, GhForge, Publisher, Rounds, Stage, StageEvent, StageResult,
 };
 
 use super::super::super::agents::run_variable;
@@ -15,6 +14,7 @@ use super::super::super::item_files;
 use super::super::super::journal::record::Record;
 use super::super::super::order::{Refusal, places};
 use super::super::super::words::SaidOnServer;
+use super::super::crew::Crew;
 use super::super::policy::{
     check_selected_isolations, is_base_chosen, is_reviewed, policy, verify_active_policy,
 };
@@ -31,7 +31,7 @@ use crate::failure::Failure;
 /// The agents of a run at their work, and what they have for it.
 pub(super) struct AtWork<'a> {
     pub stretch: &'a Stretch<'a>,
-    pub programs: Programs<'a>,
+    pub crew: &'a Crew<'a>,
     /// Where the change goes, and whose issues its commits name.
     pub forge: GhForge,
     pub words: &'a SaidOnServer,
@@ -41,7 +41,7 @@ impl AtWork<'_> {
     /// Has them work until the change goes out, or until the run waits or ends before that.
     pub async fn go_on(&self, record: &mut Record) -> Result<(), Failure> {
         let Stretch { caller, ctx, .. } = *self.stretch;
-        check_selected_isolations(&self.programs)?;
+        check_selected_isolations(&self.crew.programs)?;
         if *record.progress.run.state() == State::Preparing
             && record.progress.run.workplace().is_none()
         {
@@ -171,7 +171,11 @@ impl AtWork<'_> {
             ..
         } = *self.stretch;
         let (stop, trees) = (&caller.stop, &self.stretch.trees);
-        let (programs, forge) = (&self.programs, &self.forge);
+        let Crew {
+            programs,
+            environments,
+        } = self.crew;
+        let forge = &self.forge;
         let key = record.progress.run.key().clone();
         let locations = ctx.locations().ok();
         let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
@@ -202,8 +206,14 @@ impl AtWork<'_> {
             checker: &checker,
             trees,
             publisher: &publisher,
-            implementer: programs.implementer,
-            reviewer: programs.reviewer,
+            implementer: Agent {
+                program: programs.implementer,
+                environment: &environments.implementer,
+            },
+            reviewer: Agent {
+                program: programs.reviewer,
+                environment: &environments.reviewer,
+            },
             settings,
             records: &records,
             stop,

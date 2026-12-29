@@ -7,11 +7,11 @@ use std::{fs, io};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::item::SendingKey;
-use yw_run::{AgentProgram, ItemBrief, Run, Spent, State, Step, Workplace};
+use yw_run::{ItemBrief, Run, Spent, State, Step, Workplace};
 
 use crate::checks::Checker;
 use crate::item_files::ItemFiles;
-use crate::launch::{Agents, Place};
+use crate::launch::{Agent, Agents, Place};
 use crate::metrics::{Stage, StageEvent, StageMetric, StageResult};
 use crate::outputs::StageRecords;
 use crate::publish::Publisher;
@@ -55,10 +55,10 @@ pub struct Rounds<'a> {
     pub trees: &'a Trees,
     /// Publishes the approved work.
     pub publisher: &'a Publisher<'a>,
-    /// The program that implements.
-    pub implementer: &'a dyn AgentProgram,
-    /// The program that reviews.
-    pub reviewer: &'a dyn AgentProgram,
+    /// Who does the work, and answers in words.
+    pub implementer: Agent<'a>,
+    /// Who reviews it.
+    pub reviewer: Agent<'a>,
     /// How runs work in the repository.
     pub settings: &'a RunSettings,
     /// The directory each piece of work keeps what it read and printed in, outside the tree. yw's

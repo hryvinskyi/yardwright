@@ -22,6 +22,7 @@ use super::super::settings::path_of_settings;
 use super::super::setup::SettingsTurn;
 use super::super::wording::why;
 use super::caller::Caller;
+use super::crew::Crew;
 use super::drive::drive;
 use super::means::{Followed, Means};
 use super::policy::{policy, verify_unchanged};
@@ -77,6 +78,7 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
     let Means {
         checkout,
         settings,
+        environments,
         destination,
         follows,
     } = Means::here(ctx, base.as_ref(), profile.as_ref(), pipeline.as_ref())?;
@@ -195,12 +197,16 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         stop: Arc::clone(&stop),
         order,
     };
+    let crew = Crew {
+        programs,
+        environments,
+    };
     let driven = drive(
         &connection,
         &journal,
         record,
         &settings,
-        Some(programs),
+        Some(crew),
         ctx,
         &caller,
     )

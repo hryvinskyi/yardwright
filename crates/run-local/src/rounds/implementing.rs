@@ -124,8 +124,8 @@ impl Rounds<'_> {
         {
             let why = format!(
                 "{} worked without yw's hooks, so nothing kept it out of the areas others hold. {}",
-                self.implementer.name(),
-                self.implementer.without_hooks()
+                self.implementer.program.name(),
+                self.implementer.program.without_hooks()
             );
             return (broken(why), spent);
         }
@@ -228,7 +228,7 @@ impl Rounds<'_> {
             Said::OutOfBudget => limit(Limit::Budget),
             Said::Reviewed(_) => broken(format!(
                 "{} answered with a review where it was asked for work",
-                self.implementer.name()
+                self.implementer.program.name()
             )),
             Said::Broken(_) => broke_off,
         })

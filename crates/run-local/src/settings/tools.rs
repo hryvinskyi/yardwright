@@ -150,6 +150,23 @@ impl AgentEnvironment {
         self.0.keys()
     }
 
+    /// The variables with what they hold.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&AgentVariable, &VariableValue)> {
+        self.0.iter()
+    }
+
+    /// Those of the variables that `names` names.
+    ///
+    /// # Errors
+    /// The first of the names that is not among the variables.
+    pub(crate) fn only(&self, names: &BTreeSet<AgentVariable>) -> Result<Self, AgentVariable> {
+        let named = names.iter().map(|name| {
+            let value = self.0.get(name).ok_or_else(|| name.clone())?;
+            Ok((name.clone(), value.clone()))
+        });
+        named.collect::<Result<_, _>>().map(Self)
+    }
+
     /// What the `variable` holds; `None` when the agent is not given it.
     pub fn value(&self, variable: &AgentVariable) -> Option<&VariableValue> {
         self.0.get(variable)

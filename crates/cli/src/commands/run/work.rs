@@ -22,6 +22,8 @@ mod ci;
 mod claims;
 #[path = "cleaning.rs"]
 pub(super) mod cleaning;
+#[path = "crew.rs"]
+mod crew;
 #[path = "destination.rs"]
 mod destination;
 #[path = "drive.rs"]

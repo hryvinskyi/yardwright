@@ -11,7 +11,10 @@ use yw_client::git_dirs::GitDirs;
 use yw_client::locations::Locations;
 use yw_domain::run::agents::ProfileName;
 use yw_run::{AgentIsolation, AgentIsolationError, AgentProgram, ProfileError};
-use yw_run_local::{ProgramError, Programs, RunSettings, choose_explicit};
+use yw_run_local::{
+    AgentEnvironments, Environment, NotGiven, ProgramError, Programs, RunFile, RunSettings,
+    choose_explicit,
+};
 
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
@@ -37,11 +40,13 @@ pub(super) enum Unusable {
         program: &'static str,
         error: AgentIsolationError,
     },
+    /// An agent lacks a variable.
+    Given(NotGiven),
 }
 
 impl Unusable {
     /// It in words, for a person at another machine. What the settings hold in place of a program's
-    /// name stays here: it can be anything, a path too.
+    /// name stays here: it can be anything, a path too. So does the name of a variable.
     pub(super) fn told(&self) -> String {
         match self {
             Self::Program(ProgramError::Unknown { known, .. }) => format!(
@@ -63,6 +68,12 @@ impl Unusable {
                 "The {role} options of the profile {name} for {program}: {error}. A role the profile leaves as it is has those of run.{role}_profile."
             ),
             Self::Isolation { program, error } => format!("{program} {error}."),
+            Self::Given(NotGiven::Gone { .. }) => {
+                "A variable of the run's agent is not in the run settings any more.".to_owned()
+            }
+            Self::Given(NotGiven::Header { server, .. }) => format!(
+                "Nothing would be sent in a header of the tool server {server}: its variable is not set there, or is empty."
+            ),
         }
     }
 }
@@ -72,12 +83,14 @@ impl From<Unusable> for Failure {
         let told = why.told();
         let message = match &why {
             Unusable::Program(error) => sentence(&error.to_string()),
+            Unusable::Given(why) => sentence(&why.to_string()),
             Unusable::Options { .. } | Unusable::Isolation { .. } => told.clone(),
         };
         let code = match why {
             Unusable::Program(_) => "no_agent_program",
             Unusable::Options { .. } => "invalid_run_settings",
             Unusable::Isolation { .. } => "agent_isolation",
+            Unusable::Given(_) => "agent_environment",
         };
         Self::config(code, message).telling(told)
     }
@@ -88,16 +101,18 @@ impl From<Unusable> for Failure {
 pub(super) struct Proofs(BTreeMap<&'static str, Option<AgentIsolationError>>);
 
 impl Proofs {
-    /// Whether a run can work with the agents of `settings`, `reviewed` or not.
+    /// Whether a run that begins by `file` can work with the agents of `settings`, `reviewed` or not.
     ///
     /// # Errors
     /// [`Unusable`] when it cannot.
     pub(super) fn usable(
         &mut self,
+        file: &RunFile,
         settings: &RunSettings,
         reviewed: bool,
         ctx: &Context,
     ) -> Result<(), Unusable> {
+        environments(file, settings, reviewed, ctx)?;
         let programs = selected(settings, reviewed, &|name| ctx.var(name))?;
         self.kept_apart(programs.implementer, ctx)?;
         self.kept_apart(programs.reviewer, ctx)
@@ -116,6 +131,22 @@ impl Proofs {
             }),
         }
     }
+}
+
+/// What the variables hold by `file` that a run by `settings`, `reviewed` or not, gives its agents.
+///
+/// # Errors
+/// [`Unusable::Given`] when one of them lacks a variable.
+pub(super) fn environments(
+    file: &RunFile,
+    settings: &RunSettings,
+    reviewed: bool,
+    ctx: &Context,
+) -> Result<AgentEnvironments, Unusable> {
+    let locations = ctx.locations().ok();
+    let own = |name: &str| run_variable(ctx, locations.as_ref(), name);
+    let passed = Environment::new(&own, &settings.variables);
+    AgentEnvironments::now(file, settings, reviewed, &passed).map_err(Unusable::Given)
 }
 
 /// The programs a run of the repository works with, `reviewed` or not, among those installed on the
