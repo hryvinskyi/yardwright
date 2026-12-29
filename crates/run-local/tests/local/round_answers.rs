@@ -84,18 +84,20 @@ fn an_answer_names_a_file_that_yw_gave_its_agent_by_itself_however_the_way_to_it
     let resolved = machine.join("elsewhere");
     fs::create_dir(&resolved).unwrap();
     std::os::unix::fs::symlink(&resolved, &configured).unwrap();
+    let pictures = factory.bench.dir.path().join("word-pictures");
     let said = says(&format!(
-        "Asked in {}/3-steps.txt, which is {}/3-steps.txt, by {}/settings.json.",
+        "Asked in {}/3-steps.txt, which is {}/3-steps.txt, by {}/settings.json, as {}/p-1.png shows.",
         resolved.display(),
         configured.display(),
-        records.display()
+        records.display(),
+        pictures.display()
     ));
     let log = factory.implementer.log.clone();
     factory.implementer = Scripted::new(log, &format!("*) {said} ;;"));
     let progress = factory.go_on(factory.prepared(&research()), |_| {});
     assert_eq!(
         texts(&progress),
-        ["Asked in 3-steps.txt, which is 3-steps.txt, by settings.json."]
+        ["Asked in 3-steps.txt, which is 3-steps.txt, by settings.json, as p-1.png shows."]
     );
 }
 
@@ -204,8 +206,13 @@ fn an_agent_that_changes_the_tree_while_it_only_answers_ends_the_run_and_its_cha
 
 /// A run at its last answer, whose person says something while the agent is at it.
 fn told_meanwhile(factory: &Factory) -> Progress {
+    told_meanwhile_with(factory, WordPictures::default())
+}
+
+/// The same with `pictures` beside the words.
+fn told_meanwhile_with(factory: &Factory, pictures: WordPictures) -> Progress {
     let at_work = State::Implementing(Assignment::Item);
-    factory.desk.says_at(at_work, "Name the files.");
+    factory.desk.says_with(at_work, "Name the files.", pictures);
     factory.prepared(&research())
 }
 
@@ -221,8 +228,9 @@ fn what_a_person_says_during_the_last_answer_is_answered_too_and_let_go_of_once_
         0,
     );
     let key = SendingKey::parse("w-1").unwrap();
+    let (pictures, copy) = factory.copied_picture();
     let mut saved = 0;
-    let progress = factory.go_on(told_meanwhile(&factory), |progress| {
+    let progress = factory.go_on(told_meanwhile_with(&factory, pictures), |progress| {
         if progress.run.knows(&key) && saved == 0 {
             saved += 1;
             // The desk loses the first word it gets of what is written down.
@@ -233,6 +241,9 @@ fn what_a_person_says_during_the_last_answer_is_answered_too_and_let_go_of_once_
     assert_eq!(factory.implementer.calls(), 2);
     let again = factory.implementer.prompt(2);
     assert_eq!(again.matches("Name the files.").count(), 1, "{again}");
+    assert!(again.contains(&*copy.to_string_lossy()), "{again}");
+    let folder = copy.parent().unwrap().to_string_lossy();
+    assert_eq!(factory.implementer.readable(2), folder);
     assert_eq!(texts(&progress), ["Slow in refund.rs."]);
     assert_eq!(factory.desk.waiting(), None);
 }

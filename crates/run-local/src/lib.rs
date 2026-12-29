@@ -38,6 +38,7 @@ mod tools_file;
 mod trees;
 mod verification;
 mod views;
+mod word_pictures;
 mod words;
 
 pub use branch_name::branch_for;
@@ -73,4 +74,5 @@ pub use trees::{
 };
 pub use verification::{LabelFacts, VerificationError, run_label_verifier, verify_label_proof};
 pub use views::{Pictures, Side, ViewFiles};
+pub use word_pictures::WordPictureFiles;
 pub use words::{Words, next_words, unheard};

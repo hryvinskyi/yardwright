@@ -1,17 +1,19 @@
 //! The views that the work of a run named as what shows the change, and what an agent is given to look
 //! at of them.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use yw_domain::commit::CommitSha;
 use yw_domain::run::view::{After, ViewName};
-use yw_run::{ItemBrief, NamedView, PicturesAtHand, ViewAtHand};
+use yw_run::{ItemBrief, NamedView, PicturesAtHand, Run, ViewAtHand, WordPicturesAtHand};
 
 use super::{Progress, Rounds};
 use crate::settings::ViewCommand;
 use crate::views::{Side, ViewFiles};
+use crate::word_pictures::WordPictureFiles;
 
 /// Why an agent is given no picture that was taken: old ones are deleted.
 const GONE: &str = "It is not on this machine any more.";
@@ -42,14 +44,19 @@ pub(super) fn known_views(named: Vec<NamedView>, known: &[ViewCommand]) -> Vec<C
 }
 
 /// The folders outside the tree that an agent may read: that of the files of `item`, then that of
-/// `pictures`.
+/// `pictures`, then that of what its person showed it in this round or before.
 pub(super) fn readable<'a>(
     item: &ItemBrief<'a>,
     pictures: Option<&'a PicturesAtHand>,
+    word_pictures: &'a WordPicturesAtHand,
 ) -> Vec<&'a Path> {
     let files = item.files.map(|files| files.folder.as_path());
     let pictures = pictures.and_then(|pictures| pictures.folder.as_deref());
-    files.into_iter().chain(pictures).collect()
+    files
+        .into_iter()
+        .chain(pictures)
+        .chain(word_pictures.folder.as_deref())
+        .collect()
 }
 
 impl Rounds<'_> {
@@ -57,6 +64,17 @@ impl Rounds<'_> {
     pub(super) fn view_names(&self) -> Vec<ViewName> {
         let views = self.settings.views.iter();
         views.map(|view| view.name.clone()).collect()
+    }
+
+    /// What an agent can look at of all that the person who runs the work showed `run`.
+    pub(super) fn word_pictures_at_hand(&self, run: &Run) -> WordPicturesAtHand {
+        let files = WordPictureFiles::beside(self.records);
+        let copies: BTreeMap<_, _> = run
+            .word_pictures()
+            .filter_map(|picture| Some((picture.key.clone(), files.file(picture)?)))
+            .collect();
+        let folder = (!copies.is_empty()).then(|| files.folder().ok()).flatten();
+        WordPicturesAtHand { folder, copies }
     }
 
     /// What an agent can look at of the views that the last work named, while the work is at `commit`;

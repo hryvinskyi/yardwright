@@ -1,6 +1,5 @@
 //! Pictures of what a change shows, taken before and after the work by commands of the person's own.
 
-use std::os::unix::fs::PermissionsExt as _;
 use std::time::Instant;
 
 use yw_domain::run::view::{After, ViewName};

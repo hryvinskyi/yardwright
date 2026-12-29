@@ -2,7 +2,6 @@
 
 use yw_domain::run::RunState;
 use yw_domain::run::step::{RunStepBody, StepLine, StepText};
-use yw_domain::run::words::WordPictures;
 use yw_run::{Expect, Run, State, ToldStep};
 
 use super::super::journal::record::Record;
@@ -32,7 +31,7 @@ pub(super) fn own_steps(before: Option<&Record>, now: &Record) -> Vec<ToldStep> 
         said.filter(|said| !was.is_some_and(|was| was.knows(&said.key)))
             .map(|said| RunStepBody::Told {
                 text: StepText::of(said.text.as_str()),
-                pictures: WordPictures::default(),
+                pictures: said.pictures.clone(),
             }),
     );
     if before.is_some_and(|before| before.progress.replies != now.progress.replies) {

@@ -16,6 +16,8 @@ mod run_orders;
 #[cfg(test)]
 mod run_pictures;
 #[cfg(test)]
+mod run_words;
+#[cfg(test)]
 mod slots;
 #[cfg(test)]
 mod threads;

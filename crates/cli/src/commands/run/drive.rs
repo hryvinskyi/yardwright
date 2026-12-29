@@ -6,8 +6,8 @@ use std::time::Instant;
 use yw_run::State;
 use yw_run_local::{RunSettings, Trees};
 
+use super::super::agent_copies;
 use super::super::agents::programs;
-use super::super::item_files;
 use super::super::journal::Journal;
 use super::super::journal::record::Record;
 use super::super::words::SaidOnServer;
@@ -130,7 +130,7 @@ async fn drive_once(
     if crew.is_some() {
         ready::take_a_slot(&stretch, &mut record).await?;
     }
-    let words = SaidOnServer::to(connection, record.progress.run.key());
+    let words = SaidOnServer::to(connection, journal, &record.progress.run);
     let watch = ready::watch_the_slot(&stretch, &record).await?;
     if let (Some(crew), Some(forge)) = (crew, working_forge) {
         let agents = AtWork {
@@ -169,7 +169,9 @@ async fn drive_once(
             caller.begun();
         }
     }
-    item_files::clear(journal, &record);
+    // A picture on its way would be written after the copies are gone.
+    drop(words);
+    agent_copies::clear(journal, &record);
     print_where_it_stands(&record);
     Ok(Driven::Over)
 }

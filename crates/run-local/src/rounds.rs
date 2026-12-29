@@ -18,6 +18,7 @@ use crate::publish::Publisher;
 use crate::settings::{CheckCommand, RunSettings};
 use crate::trees::Trees;
 use crate::views::ViewFiles;
+use crate::word_pictures::WordPictureFiles;
 use crate::words::{Words, next_words};
 
 mod checking;
@@ -85,11 +86,13 @@ impl Rounds<'_> {
     pub fn private_directories(&self, place: &Workplace) -> Vec<String> {
         let files = ItemFiles::beside(self.records);
         let views = ViewFiles::beside(self.records);
+        let word_pictures = WordPictureFiles::beside(self.records);
         [
             &place.tree,
             self.trees.checkout(),
             files.configured(),
             views.configured(),
+            word_pictures.configured(),
             self.records,
             self.home,
         ]

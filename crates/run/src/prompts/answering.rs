@@ -63,7 +63,7 @@ pub(super) fn prompt(item: &ItemBrief<'_>, assignment: Assignment, given: Given<
             "{}{}\nAnswer as they say, and give the whole answer anew: nobody read the one you gave \
              before they said it.{}\n\n",
             step.again(),
-            words_block(given.said),
+            words_block(given.said, given.word_pictures),
             step.beside_words(),
         ),
         // Only work is sent back by a judge or meets another change.
@@ -77,7 +77,7 @@ pub(super) fn prompt(item: &ItemBrief<'_>, assignment: Assignment, given: Given<
         let _ = write!(
             prompt,
             "{}\nAnswer as they say.{}\n\n",
-            words_block(given.said),
+            words_block(given.said, given.word_pictures),
             step.beside_words(),
         );
     }

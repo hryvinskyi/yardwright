@@ -1,7 +1,7 @@
 //! The review of the work by another agent.
 
 use yw_run::{
-    Failure, ItemBrief, Limit, Order, Said, Spent, Step, Work, Workplace, reviewer_prompt,
+    AskedFor, Failure, ItemBrief, Limit, Order, Said, Spent, Step, Work, Workplace, reviewer_prompt,
 };
 
 use super::ends::{agent_outcome, broken, limit, time_left, tree_failure};
@@ -43,11 +43,15 @@ impl Rounds<'_> {
             Err(why) => return (broken(why), Spent::default()),
         };
         let pictures = self.pictures_at_hand(progress, at);
+        let word_pictures = self.word_pictures_at_hand(run);
         let prompt = reviewer_prompt(
             item,
             &diff,
             checks,
-            run.asked_for(),
+            AskedFor {
+                word_pictures: Some(&word_pictures),
+                ..run.asked_for()
+            },
             &progress.reply,
             pictures.as_ref(),
         );
@@ -56,7 +60,7 @@ impl Rounds<'_> {
             work: Work::Review,
             budget: run.limits().budget_left(run.spent()),
             profile: &self.settings.reviewer_profile,
-            readable: &readable(item, pictures.as_ref()),
+            readable: &readable(item, pictures.as_ref(), &word_pictures),
         };
         let launched = self.agents.launch(
             self.reviewer,

@@ -34,8 +34,8 @@ pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
 pub use pipeline::{Does, Expect, Judges, Pipeline, PipelineError, PipelineStep, StepCommand};
 pub use prompts::{
-    AskedFor, FilesAtHand, Given, ItemBrief, PicturesAtHand, Template, ViewAtHand, after_a_cut,
-    after_a_cut_in_words, implementer_prompt, reviewer_prompt,
+    AskedFor, FilesAtHand, Given, ItemBrief, PicturesAtHand, Template, ViewAtHand,
+    WordPicturesAtHand, after_a_cut, after_a_cut_in_words, implementer_prompt, reviewer_prompt,
 };
 pub use publication::{
     Account, Layout, Looks, PublicationAttempt, PublicationPhase, PublicationTarget, SaidView,

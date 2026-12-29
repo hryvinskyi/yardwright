@@ -17,6 +17,7 @@ impl Run {
             review: self.review(),
             exchange: self.exchange(),
             said: self.told(),
+            word_pictures: None,
             bringing: self.bringing(),
             template: None,
             views: &[],
@@ -30,6 +31,7 @@ impl Run {
             answers: self.step_answers(),
             clarifications: self.clarifications(),
             said: self.heard(),
+            word_pictures: None,
         }
     }
 }

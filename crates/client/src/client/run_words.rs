@@ -6,10 +6,14 @@ use serde_json::json;
 
 use yw_domain::item::SendingKey;
 use yw_domain::run::RunKey;
-use yw_domain::run::words::SaidToRun;
+use yw_domain::run::words::{SaidToRun, WordPicture};
 
 use super::{Client, Empty};
 use crate::error::ClientError;
+
+/// Says that the caller gives an agent the pictures too: the server keeps words with a picture back
+/// from one that does not say so.
+const WITH_PICTURES: [(&str, bool); 1] = [("pictures", true)];
 
 #[derive(Deserialize)]
 struct Waiting {
@@ -57,12 +61,13 @@ impl Client {
     }
 
     /// `GET /v1/runs/{run}/words`: what was said to a run of this member's and it has not written
-    /// down. Reading it leaves it theirs to change.
+    /// down, with the pictures that go with it. Reading it leaves it theirs to change.
     ///
     /// # Errors
     /// As [`Client::say_to_run`].
     pub async fn words_waiting_for(&self, run: &RunKey) -> Result<Option<SaidToRun>, ClientError> {
-        let answer = self.send(self.about_words(Method::GET, run, "")).await;
+        let request = self.about_words(Method::GET, run, "");
+        let answer = self.send(request.query(&WITH_PICTURES)).await;
         let waiting: Waiting = self.newer_route(answer)?;
         Ok(waiting.words)
     }
@@ -73,10 +78,30 @@ impl Client {
     /// # Errors
     /// As [`Client::say_to_run`].
     pub async fn take_run_words(&self, run: &RunKey) -> Result<Option<SaidToRun>, ClientError> {
-        let request = self.about_words(Method::POST, run, "/take");
+        let request = self
+            .about_words(Method::POST, run, "/take")
+            .query(&WITH_PICTURES);
         let answer = self.send_repeatable(request).await;
         let waiting: Waiting = self.newer_route(answer)?;
         Ok(waiting.words)
+    }
+
+    /// `GET /v1/runs/{run}/words/pictures/{key}`: what a picture holds that goes with words to a run of
+    /// this member's. It may take longer than any other request:
+    /// [`ClientOptions::for_files`](super::ClientOptions::for_files) holds the limits for it.
+    ///
+    /// # Errors
+    /// `not_found` when it is there no more; [`ClientError::ServerTooOld`] from a server that keeps no
+    /// pictures of words; [`ClientError::Unexpected`] for an answer of another length than the
+    /// picture's; [`ClientError`].
+    pub async fn run_word_picture(
+        &self,
+        run: &RunKey,
+        picture: &WordPicture,
+    ) -> Result<Vec<u8>, ClientError> {
+        let rest = format!("/pictures/{}", picture.key.as_str());
+        let request = self.about_words(Method::GET, run, &rest);
+        self.whole_body(request, picture.size).await
     }
 
     /// `POST /v1/runs/{run}/words/heard`: the run has written down the words sent under `key`.

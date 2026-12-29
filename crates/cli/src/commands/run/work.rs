@@ -3,7 +3,7 @@
 use yw_run::{State, Step};
 use yw_run_local::Trees;
 
-use super::item_files;
+use super::agent_copies;
 use super::journal::Journal;
 use super::journal::record::Record;
 use super::lease::Lease;
@@ -118,7 +118,7 @@ async fn end_here(
     }
     let trees = run_trees(record);
     tell(connection, &trees, journal, record, ctx).await?;
-    item_files::clear(journal, record);
+    agent_copies::clear(journal, record);
     checkpoint(journal, record)
 }
 

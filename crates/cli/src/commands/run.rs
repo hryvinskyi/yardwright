@@ -4,6 +4,8 @@
 //! holds and how it ended, and keeps the run's journal.
 
 #[cfg(unix)]
+mod agent_copies;
+#[cfg(unix)]
 mod agents;
 pub(crate) mod binding;
 #[cfg(unix)]
@@ -42,6 +44,8 @@ mod setup;
 #[cfg(unix)]
 mod steps;
 pub(crate) mod unfinished_copies;
+#[cfg(unix)]
+mod word_pictures;
 #[cfg(unix)]
 mod wording;
 #[cfg(unix)]

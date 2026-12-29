@@ -19,7 +19,7 @@ fn tell(lab: &Lab, key: &str, words: &str) {
     assert!(told.status.success(), "{}", text(&told.stderr));
 }
 
-fn resume(lab: &Lab, key: &str) -> String {
+pub(super) fn resume(lab: &Lab, key: &str) -> String {
     let resumed = lab.yw(&["run", "resume", key]);
     assert!(resumed.status.success(), "{}", text(&resumed.stderr));
     text(&resumed.stdout)
@@ -64,7 +64,7 @@ fn branch_in(tree: &std::path::Path) -> String {
     git(tree, &["branch", "--show-current"]).trim().to_owned()
 }
 
-fn prompt(lab: &Lab, call: u32) -> String {
+pub(super) fn prompt(lab: &Lab, call: u32) -> String {
     fs::read_to_string(lab.bin.join(format!("implement-prompt-{call}"))).unwrap()
 }
 

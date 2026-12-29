@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -10,9 +11,9 @@ use std::time::Duration;
 
 use yw_domain::commit::CommitSha;
 use yw_domain::ids::ItemId;
-use yw_domain::item::SendingKey;
+use yw_domain::item::{FileKind, FileName, SendingKey};
 use yw_domain::review::PrRef;
-use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
+use yw_domain::run::words::{RunWords, SaidToRun, WordPicture, WordPictures};
 use yw_run::{
     AgentKind, AgentProgram, AgentSession, Answer, Exit, Failure, FilesAtHand, Invocation,
     ItemBrief, Limits, Money, Order, Pipeline, Report, Run, Said, Spent, State, Step, TakenUp,
@@ -20,7 +21,7 @@ use yw_run::{
 };
 use yw_run_local::{
     Agent, AgentEnvironments, Agents, CheckCommand, Checker, Environment, HOOKS_SEEN, Pictures,
-    Progress, Publisher, Rounds, RunFile, RunSettings, Words,
+    Progress, Publisher, Rounds, RunFile, RunSettings, WordPictureFiles, Words,
 };
 
 use crate::publish::{GH, fixture_forge};
@@ -204,10 +205,14 @@ struct Desk {
 
 impl Desk {
     fn says_at(&self, state: State, text: &str) {
+        self.says_with(state, text, WordPictures::default());
+    }
+
+    fn says_with(&self, state: State, text: &str, pictures: WordPictures) {
         let said = SaidToRun {
             key: SendingKey::parse("w-1").unwrap(),
             text: RunWords::parse(text).unwrap(),
-            pictures: WordPictures::default(),
+            pictures,
         };
         self.says.replace(Some((state, said)));
     }
@@ -381,6 +386,24 @@ impl Factory {
                 Ok(())
             })
             .unwrap()
+    }
+
+    /// A picture for the words of its person, whose copy is on this machine: the picture, and where
+    /// an agent finds the copy.
+    fn copied_picture(&self) -> (WordPictures, PathBuf) {
+        let picture = WordPicture {
+            key: SendingKey::parse("p-1").unwrap(),
+            name: FileName::parse("cart.png").unwrap(),
+            kind: FileKind::Png,
+            size: 3,
+        };
+        let copies = WordPictureFiles::beside(&self.bench.dir.path().join("records"));
+        copies.put(&picture, b"one").unwrap();
+        let copy = copies.file(&picture).unwrap();
+        // The test's own directory is deleted with the copy in it.
+        let folder = copies.folder().unwrap();
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
+        (WordPictures::new(vec![picture]).unwrap(), copy)
     }
 
     fn body(&self) -> Option<String> {
@@ -656,6 +679,40 @@ fn what_a_person_says_is_worked_on_once_before_the_review_which_is_told_of_it() 
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .filter(|name| name.contains("implementing"));
     assert_eq!(of_the_agent.count(), 2, "each round keeps its own records");
+}
+
+#[test]
+fn a_picture_of_what_a_person_said_can_be_looked_at_by_both_agents_in_every_round_from_then_on() {
+    let works = format!("{RIGHT_THEN_THE_BUTTON}\n");
+    let factory = Factory::new(&works, &format!("1) {REVISE}\n{APPROVE}"), 1);
+    let (pictures, copy) = factory.copied_picture();
+    factory
+        .desk
+        .says_with(State::Reviewing, "Put it there.", pictures);
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    let (implementer, reviewer) = (&factory.implementer, &factory.reviewer);
+    assert_eq!((implementer.calls(), reviewer.calls()), (3, 2));
+
+    let named = format!("- {}: cart.png\n", copy.display());
+    for prompt in [
+        implementer.prompt(2),
+        reviewer.prompt(1),
+        reviewer.prompt(2),
+    ] {
+        assert_eq!(prompt.matches(&named).count(), 1, "{prompt}");
+    }
+    let folder = copy.parent().unwrap().to_string_lossy();
+    assert_eq!(implementer.readable(1), "", "nothing was said yet");
+    for readable in [
+        implementer.readable(2),
+        // The session still knows the picture, though this round is about the review.
+        implementer.readable(3),
+        reviewer.readable(1),
+        reviewer.readable(2),
+    ] {
+        assert_eq!(readable, folder);
+    }
 }
 
 #[test]

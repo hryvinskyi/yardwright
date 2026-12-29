@@ -14,7 +14,7 @@ use yw_domain::item::SendingKey;
 use yw_domain::review::PrRef;
 use yw_domain::run::RunKey;
 use yw_domain::run::questions::Questions;
-use yw_domain::run::words::SaidToRun;
+use yw_domain::run::words::{SaidToRun, WordPicture};
 
 use crate::limits::{Limit, Limits, Spent};
 use crate::outcome::{Checks, Decision, Review};
@@ -770,6 +770,14 @@ impl Run {
     /// What they said and the agent worked on, in order, for each independent review.
     pub fn heard(&self) -> &[SaidToRun] {
         &self.heard
+    }
+
+    /// The pictures that go with all they said, in the order of the words.
+    pub fn word_pictures(&self) -> impl Iterator<Item = &WordPicture> {
+        self.heard
+            .iter()
+            .chain(&self.told)
+            .flat_map(|said| said.pictures.all())
     }
 
     /// Whether the words sent under `key` are the run's already.

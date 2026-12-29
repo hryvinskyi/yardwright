@@ -66,7 +66,7 @@ impl ViewFiles {
     /// # Errors
     /// An [`io::Error`] when it cannot be removed.
     pub(crate) fn take_out(&self, view: &ViewName, side: Side) -> io::Result<()> {
-        self.files.take_out(&file_name(view, side))
+        self.files.take_out(file_name(view, side))
     }
 
     /// Removes every picture; none left is no failure.

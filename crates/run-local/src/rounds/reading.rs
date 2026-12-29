@@ -5,8 +5,8 @@ use std::sync::atomic::Ordering;
 
 use yw_domain::commit::CommitSha;
 use yw_run::{
-    Assignment, ItemBrief, Order, Spent, Step, Work, Workplace, after_a_cut_in_words, answer_of,
-    implementer_prompt,
+    Assignment, Given, ItemBrief, Order, Spent, Step, Work, Workplace, after_a_cut_in_words,
+    answer_of, implementer_prompt,
 };
 
 use super::ends::{agent_outcome, broken, time_left, tree_failure};
@@ -31,7 +31,12 @@ impl Rounds<'_> {
             Ok(at) => at,
             Err(error) => return (tree_failure(error), Spent::default()),
         };
-        let prompt = implementer_prompt(item, assignment, &[], run.given());
+        let word_pictures = self.word_pictures_at_hand(run);
+        let given = Given {
+            word_pictures: Some(&word_pictures),
+            ..run.given()
+        };
+        let prompt = implementer_prompt(item, assignment, &[], given);
         let prompt = if run.was_cut_off() {
             after_a_cut_in_words(&prompt)
         } else {
@@ -44,7 +49,7 @@ impl Rounds<'_> {
             },
             budget: run.limits().budget_left(run.spent()),
             profile: &self.settings.implementer_profile,
-            readable: &readable(item, None),
+            readable: &readable(item, None, &word_pictures),
         };
         let launched = match self.records_of(run) {
             Ok(records) => self.agents.launch(

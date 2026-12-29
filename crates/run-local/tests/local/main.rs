@@ -41,3 +41,6 @@ mod taken_back_trees;
 #[cfg(test)]
 #[cfg(unix)]
 mod trees;
+#[cfg(test)]
+#[cfg(unix)]
+mod word_pictures;

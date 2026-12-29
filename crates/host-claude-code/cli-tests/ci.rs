@@ -16,6 +16,8 @@ use super::{Lab, git, lab, report_merge, text, tree};
 
 #[path = "told_again.rs"]
 mod told_again;
+#[path = "word_pictures.rs"]
+mod word_pictures;
 
 /// The lab with `[run.ci]` as `options` say, asking the forge every second.
 pub(super) fn watched(run: &str, options: &str) -> Lab {

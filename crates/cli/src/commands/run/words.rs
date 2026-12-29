@@ -1,20 +1,24 @@
 //! What the member says to the agent of a run, asked of the server by the process at the run's work.
 //! That process waits on other programs most of the time, so a thread of its own does the asking.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rand::RngExt as _;
+use tokio::sync::watch;
 
 use yw_client::{Client, ClientError, ClientOptions};
 use yw_domain::item::SendingKey;
 use yw_domain::run::RunKey;
-use yw_domain::run::words::{RunWords, SaidToRun, WordPictures};
+use yw_domain::run::words::{RunWords, SaidToRun, WordPicture, WordPictures};
 use yw_run::Run;
-use yw_run_local::Words;
+use yw_run_local::{WordPictureFiles, Words};
 
 use super::binding::Binding;
+use super::journal::Journal;
+use super::word_pictures::{asked_to, bring};
 use crate::context::{Connection, Context};
 use crate::failure::Failure;
 
@@ -117,22 +121,54 @@ fn said(words: &str) -> Result<SaidToRun, Failure> {
     })
 }
 
-/// What waits for `run` and it does not know, left for its member to change until the run takes it.
+/// What waits for `run` and it does not know, left for its member to change until the run takes it. Its
+/// pictures are copied here, unless somebody asks for the run to `stop` meanwhile.
 ///
 /// # Errors
-/// A [`Failure`] when the server does not say.
-pub(super) async fn look(connection: &Connection, run: &Run) -> Result<Option<SaidToRun>, Failure> {
+/// A [`Failure`] when the server does not say, or when a picture cannot be copied.
+pub(super) async fn look(
+    connection: &Connection,
+    journal: &Journal,
+    run: &Run,
+    stop: &AtomicBool,
+) -> Result<Option<SaidToRun>, Failure> {
     let waits = connection.client.words_waiting_for(run.key());
-    unknown_to(run, connection, answered(connection, waits).await?).await
+    let waits = answered(connection, waits).await?;
+    pictured(connection, journal, run, waits, stop).await
 }
 
-/// What waits for `run` and it does not know, which its member can no longer change.
+/// What waits for `run` and it does not know, which its member can no longer change. Its pictures are
+/// copied here, as [`look`] does.
 ///
 /// # Errors
 /// As [`look`].
-pub(super) async fn take(connection: &Connection, run: &Run) -> Result<Option<SaidToRun>, Failure> {
+pub(super) async fn take(
+    connection: &Connection,
+    journal: &Journal,
+    run: &Run,
+    stop: &AtomicBool,
+) -> Result<Option<SaidToRun>, Failure> {
     let waits = connection.client.take_run_words(run.key());
-    unknown_to(run, connection, answered(connection, waits).await?).await
+    let waits = answered(connection, waits).await?;
+    pictured(connection, journal, run, waits, stop).await
+}
+
+/// `waits` with a copy of each of its pictures, unless `run` knows it already.
+async fn pictured(
+    connection: &Connection,
+    journal: &Journal,
+    run: &Run,
+    waits: Option<SaidToRun>,
+    stop: &AtomicBool,
+) -> Result<Option<SaidToRun>, Failure> {
+    let waits = unknown_to(run, connection, waits).await;
+    if let Some(said) = &waits {
+        let copies = WordPictureFiles::beside(&journal.records());
+        let pictures = said.pictures.all().iter();
+        let stopped = asked_to(stop);
+        bring(&connection.client, run.key(), &copies, pictures, stopped).await?;
+    }
+    Ok(waits)
 }
 
 /// Tells the server that run `key` has written down the words sent under `sending`. When it does not
@@ -149,13 +185,13 @@ async fn unknown_to(
     run: &Run,
     connection: &Connection,
     waits: Option<SaidToRun>,
-) -> Result<Option<SaidToRun>, Failure> {
+) -> Option<SaidToRun> {
     match waits {
         Some(said) if run.knows(&said.key) => {
             let_go(connection, run.key(), &said.key).await;
-            Ok(None)
+            None
         }
-        waits => Ok(waits),
+        waits => waits,
     }
 }
 
@@ -181,19 +217,27 @@ pub(super) struct SaidOnServer {
     /// None once nothing more is asked, or when it cannot be.
     questions: Option<Sender<Question>>,
     thread: Option<JoinHandle<()>>,
+    /// Holds true once the run ends without what is still on its way.
+    leaves: watch::Sender<bool>,
 }
 
 enum Question {
     /// What waits.
-    Waiting(SyncSender<Option<SaidToRun>>),
+    Waiting {
+        /// When whoever asks goes on without an answer.
+        until: Instant,
+        answer: SyncSender<Option<SaidToRun>>,
+    },
     /// The run wrote these down.
     WrittenDown(SendingKey),
 }
 
 impl SaidOnServer {
-    /// What is said to `run`. When it cannot be asked for at all, the run goes on without it.
-    pub(super) fn to(connection: &Connection, run: &RunKey) -> Self {
+    /// What is said to `run`, whose agents find the pictures beside its `journal`. When it cannot be
+    /// asked for at all, the run goes on without it.
+    pub(super) fn to(connection: &Connection, journal: &Journal, run: &Run) -> Self {
         let (questions, asked) = channel();
+        let (leaves, leaving) = watch::channel(false);
         let started = connection
             .client
             .separate(ClientOptions::default())
@@ -202,23 +246,28 @@ impl SaidOnServer {
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?;
-                let run = run.clone();
+                let asking = Asking {
+                    client,
+                    run: run.key().clone(),
+                    copies: WordPictureFiles::beside(&journal.records()),
+                    had: run.word_pictures().cloned().collect(),
+                    leaving,
+                };
                 thread::Builder::new()
                     .name("yw-run-words".to_owned())
-                    .spawn(move || runtime.block_on(answer(&client, &run, &asked)))
+                    .spawn(move || runtime.block_on(asking.answer(&asked)))
             });
-        match started {
-            Ok(thread) => Self {
-                questions: Some(questions),
-                thread: Some(thread),
-            },
+        let (questions, thread) = match started {
+            Ok(thread) => (Some(questions), Some(thread)),
             Err(error) => {
                 tracing::debug!(%error, "nobody can say anything to the run");
-                Self {
-                    questions: None,
-                    thread: None,
-                }
+                (None, None)
             }
+        };
+        Self {
+            questions,
+            thread,
+            leaves,
         }
     }
 }
@@ -226,7 +275,8 @@ impl SaidOnServer {
 impl Words for SaidOnServer {
     fn waiting(&self) -> Option<SaidToRun> {
         let (answer, answered) = sync_channel(1);
-        let question = Question::Waiting(answer);
+        let until = Instant::now() + PATIENCE;
+        let question = Question::Waiting { until, answer };
         self.questions.as_ref()?.send(question).ok()?;
         answered.recv_timeout(PATIENCE).ok().flatten()
     }
@@ -241,8 +291,10 @@ impl Words for SaidOnServer {
 }
 
 impl Drop for SaidOnServer {
-    /// Waits for the server to hear what the run wrote down, each request for [`PATIENCE`] at most.
+    /// Waits for the server to hear what the run wrote down, each request for [`PATIENCE`] at most, and
+    /// for no picture.
     fn drop(&mut self) {
+        self.leaves.send_replace(true);
         self.questions = None;
         if let Some(thread) = self.thread.take()
             && thread.join().is_err()
@@ -252,23 +304,94 @@ impl Drop for SaidOnServer {
     }
 }
 
-/// Answers each question in turn, until nobody asks any more or the server turns out to keep nothing
-/// for runs.
-async fn answer(client: &Client, run: &RunKey, asked: &Receiver<Question>) {
-    for question in asked {
-        let heard = match question {
-            Question::Waiting(answer) => within(client.take_run_words(run)).await.map(|said| {
-                // Whoever asked may have gone on without it, and is given it the next time.
-                let _ = answer.send(said);
-            }),
-            Question::WrittenDown(key) => within(client.run_wrote_down(run, &key)).await,
+/// The thread's side of [`SaidOnServer`].
+struct Asking {
+    client: Client,
+    run: RunKey,
+    copies: WordPictureFiles,
+    /// The pictures of the words that the run has.
+    had: Vec<WordPicture>,
+    /// Holds true once the run ends without what is still on its way.
+    leaving: watch::Receiver<bool>,
+}
+
+impl Asking {
+    /// Answers each question in turn, until nobody asks any more or the server turns out to keep
+    /// nothing for runs.
+    async fn answer(mut self, asked: &Receiver<Question>) {
+        for question in asked {
+            let heard = match question {
+                Question::Waiting { until, answer } => self.waiting(until).await.map(|said| {
+                    // Whoever asked may have gone on without it, and is given it the next time.
+                    let _ = answer.send(said);
+                }),
+                Question::WrittenDown(key) => {
+                    within(self.client.run_wrote_down(&self.run, &key)).await
+                }
+            };
+            match heard {
+                Ok(()) => {}
+                Err(Some(ClientError::ServerTooOld { .. })) => return,
+                Err(error) => {
+                    let code = error.as_ref().map_or("timeout", ClientError::code);
+                    tracing::debug!(code, "the server was not asked what is said to the run");
+                }
+            }
+        }
+    }
+
+    /// What waits, taken from its member's hands once all its pictures are here: until then they can
+    /// change it. None when a picture is not here, and when nobody waits for the answer after `until`.
+    async fn waiting(&mut self, until: Instant) -> Result<Option<SaidToRun>, Option<ClientError>> {
+        if self.is_over(until) {
+            return Ok(None);
+        }
+        let waits = within(self.client.words_waiting_for(&self.run)).await?;
+        self.keep_only_with(waits.as_ref());
+        let Some(waits) = waits else {
+            return Ok(None);
         };
-        match heard {
-            Ok(()) => {}
-            Err(Some(ClientError::ServerTooOld { .. })) => return,
-            Err(error) => {
-                let code = error.as_ref().map_or("timeout", ClientError::code);
-                tracing::debug!(code, "the server was not asked what is said to the run");
+        if !self.has_brought(&waits).await || self.is_over(until) {
+            return Ok(None);
+        }
+        // They may have said something else meanwhile.
+        let Some(taken) = within(self.client.take_run_words(&self.run)).await? else {
+            return Ok(None);
+        };
+        self.had.extend_from_slice(taken.pictures.all());
+        Ok(self.has_brought(&taken).await.then_some(taken))
+    }
+
+    /// Whether an answer after `until` reaches nobody by now.
+    fn is_over(&self, until: Instant) -> bool {
+        *self.leaving.borrow() || Instant::now() >= until
+    }
+
+    /// Removes the copies that neither the run nor what `waits` for it has: its member took them back.
+    fn keep_only_with(&self, waits: Option<&SaidToRun>) {
+        let waiting = waits.into_iter().flat_map(|said| said.pictures.all());
+        if let Err(error) = self.copies.keep_only(self.had.iter().chain(waiting)) {
+            tracing::debug!(%error, "a picture that was taken back could not be removed");
+        }
+    }
+
+    /// Copies the pictures of `said` here, however long it takes: the next question finds them. Whether
+    /// they all are here that the server has.
+    async fn has_brought(&self, said: &SaidToRun) -> bool {
+        let mut leaving = self.leaving.clone();
+        let left = async move {
+            // Nobody waits for the thread any more when the sender is gone.
+            let _ = leaving.wait_for(|leaves| *leaves).await;
+        };
+        let pictures = said.pictures.all().iter();
+        match bring(&self.client, &self.run, &self.copies, pictures, left).await {
+            Ok(()) => !*self.leaving.borrow(),
+            Err(failure) => {
+                tracing::debug!(
+                    code = failure.code,
+                    "a picture of what was said is not here"
+                );
+                false
             }
         }
     }
