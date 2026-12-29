@@ -385,7 +385,9 @@ impl Steps {
             .or_else(|| text_of(&call.input, "description"));
         let title = asked.and_then(|asked| match does {
             ToolKind::Read | ToolKind::Edit => StepLine::of(&self.short_path(asked)),
-            _ => StepLine::of(asked),
+            ToolKind::Search | ToolKind::Run | ToolKind::Web | ToolKind::Other => {
+                StepLine::of(asked)
+            }
         });
         let input = match does {
             ToolKind::Run => asked
@@ -580,7 +582,9 @@ fn told(agent: Option<StepId>, body: Option<RunStepBody>) -> Vec<ToldStep> {
 fn blocks(content: Value) -> impl Iterator<Item = Block> {
     let blocks = match content {
         Value::Array(blocks) => blocks,
-        _ => Vec::new(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => {
+            Vec::new()
+        }
     };
     blocks
         .into_iter()
@@ -600,7 +604,7 @@ fn words(content: &Value) -> String {
             .filter_map(|block| text_of(block, "text"))
             .collect::<Vec<_>>()
             .join("\n"),
-        _ => String::new(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => String::new(),
     }
 }
 

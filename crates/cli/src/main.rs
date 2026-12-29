@@ -17,6 +17,8 @@
 //! that needs it later in the run; once the program has added itself under its own name, that file
 //! is the one added.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 mod cli;
 mod commands;
 mod context;

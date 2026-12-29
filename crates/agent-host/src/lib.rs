@@ -7,6 +7,8 @@
 //! Nothing here reads a clock, a file or the network, and nothing here names a host other than
 //! the [`neutral`] one, whose native format is the guard's own.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 pub mod adapter;
 pub mod capabilities;
 #[cfg(any(test, feature = "conformance"))]

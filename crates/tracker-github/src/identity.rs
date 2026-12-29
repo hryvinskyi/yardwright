@@ -33,7 +33,11 @@ impl TokenVerifier for GitHubTracker {
             .await
             .map_err(|failure| match failure {
                 TrackerError::TokenRefused(RefusedReason::Refused) => VerifyError::Refused,
-                other => VerifyError::Unreachable(Box::new(other)),
+                other @ (TrackerError::Refused { .. }
+                | TrackerError::TokenRefused(_)
+                | TrackerError::RateLimited { .. }
+                | TrackerError::Transient { .. }
+                | TrackerError::TimedOut) => VerifyError::Unreachable(Box::new(other)),
             })?;
         let user: WireUser = decode(&answer.body, "the signed-in user")
             .map_err(|failure| VerifyError::Unreachable(Box::new(failure)))?;

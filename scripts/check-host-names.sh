@@ -18,6 +18,7 @@ hits="$(git grep --untracked -l -i -E 'claude|codex|opencode' -- . \
   ':!Cargo.lock' \
   ':!crates/cli/Cargo.toml' \
   ':!crates/cli/src/hosts.rs' \
+  ':!xtask/layers.toml' \
   ':!scripts/check-host-names.sh' || true)"
 
 if [ -n "$hits" ]; then

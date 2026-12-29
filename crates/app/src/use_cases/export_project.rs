@@ -122,7 +122,14 @@ fn unsent_sentence(counts: &[(ActionState, u64)]) -> String {
 const fn in_words(state: ActionState) -> &'static str {
     match state {
         ActionState::WaitingForToken => "waiting for a token",
-        other => other.key(),
+        other @ (ActionState::Queued
+        | ActionState::Held
+        | ActionState::Running
+        | ActionState::Done
+        | ActionState::Failed
+        | ActionState::Blocked
+        | ActionState::Cancelled
+        | ActionState::Unknown) => other.key(),
     }
 }
 

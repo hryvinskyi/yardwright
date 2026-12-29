@@ -12,19 +12,16 @@ impl Command {
     /// run, the commands of `yw run` that only look at what is on this machine, and the pre-push
     /// check while the guard is switched off.
     pub fn reports_after(&self, switched_off: bool) -> bool {
-        match self {
-            Self::Sync(_) | Self::Mcp(_) | Self::SelfUpdate(_) => false,
-            Self::Run(args)
-                if matches!(
-                    args.action,
-                    Some(RunAction::Preflight | RunAction::Pipelines | RunAction::Log { .. })
-                ) =>
-            {
-                false
-            }
-            Self::Check(args) => !(args.push && switched_off),
-            _ => true,
+        if let Self::Run(args) = self {
+            return !matches!(
+                args.action,
+                Some(RunAction::Preflight | RunAction::Pipelines | RunAction::Log { .. })
+            );
         }
+        if let Self::Check(args) = self {
+            return !(args.push && switched_off);
+        }
+        !matches!(self, Self::Sync(_) | Self::Mcp(_) | Self::SelfUpdate(_))
     }
 
     /// Whether an agent host reads the command's standard streams: the tool server speaks its
@@ -38,10 +35,12 @@ impl Command {
     /// lost; the background sync, the tool server an agent calls, and the checks git's hooks run
     /// (`--push`, `--git-range`) keep the short limits the caller waiting on them allows.
     pub fn client_options(&self) -> ClientOptions {
-        match self {
-            Self::Sync(_) | Self::Mcp(_) => ClientOptions::default(),
-            Self::Check(args) if args.push || args.git_range.is_some() => ClientOptions::default(),
-            _ => ClientOptions::for_person(),
+        let nobody_watches = matches!(self, Self::Sync(_) | Self::Mcp(_))
+            || matches!(self, Self::Check(args) if args.push || args.git_range.is_some());
+        if nobody_watches {
+            ClientOptions::default()
+        } else {
+            ClientOptions::for_person()
         }
     }
 }

@@ -451,7 +451,7 @@ impl<'a> DeploymentsStep<'a> {
                 }) if there == environment => {
                     waited_items.insert(*item);
                 }
-                _ => {}
+                HoldKind::UntilItem(_) | HoldKind::UntilCommit(_) | HoldKind::NeedsPerson(_) => {}
             }
         }
         let mut asked: BTreeSet<CommitSha> = waited.clone();

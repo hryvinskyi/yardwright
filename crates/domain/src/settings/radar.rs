@@ -147,7 +147,7 @@ pub(super) fn contract_documents(repo: &RepoSpec) -> Vec<ContractDocument> {
                 .iter()
                 .map(|consumer| match consumer {
                     Consumer::Area(area) if area.repo == repo.id => area.name.to_string(),
-                    other => other.to_string(),
+                    other @ (Consumer::Repo(_) | Consumer::Area(_)) => other.to_string(),
                 })
                 .collect(),
         })

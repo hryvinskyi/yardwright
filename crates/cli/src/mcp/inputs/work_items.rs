@@ -125,7 +125,7 @@ impl EditInput {
             .as_ref()
             .map(|parent| match parent {
                 ItemKeyInput::Text(text) if text.trim() == "none" => Ok(None),
-                key => key.key("parent").map(Some),
+                key @ (ItemKeyInput::Id(_) | ItemKeyInput::Text(_)) => key.key("parent").map(Some),
             })
             .transpose()
     }

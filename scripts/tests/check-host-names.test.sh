@@ -33,6 +33,7 @@ allowed=(
   Cargo.lock
   crates/cli/Cargo.toml
   crates/cli/src/hosts.rs
+  xtask/layers.toml
   scripts/check-host-names.sh
 )
 repo="$(new_repo allowed)"

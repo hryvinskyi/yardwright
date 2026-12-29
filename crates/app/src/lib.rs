@@ -7,6 +7,8 @@
 //! the hasher and the notifier — are traits of this crate; the adapters live elsewhere and are
 //! injected by the composition roots.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 pub mod actor;
 pub mod asks;
 pub mod authority;

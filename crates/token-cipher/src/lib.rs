@@ -3,6 +3,8 @@
 //! row opens for its owner alone, and the key's id on every row so a row of another key is told
 //! apart without trying it.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 use std::fmt;
 use std::sync::Arc;
 

@@ -14,6 +14,7 @@
 //!
 //! The crate is for Unix. Elsewhere it is empty.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
 #![cfg(unix)]
 
 mod account;

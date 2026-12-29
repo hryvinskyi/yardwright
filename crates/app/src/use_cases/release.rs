@@ -144,14 +144,13 @@ async fn session_acquired_claim(work: &mut Work, claim: &Claim) -> Result<bool, 
     loop {
         let events = work.item_events(project, claim.item, before, PAGE).await?;
         for event in &events {
-            match &event.kind {
-                EventKind::Claimed(origin) => {
-                    return Ok(origin.member == claim.member
-                        && origin.session == claim.session
-                        && opened_claim(event.at, claim.claimed_at));
-                }
-                EventKind::TakenOver(_) => return Ok(false),
-                _ => {}
+            if let EventKind::Claimed(origin) = &event.kind {
+                return Ok(origin.member == claim.member
+                    && origin.session == claim.session
+                    && opened_claim(event.at, claim.claimed_at));
+            }
+            if matches!(event.kind, EventKind::TakenOver(_)) {
+                return Ok(false);
             }
         }
         if events.len() < PAGE {

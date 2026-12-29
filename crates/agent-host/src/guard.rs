@@ -1094,7 +1094,10 @@ fn with_notice(outcome: GuardOutcome, notice: String) -> GuardOutcome {
             context,
             notice: Some(Text::new(notice)),
         },
-        other => other,
+        other @ (GuardOutcome::NoObjection { .. }
+        | GuardOutcome::Deny { .. }
+        | GuardOutcome::Worktree { .. }
+        | GuardOutcome::NoWorktree { .. }) => other,
     }
 }
 

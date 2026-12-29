@@ -8,6 +8,8 @@
 //! runtime or from plain synchronous code. The standard library is used, and a JSON library for
 //! the bodies the GitHub stand-in reads and writes.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 mod github;
 mod http;
 mod smtp;

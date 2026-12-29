@@ -63,7 +63,15 @@ impl Server {
                     message: format!("the host process speaks version {PROTOCOL} of the protocol"),
                 }));
             }
-            _ => return Err(malformed("the first message is a hello")),
+            Request::List
+            | Request::Set { .. }
+            | Request::Check(_)
+            | Request::Run(_)
+            | Request::Rules
+            | Request::Revoke { .. }
+            | Request::Log
+            | Request::Summary { .. }
+            | Request::OpenOutput { .. } => return Err(malformed("the first message is a hello")),
         }
         let first = self.process(stream);
         if !channel.is_quiet() {
@@ -94,7 +102,14 @@ impl Server {
         let request = match request {
             Request::Run(run) => &run.request,
             Request::Check(request) => request,
-            _ => return None,
+            Request::Hello { .. }
+            | Request::List
+            | Request::Set { .. }
+            | Request::Rules
+            | Request::Revoke { .. }
+            | Request::Log
+            | Request::Summary { .. }
+            | Request::OpenOutput { .. } => return None,
         };
         (self.processes.is_ancestor(request.asker()?, caller.id) && self.processes.is_alive(caller))
             .then_some(caller.id)

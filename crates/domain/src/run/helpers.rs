@@ -42,7 +42,18 @@ impl HelperWord {
                 },
             ),
             RunStepBody::HelperEnded { helper, state, .. } => (helper, HelperNews::Ended(*state)),
-            _ => return None,
+            RunStepBody::Entered { .. }
+            | RunStepBody::Said { .. }
+            | RunStepBody::Thought { .. }
+            | RunStepBody::Planned { .. }
+            | RunStepBody::Called { .. }
+            | RunStepBody::Answered { .. }
+            | RunStepBody::Edited { .. }
+            | RunStepBody::Checked { .. }
+            | RunStepBody::Asked { .. }
+            | RunStepBody::Told { .. }
+            | RunStepBody::CutOff
+            | RunStepBody::Lost => return None,
         };
         Some(Self {
             helper: helper.clone(),

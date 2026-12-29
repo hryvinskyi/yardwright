@@ -34,7 +34,11 @@ fn label_error(error: TrackerError) -> TrackerError {
         TrackerError::TokenRefused(RefusedReason::MissingPermission) => TrackerError::Refused {
             reason: "the member's token lacks permission for this issue label".to_owned(),
         },
-        other => other,
+        other @ (TrackerError::Refused { .. }
+        | TrackerError::TokenRefused(_)
+        | TrackerError::RateLimited { .. }
+        | TrackerError::Transient { .. }
+        | TrackerError::TimedOut) => other,
     }
 }
 

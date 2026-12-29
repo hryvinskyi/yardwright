@@ -473,7 +473,9 @@ impl ReaderPasses {
                 run.allowance = run.allowance.paused(now, retry_after, secondary);
                 Ok(Some(self.stop(StopReason::ReaderAllowance, step)))
             }
-            other => {
+            other @ (TrackerError::Refused { .. }
+            | TrackerError::Transient { .. }
+            | TrackerError::TimedOut) => {
                 tracing::warn!(error = %other, step, "the tracker did not answer a reading step");
                 run.could_not_read(step.to_owned());
                 Ok(None)

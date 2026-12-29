@@ -4,6 +4,8 @@
 //! come in as arguments — and answers with a result value; nothing reads a clock, a random source,
 //! a file or the network, and nothing mutates hidden state.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 pub mod area;
 pub mod claim;
 pub mod commit;

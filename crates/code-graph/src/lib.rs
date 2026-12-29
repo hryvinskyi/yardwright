@@ -1,5 +1,7 @@
 //! Local code navigation over a checkout and its Git revisions.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 mod anchors;
 mod git;
 mod query;

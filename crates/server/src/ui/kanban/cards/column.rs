@@ -57,7 +57,15 @@ impl Column {
             RunStands::Works => Some(match run.state {
                 RunState::Checking | RunState::Rechecking | RunState::WaitingForCi => Self::Checks,
                 RunState::Reviewing | RunState::Publishing => Self::Review,
-                _ => Self::Working,
+                RunState::Preparing
+                | RunState::Implementing
+                | RunState::WaitingForAnswer
+                | RunState::WaitingForPerson
+                | RunState::Merged
+                | RunState::Rejected
+                | RunState::Answered
+                | RunState::Failed
+                | RunState::Stopped => Self::Working,
             }),
         }
     }

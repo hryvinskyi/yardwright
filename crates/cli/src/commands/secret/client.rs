@@ -118,7 +118,7 @@ fn greeted<D: Door>(door: &D, patience: Patience) -> Result<D::Line, Unsent> {
     let no_host = |shut| Unsent::Never(Unanswered::NoHost(shut));
     let mut line = door.open().map_err(|shut| match shut {
         Shut::Full => Unsent::Later,
-        shut => no_host(shut),
+        shut @ (Shut::Absent | Shut::Barred | Shut::Untrusted(_)) => no_host(shut),
     })?;
     // One too many is told so without being heard, and its hello may find the connection closed. So
     // the answer is read even where the hello was not taken.

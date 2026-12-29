@@ -243,19 +243,18 @@ impl PathGlob {
 
     /// The text before the first glob metacharacter. Every path the glob matches starts with it.
     fn literal_prefix(&self) -> &str {
-        self.text
-            .find(GLOB_META)
-            .map_or(self.text.as_str(), |at| &self.text[..at])
+        let before = self.text.split_once(GLOB_META);
+        before.map_or(self.text.as_str(), |(before, _)| before)
     }
 
     /// The text after the last glob metacharacter. Every path the glob matches ends with it. A `/`
     /// right after a `**` segment is not part of it, since `**/` also matches nothing at all.
     fn literal_suffix(&self) -> &str {
-        let Some(at) = self.text.rfind(GLOB_META) else {
+        let Some((_, suffix)) = self.text.rsplit_once(GLOB_META) else {
             return &self.text;
         };
-        let suffix = &self.text[at + 1..];
-        let after_double_star = self.text[..=at].ends_with("**");
+        let before = self.text.strip_suffix(suffix);
+        let after_double_star = before.is_some_and(|before| before.ends_with("**"));
         match suffix.strip_prefix('/') {
             Some(rest) if after_double_star => rest,
             _ => suffix,

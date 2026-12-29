@@ -182,9 +182,12 @@ fn content_of(file: &Path) -> Result<Vec<u8>, NoPicture> {
         .read(true)
         .custom_flags(O_NOFOLLOW | O_NONBLOCK)
         .open(file);
-    let file = opened.map_err(|error| match error.kind() {
-        io::ErrorKind::NotFound => NoPicture::NoFile,
-        _ => NoPicture::NotPng,
+    let file = opened.map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            NoPicture::NoFile
+        } else {
+            NoPicture::NotPng
+        }
     })?;
     if !file.metadata().is_ok_and(|file| file.is_file()) {
         return Err(NoPicture::NotPng);

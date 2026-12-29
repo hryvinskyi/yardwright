@@ -238,7 +238,17 @@ impl Run {
         match self.state {
             State::Reviewing | State::Publishing => true,
             State::Checking => self.place() > self.pipeline().judged_from(),
-            _ => false,
+            State::Preparing
+            | State::Implementing(_)
+            | State::Rechecking
+            | State::WaitingForAnswer(_)
+            | State::WaitingForCi(_)
+            | State::WaitingForPerson(_)
+            | State::Merged(_)
+            | State::Rejected(_)
+            | State::Answered
+            | State::Failed(_)
+            | State::Stopped => false,
         }
     }
 

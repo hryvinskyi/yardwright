@@ -29,11 +29,14 @@ impl SocketDoor {
 
 /// What `error` says about the way to the host process.
 fn shut(error: &io::Error) -> Shut {
-    match error.kind() {
-        ErrorKind::NotFound => Shut::Absent,
-        ErrorKind::PermissionDenied | ErrorKind::InvalidInput => Shut::Barred,
+    let kind = error.kind();
+    if kind == ErrorKind::NotFound {
+        Shut::Absent
+    } else if matches!(kind, ErrorKind::PermissionDenied | ErrorKind::InvalidInput) {
+        Shut::Barred
+    } else {
         // A socket whose queue is full refuses as one nobody listens at does.
-        _ => Shut::Full,
+        Shut::Full
     }
 }
 

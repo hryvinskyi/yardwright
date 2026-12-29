@@ -47,6 +47,8 @@ jobs:
       - run: scripts/check-domain-deps.sh
       - name: The agents' workflow text in every integration matches its source
         run: cargo xtask integrations --check
+      - name: Every crate is built from what its row says
+        run: cargo xtask layers
 
   client:
     name: client (${{ matrix.os }})

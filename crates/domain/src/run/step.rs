@@ -200,9 +200,9 @@ fn head(text: &str, most: usize) -> &str {
     if text.len() <= most {
         return text;
     }
-    let kept = &text[..text.floor_char_boundary(most)];
+    let kept = text.split_at(text.floor_char_boundary(most)).0;
     match kept.rfind('\n') {
-        Some(line) if line >= most - most / 4 => &kept[..=line],
+        Some(line) if line >= most - most / 4 => kept.split_at(line + 1).0,
         _ => kept,
     }
 }
@@ -210,9 +210,10 @@ fn head(text: &str, most: usize) -> &str {
 /// The end of `text`, `most` bytes at most, from the beginning of a line when one begins in its first
 /// quarter.
 fn tail(text: &str, most: usize) -> &str {
-    let kept = &text[text.ceil_char_boundary(text.len().saturating_sub(most))..];
+    let left_out = text.ceil_char_boundary(text.len().saturating_sub(most));
+    let kept = text.split_at(left_out).1;
     match kept.find('\n') {
-        Some(line) if line < most / 4 => &kept[line + 1..],
+        Some(line) if line < most / 4 => kept.split_at(line + 1).1,
         _ => kept,
     }
 }

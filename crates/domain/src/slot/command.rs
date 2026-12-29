@@ -64,14 +64,8 @@ fn split_at(line: &str, depth: usize) -> Vec<SimpleCommand> {
 }
 
 fn cap(text: &str) -> String {
-    if text.len() <= MAX_COMMAND_BYTES {
-        return text.to_owned();
-    }
-    let mut end = MAX_COMMAND_BYTES;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].to_owned()
+    let (kept, _) = text.split_at(text.floor_char_boundary(MAX_COMMAND_BYTES));
+    kept.to_owned()
 }
 
 /// A word that only prepares the command after it, and its options that take a value.

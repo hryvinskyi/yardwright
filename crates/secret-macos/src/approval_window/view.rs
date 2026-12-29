@@ -286,7 +286,9 @@ fn name(path: &AbsolutePath) -> String {
     if fits(&whole) {
         return whole;
     }
-    let beginnings = name.char_indices().map(|(end, _)| shown(&name[..end]));
+    let beginnings = name
+        .char_indices()
+        .map(|(end, _)| shown(name.split_at(end).0));
     beginnings.take_while(fits).last().unwrap_or_default() + "\u{2026}"
 }
 

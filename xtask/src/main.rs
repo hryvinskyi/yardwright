@@ -2,14 +2,20 @@
 //!
 //! - `integrations` renders `docs/agent-workflow.md` into every file the integrations declare, and
 //!   writes the values of yw's code they declare into their JSON files;
-//! - `integrations --check` renders in memory and fails, naming the files, when one differs.
+//! - `integrations --check` renders in memory and fails, naming the files, when one differs;
+//! - `layers` fails, naming both crates, when a crate of the workspace is built from another than
+//!   `xtask/layers.toml` says.
+
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
 
 mod integrations;
+mod layers;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: cargo xtask integrations [--check]";
+const USAGE: &str = "usage: cargo xtask integrations [--check]
+       cargo xtask layers";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -31,6 +37,7 @@ fn main() -> ExitCode {
     {
         ["integrations"] => write(&root),
         ["integrations", "--check"] => check(&root),
+        ["layers"] => hold_layers(&root),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
@@ -86,6 +93,26 @@ fn check(root: &Path) -> ExitCode {
         }
         Err(error) => {
             eprintln!("xtask integrations: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn hold_layers(root: &Path) -> ExitCode {
+    match layers::differences(root) {
+        Ok(found) if found.is_empty() => {
+            println!("Every crate is built from what {} says.", layers::ROWS);
+            ExitCode::SUCCESS
+        }
+        Ok(found) => {
+            eprintln!("The workspace is not what {} says:", layers::ROWS);
+            for difference in found {
+                eprintln!("  {difference}");
+            }
+            ExitCode::FAILURE
+        }
+        Err(error) => {
+            eprintln!("xtask layers: {error}");
             ExitCode::FAILURE
         }
     }

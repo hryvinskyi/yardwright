@@ -331,7 +331,11 @@ fn branches_in_body(branches: Option<Value>) -> Result<BTreeMap<String, BranchNa
         .into_iter()
         .map(|(repo, branch)| match branch {
             Value::String(text) => Ok((repo, parse("branches", &text, BranchName::parse)?)),
-            _ => Err(ApiError::invalid_field("branches", &NOT_BRANCHES)),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Number(_)
+            | Value::Array(_)
+            | Value::Object(_) => Err(ApiError::invalid_field("branches", &NOT_BRANCHES)),
         })
         .collect()
 }

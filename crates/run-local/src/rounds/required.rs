@@ -108,7 +108,12 @@ impl RequiredChecks<'_> {
                     failed.join(", ")
                 )))
             }
-            other => Some(check_failure(other)),
+            other @ (CheckedOutcome::OutOfTime
+            | CheckedOutcome::Stopped
+            | CheckedOutcome::NotRun(_)
+            | CheckedOutcome::HeldUp(_)
+            | CheckedOutcome::WorkChanged(_)
+            | CheckedOutcome::NotIgnored(_)) => Some(check_failure(other)),
         };
         (failure, Spent::time(elapsed(checked.took)))
     }

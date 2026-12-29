@@ -13,6 +13,8 @@
 //! with a confirmed notification channel, the worktree pools with a hold, whether any Telegram link
 //! still waits, the notifications due to be sent, and the sweep of expired browser sessions.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 mod archive;
 mod codec;
 mod error;

@@ -145,7 +145,19 @@ fn advice(record: &Record) -> &'static str {
                 .or_else(|| text_is_due.then_some(", resume to renew its text"))
                 .unwrap_or_default()
         }
-        _ => "",
+        State::Preparing
+        | State::Implementing(_)
+        | State::Checking
+        | State::Reviewing
+        | State::Publishing
+        | State::Rechecking
+        | State::WaitingForAnswer(_)
+        | State::WaitingForCi(_)
+        | State::Merged(_)
+        | State::Rejected(_)
+        | State::Answered
+        | State::Failed(_)
+        | State::Stopped => "",
     }
 }
 
@@ -187,7 +199,7 @@ fn line_with(record: &Record, advice: &str) -> String {
                 PendingCode::LegacyEvidenceMissing => {
                     " (settlement needs the original claim and checked commit evidence; review the pull request and work item manually)"
                 }
-                _ => " (publication pending)",
+                PendingCode::PublicationIncomplete | PendingCode::ForgeRetry | PendingCode::ForgeRefused => " (publication pending)",
             }
             .to_owned()
         });
@@ -275,7 +287,13 @@ pub(in crate::commands::run) fn describe(record: &Record) -> String {
             "answered; its item is not handed over to you yet".to_owned()
         }
         State::Answered => "answered in a note on its item, without a pull request".to_owned(),
-        other => {
+        other @ (State::Preparing
+        | State::Implementing(_)
+        | State::Checking
+        | State::Reviewing
+        | State::Publishing
+        | State::Rechecking
+        | State::Stopped) => {
             let state = other.name().replace('_', " ") + &step;
             match record.progress.run.held_up() {
                 Some(why) if record.safe_diagnostics => format!("{state}, held up: {why}"),
@@ -291,7 +309,19 @@ pub(super) fn at_rest(record: &Record) -> String {
     let run = &record.progress.run;
     match run.state() {
         State::Answered => format!("Run {} {}{}", run.key(), describe(record), advice(record)),
-        state => format!("Run {} is {}", run.key(), state.name()),
+        state @ (State::Preparing
+        | State::Implementing(_)
+        | State::Checking
+        | State::Reviewing
+        | State::Publishing
+        | State::Rechecking
+        | State::WaitingForAnswer(_)
+        | State::WaitingForCi(_)
+        | State::WaitingForPerson(_)
+        | State::Merged(_)
+        | State::Rejected(_)
+        | State::Failed(_)
+        | State::Stopped) => format!("Run {} is {}", run.key(), state.name()),
     }
 }
 

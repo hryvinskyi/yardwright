@@ -19,6 +19,7 @@ use thiserror::Error;
 use yw_domain::run::copied::{CopiedPath, CopiedPaths, is_gits_own};
 use yw_domain::run::story::plain_line;
 
+use super::cleared::is_absence;
 use super::found_before::Note;
 use super::known_to_git::Asking;
 use super::placed::{Placing, UNFINISHED};
@@ -386,11 +387,13 @@ fn standing_in(checkout: &Path, path: &CopiedPath) -> Result<Metadata, Why> {
     let mut found = Err(Why::Absent);
     for part in path.parts() {
         at.push(part);
-        let standing =
-            fs::symlink_metadata(checkout.join(&at)).map_err(|error| match error.kind() {
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Why::Absent,
-                _ => Why::Unread(error),
-            })?;
+        let standing = fs::symlink_metadata(checkout.join(&at)).map_err(|error| {
+            if is_absence(&error) {
+                Why::Absent
+            } else {
+                Why::Unread(error)
+            }
+        })?;
         if standing.is_symlink() {
             return Err(Why::Link(at));
         }

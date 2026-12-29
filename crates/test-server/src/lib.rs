@@ -15,6 +15,8 @@
 //! child process it spawns) or from a runtime of its own. Setting up projects and members goes
 //! through the use cases directly, as no route creates a project.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 mod browser;
 mod programs;
 

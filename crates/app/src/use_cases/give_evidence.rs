@@ -168,10 +168,10 @@ async fn latest_was_run_checks(
 }
 
 fn run_checks_of(event: &EventKind, digest: &EvidenceDigest) -> Option<bool> {
-    match event {
-        EventKind::EvidenceGiven(given) if &given.digest == digest => Some(given.run_checks),
-        _ => None,
-    }
+    let EventKind::EvidenceGiven(given) = event else {
+        return None;
+    };
+    (&given.digest == digest).then_some(given.run_checks)
 }
 
 #[cfg(test)]

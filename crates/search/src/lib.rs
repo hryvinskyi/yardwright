@@ -8,6 +8,8 @@
 //! phrase's than [`MIN_COSINE`] is not a match. No text is embedded while a transaction is open:
 //! the embedding comes first, the reads and the writes after it.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 mod error;
 mod fusion;
 mod indexer;

@@ -54,7 +54,12 @@ impl Rounds<'_> {
                 *proof = Some(head);
                 Step::Checked(checks)
             }
-            other => check_failure(other),
+            other @ (CheckedOutcome::OutOfTime
+            | CheckedOutcome::Stopped
+            | CheckedOutcome::NotRun(_)
+            | CheckedOutcome::HeldUp(_)
+            | CheckedOutcome::WorkChanged(_)
+            | CheckedOutcome::NotIgnored(_)) => check_failure(other),
         };
         (step, spent)
     }

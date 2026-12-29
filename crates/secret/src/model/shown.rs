@@ -82,12 +82,9 @@ pub fn shown_lines(text: &str) -> String {
         }
         safe.push_str(&format!("{number:>width$}  "));
         let line = line.replace('\t', TAB);
-        let code = line.trim_start_matches(' ');
-        write(
-            &mut safe,
-            &line[..line.len() - code.len()],
-            MOST_INDENTATION,
-        );
+        let indented_by = line.len() - line.trim_start_matches(' ').len();
+        let (indentation, code) = line.split_at(indented_by);
+        write(&mut safe, indentation, MOST_INDENTATION);
         write(&mut safe, code, MOST_SPACES);
     }
     safe

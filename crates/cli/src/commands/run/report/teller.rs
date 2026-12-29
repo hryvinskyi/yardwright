@@ -333,7 +333,7 @@ impl Telling {
                     .tell(client, journal, record, is_leaving, leaving)
                     .await
             }
-            told => told,
+            told @ (Told::Part | Told::Unheard) => told,
         }
     }
 

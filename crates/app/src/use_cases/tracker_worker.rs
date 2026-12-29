@@ -662,7 +662,13 @@ async fn put_back(
         let left = match action.state {
             ActionState::Running => true,
             ActionState::Held => now - action.updated_at >= HELD_LONGEST,
-            _ => false,
+            ActionState::Queued
+            | ActionState::Done
+            | ActionState::Failed
+            | ActionState::Blocked
+            | ActionState::Cancelled
+            | ActionState::WaitingForToken
+            | ActionState::Unknown => false,
         };
         if left {
             outbox::move_action(&mut **work, project, action.id, |action| action.lose(now)).await?;

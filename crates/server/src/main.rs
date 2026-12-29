@@ -4,6 +4,8 @@
 //! status 2 and a sentence naming the variable at fault, and a command that refuses or fails exits
 //! with status 1.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 use std::process::ExitCode;
 
 use clap::Parser;

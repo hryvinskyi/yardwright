@@ -4,6 +4,8 @@
 //! carries into the values the use cases take, call one use case, and write its answer or refusal
 //! as JSON. They decide nothing the use cases decide.
 
+#![cfg_attr(not(test), deny(clippy::string_slice, clippy::wildcard_enum_match_arm))]
+
 pub mod adapters;
 pub mod auth;
 pub mod cli;

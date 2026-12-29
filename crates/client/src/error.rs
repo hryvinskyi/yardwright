@@ -125,7 +125,12 @@ impl ClientError {
     pub fn details(&self) -> Option<&ErrorDetails> {
         match self {
             Self::Conflict { details, .. } | Self::Refused { details, .. } => Some(details),
-            _ => None,
+            Self::Network { .. }
+            | Self::Timeout { .. }
+            | Self::Unauthorized { .. }
+            | Self::Outdated { .. }
+            | Self::ServerTooOld { .. }
+            | Self::Unexpected { .. } => None,
         }
     }
 
@@ -153,7 +158,14 @@ impl ClientError {
             } if code == "method_not_allowed" => Self::ServerTooOld {
                 server: server.to_owned(),
             },
-            _ => self,
+            Self::Network { .. }
+            | Self::Timeout { .. }
+            | Self::Unauthorized { .. }
+            | Self::Outdated { .. }
+            | Self::Conflict { .. }
+            | Self::Refused { .. }
+            | Self::ServerTooOld { .. }
+            | Self::Unexpected { .. } => self,
         }
     }
 
@@ -165,7 +177,14 @@ impl ClientError {
             Self::Refused { code, .. } if code == "invalid_json" => Self::ServerTooOld {
                 server: server.to_owned(),
             },
-            _ => self,
+            Self::Network { .. }
+            | Self::Timeout { .. }
+            | Self::Unauthorized { .. }
+            | Self::Outdated { .. }
+            | Self::Conflict { .. }
+            | Self::Refused { .. }
+            | Self::ServerTooOld { .. }
+            | Self::Unexpected { .. } => self,
         }
     }
 

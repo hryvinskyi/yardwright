@@ -133,7 +133,13 @@ fn run_binding(
                 HostEvent::WorktreeWanted { .. } => GuardOutcome::NoWorktree {
                     reason: failure.message.into(),
                 },
-                _ => GuardOutcome::notice(failure.message),
+                HostEvent::SessionStarted { .. }
+                | HostEvent::AfterTool { .. }
+                | HostEvent::PromptSubmitted { .. }
+                | HostEvent::Stopped { .. }
+                | HostEvent::WorktreeReturned { .. }
+                | HostEvent::AgentEnded { .. }
+                | HostEvent::SessionEnded { .. } => GuardOutcome::notice(failure.message),
             })
         })?;
     if binding
@@ -151,7 +157,11 @@ fn run_binding(
                     reason: "The active run already has its assigned worktree.".into(),
                 }));
             }
-            _ => {}
+            HostEvent::SessionStarted { .. }
+            | HostEvent::BeforeTool { .. }
+            | HostEvent::AfterTool { .. }
+            | HostEvent::PromptSubmitted { .. }
+            | HostEvent::Stopped { .. } => {}
         }
     }
     Ok(binding)
