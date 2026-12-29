@@ -148,6 +148,12 @@ impl Journal {
         envelope::parse(&text)
     }
 
+    /// When the run was last written; none before the first time.
+    pub fn last_written(&self) -> Option<SystemTime> {
+        let run = fs::metadata(self.dir.join(RUN)).ok()?;
+        run.modified().ok()
+    }
+
     /// The run, when a newer yw wrote it down. Whoever is to hold a run asks this first: to hold it
     /// is to settle what an earlier process left of its steps and outputs, in the form this yw
     /// knows.

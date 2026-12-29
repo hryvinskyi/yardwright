@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use yw_domain::run::pipeline::PipelineChoice;
 use yw_domain::run::setup::{
-    AgentDraft, ProfileDraft, ProgramId, PullRequestDraft, RoleDraft, SetProfile, SetupDraft,
-    TemplateText, TemplateUse,
+    AgentDraft, ProfileDraft, ProgramId, PullRequestDraft, ReportedModel, RoleDraft, SetProfile,
+    SetupDraft, TemplateText, TemplateUse,
 };
 
 use super::*;
@@ -21,6 +21,7 @@ fn machine() -> Catalogue {
                 .iter()
                 .map(|effort| effort.parse().unwrap())
                 .collect(),
+            models: Vec::new(),
             is_explicit,
         },
         takes: Takes {
@@ -777,4 +778,75 @@ fn a_change_goes_onto_the_file_as_it_is_unless_what_was_shown_changed() {
     for since in [model, template, changed] {
         assert_eq!(change(&since), Err(ChangeRefused::Changed));
     }
+}
+
+/// The models that `file` and what these programs `reported` give each program of the machine.
+fn models(file: &SetupFile, reported: &[(&str, &str)]) -> Vec<(String, Vec<String>)> {
+    let reported = reported.iter().map(|(program, model)| ReportedModel {
+        program: program.parse().unwrap(),
+        model: model.parse().unwrap(),
+    });
+    let programs = file.programs(&machine(), &reported.collect::<Vec<_>>());
+    let told = programs.into_iter().map(|program| {
+        let models = program.models.iter().map(ToString::to_string);
+        (program.id.to_string(), models.collect())
+    });
+    told.collect()
+}
+
+#[test]
+fn a_program_has_the_models_of_the_agents_that_work_in_it_and_then_those_it_reported() {
+    let file = read(&format!(
+        "[run]\nimplementer = \"alpha\"\n\
+         [run.implementer_profile]\nmodel = \"example-usual\"\n\
+         [run.reviewer_profile]\nmodel = \"example-review\"\n\
+         [run.profiles.a]\nimplementer = \"beta\"\n\
+         [run.profiles.a.implementer_profile]\nmodel = \"example-other\"\n\
+         [run.profiles.b.implementer_profile]\nmodel = \"example-quick\"\n\
+         [run.profiles.c]\nreviewer = \"/opt/some-agent\"\n\
+         [run.profiles.c.reviewer_profile]\nmodel = \"example-lost\"\n\
+         {CHECK}"
+    ));
+    let reported = [
+        ("alpha", "example-newest"),
+        ("beta", "example-said"),
+        ("alpha", "example-quick"),
+        ("some-agent", "example-gone"),
+        ("alpha", "example-before"),
+    ];
+    let of = |id: &str, models: &[&str]| {
+        let models = models.iter().map(|model| (*model).to_owned());
+        (id.to_owned(), models.collect::<Vec<_>>())
+    };
+    assert_eq!(
+        models(&file, &reported),
+        [
+            of(
+                "alpha",
+                &[
+                    "example-usual",
+                    "example-quick",
+                    "example-newest",
+                    "example-before"
+                ]
+            ),
+            // The usual reviewer names no program, and works in another one than the implementer.
+            of("beta", &["example-review", "example-other", "example-said"]),
+            of("delta", &[]),
+        ]
+    );
+}
+
+#[test]
+fn of_more_models_than_are_told_the_oldest_reported_are_left_out() {
+    let file = read(&format!(
+        "[run]\nimplementer = \"alpha\"\n[run.implementer_profile]\nmodel = \"example-model\"\n{CHECK}"
+    ));
+    let names: Vec<_> = (0..OfferedProgram::MOST_MODELS)
+        .map(|age| format!("example-{age}"))
+        .collect();
+    let reported: Vec<_> = names.iter().map(|name| ("alpha", name.as_str())).collect();
+    let told = models(&file, &reported).remove(0).1;
+    assert_eq!(told[0], "example-model");
+    assert_eq!(told[1..], names[..names.len() - 1]);
 }

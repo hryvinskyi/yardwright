@@ -4,13 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use yw_domain::run::commands::UnfinishedRuns;
 use yw_domain::run::setup::{
-    FieldRefused, RunSetup, SetupPlace, SetupRefusal, WantedSetup, WorkInTheWay,
+    FieldRefused, ReportedModel, RunSetup, SetupPlace, SetupRefusal, WantedSetup, WorkInTheWay,
 };
 use yw_domain::run::tools::{AgentPlace, GivenChange, HeldByRun, UnfinishedAgents};
 use yw_run::RunKey;
 use yw_run_local::{CommandsFile, RunSettings, WorktreeMode};
 
-/// The runs of the repository that a change of its setup concerns.
+/// The runs of the repository that a change of its setup concerns, and what a form that makes one offers.
 #[derive(Default)]
 pub(in super::super) struct AtWork {
     /// Those that a process is at which compares the agents of the file with the run's own.
@@ -22,6 +22,8 @@ pub(in super::super) struct AtWork {
     pub(in super::super) described: BTreeSet<RunKey>,
     /// What the agents of each began with. One of which nothing written says that is not here.
     pub(in super::super) holding: BTreeMap<RunKey, HeldByRun>,
+    /// The models that programs said they worked with, the latest first, also in runs that are over.
+    pub(in super::super) reported: Vec<ReportedModel>,
 }
 
 impl AtWork {

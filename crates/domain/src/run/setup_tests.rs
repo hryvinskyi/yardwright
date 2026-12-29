@@ -253,3 +253,31 @@ fn an_agent_is_told_to_have_variables_and_tool_servers_only_where_it_has_them() 
         assert_eq!(serde_json::to_value(read).unwrap(), told);
     }
 }
+
+/// An older yw tells no models, and a newer one can tell a word that names none here.
+#[test]
+fn what_is_told_of_the_models_of_a_program_never_makes_the_program_unreadable() {
+    let read = |models: Option<Vec<String>>| {
+        let mut told = json!({
+            "id": "alpha", "name": "Alpha", "efforts": [], "is_explicit": false,
+        });
+        if let Some(models) = models {
+            told["models"] = json!(models);
+        }
+        serde_json::from_value::<OfferedProgram>(told).unwrap()
+    };
+    let silent = read(None);
+    assert_eq!(silent.models, []);
+    let written = serde_json::to_value(&silent).unwrap();
+    assert_eq!(written.get("models"), None, "{written}");
+
+    let odd = [
+        "example-model",
+        "no model",
+        &"a".repeat(201),
+        "example-quick",
+    ];
+    let program = read(Some(odd.map(str::to_owned).to_vec()));
+    let written = serde_json::to_value(&program).unwrap();
+    assert_eq!(written["models"], json!(["example-model", "example-quick"]));
+}

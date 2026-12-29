@@ -91,6 +91,35 @@ test('a profile that was copied, changed and saved is what a run can be started 
   await machine.stop();
 });
 
+test('the model of an agent is offered from those the machine knows for its program, and any other is saved too', async ({ page, yw }) => {
+  const machine = await setUp(yw.url, yw.adminToken);
+  const programs = [
+    { id: 'alpha', name: 'Alpha', efforts: [], models: ['example-model', 'example-quick'], is_explicit: false },
+    { id: 'beta', name: 'Beta', efforts: [], is_explicit: false },
+  ];
+  const says = setup({ implementer: agent('alpha'), reviewer: agent('beta'), profiles: {} });
+  machine.read = { stands: stands(says, { programs }) };
+  machine.change = () => ({ stands: stands(says, { programs }) });
+
+  const form = await openForm(page, yw);
+  // A field with a list is a combobox to whoever looks for it by its role, and one without is a text box.
+  await expect(role(form, 'Review').getByRole('textbox', { name: 'Model' })).toBeVisible();
+  const work = role(form, 'Work');
+  const model = work.getByRole('combobox', { name: 'Model' });
+  /** What the browser offers in the field. */
+  const offered = () => model.evaluate((field) => (field instanceof HTMLInputElement ? [...field.list?.options ?? []].map(({ value }) => value) : null));
+  expect(await offered()).toEqual(['example-model', 'example-quick']);
+
+  await work.getByRole('combobox', { name: 'Program' }).selectOption('Beta');
+  await expect(work.getByRole('textbox', { name: 'Model' })).toBeVisible();
+  await work.getByRole('combobox', { name: 'Program' }).selectOption('Alpha');
+  await model.fill('example-of-my-own');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  expect(machine.asked[0]?.wanted.implementer).toEqual({ program: 'alpha', model: 'example-of-my-own', effort: null });
+  await machine.stop();
+});
+
 test('what a pull request looks like is there after a reload, and a template only with the text it is filled by', async ({ page, yw }) => {
   const machine = await setUp(yw.url, yw.adminToken);
   machine.change = ({ wanted: { pull_request: { own_template: text, ...look } } }) => {
