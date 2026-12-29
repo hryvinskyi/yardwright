@@ -18,11 +18,11 @@ use crate::text::meaning_text;
 /// The most similar items an answer holds.
 pub const MOST_SIMILAR: usize = 5;
 
-/// Similar items of an item's title and summary or of a text: with a model, the items close in
-/// meaning, ordered by meaning and words together; without one, or for a probe the model could not
-/// place, the items holding half its words. An item that only shares a word or two is not
-/// similar. An item is compared by the vector the index stores of it, so asking for its similar
-/// items embeds nothing; a text is embedded first.
+/// Similar items of an item's title and the start of its summary, or of a text: with a model, the
+/// items close in meaning, ordered by meaning and words together; without one, or for a probe the
+/// model could not place, the items holding half its words. An item that only shares a word or two
+/// is not similar. An item is compared by the vector the index stores of it, so asking for its
+/// similar items embeds nothing; a text is embedded first.
 pub struct StoredSimilarity {
     store: Arc<dyn Store>,
     meaning: Meaning,

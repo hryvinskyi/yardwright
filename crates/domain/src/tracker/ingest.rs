@@ -14,7 +14,7 @@ use crate::tracker::IssueNumber;
 /// The most characters of a title an item made from an issue keeps.
 const LONGEST_TITLE: usize = 200;
 
-/// The line that ends a note cut from a longer comment.
+/// The line that ends a text cut from a longer one of the tracker.
 const CUT_CLOSING: &str = "\n\n… The full text is on the issue.";
 
 /// The title of the item made from issue `number` titled `title`: its first 200 characters on
@@ -28,35 +28,34 @@ pub fn issue_title(title: &str, number: IssueNumber) -> Title {
     Title::parse(&cut).unwrap_or_else(|_| Title::of_issue(number.get()))
 }
 
-/// The summary of the item made from an issue whose body is `body`: its first 600 characters,
-/// `\r\n` folded to a line break and every other control character but a line break removed.
+/// The summary of the item made from an issue whose body is `body`, as [`within`] makes it fit a
+/// summary. Empty for an issue with no text.
 pub fn issue_summary(body: &str) -> Summary {
-    let cleaned = cleaned(body, &['\n']);
-    let cut: String = cleaned.trim().chars().take(Summary::LONGEST).collect();
-    Summary::parse(&cut).unwrap_or_default()
+    Summary::parse(&within(body, Summary::LONGEST)).unwrap_or_default()
 }
 
-/// The note made from a comment whose text is `body`, `\r\n` folded to a line break and every
-/// control character but a line break and a tab removed: the whole text when it fits a note,
-/// else its start and a closing line saying the full text is on the issue. `None` for a comment
-/// with no text.
+/// The note made from a comment whose text is `body`, as [`within`] makes it fit a note. `None` for
+/// a comment with no text.
 pub fn comment_note(body: &str) -> Option<NoteText> {
-    let cleaned = cleaned(body, &['\n', '\t']);
-    let text = cleaned.trim();
-    if text.chars().count() <= NoteText::LONGEST {
-        return NoteText::parse(text).ok();
-    }
-    let room = NoteText::LONGEST - CUT_CLOSING.chars().count();
-    let start: String = text.chars().take(room).collect();
-    NoteText::parse(&format!("{}{CUT_CLOSING}", start.trim_end())).ok()
+    NoteText::parse(&within(body, NoteText::LONGEST)).ok()
 }
 
-/// `text` with `\r\n` folded to `\n` and every control character not in `kept` removed.
-fn cleaned(text: &str, kept: &[char]) -> String {
-    text.replace("\r\n", "\n")
+/// A text of the tracker in at most `longest` characters, `\r\n` folded to a line break and every
+/// control character but a line break and a tab removed: all of it when it fits, else its start and
+/// a closing line saying the full text is on the issue.
+fn within(text: &str, longest: usize) -> String {
+    let cleaned: String = text
+        .replace("\r\n", "\n")
         .chars()
-        .filter(|c| !c.is_control() || kept.contains(c))
-        .collect()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect();
+    let whole = cleaned.trim();
+    if whole.chars().count() <= longest {
+        return whole.to_owned();
+    }
+    let room = longest.saturating_sub(CUT_CLOSING.chars().count());
+    let start: String = whole.chars().take(room).collect();
+    format!("{}{CUT_CLOSING}", start.trim_end())
 }
 
 /// The item an issue whose text is `body`, opened by `author`, is the issue of: the one whose

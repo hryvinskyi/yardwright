@@ -11,6 +11,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use yw_app::fakes::ScriptedVerifier;
+use yw_app::ports::Store;
 use yw_app::tracker_token::TrackerToken;
 use yw_domain::member::Role;
 
@@ -739,6 +740,53 @@ async fn history_comes_newest_first_a_page_at_a_time_by_the_apis_cursor() {
         .await;
     assert_eq!(unreadable.status, StatusCode::OK, "{}", unreadable.text);
     assert_sees(&unreadable, &["→ edit 22"]);
+}
+
+#[tokio::test]
+async fn a_change_of_a_long_summary_is_shown_by_the_starts_of_both_texts_and_stored_whole() {
+    let desk = Desk::new().await;
+    let item = desk.ticket(97, "Refund rounding").await;
+    let path = format!("/v1/items/{item}");
+    let mut answered = Value::Null;
+    for letter in ["b", "a"] {
+        let edited = desk
+            .world
+            .call(
+                Method::PATCH,
+                &path,
+                Some(&desk.alice.token),
+                Some(json!({"summary": letter.repeat(8000), "reason": "rewritten"})),
+            )
+            .await;
+        assert_eq!(edited.status, StatusCode::OK, "{}", edited.body);
+        answered = edited.body;
+    }
+    let change =
+        |before: &str, after: &str| json!([{"field": "summary", "before": before, "after": after}]);
+    let start = |letter: &str| format!("{}…", letter.repeat(600));
+    let starts = change(&start("b"), &start("a"));
+
+    assert_eq!(answered["changes"], starts);
+    assert_eq!(answered["item"]["summary"], "a".repeat(8000));
+    let history = desk
+        .world
+        .get(&desk.alice, &format!("{path}/history?limit=1"))
+        .await;
+    assert_eq!(history.body["events"][0]["payload"]["changes"], starts);
+    let feed = desk.world.get(&desk.alice, "/v1/events").await;
+    let last = feed.body["events"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["payload"]["changes"], starts);
+    let shown = format!("Summary: {} → {}", start("b"), start("a"));
+    assert_sees(&desk.page(item).await, &[&shown]);
+
+    let mut tx = desk.world.store.read().await.unwrap();
+    let project = desk.alice.actor.project;
+    let stored = tx.events_after(project, None, 10_000).await.unwrap();
+    let stored = serde_json::to_value(&stored.last().unwrap().kind).unwrap();
+    assert_eq!(
+        stored["payload"]["changes"],
+        change(&"b".repeat(8000), &"a".repeat(8000))
+    );
 }
 
 /// The address of the link whose text is `text`.

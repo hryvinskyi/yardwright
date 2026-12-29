@@ -127,7 +127,7 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_asks`, `run_words_wait`, `run_words_heard`, `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known) |
+| `409` | `picture_not_named`, `run_note_changed`, `run_review_changed`, `nobody_listens`, `run_setup_unsupported` (the checkout listens with a yw that does not tell how its runs work), `run_profile_unknown`, `run_pipeline_unknown`, `run_order_open`, `run_order_taken`, `run_order_gone`, `run_over`, `run_not_over`, `run_asks`, `run_words_wait`, `run_words_heard`, `run_item_held`, `run_at_work`, `run_item_changed`, `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `parent_cycle`, `link_stays`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `qa_not_accepted` (`status`), `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `note_stays`, `note_edited_meanwhile`, `item_edited_meanwhile`, `too_many_files` (`limit`), `files_full` (`limit`, `used`, in bytes), `file_gone` (`files`), `text_name_taken`, `texts_full` (`limit`), `label_name_taken`, `labels_full` (`limit`), `project_moved` (`moved_to` when the address is known) |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large`, `file_too_large` (`limit`, in bytes) |
 | `415` | `unsupported_media_type` |
@@ -171,7 +171,7 @@ cause of an internal failure and answers `internal`.
 | `POST /v1/items` | any | Create a work item, or return the one a reference or an import key names; a member's local item first answers how it relates to each similar open item. |
 | `GET /v1/search` | any | The items a phrase finds, by their words and, with a model, by their meaning. |
 | `PUT /v1/items` | import | Create and update the items an outside source lists, and their imported dependencies. |
-| `GET /v1/items/{id}` | any | One item, its claim, and its context, cut to 8 KiB. |
+| `GET /v1/items/{id}` | any | One item, its claim, and its context, cut to 8 KiB beside its summary. |
 | `PATCH /v1/items/{id}` | people | Change an item's fields, for a reason. |
 | `POST /v1/items/{id}/move` | people | Move an item in the queue, for a reason. |
 | `POST /v1/items/{id}/holds` | people | Hold an item until something happens; waiting until another item is done records a dependency. |
@@ -725,7 +725,9 @@ optional; an item without a reference is local). It also takes `priority` (0 to 
 the queue), `severity` (`S1` to `S4`), `module`, `environment` and `work_type` (each a name the project's settings list
 under `[lists]`, else `unknown_module`, `unknown_environment` or `unknown_work_type`, whose message names the allowed
 names), `labels` (up to 20 names of the project's [labels](#labels), else `unknown_label`, whose `details.labels` lists
-those there are; an integration that names one is refused with `forbidden`), `summary`, and `import_key` (an admin's key for a scripted import: a second create with the same key answers
+those there are; an integration that names one is refused with `forbidden`), `summary` (up to 8,000 characters, line
+breaks and tabs among them, kept as written but for the space at both ends; else `invalid_request` naming `summary`),
+and `import_key` (an admin's key for a scripted import: a second create with the same key answers
 the item it made; a member who is not an admin is refused with `forbidden`), and `key`, which any member may give
 (see [The key of a sending](#the-key-of-a-sending)). Unknown fields are refused. Answers
 `201 { "item": …, "created": true, "outcome": "created" }`, or `200` with `"created": false`, `"outcome": "existing"` and
@@ -747,7 +749,9 @@ published yet has no `issue`.
 ones, by meaning when the server has a model (a vector close enough, ordered by meaning and words together) and by
 words otherwise (an item holding at least half the title's distinct words of three letters or more). While one of them
 has no entry in `answers`, nothing is created and the answer is `409 similar_items_need_answers`, the message saying
-how many items look alike and `details.similar` listing those not answered, most alike first:
+how many items look alike and `details.similar` listing those not answered, most alike first. Items are compared by
+their titles and the starts of their summaries, and `summary` gives that start: the first 600 characters and `…`, or
+all of a shorter one:
 
 ```json
 { "error": { "code": "similar_items_need_answers", "message": "1 open item looks like this one; …",
@@ -775,8 +779,9 @@ creation with `check_similar: false` and a `reason` (1 to 300 characters, kept o
   "status": "open", "stage": "open", "score": 0.033 }], "meaning": "on", "shrunk": false }
 ```
 
-Any item is searched, open or closed. `meaning` is `on` when the items were matched by meaning as well as by words,
-and `off` when the server has no model, or the model could not place the phrase: words alone matched then. An answer
+Any item is searched, open or closed, by all the words of its summary, and `summary` gives the start of it: the first
+600 characters and `…`, or all of a shorter one. `meaning` is `on` when the items were matched by meaning as well as by
+words, and `off` when the server has no model, or the model could not place the phrase: words alone matched then. An answer
 that would be larger than 16 KiB holds fewer items and says `"shrunk": true`.
 
 `GET /v1/items/{id}` answers the item, its claim (live or stale), and its context:
@@ -836,19 +841,21 @@ finished ones among them, and `holds_back` those this one blocks. A note written
 carries `tracker_author`, their GitHub login, and its `author` is the project's tracker reader; the key is left out
 otherwise. `edited_at` says when the author last changed the note, `reactions` who reacted to it, and `files` which files came
 with it, each as in `files` of the item; each is left out while there is nothing to say. `evidence` holds the first 1,000 bytes of each piece and its whole `size`, oldest first; `notes` are the
-newest first. The answer is cut to 8 KiB: it leaves out the oldest notes first, then the oldest evidence,
-the last footprints, the last files, the last links, the last items it holds back, its last subtasks, the last items it waits for, the
+newest first. The answer is cut to 8 KiB, the text of the summary not counted: it leaves out the oldest notes first,
+then the oldest evidence, the last footprints, the last files, the last links, the last items it holds back, its last subtasks, the last items it waits for, the
 oldest pull requests and the last holds, one at a time until it fits, and each `…_left_out` says how many of its list
-were left out. The item, its claim, its summary, its labels, its `parent` and `qa` are always whole, so an answer in
-which these alone take more than 8 KiB is longer.
+were left out. The summary is always whole, and so are the item, its claim, its labels, its `parent` and `qa`: an answer
+in which these take more than 8 KiB beside the summary is longer.
 
 `PATCH /v1/items/{id}`, body `{ "severity": "S2", "module": "billing", "summary": "…", "reason": "triage" }`, changes the
 fields given: `title`, `priority`, `severity`, `module`, `environment`, `work_type` (each of the last four `null` to
-take the value away), `summary` (an empty one takes it away) and `parent` (the local id of the item this one is part
-of, `null` to take it out of that one). With `only_from_parent`, the local id of the item the caller saw it under,
+take the value away), `summary` (up to 8,000 characters, as at the creation; an empty one takes it away) and `parent`
+(the local id of the item this one is part of, `null` to take it out of that one). With `only_from_parent`, the local id of the item the caller saw it under,
 `parent` changes only while the item is part of that one: otherwise it is left as it is, and the other fields change all
-the same. `add_labels` and `remove_labels`, lists of names, put [labels](#labels) of the project on the item and take
-them off; the others it has stay, so two members who label one item at the same time both keep what they did. A label
+the same. With `only_from_summary`, the summary the caller changed it from (`""` for none), an item that has another by
+now is refused with `item_edited_meanwhile` (`409`), and no field or label changes; one that already has the summary
+asked for is not refused, so the same edit can be sent again. `add_labels` and `remove_labels`, lists of names, put
+[labels](#labels) of the project on the item and take them off; the others it has stay, so two members who label one item at the same time both keep what they did. A label
 that is on it already, or is not, changes nothing. One the project does not have is `unknown_label` in `add_labels`,
 and nothing to do in `remove_labels`. More than 20 labels on an item, or one name in both lists, is `invalid_request`. `reason`, one line of up to 300 characters, is required. A name off the project's lists is refused
 (`unknown_module`, …, naming the allowed names) and nothing changes; an unknown field is refused with `invalid_json`. It
@@ -864,7 +871,8 @@ answers the item's fields and each field that changed:
 ```
 
 The change is one event `item_changed` with the reason and each value before and after; an edit that changes nothing
-records nothing.
+records nothing. In `changes`, here and in the event, a summary is given by its start, the first 600 characters and `…`,
+or all of a shorter one; `item.summary` is whole.
 
 **Subtasks.** An item is part of one other at most, and that one may itself be part of another. An item cannot be part
 of itself (`own_parent`, `422`) or of an item that is part of it, directly or through others (`parent_cycle`, `409`).
@@ -3010,7 +3018,7 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `message_posted` | `thread`, `message`, `author` (`null` for yw) |
 | `settings_changed` | `by` |
 | `item_updated` | `item`, `by`, `from_tracker` (`true` when yw read the change in the tracker with the token of `by`, who did not make it; absent otherwise, and from an event stored before 0.8.0) |
-| `item_changed` | `item`, `by`, `reason`, `changes` (each changed field as `{ "field", "before", "after" }`, in the order title, priority, severity, module, environment, work type, summary, parent, labels, areas hint; a parent is written `#40`, labels by their names with commas between them) |
+| `item_changed` | `item`, `by`, `reason`, `changes` (each changed field as `{ "field", "before", "after" }`, in the order title, priority, severity, module, environment, work type, summary, parent, labels, areas hint; a parent is written `#40`, labels by their names with commas between them, a summary by its first 600 characters and `…`, or all of a shorter one) |
 | `item_moved` | `item`, `by`, `reason`, `before`, `after` (the item's place in the queue, as the rank strings of `GET /v1/items`) |
 | `hold_set` | `item`, `hold`, `kind` (`{ "kind": "needs_person" }`, `{ "kind": "until_item", … }` or `{ "kind": "until_commit", … }`), `text`, `by`. A `hold_set` for a hold id already set means that hold now waits for the new `kind`: when an item is linked as `same` and dropped into an older one, each hold that waited for it moves to the older item this way, unless it would wait for the older item itself, repeat another hold, or wait for a point the older item already reached, when it is lifted with cause `item_dropped` instead |
 | `hold_lifted` | `item`, `hold`, `by` (`null` when a fact met the hold), `reason`, tagged by `cause`: `{ "cause": "member", "reason": "…" }`, or, when the thing the hold waited for happened, `{ "cause": "item_completed", "item" }`, `{ "cause": "pr_merged", "item", "pr" }`, `{ "cause": "item_dropped", "item" }` or `{ "cause": "deployed", "repo", "environment", "commit" }` |

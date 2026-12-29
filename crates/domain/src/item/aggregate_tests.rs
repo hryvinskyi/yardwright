@@ -107,7 +107,7 @@ fn a_change_of_what_an_item_is_part_of_names_both_items_as_people_write_them() {
             parent: Some(edit),
             ..ItemChanges::default()
         };
-        let events = item.edit(changes, ALICE, reason("split up"), at(5));
+        let events = item.edit(changes, ALICE, reason("split up")).unwrap();
         let fields = events.into_iter().flat_map(|event| match event {
             EventKind::ItemChanged(changed) => changed.changes,
             other => panic!("not a change of its fields: {other:?}"),
@@ -153,7 +153,7 @@ fn an_edit_records_each_changed_field_with_its_old_and_new_value_in_one_change()
         module: Some(FieldEdit::Set(ModuleName::parse("search", &lists).unwrap())),
         ..ItemChanges::default()
     };
-    item.edit(first, ALICE, reason("first triage"), at(5));
+    item.edit(first, ALICE, reason("first triage")).unwrap();
 
     let labels: BTreeSet<LabelName> = ["ui", "needs design"]
         .map(|name| LabelName::parse(name).unwrap())
@@ -168,7 +168,9 @@ fn an_edit_records_each_changed_field_with_its_old_and_new_value_in_one_change()
         priority: Some(Priority::default()),
         ..ItemChanges::default()
     };
-    let events = item.edit(changes, BOB, reason("seen in production"), at(10));
+    let events = item
+        .edit(changes, BOB, reason("seen in production"))
+        .unwrap();
 
     assert_eq!(
         events,
@@ -212,6 +214,59 @@ fn an_edit_records_each_changed_field_with_its_old_and_new_value_in_one_change()
 }
 
 #[test]
+fn a_change_is_shown_with_the_starts_of_a_summary_and_any_other_field_whole() {
+    let change = |field, text: &str| FieldChange {
+        field,
+        before: Some(text.to_owned()),
+        after: Some(text.to_owned()),
+    };
+    let long = "s".repeat(601);
+    let start = Summary::start_of(&long).into_owned();
+    assert_eq!(
+        change(ItemField::Summary, &long).shown(),
+        change(ItemField::Summary, &start)
+    );
+    let labels = change(ItemField::Labels, &long);
+    assert_eq!(labels.clone().shown(), labels);
+}
+
+#[test]
+fn an_edit_made_from_a_summary_the_item_no_longer_has_is_refused_whole() {
+    let said = |text: &str| Summary::parse(text).unwrap();
+    let edit = |has: &str, from: Option<&str>, to: &str| {
+        let mut state = item(1, ItemStatus::Open).into_state();
+        state.summary = said(has);
+        let mut item = Item::restore(state).unwrap();
+        let before = item.clone();
+        let changes = ItemChanges {
+            title: Some(Title::parse("Rounding of refunds").unwrap()),
+            summary: Some(said(to)),
+            only_from_summary: from.map(said),
+            ..ItemChanges::default()
+        };
+        let edited = item.edit(changes, BOB, reason("clearer"));
+        assert_eq!(edited.is_err(), item == before, "refused, nothing changes");
+        edited.map(|_| item.state().summary.to_string())
+    };
+    let meanwhile = Err(ItemError::SummaryEditedMeanwhile);
+    let rows = [
+        ("Half up.", Some(" Half up.\n"), Ok("Half even.")),
+        ("Half down.", Some("Half up."), meanwhile.clone()),
+        ("Half down.", Some(""), meanwhile),
+        ("", Some(""), Ok("Half even.")),
+        ("Half even.", Some("Half up."), Ok("Half even.")),
+        ("Half down.", None, Ok("Half even.")),
+    ];
+    for (has, from, expected) in rows {
+        assert_eq!(
+            edit(has, from, "Half even."),
+            expected.map(ToOwned::to_owned),
+            "{has:?} from {from:?}"
+        );
+    }
+}
+
+#[test]
 fn clearing_a_field_records_its_old_value_and_none() {
     let mut item = item(1, ItemStatus::Open);
     item.edit(
@@ -221,17 +276,18 @@ fn clearing_a_field_records_its_old_value_and_none() {
         },
         ALICE,
         reason("outage"),
-        at(1),
-    );
-    let events = item.edit(
-        ItemChanges {
-            severity: Some(FieldEdit::Clear),
-            ..ItemChanges::default()
-        },
-        ALICE,
-        reason("not an outage after all"),
-        at(2),
-    );
+    )
+    .unwrap();
+    let events = item
+        .edit(
+            ItemChanges {
+                severity: Some(FieldEdit::Clear),
+                ..ItemChanges::default()
+            },
+            ALICE,
+            reason("not an outage after all"),
+        )
+        .unwrap();
     let EventKind::ItemChanged(changed) = &events[0] else {
         panic!("{events:?}")
     };
@@ -250,17 +306,18 @@ fn clearing_a_field_records_its_old_value_and_none() {
 fn an_edit_that_changes_nothing_records_nothing() {
     let mut item = item(1, ItemStatus::Open);
     let before = item.clone();
-    let events = item.edit(
-        ItemChanges {
-            title: Some(Title::parse("Rounding in invoices").unwrap()),
-            summary: Some(Summary::parse("").unwrap()),
-            severity: Some(FieldEdit::Clear),
-            ..ItemChanges::default()
-        },
-        ALICE,
-        reason("same again"),
-        at(1),
-    );
+    let events = item
+        .edit(
+            ItemChanges {
+                title: Some(Title::parse("Rounding in invoices").unwrap()),
+                summary: Some(Summary::parse("").unwrap()),
+                severity: Some(FieldEdit::Clear),
+                ..ItemChanges::default()
+            },
+            ALICE,
+            reason("same again"),
+        )
+        .unwrap();
     assert!(events.is_empty());
     assert_eq!(item, before);
 }

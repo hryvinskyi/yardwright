@@ -553,9 +553,9 @@ it needs. What it reads, in this order, each repository in turn:
   item, when it was opened under the GitHub login of a token a member of the project stores, in the repository that
   item's issue is opened in; the same marker in an issue anyone else opened, or in another repository, counts for
   nothing. Any other new open issue becomes an item with `source` `tracker`: its title is
-  the issue's first 200 characters on one line, its summary the first 600 characters of the body, and nothing checks
-  it against similar items. The item is created by the member whose GitHub login opened the issue, or, opened by
-  someone who is no member, by the reader, keeping that login as `tracker_author`. A pull request in the listing is
+  the issue's first 200 characters on one line, its summary the body, and nothing checks it against similar items. A body
+  over 8,000 characters is cut and ends saying the full text is on the issue. The item is created by the member whose
+  GitHub login opened the issue, or, opened by someone who is no member, by the reader, keeping that login as `tracker_author`. A pull request in the listing is
   passed over.
 - **Comments** made since the last pass, each once: it becomes a note by the member whose GitHub login it was written
   under, or, written by someone who is no member, a note by the reader that keeps that login. A comment over 2,000
