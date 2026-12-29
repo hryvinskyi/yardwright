@@ -103,6 +103,10 @@ fn preflight_and_doctor_read_the_same_run_policy_without_launching_or_connecting
             .and_then(|(_, rest)| rest.lines().nth(1));
         assert_eq!(agent, Some(&*format!("        {why}")), "{printed}");
     }
+    let refused = output(&["run", "1", "--profile", "apart"], true);
+    assert!(!refused.status.success());
+    let refused = text(&refused.stderr);
+    assert!(refused.contains(why), "{refused}");
     assert_eq!(
         preflight["profiles"]["reviewer"]["hooks"]["status"],
         "live_only"

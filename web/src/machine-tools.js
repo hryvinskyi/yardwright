@@ -64,8 +64,9 @@ const FAULTS = Object.freeze(/** @type {const} */ ([
 const WHYS = Object.freeze(/** @type {const} */ (['holds_variable', 'holds_server', 'led_by_an_older_yw']));
 
 /**
- * Why a run would not end as it should after a change: it holds a variable that the change takes away, or sends a
- * header to a tool server whose address or headers it takes away, or an older yw leads it.
+ * Why a run would not end as it should after a change: it holds a variable that the change takes away, or empties while
+ * a header is sent with it; it sends a header to a tool server whose address or headers the change takes away; or an
+ * older yw leads it.
  * @typedef {(typeof WHYS)[number]} WhyInTheWay
  */
 

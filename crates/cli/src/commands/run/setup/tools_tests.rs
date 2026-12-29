@@ -103,7 +103,7 @@ fn the_terminal_is_told_which_parts_changed_and_the_name_and_the_value_of_nothin
     assert!(news.starts_with(parts), "{news}");
     assert!(news.contains("in the way of r-1: "), "{news}");
     assert!(
-        news.contains("once the variable or the server is back"),
+        news.contains("once the server is back, or the variable, with a value where"),
         "{news}"
     );
 

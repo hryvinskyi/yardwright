@@ -28,8 +28,8 @@ const OBSTACLES = obstaclesOf({
 /** What is said of the runs in the way of a change. @type {Readonly<Record<import('./machine-tools.js').WhyInTheWay, import('./machine-sealed-view.js').WhyInTheWay>>} */
 const IN_THE_WAY = Object.freeze({
   holds_variable: {
-    which: 'An agent of these runs has a variable that this change takes away:',
-    becomes: 'A run at work ends and publishes as ever. One that was interrupted or waits for a person does not go on until the name of the variable is back in the file.',
+    which: 'An agent of these runs has a variable that this change takes away, or empties while a header is sent with it:',
+    becomes: 'A run at work ends and publishes as ever. One that was interrupted or waits for a person does not go on until the variable is back in the file, with a value where a header is sent with it.',
   },
   holds_server: {
     which: 'An agent of these runs sends a header to a tool server that this change removes, or gives another address or other headers:',

@@ -729,9 +729,10 @@ reasoning_effort = "xhigh"
 
 `yw run preflight` lists the profiles and says which of them no run can work with, and why. Choose one with
 `yw run 12 --profile thorough`, or on the Kanban screen under *Which agents*. A run keeps its agents when it is resumed,
-also when you changed or deleted the profile meanwhile. Two things it needs from the file each time: the values of the
-variables that `environment` gave its agents, and the address of each tool server that is sent a header. When one of them
-is gone, the run does not go on until you [put it back](docs/operations.md#a-run-that-already-began).
+also when you changed or deleted the profile meanwhile. Two things have to stay in the file: the variables that
+`environment` gave its agents, and the address and the headers of each tool server that is sent a header. When one of
+them is gone or changed, the run does not go on until you
+[put it back](docs/operations.md#a-run-that-already-began). A variable can have another value.
 
 ### Give a run another order of steps
 

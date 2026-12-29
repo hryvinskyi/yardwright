@@ -68,7 +68,7 @@ function Headers({ filling, server: { key, headers } }) {
 const KINDS = Object.freeze([{ value: 'program', label: 'A program' }, { value: 'address', label: 'An address' }]);
 
 /** What is said of the arguments: a program is started in the tree of its run, and only a path that is all of an argument is made whole. */
-const ARGUMENTS = 'One on each line. A path to a file, such as tools/server.sh, leads to the main checkout. Inside an option, such as --config=tools/x.json, it does not: write the whole path there.';
+const ARGUMENTS = 'One on each line. A path to a file, such as tools/server.sh, leads to the main checkout. Inside an option, such as config=tools/x.json, it does not: write the whole path there.';
 
 /** What says how a server of a kind is reached. @type {Readonly<Record<Kind, (props: { filling: Filling, server: TypedServer, type: (words: { command?: string, arguments?: string, url?: string }) => void }) => Children>>} */
 const REACHED = Object.freeze({

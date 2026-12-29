@@ -15,7 +15,7 @@ use yw_domain::run::pipeline::{MachinePipelines, PipelineName};
 use yw_run::{AgentKind, AgentProfile};
 use yw_run_local::{Programs, RunFile, RunSettings};
 
-use super::super::agents::{Unusable, environments, isolation, selected};
+use super::super::agents::{Unusable, begins_by, isolation};
 use super::super::order::SAID_THERE;
 use super::super::pipelines::Offer;
 use super::super::settings::{NO_SETTINGS, able_git, needs_merges, pipelines, run_file};
@@ -199,9 +199,7 @@ impl Crews {
         reviewed: bool,
         ctx: &Context,
     ) -> Result<Programs<'static>, String> {
-        environments(file, settings, reviewed, ctx).map_err(|why| why.told())?;
-        let programs = selected(settings, reviewed, &|name| ctx.var(name));
-        let programs = programs.map_err(|why| why.told())?;
+        let programs = begins_by(file, settings, reviewed, ctx).map_err(|why| why.told())?;
         for program in [programs.implementer, programs.reviewer] {
             let ctx = ctx.clone();
             let look = move || {

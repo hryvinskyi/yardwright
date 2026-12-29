@@ -114,8 +114,7 @@ impl Proofs {
         reviewed: bool,
         ctx: &Context,
     ) -> Result<(), Unusable> {
-        environments(file, settings, reviewed, ctx)?;
-        let programs = selected(settings, reviewed, &|name| ctx.var(name))?;
+        let programs = begins_by(file, settings, reviewed, ctx)?;
         self.kept_apart(programs.implementer, ctx)?;
         self.kept_apart(programs.reviewer, ctx)
     }
@@ -133,6 +132,23 @@ impl Proofs {
             }),
         }
     }
+}
+
+/// The installed programs of a run that begins by `file` with `settings`, `reviewed` or not. Each takes
+/// its options, and has something for all that is given by them: what a program does not take at all is
+/// told first.
+///
+/// # Errors
+/// [`Unusable`] for the first thing in the way.
+pub(super) fn begins_by(
+    file: &RunFile,
+    settings: &RunSettings,
+    reviewed: bool,
+    ctx: &Context,
+) -> Result<Programs<'static>, Unusable> {
+    let programs = selected(settings, reviewed, &|name| ctx.var(name))?;
+    environments(file, settings, reviewed, ctx)?;
+    Ok(programs)
 }
 
 /// What the variables hold by `file` that a run by `settings`, `reviewed` or not, gives its agents.

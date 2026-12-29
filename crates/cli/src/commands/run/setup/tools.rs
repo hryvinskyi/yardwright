@@ -17,7 +17,7 @@ use super::made::Made;
 use super::{Setups, Unread};
 
 /// What becomes of the runs in the way of a change of what agents are given.
-const PRICE: &str = "one that is led by a yw which cannot read the file as it is now ends and publishes nothing, with its work on its branch. Any other that is at work goes on with what it began with, and one that was interrupted or waits goes on once the variable or the server is back.";
+const PRICE: &str = "one that is led by a yw which cannot read the file as it is now ends and publishes nothing, with its work on its branch. Any other that is at work goes on with what it began with, and one that was interrupted or waits goes on once the server is back, or the variable, with a value where a header is sent with it.";
 
 /// What agents are given as it was read.
 struct Found {
