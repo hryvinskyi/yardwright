@@ -12,7 +12,7 @@ use yw_run::RunKey;
 use yw_run_local::{ChangeRefused, CommandsFile};
 
 use super::at_work::OpenRuns;
-use super::changing::{Told, Unchanged, Unwritten, price_for};
+use super::changing::{COMPARES, Told, Unchanged, Unwritten, price_for};
 use super::made::Made;
 use super::{Setups, Unread};
 
@@ -159,6 +159,6 @@ fn news(parts: &BTreeSet<CommandsPart>, in_the_way: &BTreeSet<RunKey>) -> String
     format!(
         "What runs execute here was changed from the browser: {}. Every run that starts from now on works so, from this terminal too.{}",
         parts.join(", "),
-        price_for(in_the_way)
+        price_for(in_the_way, COMPARES)
     )
 }

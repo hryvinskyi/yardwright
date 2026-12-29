@@ -26,6 +26,7 @@ mod processes;
 mod programs;
 mod publish;
 mod rounds;
+mod run_rows;
 mod run_text;
 mod settings;
 mod setup;
@@ -33,6 +34,7 @@ mod supervise;
 mod tail;
 mod template;
 mod tool_servers;
+mod tools_file;
 mod trees;
 mod verification;
 mod views;
@@ -64,6 +66,7 @@ pub use settings::{
     ToolsError, ViewCommand, WorktreeMode,
 };
 pub use setup::{Catalogue, MachineProgram, SetupFile};
+pub use tools_file::{ToolsFile, ToolsUnread};
 pub use trees::{
     Closed, CopyError, NotBeside, NotCopied, Remotes, Saved, Standing, TreeError, Trees, Unfit,
     branch_at, remakes_merges,

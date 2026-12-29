@@ -7,12 +7,11 @@
 
 use std::collections::BTreeSet;
 
-use toml_edit::{Array, RawString, Value};
+use toml_edit::{Array, Value};
 
 use yw_settings_text::{opens_blank, part_above};
 
-/// How far in a new row stands where none shows it.
-const INDENT: &str = "    ";
+use super::{INDENT, text};
 
 /// What is written between two rows, or between one and a bracket.
 #[derive(Default)]
@@ -142,7 +141,7 @@ impl Parts {
 pub(super) fn arrange(
     list: &mut Array,
     rows: Vec<(Option<usize>, Value)>,
-    finish: impl Fn(usize, &mut Value) -> Option<()>,
+    mut finish: impl FnMut(usize, &mut Value) -> Option<()>,
 ) -> Option<()> {
     let parts = Parts::of(list);
     let indent = parts.indent();
@@ -202,11 +201,6 @@ pub(super) fn arrange(
         None => parts.closing.beside,
     });
     Some(())
-}
-
-fn text(raw: Option<&RawString>) -> String {
-    let text = raw.and_then(RawString::as_str);
-    text.unwrap_or_default().to_owned()
 }
 
 /// What is written beside a row; nothing where that is blank space alone.

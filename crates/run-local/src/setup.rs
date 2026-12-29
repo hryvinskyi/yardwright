@@ -19,26 +19,26 @@ use yw_domain::run::setup::{
     OfferedProgram, OwnTemplate, RunRole, RunSetup, SetAgent, SetBase, SetProgram, SetupDigest,
     WantedAgent, WantedRole, WantedSetup,
 };
-use yw_domain::run::tools::AgentVariables;
+use yw_domain::run::tools::{AgentPlace, AgentVariables};
 use yw_run::Takes;
 use yw_settings_text::edited;
 
 use crate::run_text::ChangeRefused;
 use crate::settings::{Roles, RunFile, SettingsError};
 use crate::trees::Remotes;
-use works::HandedOn;
+use works::{Crew, HandedOn};
 
 /// The key that says how long an agent may take for a command, among the options of its role.
 const LIMIT: &str = "timeout";
 
 /// The key of the environment variables that an agent is given, among the same options.
-const ENVIRONMENT: &str = "environment";
+pub(crate) const ENVIRONMENT: &str = "environment";
 
 /// The key of the tool servers that an agent is given, among the same options.
-const TOOL_SERVERS: &str = "tool_servers";
+pub(crate) const TOOL_SERVERS: &str = "tool_servers";
 
 /// The key of the options of a role's agent.
-const fn options_of(role: RunRole) -> &'static str {
+pub(crate) const fn options_of(role: RunRole) -> &'static str {
     match role {
         RunRole::Implementer => "implementer_profile",
         RunRole::Reviewer => "reviewer_profile",
@@ -72,6 +72,22 @@ pub struct MachineProgram {
     pub takes: Takes,
     /// Whether it can be started there now.
     pub is_installed: bool,
+}
+
+/// The program that each agent works in which `file` names, by its place, on a machine with this
+/// `catalogue`. One of which nobody can say it has none.
+pub(crate) fn programs_of<'c>(
+    file: &RunFile,
+    catalogue: &'c Catalogue,
+) -> BTreeMap<AgentPlace, &'c MachineProgram> {
+    let setup = reading::setup(file, OwnTemplate::Absent, catalogue);
+    let agents = file.agents().filter_map(|(agent, ..)| {
+        let profile = agent.profile.as_ref();
+        let profile = profile.and_then(|name| setup.profiles.get(name));
+        let program = Crew::as_set(&setup, profile).found(agent.role, catalogue)?;
+        Some((agent.clone(), program))
+    });
+    agents.collect()
 }
 
 /// The setup of a machine with the texts it stands in.

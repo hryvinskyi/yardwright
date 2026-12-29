@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use yw_domain::run::agents::{ProfileName, Profiles};
 use yw_domain::run::setup::{RunRole, TemplateUse};
-use yw_domain::run::tools::{AgentPlace, AgentVariables};
+use yw_domain::run::tools::{AgentPlace, AgentVariables, ToolServer};
 use yw_run::AgentProfile;
 
 use super::choice::Pipelines;
@@ -27,6 +27,7 @@ pub struct RunFile {
     /// Those of every agent of the file, apart from the settings: a run is kept with its settings, and
     /// what a variable holds is written nowhere but in this file.
     environments: BTreeMap<AgentPlace, AgentEnvironment>,
+    tool_servers: Vec<ToolServer>,
     pipelines: Result<Pipelines, SettingsError>,
 }
 
@@ -153,6 +154,7 @@ impl RunFile {
             profiles,
             settings: RunSettings::of(table, implementer, reviewer)?,
             environments,
+            tool_servers: servers,
         })
     }
 
@@ -178,6 +180,30 @@ impl RunFile {
     /// The agents of every profile, as the file gives them.
     pub(crate) const fn roles(&self) -> &BTreeMap<ProfileName, Roles> {
         &self.profiles
+    }
+
+    /// The tool servers that an agent can be given.
+    pub(crate) fn tool_servers(&self) -> &[ToolServer] {
+        &self.tool_servers
+    }
+
+    /// Every agent that the file names, and those of the runs that name no profile, with what each is given
+    /// of variables and of tool servers.
+    pub(crate) fn agents(
+        &self,
+    ) -> impl Iterator<Item = (&AgentPlace, &AgentEnvironment, &[ToolServer])> {
+        self.environments.iter().map(|(place, environment)| {
+            let own = place
+                .profile
+                .as_ref()
+                .and_then(|name| self.profiles.get(name)?.of(place.role));
+            let usual = match place.role {
+                RunRole::Implementer => &self.settings.implementer_profile,
+                RunRole::Reviewer => &self.settings.reviewer_profile,
+            };
+            let options = own.map_or(usual, |role| &role.options);
+            (place, environment, &*options.tool_servers)
+        })
     }
 
     /// What the variables hold of the agent that has `role` in a run with `profile`, as the file says it

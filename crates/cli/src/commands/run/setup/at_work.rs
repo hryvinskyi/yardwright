@@ -6,7 +6,7 @@ use yw_domain::run::commands::UnfinishedRuns;
 use yw_domain::run::setup::{
     FieldRefused, RunSetup, SetupPlace, SetupRefusal, WantedSetup, WorkInTheWay,
 };
-use yw_domain::run::tools::{AgentPlace, AgentVariables, VariablesChange};
+use yw_domain::run::tools::{AgentPlace, AgentVariables, UnfinishedAgents, VariablesChange};
 use yw_run::RunKey;
 use yw_run_local::{CommandsFile, RunSettings, WorktreeMode};
 
@@ -109,6 +109,8 @@ pub(in super::super) struct OpenRuns {
     pub(in super::super) began_with: BTreeMap<RunKey, Option<RunSettings>>,
     /// Those that a process is at which knows neither `copy` nor `clean_up`.
     pub(in super::super) led_by_an_older_yw: BTreeSet<RunKey>,
+    /// How they stand to what agents are given.
+    pub(in super::super) agents: UnfinishedAgents,
 }
 
 impl OpenRuns {

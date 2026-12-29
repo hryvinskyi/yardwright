@@ -69,11 +69,11 @@ impl SealedAsks {
     /// Shows the code on the terminal, and what it is for.
     pub fn show_code(&self) {
         println!(
-            "The commands that runs execute on this machine and the pool of worktrees they work in can be read and changed in the browser with this code: {}",
+            "The commands that runs execute on this machine, what their agents are given and the pool of worktrees they work in can be read and changed in the browser with this code: {}",
             *self.code.grouped()
         );
         println!(
-            "Type it in the web Settings, under My machines, where you change how runs work here. It is good until this listening ends. Whoever has it and your token changes what runs execute here, so give it to nobody."
+            "Type it in the web Settings, under My machines, where you change how runs work here. It is good until this listening ends. Whoever has it and your token changes what runs execute here and reads what their agents are given, passwords too, so give it to nobody."
         );
     }
 

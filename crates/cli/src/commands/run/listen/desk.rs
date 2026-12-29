@@ -27,12 +27,14 @@ mod begin;
 mod orders;
 mod pools;
 mod reports;
+mod said_once;
 mod setups;
 mod tidying;
 
 use begin::begins;
 use orders::Orders;
 use reports::{Due, Reports};
+use said_once::SaidOnce;
 use tidying::Tidying;
 
 /// Where a listener works.
@@ -59,8 +61,10 @@ pub(super) struct Desk {
     attendants: Attendants,
     openers: Openers,
     preparing: Preparing,
-    /// Why the pool cannot be shown, when the terminal said so last.
-    pool_closed: Option<String>,
+    /// Why the pool cannot be shown, as the terminal said it.
+    pool_closed: SaidOnce,
+    /// The same of what agents are given.
+    tools_closed: SaidOnce,
     /// The runs that were over with nobody at them and nothing left to tell of them, which are not
     /// read again.
     over: BTreeSet<RunKey>,
@@ -93,7 +97,8 @@ impl Desk {
             attendants: Attendants::new(place.orders.clone()),
             openers: Openers::new(place.orders.clone()),
             preparing: Preparing::new(lender, prepared),
-            pool_closed: None,
+            pool_closed: SaidOnce::default(),
+            tools_closed: SaidOnce::default(),
             runs,
             at_once,
             orders: Orders::new(place),

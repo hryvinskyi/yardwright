@@ -30,20 +30,6 @@ fn check(name: &str, command: &str) -> Value {
     json!({"checks": [{"was": 0, "name": name, "command": command}]})
 }
 
-fn says(lab: &Lab) -> String {
-    fs::read_to_string(settings(lab)).unwrap()
-}
-
-/// The refusal of a change that these runs are in the way of.
-fn at_work_are(runs: &[(&str, &str)]) -> Value {
-    let mut runs = runs.to_vec();
-    runs.sort_unstable();
-    let runs = runs
-        .iter()
-        .map(|(run, why)| json!({"run": run, "why": why}));
-    json!({"refused": {"runs_at_work": {"runs": runs.collect::<Vec<_>>()}}})
-}
-
 #[test]
 fn a_change_is_made_once_in_the_file_and_the_terminal_names_its_part_and_no_command() {
     let lab = lab(true);

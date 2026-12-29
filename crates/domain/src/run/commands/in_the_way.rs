@@ -17,7 +17,8 @@ pub enum WhyInTheWay {
     /// that was interrupted or waits for a person goes on once they are again what they were, and not
     /// before.
     Compares,
-    /// A `yw` leads it that knows neither `copy` nor `clean_up`, and reads no file that has them.
+    /// A `yw` leads it that does not know a key which the change brings into the file, and reads no file
+    /// that has it.
     LedByAnOlderYw,
     /// It works in a tree of its own, and there is to be a pool, whose worktrees every run has to work in.
     /// Like one that compares, it publishes nothing while there is a pool.

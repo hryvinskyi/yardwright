@@ -34,6 +34,7 @@ mod changing;
 mod commands;
 mod made;
 mod pool;
+mod tools;
 mod turn;
 
 pub(super) use at_work::{AtWork, OpenRuns};
@@ -223,22 +224,27 @@ impl Setups {
         })
     }
 
-    /// The files as they are now.
-    fn found(&self) -> Result<Found, SetupClosed> {
-        let text = self.text()?;
-        let file = RunFile::parse(&text).map_err(|_| SetupClosed::Unusable)?;
+    /// What this machine can work with by the `file`.
+    fn catalogue(&self, file: &RunFile) -> Result<Catalogue, Unread> {
         // What the file says of pipelines can be unfit while the rest of it is not.
         let led = file.pipelines().cloned().unwrap_or_default();
         let named = Offer::of(&self.dirs, &led).named;
         let remotes = self.trees.remotes().map_err(|error| {
             tracing::debug!(%error, "the remotes could not be listed");
-            SetupClosed::Unusable
+            Unread::Unusable
         })?;
-        let catalogue = Catalogue {
+        Ok(Catalogue {
             programs: self.programs.clone(),
             pipelines: MachinePipelines::new(named).unwrap_or_default(),
             remotes,
-        };
+        })
+    }
+
+    /// The files as they are now.
+    fn found(&self) -> Result<Found, SetupClosed> {
+        let text = self.text()?;
+        let file = RunFile::parse(&text).map_err(|_| SetupClosed::Unusable)?;
+        let catalogue = self.catalogue(&file)?;
         let own_template = match read_template(&self.template) {
             Ok(Some(text)) => OwnTemplate::Text(text),
             Ok(None) => OwnTemplate::Absent,
