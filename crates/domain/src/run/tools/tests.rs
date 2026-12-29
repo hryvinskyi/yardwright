@@ -772,3 +772,66 @@ fn a_variable_is_taken_away_all_the_same_when_every_run_that_holds_it_was_named(
     assert_eq!(removed(&runs, &["r-1"]).unwrap_err().all().len(), 2);
     assert_eq!(removed(&runs, &runs), Ok(keys(&runs)));
 }
+
+/// The runs that a change is in the way of, with why each is. The change takes `LOG_LEVEL` from the agent of
+/// `fast` when it is `taking` it, and gives the file its first key of all this when it `begins`.
+fn stopped(taking: bool, begins: bool, despite: &[&str]) -> Result<BTreeSet<RunKey>, RunsInTheWay> {
+    let level = || held(Some("fast"), &["LOG_LEVEL"]);
+    let change = ToolsChange {
+        variables: VariablesChange {
+            before: level(),
+            after: if taking { BTreeMap::new() } else { level() },
+        },
+        has_first_key: begins,
+    };
+    let holding = keys(&["r-1", "r-2"]).into_iter();
+    let runs = UnfinishedAgents {
+        holding: holding.map(|run| (run, level())).collect(),
+        // Nothing written of the last one says what its agents were given.
+        led_by_an_older_yw: keys(&["r-2", "r-3"]),
+    };
+    change.made_despite(&runs, &keys(despite))
+}
+
+#[test]
+fn the_first_key_of_a_file_stands_in_the_way_of_a_run_whose_yw_reads_no_file_with_it() {
+    use WhyInTheWay::{HoldsVariable, LedByAnOlderYw};
+    let why = |taking, begins| match stopped(taking, begins, &[]) {
+        Ok(_) => vec![],
+        Err(runs) => {
+            let runs = runs.all().iter();
+            runs.map(|(run, why)| (run.to_string(), *why)).collect()
+        }
+    };
+    let named = |runs: &[(&str, WhyInTheWay)]| {
+        let runs = runs.iter().map(|(run, why)| ((*run).to_owned(), *why));
+        runs.collect::<Vec<_>>()
+    };
+    for (taking, begins, runs) in [
+        (
+            false,
+            true,
+            &[("r-2", LedByAnOlderYw), ("r-3", LedByAnOlderYw)][..],
+        ),
+        (
+            true,
+            false,
+            &[("r-1", HoldsVariable), ("r-2", HoldsVariable)],
+        ),
+        // It does not read the file at all, so that is what is said of it.
+        (
+            true,
+            true,
+            &[
+                ("r-1", HoldsVariable),
+                ("r-2", LedByAnOlderYw),
+                ("r-3", LedByAnOlderYw),
+            ],
+        ),
+        (false, false, &[]),
+    ] {
+        assert_eq!(why(taking, begins), named(runs), "{taking} {begins}");
+    }
+    let all = ["r-1", "r-2", "r-3"];
+    assert_eq!(stopped(true, true, &all), Ok(keys(&all)));
+}

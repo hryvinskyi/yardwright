@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use yw_client::checkout::Checkout;
+use yw_client::credentials::CredentialKey;
 use yw_client::paths::plain;
 use yw_client::state::WorktreeHoldRecord;
 use yw_client::worktree_pool::{PoolChangeRefused, PoolEdit, PoolFile};
@@ -18,7 +19,7 @@ use yw_domain::worktree::{PoolId, WorktreeName};
 
 use super::Setups;
 use super::at_work::OpenRuns;
-use super::changing::{Told, Unchanged, Unwritten, not_made, not_written, price_for};
+use super::changing::{COMPARES, Told, Unchanged, Unwritten, not_made, not_written, price_for};
 use super::made::Made;
 use crate::commands::worktree::pool::Pool;
 use crate::failure::{Failure, sentence};
@@ -67,6 +68,8 @@ pub(in super::super) struct PoolAsk {
 
 /// What the server said of who holds the worktrees of a pool.
 pub(in super::super) struct ServerSays {
+    /// The project that it was asked as a member of. It knows of the worktrees of no other one.
+    pub(in super::super) of: CredentialKey,
     pub(in super::super) pool: PoolId,
     /// Who holds which, in words, or why that is not known.
     pub(in super::super) holders: Result<BTreeMap<WorktreeName, String>, String>,
@@ -147,6 +150,11 @@ impl Beside {
                 "it was changed while the server was asked who holds its worktrees",
             ));
         };
+        if pool.is_some_and(|pool| pool.project() != says.of) {
+            return Err(not_written(
+                "the checkout names another project now than when this listening began, and the server was asked for that one. End it and start yw run listen again",
+            ));
+        }
         let said = says.holders.as_ref().map_err(|why| {
             not_written(format!(
                 "the server did not say who holds its worktrees: {why}"
@@ -369,7 +377,7 @@ fn news(edit: &PoolEdit, left_in: Option<&str>, in_the_way: &BTreeSet<RunKey>) -
             " The worktrees it had are left in {dir}, with all that is in them."
         ));
     }
-    news.push_str(&price_for(in_the_way));
+    news.push_str(&price_for(in_the_way, COMPARES));
     news
 }
 

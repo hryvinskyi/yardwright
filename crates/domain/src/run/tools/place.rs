@@ -60,7 +60,7 @@ pub enum ToolsField {
 
 impl ToolsField {
     /// The refusal of a field that a row has once, or of all that a row has of it.
-    pub(super) const fn refused(self, why: ToolsFault) -> RowRefused {
+    pub const fn refused(self, why: ToolsFault) -> RowRefused {
         RowRefused {
             field: self,
             item: None,
@@ -69,7 +69,7 @@ impl ToolsField {
     }
 
     /// The refusal of the one at `item` of those that a row has.
-    pub(super) const fn refused_at(self, item: usize, why: ToolsFault) -> RowRefused {
+    pub const fn refused_at(self, item: usize, why: ToolsFault) -> RowRefused {
         RowRefused {
             field: self,
             item: Some(item),

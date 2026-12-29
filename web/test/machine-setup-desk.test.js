@@ -6,7 +6,7 @@ import { setupDesk } from '../src/machine-setup-desk.js';
 import { begunAgent, branchOf, typedWith, withBranch, withProfile } from '../src/machine-setup-form.js';
 import { fileSays } from '../src/machine-setup-words.js';
 import { machine } from './kanban-sample.js';
-import { LISTENER, agent, parsed, setup, standing, stands } from './machine-setup-sample.js';
+import { LISTENER, NOTHING_MORE, agent, parsed, setup, standing, stands } from './machine-setup-sample.js';
 
 /** @typedef {import('../src/kanban-gateway.js').ChangeOutcome} Made */
 /** @typedef {import('../src/kanban-gateway.js').ReadOutcome<import('../src/machine-setup.js').SetupAnswer | null>} Read */
@@ -224,7 +224,7 @@ test('a change that somebody else made too is told as saved, unless what only th
   const reviewed = (/** @type {object} */ over) => ({ ...careful, reviewer: agent({ ...careful.reviewer, ...over }) });
   const before = { implementer: agent({ is_timed: true }), profiles: { careful } };
   const inModel = (/** @type {Typed} */ typed) => typedWith(typed, { implementer: { ...typed.implementer, model: 'model-1' } });
-  const reviewedInModel = (/** @type {Typed} */ typed) => withProfile(typed, 'p1', { reviewer: { program: 'beta', model: 'model-1', effort: 'high', isTimed: true } });
+  const reviewedInModel = (/** @type {Typed} */ typed) => withProfile(typed, 'p1', { reviewer: { program: 'beta', model: 'model-1', effort: 'high', ...NOTHING_MORE, isTimed: true } });
   /** Has the profile name an agent anew. @param {import('../src/machine-setup-form.js').Role} role */
   const naming = (role) => (/** @type {Typed} */ typed) => withProfile(typed, 'p1', { [role]: { ...begunAgent({ was: 'careful' }, role, standing(before).setup), model: 'model-1' } });
   const fromNext = (/** @type {Typed} */ typed) => withBranch(typed, 'next');

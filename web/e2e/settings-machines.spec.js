@@ -2,7 +2,8 @@
 /**
  * Changing how the runs of a machine work, in a real browser against the real server; the machine is
  * played by the calls it makes. A profile is copied, changed and deleted, and the form that starts a run
- * offers what the machine names then. What a pull request looks like is chosen, and is there after a
+ * offers what the machine names then. What an agent is given beside its work is said to stay with it, or to go with its
+ * profile. What a pull request looks like is chosen, and is there after a
  * reload; no template can be chosen for a text that is not told. When the file changed meanwhile, or the
  * machine stopped listening, what was typed stays and the page says what happened. A refused field says
  * why and takes the focus, also in a profile that was folded, and a profile never folds by itself. A change nobody answered is looked after, and one that was made is told as
@@ -46,13 +47,26 @@ test('a profile that was copied, changed and saved is what a run can be started 
   const [item] = await importItems(url, token, [{ ref: 'gh:acme/widgets#42', title: 'Export orders as CSV', priority: 1, areas_hint: ['api:billing'] }]);
   const machine = await setUp(url, token);
   machine.says = { shows_setup: true, agents: { usual: told('Beta'), profiles: { careful: told('Beta') } } };
+  machine.read = { stands: stands(setup({
+    implementer: agent('alpha', { has_variables: true }),
+    profiles: {
+      careful: { implementer: null, reviewer: agent('beta', { effort: 'high', has_variables: true }) },
+      night: { implementer: agent('alpha', { has_variables: true, has_tool_servers: true }), reviewer: null },
+    },
+  })) };
   machine.change = () => {
     machine.says = { shows_setup: true, agents: { usual: told('Beta'), profiles: { quick: told('Alpha') } } };
     return { stands: stands(setup()) };
   };
 
   const form = await openForm(page, yw);
+  const stay = 'Its variables are set in “Agent tools…” and stay.';
+  await expect(role(form, 'Work').first()).toContainText(stay);
   await profile(form, 'careful').locator('summary').click();
+  await expect(role(profile(form, 'careful'), 'Review')).toContainText(stay);
+  await profile(form, 'night').locator('summary').click();
+  await form.getByRole('button', { name: 'Delete night' }).click();
+  await expect(form.getByText('Saving deletes the profile night with the variables and tool servers that “Agent tools…” sets for it.')).toBeVisible();
   await form.getByRole('button', { name: 'Copy careful' }).click();
   const copy = profile(form, 'A new profile');
   await expect(copy.getByRole('textbox', { name: 'Name' })).toBeFocused();
@@ -143,7 +157,7 @@ test('what only the file can change is named beside what was typed, and nothing 
   await review.getByRole('textbox', { name: 'Model' }).fill('beta-2');
   await profile(form, 'careful').locator('summary').click();
   await form.getByRole('button', { name: 'Save' }).click();
-  await expect(form.getByRole('alert')).toContainText('only the file can change it. Look it over, then press Cancel.');
+  await expect(form.getByRole('alert')).toContainText('this form cannot change it. Look it over, then press Cancel.');
   await expect(form.getByText('You typed next as the branch that the work begins from.')).toBeVisible();
   await expect(form.getByText('The file says now: something that only the file can change')).toBeVisible();
   await expect(review.getByText('The file says now: Beta · beta-2 · high, with a time limit, which only the file sets')).toBeVisible();

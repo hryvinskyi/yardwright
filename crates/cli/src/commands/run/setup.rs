@@ -2,6 +2,7 @@
 //! person who asks for it in the browser. A change is made to the text as it stands under a lock that
 //! every `yw` of this machine takes for it.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -15,9 +16,13 @@ use yw_domain::run::setup::{
     FieldRefused, OfferedProgram, OwnTemplate, ProgramId, RunSetup, SetBase, SetPullRequest,
     SetupAnswer, SetupClosed, SetupDigest, SetupPlace, SetupRefusal, StandingSetup, WantedSetup,
 };
+use yw_domain::run::tools::VariablesChange;
 use yw_run::AgentKind;
-use yw_run_local::{Catalogue, ChangeRefused, NotBeside, RunFile, SetupFile, Trees};
+use yw_run_local::{
+    Catalogue, ChangeRefused, MachineProgram, NotBeside, RunFile, SetupFile, Trees,
+};
 
+use super::agents::executable;
 use super::pipelines::{Offer, is_link};
 use super::settings::{path_of_settings, read_template};
 use super::work::runs_root;
@@ -29,6 +34,7 @@ mod changing;
 mod commands;
 mod made;
 mod pool;
+mod tools;
 mod turn;
 
 pub(super) use at_work::{AtWork, OpenRuns};
@@ -44,7 +50,7 @@ pub(super) struct Setups {
     settings: PathBuf,
     template: PathBuf,
     trees: Trees,
-    programs: Vec<OfferedProgram>,
+    programs: Vec<MachineProgram>,
     principal: Principal,
 }
 
@@ -184,6 +190,11 @@ impl Setups {
         self.is_free(file, &next)?;
         self.has_base(file, &next)?;
         runs.go_on(file.setup(), next.setup())?;
+        let variables = VariablesChange {
+            before: file.variables().clone(),
+            after: next.variables().clone(),
+        };
+        runs.keep_variables(&variables, wanted)?;
         let made = found.made.and(key);
         self.write(file, &next, &made)?;
         let news = format!(
@@ -213,22 +224,27 @@ impl Setups {
         })
     }
 
-    /// The files as they are now.
-    fn found(&self) -> Result<Found, SetupClosed> {
-        let text = self.text()?;
-        let file = RunFile::parse(&text).map_err(|_| SetupClosed::Unusable)?;
+    /// What this machine can work with by the `file`.
+    fn catalogue(&self, file: &RunFile) -> Result<Catalogue, Unread> {
         // What the file says of pipelines can be unfit while the rest of it is not.
         let led = file.pipelines().cloned().unwrap_or_default();
         let named = Offer::of(&self.dirs, &led).named;
         let remotes = self.trees.remotes().map_err(|error| {
             tracing::debug!(%error, "the remotes could not be listed");
-            SetupClosed::Unusable
+            Unread::Unusable
         })?;
-        let catalogue = Catalogue {
+        Ok(Catalogue {
             programs: self.programs.clone(),
             pipelines: MachinePipelines::new(named).unwrap_or_default(),
             remotes,
-        };
+        })
+    }
+
+    /// The files as they are now.
+    fn found(&self) -> Result<Found, SetupClosed> {
+        let text = self.text()?;
+        let file = RunFile::parse(&text).map_err(|_| SetupClosed::Unusable)?;
+        let catalogue = self.catalogue(&file)?;
         let own_template = match read_template(&self.template) {
             Ok(Some(text)) => OwnTemplate::Text(text),
             Ok(None) => OwnTemplate::Absent,
@@ -299,14 +315,22 @@ impl Setups {
     }
 }
 
-/// The programs a run can work in here, as the run settings name them.
-fn programs(lookup: &dyn Fn(&str) -> Option<String>) -> Vec<OfferedProgram> {
+/// The programs a run can work in here, as the run settings name them, and which of them are installed.
+fn programs(lookup: &dyn Fn(&str) -> Option<String>) -> Vec<MachineProgram> {
+    let path = lookup("PATH").map(OsString::from);
+    let machine = |id: &str, program: &dyn AgentKind, is_explicit| {
+        Some(MachineProgram {
+            offered: offered(id, program, is_explicit)?,
+            takes: program.takes(),
+            is_installed: executable(path.as_deref(), program.command()),
+        })
+    };
     let explicit = hosts::opted_in(lookup).then_some(&hosts::EXPLICIT_AGENT_PROGRAMS);
     let explicit = explicit.into_iter().flatten();
     let chosen = hosts::AGENT_PROGRAMS.iter();
     let offered = chosen
-        .map(|(id, program)| offered(id, *program, false))
-        .chain(explicit.map(|(id, program)| offered(id, *program, true)));
+        .map(|(id, program)| machine(id, *program, false))
+        .chain(explicit.map(|(id, program)| machine(id, *program, true)));
     offered.flatten().collect()
 }
 
@@ -331,7 +355,7 @@ fn standing(found: Found, runs: &AtWork) -> StandingSetup {
     StandingSetup {
         setup: file.setup().clone(),
         digest: file.digest().clone(),
-        programs: catalogue.programs,
+        programs: catalogue.offered().cloned().collect(),
         pipelines: catalogue.pipelines,
         described: runs.described.clone(),
         made: made.into_keys(),

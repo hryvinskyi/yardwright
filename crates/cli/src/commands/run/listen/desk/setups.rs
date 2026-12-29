@@ -7,10 +7,12 @@ use yw_client::git_dirs::GitDirs;
 use yw_domain::run::commands::{CommandsAnswer, CommandsClosed, CommandsWant};
 use yw_domain::run::machine_ask::{MachineAnswer, MachineAsk};
 use yw_domain::run::setup::{SealedText, SetupAnswer, SetupClosed, SetupWant};
+use yw_domain::run::tools::{AgentVariables, ToolsAnswer, ToolsClosed, ToolsWant};
 use yw_run::RunKey;
 
 use super::super::super::journal::record::Record;
 use super::super::super::setup::{AtWork, OpenRuns, Setups, Told};
+use super::super::super::work::is_reviewed;
 use super::super::decide::{Here, Standing};
 use super::super::runs::{Runs, standing, written};
 use super::super::sealed_asks::{Opened, SealedAsks};
@@ -93,7 +95,13 @@ impl Desk {
                 };
                 told.map(MachineAnswer::Pool)
             }
-            Some(MachineAsk::Tools(_)) | None => MachineAnswer::NotUnderstood.into(),
+            Some(MachineAsk::Tools(want)) => {
+                let Some(told) = self.tools(want, here, ctx).await else {
+                    return None.into();
+                };
+                told.map(MachineAnswer::Tools)
+            }
+            None => MachineAnswer::NotUnderstood.into(),
         };
         told.map(|answer| asks.answer(number, &answer).map(SetupAnswer::Sealed))
     }
@@ -125,6 +133,43 @@ impl Desk {
                 self.with_setups(here, ctx, closed, change).await
             }
         }
+    }
+
+    /// Tells what agents are given here, or has them be given something else from now on; `None` when
+    /// nothing can be said now.
+    async fn tools(
+        &mut self,
+        want: ToolsWant,
+        here: &Here,
+        ctx: &Context,
+    ) -> Option<Told<ToolsAnswer>> {
+        let closed = ToolsAnswer::Closed(ToolsClosed::NoFile).into();
+        let Told { answer, news } = match want {
+            ToolsWant::Read { .. } => {
+                let read = |setups: &Setups, _: &ProjectRuns| setups.tools();
+                self.with_setups(here, ctx, closed, read).await?
+            }
+            ToolsWant::Change {
+                key,
+                seen,
+                wanted,
+                despite,
+            } => {
+                let change = move |setups: &Setups, runs: &ProjectRuns| {
+                    let runs = || runs.unfinished(setups.dirs());
+                    setups.change_tools(&key, &seen, &wanted, &despite, runs)
+                };
+                self.with_setups(here, ctx, closed, change).await?
+            }
+        };
+        let is_closed = match &answer {
+            ToolsAnswer::Closed(ToolsClosed::Unusable) => true,
+            ToolsAnswer::Closed(ToolsClosed::NoFile)
+            | ToolsAnswer::Stands(_)
+            | ToolsAnswer::Refused(_) => false,
+        };
+        let news = self.tools_closed.unless_said(is_closed, news);
+        Some(Told { answer, news })
     }
 
     /// What `tell` makes of how runs work here and of the runs there are, or that it is `closed` where
@@ -181,6 +226,9 @@ impl ProjectRuns {
             if is_driven && !record.keeps_its_own {
                 found.led_by_an_older_yw.insert(run.clone());
             }
+            if let Some(variables) = held(&record) {
+                found.holding.insert(run.clone(), variables);
+            }
             if !record.is_described() {
                 continue;
             }
@@ -193,18 +241,31 @@ impl ProjectRuns {
         found
     }
 
-    /// Those that a change of what runs execute concerns.
+    /// Those that a change of what runs execute, or of what their agents are given, concerns.
     pub(super) fn unfinished(&self, dirs: &GitDirs) -> OpenRuns {
         let mut found = OpenRuns::default();
         for (run, record) in self.open(dirs) {
-            if self.is_driven(&run) && !record.knows_copy_and_clean_up {
+            let is_driven = self.is_driven(&run);
+            if is_driven && !record.knows_copy_and_clean_up {
                 found.led_by_an_older_yw.insert(run.clone());
+            }
+            if is_driven && !record.knows_environment_and_tool_servers {
+                found.agents.led_by_an_older_yw.insert(run.clone());
+            }
+            if let Some(variables) = held(&record) {
+                found.agents.holding.insert(run.clone(), variables);
             }
             let settings = record.policy.map(|policy| policy.settings);
             found.began_with.insert(run, settings);
         }
         found
     }
+}
+
+/// The variables that the agents of a run began with; `None` where nothing written of it says that.
+fn held(record: &Record) -> Option<AgentVariables> {
+    let policy = record.policy.as_ref()?;
+    Some(policy.settings.variables(is_reviewed(record)))
 }
 
 #[cfg(test)]
@@ -237,14 +298,16 @@ mod tests {
                 known,
                 driven: BTreeSet::new(),
             };
-            let open = project.unfinished(&dirs).led_by_an_older_yw;
-            (project.at_work(&dirs).led_by_an_older_yw, open)
+            let open = project.unfinished(&dirs);
+            [
+                project.at_work(&dirs).led_by_an_older_yw,
+                open.led_by_an_older_yw,
+                open.agents.led_by_an_older_yw,
+            ]
         };
         let new = BTreeSet::from([run]);
-        assert_eq!(
-            led_by_an_older_yw(BTreeSet::new()),
-            (new.clone(), new.clone())
-        );
-        assert_eq!(led_by_an_older_yw(new), Default::default());
+        let in_every_way = [new.clone(), new.clone(), new.clone()];
+        assert_eq!(led_by_an_older_yw(BTreeSet::new()), in_every_way);
+        assert_eq!(led_by_an_older_yw(new), <[BTreeSet<_>; 3]>::default());
     }
 }

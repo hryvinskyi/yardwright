@@ -183,6 +183,12 @@ pub struct SetAgent {
     /// Whether the file bounds the time of its commands, which is changed there alone.
     #[serde(default)]
     pub is_timed: bool,
+    /// Whether the file gives it environment variables. Neither their names nor what they hold is told.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_variables: bool,
+    /// Whether the file gives it tool servers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_tool_servers: bool,
 }
 
 /// The agents of a profile; `None` for a role that it leaves as it is without the profile.

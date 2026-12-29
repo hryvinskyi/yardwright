@@ -18,8 +18,8 @@ use time::Duration;
 
 use yw_domain::run::agents::{ProfileName, Profiles};
 use yw_domain::run::copied::{CopiedPaths, CopiedPathsError};
-use yw_domain::run::setup::{BranchPrefix, BranchPrefixError, TemplateText, TemplateUse};
-use yw_domain::run::tools::{AgentPlace, ToolServer};
+use yw_domain::run::setup::{BranchPrefix, BranchPrefixError, RunRole, TemplateText, TemplateUse};
+use yw_domain::run::tools::{AgentPlace, AgentVariables, ToolServer};
 use yw_domain::run::view::{ViewName, ViewNameError};
 use yw_domain::settings::parse_duration;
 use yw_run::{AgentProfile, Limits, LimitsError, Money, ProfileError, StepCommand};
@@ -404,6 +404,19 @@ impl RunSettings {
     /// want them in its commits.
     pub fn referred<'a>(&self, issues: &'a [u64]) -> &'a [u64] {
         if self.refs { issues } else { &[] }
+    }
+
+    /// The variables that the agents of a run by these settings began with, under the profile of the run.
+    /// The reviewer has none in a run that is not `reviewed`.
+    pub fn variables(&self, reviewed: bool) -> AgentVariables {
+        let reviewer = reviewed.then_some((RunRole::Reviewer, &self.reviewer_profile));
+        std::iter::once((RunRole::Implementer, &self.implementer_profile))
+            .chain(reviewer)
+            .map(|(role, options)| {
+                let profile = self.profile.clone();
+                (AgentPlace { profile, role }, options.environment.clone())
+            })
+            .collect()
     }
 
     /// The settings every run gets that names no profile, with the options of its two agents. Without

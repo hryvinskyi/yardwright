@@ -8,6 +8,7 @@ use yw_client::ClientOptions;
 use yw_domain::item::SendingKey;
 use yw_domain::run::commands::{CommandsAnswer, CommandsRefusal};
 use yw_domain::run::setup::{SetupAnswer, SetupRefusal};
+use yw_domain::run::tools::{ToolsAnswer, ToolsRefusal, UnfinishedAgents};
 use yw_run::RunKey;
 
 use super::super::{AtWork, OpenRuns, Setups};
@@ -82,5 +83,29 @@ fn the_runs_in_the_way_of_a_change_are_looked_for_once_no_run_can_begin_any_more
     };
     assert_eq!(runs.all().keys().collect::<Vec<_>>(), [&run]);
     assert!(looked.take(), "the commands");
+
+    let ToolsAnswer::Stands(standing) = setups.tools().answer else {
+        panic!("what agents are given cannot be read");
+    };
+    let server = json!({"program": {"command": "./bin/tracker-tools", "arguments": []}});
+    let wanted = json!({
+        "servers": [{"was": null, "name": "tracker", "is": server}], "agents": [],
+    });
+    let wanted = serde_json::from_value(wanted).unwrap();
+    let told = setups.change_tools(&key, &standing.digest, &wanted, &despite, || {
+        looked.set(is_taken(&settings));
+        OpenRuns {
+            agents: UnfinishedAgents {
+                led_by_an_older_yw: BTreeSet::from([run.clone()]),
+                ..UnfinishedAgents::default()
+            },
+            ..OpenRuns::default()
+        }
+    });
+    let ToolsAnswer::Refused(ToolsRefusal::RunsAtWork(runs)) = told.answer else {
+        panic!("{:?}", told.answer);
+    };
+    assert_eq!(runs.all().keys().collect::<Vec<_>>(), [&run]);
+    assert!(looked.take(), "what agents are given");
     assert_eq!(fs::read_to_string(&settings).unwrap(), says);
 }

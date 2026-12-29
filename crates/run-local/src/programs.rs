@@ -127,22 +127,32 @@ pub fn choose_explicit<'a>(
     };
     let implementer = match implementer {
         Some(name) => named(name)?,
-        None => present()
-            .next()
+        None => unnamed(present(), |_| false)
             .ok_or_else(|| ProgramError::NoneInstalled { known: names() })?,
     };
     let reviewer = match reviewer {
         Some(name) => named(name)?,
-        None => present()
-            .find(|program| program.command() != implementer.command())
-            .or_else(|| present().next())
-            .ok_or_else(|| ProgramError::NoneInstalled { known: names() })?,
+        None => unnamed(present(), |program| {
+            program.command() == implementer.command()
+        })
+        .ok_or_else(|| ProgramError::NoneInstalled { known: names() })?,
     };
     Ok(Programs {
         implementer,
         reviewer,
         isolations: BTreeMap::new(),
     })
+}
+
+/// The program of a role that names none: the first of those `installed` that is not `taken` by the
+/// implementer, or the first again where it is the only one. Nothing is taken when the implementer itself
+/// is looked for.
+pub(crate) fn unnamed<P>(
+    mut installed: impl Iterator<Item = P> + Clone,
+    taken: impl Fn(&P) -> bool,
+) -> Option<P> {
+    let other = installed.clone().find(|program| !taken(program));
+    other.or_else(|| installed.next())
 }
 
 /// Whether `command` is a file in one of the directories of `path`.

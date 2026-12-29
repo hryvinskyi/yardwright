@@ -146,7 +146,7 @@ impl AgentEnvironment {
     }
 
     /// The names of the variables.
-    pub(super) fn names(&self) -> impl Iterator<Item = &AgentVariable> {
+    pub(crate) fn names(&self) -> impl Iterator<Item = &AgentVariable> {
         self.0.keys()
     }
 
@@ -170,6 +170,12 @@ impl AgentEnvironment {
     /// What the `variable` holds; `None` when the agent is not given it.
     pub fn value(&self, variable: &AgentVariable) -> Option<&VariableValue> {
         self.0.get(variable)
+    }
+}
+
+impl FromIterator<(AgentVariable, VariableValue)> for AgentEnvironment {
+    fn from_iter<I: IntoIterator<Item = (AgentVariable, VariableValue)>>(variables: I) -> Self {
+        Self(variables.into_iter().collect())
     }
 }
 

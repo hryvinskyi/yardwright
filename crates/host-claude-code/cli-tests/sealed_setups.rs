@@ -1,5 +1,5 @@
-//! The commands that runs execute on a machine, asked for by a page that seals with the code of its
-//! terminal.
+//! What runs execute on a machine and what their agents are given, asked for by a page that seals with
+//! the code of its terminal.
 
 use ring::rand::SystemRandom;
 
@@ -19,6 +19,8 @@ use super::*;
 mod sealed_changes;
 #[path = "sealed_pools.rs"]
 mod sealed_pools;
+#[path = "sealed_tools.rs"]
+mod sealed_tools;
 
 /// A command that nothing else says.
 const COMMAND: &str = "./scripts/check --ledger blue-heron";
@@ -83,6 +85,20 @@ impl<'b> Page<'b> {
     fn reads(&self) -> Value {
         self.asks(r#"{"about":"commands","want":"read"}"#)
     }
+}
+
+fn says(lab: &Lab) -> String {
+    fs::read_to_string(settings(lab)).unwrap()
+}
+
+/// The refusal of a change that these runs are in the way of.
+fn at_work_are(runs: &[(&str, &str)]) -> Value {
+    let mut runs = runs.to_vec();
+    runs.sort_unstable();
+    let runs = runs
+        .iter()
+        .map(|(run, why)| json!({"run": run, "why": why}));
+    json!({"refused": {"runs_at_work": {"runs": runs.collect::<Vec<_>>()}}})
 }
 
 #[test]

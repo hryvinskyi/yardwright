@@ -87,6 +87,7 @@ use layout::run_trees;
 pub(super) use layout::runs_root;
 pub(super) use means::{Ready, checkout_here, ready};
 pub(super) use ordered::{go_on_as_ordered, stop_as_ordered};
+pub(super) use policy::is_reviewed;
 pub(super) use questions::answer;
 use questions::{ask, lift_question};
 use rescue::rescue_work;

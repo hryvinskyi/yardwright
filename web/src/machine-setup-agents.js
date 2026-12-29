@@ -6,7 +6,7 @@ import { Group, Notes, PickSpot, TextSpot, idAt, told } from './machine-setup-fi
 import {
   ROLES, begunAgent, effortsOf, inProgram, limitOf, typedWith, withCopyOf, withNewProfile, withProfile, withoutProfile,
 } from './machine-setup-form.js';
-import { UNKNOWN, agentSaid } from './machine-setup-words.js';
+import { UNKNOWN, agentSaid, goneSaid, staySaid, toolsSaid } from './machine-setup-words.js';
 import { isFocusLost } from './focus-lost.js';
 import { h, useLayoutEffect, useRef, useState } from './preact.js';
 
@@ -42,11 +42,12 @@ const LIMITS = Object.freeze({
  *   none: string,
  *   usual?: string,
  *   limit: keyof typeof LIMITS | null,
+ *   tools: string | null,
  *   type: (agent: FileAgent) => void,
- * }} props `none` words an agent that names no program, `usual` is the program it has then, and `limit`
- *   is whose time limit it works by
+ * }} props `none` words an agent that names no program, `usual` is the program it has then, `limit` is
+ *   whose time limit it works by, and `tools` is what is said of its variables and tool servers
  */
-const AgentFields = ({ filling, place, agent, none, usual, limit, type }) => {
+const AgentFields = ({ filling, place, agent, none, usual, limit, tools, type }) => {
   const { programs } = filling.form.standing;
   return [
     h(
@@ -72,6 +73,7 @@ const AgentFields = ({ filling, place, agent, none, usual, limit, type }) => {
       }),
     ),
     limit === null ? null : h('p', { class: 'hint', key: 'timed' }, LIMITS[limit]),
+    tools === null ? null : h('p', { class: 'hint', key: 'tools' }, tools),
     h(Notes, { filling, place, key: 'notes' }),
   ];
 };
@@ -89,6 +91,7 @@ const UsualAgent = ({ filling, role }) => {
       agent: typed[role],
       none: WORDS[role].usual,
       limit: standing.setup[role].isTimed ? 'its' : null,
+      tools: staySaid(standing.setup[role]),
       type: (agent) => type((now) => typedWith(now, { [role]: agent })),
     }),
   );
@@ -99,6 +102,7 @@ const ProfileRole = ({ filling, profile, role }) => {
   const { form: { typed, standing: { setup } }, type } = filling;
   const agent = profile[role];
   const place = `${profile.key}.${role}`;
+  const tools = toolsSaid(profile, role, setup);
   return h(
     'div',
     { class: 'setup__role', role: 'group', 'aria-label': WORDS[role].does },
@@ -118,13 +122,17 @@ const ProfileRole = ({ filling, profile, role }) => {
       }),
       WORDS[role].another,
     ),
-    agent === null ? h(Notes, { filling, place }) : h(AgentFields, {
+    agent === null ? [
+      tools === null ? null : h('p', { class: 'hint', key: 'tools' }, tools),
+      h(Notes, { filling, place, key: 'notes' }),
+    ] : h(AgentFields, {
       filling,
       place,
       agent,
       none: 'The usual one',
       usual: typed[role].program,
       limit: limitOf(profile, role, setup),
+      tools,
       type: (next) => type((now) => withProfile(now, profile.key, { [role]: next })),
     }),
   );
@@ -239,6 +247,7 @@ function ProfileList({ filling }) {
         filling.type((now) => withoutProfile(now, profile.key));
       },
     }))),
+    h('p', { class: 'form-stops', role: 'status' }, goneSaid(typed, setup).join(' ')),
     h(Notes, { filling, place: 'profiles' }),
     h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn btn--small', ref: add, disabled: isFull, onClick: () => begin(withNewProfile(typed, setup)) }, 'Add a profile')),
     isFull ? h('p', { class: 'hint' }, `A machine names ${MOST} at most.`) : null,

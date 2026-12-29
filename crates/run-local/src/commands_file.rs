@@ -3,7 +3,6 @@
 //! writes a file.
 
 mod editing;
-mod lists;
 #[cfg(test)]
 mod tests;
 

@@ -10,7 +10,8 @@ use yw_domain::run::setup::{
     SetBase, SetProgram, SetupPlace, TemplateUse, WantedAgent, WantedRole, WantedSetup,
 };
 
-use super::{Catalogue, branch_of, is_agent, reading};
+use super::works::{Crew, Works, WorksIn, made_of, own, usual, wanted_of};
+use super::{Catalogue, MachineProgram, branch_of, is_agent, reading};
 
 /// The base the file is to name, when it is to name another.
 ///
@@ -22,6 +23,7 @@ pub(super) fn check(
     catalogue: &Catalogue,
 ) -> Result<Option<String>, FieldRefused> {
     agents(setup, wanted, catalogue)?;
+    given(setup, wanted, catalogue)?;
     let other = |pipeline: &&PipelineName| setup.pipeline.as_ref() != Some(*pipeline);
     if let Some(pipeline) = wanted.pipeline.as_ref().filter(other)
         && !is_offered(pipeline, catalogue)
@@ -94,76 +96,6 @@ fn template(setup: &RunSetup, wanted: &WantedSetup) -> Result<(), FieldRefused> 
     }
 }
 
-/// Which program an agent works in.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum WorksIn<'a> {
-    /// One that the machine chooses.
-    Any,
-    /// This one.
-    Named(&'a ProgramId),
-    /// One that yw does not know, so nobody here can say what it can be told.
-    Unknown,
-}
-
-impl WorksIn<'_> {
-    /// Whether this can be a program that it could not be `before`.
-    fn goes_beyond(self, before: Self, catalogue: &Catalogue) -> bool {
-        let mut chosen = catalogue
-            .programs
-            .iter()
-            .filter(|program| !program.is_explicit);
-        match (before, self) {
-            (Self::Any, Self::Any) | (Self::Unknown, Self::Unknown) => false,
-            (Self::Any, Self::Named(is)) => !chosen.any(|program| program.id == *is),
-            (Self::Named(was), Self::Any) => chosen.any(|program| program.id != *was),
-            (Self::Named(was), Self::Named(is)) => was != is,
-            (Self::Unknown, Self::Any | Self::Named(_))
-            | (Self::Any | Self::Named(_), Self::Unknown) => true,
-        }
-    }
-}
-
-/// What an agent works in and how much it reasons there.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Works<'a> {
-    program: WorksIn<'a>,
-    effort: Option<&'a AgentWord>,
-}
-
-impl<'a> Works<'a> {
-    /// An agent of which nothing is named.
-    const NOBODY: Self = Self {
-        program: WorksIn::Any,
-        effort: None,
-    };
-
-    fn as_set(agent: &'a SetAgent) -> Self {
-        let program = match &agent.program {
-            SetProgram::Any => WorksIn::Any,
-            SetProgram::Named(program) => WorksIn::Named(program),
-            SetProgram::Unknown => WorksIn::Unknown,
-        };
-        let effort = agent.effort.as_ref();
-        Self { program, effort }
-    }
-
-    fn as_wanted(agent: &'a WantedAgent) -> Self {
-        let program = agent.program.as_ref();
-        let program = program.map_or(WorksIn::Any, WorksIn::Named);
-        let effort = agent.effort.as_ref();
-        Self { program, effort }
-    }
-
-    /// The same agent in a profile, which leaves the role the program of `usual` when it names none.
-    fn or_in(self, usual: Self) -> Self {
-        let program = match self.program {
-            WorksIn::Any => usual.program,
-            WorksIn::Named(_) | WorksIn::Unknown => self.program,
-        };
-        Self { program, ..self }
-    }
-}
-
 fn agents(
     setup: &RunSetup,
     wanted: &WantedSetup,
@@ -225,6 +157,76 @@ fn agents(
     Ok(())
 }
 
+/// That every agent goes on being given its variables and its tool servers: that the change leads none to a
+/// program that does not take them.
+fn given(
+    setup: &RunSetup,
+    wanted: &WantedSetup,
+    catalogue: &Catalogue,
+) -> Result<(), FieldRefused> {
+    for role in [RunRole::Implementer, RunRole::Reviewer] {
+        let usual = usual(setup, role);
+        let before = Crew::as_set(setup, None).found(role, catalogue);
+        let after = Crew::as_wanted(setup, wanted, None).found(role, catalogue);
+        let place = SetupPlace::role(None, role).of(AgentField::Program);
+        goes_on_with(usual, before, after, place)?;
+        for (index, profile) in wanted.profiles.iter().enumerate() {
+            let made_of = made_of(setup, profile);
+            let had = made_of.and_then(|of| own(of, role));
+            let place = SetupPlace::role(Some(index), role);
+            let (agent, before, place) = match (wanted_of(profile, role), had) {
+                (WantedRole::Kept | WantedRole::Agent(_), Some(had)) => {
+                    (had, made_of, place.of(AgentField::Program))
+                }
+                // One that the profile begins to name is given only what its program takes.
+                (WantedRole::Agent(_), None) => continue,
+                (WantedRole::Left, _) | (WantedRole::Kept, None) => {
+                    (usual, made_of.filter(|_| had.is_none()), place)
+                }
+            };
+            let before = Crew::as_set(setup, before).found(role, catalogue);
+            let after = Crew::as_wanted(setup, wanted, Some(profile)).found(role, catalogue);
+            goes_on_with(agent, before, after, place)?;
+        }
+    }
+    Ok(())
+}
+
+/// That the program an agent works in `after` the change takes what the agent has, where the one `before`
+/// it did. Nobody can say it of a program that is not known.
+fn goes_on_with(
+    agent: &SetAgent,
+    before: Option<&MachineProgram>,
+    after: Option<&MachineProgram>,
+    place: SetupPlace,
+) -> Result<(), FieldRefused> {
+    let Some(after) = after else {
+        return Ok(());
+    };
+    let was = before.map(|program| program.takes);
+    let kinds = [
+        (
+            agent.has_variables && !after.takes.environment,
+            was.is_none_or(|was| was.environment),
+            "environment variables",
+        ),
+        (
+            agent.has_tool_servers && !after.takes.tool_servers,
+            was.is_none_or(|was| was.tool_servers),
+            "tool servers",
+        ),
+    ];
+    let lost = kinds.into_iter().find(|(is_lost, was, _)| *is_lost && *was);
+    let Some((_, _, what)) = lost else {
+        return Ok(());
+    };
+    let program = &after.offered.id;
+    let why = format!(
+        "yw gives an agent in {program} no {what}, and this one has some: name another program, or take them out in “Agent tools…” first"
+    );
+    Err(FieldRefused::new(place, &why))
+}
+
 /// Whether an agent that names a model and leaves its program to the usual one goes on so.
 fn keeps_a_model_alone(set: &SetAgent, wanted: &WantedRole) -> bool {
     let is_alone = set.program == SetProgram::Any && set.model.is_some();
@@ -257,7 +259,7 @@ fn offered(
     let Some(program) = program else {
         return Ok(());
     };
-    if catalogue.programs.iter().any(|known| known.id == *program) {
+    if catalogue.offered().any(|known| known.id == *program) {
         return Ok(());
     }
     Err(FieldRefused::new(
@@ -277,7 +279,7 @@ fn effort(
     let Some(effort) = after.effort.filter(|_| before != after) else {
         return Ok(());
     };
-    let programs = catalogue.programs.iter();
+    let programs = catalogue.offered();
     let (levels, whose) = match after.program {
         WorksIn::Unknown => return Ok(()),
         WorksIn::Any => (

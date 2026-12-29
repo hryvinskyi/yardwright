@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use yw_domain::run::agents::{ProfileName, Profiles};
 use yw_domain::run::setup::{RunRole, TemplateUse};
-use yw_domain::run::tools::AgentPlace;
+use yw_domain::run::tools::{AgentPlace, AgentVariables, ToolServer};
 use yw_run::AgentProfile;
 
 use super::choice::Pipelines;
@@ -27,6 +27,7 @@ pub struct RunFile {
     /// Those of every agent of the file, apart from the settings: a run is kept with its settings, and
     /// what a variable holds is written nowhere but in this file.
     environments: BTreeMap<AgentPlace, AgentEnvironment>,
+    tool_servers: Vec<ToolServer>,
     pipelines: Result<Pipelines, SettingsError>,
 }
 
@@ -153,6 +154,7 @@ impl RunFile {
             profiles,
             settings: RunSettings::of(table, implementer, reviewer)?,
             environments,
+            tool_servers: servers,
         })
     }
 
@@ -180,6 +182,30 @@ impl RunFile {
         &self.profiles
     }
 
+    /// The tool servers that an agent can be given.
+    pub(crate) fn tool_servers(&self) -> &[ToolServer] {
+        &self.tool_servers
+    }
+
+    /// Every agent that the file names, and those of the runs that name no profile, with what each is given
+    /// of variables and of tool servers.
+    pub(crate) fn agents(
+        &self,
+    ) -> impl Iterator<Item = (&AgentPlace, &AgentEnvironment, &[ToolServer])> {
+        self.environments.iter().map(|(place, environment)| {
+            let own = place
+                .profile
+                .as_ref()
+                .and_then(|name| self.profiles.get(name)?.of(place.role));
+            let usual = match place.role {
+                RunRole::Implementer => &self.settings.implementer_profile,
+                RunRole::Reviewer => &self.settings.reviewer_profile,
+            };
+            let options = own.map_or(usual, |role| &role.options);
+            (place, environment, &*options.tool_servers)
+        })
+    }
+
     /// What the variables hold of the agent that has `role` in a run with `profile`, as the file says it
     /// now; `None` when it has no such profile.
     pub fn environment(
@@ -188,6 +214,24 @@ impl RunFile {
         role: RunRole,
     ) -> Option<&AgentEnvironment> {
         self.environments.get(&self.place(profile, role)?)
+    }
+
+    /// The variables of both agents of a run that begins now, for each profile and for none. They are found
+    /// by the profile of the run, as [`Self::environment`] finds them: a role that a profile leaves has
+    /// those of the usual agent.
+    pub fn variables(&self) -> AgentVariables {
+        let profiles = std::iter::once(None).chain(self.profiles().map(Some));
+        profiles
+            .flat_map(|profile| {
+                [RunRole::Implementer, RunRole::Reviewer].map(|role| (profile, role))
+            })
+            .map(|(profile, role)| {
+                let environment = self.environment(profile, role);
+                let names = environment.into_iter().flat_map(AgentEnvironment::names);
+                let profile = profile.cloned();
+                (AgentPlace { profile, role }, names.cloned().collect())
+            })
+            .collect()
     }
 
     /// The table that names that agent; that of the profile when the file has no such profile.

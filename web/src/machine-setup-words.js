@@ -5,10 +5,14 @@
  */
 
 import { UNKNOWN_PROGRAM } from './machine-setup.js';
-import { ROLES, profileOf, textOf } from './machine-setup-form.js';
+import { ROLES, inFile, originOfRest, profileOf, textOf } from './machine-setup-form.js';
 
 /** @typedef {import('./machine-setup.js').SetAgent} SetAgent */
+/** @typedef {import('./machine-setup.js').AgentRest} AgentRest */
 /** @typedef {import('./machine-setup.js').FileAgent} FileAgent */
+/** @typedef {import('./machine-setup.js').Setup} Setup */
+/** @typedef {import('./machine-setup-form.js').Role} Role */
+/** @typedef {import('./machine-setup-form.js').TypedProfile} TypedProfile */
 /** @typedef {import('./machine-setup.js').Base} Base */
 /** @typedef {import('./machine-setup.js').Program} Program */
 
@@ -27,14 +31,67 @@ export const agentSaid = (agent, programs) => {
   return said.length === 0 ? 'nothing named' : said.join(' · ');
 };
 
+/** The form that sets what agents are given beside their work, as its button is called. */
+const TOOLS = '“Agent tools…”';
+
+/** What agents are given beside their work, as far as one of these has it; `null` for nothing. @param {readonly Pick<AgentRest, 'hasVariables' | 'hasServers'>[]} agents */
+function givenTo(agents) {
+  const variables = agents.some(({ hasVariables }) => hasVariables) ? ['variables'] : [];
+  const servers = agents.some(({ hasServers }) => hasServers) ? ['tool servers'] : [];
+  const given = [...variables, ...servers];
+  return given.length === 0 ? null : given.join(' and ');
+}
+
+/** That an agent of the file keeps what it is given beside its work; `null` where that is nothing. @param {FileAgent} agent */
+export const staySaid = (agent) => {
+  const given = givenTo([agent]);
+  return given === null ? null : `Its ${given} are set in ${TOOLS} and stay.`;
+};
+
 /**
- * Whether the file sets a time limit for an agent of its own, where it is otherwise for the one beside it.
+ * What becomes of the variables and tool servers that the file gives the agent of a role; `null` where there
+ * are none.
+ * @param {TypedProfile} profile
+ * @param {Role} role
+ * @param {Setup} setup
+ */
+export function toolsSaid(profile, role, setup) {
+  if (profile[role] === null) {
+    const set = inFile(profile, role, setup);
+    const lost = givenTo(set === null ? [] : [set]);
+    return lost === null ? null : `The ${lost} that ${TOOLS} sets for it here are not kept.`;
+  }
+  const { whose, agent } = originOfRest(profile, role, setup);
+  const given = givenTo([agent]);
+  if (given === null || whose === 'its') {
+    return staySaid(agent);
+  }
+  return `It gets the ${given} that ${TOOLS} sets for the usual one, if its program takes them.`;
+}
+
+/**
+ * Which profiles of the file nothing is made of any more, so that what their agents are given goes with them.
+ * @param {Pick<import('./machine-setup-form.js').Typed, 'profiles'>} typed
+ * @param {Setup} setup
+ * @returns {readonly string[]}
+ */
+export const goneSaid = ({ profiles }, setup) => setup.profiles.flatMap((there) => {
+  const given = givenTo(ROLES.flatMap((role) => there[role] ?? []));
+  return given === null || profiles.some(({ was }) => was === there.name)
+    ? []
+    : [`Saving deletes the profile ${there.name} with the ${given} that ${TOOLS} sets for it.`];
+});
+
+/**
+ * What the file sets for an agent and this form does not change, where it is otherwise for the one beside it.
  * @param {FileAgent} beside the agent as the person saw it, or the usual one where a profile leaves the role
  * @param {FileAgent | null} its
  */
-const limitSaid = (beside, its) => (its === null || beside.isTimed === its.isTimed
-  ? ''
-  : `, ${its.isTimed ? 'with' : 'without'} a time limit, which only the file sets`);
+const restSaid = (beside, its) => (its === null ? '' : [
+  { was: beside.isTimed, is: its.isTimed, what: 'a time limit, which only the file sets' },
+  { was: beside.hasVariables, is: its.hasVariables, what: `variables, which ${TOOLS} sets` },
+  { was: beside.hasServers, is: its.hasServers, what: `tool servers, which ${TOOLS} sets` },
+].filter(({ was, is }) => was !== is).map(({ is, what }) => `, ${is ? 'with' : 'without'} ${what}`).join(''));
 
 /** What the file says of the base, and where that lies if the person saw it elsewhere. @param {Base} mine @param {Base} its */
 function baseSaid(mine, its) {
@@ -56,7 +113,7 @@ function baseSaid(mine, its) {
  */
 export function fileSays({ standing: { setup, programs, pipelines }, typed, hasMoved }) {
   /** @param {string} place @param {import('./machine-setup-form.js').Role} role @param {FileAgent | null} mine @param {FileAgent | null} its @returns {Beside} */
-  const agentBeside = (place, role, mine, its) => [place, mine, its, `${agentSaid(its, programs)}${limitSaid(mine ?? setup[role], its)}`];
+  const agentBeside = (place, role, mine, its) => [place, mine, its, `${agentSaid(its, programs)}${restSaid(mine ?? setup[role], its)}`];
   /** @type {Beside[]} */
   const places = [
     ...ROLES.map((role) => agentBeside(role, role, typed[role], setup[role])),

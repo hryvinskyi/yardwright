@@ -69,8 +69,13 @@ impl Desk {
                 self.with_setups(here, ctx, nowhere, change).await?
             }
         };
-        let told = self.answered(done);
-        Some(self.unless_said(told))
+        let Told { answer, news } = self.answered(done);
+        let is_closed = match &answer {
+            PoolAnswer::Closed(PoolClosed::Unusable) => true,
+            PoolAnswer::Stands(_) | PoolAnswer::Refused(_) => false,
+        };
+        let news = self.pool_closed.unless_said(is_closed, news);
+        Some(Told { answer, news })
     }
 
     /// What is told of what was `done`, once a process was begun for the worktrees
@@ -96,20 +101,6 @@ impl Desk {
     pub fn pool_news(&mut self) -> Option<String> {
         self.preparing.news(&self.runs)
     }
-
-    /// The same without the reason why the pool cannot be shown where the terminal said it last: a page
-    /// asks again and again.
-    fn unless_said(&mut self, mut told: Told<PoolAnswer>) -> Told<PoolAnswer> {
-        let closed = match &told.answer {
-            PoolAnswer::Closed(PoolClosed::Unusable) => told.news.clone(),
-            PoolAnswer::Stands(_) | PoolAnswer::Refused(_) => None,
-        };
-        if closed.is_some() && closed == self.pool_closed {
-            told.news = None;
-        }
-        self.pool_closed = closed;
-        told
-    }
 }
 
 async fn said_by_the_server(pool: PoolId, connection: &Connection, ctx: &Context) -> ServerSays {
@@ -122,7 +113,11 @@ async fn said_by_the_server(pool: PoolId, connection: &Connection, ctx: &Context
             ))
         })
         .map_err(|failure| failure.message);
-    ServerSays { pool, holders }
+    ServerSays {
+        of: connection.key.clone(),
+        pool,
+        holders,
+    }
 }
 
 /// Who holds which worktree of `pool` by what the server knows.

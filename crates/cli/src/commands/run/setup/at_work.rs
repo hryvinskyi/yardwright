@@ -3,7 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use yw_domain::run::commands::UnfinishedRuns;
-use yw_domain::run::setup::{RunSetup, SetupRefusal, WorkInTheWay};
+use yw_domain::run::setup::{
+    FieldRefused, RunSetup, SetupPlace, SetupRefusal, WantedSetup, WorkInTheWay,
+};
+use yw_domain::run::tools::{AgentPlace, AgentVariables, UnfinishedAgents, VariablesChange};
 use yw_run::RunKey;
 use yw_run_local::{CommandsFile, RunSettings, WorktreeMode};
 
@@ -17,6 +20,8 @@ pub(in super::super) struct AtWork {
     pub(in super::super) to_be_described: BTreeSet<RunKey>,
     /// Those that wait with an open pull request that has one.
     pub(in super::super) described: BTreeSet<RunKey>,
+    /// The variables that the agents of each began with. One of which nothing written says that is not here.
+    pub(in super::super) holding: BTreeMap<RunKey, AgentVariables>,
 }
 
 impl AtWork {
@@ -42,6 +47,59 @@ impl AtWork {
         }
         Ok(())
     }
+
+    /// Whether every run still finds the variables that its agents began with after the `change`, by which
+    /// the setup becomes the `wanted` one.
+    ///
+    /// # Errors
+    /// The refusal of the field that takes one away, which names the runs that hold it. It names no
+    /// variable: the answer goes through the server.
+    pub(super) fn keep_variables(
+        &self,
+        change: &VariablesChange,
+        wanted: &WantedSetup,
+    ) -> Result<(), FieldRefused> {
+        let mut by_field: BTreeMap<SetupPlace, AgentVariables> = BTreeMap::new();
+        for (agent, names) in &change.before {
+            let had = by_field.entry(field_of(agent, wanted)).or_default();
+            had.insert(agent.clone(), names.clone());
+        }
+        for (field, before) in by_field {
+            let after = change.after.clone();
+            let change = VariablesChange { before, after };
+            if let Err(stopped) = change.made_despite(&self.holding, &BTreeSet::new()) {
+                let runs: Vec<&str> = stopped.all().keys().map(RunKey::as_str).collect();
+                let why = format!(
+                    "an agent of {} began with a variable that this takes away: take the variable out in “Agent tools…” first, or let the run end",
+                    runs.join(", ")
+                );
+                return Err(FieldRefused::new(field, &why));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The field of the `wanted` setup that says what becomes of the variables of this `agent`.
+fn field_of(agent: &AgentPlace, wanted: &WantedSetup) -> SetupPlace {
+    let AgentPlace { profile, role } = agent;
+    let Some(name) = profile else {
+        return SetupPlace::role(None, *role);
+    };
+    let profiles = &wanted.profiles;
+    let is_now = profiles.iter().position(|profile| profile.name == *name);
+    let heir = profiles
+        .iter()
+        .position(|profile| profile.was.as_ref() == Some(name));
+    let stays = is_now.filter(|index| {
+        let profile = profiles.get(*index);
+        profile.is_some_and(|profile| profile.was.as_ref() == Some(name))
+    });
+    match (stays, heir.or(is_now)) {
+        (Some(index), _) => SetupPlace::role(Some(index), *role),
+        (None, Some(index)) => SetupPlace::profile_name(index),
+        (None, None) => SetupPlace::profiles(),
+    }
 }
 
 /// The runs of the repository that are not over.
@@ -51,6 +109,8 @@ pub(in super::super) struct OpenRuns {
     pub(in super::super) began_with: BTreeMap<RunKey, Option<RunSettings>>,
     /// Those that a process is at which knows neither `copy` nor `clean_up`.
     pub(in super::super) led_by_an_older_yw: BTreeSet<RunKey>,
+    /// How they stand to what agents are given.
+    pub(in super::super) agents: UnfinishedAgents,
 }
 
 impl OpenRuns {
@@ -79,3 +139,7 @@ impl OpenRuns {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "at_work_tests.rs"]
+mod tests;

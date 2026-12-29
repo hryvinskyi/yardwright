@@ -8,6 +8,7 @@ mod reading;
 mod rest;
 #[cfg(test)]
 mod tests;
+mod works;
 
 use std::collections::BTreeMap;
 
@@ -18,17 +19,26 @@ use yw_domain::run::setup::{
     OfferedProgram, OwnTemplate, RunRole, RunSetup, SetAgent, SetBase, SetProgram, SetupDigest,
     WantedAgent, WantedRole, WantedSetup,
 };
+use yw_domain::run::tools::{AgentPlace, AgentVariables};
+use yw_run::Takes;
 use yw_settings_text::edited;
 
 use crate::run_text::ChangeRefused;
 use crate::settings::{Roles, RunFile, SettingsError};
 use crate::trees::Remotes;
+use works::{Crew, HandedOn};
 
 /// The key that says how long an agent may take for a command, among the options of its role.
 const LIMIT: &str = "timeout";
 
+/// The key of the environment variables that an agent is given, among the same options.
+pub(crate) const ENVIRONMENT: &str = "environment";
+
+/// The key of the tool servers that an agent is given, among the same options.
+pub(crate) const TOOL_SERVERS: &str = "tool_servers";
+
 /// The key of the options of a role's agent.
-const fn options_of(role: RunRole) -> &'static str {
+pub(crate) const fn options_of(role: RunRole) -> &'static str {
     match role {
         RunRole::Implementer => "implementer_profile",
         RunRole::Reviewer => "reviewer_profile",
@@ -39,11 +49,45 @@ const fn options_of(role: RunRole) -> &'static str {
 #[derive(Debug, Clone)]
 pub struct Catalogue {
     /// The programs an agent can work in there.
-    pub programs: Vec<OfferedProgram>,
+    pub programs: Vec<MachineProgram>,
     /// The pipelines a run can follow there.
     pub pipelines: MachinePipelines,
     /// The remotes of the checkout.
     pub remotes: Remotes,
+}
+
+impl Catalogue {
+    /// The programs as a page is told of them.
+    pub fn offered(&self) -> impl Iterator<Item = &OfferedProgram> {
+        self.programs.iter().map(|program| &program.offered)
+    }
+}
+
+/// A program of a machine, with what no page is told of it.
+#[derive(Debug, Clone)]
+pub struct MachineProgram {
+    /// It as a page is told of it.
+    pub offered: OfferedProgram,
+    /// What an agent in it can be given.
+    pub takes: Takes,
+    /// Whether it can be started there now.
+    pub is_installed: bool,
+}
+
+/// The program that each agent works in which `file` names, by its place, on a machine with this
+/// `catalogue`. One of which nobody can say it has none.
+pub(crate) fn programs_of<'c>(
+    file: &RunFile,
+    catalogue: &'c Catalogue,
+) -> BTreeMap<AgentPlace, &'c MachineProgram> {
+    let setup = reading::setup(file, OwnTemplate::Absent, catalogue);
+    let agents = file.agents().filter_map(|(agent, ..)| {
+        let profile = agent.profile.as_ref();
+        let profile = profile.and_then(|name| setup.profiles.get(name));
+        let program = Crew::as_set(&setup, profile).found(agent.role, catalogue)?;
+        Some((agent.clone(), program))
+    });
+    agents.collect()
 }
 
 /// The setup of a machine with the texts it stands in.
@@ -53,6 +97,7 @@ pub struct SetupFile {
     base: String,
     setup: RunSetup,
     roles: BTreeMap<ProfileName, Roles>,
+    variables: AgentVariables,
     digest: SetupDigest,
 }
 
@@ -74,6 +119,7 @@ impl SetupFile {
             base: file.settings.base.clone(),
             setup,
             roles: file.roles().clone(),
+            variables: file.variables(),
             digest,
         })
     }
@@ -98,6 +144,11 @@ impl SetupFile {
         self.roles == other.roles
     }
 
+    /// The variables of the agents of every run that can begin by it: see [`RunFile::variables`].
+    pub const fn variables(&self) -> &AgentVariables {
+        &self.variables
+    }
+
     /// What tells whether it is still this one.
     pub const fn digest(&self) -> &SetupDigest {
         &self.digest
@@ -118,8 +169,9 @@ impl SetupFile {
             return Err(ChangeRefused::Changed);
         }
         let base = checking::check(&self.setup, wanted, catalogue)?;
+        let handed = HandedOn::by(&self.setup, wanted, catalogue);
         let text = edited(&self.text, |document| {
-            editing::edit(document, &self.setup, wanted, base.as_deref())
+            editing::edit(document, &self.setup, wanted, base.as_deref(), &handed)
         })
         .map_err(ChangeRefused::of_text)?;
         let own_template = &wanted.pull_request.own_template;
@@ -132,7 +184,7 @@ impl SetupFile {
         }
         let is_whole = says(&next.setup, wanted)
             && kept(&self.setup, &next.setup, wanted)
-            && rest::is_kept(&self.text, &next.text, wanted);
+            && rest::is_kept(&self.text, &next.text, wanted, &handed);
         is_whole.then_some(next).ok_or(ChangeRefused::Unsafe)
     }
 }

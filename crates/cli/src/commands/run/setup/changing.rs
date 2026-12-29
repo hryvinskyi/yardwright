@@ -64,17 +64,17 @@ pub(super) fn not_made(subject: &str, why: &str) -> String {
     format!("{subject} was to be changed from the browser, and was not: {why}")
 }
 
-/// What the terminal says besides of a change that was made although it is in the way of these `runs`;
-/// nothing where there are none.
-pub(super) fn price_for(runs: &BTreeSet<RunKey>) -> String {
+/// What becomes of the runs in the way of a change of what they compare with the settings.
+pub(super) const COMPARES: &str = "a run at work that comes to publish before the settings are again what it began with ends and publishes nothing, with its work on its branch. One that was interrupted or waits goes on once they are.";
+
+/// What the terminal says besides of a change that was made although it is in the way of these `runs`, with
+/// the `price` that they pay for it; nothing where there are none.
+pub(super) fn price_for(runs: &BTreeSet<RunKey>, price: &str) -> String {
     if runs.is_empty() {
         return String::new();
     }
     let runs: Vec<_> = runs.iter().map(RunKey::as_str).collect();
-    format!(
-        " It is in the way of {}: a run at work that comes to publish before the settings are again what it began with ends and publishes nothing, with its work on its branch. One that was interrupted or waits goes on once they are.",
-        runs.join(", ")
-    )
+    format!(" It is in the way of {}: {price}", runs.join(", "))
 }
 
 pub(super) fn not_written<A>(why: impl Display) -> Unchanged<A> {

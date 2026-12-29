@@ -74,6 +74,7 @@ impl Checkout {
     /// What comes of an `ask` where nobody holds a worktree and no run is at work.
     fn changes(&self, ask: &PoolAsk) -> Told<PoolDone> {
         let nobody = self.pool().map(|pool| ServerSays {
+            of: pool.project(),
             pool: pool.id().clone(),
             holders: Ok(BTreeMap::new()),
         });
@@ -176,17 +177,28 @@ fn a_pool_moves_only_once_the_server_said_who_holds_the_worktrees_of_that_pool()
     stands(made.answer.answer);
     let before = fs::read_to_string(checkout.file()).unwrap();
     let ask = checkout.ask("change-2", "../elsewhere");
+    let project = checkout.pool().unwrap().project();
     let holders = |root: &str| ServerSays {
+        of: project.clone(),
         pool: pool_id(&checkout.dir.path().join(root)).unwrap(),
         holders: Ok(BTreeMap::new()),
     };
-    for server in [None, Some(holders("other"))] {
+    // The listener speaks for the project that the checkout named when it began.
+    let mut before_another = holders("pool");
+    before_another.of.project = "gadgets".parse().unwrap();
+    for (server, why) in [
+        (None, "It was changed while"),
+        (Some(holders("other")), "It was changed while"),
+        (Some(before_another), "yw run listen again"),
+    ] {
         let beside = checkout.beside(server);
         let done = checkout
             .setups
             .change_pool(&ask, &beside, OpenRuns::default);
         let refused = PoolAnswer::Refused(PoolRefusal::NotWritten);
         assert_eq!(done.answer.answer, refused);
+        let news = done.news.unwrap();
+        assert!(news.contains(why), "{news}");
         assert_eq!(fs::read_to_string(checkout.file()).unwrap(), before);
     }
     let beside = checkout.beside(Some(holders("pool")));
