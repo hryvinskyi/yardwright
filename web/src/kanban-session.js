@@ -18,9 +18,11 @@ import { hasAgentAtWork, isAtWork } from './kanban-runs.js';
 import { Steps } from './kanban-session-steps.js';
 import { spendingWords } from './kanban-spending.js';
 import { Tell } from './kanban-tell.js';
+import { isNewSessionAdvised } from './kanban-tell-wish.js';
 import { treeAt } from './kanban-tree-feed.js';
 import { FilesOn } from './kanban-tree-view.js';
 import { claimOfRun } from './kanban-whose.js';
+import { roomToSay } from './kanban-words.js';
 import { h, useRef, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
@@ -73,6 +75,14 @@ function Spent({ run }) {
   );
 }
 
+/** Why a new session is worth it for a run whose talk is long, and the way to one. @param {{ begin: () => void }} props */
+const Advice = ({ begin }) => h(
+  'p',
+  { class: 'hint session__advice' },
+  'In a talk this long the agent can lose what was said first. ',
+  h('button', { type: 'button', class: 'mini', onClick: begin }, 'Start a new session'),
+);
+
 /** @param {{ title: Children, text: Children }} props */
 const Instead = ({ title, text }) => h('div', { class: 'notice-page' }, h('h2', { tabIndex: -1 }, title), h('p', {}, text));
 
@@ -92,6 +102,7 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
   const folds = useRef(/** @type {Map<number, boolean>} */ (new Map()));
   const [view, setView] = useState(PLAINLY);
   const [withFiles, setWithFiles] = useState(false);
+  const [advised, setAdvised] = useState(0);
   const run = item.runs.find((one) => one.run === session.run);
   const back = h(Anchor, {
     link: { href: pathOf({ item: item.id, session: null }), outside: false },
@@ -120,6 +131,9 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
   /** @param {Partial<typeof view>} change */
   const lay = (change) => setView((before) => ({ ...before, ...change }));
   const files = read !== null && told === feed?.changed ? read.tally.files : (onCard?.run === run.run ? onCard.changed?.files ?? null : null);
+  const canTell = session.helper === null && session.shows === undefined && feed?.isRead === true && state.board?.writable === true;
+  const isAdvised = canTell && feed.words === null && !kanban.progress('tell', item.id, run.run).sending
+    && isNewSessionAdvised(run, roomToSay(run, claim));
   /** What is shown of a run of the viewer. @type {Readonly<Record<'steps' | NonNullable<Session['shows']>, () => Children>>} */
   const views = {
     steps: () => [
@@ -137,8 +151,8 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
         clock,
         now,
       }),
-      session.helper === null && feed?.isRead === true && state.board?.writable === true
-        ? h(Tell, { key: `tell ${session.run}`, kanban, item, run, words: feed.words, claim, now })
+      canTell
+        ? h(Tell, { key: `tell ${session.run}`, kanban, item, run, words: feed.words, claim, now, control, advised })
         : null,
     ],
     changes: () => h(ChangesView, {
@@ -185,6 +199,7 @@ export function SessionView({ kanban, state, item, session, desk, clock, now }) 
         h('span', { class: 'faint' }, h('span', { class: 'mono' }, run.run), ' · started ', h(When, { at: run.started, now }), run.ended === null ? null : [' · ended ', h(When, { at: run.ended, now })]),
       ),
       helper === null ? h(Spent, { run }) : null,
+      isAdvised ? h(Advice, { begin: () => setAdvised((times) => times + 1) }) : null,
       run.mine ? h(
         'div',
         { class: 'session__ways' },

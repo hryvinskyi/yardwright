@@ -101,7 +101,7 @@ const STANDINGS = ['waiting', 'taken', 'refused', 'lapsed', 'unheard'];
 const LACKS = ['forge_tool', 'forge_sign_in'];
 
 /** @type {import('./shape.js').Parse<Agent>} */
-const agent = (value, path) => {
+export const agent = (value, path) => {
   const raw = record(value, path);
   return {
     program: text(raw.program, `${path}.program`),

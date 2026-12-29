@@ -5,6 +5,7 @@
  */
 
 import { formValues, touched } from './kanban-filled.js';
+import { wishSent } from './kanban-tell-wish.js';
 import { marksPath } from './run-marks.js';
 
 /**
@@ -279,10 +280,10 @@ const CHANGES = Object.freeze({
   withdraw: (_, filled) => ({ method: 'DELETE', path: `/run-orders/${filled.text('order')}` }),
   tell: (subject, filled) => {
     const { body, ...change } = saidToRun(subject, filled);
-    return { makes: true, ...change, body: { ...body, pictures: filled.all('picture') } };
+    return { makes: true, ...change, body: { ...body, pictures: filled.all('picture'), ...wishSent(filled) } };
   },
   // It names its key itself: a message without an answer goes again under the same one after a reload too.
-  // It says nothing of pictures, so those of the words it is added to stay with them.
+  // It says nothing of pictures and of what is asked for, so those of the words it is added to stay with them.
   remark: (subject, filled) => {
     const { body, ...change } = saidToRun(subject, filled);
     return { ...change, body: { ...body, key: filled.text('key') } };

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { openFeed } from '../src/kanban-feed.js';
+import { NO_WISH } from '../src/kanban-wishes.js';
 import { stepsOf } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-feed.js').Side} Side */
@@ -121,7 +122,7 @@ test('word of news has it read at once, also after a read that is under way, and
 
 test('what the agent has not heard yet shows and goes though no step came with it', async () => {
   const { feed, latest, ring } = watching();
-  const words = { key: 'w-1', text: 'Keep it', saidAt: new Date(0), taken: false, pictures: [], picturesNotTaken: false };
+  const words = { key: 'w-1', text: 'Keep it', saidAt: new Date(0), taken: false, pictures: [], wish: NO_WISH, picturesNotTaken: false };
   await latest().answer(page(1, 1));
   for (const now of [words, { ...words, taken: true }, null]) {
     ring();

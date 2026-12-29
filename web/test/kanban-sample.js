@@ -201,6 +201,7 @@ export const itemRun = (over = {}) => ({
   machine: MAC,
   spending: null,
   agentSession: null,
+  wishes: null,
   reason: null,
   story: null,
   started: new Date('2026-03-01T09:30:00Z'),

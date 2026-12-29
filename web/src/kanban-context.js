@@ -5,11 +5,14 @@
  */
 
 import { compactText } from './amount-text.js';
-import { ContractError, count, id, list, nullable, record } from './shape.js';
+import { agent } from './kanban-control.js';
+import { ContractError, count, id, list, nullable, record, text } from './shape.js';
 
 /**
  * A session: one talk of the agent of a run over its work.
  * @typedef {object} AgentSession
+ * @property {import('./kanban-control.js').Agent} agent
+ * @property {string | null} profile the one the agent was chosen by; `null` for the usual one of the machine
  * @property {{ used: number, window: number } | null} context how many tokens it takes, and how many its
  *   model holds; `null` while the agent's program does not tell
  * @property {number} shortened how many times the program made it shorter by itself
@@ -20,6 +23,8 @@ const session = (value, path) => {
   const raw = record(value, path);
   return {
     number: id(raw.number, `${path}.number`),
+    agent: agent(raw, path),
+    profile: nullable(text)(raw.agents, `${path}.agents`),
     context: nullable((context, at) => {
       const { used, window } = record(context, at);
       return { used: count(used, `${at}.used`), window: id(window, `${at}.window`) };

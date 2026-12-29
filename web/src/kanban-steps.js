@@ -5,6 +5,7 @@
  */
 
 import { RUN_STATES } from './kanban-runs.js';
+import { wish } from './kanban-wishes.js';
 import { count, flag, id, instant, list, nullable, oneOf, record, text } from './shape.js';
 
 /**
@@ -53,7 +54,7 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  *   | { kind: 'helper_ended', helper: string, state: HelperEnd, summary: StepText | null }
  *   | { kind: 'checked', name: string, passed: boolean, hadToFail: boolean, output: StepText, whole: number | null }
  *   | { kind: 'asked', text: StepText }
- *   | { kind: 'told', text: StepText, pictures: readonly WordPicture[] }
+ *   | { kind: 'told', text: StepText, pictures: readonly WordPicture[], wish: import('./kanban-wishes.js').Wish }
  *   | { kind: 'cut_off' }
  *   | { kind: 'lost' }} StepBody
  */
@@ -83,7 +84,9 @@ import { count, flag, id, instant, list, nullable, oneOf, record, text } from '.
  * @property {Date} saidAt
  * @property {boolean} taken whether the run is given them now, when they can no longer be changed
  * @property {readonly WordPicture[]} pictures those that go with them
- * @property {boolean} picturesNotTaken whether a yw came for them that takes no pictures, and so was not given them
+ * @property {import('./kanban-wishes.js').Wish} wish what the viewer asks for together with them
+ * @property {boolean} picturesNotTaken whether a yw came for them that does not take all that goes with them,
+ *   their pictures or their wish, and so was not given them
  */
 
 /**
@@ -231,6 +234,7 @@ const BODIES = {
     kind: 'told',
     text: stepText(raw.text, `${path}.text`),
     pictures: wordPictures(raw.pictures, `${path}.pictures`),
+    wish: wish(raw.wish, `${path}.wish`),
   }),
   cut_off: () => ({ kind: 'cut_off' }),
   lost: () => ({ kind: 'lost' }),
@@ -268,6 +272,7 @@ const waitingWords = (value, path) => {
     saidAt: instant(raw.said_at, `${path}.said_at`),
     taken: flag(raw.taken, `${path}.taken`),
     pictures: wordPictures(raw.pictures, `${path}.pictures`),
+    wish: wish(raw.wish, `${path}.wish`),
     picturesNotTaken: nullable(flag)(raw.pictures_not_taken, `${path}.pictures_not_taken`) ?? false,
   };
 };

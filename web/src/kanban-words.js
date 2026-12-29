@@ -4,6 +4,9 @@
  * Pure: nothing here reads or draws.
  */
 
+import { wishIn } from './kanban-tell-wish.js';
+import { isSameWish } from './kanban-wishes.js';
+
 /** @typedef {import('./kanban-whose.js').RunClaim} RunClaim */
 /** @typedef {import('./kanban-filled.js').Filled} Filled */
 /** @typedef {import('./kanban-steps.js').WaitingWords} WaitingWords */
@@ -77,8 +80,8 @@ export function roomOfWords({ standing, ended }, { taken }, claim) {
 }
 
 /**
- * Whether words wait because the yw that came for them takes no pictures, and a newer one would still be
- * given them.
+ * Whether words wait because the yw that came for them does not take all that goes with them, and a newer
+ * one would still be given them.
  * @param {RoomOfWords} room
  * @param {Pick<WaitingWords, 'picturesNotTaken'>} words
  */
@@ -120,31 +123,33 @@ export const chosenFor = (typed, files, gone, words) => [
 export const notAmong = (files, words) => files.filter(({ file }) => words === null || !has(words)(file));
 
 /**
- * Whether what stands in a form is among the words that wait: the same text, and no picture that they do not
- * have. A change of these very words is among them only with all of their pictures. Of other words they may
- * have more: those sent without an answer, whose pictures a reload took out of the form.
+ * Whether what stands in a form is among the words that wait: the same text, the same asked for with it, and
+ * no picture that they do not have. A change of these very words is among them only with all of their
+ * pictures. Of other words they may have more: those sent without an answer, whose pictures a reload took
+ * out of the form.
  * @param {Filled} typed
  * @param {readonly (string | null)[]} chosen the pictures chosen in the form, by the names the server knows them by
- * @param {Pick<WaitingWords, 'key' | 'text' | 'pictures'>} words
+ * @param {Pick<WaitingWords, 'key' | 'text' | 'pictures' | 'wish'>} words
  * @returns {boolean}
  */
 export function isSaid(typed, chosen, words) {
   const pictures = picturesIn(typed, chosen);
   return typed.text('text') === words.text
+    && isSameWish(wishIn(typed), words.wish)
     && pictures.every(has(words))
     && (typed.text('instead_of') !== words.key || pictures.length === words.pictures.length);
 }
 
 /**
- * Whether what stands in a form changes the words that wait, their text or only their pictures. A form
- * without a text or a picture of its own changes nothing.
+ * Whether what stands in a form changes the words that wait: their text, or only their pictures or what is
+ * asked for with them. A form without any of these of its own changes nothing.
  * @param {Filled} typed
  * @param {readonly (string | null)[]} chosen as `isSaid` is given them
- * @param {Pick<WaitingWords, 'key' | 'text' | 'pictures'>} words
+ * @param {Pick<WaitingWords, 'key' | 'text' | 'pictures' | 'wish'>} words
  * @returns {boolean}
  */
 export const isChangeOf = (typed, chosen, words) => typed.text('instead_of') === words.key
-  && (typed.text('text') !== '' || !picturesIn(typed, chosen).every(has(words)))
+  && (typed.text('text') !== '' || !picturesIn(typed, chosen).every(has(words)) || !isSameWish(wishIn(typed), words.wish))
   && !isSaid(typed, chosen, words);
 
 /**

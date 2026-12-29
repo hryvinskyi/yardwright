@@ -3,6 +3,8 @@ import { test } from 'node:test';
 
 import { filledWith } from '../src/kanban-filled.js';
 import { chosenFor, heldOf, isChangeOf, isKeptFromOldYw, isSaid, notAmong, picturesOf, roomOfWords, roomToSay, startOf, typedBeside } from '../src/kanban-words.js';
+import { wishEntries } from '../src/kanban-tell-wish.js';
+import { NO_WISH } from '../src/kanban-wishes.js';
 import { standing } from './kanban-sample.js';
 
 /** @typedef {import('../src/kanban-runs.js').RunState} RunState */
@@ -48,7 +50,7 @@ test('an agent that waits hears nothing more once its run cannot go on', () => {
 const typed = (text, insteadOf = '') => filledWith([['instead_of', insteadOf], ['text', text]]);
 
 test('what was typed when other words came is kept beside them, and is added when they are changed', () => {
-  const words = { key: 'w-1', text: 'Keep the button.', pictures: [] };
+  const words = { key: 'w-1', text: 'Keep the button.', pictures: [], wish: NO_WISH };
   assert.equal(typedBeside(typed('And the label.'), words), 'And the label.');
   assert.equal(startOf(typed('And the label.'), words), 'Keep the button.\n\nAnd the label.');
   assert.equal(typedBeside(typed('Keep the old button.', 'w-1'), words), '', 'a change of these words is no other text');
@@ -66,7 +68,7 @@ test('what was typed when other words came is kept beside them, and is added whe
 
 const CART = { key: 'p-1', name: 'cart.png', size: 2048 };
 const TOTAL = { key: 'p-2', name: 'total.png', size: 1024 };
-const SHOWN = { key: 'w-1', text: 'Like this.', taken: false, pictures: [CART, TOTAL] };
+const SHOWN = { key: 'w-1', text: 'Like this.', taken: false, pictures: [CART, TOTAL], wish: NO_WISH };
 
 /** What stands in a form. @param {string} text @param {string} insteadOf @param {readonly string[]} pictures those of the words that it still has */
 const form = (text, insteadOf, pictures) => filledWith([
@@ -94,6 +96,20 @@ for (const [what, typed, chosen, stands] of STANDS) {
     assert.deepEqual([isChangeOf(typed, chosen, SHOWN), isSaid(typed, chosen, SHOWN)], [stands === 'changes', stands === 'said']);
   });
 }
+
+test('what is asked for with words is a part of them: another wish alone changes them, and the same one does not', () => {
+  const words = { ...SHOWN, wish: { newSession: true, agents: { profile: 'fast' } } };
+  /** @param {import('../src/kanban-wishes.js').Wish} wish @param {string} [text] */
+  const stands = (wish, text = 'Like this.') => {
+    const typed = filledWith([['instead_of', 'w-1'], ['picture', 'p-1'], ['picture', 'p-2'], ['text', text], ...wishEntries(wish)]);
+    return [isChangeOf(typed, [], words), isSaid(typed, [], words)];
+  };
+  assert.deepEqual(stands(words.wish), [false, true]);
+  assert.deepEqual(stands({ ...words.wish, newSession: false }), [true, false]);
+  assert.deepEqual(stands({ newSession: true, agents: { profile: null } }), [true, false]);
+  assert.deepEqual(stands(NO_WISH, ''), [true, false], 'the text was emptied as well');
+  assert.deepEqual(stands(words.wish, ''), [false, false], 'nothing in the form is its own');
+});
 
 test('a change begins with the pictures of the words, or with those that were left of them', () => {
   assert.deepEqual(heldOf(filledWith([]), SHOWN), ['p-1', 'p-2']);

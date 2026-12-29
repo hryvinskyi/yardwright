@@ -13,6 +13,7 @@ import { refusalWords } from './kanban-entry-words.js';
 import { Anchor, Hidden, Icon, Linked, blocksOf } from './kanban-parts.js';
 import { ReviewFound } from './kanban-review-found.js';
 import { stateWords } from './kanban-runs.js';
+import { wishWords } from './kanban-wishes.js';
 import { h, useMemo, useState } from './preact.js';
 
 /** @typedef {import('./kanban-parts.js').Children} Children */
@@ -97,6 +98,15 @@ export const WordPictures = ({ pictures, at }) => (pictures.length === 0 ? null 
   { class: 'shots', 'aria-label': 'Pictures' },
   pictures.map((picture) => h('li', { key: picture.key }, h(SmallPicture, { picture, href: at(picture.key) }))),
 ));
+
+/**
+ * What is asked for together with words, under them.
+ * @param {{ wish: import('./kanban-wishes.js').Wish, class: string }} props
+ */
+export const WishLine = ({ wish, class: kind }) => {
+  const words = wishWords(wish);
+  return words === '' ? null : h('p', { class: kind }, words);
+};
 
 /** What a program printed. @param {{ text: StepText, label: string }} props */
 const Printed = ({ text, label }) => h(
@@ -324,12 +334,12 @@ const VIEWS = {
     now,
     children: [h(Words, { text, open }), waits ? h('a', { class: 'btn btn--pri', href: '/ui/questions' }, 'Answer it') : null],
   }),
-  told: ({ at, what: { text, pictures }, drawing: { now, open, pictureAt } }) => h(Box, {
+  told: ({ at, what: { text, pictures, wish }, drawing: { now, open, pictureAt } }) => h(Box, {
     name: 'You said',
     at,
     now,
     class: 'entry--told',
-    children: [h(Words, { text, open }), h(WordPictures, { pictures, at: pictureAt })],
+    children: [h(Words, { text, open }), h(WordPictures, { pictures, at: pictureAt }), h(WishLine, { wish, class: 'hint' })],
   }),
   cut: () => h('p', { class: 'entry entry--note' }, 'The agent broke off here, and the run started it again.'),
   lost: () => h('p', { class: 'entry entry--note' }, 'Some steps before this point were not written down.'),

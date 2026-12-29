@@ -49,7 +49,7 @@
  *   | { kind: 'result', state: import('./kanban-steps.js').HelperEnd, text: StepText | null }
  *   | { kind: 'check', name: string, passed: boolean, hadToFail: boolean, output: StepText, whole: number | null }
  *   | { kind: 'asked', text: StepText }
- *   | { kind: 'told', text: StepText, pictures: readonly import('./kanban-steps.js').WordPicture[] }
+ *   | { kind: 'told', text: StepText, pictures: readonly import('./kanban-steps.js').WordPicture[], wish: import('./kanban-wishes.js').Wish }
  *   | { kind: 'cut' }
  *   | { kind: 'lost' }} What
  */
@@ -168,7 +168,7 @@ function reading(helper) {
     },
     checked: ({ name, passed, hadToFail, output, whole }, step) => add(step, { kind: 'check', name, passed, hadToFail, output, whole }),
     asked: ({ text }, step) => add(step, { kind: 'asked', text }),
-    told: ({ text, pictures }, step) => add(step, { kind: 'told', text, pictures }),
+    told: ({ text, pictures, wish }, step) => add(step, { kind: 'told', text, pictures, wish }),
     cut_off: (_, step) => divide(step, { kind: 'cut' }),
     lost: (_, step) => divide(step, { kind: 'lost' }),
   };

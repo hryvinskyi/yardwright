@@ -1001,6 +1001,8 @@ button.ln:focus-visible { outline-offset: -2px; }
 .tell .textarea { max-height: 30vh; }
 .tell :is(.pending, .shots), .tell__chosen { max-height: 24vh; overflow: auto; }
 .tell__chosen { font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.choices.tell__wish { max-height: min(320px, 40vh); margin: 0 -3px; padding: 3px; overflow: auto; scroll-margin-bottom: 14px; }
+.tell .mini { min-width: 0; overflow-wrap: anywhere; text-align: left; }
 .shots { display: flex; flex-wrap: wrap; gap: 8px; }
 .entry .shots { margin-top: 8px; }
 .shot { display: grid; place-items: center; width: 104px; height: 72px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--sunk); overflow: hidden; }

@@ -13,13 +13,16 @@
  * @typedef {{ profile: string | null, says: readonly string[], out: boolean }} PairChoice
  */
 
-/** @param {import('./kanban-control.js').Agent} agent @returns {string} */
-const named = ({ program, model, effort }) => [program, model, effort].filter((word) => word !== null).join(' · ');
+/** What agents are called: by their profile, and the usual ones of a machine have none. @param {string | null} profile @returns {string} */
+export const titleOf = (profile) => profile ?? 'As the machine is set';
+
+/** Who an agent is: its program, and the model and the effort it is given. @param {import('./kanban-control.js').Agent} agent @returns {string} */
+export const agentWords = ({ program, model, effort }) => [program, model, effort].filter((word) => word !== null).join(' · ');
 
 /** Who reviews the work, or that nobody does. @param {Pick<Pair, 'reviews' | 'unreviewed'>} pair @returns {string} */
 const reviewWords = ({ reviews, unreviewed }) => {
   if (reviews !== null) {
-    return `Review: ${named(reviews)}`;
+    return `Review: ${agentWords(reviews)}`;
   }
   return unreviewed === null ? 'Review: nobody' : `Review: nobody, so a run that has a review cannot start. ${unreviewed}`;
 };
@@ -29,7 +32,7 @@ const reviewWords = ({ reviews, unreviewed }) => {
  * @param {Pair} pair
  * @returns {readonly string[]}
  */
-export const pairWords = (pair) => (pair.why === null ? [`Work: ${named(pair.does)}`, reviewWords(pair)] : [pair.why]);
+export const pairWords = (pair) => (pair.why === null ? [`Work: ${agentWords(pair.does)}`, reviewWords(pair)] : [pair.why]);
 
 /**
  * Whether the machine names `chosen`, or it is what the machine is set to.
