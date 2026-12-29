@@ -5,6 +5,7 @@ use std::process::Child;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 
+use nix::pty::openpty;
 use serde_json::json;
 use yw_client::checkout::Checkout;
 use yw_client::credentials::CredentialKey;
@@ -128,18 +129,39 @@ impl Listener {
         listener
     }
 
+    /// Starts to listen as a person does who looks at its terminal, and waits until it does.
+    fn at_a_terminal(lab: &Lab, options: &[&str]) -> Self {
+        let terminal = openpty(None, None).unwrap();
+        // A copy of its own is closed in every process that is started from here on.
+        let shows = fs::File::from(terminal.master.try_clone().unwrap());
+        let mut child = Self::process(lab, options);
+        let child = child.stdout(terminal.slave).spawn().unwrap();
+        drop(terminal.master);
+        let mut listener = Self::reading(child, shows);
+        listener.says("Listening on ");
+        listener
+    }
+
     /// Starts the command that listens, which may refuse to.
     fn begin(lab: &Lab, options: &[&str]) -> Self {
-        let args = [&["run", "listen"][..], options].concat();
-        let mut child = lab
-            .process(&args)
-            .stdin(Stdio::null())
+        let mut child = Self::process(lab, options)
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let printed = Arc::new(Mutex::new(String::new()));
         let out = child.stdout.take().unwrap();
+        Self::reading(child, out)
+    }
+
+    fn process(lab: &Lab, options: &[&str]) -> Command {
+        let args = [&["run", "listen"][..], options].concat();
+        let mut process = lab.process(&args);
+        process.stdin(Stdio::null()).stderr(Stdio::piped());
+        process
+    }
+
+    /// The listener `child`, whose lines come `out`.
+    fn reading(child: Child, out: impl Read + Send + 'static) -> Self {
+        let printed = Arc::new(Mutex::new(String::new()));
         let reads = thread::spawn({
             let printed = Arc::clone(&printed);
             move || {

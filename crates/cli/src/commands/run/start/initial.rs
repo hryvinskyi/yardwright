@@ -52,6 +52,7 @@ impl InitialRun {
             lease: None,
             policy: Some(self.policy),
             keeps_its_own: true,
+            knows_copy_and_clean_up: true,
             told: false,
             hold: None,
             noted_answer: None,

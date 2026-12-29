@@ -12,6 +12,8 @@ import { isRelevant } from './change-following.js';
 import { openControlFeed } from './kanban-control-feed.js';
 import { kanbanGateway } from './kanban-gateway.js';
 import { labelDesk } from './label-desk.js';
+import { commandsDesk } from './machine-commands-desk.js';
+import { sealing } from './machine-seal.js';
 import { setupDesk } from './machine-setup-desk.js';
 import { newKeyOf } from './new-key.js';
 import { PAGE_TIMER } from './page-timer.js';
@@ -37,6 +39,14 @@ import { textDesk } from './text-desk.js';
 
 /** The changes of the project that the page shows: of its labels, and of the items that have them. */
 const SHOWN_CHANGES = new Set(['label_changed', 'item_changed', 'item_created']);
+
+/**
+ * What seals the asks about commands; `null` where the browser gives a page no such thing, as without HTTPS.
+ * @param {Window} window
+ */
+const sealingOf = ({ isSecureContext, crypto }) => (isSecureContext
+  ? sealing({ subtle: crypto.subtle, random: (bytes) => crypto.getRandomValues(bytes) })
+  : null);
 
 /** How long the changes of one burst are gathered, in milliseconds. */
 const BURST_MS = 500;
@@ -70,8 +80,10 @@ export function mountSettings(root, app, { window, subscribe, look, sends, edito
   const readMachines = () => {
     machines.news().catch((error) => console.error('yw: the machines could not be read', error));
   };
-  const setups = setupDesk({ setup: gateway.setup, timer: PAGE_TIMER, newKey: newKeyOf(window), onSaved: readMachines, ...kept });
-  const ports = { look, sends, editors, alerts, texts, labels, setups, showHelp };
+  const ofMachines = { timer: PAGE_TIMER, newKey: newKeyOf(window), onSaved: readMachines, ...kept };
+  const setups = setupDesk({ setup: gateway.setup, ...ofMachines });
+  const commands = commandsDesk({ sealed: gateway.sealed, sealing: sealingOf(window), ...ofMachines });
+  const ports = { look, sends, editors, alerts, texts, labels, setups, commands, showHelp };
   /** An answer can come after the teardown: it draws nothing then. */
   const draw = () => {
     if (stands) {
@@ -127,6 +139,7 @@ export function mountSettings(root, app, { window, subscribe, look, sends, edito
     leaveAlerts();
     machines.stop();
     setups.stop();
+    commands.stop();
     render(null, root);
   };
 }

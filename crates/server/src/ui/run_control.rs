@@ -68,6 +68,8 @@ struct ListenerView {
     pipelines: Vec<PipelineView>,
     /// Whether it shows and changes how its runs work when the member asks.
     shows_setup: bool,
+    /// Whether it takes commands from the member's browser.
+    takes_commands: bool,
 }
 
 /// Agents a run can be started with.
@@ -185,6 +187,7 @@ impl ListenerView {
             agents: listener.agents.map_or_else(Vec::new, AgentsView::all),
             pipelines: listener.pipelines.map_or_else(Vec::new, PipelineView::all),
             shows_setup: listener.shows_setup,
+            takes_commands: listener.takes_commands,
         }
     }
 }

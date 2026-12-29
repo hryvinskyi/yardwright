@@ -1,6 +1,7 @@
 //! What a person can want of the setup of a machine.
 
 use super::setup::*;
+use crate::item::SendingKey;
 
 fn agent(program: &str, model: Option<&str>) -> AgentDraft {
     AgentDraft {
@@ -151,4 +152,82 @@ fn a_prefix_takes_the_place_of_the_branches_it_goes_through() {
         stems("team/agents/night"),
         ["team", "team/agents", "team/agents/night"]
     );
+}
+
+#[test]
+fn a_sealed_text_is_of_its_letters_alone_and_no_longer_than_is_passed_on() {
+    let longest = "A".repeat(SealedText::MAX_CHARS);
+    for text in ["AZaz09-_", &longest] {
+        let sealed = SealedText::parse(text).unwrap();
+        assert!(sealed.as_str() == text);
+    }
+    assert_eq!(SealedText::parse(""), Err(SealedTextError::Empty));
+    let longer = format!("{longest}A");
+    assert_eq!(SealedText::parse(&longer), Err(SealedTextError::TooLong));
+    for foreign in ['+', '/', '=', ' ', '\n', 'é'] {
+        let read = SealedText::parse(&format!("Zm9v{foreign}Zm9v"));
+        assert_eq!(read, Err(SealedTextError::Alphabet), "{foreign:?}");
+    }
+}
+
+#[test]
+fn a_log_shows_how_long_a_sealed_text_is_and_none_of_it() {
+    let sealed = SealedText::parse("Zm9vYmFy").unwrap();
+    let shown = format!("{:?}", SetupWant::Sealed { sealed });
+    assert!(shown.contains('8') && !shown.contains("Zm9v"), "{shown}");
+}
+
+/// A machine whose runs work in some way.
+fn standing() -> SetupAnswer {
+    let agent = serde_json::json!({"program": "any"});
+    let standing = serde_json::json!({"stands": {
+        "setup": {
+            "implementer": agent, "reviewer": agent, "profiles": {}, "pipeline": null,
+            "base": "in_file", "branch_prefix": null,
+            "pull_request": {
+                "describe": false, "draft": false, "template": "none", "own_template": "absent",
+            },
+        },
+        "digest": "a".repeat(64), "programs": [], "pipelines": {}, "described": [], "made": [],
+    }});
+    serde_json::from_value(standing).unwrap()
+}
+
+#[test]
+fn a_machine_answers_what_it_was_asked() {
+    let sealed = || SealedText::parse("Zm9v").unwrap();
+    let change = SetupWant::Change {
+        key: SendingKey::parse("c-1").unwrap(),
+        seen: SetupDigest::parse(&"a".repeat(64)).unwrap(),
+        wanted: Box::new(draft().parse().unwrap()),
+    };
+    let asked = [
+        SetupWant::Read,
+        change,
+        SetupWant::Sealed { sealed: sealed() },
+    ];
+    for (answer, answers) in [
+        (standing(), [true, true, false]),
+        (
+            SetupAnswer::Closed(SetupClosed::NoFile),
+            [true, true, false],
+        ),
+        (
+            SetupAnswer::Closed(SetupClosed::Unusable),
+            [true, true, false],
+        ),
+        (
+            SetupAnswer::Closed(SetupClosed::Commands),
+            [false, false, true],
+        ),
+        (
+            SetupAnswer::Refused(SetupRefusal::Linked),
+            [false, true, false],
+        ),
+        (SetupAnswer::Sealed(sealed()), [false, false, true]),
+        (SetupAnswer::NotOpened, [false, false, true]),
+    ] {
+        let taken = asked.each_ref().map(|want| want.is_answered_by(&answer));
+        assert_eq!(taken, answers, "{answer:?} to a read, a change, a sealed");
+    }
 }

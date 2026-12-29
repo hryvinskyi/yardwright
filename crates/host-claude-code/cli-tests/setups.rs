@@ -8,6 +8,9 @@ use super::super::ci::{key_of_the_run, waiting, watched};
 use super::super::pipelines::{QUICK, describe};
 use super::*;
 
+#[path = "sealed_setups.rs"]
+mod sealed_setups;
+
 /// Where the machine that listens is asked how its runs work.
 fn asks(browser: &Browser) -> String {
     let listener = control(browser)["listeners"][0]["listener"].clone();
@@ -91,6 +94,15 @@ fn begun_elsewhere(lab: &Lab, run: &str) {
         fs::write(&path, text).unwrap();
         fs::set_permissions(&path, Permissions::from_mode(0o600)).unwrap();
     }
+}
+
+/// Leaves the record of the run as a yw writes it that knows of no such `mark`.
+fn without_mark(lab: &Lab, run: &str, mark: &str) {
+    let journal = lab.journal(run);
+    let mut record: Value = serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
+    let had = record.as_object_mut().unwrap().remove(mark);
+    assert_eq!(had, Some(json!(true)), "{mark}");
+    fs::write(&journal, record.to_string()).unwrap();
 }
 
 /// Has every run of the lab open its pull request with a description.
@@ -278,13 +290,8 @@ fn a_change_that_would_stop_a_run_at_work_is_refused_with_its_name() {
     let look = &changed["stands"]["setup"]["pull_request"];
     assert_eq!(look["describe"], false, "{changed}");
 
-    // A yw that knows of no such mark writes the record without it.
     let works = at_work(&lab, &lab.item(243, "Round the bill"));
-    let journal = lab.journal(&works);
-    let mut record: Value = serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
-    let mark = record.as_object_mut().unwrap().remove("keeps_its_own");
-    assert_eq!(mark, Some(json!(true)));
-    fs::write(&journal, record.to_string()).unwrap();
+    without_mark(&lab, &works, "keeps_its_own");
     let before = fs::read_to_string(settings(&lab)).unwrap();
     let older = in_the_way(&works, "led_by_an_older_yw");
     assert_eq!(change(&browser, model("example-newer")), older);
@@ -308,4 +315,19 @@ fn a_run_at_work_on_its_open_pull_request_keeps_the_description_on() {
     works.wait().unwrap();
     let changed = change(&browser, undescribed);
     assert_eq!(changed["stands"]["described"], json!([run]), "{changed}");
+}
+
+#[test]
+fn a_machine_that_takes_no_commands_says_so_to_what_is_sealed_and_does_nothing_else() {
+    let lab = lab(true);
+    let before = fs::read_to_string(settings(&lab)).unwrap();
+    let listener = Listener::start(&lab, &[]);
+    let browser = browser(&lab);
+    let says = listener.printed().clone();
+    let sealed = json!({"want": "sealed", "sealed": "Zm9v-YmFy_09"});
+    assert_eq!(answer(&browser, &sealed), json!({"closed": "commands"}));
+    // It has a file of settings, so that the answer is about commands and not about the file.
+    assert!(read(&browser)["stands"].is_object());
+    assert_eq!(*listener.printed(), says);
+    assert_eq!(fs::read_to_string(settings(&lab)).unwrap(), before);
 }

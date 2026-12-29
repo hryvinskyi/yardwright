@@ -89,10 +89,7 @@ pub(super) fn verify_active_policy(
         "the run policy changed or could not be verified; start a new run with the intended settings".to_owned()
     };
     let dirs = GitDirs::at(checkout).ok_or_else(changed)?;
-    let mut current = run_file(&dirs).map_err(|_| changed())?.settings;
-    keep_what_it_started_with(&mut current, pinned);
-    // How a run waits for the forge's checks can change for another run while this one works.
-    current.ci.clone_from(&pinned.settings.ci);
+    let current = held_to(pinned, run_file(&dirs).map_err(|_| changed())?.settings);
     if current != pinned.settings {
         return Err(changed());
     }
@@ -101,6 +98,34 @@ pub(super) fn verify_active_policy(
         return Err(changed());
     }
     Ok(())
+}
+
+/// Checks that the run settings of `checkout` still say what a run by `pinned` is held to, before it
+/// begins.
+///
+/// # Errors
+/// A [`Failure`] when they say something else or cannot be used any more.
+pub(super) fn verify_unchanged(checkout: &Path, pinned: &Policy) -> Result<(), Failure> {
+    let changed = || {
+        Failure::refused(
+            "run_policy_changed",
+            "The run settings changed while the run was starting, so it did not begin. Start it again.",
+        )
+    };
+    let dirs = GitDirs::at(checkout).ok_or_else(changed)?;
+    if held_to(pinned, run_file(&dirs)?.settings) != pinned.settings {
+        return Err(changed());
+    }
+    Ok(())
+}
+
+/// The settings that a run by `pinned` works by now that the file says `current`: they are those it
+/// began with unless the file changed in what the run is held to.
+fn held_to(pinned: &Policy, mut current: RunSettings) -> RunSettings {
+    keep_what_it_started_with(&mut current, pinned);
+    // How a run waits for the forge's checks can change for another run while this one works.
+    current.ci.clone_from(&pinned.settings.ci);
+    current
 }
 
 pub(super) fn saved_settings(record: &mut Record, dirs: &GitDirs) -> Result<RunSettings, Failure> {
@@ -208,6 +233,8 @@ fn changed_policy(key: &RunKey) -> Failure {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use yw_domain::run::copied::CopiedPaths;
     use yw_run_local::CheckCommand;
 
@@ -242,6 +269,22 @@ mod tests {
         current.copy = copied("fixtures/private");
         keep_what_it_started_with(&mut current, &policy);
         assert_eq!(current, policy.settings);
+    }
+
+    #[test]
+    fn a_run_begins_although_the_file_says_anew_what_no_run_is_held_to() {
+        let pinned = initial().persist(|_| Ok(())).unwrap().policy.unwrap();
+        let checkout = tempfile::tempdir().unwrap();
+        let settings = checkout.path().join(".git/yw/run.toml");
+        fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        let says = "[run]\nbase = 'main'\ncopy = ['config/local.toml']\nbranch_prefix = 'night'\n\
+                    [run.implementer_profile]\ntimeout = '75m'\n\
+                    [run.pull_request]\ndraft = true\n\
+                    [run.ci]\ncomment = '/ship {commit}'\n\
+                    [[run.clean_up]]\nname = 'stack'\ncommand = 'make down'\n\
+                    [[run.checks]]\nname = 'build'\ncommand = 'true'\n";
+        fs::write(settings, says).unwrap();
+        verify_unchanged(checkout.path(), &pinned).unwrap();
     }
 
     #[test]

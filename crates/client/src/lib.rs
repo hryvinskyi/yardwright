@@ -15,6 +15,7 @@ pub mod host_process;
 pub mod locations;
 pub mod paths;
 pub mod private_file;
+pub mod sealing;
 pub mod server_url;
 pub mod state;
 pub mod token;

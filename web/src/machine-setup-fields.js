@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * The fields of the form that changes how the runs of a machine work. Each says beside itself what the
- * file says now, where that is something else since the person began, and why it cannot be so.
+ * The fields of a form that changes a file of a machine. Each says beside itself what the file says now,
+ * where that is something else since the person began, and why it cannot be so.
  */
 
 import { Field } from './kanban-form-parts.js';
@@ -11,21 +11,27 @@ import { h } from './preact.js';
 /** @typedef {import('./machine-setup-form.js').Typed} Typed */
 
 /**
- * The form as it is filled.
- * @typedef {object} Filling
+ * What is said beside the fields of a form.
+ * @typedef {object} Beside
  * @property {string} id what the ids of its elements begin with
- * @property {import('./machine-setup-form.js').SetupForm} form
  * @property {ReadonlyMap<string, string>} says what the file says now, by place
  * @property {{ place: string, why: string } | null} refused
- * @property {(change: (typed: Typed) => Typed) => void} type
  */
 
-/** The id of what stands at a place. @param {Pick<Filling, 'id'>} filling @param {string} place */
+/**
+ * The form of how runs work, as it is filled.
+ * @typedef {Beside & {
+ *   form: import('./machine-setup-form.js').SetupForm,
+ *   type: (change: (typed: Typed) => Typed) => void,
+ * }} Filling
+ */
+
+/** The id of what stands at a place. @param {Pick<Beside, 'id'>} filling @param {string} place */
 export const idAt = ({ id }, place) => `${id}-${place.replaceAll('.', '-')}`;
 
 /**
  * What is said beside a place, for a field or for a group of them.
- * @param {{ filling: Filling, place: string }} props
+ * @param {{ filling: Beside, place: string }} props
  */
 export const Notes = ({ filling, place }) => {
   const id = idAt(filling, place);
@@ -39,7 +45,7 @@ export const Notes = ({ filling, place }) => {
 
 /**
  * What names the notes of a place for whoever does not see them beside it.
- * @param {Filling} filling
+ * @param {Beside} filling
  * @param {string} place
  * @param {boolean} [hinted] whether it has a hint too
  */
@@ -50,7 +56,7 @@ export const told = (filling, place, hinted = false) => {
   return { id, 'aria-invalid': isRefused ? /** @type {const} */ ('true') : undefined, 'aria-describedby': notes.filter((note) => note !== '').join(' ') || undefined };
 };
 
-/** @typedef {{ filling: Filling, place: string, label: string, hint?: string }} Spot */
+/** @typedef {{ filling: Beside, place: string, label: string, hint?: string }} Spot */
 
 /** A line of text. @param {Spot & { value: string, placeholder?: string, type: (value: string) => void }} props */
 export const TextSpot = ({ filling, place, label, hint, value, placeholder, type }) => h(Field, {

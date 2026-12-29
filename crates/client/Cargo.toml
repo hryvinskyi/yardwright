@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 yw-domain = { path = "../domain" }
+base64 = "0.23.1"
 dirs = "7.0.0"
 flate2 = "1.1.10"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }

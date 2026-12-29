@@ -53,6 +53,7 @@ fn says(digit: char, host: &str) -> ListenInput {
         agents: None,
         pipelines: None,
         shows_setup: true,
+        takes_commands: false,
     }
 }
 

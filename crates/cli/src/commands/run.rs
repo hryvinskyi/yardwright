@@ -70,7 +70,10 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
         Some(RunAction::Pipelines) => pipelines::list(ctx),
         Some(RunAction::Status) => work::status(ctx).await,
         Some(RunAction::Reconcile { run }) => reconcile::run(&run, ctx).await,
-        Some(RunAction::Listen { at_once }) => listen::listen(at_once, ctx).await,
+        Some(RunAction::Listen {
+            at_once,
+            commands_from_browser,
+        }) => listen::listen(at_once, commands_from_browser, ctx).await,
         Some(RunAction::Resume { run, order: None }) => {
             work::resume(&run, work::Aim::GoOn, None, ctx).await
         }

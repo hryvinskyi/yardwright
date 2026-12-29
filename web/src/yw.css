@@ -1113,8 +1113,22 @@ button.ln:focus-visible { outline-offset: -2px; }
 .setup__says { font-size: 12px; font-weight: 500; color: var(--warn); overflow-wrap: anywhere; white-space: pre-line; }
 .setup__saved { font-weight: 500; color: var(--ok); }
 .setup__saved:empty { position: absolute; }
-.setup .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings__machine .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .setup__end { display: grid; gap: 10px; }
+.setup [role="alert"]:empty { position: absolute; }
+.setup .mono:is(.input, .textarea) { font-family: var(--mono); font-size: 12px; }
+.setup__code.input { max-width: 260px; font-size: 13px; }
+.setup__part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.setup__part:focus-visible { outline-offset: 6px; border-radius: 4px; }
+.setup__part legend { padding: 0; font-size: 14px; font-weight: 600; }
+.setup__part > legend + .hint { margin-top: 2px; }
+.setup__closed { font-size: 13px; }
+.setup__rows { display: grid; gap: 12px; list-style: none; }
+.setup__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px 10px; min-width: 0; }
+.setup__words { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.setup__words .textarea { field-sizing: content; min-height: 34px; background: var(--surface); resize: none; overflow-wrap: anywhere; }
+.setup__moves { display: flex; gap: 4px; }
+.setup__runs { display: grid; gap: 6px; font-size: 13px; overflow-wrap: anywhere; }
 .settings__facts { display: grid; gap: 6px; width: 100%; font-size: 13px; overflow-wrap: anywhere; }
 .settings__facts > div { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 2px 12px; }
 .settings__facts dt { color: var(--text-2); }
@@ -1125,6 +1139,8 @@ button.ln:focus-visible { outline-offset: -2px; }
   .settings__facts > div { grid-template-columns: 112px minmax(0, 1fr); }
   .setup__agent { grid-template-columns: minmax(0, 1fr); }
   .setup__inside { padding-left: 4px; }
+  .setup__row { grid-template-columns: minmax(0, 1fr); }
+  .setup__moves { justify-content: flex-end; }
 }
 /* End of screen: settings */
 

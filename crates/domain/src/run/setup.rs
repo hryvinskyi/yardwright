@@ -1,8 +1,10 @@
 //! How the runs of a machine work, as far as the person whose machine it is reads and changes it from
 //! the browser: who works, and what a pull request looks like. What is executed there, what a run may
-//! take and where its work goes is never part of it.
+//! take and where its work goes is never part of it. What the browser and the machine say of that is
+//! sealed, and nobody between them reads it.
 
 mod place;
+mod sealed;
 mod wanted;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,6 +22,7 @@ use crate::session::CheckoutToken;
 use crate::text::{is_sha256, is_slug, string_value, written};
 
 pub use place::{AgentField, FieldRefused, RunRole, SetupPlace, SetupPlaceError};
+pub use sealed::{SealedText, SealedTextError};
 pub use wanted::{
     AgentDraft, ProfileDraft, PullRequestDraft, RoleDraft, SetupDraft, WantedAgent, WantedProfile,
     WantedPullRequest, WantedRole, WantedSetup,
@@ -298,7 +301,7 @@ pub struct StandingSetup {
     pub made: Vec<SendingKey>,
 }
 
-/// Why a machine shows no setup.
+/// Why a machine does nothing of what it is asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SetupClosed {
@@ -306,6 +309,8 @@ pub enum SetupClosed {
     NoFile,
     /// The file cannot be used as it is. Only the machine's own terminal says why, as that quotes it.
     Unusable,
+    /// It takes no commands from the browser.
+    Commands,
 }
 
 /// Why a run at work would not go on with a changed setup.
@@ -354,6 +359,11 @@ pub enum SetupWant {
         /// What they want of it.
         wanted: Box<WantedSetup>,
     },
+    /// Something that only the machine can open.
+    Sealed {
+        /// What it is.
+        sealed: SealedText,
+    },
 }
 
 /// One thing a member asks of a checkout of theirs that listens.
@@ -377,14 +387,32 @@ pub enum SetupAnswer {
     Closed(SetupClosed),
     /// Nothing was changed, and why.
     Refused(SetupRefusal),
+    /// What only the browser that asked can open.
+    Sealed(SealedText),
+    /// It takes commands from the browser, and does nothing for what was sealed now: that does not open
+    /// with its code, was answered too long ago, or is a change that the page gave up.
+    NotOpened,
 }
 
 impl SetupWant {
     /// Whether `answer` is one to this.
     pub const fn is_answered_by(&self, answer: &SetupAnswer) -> bool {
         match answer {
-            SetupAnswer::Stands(_) | SetupAnswer::Closed(_) => true,
-            SetupAnswer::Refused(_) => matches!(self, Self::Change { .. }),
+            SetupAnswer::Stands(_)
+            | SetupAnswer::Closed(SetupClosed::NoFile | SetupClosed::Unusable) => match self {
+                Self::Read | Self::Change { .. } => true,
+                Self::Sealed { .. } => false,
+            },
+            SetupAnswer::Refused(_) => match self {
+                Self::Change { .. } => true,
+                Self::Read | Self::Sealed { .. } => false,
+            },
+            SetupAnswer::Closed(SetupClosed::Commands)
+            | SetupAnswer::Sealed(_)
+            | SetupAnswer::NotOpened => match self {
+                Self::Sealed { .. } => true,
+                Self::Read | Self::Change { .. } => false,
+            },
         }
     }
 }

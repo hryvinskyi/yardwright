@@ -49,6 +49,8 @@ pub struct ListenInput {
     pub pipelines: Option<MachinePipelines>,
     /// Whether it shows and changes how its runs work when its member asks.
     pub shows_setup: bool,
+    /// Whether it takes commands from its member's browser.
+    pub takes_commands: bool,
 }
 
 /// What a listening checkout is told.
@@ -116,6 +118,7 @@ impl RunListeners {
             agents: input.agents,
             pipelines: input.pipelines,
             shows_setup: input.shows_setup,
+            takes_commands: input.takes_commands,
             seen_at: now,
         };
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;

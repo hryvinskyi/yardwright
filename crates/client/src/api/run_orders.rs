@@ -41,6 +41,9 @@ pub struct ListenRequest {
     pub pipelines: Option<MachinePipelines>,
     /// Whether it shows and changes how its runs work when its member asks.
     pub shows_setup: bool,
+    /// Whether it takes commands from its member's browser.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub takes_commands: bool,
 }
 
 /// What a listening checkout is told. An order or an ask this client cannot read is left out of it,

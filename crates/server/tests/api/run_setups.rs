@@ -6,12 +6,16 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use yw_domain::member::Role;
+use yw_domain::run::setup::SealedText;
 
 use crate::support::{Answer, Person, World, assert_error};
 use crate::ui_support::{Browser, sign_in};
 
 const LISTENER: &str = "/v1/run-listeners/0123456789abcdef0123456789abcdef";
 const ASKS: &str = "/ui/api/run-listeners/0123456789abcdef0123456789abcdef/asks";
+
+/// What only alice's browser and her machine can open.
+const SEALED: &str = "Zm9v-YmFy_09";
 
 /// Alice, whose machine listens, with a browser.
 struct Desk {
@@ -155,6 +159,13 @@ async fn a_field_that_breaks_a_rule_is_named_by_the_way_that_leads_to_it() {
         (json!({"want": "run"}), "want"),
         (json!({"want": "read", "key": "c-1"}), "key"),
         (json!({"want": "read", "seen": "b".repeat(64)}), "seen"),
+        (json!({"want": "read", "sealed": SEALED}), "sealed"),
+        (change(|body| body["sealed"] = json!(SEALED)), "sealed"),
+        (json!({"want": "sealed"}), "sealed"),
+        (
+            json!({"want": "sealed", "sealed": SEALED, "key": "c-1"}),
+            "key",
+        ),
         (change(|body| body["key"] = json!("C 1")), "key"),
         (change(|body| body["seen"] = json!("b")), "seen"),
         (change(|body| body["wanted"] = Value::Null), "wanted"),
@@ -210,4 +221,87 @@ async fn nobody_else_and_no_older_yw_is_asked() {
     desk.listens(false).await;
     let older = desk.asks(read).await;
     assert_error(&older, StatusCode::CONFLICT, "run_setup_unsupported");
+}
+
+#[tokio::test]
+async fn what_is_sealed_passes_between_a_member_and_their_machine_as_it_is_and_reaches_nobody_else()
+{
+    let desk = Desk::new().await;
+    let sealed = json!({"want": "sealed", "sealed": SEALED});
+    let asked = desk.asks(sealed.clone()).await;
+    assert_eq!(asked.status, StatusCode::CREATED, "{}", asked.body);
+    let ask = &asked.body["ask"];
+
+    let (read, answer) = (format!("{ASKS}/{ask}"), format!("{LISTENER}/asks/{ask}"));
+    let says = json!({"answer": {"sealed": "b3RoZXI"}});
+    let bob = desk.world.member(&desk.alice, "bob", Role::Admin).await;
+    let browser = sign_in(&desk.world, &bob).await;
+    let by_bob =
+        async |method, path: &str, body| browser.script(&desk.world, method, path, body).await;
+    let asks = by_bob(Method::POST, ASKS, Some(sealed.clone())).await;
+    assert_error(&asks, StatusCode::CONFLICT, "nobody_listens");
+    let reads = by_bob(Method::GET, &read, None).await;
+    assert_error(&reads, StatusCode::NOT_FOUND, "not_found");
+    let answers = desk.world.put(&bob, &answer, says.clone()).await;
+    assert_error(&answers, StatusCode::NOT_FOUND, "not_found");
+    let bot = desk.world.member(&desk.alice, "bot", Role::Importer).await;
+    let asks = desk.world.post(&bot, ASKS, sealed).await;
+    assert_error(&asks, StatusCode::UNAUTHORIZED, "unauthorized");
+    let reads = desk.world.get(&bot, &read).await;
+    assert_error(&reads, StatusCode::UNAUTHORIZED, "unauthorized");
+    let answers = desk.world.put(&bot, &answer, says).await;
+    assert_error(&answers, StatusCode::FORBIDDEN, "forbidden");
+
+    let given = json!([{"id": ask, "want": "sealed", "sealed": SEALED}]);
+    assert_eq!(desk.listens(true).await, given);
+    let shows = desk.answers(ask, standing()).await;
+    assert_error(&shows, StatusCode::NOT_FOUND, "not_found");
+    let comes_back = json!({"sealed": "YmFy_-Zm9v"});
+    let other = desk.asks(json!({"want": "read"})).await;
+    let shows = desk.answers(&other.body["ask"], comes_back.clone()).await;
+    assert_error(&shows, StatusCode::NOT_FOUND, "not_found");
+    let taken = desk.answers(ask, comes_back.clone()).await;
+    assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+    let read = desk.reads(ask).await;
+    assert_eq!(read.body, json!({ "answer": comes_back }));
+}
+
+#[tokio::test]
+async fn a_machine_can_say_that_it_did_not_open_what_was_sealed_or_opens_nothing() {
+    let desk = Desk::new().await;
+    for answer in [json!("not_opened"), json!({"closed": "commands"})] {
+        let asked = desk.asks(json!({"want": "sealed", "sealed": SEALED})).await;
+        let ask = &asked.body["ask"];
+        let taken = desk.answers(ask, answer.clone()).await;
+        assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
+        let read = desk.reads(ask).await;
+        assert_eq!(read.body, json!({ "answer": answer }));
+    }
+}
+
+#[tokio::test]
+async fn a_sealed_text_is_taken_up_to_its_limit_and_a_refused_one_is_not_repeated() {
+    let desk = Desk::new().await;
+    let sealed = |text: &str| json!({"want": "sealed", "sealed": text});
+    let longest = "Zm9v".repeat(SealedText::MAX_CHARS / 4);
+    let asked = desk.asks(sealed(&longest)).await;
+    assert_eq!(asked.status, StatusCode::CREATED, "{}", asked.body);
+    let ask = &asked.body["ask"];
+
+    let refuses = |refused: Answer, field: &str| {
+        assert_error(
+            &refused,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_request",
+        );
+        assert_eq!(refused.body["error"]["details"]["field"], field);
+        assert!(!refused.body.to_string().contains("Zm9v"));
+    };
+    for text in [&format!("{longest}A"), "Zm9v+"] {
+        refuses(desk.asks(sealed(text)).await, "sealed");
+        refuses(desk.answers(ask, json!({ "sealed": text })).await, "answer");
+    }
+    let given = desk.listens(true).await;
+    assert_eq!(given.as_array().map(Vec::len), Some(1));
+    assert!(given[0]["sealed"] == longest);
 }

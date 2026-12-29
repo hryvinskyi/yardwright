@@ -205,6 +205,7 @@ fn listener(digit: &str, id: u128) -> RunListener {
         agents: None,
         pipelines: None,
         shows_setup: false,
+        takes_commands: false,
         seen_at: PLACED,
     }
 }

@@ -55,6 +55,7 @@ fn listener(row: &SqliteRow) -> StoreResult<RunListener> {
         agents: f.opt_json("agents")?,
         pipelines: f.opt_json("pipelines")?,
         shows_setup: f.flag("shows_setup")?,
+        takes_commands: f.flag("takes_commands")?,
         seen_at: f.time("seen_at")?,
     })
 }
@@ -119,7 +120,8 @@ impl RunOrderRows for SqliteTx {
     ) -> StoreResult<Vec<RunListener>> {
         let statement = sqlx::query(
             "SELECT member_id, checkout, machine, host, repository, room, resting, seen_at, lacks, \
-             agents, pipelines, shows_setup FROM run_listeners WHERE project_id = ?1 AND member_id = ?2 ORDER BY checkout",
+             agents, pipelines, shows_setup, takes_commands FROM run_listeners \
+             WHERE project_id = ?1 AND member_id = ?2 ORDER BY checkout",
         )
         .bind(int(project.get())?)
         .bind(int(member.get())?);
@@ -133,14 +135,16 @@ impl RunOrderRows for SqliteTx {
     ) -> StoreResult<()> {
         let statement = sqlx::query(
             "INSERT INTO run_listeners (project_id, member_id, checkout, machine, host, \
-             repository, room, resting, seen_at, lacks, agents, pipelines, shows_setup) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
+             repository, room, resting, seen_at, lacks, agents, pipelines, shows_setup, \
+             takes_commands) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
              ON CONFLICT (project_id, member_id, checkout) DO UPDATE SET \
              machine = excluded.machine, host = excluded.host, \
              repository = excluded.repository, room = excluded.room, \
              resting = excluded.resting, seen_at = excluded.seen_at, \
              lacks = excluded.lacks, agents = excluded.agents, \
-             pipelines = excluded.pipelines, shows_setup = excluded.shows_setup",
+             pipelines = excluded.pipelines, shows_setup = excluded.shows_setup, \
+             takes_commands = excluded.takes_commands",
         )
         .bind(int(project.get())?)
         .bind(int(listener.member.get())?)
@@ -154,7 +158,8 @@ impl RunOrderRows for SqliteTx {
         .bind(json(&listener.lacks)?)
         .bind(listener.agents.as_ref().map(json).transpose()?)
         .bind(listener.pipelines.as_ref().map(json).transpose()?)
-        .bind(listener.shows_setup);
+        .bind(listener.shows_setup)
+        .bind(listener.takes_commands);
         self.run(statement).await?;
         Ok(())
     }

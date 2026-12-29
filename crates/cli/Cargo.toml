@@ -40,6 +40,7 @@ sha2 = "0.11.1"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 rpassword = "7.5.4"
 zeroize = "1.9.2"
+ring = "0.17.14"
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
@@ -76,6 +77,9 @@ path = "../host-codex/cli-tests/main.rs"
 [target."cfg(unix)".dependencies]
 nix = { version = "0.31.3", default-features = false, features = ["signal", "user"] }
 signal-hook = { version = "0.4.6", default-features = false }
+
+[target."cfg(unix)".dev-dependencies]
+nix = { version = "0.31.3", default-features = false, features = ["term"] }
 
 # The host process the tests of `yw secret` talk to: the real one, with a made-up vault and person.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

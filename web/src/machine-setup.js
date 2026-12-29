@@ -5,7 +5,7 @@
  * like, and what of it can be chosen there. Pure: nothing here reads or draws.
  */
 
-import { ContractError, flag, isRecord, list, nullable, oneOf, record, text } from './shape.js';
+import { flag, list, nullable, oneOf, oneWay, record, text } from './shape.js';
 
 /** @typedef {import('./shape.js').Parse<string>} ParseText */
 
@@ -86,37 +86,6 @@ export const UNKNOWN_PROGRAM = '?';
  */
 
 /** @typedef {{ kind: 'stands', standing: Standing } | { kind: 'closed', why: Closed } | { kind: 'refused', refusal: Refusal }} SetupAnswer */
-
-/**
- * A choice as the machine writes it: its name, or an object whose one field is its name and holds the
- * rest of it.
- * @type {import('./shape.js').Parse<{ name: string, rest: unknown }>}
- */
-const choice = (value, path) => {
-  const [field, ...others] = isRecord(value) ? Object.entries(value) : [];
-  if (field === undefined) {
-    return { name: text(value, path), rest: undefined };
-  }
-  if (others.length > 0) {
-    throw new ContractError(path, 'one field');
-  }
-  return { name: field[0], rest: field[1] };
-};
-
-/**
- * Parses a choice by the parser that its name leads to.
- * @template T
- * @param {Readonly<Record<string, (rest: unknown, path: string) => T>>} each
- * @returns {import('./shape.js').Parse<T>}
- */
-const oneWay = (each) => (value, path) => {
-  const { name, rest } = choice(value, path);
-  const parse = Object.hasOwn(each, name) ? each[name] : undefined;
-  if (parse === undefined) {
-    throw new ContractError(path, Object.keys(each).join(' or '));
-  }
-  return parse(rest, `${path}.${name}`);
-};
 
 /** A word the machine leaves out where it has none. @type {ParseText} */
 const word = (value, path) => nullable(text)(value, path) ?? '';

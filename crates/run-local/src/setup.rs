@@ -11,16 +11,15 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use thiserror::Error;
-
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
 use yw_domain::run::pipeline::MachinePipelines;
 use yw_domain::run::setup::{
-    FieldRefused, OfferedProgram, OwnTemplate, RunRole, RunSetup, SetAgent, SetBase, SetProgram,
-    SetupDigest, WantedAgent, WantedRole, WantedSetup,
+    OfferedProgram, OwnTemplate, RunRole, RunSetup, SetAgent, SetBase, SetProgram, SetupDigest,
+    WantedAgent, WantedRole, WantedSetup,
 };
 
+use crate::run_text::{ChangeRefused, edited};
 use crate::settings::{Roles, RunFile, SettingsError};
 use crate::trees::Remotes;
 
@@ -54,25 +53,6 @@ pub struct SetupFile {
     setup: RunSetup,
     roles: BTreeMap<ProfileName, Roles>,
     digest: SetupDigest,
-}
-
-/// Why a setup was not changed.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum ChangeRefused {
-    /// It is no longer the one the person was shown.
-    #[error("the run settings are no longer those that were shown")]
-    Changed,
-    /// This field cannot be so.
-    #[error(transparent)]
-    Field(#[from] FieldRefused),
-    /// The editor writes every line with one kind of end.
-    #[error(
-        "run.toml ends some of its lines as on Windows and others not: give them all the same end"
-    )]
-    LineEnds,
-    /// The file is written in a way in which the change would reach what is not to be changed.
-    #[error("run.toml is written in a way that yw cannot change without touching the rest of it")]
-    Unsafe,
 }
 
 impl SetupFile {
@@ -137,7 +117,9 @@ impl SetupFile {
             return Err(ChangeRefused::Changed);
         }
         let base = checking::check(&self.setup, wanted, catalogue)?;
-        let text = editing::edited(&self.text, &self.setup, wanted, base.as_deref())?;
+        let text = edited(&self.text, |document| {
+            editing::edit(document, &self.setup, wanted, base.as_deref())
+        })?;
         let own_template = &wanted.pull_request.own_template;
         let own_template = own_template.clone().map(OwnTemplate::Text);
         let own_template =

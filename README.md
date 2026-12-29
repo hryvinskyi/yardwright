@@ -680,7 +680,9 @@ a local configuration file that the checks read, and for what the preparation st
 [Give a tree the files git does not keep](docs/operations.md#give-a-tree-the-files-git-does-not-keep) and
 [Clean up after a tree](docs/operations.md#clean-up-after-a-tree). Once the file is there, you can change
 the agents, the profiles, the pipeline, the base branch and how pull requests look
-[in the browser](docs/operations.md#change-how-runs-work-from-the-browser) too.
+[in the browser](docs/operations.md#change-how-runs-work-from-the-browser) too, and with a code from the machine's
+terminal [the commands, the variables and the copied
+files](docs/operations.md#change-the-commands-of-runs-from-the-browser).
 
 ### Name agents to choose from
 
@@ -993,6 +995,9 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
 - **Change how runs work there** in *Settings*, under *My machines*: the agents, the profiles, the pipeline, the base
   branch, the names of branches and how pull requests look. See
   [Change how runs work from the browser](docs/operations.md#change-how-runs-work-from-the-browser).
+- **Change the commands that runs execute there** with *Commands…*, in the same place. The machine offers it when you
+  start `yw run listen --commands-from-browser`, and asks for the code that its terminal then shows: see [Change the
+  commands of runs from the browser](docs/operations.md#change-the-commands-of-runs-from-the-browser).
 - **Resume** with *Have it go on…*, for a run its machine holds up and for one that nothing works on, as after a restart
   of the machine. It does what `yw run resume` does.
 - **What a run took** stands above its steps: the time of its work, the cost, the tokens and the fix rounds, each with its
@@ -1043,7 +1048,7 @@ start here with the agents of `[run]` or of any profile, and otherwise says why 
   Closing the browser ends neither.
 
 One checkout has one listener. Only you see your machines and your requests, and only you can ask them for anything.
-Whoever has your yw token can sign in as you and ask them too: see
+Whoever has your yw token can sign in as you and ask them too, for all but the commands of `run.toml`: see
 [Who can start a run on your machine](docs/operations.md#who-can-start-a-run-on-your-machine).
 
 ### Read the results in a script
@@ -1054,8 +1059,9 @@ Status can update claims. Use the log to inspect one run without settling it. `y
 whatever the end: its last line says how. It exits 2 when the run cannot start (no checkout, no `run.toml`, an invalid
 one, no agent program it may start), 1 when the run is at work in another process or `yw run answer` names a run that
 asks nothing, and 3 when the server cannot be reached. `yw run listen` exits 0 when a signal ended it, 1 when the
-checkout listens already, 2 when no run could start in the checkout or your token was revoked, and 3 when the server is
-too old for it or cannot be reached as it starts. Once it listens, it waits out a server that does not answer.
+checkout listens already, 2 when no run could start in the checkout, your token was revoked or `--commands-from-browser`
+has no terminal to show its code in, and 3 when the server is too old for it or cannot be reached as it starts. Once it
+listens, it waits out a server that does not answer.
 
 ### What an agent of a run may do
 
@@ -1360,6 +1366,7 @@ yw run tell <run> --take-back                   # take back what it has not hear
 yw run bring-in-base <run>                      # merge the base into the branch of a run whose pull request waits for you
 yw run watch <run>                              # pick up browser answers on the run's machine
 yw run listen [--at-once 3]                     # start, stop and resume runs here as you ask on the Kanban screen
+yw run listen --commands-from-browser           # the same, and show a code that opens the commands of runs in the browser
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
 yw hook <host> <event>                          # answer an agent host's hook
 yw doctor                                       # the agent hosts this build supports
@@ -1569,7 +1576,9 @@ drawn in one frame:
   which agents. A choice acts at once; a text and a label are kept on the server once you press *Save*,
   and a label changes for the whole project. Your browser keeps the
   colours, the rail, the key and the editor for all its tabs, and the alerts for one tab. *Change…* at a machine
-  [changes how runs work there](docs/operations.md#change-how-runs-work-from-the-browser), in its `.git/yw/run.toml`.
+  [changes how runs work there](docs/operations.md#change-how-runs-work-from-the-browser), in its `.git/yw/run.toml`,
+  and *Commands…* [what they execute](docs/operations.md#change-the-commands-of-runs-from-the-browser), with a code from
+  the machine's terminal.
 - **Keys**: `?` shows the keys of the page you are on. `g` and then a letter goes to a screen: `g` `k` to Kanban, `g` `i`
   to Inbox. No such key acts while you write in a field. A keyboard set to another alphabet works too: a letter counts by
   its place then.

@@ -93,6 +93,7 @@ fn listener(member: MemberId, digit: &str, seen: i64) -> RunListener {
         agents: Some(agents()),
         pipelines: Some(pipelines()),
         shows_setup: true,
+        takes_commands: true,
         seen_at: at(seen),
     }
 }
@@ -227,6 +228,7 @@ async fn a_listener_is_one_per_checkout_of_a_member_and_is_replaced_whole(store:
         agents: None,
         pipelines: None,
         shows_setup: false,
+        takes_commands: false,
         seen_at: at(30),
         ..first.clone()
     };

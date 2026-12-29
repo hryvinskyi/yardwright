@@ -55,6 +55,11 @@ pub struct Record {
     /// compares them with the settings, and leaves the mark out of the record when it writes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keeps_its_own: bool,
+    /// Whether the `yw` that led the run last knows the keys `copy` and `clean_up` of the run settings.
+    /// One that does not reads no file that has them, and leaves the mark out of the record when it
+    /// writes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub knows_copy_and_clean_up: bool,
     /// Whether the server was told where the run's work stands: its pull request recorded on the
     /// claim, the claim released after all that goes before it, or the agent's questions put on the
     /// item.

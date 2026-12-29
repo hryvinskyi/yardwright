@@ -8,6 +8,7 @@ mod changes;
 mod checks;
 mod cleaning;
 mod commands;
+mod commands_file;
 mod environment;
 mod gh;
 mod item_files;
@@ -24,6 +25,7 @@ mod processes;
 mod programs;
 mod publish;
 mod rounds;
+mod run_text;
 mod settings;
 mod setup;
 mod supervise;
@@ -38,6 +40,7 @@ pub use branch_name::branch_for;
 pub use changes::changes;
 pub use checks::{Checked, CheckedOutcome, Checker};
 pub use cleaning::{NotCleaned, WhyNotCleaned};
+pub use commands_file::CommandsFile;
 pub use environment::{Environment, RUN_VAR};
 pub use gh::{CheckedPrStatus, CiJob, GhForge, ObservedPull};
 pub use item_files::ItemFiles;
@@ -51,11 +54,12 @@ pub use rounds::{
     CaptionedView, HOOKS_SEEN, Progress, Rounds, before_publication, cleaning_records,
     opening_records,
 };
+pub use run_text::ChangeRefused;
 pub use settings::{
     CheckCommand, CiComment, CiSettings, LabelVerifier, LabelledPipeline, PipelineChoice,
     Pipelines, PullRequestSettings, RunFile, RunSettings, SettingsError, ViewCommand, WorktreeMode,
 };
-pub use setup::{Catalogue, ChangeRefused, SetupFile};
+pub use setup::{Catalogue, SetupFile};
 pub use trees::{
     Closed, CopyError, NotBeside, NotCopied, Remotes, Saved, Standing, TreeError, Trees, Unfit,
     branch_at, remakes_merges,

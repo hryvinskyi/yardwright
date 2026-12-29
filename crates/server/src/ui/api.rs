@@ -24,7 +24,7 @@
 //! admin, of the tokens and of the integrations are not behind it.
 
 use axum::Router;
-use axum::extract::Request;
+use axum::extract::{DefaultBodyLimit, Request};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -77,7 +77,7 @@ pub fn routes(state: AppState) -> Router<AppState> {
         )
         .route(
             "/ui/api/run-listeners/{checkout}/asks",
-            post(run_setups::ask),
+            post(run_setups::ask).layer(DefaultBodyLimit::max(run_setups::ASK_BODY_LIMIT)),
         )
         .route(
             "/ui/api/run-listeners/{checkout}/asks/{ask}",

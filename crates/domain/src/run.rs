@@ -15,12 +15,14 @@ use crate::text::{has_control, is_slug, one_line, string_value};
 pub mod agents;
 pub mod ask;
 pub mod changes;
+pub mod commands;
 pub mod copied;
 mod helpers;
 mod kept;
 mod kept_steps;
 pub mod listener;
 pub mod listing;
+pub mod machine_ask;
 pub mod marks;
 pub mod order;
 pub mod output;
@@ -51,6 +53,8 @@ mod copied_tests;
 mod listener_tests;
 #[cfg(test)]
 mod listing_tests;
+#[cfg(test)]
+mod machine_ask_tests;
 #[cfg(test)]
 mod marks_tests;
 #[cfg(test)]

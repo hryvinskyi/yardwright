@@ -3,7 +3,7 @@
  * The page of the settings: who the person is for the project, how the pages look, which key sends what
  * is typed, which editor files are opened in, what calls the person, the texts the person saved, the labels
  * of the project, and what the person's machines are set to. Each choice acts at once; only a text, a
- * label and how the runs of a machine work are saved.
+ * label and what a machine's runs do are saved.
  *
  * What the server is asked for stands last: it grows when the answer comes, and so moves nothing that a
  * link from another page led to.
@@ -30,6 +30,7 @@ import { SavedTexts } from './settings-texts.js';
  * @property {import('./text-desk.js').TextDesk} texts
  * @property {import('./label-desk.js').LabelDesk} labels
  * @property {import('./machine-setup-desk.js').SetupDesk} setups
+ * @property {import('./machine-commands-desk.js').CommandsDesk} commands
  * @property {() => void} showHelp
  */
 
@@ -164,6 +165,6 @@ export const SettingsView = ({ ports, account, known, commandKey }) => [
     h(Alerts, { alerts: ports.alerts }),
     h(SavedTexts, { desk: ports.texts }),
     h(Labels, { desk: ports.labels }),
-    h(Machines, { known, desk: ports.setups }),
+    h(Machines, { known, desks: ports }),
   ),
 ];

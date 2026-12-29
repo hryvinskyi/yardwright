@@ -129,6 +129,8 @@ pub struct RunListener {
     pub pipelines: Option<MachinePipelines>,
     /// Whether it shows and changes how its runs work when its member asks. An older `yw` does not.
     pub shows_setup: bool,
+    /// Whether it takes commands from its member's browser. An older `yw` does not.
+    pub takes_commands: bool,
     /// When it was last heard.
     pub seen_at: OffsetDateTime,
 }
@@ -173,6 +175,7 @@ impl RunListener {
                 || self.agents != kept.agents
                 || self.pipelines != kept.pipelines
                 || self.shows_setup != kept.shows_setup
+                || self.takes_commands != kept.takes_commands
                 || self.seen_at - kept.seen_at > Self::TOLD_EVERY
         })
     }

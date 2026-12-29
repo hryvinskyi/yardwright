@@ -1,0 +1,92 @@
+// @ts-check
+/**
+ * A machine that takes commands from its member's browser while a case runs: it opens what was sealed with
+ * the code its terminal shows, and seals what it answers. A case says what its file holds, and what comes of
+ * a change.
+ */
+
+import { sealing } from '../src/machine-seal.js';
+import { CHECKOUT, MACHINE, keepsAsking } from './run-machine.js';
+import { answerSetupAsk, hearAll } from './yw-api.js';
+
+/** The code its terminal shows. */
+export const CODE = 'ABCD-EFGH-JKLM-NPQR';
+
+/** @param {string} name @param {string} command */
+export const named = (name, command) => ({ name, command });
+
+/** The commands as they stand. @param {Record<string, unknown>} [over] @returns {Record<string, unknown>} */
+export const stands = (over = {}) => ({
+  prepare: { rows: [] },
+  checks: { rows: [named('unit', './check unit'), named('lint', './check lint'), named('types', './check types')] },
+  before_push: { rows: [] },
+  clean_up: { rows: [] },
+  commands: { rows: ['./tool list'] },
+  variables: { rows: ['EXAMPLE_HOME'] },
+  copy: { rows: [] },
+  digest: 'a'.repeat(64),
+  made: [],
+  ...over,
+});
+
+/** A row as the page asks for it, and the row of the file it is made of: a named command, or one text. @typedef {{ was: number | null } & ({ name: string, command: string } | { text: string })} AskedRow */
+
+/** What was asked about the commands, by its number at the server. @typedef {{ id: number, about: string, want: string, key?: string, gives_up?: string, seen?: string, wanted?: Readonly<Record<string, readonly AskedRow[]>>, despite?: string[] }} CommandsAsk */
+
+/**
+ * @typedef {object} SealedMachine
+ * @property {Record<string, unknown>} says what it says of itself when it asks what is wanted
+ * @property {boolean} isClosed whether it opens nothing, and says without its seal that it takes no commands
+ * @property {Record<string, unknown>} read what it answers whoever asks for its commands
+ * @property {(ask: CommandsAsk) => unknown} change what it answers to a change; `undefined` for nothing
+ * @property {CommandsAsk[]} asked the changes, in order, each as often as the machine was told of it
+ * @property {() => Promise<void>} stop
+ */
+
+/**
+ * Has the machine listen until it is stopped.
+ * @param {string} baseUrl
+ * @param {string} token the member's token
+ * @returns {Promise<SealedMachine>}
+ */
+export async function takesCommands(baseUrl, token) {
+  const { codeOf, open } = sealing({ subtle: crypto.subtle, random: (bytes) => crypto.getRandomValues(bytes) });
+  const seal = await open(codeOf(CODE) ?? '', CHECKOUT);
+  /** @type {SealedMachine} */
+  const machine = {
+    says: { shows_setup: true, takes_commands: true },
+    isClosed: false,
+    read: { stands: stands() },
+    change: () => undefined,
+    asked: [],
+    stop: async () => stop(),
+  };
+  const stop = await keepsAsking(async () => {
+    const { setupAsks } = await hearAll(baseUrl, token, CHECKOUT, MACHINE, machine.says);
+    for (const ask of setupAsks) {
+      if (ask.want !== 'sealed') {
+        continue;
+      }
+      if (machine.isClosed) {
+        await answerSetupAsk(baseUrl, token, CHECKOUT, ask.id, { closed: 'commands' });
+        continue;
+      }
+      const opened = await seal.openAsk(ask.sealed);
+      if (opened === null) {
+        await answerSetupAsk(baseUrl, token, CHECKOUT, ask.id, 'not_opened');
+        continue;
+      }
+      /** @type {CommandsAsk} */
+      const wants = { id: ask.id, ...JSON.parse(new TextDecoder().decode(opened.body)) };
+      if (wants.want === 'change') {
+        machine.asked.push(wants);
+      }
+      const commands = wants.want === 'read' ? machine.read : machine.change(wants);
+      if (commands !== undefined) {
+        const sealed = await seal.sealAnswer(opened.number, new TextEncoder().encode(JSON.stringify({ commands })));
+        await answerSetupAsk(baseUrl, token, CHECKOUT, ask.id, { sealed });
+      }
+    }
+  });
+  return machine;
+}

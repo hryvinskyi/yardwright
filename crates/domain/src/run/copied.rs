@@ -14,7 +14,8 @@ use crate::text::{has_control, hides_or_breaks, string_value, without_hidden};
 pub struct CopiedPath(String);
 
 /// Why nothing is copied by a path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CopiedPathError {
     /// It says nothing.
     #[error("it is empty")]

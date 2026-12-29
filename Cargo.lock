@@ -5068,6 +5068,7 @@ dependencies = [
  "minisign",
  "nix 0.31.3",
  "rand 0.10.3",
+ "ring",
  "rmcp",
  "rpassword",
  "semver",
@@ -5132,6 +5133,7 @@ name = "yw-client"
 version = "0.9.0"
 dependencies = [
  "apple-native-keyring-store",
+ "base64 0.23.1",
  "dbus-secret-service-keyring-store",
  "dirs",
  "flate2",

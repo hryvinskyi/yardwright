@@ -927,6 +927,11 @@ pub enum RunAction {
         /// terminal included. What is asked beyond that waits.
         #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..=16))]
         at_once: u32,
+        /// Let the commands that runs execute on this machine be read and changed in the browser, by
+        /// whoever types the code that this terminal then shows. The code is a new one each time, and
+        /// is shown in a terminal alone.
+        #[arg(long)]
+        commands_from_browser: bool,
     },
     /// Verify and queue opted-in issue labels for a run's recorded pull request.
     Reconcile {

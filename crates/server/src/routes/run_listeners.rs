@@ -51,6 +51,8 @@ pub struct ListenBody {
     pipelines: Option<Value>,
     #[serde(default)]
     shows_setup: bool,
+    #[serde(default)]
+    takes_commands: bool,
 }
 
 impl ListenBody {
@@ -84,6 +86,7 @@ impl ListenBody {
             agents,
             pipelines,
             shows_setup: self.shows_setup,
+            takes_commands: self.takes_commands,
         })
     }
 }

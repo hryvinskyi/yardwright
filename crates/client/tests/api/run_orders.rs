@@ -15,7 +15,7 @@ use yw_domain::report::MachineId;
 use yw_domain::run::ask::RunWant;
 use yw_domain::run::listener::{MachineLack, RestingRuns, RunMachine};
 use yw_domain::run::output::{OutputNumber, OutputPlace, WantedOutput};
-use yw_domain::run::setup::SetupWant;
+use yw_domain::run::setup::{SealedText, SetupWant};
 use yw_domain::run::{RunKey, RunReason};
 use yw_domain::session::CheckoutToken;
 
@@ -42,6 +42,7 @@ fn listening() -> ListenRequest {
         agents: None,
         pipelines: None,
         shows_setup: true,
+        takes_commands: true,
     }
 }
 
@@ -170,7 +171,12 @@ fn what_this_client_cannot_read_of_what_is_asked_is_left_out_and_the_rest_is_giv
                 {"id": 10, "run": "r-0123456789ab", "want": "dance"},
                 {"id": 11, "run": "r-0123456789ab", "want": "open_tree"}
             ],
-            "setup_asks": [{"id": 12, "want": "dance"}, {"id": 13, "want": "read"}]
+            "setup_asks": [
+                {"id": 12, "want": "dance"},
+                {"id": 13, "want": "read"},
+                {"id": 14, "want": "sealed", "sealed": "Zm9v+"},
+                {"id": 15, "want": "sealed", "sealed": "Zm9v-_"}
+            ]
         }"#,
     )
     .unwrap();
@@ -194,9 +200,27 @@ fn what_this_client_cannot_read_of_what_is_asked_is_left_out_and_the_rest_is_giv
         GivenRunAsk { id, run, want }
     });
     assert_eq!(heard.asks, asks);
-    let read = GivenSetupAsk {
-        id: SetupAskId(13),
-        want: SetupWant::Read,
+    let sealed = SealedText::parse("Zm9v-_").unwrap();
+    let setup_asks =
+        [(13, SetupWant::Read), (15, SetupWant::Sealed { sealed })].map(|(id, want)| {
+            GivenSetupAsk {
+                id: SetupAskId(id),
+                want,
+            }
+        });
+    assert_eq!(heard.setup_asks, setup_asks);
+}
+
+#[test]
+fn a_listener_says_that_it_takes_commands_only_when_it_does() {
+    let said = |takes_commands| {
+        let listening = ListenRequest {
+            takes_commands,
+            ..listening()
+        };
+        let said = serde_json::to_value(listening).unwrap();
+        said.get("takes_commands").cloned()
     };
-    assert_eq!(heard.setup_asks, [read]);
+    assert_eq!(said(true), Some(true.into()));
+    assert_eq!(said(false), None);
 }

@@ -177,7 +177,7 @@ test('while nobody knows whether a form was saved, nothing is typed into it, and
   at.one.type(LISTENER, (all) => withBranch(all, 'late'));
   assert.equal(branchOf(at.form().form.typed.base), 'next');
   await at.one.save(LISTENER);
-  assert.deepEqual(at.asked.map(({ body }) => /** @type {any} */ (body).want), ['read', 'change', 'read', 'read']);
+  assert.deepEqual(at.asked.slice(2).map(({ body }) => body), [{ want: 'read' }, { want: 'read' }], 'the server takes no more than this');
   assert.equal(at.one.isSaved(LISTENER), true);
 });
 

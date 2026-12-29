@@ -9,23 +9,24 @@ use toml::{Table, Value};
 use yw_domain::run::setup::{RunRole, WantedProfile, WantedRole, WantedSetup};
 
 use super::{LIMIT, options_of};
+use crate::run_text::{Changed, Tables};
 
-/// What the browser changes in the table of runs, beside the profiles and the base.
-const CHANGED: [&str; 6] = [
-    "implementer",
-    "reviewer",
-    "pipeline",
-    "base",
-    "branch_prefix",
-    "describe",
-];
-
-/// What it changes in the tables of that one.
-const CHANGED_WITHIN: [(&str, [&str; 2]); 3] = [
-    ("implementer_profile", ["model", "reasoning_effort"]),
-    ("reviewer_profile", ["model", "reasoning_effort"]),
-    ("pull_request", ["draft", "template"]),
-];
+/// What the browser changes in the table of runs and in that of a profile, beside the profiles.
+const CHANGED: Changed<'_> = Changed {
+    keys: &[
+        "implementer",
+        "reviewer",
+        "pipeline",
+        "base",
+        "branch_prefix",
+        "describe",
+    ],
+    within: &[
+        ("implementer_profile", &["model", "reasoning_effort"]),
+        ("reviewer_profile", &["model", "reasoning_effort"]),
+        ("pull_request", &["draft", "template"]),
+    ],
+};
 
 /// Whether `after` says beside the setup just what `before` does, when the setup became the `wanted`
 /// one. The profile that another was made of gives it the rest of what it says.
@@ -33,34 +34,29 @@ pub(super) fn is_kept(before: &str, after: &str, wanted: &WantedSetup) -> bool {
     let (Some(before), Some(after)) = (Rest::of(before), Rest::of(after)) else {
         return false;
     };
-    before.run == after.run
-        && before.beside == after.beside
+    before.rest == after.rest
         && wanted.profiles.iter().all(|profile| {
             let has = after.profiles.get(profile.name.as_str());
-            has.map(within) == Some(before.expected(profile))
+            has.map(rest_of) == Some(before.expected(profile))
         })
 }
 
 /// What a file says without the setup.
 struct Rest {
-    /// The table of runs, without its profiles.
-    run: Table,
+    /// All of it, without the profiles.
+    rest: Tables,
     /// The profiles as they are.
     profiles: Table,
-    /// The other tables.
-    beside: Table,
 }
 
 impl Rest {
     fn of(text: &str) -> Option<Self> {
-        let mut beside: Table = text.parse().ok()?;
-        let mut run = beside.remove("run")?;
-        let profiles = run.as_table_mut()?.remove("profiles");
+        let mut tables = Tables::of(text)?;
+        let profiles = tables.run.remove("profiles");
         let profiles = profiles.and_then(|profiles| profiles.as_table().cloned());
         Some(Self {
-            run: within(&run),
+            rest: tables.without(&CHANGED),
             profiles: profiles.unwrap_or_default(),
-            beside,
         })
     }
 
@@ -69,7 +65,7 @@ impl Rest {
     fn expected(&self, profile: &WantedProfile) -> Table {
         let of = profile.was.as_ref();
         let of = of.and_then(|was| self.profiles.get(was.as_str()));
-        let mut rest = of.map(within).unwrap_or_default();
+        let mut rest = of.map(rest_of).unwrap_or_default();
         let roles = [
             (RunRole::Implementer, &profile.implementer),
             (RunRole::Reviewer, &profile.reviewer),
@@ -81,7 +77,11 @@ impl Rest {
                     rest.remove(options);
                 }
                 WantedRole::Agent(_) if !names(of, role) => {
-                    let limit = self.run.get(options).and_then(|usual| usual.get(LIMIT));
+                    let limit = self
+                        .rest
+                        .run
+                        .get(options)
+                        .and_then(|usual| usual.get(LIMIT));
                     rest.extend(limit.map(|limit| {
                         let limit = Table::from_iter([(LIMIT.to_owned(), limit.clone())]);
                         (options.to_owned(), Value::Table(limit))
@@ -100,22 +100,7 @@ fn names(profile: Option<&Value>, role: RunRole) -> bool {
     has(role.as_str()) || has(options_of(role))
 }
 
-/// What a table of runs or of a profile says without the setup.
-fn within(table: &Value) -> Table {
-    let mut table = table.as_table().cloned().unwrap_or_default();
-    for key in CHANGED {
-        table.remove(key);
-    }
-    for (key, changed) in CHANGED_WITHIN {
-        let Some(inner) = table.get_mut(key).and_then(Value::as_table_mut) else {
-            continue;
-        };
-        for key in changed {
-            inner.remove(key);
-        }
-        if inner.is_empty() {
-            table.remove(key);
-        }
-    }
-    table
+/// What a profile says without the setup.
+fn rest_of(profile: &Value) -> Table {
+    CHANGED.rest_of(profile.as_table().cloned().unwrap_or_default())
 }

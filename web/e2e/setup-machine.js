@@ -68,6 +68,9 @@ export async function setUp(baseUrl, token) {
         await answerSetupAsk(baseUrl, token, CHECKOUT, ask.id, machine.read);
         continue;
       }
+      if (ask.want === 'sealed') {
+        continue;
+      }
       machine.asked.push(ask);
       const answer = machine.change(ask);
       if (answer !== undefined) {

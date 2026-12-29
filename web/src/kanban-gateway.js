@@ -22,6 +22,7 @@ import { parseItem } from './kanban-item.js';
 import { parseLabels } from './kanban-labels.js';
 import { parseAnswer } from './kanban-machine-answer.js';
 import { parseSteps } from './kanban-steps.js';
+import { parseSealedAnswer } from './machine-sealed.js';
 import { parseSetupAnswer } from './machine-setup.js';
 import { listPath, parseRunList } from './run-list.js';
 import { parseTexts } from './saved-texts.js';
@@ -74,6 +75,8 @@ const MEMBER_HEADER = 'x-page-member';
  *   what the machine of a run answered to an ask; `null` while it did not
  * @property {(listener: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./machine-setup.js').SetupAnswer | null>>} setup
  *   what a checkout that listens answered of how its runs work; `null` while it did not
+ * @property {(listener: string, ask: number, signal: AbortSignal) => Promise<ReadOutcome<import('./machine-sealed.js').SealedAnswer | null>>} sealed
+ *   what it answered to what only it can open; `null` while it did not
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<readonly import('./saved-texts.js').SavedText[]>>} savedTexts
  *   the texts the viewer saved for themself
  * @property {(signal: AbortSignal) => Promise<ReadOutcome<readonly import('./kanban-labels.js').ProjectLabel[]>>} labels
@@ -215,6 +218,7 @@ export function kanbanGateway({ base, token, member, fetchImpl = fetch, timeoutM
     control: (signal) => read('/run-control', parseControl, signal),
     answer: (run, ask, signal) => read(`/runs/${encodeURIComponent(run)}/asks/${ask}`, parseAnswer, signal),
     setup: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseSetupAnswer, signal),
+    sealed: (listener, ask, signal) => read(`/run-listeners/${encodeURIComponent(listener)}/asks/${ask}`, parseSealedAnswer, signal),
     savedTexts: (signal) => read('/texts', parseTexts, signal),
     labels: (signal) => read('/labels', parseLabels, signal),
     runs: (asked, signal) => read(listPath(asked), parseRunList, signal),

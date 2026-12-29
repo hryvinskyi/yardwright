@@ -48,6 +48,7 @@ fn listener() -> RunListener {
         agents: None,
         pipelines: None,
         shows_setup: false,
+        takes_commands: false,
         seen_at: at(0),
     }
 }
@@ -72,7 +73,7 @@ fn what_a_listener_says_is_news_when_it_differs_or_the_last_word_kept_is_old() {
     };
     assert!(!said(15, |_| {}));
     assert!(said(16, |_| {}));
-    let differs: [fn(&mut RunListener); 8] = [
+    let differs: [fn(&mut RunListener); 9] = [
         |now| now.machine.host = HostName::parse("alice-air").unwrap(),
         |now| now.repository = RepoId::parse("api").unwrap(),
         |now| now.room = 0,
@@ -86,6 +87,7 @@ fn what_a_listener_says_is_news_when_it_differs_or_the_last_word_kept_is_old() {
         },
         |now| now.pipelines = Some(pipelines()),
         |now| now.shows_setup = true,
+        |now| now.takes_commands = true,
     ];
     for (index, change) in differs.into_iter().enumerate() {
         assert!(said(1, change), "{index}");

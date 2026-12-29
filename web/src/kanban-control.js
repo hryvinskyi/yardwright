@@ -44,6 +44,8 @@ import { count, flag, id, list, nullable, oneOf, record, text } from './shape.js
  *   when the machine does not say
  * @property {readonly Pipeline[]} pipelines those the machine names, by name; none when it does not say
  * @property {boolean} showsSetup whether it can be asked how its runs work, and to have them work otherwise
+ * @property {boolean} takesCommands whether whoever has the code of its terminal reads and changes the
+ *   commands of its runs
  */
 
 /**
@@ -84,6 +86,9 @@ export const NOT_KNOWN = Object.freeze({ status: 'reading', machines: [], orders
 
 /** The command that has a checkout listen for what is asked on the board. */
 export const LISTEN = 'yw run listen';
+
+/** The command that has a checkout take commands from the browser as well. */
+export const LISTEN_FOR_COMMANDS = `${LISTEN} --commands-from-browser`;
 
 /** @type {readonly OrderKind[]} */
 const KINDS = ['start', 'stop', 'resume', 'bring_in_base'];
@@ -142,6 +147,7 @@ const machine = (value, path) => {
     agents: list(pair)(raw.agents, `${path}.agents`),
     pipelines: list(pipeline)(raw.pipelines, `${path}.pipelines`),
     showsSetup: flag(raw.shows_setup, `${path}.shows_setup`),
+    takesCommands: flag(raw.takes_commands, `${path}.takes_commands`),
   };
 };
 

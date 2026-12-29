@@ -1,9 +1,11 @@
 //! The runs that a change of how runs work here would stop.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use yw_domain::run::commands::UnfinishedRuns;
 use yw_domain::run::setup::{RunSetup, SetupRefusal, WorkInTheWay};
 use yw_run::RunKey;
+use yw_run_local::{CommandsFile, RunSettings};
 
 /// The runs of the repository that a change of its setup concerns.
 #[derive(Default)]
@@ -39,5 +41,27 @@ impl AtWork {
             }
         }
         Ok(())
+    }
+}
+
+/// The runs of the repository that are not over.
+#[derive(Default)]
+pub(in super::super) struct OpenRuns {
+    /// What each began with; `None` where nothing written of it says that.
+    pub(in super::super) began_with: BTreeMap<RunKey, Option<RunSettings>>,
+    /// Those that a process is at which knows neither `copy` nor `clean_up`.
+    pub(in super::super) led_by_an_older_yw: BTreeSet<RunKey>,
+}
+
+impl OpenRuns {
+    /// How they stand to what they execute once the file is `after`.
+    pub(super) fn beside(&self, after: &CommandsFile) -> UnfinishedRuns {
+        let runs = self.began_with.iter();
+        UnfinishedRuns {
+            all: runs
+                .map(|(run, settings)| (run.clone(), after.differs_from(settings.as_ref())))
+                .collect(),
+            led_by_an_older_yw: self.led_by_an_older_yw.clone(),
+        }
     }
 }

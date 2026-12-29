@@ -7,8 +7,11 @@ mod crews;
 mod decide;
 mod desk;
 mod equipment;
+mod heard;
 mod openers;
 mod runs;
+mod screen;
+mod sealed_asks;
 mod turn;
 mod words;
 
@@ -38,6 +41,8 @@ pub(super) use decide::Standing;
 use decide::{Here, Step, is_fresh};
 use desk::{Desk, Place};
 use equipment::Equipment;
+use screen::{StandardOutput, for_a_person};
+use sealed_asks::SealedAsks;
 use turn::Turn;
 use words::farewell;
 
@@ -55,12 +60,17 @@ const GRACE: Duration = Duration::from_secs(5);
 const NOT_BEGUN: &str = "yw run listen ended before it started it.";
 
 /// Listens in this checkout until a signal ends it, with at most `at_once` runs of its project at
-/// work on this machine. The runs at work then go on.
+/// work on this machine. The runs at work then go on. With `takes_commands` it shows a code, and what
+/// is sealed with that in the browser reads the commands that runs execute here.
 ///
 /// # Errors
 /// A [`Failure`] when no run could start here, whatever its agents, when another process listens in
-/// this checkout, or when asking the server again would not mend its refusal.
-pub async fn listen(at_once: u32, ctx: &Context) -> Result<(), Failure> {
+/// this checkout, when there is no terminal to show the code in, or when asking the server again would
+/// not mend its refusal.
+pub async fn listen(at_once: u32, takes_commands: bool, ctx: &Context) -> Result<(), Failure> {
+    if takes_commands {
+        for_a_person(&StandardOutput)?;
+    }
     let work::Ready { checkout, amiss } = work::ready(ctx)?;
     let mut ctx = ctx.clone();
     ctx.cwd.clone_from(&checkout);
@@ -75,6 +85,9 @@ pub async fn listen(at_once: u32, ctx: &Context) -> Result<(), Failure> {
     }
     let token = seat.place.token.clone();
     let equipment = Equipment::of(seat.place.checkout.clone());
+    let sealed_asks = takes_commands
+        .then(|| SealedAsks::drawn(&token))
+        .transpose()?;
     let mut listener = Listener {
         ctx,
         connection: &connection,
@@ -83,6 +96,7 @@ pub async fn listen(at_once: u32, ctx: &Context) -> Result<(), Failure> {
         desk: Desk::new(seat.place, at_once, ctx)?,
         equipment,
         crews: Crews::default(),
+        sealed_asks,
         stop,
         asked: false,
         listens: false,
@@ -153,6 +167,8 @@ struct Listener<'a> {
     desk: Desk,
     equipment: Equipment,
     crews: Crews,
+    /// What it is asked about its commands; `None` when it takes none from the browser.
+    sealed_asks: Option<SealedAsks>,
     stop: watch::Receiver<bool>,
     /// Whether the server may know that this checkout listens.
     asked: bool,
@@ -210,6 +226,7 @@ impl Listener<'_> {
             agents: told.agents,
             pipelines: told.pipelines,
             shows_setup: true,
+            takes_commands: self.sealed_asks.is_some(),
         };
         self.asked = true;
         let asked = self
@@ -226,6 +243,9 @@ impl Listener<'_> {
                 "Listening on {} for {}, as {}. Start, stop and resume runs from the board; press Ctrl-C to stop listening.",
                 self.machine.host, self.connection.key.project, self.connection.me.member.handle
             );
+            if let Some(asks) = &self.sealed_asks {
+                asks.show_code();
+            }
         }
         // Much may have happened here while the server was asked.
         let here = self.desk.look();
@@ -291,14 +311,16 @@ impl Listener<'_> {
     /// Answers what the member asks of how runs work here, and has them work in another way when that is
     /// what is asked. Asked for again as the answer was lost, a change is made once.
     async fn set_up(&mut self, ask: GivenSetupAsk, here: &Here) -> Result<(), Failure> {
-        let Some(told) = self.desk.setup(ask.want, here, self.ctx).await else {
-            return Ok(());
-        };
+        let asks = self.sealed_asks.as_mut();
+        let told = self.desk.setup(ask.want, here, asks, self.ctx).await;
         if let Some(news) = told.news {
             println!("{news}");
         }
+        let Some(answer) = told.answer else {
+            return Ok(());
+        };
         let client = &self.connection.client;
-        self.answered(client.answer_setup_ask(self.desk.token(), ask.id, &told.answer))
+        self.answered(client.answer_setup_ask(self.desk.token(), ask.id, &answer))
             .await
     }
 

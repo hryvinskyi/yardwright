@@ -2,8 +2,6 @@
 
 use std::fmt::Display;
 
-use sha2::{Digest as _, Sha256};
-
 use yw_domain::commit::CommitSha;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::AgentWord;
@@ -13,6 +11,7 @@ use yw_domain::run::setup::{
 use yw_run::AgentProfile;
 
 use super::Catalogue;
+use crate::run_text::sha256_of;
 use crate::settings::{RunFile, SettingsError};
 use crate::trees::{Remotes, is_no_branch};
 
@@ -53,11 +52,7 @@ pub(super) fn digest(file: &RunFile, setup: &RunSetup) -> Result<SetupDigest, Se
     let implementer = (&settings.implementer, &settings.implementer_profile);
     let reviewer = (&settings.reviewer, &settings.reviewer_profile);
     let agents = (implementer, reviewer, file.roles());
-    let text = serde_json::to_vec(&(setup, agents)).map_err(|error| form(&error))?;
-    let digest: String = Sha256::digest(text)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let digest = sha256_of(&(setup, agents)).map_err(|error| form(&error))?;
     SetupDigest::parse(&digest).map_err(|error| form(&error))
 }
 

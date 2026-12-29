@@ -1040,9 +1040,9 @@ to the machine.
   setup is started to prove that it is, once a minute, and every 15 seconds while it is not. That takes 8 seconds at
   most, and a listener told to stop meanwhile ends after it. With `bring_in_base` Git is asked for its version as
   often. When the file cannot be used, the server hears only that, and the listener prints why. Of the
-  [pipelines](#give-runs-an-order-of-their-own) it tells the name and the title, without characters that no reader
-  sees. One that cannot be followed is told by its name alone, without what its file holds. Unless you open the form of
-  the next point, the listener itself sends nothing else of `run.toml`. The reports of a run carry its limits: the time,
+  [pipelines](#give-runs-an-order-of-their-own) it tells the name and the title, without characters that no reader sees.
+  One that cannot be followed is told by its name alone, without what its file holds. Unless you open a form of the next
+  two points, the listener itself sends nothing else of `run.toml`. The reports of a run carry its limits: the time,
   the cost, the tokens and the fix rounds it may take. Only you can read all this there. The listener reads the file
   again every few seconds, so a change needs no restart.
 - **What it tells and changes when you ask.** *Change…* at a machine in the web *Settings* asks the listener for the part
@@ -1053,6 +1053,10 @@ to the machine.
   also names the programs yw can run there and the runs whose open pull request has a description. A program the file
   names and yw does not know is told only as unknown, and a base that is no branch only as set in the file. The checks,
   the commands, the variables, the views and the limits are not in the answer.
+- **What it tells and changes with its code.** Started with `--commands-from-browser`, the listener also shows and
+  changes the commands that runs execute, for whoever types the code of its terminal into the web *Settings* (see
+  [Change the commands of runs from the browser](#change-the-commands-of-runs-from-the-browser)). Both the ask and the
+  answer pass through the server sealed with that code, and it cannot open them.
 - **What it reads out while you look.** While a page of yours shows the output of a run or where its files are, the
   server passes on what you ask of the run's machine: the list of what its programs printed, up to 256 KiB of one of
   them at a time, the paths of the run's worktrees, and that a worktree be opened for you or removed. The listener
@@ -1096,8 +1100,10 @@ While `yw run listen` runs in a checkout, its member changes these settings of i
 | *Work begins from* | `base`: another branch of the same remote, or of the checkout where it names no remote |
 | *Branches of runs begin with* | `branch_prefix` |
 
-Everything else is changed in the file alone: the checks, the commands, the variables, the views, the limits, the
-timeouts, the remote of the base, and which label leads to which pipeline.
+The commands around the work, the variables and the copied files have
+[a form of their own](#change-the-commands-of-runs-from-the-browser), which asks for a code. Everything else is changed
+in the file alone: the views, `[run.ci]`, `[run.labels]`, the limits, the timeouts, the remote of the base, and which
+label leads to which pipeline.
 
 - **What is written.** yw changes the keys you changed. The rest of the file stays as you wrote it, with its comments
   and its order. The listener prints a line that names what was changed, without the values.
@@ -1132,17 +1138,114 @@ timeouts, the remote of the base, and which label leads to which pipeline.
 - **An older yw on the same machine.** yw 0.8.0 and older refuses a `run.toml` with `branch_prefix` or
   `template = "own"`, and starts no run with it. Update every yw that works in the checkout first.
 
+#### Change the commands of runs from the browser
+
+The commands that runs execute on a machine are shown and changed in the browser only for somebody who has two things:
+your sign-in, and a code that stands in the terminal of that machine. In the checkout, in a terminal, as yourself:
+
+```sh
+yw run listen --commands-from-browser
+```
+
+```text
+Listening on alice-mac for widgets, as alice. Start, stop and resume runs from the board; press Ctrl-C to stop listening.
+The commands that runs execute on this machine can be read and changed in the browser with this code: 7KQ2-M9XD-RT4H-B3WP
+Type it in the web Settings, under My machines, where you change how runs work here. It is good until this listening ends. Whoever has it and your token changes what runs execute here, so give it to nobody.
+```
+
+In the web *Settings*, under *My machines*, press *Commands…* at the machine, type the code and press *Open*. Small
+letters do as well, and the dashes can be left out. The form changes these parts of the checkout's `.git/yw/run.toml`:
+
+| In the form | In `run.toml` | Bounds of the form |
+|---|---|---|
+| *Before the work* | `[[run.prepare]]` | 20 commands |
+| *Checks* | `[[run.checks]]` | 1 to 20 commands |
+| *Before the push* | `[[run.before_push]]` | 20 commands |
+| *After the work* | `[[run.clean_up]]` | 20 commands |
+| *Commands an agent may run* | `commands` | 50 commands of one line, each of 200 bytes at most |
+| *Variables passed on* | `variables` | 50 names, each of 100 bytes at most: letters `A` to `Z` and `a` to `z`, digits and `_`, with no digit first. The values stay in the terminal that the run works in |
+| *Files copied into a run's tree* | `copy` | The rules of [the list itself](#give-a-tree-the-files-git-does-not-keep) |
+
+In the first four parts each command has a name of 60 characters at most, which no other of the same part has, and a
+command of 1,000 bytes at most. The command can have several lines, and no control character besides their ends, so no
+tab. No list holds the same row twice.
+
+- **What the form does not show.** When anything in a part is beyond these bounds, the form says of the whole part *The
+  file sets this in a way that this form does not show*, and leaves it as it is. Change that part in the file. The other
+  parts can be changed all the same.
+- **What stays in the file alone.** Whoever has the code does not reach the rest of `run.toml` with it either, such as
+  the views, `[run.ci]`, `[run.labels]` and the limits. The commands that the steps of a
+  [pipeline](#give-runs-an-order-of-their-own) bring lie in the file of the pipeline, and those of the worktree pool in
+  `worktrees.toml`: neither is in the form.
+- **What is written.** Only the parts you changed. A row you move takes the comments beside it, right above it and
+  between its lines along, and a row you remove takes them away with it. When you remove the last row of *After the
+  work* or of *Files copied into a run's tree*, `clean_up` or `copy` leaves the file too, with the comments beside it
+  and right above it, so that an older yw can read the file again. Every other comment stays. The listener prints a line
+  that names the parts that were changed, such as `checks, copy`, and never a command.
+- **For which runs.** Those that begin next, also the ones you start in a terminal. A run that is just starting while
+  you save does not begin when such a change would be in its way, and says *The run settings changed while the run was
+  starting*: start it again.
+- **Signs you do not see.** The form says so at a row that holds characters which are not shown or which change the
+  order of the others: *There are signs here that you do not see*. Such a row can read as another command than the one
+  that runs.
+
+**The code** is a new one each time the listener starts: 16 letters and digits, made of 80 random bits.
+
+- It is in the memory of the listener and on its terminal, and in no file, log or environment of a process. No option,
+  variable or file sets it.
+- The page keeps it in its memory alone. Reload the page, and it asks for the code again. When the listener was started
+  again, the page asks for the new one.
+- `yw run listen --commands-from-browser` does not start when its output is not a terminal, as in a service, under
+  `nohup` or in a pipe. It exits with status 2 and says *The code that opens the commands of this machine is shown in a
+  terminal alone*. Without the option it starts there, and shows no commands in the browser.
+- To make a code worthless, end the listener and start it again.
+
+**When a run is in the way**, nothing is written at first. The form names the runs that are not over and would not end
+as they should, and offers *Save anyway*:
+
+- *These runs compare the commands with those they began with.* A change of the commands around the work, of `commands`
+  or of `variables` is in the way of every run that began with something else than the file then says. When you save
+  anyway, a run at work that comes to publish meanwhile ends without a pull request, and putting the commands back does
+  not have it go on. An interrupted run, or one that waits for you, goes on once the commands are again what it began
+  with. In both cases the work stays on the branch of the run. See
+  [what a run does after such a change](#follow-the-checks-on-the-pull-request).
+- *An older yw leads these runs.* `[[run.clean_up]]` and `copy` are in the way of no other run, as each keeps those it
+  began with. When one of them first comes into the file, it is in the way of a run at work that yw 0.9.0 or older
+  leads, which cannot read the file then. Such a run also ends without a pull request when it comes to publish.
+
+When another run came into the way since you were told, the form names all of them again before it saves. A change that
+gives every run back what it began with is in the way of none, and is saved without a question. The terminal names the
+runs that a change was saved despite.
+
+**When something does not work:**
+
+| The page says | What it means, and what to do |
+|---|---|
+| *The commands of this machine are changed in its files.* | The listener runs without `--commands-from-browser`. End it, and start it with the option. A yw that does not know the option is too old: run `yw self-update` first. |
+| *This browser cannot seal what it sends from a page without HTTPS* | Open yw at an address that begins with `https://`, or at `localhost`. |
+| *This is no code.* | A code has 16 letters and digits, and never `0`, `1`, `I` or `O`. |
+| *Not this code.* | The terminal says it too, once a minute at most, and shows the right code again. |
+| *The command there was started again, so its code is another one.* | Type the code that stands in the terminal by now. |
+| *Not saved. The file changed after you opened it.* | Somebody changed the commands meanwhile. What you typed stays, and what the file says now stands beside it. Look it over and save again. |
+| *It is not known whether this was saved.* | The machine did not say what became of the change. See that the machine listens, type its code when the page asks for it, and press *Look again*. |
+| *Not saved. The file there is a link*, or *The machine could not write the file* | As for [the other form](#change-how-runs-work-from-the-browser). |
+
+yw 0.9.0 and older refuses a `run.toml` with `copy` or `[[run.clean_up]]`. The form says so before you save the first of
+them: update every yw that works in the checkout first.
+
 #### Who can start a run on your machine
 
 While `yw run listen` runs, whoever is signed in to the web pages as you can start, stop and resume runs in that
 checkout, and have them bring their base in. They can also read all that the programs of your runs printed, and have a
 worktree opened for a run and removed again, which copies the files of `copy` and runs the commands of
 `[[run.prepare]]` and `[[run.clean_up]]`. They can read and change the settings that
-[the form shows](#change-how-runs-work-from-the-browser), and such a change holds for every run you start after it, in a
-terminal too. Your yw token is enough to sign in there, and
-it lies in the credential store of every machine you ran `yw login` on. No other member can do it, an admin included,
-unless they have a token of yours. An admin can make a new token for you with `yw admin token rotate`, and whoever
-operates the server can change its database.
+[the form *Change…* shows](#change-how-runs-work-from-the-browser), and such a change holds for every run you start
+after it, in a terminal too. To open the form that shows and changes the commands of `run.toml`, they need the code of
+the machine's terminal as well (see
+[What the code of the terminal protects](#what-the-code-of-the-terminal-protects)). Your yw token
+is enough to sign in there, and it lies in the credential store of every machine you ran `yw login` on. No other member
+can do it, an admin included, unless they have a token of yours. An admin can make a new token for you with
+`yw admin token rotate`, and whoever operates the server can change its database.
 
 A request names only the item, a digest of what the item said to whoever asked, areas to add, the branch to start from,
 a profile, a pipeline, the checkout and the key of a run. The digest can only stop a start: an item that says something
@@ -1153,13 +1256,15 @@ it can choose for its run. An ask for an output names the run and the number of 
 the run alone: the machine finds the file and the path itself. The item's title and text reach the agent as they do with
 `yw run`.
 
-A change of the settings carries no command and no path either. A program is one that yw knows how to run, by its name
-in `run.toml`. A model and a reasoning effort are words of letters, digits, `-`, `.`, `_`, `/` and `:`. The base stays
-on its remote, so work goes to no other repository. The files that are written are always `run.toml`, `pull_request.md`
-and `run.toml.changes` in `.git/yw`; the last holds only the random names of the last 16 changes. The text of the
-template reaches the implementer of every later run that fills it. The agent is told that a template says how to describe
-the work and never what to do, but no program holds it to that. A change can turn `describe` on, and the title of the
-item and the agent's account of the work then go into pull requests; in a public repository everybody reads them.
+A change of the settings with *Change…* carries no command and no path either, and needs no code. A program is one that
+yw knows how to run, by its name in `run.toml`. A model and a reasoning effort are words of letters, digits, `-`, `.`,
+`_`, `/` and `:`. The base stays on its remote, so work goes to no other repository. The files that are written, with
+the code too, are always `run.toml`, `pull_request.md` and `run.toml.changes` in `.git/yw`; the last holds only the
+random names of the last 16 changes. Beside them lies `run.toml.lock`, which is empty: by it a change and a run that
+begins wait for each other. The text of the template reaches the implementer of every later run that fills it. The agent
+is told that a template says how to describe the work and never what to do, but no program holds it to that. A change
+can turn `describe` on, and the title of the item and the agent's account of the work then go into pull requests; in a
+public repository everybody reads them.
 
 Where your `run.toml` leads labels to [pipelines](#give-runs-an-order-of-their-own), a label of the item in yw or of its
 issue chooses among those you described. Every member of the yw project, and whoever may set labels in the repository,
@@ -1176,19 +1281,48 @@ waits for you hears them when it is resumed. You see them among the steps on the
 against a program that reads your token and calls the server.
 
 What a run may do is decided on the machine, by `.git/yw/run.toml` and the settings of the agent's program (see
-[What an agent of a run may do](../README.md#what-an-agent-of-a-run-may-do)). Words said to a run change neither, and
-the form changes nothing of it: neither the checks nor the commands an agent may run.
+[What an agent of a run may do](../README.md#what-an-agent-of-a-run-may-do)). Words said to a run change neither. Of the
+two forms only *Commands…* changes the checks and the commands an agent may run, and it asks for the code.
 
 To limit what can happen:
 
 - run `yw run listen` only while you want runs from the browser, with `--at-once` as low as you need: it counts the runs
   of one project, so listeners of two projects allow twice as many;
+- give the listener `--commands-from-browser` only while you want to change commands from the browser;
 - keep `time` and `budget_usd` in `run.toml` at what one run may cost you: they hold for each run, not for all of them;
 - read the terminal: every request the machine took has a line there, and so has every change of `run.toml`;
 - if a token may have leaked, stop the listener and have an admin rotate the token (see
   [Rotating a token](#rotating-a-token)). That also forgets every request no run began for. A listener with a revoked
   token ends by itself. Look at `yw run status` for runs you did not ask for, and at `run.toml` and `pull_request.md` for
   changes you did not make: a new token takes none of them back.
+
+#### What the code of the terminal protects
+
+The code of `yw run listen --commands-from-browser` keeps the form *Commands…* from whoever has your token and nothing
+more: somebody who got the token elsewhere, or a program of an agent that reads files and uses the network but writes
+nothing outside its tree. Without the code they can neither make a change of their own nor read what the form shows.
+What passes between the page and the machine is sealed, and shows only when it was sent and how long it is.
+
+The commands are no secret all the same, so write no password or key into one:
+
+- The steps of a run show each command its agent ran, and the agent is told to run the checks and may run those of
+  `commands`. Whoever is signed in as you reads the steps, and the output of the programs of your runs too.
+- A program that reads the files of the machine can read `.git/yw/run.toml` there. The code keeps it from changing the
+  commands, not from reading them.
+
+The code does not protect from:
+
+- **A program that works with your rights**, such as a check, or a command an agent may run. It can write
+  `.git/yw/run.toml` itself, without any code.
+- **Whoever operates the server.** The server sends the page into which you type the code, and can send another script
+  with it. Type the code only at a server you trust with your machine.
+- **A program that sees your screen or your terminal.** The code stays in what was scrolled away, in `tmux` and `screen`
+  too.
+- **Somebody with your token who gets in the way.** They can send asks of their own and answer in place of the machine,
+  so that a form does not open or a change does not arrive. They cannot write a change of their own. They can hold back
+  one of yours and pass it on later, as long as that listener runs. Once the page says that a change was not saved, the
+  machine does not make it any more. When you closed the page before it told what became of a change, open the form again
+  and look, or start the listener again: that ends every change it did not make yet.
 
 ### Require evidence before a push
 
@@ -1479,9 +1613,11 @@ They keep what these said when they started. Once you turn `describe` off, a run
 you turn it on again: its commits already bear the title of the item.
 
 After a change of any other setting, a run at work that has not published yet ends without a pull request, and an
-interrupted one does not resume until you take the change back. If `run.toml` is not valid, the run does not resume. A
-mistake in `pipeline` or `[[run.pipelines]]` alone stops only runs that have not begun. If `[run.ci]` is gone, a run
-that waited for the checks is left to you.
+interrupted one does not resume until you take the change back: `yw run resume` answers `run_policy_changed`. A run that
+is just starting does not begin, with the same code: start it again. When you [change the commands in the
+browser](#change-the-commands-of-runs-from-the-browser), the form names the runs at work and the interrupted ones before
+it saves. If `run.toml` is not valid, the run does not resume. A mistake in `pipeline` or `[[run.pipelines]]` alone
+stops only runs that have not begun. If `[run.ci]` is gone, a run that waited for the checks is left to you.
 
 `yw --json run status` says where the checks stand in `ci`: the `commit` they judge, the `outcome` of the last wait and
 whether the comment is posted (`commented`). `outcome` is `accepted`, `refused`, `interrupted`, `timed_out` or

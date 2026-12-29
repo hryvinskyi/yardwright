@@ -1,9 +1,12 @@
 //! Starting a run of an item.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use rand::RngExt as _;
+use tokio::task::spawn_blocking;
+use yw_client::git_dirs::GitDirs;
 use yw_domain::item::ItemKey;
 use yw_domain::radar::BranchName;
 use yw_domain::run::agents::ProfileName;
@@ -13,13 +16,15 @@ use yw_run::{Run, RunKey};
 use super::super::item_files;
 use super::super::journal::Journal;
 use super::super::journal::envelope::Unread;
-use super::super::journal::record::LinkedClaim;
+use super::super::journal::record::{LinkedClaim, Policy};
 use super::super::order::{Carrying, Refusal, may_begin, may_begin_beside, places};
+use super::super::settings::path_of_settings;
+use super::super::setup::SettingsTurn;
 use super::super::wording::why;
 use super::caller::Caller;
 use super::drive::drive;
 use super::means::{Followed, Means};
-use super::policy::policy;
+use super::policy::{policy, verify_unchanged};
 use super::refusals::unwritable;
 use super::saved::{lock_run, principal, read};
 use super::stepping::broken;
@@ -175,10 +180,13 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         destination,
     };
     let journal = Journal::of(connection.state.runs(), &key, principal(ctx));
+    let turn = turn_to_begin(&initial.checkout, &initial.policy).await?;
     let driving = lock_run(&connection, &journal, &key).await?;
     let record = initial
         .persist(|record| journal.write(record))
         .map_err(|error| unwritable(&key, &error))?;
+    // Whoever changes the settings from here on finds the run.
+    drop(turn);
     let agents = profile.map_or_else(String::new, |name| format!(" with the profile {name}"));
     journal.note(&format!("started for #{item}{agents}{by}"));
     println!("Run {key} of #{item} started{by}; yw run log {key} shows what it does.");
@@ -209,6 +217,31 @@ pub async fn start(start: Start, order: Option<&Carrying>, ctx: &Context) -> Res
         watch::wait(&key, &connection, &journal, ctx, stop, true).await?;
     }
     Ok(())
+}
+
+/// The turn at the run settings of `checkout`, which still say what a run by `policy` is held to; none
+/// where no process of this user can change them. A run that is written down while it is had is found by
+/// whoever changes them next.
+///
+/// # Errors
+/// A [`Failure`] when the settings changed, or another process has the turn for too long.
+async fn turn_to_begin(checkout: &Path, policy: &Policy) -> Result<Option<SettingsTurn>, Failure> {
+    let no_turn = |why: &str| {
+        let why = format!("The run did not begin: {why}.");
+        Failure::refused("run_settings_turn", why)
+    };
+    let dirs =
+        GitDirs::at(checkout).ok_or_else(|| no_turn("its checkout is not there any more"))?;
+    let settings = path_of_settings(&dirs);
+    // It waits for another process.
+    let turn = spawn_blocking(move || SettingsTurn::to_begin(&settings)).await;
+    let turn = turn.map_err(|error| {
+        tracing::debug!(%error, "the wait for the turn at the run settings was cut short");
+        no_turn("the wait for its turn at the run settings was cut short")
+    })?;
+    let turn = turn.map_err(|error| no_turn(&error.to_string()))?;
+    verify_unchanged(checkout, policy)?;
+    Ok(turn)
 }
 
 /// The key of a run that begins.
